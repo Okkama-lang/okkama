@@ -338,3 +338,11 @@ What they buy is a program in which every point where other code can run is
 written down as `await`, in which no child that a task waits for outlives it,
 in which a failure cannot disappear, and in which three engines that share no
 code print the same lines in the same order.
+
+## 20.16 What this design costs
+
+described 0.7.10
+
+A suspended task holds a few hundred bytes; ten thousand waiting tasks are
+cheap. The values those tasks retain still count: a task holding a large
+collection keeps that collection alive while it waits.

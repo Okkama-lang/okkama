@@ -812,3 +812,51 @@ object DbNativeKind {
         }
     }
 }
+
+test "every value prints one event of its kind, which a capture holds as a native cell" {
+    let values is @DbValue = [
+        DbNull(),
+        DbBoolean(true),
+        DbInteger(7),
+        DbFloating(1.5),
+        DbDecimal(Decimal("2.50")),
+        DbText("héllo"),
+        DbBytes([byte(1), byte(2)])
+    ];
+    let kinds is @DbValueKind = values.map() -> value {
+        value.kind();
+    };
+    test.ok(kinds[0] == DbValueKind.null_value);
+    test.ok(kinds[3] == DbValueKind.floating);
+    test.ok(kinds[4] == DbValueKind.decimal);
+    let floating is DbValueCapture = DbValueCapture(DbValueKind.floating);
+    let writing is DbValueWriting = floating;
+    DbFloating(1.5).print(writing);
+    test.is(floating.floating_value(), 1.5);
+    let decimal = DbValueCapture(DbValueKind.decimal);
+    DbDecimal(Decimal("2.50")).print(decimal);
+    test.is(decimal.decimal_value(), Decimal("2.50"));
+    let text = DbValueCapture(DbValueKind.text);
+    DbText("héllo").print(text);
+    let cell is DbNativeValue = DbNativeValue(text.state());
+    test.ok(cell.kind() == DbValueKind.text);
+    test.is(ObservedDbValue(cell).text(), "héllo");
+    test.ok(DbNativeKind(5).kind() == DbValueKind.text);
+    test.ok(DbNativeKind(0).kind() == DbValueKind.null_value);
+    let wrong = DbValueCapture(DbValueKind.integer);
+    test.throws(InvalidDbValue) {
+        DbText("x").print(wrong);
+    };
+    let nothing = DbValueCapture(DbValueKind.text);
+    test.throws(InvalidDbValue) {
+        nothing.complete();
+    };
+    let absent is DbFloating = DbFloating(Maybe<float>.none);
+    test.ok(absent.kind() == DbValueKind.null_value);
+    test.throws(InvalidDbValue) {
+        absent.float();
+    };
+    test.throws(InvalidDbValue) {
+        DbDecimal(Maybe<Decimal>.none).decimal();
+    };
+}

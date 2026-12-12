@@ -84,8 +84,9 @@ The example shows the three rules.
   still sees the count it captured: rebinding a name outside the action does
   not reach into it.
 - **Objects keep their identity.** The snapshot holds the object, not a copy
-  of it. Okkama objects are immutable, so a captured object always answers
-  the same way, and nothing is lost by sharing it.
+  of it. Capturing preserves the object, including any authority it has over
+  changing state. A captured `Atomic` or resource can answer differently later;
+  the snapshot rule fixes the captured value, not the state it can observe.
 - **Reading a field captures the receiver.** `reader()` returns an action
   that reads `count`. The action keeps its `Counter` alive after `reader()`
   returns, as a closure over `self`.
@@ -213,7 +214,7 @@ object that holds an action in a field compares that field by identity too:
 two objects holding the same closure are equal, two holding different but
 identical-looking closures are not.
 
-Futures follow the same identity rule. Whether two functions return the same result for every argument is undecidable in general [@rice1953]. Action values are not map keys: keys are scalars and value objects (Chapter 8).
+Futures follow the same identity rule. Whether two functions return the same result for every argument is undecidable in general [@rice1953]. Action values are not map keys: keys are scalars, enums, value objects and variants of key types (Chapter 8), and a map refuses an action type as its key type.
 
 ## 18.4 Action values as data
 
@@ -268,7 +269,11 @@ receiver `retail`, so calling it later uses that object's rate.
 
   The rule keeps the action's full signature visible at the point where
   the value is made. The same holds for every action value in Okkama
-  (Section 18.3).
+  (Section 18.3). The obligation belongs to the value, not to its first
+  name: `let other = pick;` with no type, an array `[retail.of]` with no
+  written element type, a branch or a generic result that passes the
+  value on, can be called only after a written action type, at a `let`,
+  a parameter, a field, an element type or a result.
 - **It carries its receiver.** `rules["wholesale"]` computes with
   `wholesale`'s rate, 9, though `Report` never sees a `Price`. The receiver
   is borrowed like any capture (Section 18.2), and an action whose
@@ -372,8 +377,8 @@ right where it is used. The guidance that falls out of the language:
   object can have successors.
 
 *Elegant Objects* argues for objects everywhere [@bugayenko2016], and Okkama
-mostly agrees: there are no free functions, so a closure is always created by
-some object's action and usually handed to another object. The anonymous
+mostly agrees: a closure is created inside an action (including `main`) or
+an initializer and is often handed to an object. The anonymous
 action is the escape hatch for behaviour too small to name.
 
 Closures also carry authority. An action that can write to a log, created
@@ -392,22 +397,22 @@ it is rejected even when the closure is created inside an async action:
 
 The closure is an action of its own, and a synchronous one, so the `await`
 has no async action around it. Behaviour that has to wait is therefore
-passed as an object that does a role with an async action, and closures
-stay on the synchronous side:
+passed through a named async action, either on an object doing a role or as
+an async bound-action value (Section 18.5). Anonymous closures stay synchronous:
 
 {{example:18-async}}
 
 `Loader` takes both kinds. Its source is a `Fetching`, a role with an async
 `fetch`; its label is a plain `(string) is string`. In `load` the closure
-runs after the `await`, with the `prefix` it captured in `main`, and nothing
-it holds can have changed during the wait, because what it holds are values.
-This is where the snapshot rule pays off: a closure that is called across an
-`await` needs no thought about what other tasks did in the meantime.
+runs after the `await`, with the immutable string `prefix` it captured in
+`main`. That string stays the same during the wait. A closure capturing an
+`Atomic` or a resource still needs to account for changes made through that
+shared authority by other tasks.
 
-The restriction keeps every suspension point in one kind of place: an
-`await` inside a named `async` action, whose declaration says that it waits
-(Chapter 20). A type such as `(int) is int` promises that calling the value
-does not suspend. Kotlin draws the same line in its types with `suspend`
+Explicit `await` belongs to a named async action or an `async destroy`;
+scope exit can also wait implicitly for async cleanup (Chapter 20).
+A type such as `(int) is int` promises that calling the value does not
+suspend. Kotlin draws the same line in its types with `suspend`
 function types, and JavaScript with `async` functions, but both also allow
 anonymous functions that suspend; Okkama does not.
 
@@ -538,7 +543,7 @@ successors, or in a `Cell` (Chapter 13). Exact function types without
 variance sometimes need a small wrapper action.
 
 In return, a closure is predictable. What it captures is visible at the
-place it is written, nothing it holds can change behind its back, and its
+place it is written, rebinding an outer name cannot replace a capture, and its
 type is the line that declares it. A closure is a small immutable object
 that the language writes for you, and that keeps closures inside Okkama's
 object model instead of opening a second, functional one beside it.

@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.operators.right-operand-any-box-rejected.control",
+  "title": "a right operand already of type any is accepted",
+  "purpose": "Control: the value entered any at the typed let.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.OPERATOR-ROLES",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "2\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1477 from the cited ruling",
+    "expected_basis": "#215: the operand has exactly the declared type any."
+  },
+  "status": "mandatory"
+}

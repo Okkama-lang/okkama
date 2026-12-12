@@ -86,7 +86,7 @@ pub enum Type {
 
 /// Закрытый перечень intrinsics `okkama-rs` (§14.2): действия объектов std,
 /// чьё состояние держит рантайм (`async/*`, параллельные `map` и другие).
-pub const INTRINSICS: [&str; 97] = [
+pub const INTRINSICS: [&str; 99] = [
     "okkama.map.ParallelMapWorkers.bound",
     "okkama.map.ParallelMapWorkers.close",
     "okkama.timeout.Within.outcome",
@@ -184,6 +184,10 @@ pub const INTRINSICS: [&str; 97] = [
     "okkama.channel.Sending.new",
     "okkama.channel.Receiving.new",
     "okkama.cancellation.CancellationToken.new",
+    // #1475: a call through a role or a bound action on an unfinished object
+    // is refused before its arguments (`lowering::ctx::OBJECT_READY`).
+    "okkama.object.ready",
+    "okkama.closure.ready",
 ];
 
 /// Наблюдение и отмена Future (§13.2).

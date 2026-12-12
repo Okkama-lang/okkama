@@ -596,7 +596,23 @@ function f4 "main" {
 }
 entry f4
 "#));
-    assert!(index.result.as_ref().unwrap_err().contains(crate::texts::ARRAY_INDEX), "{index:?}");
+    // #1470: the index and the length, the same on both engines (`engines` compares them).
+    assert!(index.result.as_ref().unwrap_err().contains("Array index out of bounds: index 3, length 2"), "{index:?}");
+    // A big index (past the tagged-small range) is named whole.
+    let big = engines(&program(types, declarations, r#"
+function f4 "main" {
+    registers [t0, t5, t0, t0]
+    params []
+    result t0
+    0: const r0, int 3
+    1: const r3, int 99999999999999999999999
+    2: arr.new r1, [r0]
+    3: arr.get r2, r1, r3
+    4: ret r2
+}
+entry f4
+"#));
+    assert!(big.result.as_ref().unwrap_err().contains("Array index out of bounds: index 99999999999999999999999, length 1"), "{big:?}");
     let case = engines(&program(types, declarations, r#"
 function f4 "main" {
     registers [t0, t6, t0]

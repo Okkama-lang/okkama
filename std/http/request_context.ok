@@ -13,7 +13,7 @@ module http/request_context v1.0.0;
 // the wire (#1281): a request log written from that report says what the
 // client got, not what the handler returned.
 
-import "http/exchange" take ExchangeDetails;
+import "http/exchange" take ExchangeDetails, PlainHttpHasNoTls;
 import "net/stream" take ConnectionEndpoints;
 import "net/endpoint" take IpEndpoint;
 import "net/tls" take TlsDetails;
@@ -21,6 +21,9 @@ import "async/cancellation" take Cancelling;
 import "async/atomic" take Atomic;
 import "http/status" take Status;
 import "error" take InvalidArgument;
+import "http/version" take HttpVersion;
+import "net/ip" take IpAddress;
+import "async/cancellation" take Cancellation;
 
 // How one exchange ended on the wire, as the server knows it (#1281).
 enum ExchangeEnd = (
@@ -191,4 +194,73 @@ hidden object HttpContextParameters {
     parameters() is %string:string {
         origin;
     }
+}
+
+// A context over plain TCP for the tests of this module.
+hidden object ContextProbe {
+    ContextProbe() {}
+
+    context() is HttpRequestContext {
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(IpAddress("127.0.0.1"), 8080),
+            remote: IpEndpoint(IpAddress("127.0.0.1"), 40000)
+        );
+        HttpRequestContext(
+            ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            Cancellation().cancelling(),
+            ["id": "7"]
+        );
+    }
+}
+
+// Records what it was told, or throws.
+hidden object EndRecorder does ExchangeWatching {
+    has seen is Atomic<@ExchangeEnd>;
+    has failing is bool;
+
+    EndRecorder(failing is bool) {
+        self.failing = failing;
+        seen = Atomic([]);
+    }
+
+    ended(end is ExchangeEnd) is void {
+        seen.replace(seen.value() + [end]);
+        confirm !failing else throw InvalidArgument.because("watcher");
+    }
+
+    count() is int {
+        seen.value().size();
+    }
+}
+
+test "a context gives the transport facts, the route parameters and replaces them whole" {
+    let context = ContextProbe().context();
+    test.ok(!context.secure());
+    test.is(context.endpoints().remote_endpoint().string(), "127.0.0.1:40000");
+    test.is(context.parameters()["id"], "7");
+    test.ok(!context.cancelling().requested());
+    test.throws(PlainHttpHasNoTls) {
+        context.tls();
+    };
+    let routed = context.parameters(["name": "x"]);
+    test.is(routed.parameters()["name"], "x");
+    test.is(routed.parameters().size(), 1);
+    test.throws(InvalidArgument) {
+        let refused = context.parameters(["": "empty name"]);
+    };
+}
+
+test "a watcher is told once, even when it joined after the end, and one that throws is ignored" {
+    let context = ContextProbe().context();
+    let early = EndRecorder(false);
+    let bad = EndRecorder(true);
+    context.watch(early);
+    context.watch(bad);
+    context.report(ExchangeEnd.answered(Status.ok));
+    context.report(ExchangeEnd.dropped);
+    test.is(early.count(), 1);
+    test.is(bad.count(), 1);
+    let late = EndRecorder(false);
+    context.watch(late);
+    test.is(late.count(), 1);
 }

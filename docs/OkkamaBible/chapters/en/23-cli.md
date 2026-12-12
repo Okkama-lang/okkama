@@ -99,7 +99,8 @@ three places:
 Values come out typed and with absence spelled out. `call.text("name")` is a
 `Maybe<string>`, so the default is written where the value is used,
 `call.int("top") else 3`, and a value that is present but malformed, such as
-`--top many`, is a `CliFailure` naming the argument's index. Flags are
+`--top many`, is a `CliFailure` whose message names the option,
+`--top: expected an integer`. Flags are
 `bool`. Repeated options come back as an array. Asking for a name that no
 command declares, `call.flag("verbos")`, throws `UndeclaredCliName`: that is
 a mistake in the program, not in the user's arguments, and the module keeps
@@ -208,7 +209,8 @@ name is as close, so `--colour` is just an `unknown option`. The suggestion
 never changes what is accepted: `-top` is still refused.
 
 **A failure of the work**, here a file that does not exist or cannot be
-read, is answered with the file system's own description and exit status 1.
+read, is answered with the `FileError` case, which names the path
+(`tally: FileError.not_found("nowhere")`), and exit status 1.
 `fs/file` has already turned the host's error into a case of `FileError`
 (Section 10.11), so the tool never sees an operating-system code and behaves
 the same on every platform.
@@ -256,12 +258,14 @@ simpler, and is the shape this chapter recommends.
 input whole too, through `Utf8Input(origin: Stdin()).content()`. For a tool
 that counts, this is the simple and honest choice: the result needs every
 line anyway, and the counts are much smaller than the text. Two properties
-of the standard library make it safe:
+of the standard library make decoding and cleanup predictable; whole reads
+still require memory for the input:
 
 - **Decoding is strict.** A file or an input that is not valid UTF-8 is
   refused with the position of the first bad byte. A tool that should read
-  anything can ask for `Stdin(decoding: InputDecoding.lenient)`, which
-  replaces bad bytes with U+FFFD, and say so in its help.
+  anything can instead walk `Stdin(decoding: InputDecoding.lenient)`, whose
+  line reader replaces bad bytes with U+FFFD, and say so in its help.
+  `Utf8Input` remains strict even over that `Stdin` byte source.
 - **Resources close on every path.** The file is closed by `defer` whether
   `lines()` succeeds or throws, and `Utf8Input` is closed the same way
   (Chapter 11).
@@ -309,8 +313,8 @@ The decision belongs at the edge, made once, from facts the program is given:
 
 - `DetectedTerminalCapabilities` decides the colour depth from whether the
   output is a terminal, the environment (`NO_COLOR`, `TERM`) and a policy
-  (`automatic`, `never`, `always`). A pipe and `NO_COLOR=1` both give no
-  colour. A terminal gives what it supports.
+  (`automatic`, `never`, `always`). Under `automatic`, a pipe and
+  `NO_COLOR=1` both give no colour. A terminal gives what it supports.
 - The report is rendered for a depth, so the same `Report` gives plain text,
   coloured text or JSON. The counting code never sees any of this.
 - The facts are passed in. In a real run they come from the terminal session
@@ -359,9 +363,10 @@ safe:
 
 ```okkama
 let interruption = Interruption();
+let tidy = Tidy();
 for files -> file {
     interruption.check();      // throws Interrupted between two files
-    Tidy(file).applied();
+    tidy.applied(tidy.planned(file));
 }
 ```
 
@@ -388,7 +393,8 @@ environment the same way `tally`'s tests pass prepared sources.
 
 - `Environment(values: …)` is a snapshot that contains exactly the given
   variables and nothing of the process, so each case in the example is
-  isolated. A real program passes `Environment()`, read once in `main`.
+  isolated. A real program constructs `Environment()` in `main`, copying the run's
+  host-session snapshot.
 - The precedence is one expression: `call.int("top") else
   (environment.maybe("TALLY_TOP").int() else 3)`. Each `else` is the next
   layer down, and the order can be read off the line.
@@ -446,10 +452,12 @@ tally.ok -o tally.spb` compiles it into a bytecode file that
 `okkama exec` runs without recompiling (Chapter 19 covers modules, packages
 and their versions). The program is the same either way. Its behaviour does
 not depend on how it was started. Next to `tally.spb` the build writes
-`tally.spb.map`, the places of the program's code in its source files (named
-relative to the project, with no source text). With the map beside the file,
-`okkama exec` reports a failure with its source line and call stack, as
-`okkama run` does; without it, the stack names the functions only.
+`tally.spb.map`, the places of the program's code in its source files
+(project files named relative to the directory the build ran in, std files
+relative to the std directory, with no source text). `okkama exec` uses the
+map only when its digest matches the bytecode, and shows a source line only
+when it can read a file with the built digest. A matching map supplies source
+positions and the call stack; without it, the stack names the functions only.
 
 ## 23.13 What the design costs
 
@@ -470,7 +478,6 @@ difference is in what the extra lines buy:
 
 Two costs remain. Reading whole files holds the text in memory, which is the
 right trade for a counter and the wrong one for a filter (Section 23.7). And
-the successor style rebuilds a `Tally` for every line. For text in the
-megabytes this is fast enough. For gigabytes, a tool would count in larger
-steps or stream and keep only the counts, still without mutating anything it
-shares.
+the successor style rebuilds a `Tally` for every line. A tool meant for very
+large inputs would count in larger steps or stream and keep only the counts,
+still without mutating anything it shares.

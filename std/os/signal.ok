@@ -243,3 +243,12 @@ test "a process interruption sees no signal until one comes, and closes once" {
         let none_taken = ProcessSignals(signals: []);
     };
 }
+
+test "a Signaling source tells what arrived and closes once" {
+    let source is Signaling = ProcessSignals(signals: [CaughtSignal.hangup]);
+    test.ok(!source.closed());
+    test.is(source.arrived(), Maybe<CaughtSignal>.none);
+    source.close();
+    source.close();
+    test.ok(source.closed());
+}

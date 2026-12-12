@@ -51,10 +51,10 @@ them.
 | Expected failure | file not found, bad input, refused connection | the caller | error enum, `throw`, typed `catch` |
 | Bug | index out of bounds, broken invariant | the developer, after reading the report | `panic`, `confirm`, runtime error: uncatchable |
 | Exhaustion | step, memory or time budget spent | whoever started the run | budget stop: uncatchable, not a failure of the program |
-| Cancellation | the task that awaited this work went away | the scheduler | `Cancelled` (Chapter 20) |
+| Cancellation | the task that awaited this work went away | the scheduler and the awaiting caller | `Cancelled` (Chapter 20) |
 
-The first row is the only one where code *inside* the program can do
-better than stop. A mechanism that treats all four rows alike — a single
+Expected failures and cancellation of awaited work can be handled inside
+the program; bugs and budget stops cannot. A mechanism that treats all four rows alike — a single
 `catch (Exception e)` that sees an out-of-bounds index and a missing file in
 the same variable — invites code that "handles" a bug by logging it and
 carrying on with corrupted state. Okkama's split is the table above turned
@@ -89,17 +89,17 @@ may throw, and the compiler verifies that each one is caught or passed on
 usual complaint is that signatures fill with exception types that change with
 the implementation, and callers wrap or swallow them to make the compiler
 quiet. Java also kept a second, unchecked family, `RuntimeException` and
-`Error`. That is CLU's distinction again, though a handler catching
-`Exception` sees both.
+`Error`. A handler catching `Exception` sees checked exceptions and
+`RuntimeException`; `Error` is outside that class.
 
 **Errors as values.** Go returned to return values, but as a convention
 rather than an accident: a function returns `(result, error)`, and the
 caller checks `err != nil`. Rob Pike's "Errors are values" argues that an
 error is data the program can compute with, not a special control path
 [@pike2015]. The cost is repetition, and the old weakness of return codes:
-nothing forces the check. Rust keeps the value approach but makes it
-impossible to ignore: a fallible function returns `Result<T, E>`, which must
-be unwrapped or propagated with `?`, and a separate mechanism, `panic!`, is
+nothing forces the check. Rust keeps the value approach and warns when a
+`Result<T, E>` is discarded directly; callers inspect it, unwrap it or
+propagate it with `?`, and a separate mechanism, `panic!`, is
 for bugs [@klabnik2023]. Two channels again.
 
 **Let it crash.** Erlang drew the line most sharply. A process that meets a
@@ -173,7 +173,7 @@ Okkama terminates too, for two reasons of its own.
 the import. It asks its `BadAmount`, and only a `.none` answer becomes an
 error. The decision stays with the caller, as with a restart. It is visible
 in the type, travels as an ordinary value and can be faked in a test, and
-no stack is held open while it is made.
+no suspended failure or restart context is needed to make it.
 
 ## 10.4 Bugs are not values: panic and runtime errors
 
@@ -184,7 +184,9 @@ These end the run, whatever `catch` clauses surround them:
   sentence that names the assumption that broke.
 - A bare `confirm condition;` whose condition is false (§10.9).
 - **Runtime errors.** An index or slice out of bounds, division or modulo by
-  zero, a failed narrowing of a role or `any` value. Each is detected during execution and reported as `RuntimeError: …`.
+  zero, a failed narrowing between role types. An `any` cannot be narrowed in
+  Okkama source (Section 4.6). These runtime errors are detected during
+  execution and reported as `RuntimeError: …`.
 
 The run does not simply stop. It *unwinds*: every scope between the failure
 and the top runs its `defer` blocks and destroys the resources it owns, in
@@ -211,9 +213,10 @@ Stack trace (most recent call first):
 ```
 
 A runtime error looks the same, with `RuntimeError:` in place of `Panic:`.
-An index past the end prints `RuntimeError: Array index out of bounds`, and
-`7 % d` with `d` zero prints `RuntimeError: Modulo by zero`, each with the
-offending expression underlined.
+An index past the end prints
+`RuntimeError: Array index out of bounds: index 3, length 3` (the index and
+the array's length), and `7 % d` with `d` zero prints
+`RuntimeError: Modulo by zero`, each with the offending expression underlined.
 
 Why not let the program catch these? Because a caught bug is a hidden bug.
 A handler that catches an out-of-bounds index has no way to know which
@@ -222,7 +225,7 @@ practice such a handler logs the error and lets the program carry on with
 that state. That is the pattern Yuan et al. found at the root of
 catastrophic failures. Stopping preserves the evidence. A long-running
 service that must survive its own bugs does what Erlang does: it runs the
-risky work in a separate unit (a task or a worker process) and lets the
+risky work in a separate worker process and lets the
 supervising code react to the unit's death, not to the bug inside it.
 
 ### Stubs: code not written yet
@@ -353,7 +356,7 @@ import can report, including "a line was bad" as a case that carries the
 
 `throw` raises an expected failure. It takes an error enum value, an
 `Error` reference — usually a caught error being passed on — or a
-`NativeFailure`:
+`NativeFailure` or `Cancelled`:
 
 ```okkama
 throw LineError.blank(number);
@@ -382,6 +385,20 @@ The `try` yields an `int`. The `catch` body never yields, because it throws.
 `confirm condition else throw value;` (§10.9) is the guarded form, and it is
 how most errors are raised in practice: a check, and the failure if the
 check does not hold.
+
+`throw` may also be the fallback of a lookup. After a `Maybe`, an index or a
+key, `else throw` fails with the program's own error where the value is
+missing, and gives the value where it is there:
+
+```okkama
+let price = prices[name] else throw Shop.unknown(name);
+let first = lines[0] else throw LineError.blank(1);
+```
+
+The fallback is evaluated only when the value is missing, as every `else`
+is (§9.7). `else panic "…"` is the same form for a value whose absence is a
+bug. Before 0.7.3 an index or a key rejected `else throw` as a syntax error
+(issue #1267).
 
 ## 10.7 try and catch
 
@@ -413,10 +430,13 @@ The rules:
   their payloads bound positionally, `_` for an ignored field:
   `catch LedgerError.overdraft(account, short) { … }`. A case of the right
   enum that does not match the pattern goes on to the next clause of the
-  same `try`. Patterns are one level deep. `catch LedgerError.line(LineError.shape(line, text))`
-  is rejected with `Expected a binding or _ in variant pattern`, so a nested
-  cause is taken apart with a `match` in the clause body, as `report` does in
-  the opening example.
+  same `try`. A clause's pattern is one level deep, names and `_` only:
+  `catch LedgerError.line(LineError.shape(line, text))` and
+  `catch Http.status(404)` are rejected with `Expected a binding or _ in
+  variant pattern`, so a nested cause or a payload value is taken apart with
+  a `match` in the clause body, as `report` does in the opening example. A
+  `match` case can nest and take literals (Chapter 16); a `catch` clause
+  cannot.
 - **Source order.** Clauses are tried top to bottom, and the first that fits
   wins. A failure no clause fits leaves the `try` unchanged, with its type,
   value and origin.
@@ -445,8 +465,9 @@ spelling of the same idea, and it would run in a different scope from the
 code it cleans up after.
 
 **No guards.** A clause cannot add a condition (`catch e is DbError if
-e.retryable()`). The condition belongs in a case of the error enum, where
-the thrower decides it once, not in each handler.
+e.retryable()` is a syntax error), though a `match` case can (Section 9.4).
+The condition belongs in a case of the error enum, where the thrower decides
+it once, not in each handler.
 
 ## 10.8 Causes
 
@@ -469,13 +490,14 @@ handling another one keeps the handled error as its *cause*, with its value,
 origin and stack. This happens whether or not the new error mentions the old
 one, so a `catch` that throws a less detailed error does not lose the
 evidence. It also holds after an `await`. The link is diagnostic: the
-program cannot read it, but the report of an uncaught failure prints it:
+program cannot read it, but the report of an uncaught failure prints it,
+after the failure's own location and stack, with the place where the cause
+was raised (the whole report is in §10.15):
 
 ```text
-OrderError: OrderError.failed(7)
 Caused by:
   StoreError: StoreError.closed
-  --> uncaught.ok:10:56
+   --> uncaught.ok:8:31
 ```
 
 A `catch` body that completes normally leaves no link behind, so a later,
@@ -493,7 +515,7 @@ code should not be able to hide it. Section 11.14 works through an example.
 `confirm` states a condition the code relies on. It is Okkama's form of the
 assertions of Design by Contract, in which preconditions, postconditions and
 invariants are part of the program's text, not of its comments [@meyer1992].
-There are three forms, one per failure channel:
+There are three forms, with different failure reports:
 
 ```okkama
 confirm items.size() == 3;                            // a bug if false
@@ -565,7 +587,7 @@ provider reports a failure as a `NativeFailure` with a stable `domain`
 `operation` that failed and a diagnostic `message`:
 
 ```okkama
-try { open(path, 1, 0); }
+try { stat(path_encode(path)); }   // natives of std's runtime/fs
 catch failure is NativeFailure {
     failure.domain();     // "core.fs"
     failure.code();       // "not_found"
@@ -573,9 +595,9 @@ catch failure is NativeFailure {
 }
 ```
 
-Code should branch on `domain` and `code` only. Raw `errno` values, host
-exception classes and localized OS messages never become language values,
-so a program behaves the same on macOS and Linux.
+Code should branch on `domain` and `code` only. Raw `errno` values and host
+exception classes are not exposed as the error categories. Localized OS text
+can appear in `message`, so portable branching uses the stable domain and code.
 
 Most programs never see a `NativeFailure` directly. The standard library
 catches it at the boundary and rethrows a typed error that belongs to the
@@ -629,7 +651,7 @@ budget would be spent again by the cleanup.
 
 Budget stops are observed at these points:
 
-- every step, function entry and loop iteration;
+- function entries and loop iterations (the counted steps);
 - inside a long sort;
 - between the rounds of a PBKDF2 derivation.
 
@@ -666,25 +688,33 @@ process, supervised from outside (Chapter 21).
 An error that no `catch` handles unwinds the whole run like a panic: cleanup
 runs scope by scope, and the process exits with status 1. The report
 starts with the error's type and `text()`, then gives the location of the
-`throw`, the cause chain and the call stack:
+`throw` and the call stack, and then the cause chain, each cause with its
+own location and stack:
 
 ```text
 OrderError: OrderError.failed(7)
-Caused by:
-  StoreError: StoreError.closed
   --> uncaught.ok:10:56
    |
 10 |         try { self.save(id); } catch e is StoreError { throw OrderError.failed(id); }
    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Stack trace (most recent call first):
   at Orders.place (uncaught.ok:10:56)
-  at main (uncaught.ok:14:17)
+  at main (uncaught.ok:15:5)
+Caused by:
+  StoreError: StoreError.closed
+   --> uncaught.ok:8:31
+    |
+  8 |     save(id is int) is void { throw StoreError.closed; }
+    |                               ^^^^^^^^^^^^^^^^^^^^^^^^
+  Stack trace (most recent call first):
+    at Orders.save (uncaught.ok:8:31)
+    at Orders.place (uncaught.ok:10:15)
 ```
 
 `main` returns the exit status of a successful run, and it must be in
-0–255. A larger value is reported as `RuntimeError: main() must return an
-int in 0..255, got N`, so the success channel and the failure channel stay
-apart here too.
+0–255. Any other value ends the run with status 1 and the run-time report
+`RuntimeError: main() must return an int in 0..255, got N`, so the success
+channel and the failure channel stay apart here too.
 
 ## 10.16 Designing an error vocabulary
 
@@ -767,7 +797,7 @@ The two channels are a strong opinion, and opinions cost something.
   programmer writes a case.
 - **No catch-all.** Code that really means "any expected failure" writes
   `catch e is Error`, and code that wants to survive bugs has to put the
-  risky work in a separate task or process. That is more structure than a
+  risky work in a separate process. That is more structure than a
   `catch (Throwable t)`. Okkama counts it as a feature; a programmer who
   needs a quick script may not.
 - **Signatures do not say what an action throws.** CLU and Java's checked
@@ -779,11 +809,11 @@ The two channels are a strong opinion, and opinions cost something.
   fill.
 - **Errors cannot carry objects.** An error that would naturally hold the
   request that failed must hold the request's identifying values instead.
-- **Patterns are one level deep.** A nested cause is taken apart with a
-  `match` in the clause body.
+- **`catch` patterns are one level deep.** A nested cause is taken apart
+  with a `match` in the clause body.
 - **The runtime cause chain is for reports only.** A program cannot walk
   it. A cause the program must inspect has to be a payload.
-- **No named handlers yet.** A handler shared by several `try` blocks has to
+- **No named handlers.** A handler shared by several `try` blocks has to
   be an action called from each clause. Named catch handlers were proposed
   and declined as too magical
   ([#148](https://github.com/Okkama-lang/okkama/issues/148)).
@@ -793,7 +823,7 @@ Against these costs stands what the design removes:
 - handlers that swallow bugs;
 - exception hierarchies that grow with the implementation;
 - `finally` blocks that clean up in the wrong scope;
-- error messages that differ between platforms;
+- branches that depend on platform-specific error numbers;
 - the guess, at every `catch`, about what might arrive there.
 
 The next chapter takes up the other half of the story: what runs when a

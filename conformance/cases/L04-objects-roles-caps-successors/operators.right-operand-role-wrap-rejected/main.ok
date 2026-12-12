@@ -1,0 +1,21 @@
+module ocs/operator_operand v1.0.0;
+
+import "io/stdout" take Stdout;
+import "operators" take Adding;
+
+role Valued { value() is int; }
+
+object Coin does Valued {
+    Coin();
+    value() is int { 1; }
+}
+
+object Purse does Adding<Valued, int> {
+    Purse();
+    plus(other is Valued) is int { other.value() + 10; }
+}
+
+main() is int {
+    Stdout().writeln((Purse() + Coin()).string());
+    0;
+}

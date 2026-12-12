@@ -751,3 +751,25 @@ async test "a slow child does not hold up other tasks (#196)" {
     test.ok(seen >= 5);
     test.ok((await child.exit()).success());
 }
+
+async test "streams() hands out the input, the output and the errors of one child" {
+    let process = Process(command: InheritedCommand(
+        program: Path("sh"),
+        arguments: ["-c", "cat; printf 'oops\\nagain\\n' >&2"],
+    ));
+    let streams is ProcessStreams = process.streams();
+    let input is ProcessStreamInput = streams.input();
+    await input.write("one\n", "two");
+    await input.writeln("!");
+    test.ok(!input.closed());
+    input.close();
+    test.ok(input.closed());
+    let output is ProcessStreamOutput = streams.output();
+    let lines is ProcessLines = output.lines();
+    test.is(await lines.next(), Maybe.some("one"));
+    test.is(await lines.next(), Maybe.some("two!"));
+    test.is(await lines.next(), Maybe<string>.none);
+    test.is(await streams.errors().text(limit: 64), "oops\nagain\n");
+    test.ok((await process.exit()).success());
+    process.close();
+}

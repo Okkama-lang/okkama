@@ -6,8 +6,8 @@ of the last twenty years has had to say how. Okkama's answer has four parts. An
 `async` action returns a `Future<T>` instead of a `T`. `await` waits for a
 future inside another async action, and nowhere else. `spawn` starts work that
 runs beside the code that started it. And one cooperative scheduler runs one
-task at a time, so the code between two `await`s of a task is never
-interleaved with anybody else's.
+task at a time. Waiting lets other tasks run; `spawn` also enters a new task
+immediately, and leaving a scope can wait for an `async destroy`.
 
 Here is the smallest async program worth reading:
 
@@ -68,8 +68,8 @@ The rules around `await` are few:
   dropped, since the task already runs.
 
 The call is lazy. That choice decides more than it seems to. A lazy future
-that nobody awaits costs one object and runs no code, so returning one from an
-action is free, and an action can build several and decide later which to
+that nobody awaits still holds its receiver and arguments but does not run
+its body. An action can build several and decide later which to
 await. A future that starts when it is created would already be running by
 then, and the caller would own a task it may not want. `spawn` is the explicit
 way to start one now (Section 20.4).
@@ -134,14 +134,15 @@ suspends, and only then does the woken task get its turn:
 
 {{example:20-wake}}
 
-`main: after set` comes before `waiter: woke`. So the code
-of a task between two suspension points is never interleaved with another
-task's code. A task can read some state, decide, and write the result
-without a lock, as long as it does not `await` in between. Every `await` is a
-point where the world may have changed; nothing else is.
+`main: after set` comes before `waiter: woke`. Waking alone does not interrupt
+the current task. A task can read some state, decide, and write the result
+without another task intervening, provided it neither suspends nor starts
+another task in between. Besides explicit `await`, scope exit may suspend
+for `async destroy` (Section 20.9); `spawn` enters its new task immediately.
 
-This is the guarantee asyncio, JavaScript, Trio and Kotlin's coroutines give,
-and it is what makes cooperative concurrency easier to reason about than
+This is the single-thread scheduling model of asyncio, JavaScript and Trio;
+Kotlin's coroutines depend on their dispatcher. Predictable suspension points
+make cooperative concurrency easier to reason about than
 threads.
 
 Two kinds of start stay immediate. `spawn` runs the new task at once, until
@@ -183,8 +184,9 @@ one timing and keep it.
 ## 20.4 `spawn`: work that runs beside its starter
 
 `spawn` takes a call of an object's action and starts it now. Its result is
-the same `Future<T>` the call would have returned, so `await` collects it
-later; there is no second type for a running task, and no
+a `Future<T>` of the action's result: the ordinary future for an async call,
+or a worker future for a synchronous call. `await` collects it later;
+there is no second type for a running task, and no
 `Future<Future<T>>`. What `spawn` starts depends on the action:
 
 - **An async action** becomes a task of the current run. It shares the
@@ -347,7 +349,8 @@ an `Atomic` (Section 20.8), a single cell replaced whole; a counter, a cache
 or a repository that several tasks update is not written to by all of them.
 They send each other values. `async/channel` provides `Channel<T>`, a bounded FIFO
 of values of one type, and two capabilities over it: `Sending<T>`, which can
-only send, and `Receiving<T>`, which can only receive.
+send but not receive, and `Receiving<T>`, which can receive but not send.
+Either endpoint can also close the channel.
 
 {{figure:state-owner|Figure 20.2. The state owner: tasks send commands through a channel to the one task that holds the state.}}
 
@@ -385,6 +388,11 @@ The rest of a channel's contract is short:
   and then `item()` throws `ChannelClosed` too;
 - dropping an endpoint does not close the channel, and neither does the
   failure of a task that used it. The owner closes it, usually in a `defer`;
+- a value nobody received is destroyed once, with the channel, when nothing
+  outside the channel's messages can reach it any more: usually when the
+  scope that made the channel closes. An endpoint that a child outliving that
+  scope holds keeps the unread values until the child's group closes, or, for
+  a spawned task, until the end of the program (Section 20.9);
 - cancelling a task blocked in `send` or `item()` ends its wait,
   and the next value goes to the next waiter. A hand-off that the other side
   has already committed is finished and not undone: the cancelled task's
@@ -443,7 +451,7 @@ owns them all. `async/collect` and `async/timeout` provide them:
   waits for what the courier actually does. Here the cancellation stops it:
   its cleanup runs (`courier: request withdrawn`), and then `TimedOut` is
   thrown. `TimedOut` means that the deadline's cancellation stopped the
-  courier, with the one exception named below. A courier that settled before `Within` saw its timer, one that
+  courier, with the two exceptions named below. A courier that settled before `Within` saw its timer, one that
   finishes anyway because its last `await` had already finished when it was
   cancelled (Section 20.5), and one that catches the `Cancelled` and returns
   a fallback or throws keep their outcome: `Within` returns the value or
@@ -589,9 +597,12 @@ carrying anything:
 - `Barrier` (`async/barrier`) releases a group of tasks together, once the
   last of them has arrived.
 - `Atomic<T>` (`async/atomic`) is a cell with `value()`, `replace()` and
-  `compare_and_replace()`. It is the one place in the standard library where a
-  value can be changed in place, and it exists for coordination, not for
-  application state: a counter of active tasks, a flag that a loop polls.
+  `compare_and_replace()`. It is the one value that several tasks can share
+  and change in place (a `Cell` changes in place too, but never leaves its
+  frame, Section 18.6), and it exists for coordination, not for application
+  state: a counter of active tasks, a flag that a loop polls.
+  `compare_and_replace()` compares, so calling it needs a `T` that compares
+  (Section 17.6).
 - `Cancellation` (`async/cancellation`) is a token that long synchronous
   loops check between steps, because cancellation reaches a task only at a
   suspension point and a loop that never suspends would never see it.
@@ -601,11 +612,10 @@ A lock holds across a suspension:
 {{example:20-lock}}
 
 `b` asks for the guard while `a` holds it, and waits. `a`'s `defer` closes
-the guard when `a` leaves, and only then does `b` enter. The guard must be
-closed explicitly: it is not a resource with a `destroy`, and a guard left
-open keeps the lock held after its task has ended. `defer guard.close()`
-right after taking it is the idiom, and the same holds for a semaphore's
-permit.
+the guard when `a` leaves, and only then does `b` enter. The guard is a
+resource: its `destroy` closes it when its owner leaves, even without an
+explicit `defer`. Calling `close()` releases it earlier and is idempotent;
+the same holds for a semaphore's permit.
 
 A semaphore admits up to *n* at once:
 
@@ -668,6 +678,14 @@ when it closes (issue #154):
 - The cleanup is *shielded*: cancellation does not interrupt it. The job's
   future settles only after the lease has been returned, so `await job`
   throws `Cancelled` after `lease: returned to the pool`, never before.
+
+Shielding belongs to `async destroy`. A `defer await` (Section 11.3) is
+ordinary code of the task: a cancellation that arrives while it waits is
+delivered at that `await`, the deferred work stops there, and the task ends
+`Cancelled`. Cleanup that must finish whatever happens belongs in an `async
+destroy`. And a cancellation that arrives after the body has produced its
+value, while only its scope's `async destroy` still runs, changes nothing: the
+destroy finishes and the task keeps its value.
 
 An `async destroy` can only belong to an object owned by an async scope. A
 synchronous action cannot await, so it cannot own an object whose cleanup
@@ -791,8 +809,8 @@ the same way.
 
 ### What in the standard library is async
 
-About a hundred std modules have async actions, and they are where a program
-waits for the world:
+More than a hundred std modules have async actions, and they are where a
+program waits for the world:
 
 - **networks**: `net/tcp`, `net/udp`, `net/unix`, `net/tls`, `net/dns`, and
   `net/tcp_racing`, which races connection attempts to several addresses;
@@ -806,9 +824,9 @@ waits for the world:
 
 Reading and writing ordinary files, JSON, text and everything that only
 computes are synchronous: they do not wait for anything another task could
-use the time for. The standard library is due to be rewritten (planned for
-0.7.0), and which of its operations suspend is one of the things the rewrite
-will decide again; the language rules of this chapter do not depend on it.
+use the time for. Which operations of the library suspend is the library's
+decision and may change between releases; the language rules of this chapter
+do not depend on it.
 
 ## 20.11 Async in roles, generics and tests
 
@@ -930,8 +948,8 @@ task that reads from one channel and writes to the next.
   down the pipeline: the source finishes and closes `numbers`, `Square` sees
   `ChannelClosed`, leaves its loop and closes `squares`, and `Total` returns
   its sum.
-- The channels hold one value each. The source can be at most a value or two
-  ahead of the consumer; when `Total` is slow, `send` suspends the stages
+- The channels hold one buffered value each. Values being processed or sent
+  by stages are additional; when `Total` is slow, `send` suspends the stages
   behind it. That is backpressure, and it needs no code: the bound of the
   channel is the policy.
 - The interleaving of `source: sent` and `total: got` looks irregular, but it
@@ -1008,8 +1026,8 @@ cannot come, and the process hangs.
 | A call starts the work | no (lazy) | yes | yes | no (coroutine) | no (lazy) | `async {}`: yes | `go`: yes |
 | Outcome kept, awaitable again | yes | yes | yes | Task: yes | no | `Deferred`: yes | — |
 | Wait only in async code | yes | yes | yes | yes | yes | `suspend` only | no colour |
-| Runs between suspension points without interleaving | yes | no (thread pool) | yes | yes | depends on executor | depends on dispatcher | no |
-| Cancelling a waiter cancels what it waits for | yes (#147) | no | no | yes | dropping a future | yes (scope) | no |
+| Runs between suspension points without interleaving | waking does not interrupt; `spawn` starts immediately | no (thread pool) | yes | yes | depends on executor | depends on dispatcher | no |
+| Cancelling a waiter cancels what it waits for | its own, unshared future (#147) | no | no | yes | dropping a future | yes (scope) | no |
 | Children outlive their scope | spawned only | yes | yes | without TaskGroup | yes (`spawn`) | no | yes |
 | Parallelism | process workers | threads | workers | processes, threads | threads | threads | threads |
 | Lost failure | fails the run | unobserved-task event | `unhandledrejection`; Node.js exits | "never retrieved" log | `#[must_use]` warning | cancels the scope | a panic ends the program |
@@ -1030,14 +1048,14 @@ an effect: the place where the rest of the program may change things.
 - **No cancellation in synchronous code.** Cancellation is delivered at a
   suspension point. A long synchronous loop sees it only if it checks a
   `Cancellation` token.
-- **Parts of std are still synchronous.** Since 0.5.5 a server reads rooted
+- **Some std I/O is synchronous.** Since 0.5.5 a server reads rooted
   files off the program's thread (issue #121), a child process's pipes are
   asynchronous (issue #196), and CSV streams are walked with `for await`
   (issue #204). Since 0.6.2 the I/O decorators have asynchronous forms such
   as `LimitedAsyncReading` (issue #131), several channels are waited on with
-  `SelectedReceiving` (issue #509), and nine cleanup guards of the HTTP and
-  TCP modules are `async destroy` objects (issue #329). Other modules still
-  read and write synchronously.
+  `SelectedReceiving` (issue #509), and cleanup guards of the HTTP and
+  TCP modules are `async destroy` objects (issue #329). The other modules
+  for ordinary files still read and write synchronously.
 
 ## 20.16 What this design costs
 
@@ -1050,11 +1068,12 @@ only way to use two cores is a worker process, which copies its arguments and
 its result and cannot share objects. Structured await costs a waiting caller
 the time the child takes to clean up when it is cancelled.
 
-A suspended task holds a few hundred bytes; ten thousand waiting tasks are
-cheap. The values those tasks retain still count: a task holding a large
-collection keeps that collection alive while it waits.
+A suspended task keeps what it holds: a task holding a large collection
+keeps that collection alive while it waits.
 
-What they buy is a program in which every point where other code can run is
-written down as `await`, in which no child that a task waits for outlives it,
+What they buy is a program with explicit `await` and `spawn`, and declared
+`async destroy` cleanup at scope exit, in which a task settles the awaited
+work it started and still owns unshared,
 in which a failure cannot disappear, and in which the scheduling rules
-determine the order of output.
+determine the order of ready tasks. External I/O can still determine which
+task becomes ready first.

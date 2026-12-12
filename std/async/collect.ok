@@ -292,3 +292,54 @@ async test "a repeated results() collects the settled inputs again" {
     test.is(await described.results(kept), "failed");
     test.is(await described.results(kept), "failed");
 }
+
+async test "the first success ignores failures, and fails when all fail" {
+    let gate = Event();
+    let input = CollectedInput(gate: gate);
+    let mixed is @Future<int> = [input.fails(), input.value(3)];
+    let attempts is FirstSuccessful<int> = FirstSuccessful(origins: mixed);
+    gate.set();
+    test.is(await attempts.outcome(), 3);
+    let failing is @Future<int> = [input.fails(), input.fails()];
+    test.is(
+        try {
+            await FirstSuccessful(origins: failing).outcome();
+            "won";
+        }
+        catch error is Error {
+            "failed";
+        },
+        "failed"
+    );
+    let nothing is @Future<int> = [];
+    test.is(
+        try {
+            await FirstSuccessful(origins: nothing).outcome();
+            "won";
+        }
+        catch error is NoFutures {
+            "none";
+        },
+        "none"
+    );
+}
+
+async test "completions are handed out in settlement order and counted down" {
+    let events is @Future<Event> = [Event(ready: true).wait(), Event(ready: true).wait()];
+    let stream is FutureCompletions<Event> = FutureCompletions(origins: events);
+    test.is(stream.remaining_count(), 2);
+    test.ok((await (await stream.completion())).ready());
+    test.is(stream.remaining_count(), 1);
+    await stream.completion();
+    test.is(stream.remaining_count(), 0);
+    test.is(
+        try {
+            await stream.completion();
+            "more";
+        }
+        catch error is NoFutures {
+            "none";
+        },
+        "none"
+    );
+}

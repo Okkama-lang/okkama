@@ -1186,6 +1186,16 @@ pub extern "C" fn rt_trap(ctx: *mut Ctx, message: Word) -> Word {
     fail(ctx, runtime, FailureKind::Program(message))
 }
 
+/// `arr.get` outside the array (#1470): the failure names `index` (an int word, small or big) and `length`. Only the
+/// cold branch of the bounds check calls it.
+#[cold]
+#[inline(never)]
+pub extern "C" fn rt_index_trap(ctx: *mut Ctx, index: Word, length: u64) -> Word {
+    let (ctx, runtime, _held) = unsafe { runtime(ctx) };
+    let message = crate::texts::array_index(&runtime.heap, index, length);
+    fail(ctx, runtime, FailureKind::Program(message))
+}
+
 /// The machine stack ran out at a function entry: the memory budget when it
 /// caps the stack, otherwise the failure `Stack overflow`.
 #[inline(never)]

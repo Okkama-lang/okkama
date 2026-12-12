@@ -35,20 +35,22 @@ common way those operations fail.
 Okkama has no null. The words `null`, `nil` and a bare `none` do not parse;
 the compiler stops with "Null/none/nil values are not part of Okkama v1.0
 syntax", even where `none` would only have been a variable name (Chapter 3).
-`none` exists only as a case, written `Maybe.none` or `.none` in a choice. Instead, each of the five situations has its own construct.
+`none` exists only as a case named after its enum, `Maybe.none` or
+`Presence.none`. Instead, each of the five situations has its own construct.
 
 | Situation | Okkama construct | Chapter |
 |---|---|---|
 | A value that may be absent | `Maybe<T>`: `some(value)` or `none` | this chapter |
 | A lookup that found nothing | an explicit fallback (`map[key] else default`) or `Maybe` | 7, 8 |
 | A failure | a typed error, thrown and caught by type | 10 |
-| A value not yet initialised | impossible: an object exists only after its constructor bound every field | 12 |
+| A value not yet initialised | successful construction requires every field to be bound; calling an action through early `self` before completion fails | 12 |
 | An explicit "clear" next to "leave alone" | `Presence<T>`: `some(value)`, `none`, `missing` | this chapter |
 
-Two of these lines remove the problem rather than represent it. A failure is
-not a value at all: it is a typed error that travels up the call stack to a
-handler that names its type. And an uninitialised field cannot be observed,
-because there is no moment at which an object exists with a field unbound.
+Two of these lines remove the problem rather than represent it. A failure does
+not masquerade as a successful result: its typed error value travels up
+the call stack to a handler that names its type. Successful construction requires bound fields.
+A constructor can expose `self` before it finishes, but calling its actions
+before construction completes fails at run time (Section 12.10).
 
 The remaining cases are values that may be absent, and Okkama gives them a
 type that says so.
@@ -58,13 +60,10 @@ type that says so.
 `Maybe<T>` is an ordinary enum, available without import, with two cases:
 `some(value)` and `none`. An action that may have no answer says so in its
 result type, and a caller cannot use the value without first deciding what to
-do when it is not there. Okkama offers four ways to decide, in increasing
-order of ceremony; the program below uses all four.
-
+do when it is not there. The program below combines four idioms for working
+with absence: fallbacks, matching, nesting and conversion from errors.
 
 {{example:07-maybe}}
-
-{{figure:maybe-exits|Figure 7.1. The four ways out of a Maybe. Each names what happens when the value is absent.}}
 
 1. **`else` gives a fallback.** `users.find(3) else "nobody"` is the value if
    present, the fallback otherwise. The fallback is evaluated only when
@@ -101,9 +100,8 @@ lose exactly that distinction.
 ## 7.4 Where a `Maybe` comes from
 
 A `Maybe` is not something a programmer meets only in their own code. The
-language and the standard library answer with one wherever a question may have
-no answer, and they never answer with a sentinel — no `-1` for "not found", no
-empty string for "not set".
+searches and optional readers below answer with one when a question may have
+no answer, rather than `-1` for "not found" or an empty string for "not set".
 
 {{example:07-sources}}
 
@@ -148,7 +146,7 @@ carries no element type.
 - **Three kinds of fallback.** An expression of the payload type; `throw` with
   an error, when absence is a failure of the caller's contract (Chapter 10);
   `panic` with a message, when absence means the program itself is wrong. These
-  are the only three: `return`, `next` and `last` cannot follow `else`, because
+  are the only three: bare `return`, `next` and `last` cannot follow `else`, because
   a fallback is a value, and control flow that depends on presence is written
   as a `match` or an `if`, where a reader looks for it.
 - **Fallbacks chain.** `book.phone("brian") else office else "no number"`
@@ -165,23 +163,28 @@ applies to it.
 
 - **Equality is structural.** `Maybe.some(3) == Maybe.some(3)` is true, and so
   is `Maybe<int>.none == Maybe<int>.none`. An array of `Maybe` values answers
-  `contains` and `index_of` by the same equality.
+  `contains` and `index_of` by the same equality. Against the written case,
+  `m == Maybe.none` asks only whether `m` is absent, whatever it would hold
+  (Section 4.7). The comparison is symmetric: `Maybe.none == m` asks the same,
+  and the bare case takes its type from `m` on either side.
 - **It can be a field.** An object may hold `has note is Maybe<string>;` for
   data that is genuinely optional, and give it a meaning in one place:
   `shown() is string { note else "(no note)"; }`. Callers ask the object, not
   the field.
-- **It is not a map key.** Map keys must be scalars or key objects (Chapter
-  8); a field `has index is %Maybe<int>:string;` is rejected with "Map key
-  type Maybe<int> is not a scalar key type". A map that needs "no key" as a key is usually two
-  structures: the map and the value for the missing case.
-- **It owns what it holds.** A `Maybe` that holds an object with a `destroy`
-  is that object's owner: the object is destroyed when the `Maybe` goes out of
-  scope, like any other owner (Chapter 11).
+- **It can be a map key.** A variant is a key when every payload of every
+  case satisfies the key-component rules (including `byte`, Section 8.3), so `%Maybe<int>:string` is a map whose
+  keys are `Maybe.some(1)`, `Maybe.some(2)` and `Maybe<int>.none`, in that
+  order: by case, in the order `Maybe` declares them, then by payload. A
+  `Maybe<@int>` is not a key, because an array is not one.
+- **It can carry ownership.** A `Maybe` can carry a newly created resource
+  or transfer it to a caller. Wrapping a borrowed resource does not take
+  ownership away from its existing scope; destruction follows the current
+  owner (Chapter 11).
 
 ## 7.7 `Presence<T>`: three states for updates
 
 Some data needs three states, and the most common example is a partial
-update. When a client sends a JSON PATCH for a user record, each field can
+update. When a client sends a JSON Merge Patch for a user record, each field can
 mean one of three things: set the field to a new value, clear the field, or
 leave it as it is. JSON Merge Patch encodes these as a value, a `null`, and an
 absent key [@rfc7396; @rfc8259]. A language with only null cannot represent the
@@ -193,7 +196,7 @@ exactly this purpose.
 
 {{example:07-presence}}
 
-{{figure:presence|Figure 7.2. Three states of a partial update: set, clear, leave alone.}}
+{{figure:presence|Figure 7.1. Three states of a partial update: set, clear, leave alone.}}
 
 The patch object's `applied` action maps "set" to the new value, "clear" to
 the empty string and "leave alone" to the current value. The compact choice
@@ -308,7 +311,7 @@ absence is behaviour, and an object that implements the role keeps every call
 site simple. Elegant Objects arrives at the same place from the other side:
 never return null, return an object that knows what to do [@bugayenko2016].
 
-What Okkama rejects is the third option, the sentinel: `-1` for "not found",
+These APIs avoid the third option, the sentinel: `-1` for "not found",
 `""` for "not set", `0` for "unknown". A sentinel is a null with a disguise —
 an ordinary value of the type that the reader must remember to treat
 specially. Okkama's searches answer `Maybe` precisely so that no `int` has to
@@ -357,14 +360,14 @@ characters and large in culture: the shortest way to get a value out of a
 
 ## 7.14 Limits
 
-- `Maybe` has no library of combinators such as `map`, `and_then` or `filter`
-  in the language today; chained optional computations are written with
-  `match`, often in its compact form. Whether to add them is an open question:
-  each is convenient, and each is another way to say what `match` already says.
-- A `Maybe` cannot be a map key, and a fallback cannot carry control flow:
-  `else return` and `else next` do not exist. Both are deliberate, and both
-  occasionally cost a few lines.
-- Standard-library APIs are not yet uniform: some modules return `Maybe`,
-  some throw a typed error for a missing value, some take an explicit
-  fallback. The json module's style is the reference the library is being
-  aligned with.
+- `Maybe` has no combinators such as `map`, `and_then` or `filter`; chained
+  optional computations are written with `match`, often in its compact form.
+  Each combinator would be convenient, and each would be another way to say
+  what `match` already says; Section 27.4 keeps the question open.
+- A fallback cannot start with a bare control-flow statement: `else return`
+  and `else next` do not exist. An expression containing a block, such as
+  `if`, can contain control flow; the restriction is on the immediate fallback.
+- Each standard-library API chooses how it reports a missing value: a
+  `Maybe`, a typed error, or an explicit fallback, and its documentation
+  (`okkama man`) says which. Section 27.3 discusses one style for the whole
+  library.

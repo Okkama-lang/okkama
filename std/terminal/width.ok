@@ -184,3 +184,13 @@ test "widths follow the Unicode 17.0 of the clusters" {
     test.is(TruncatedDisplay(origin: "\u{1FACD}ab", width: 2, ellipsis: "").string(), "\u{1FACD}");
     test.is(WrappedDisplay(origin: "a\u{1FACD}", width: 2).string(), "a\n\u{1FACD}");
 }
+
+test "a prefix keeps clusters while they fit; lines wrap at the width" {
+    let prefix is DisplayPrefix = DisplayPrefix(3).added("a", 1).added("本", 2).added("b", 1);
+    test.is(prefix.string(), "a本");
+    let lines is DisplayLines = DisplayLines(3).added("a", 1).added("本", 2).added("b", 1);
+    test.is(lines.string(), "a本\nb");
+    test.throws(InvalidDisplayWidth) {
+        let narrow = DisplayLines(1).added("本", 2);
+    };
+}

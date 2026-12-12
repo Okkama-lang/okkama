@@ -1273,11 +1273,13 @@
     "boundary": {
      "cases": [
       "L03.bound.public-action",
-      "L03.bound.typed-boundary"
+      "L03.bound.typed-boundary",
+      "L03.bound.untyped-alias-call-rejected.control"
      ],
      "mandatory_cases": [
       "L03.bound.public-action",
-      "L03.bound.typed-boundary"
+      "L03.bound.typed-boundary",
+      "L03.bound.untyped-alias-call-rejected.control"
      ],
      "requirement": "required"
     },
@@ -1289,22 +1291,28 @@
     "invalid": {
      "cases": [
       "L03.bound.hidden-action",
-      "L03.bound.untyped-call-rejected"
+      "L03.bound.untyped-alias-call-rejected",
+      "L03.bound.untyped-call-rejected",
+      "L03.bound.untyped-element-call-rejected"
      ],
      "mandatory_cases": [
       "L03.bound.hidden-action",
-      "L03.bound.untyped-call-rejected"
+      "L03.bound.untyped-alias-call-rejected",
+      "L03.bound.untyped-call-rejected",
+      "L03.bound.untyped-element-call-rejected"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
       "L03.bound.hidden-action.control",
-      "L03.bound.public-action"
+      "L03.bound.public-action",
+      "L03.bound.untyped-element-call-rejected.control"
      ],
      "mandatory_cases": [
       "L03.bound.hidden-action.control",
-      "L03.bound.public-action"
+      "L03.bound.public-action",
+      "L03.bound.untyped-element-call-rejected.control"
      ],
      "requirement": "required"
     }
@@ -1699,11 +1707,13 @@
     "normal": {
      "cases": [
       "L04.caps.internal-and-external",
+      "L04.caps.lowercase-name",
       "L04.caps.role-reference-cannot-select.control",
       "L04.caps.unknown-field.control"
      ],
      "mandatory_cases": [
       "L04.caps.internal-and-external",
+      "L04.caps.lowercase-name",
       "L04.caps.role-reference-cannot-select.control",
       "L04.caps.unknown-field.control"
      ],
@@ -1727,11 +1737,13 @@
      "cases": [
       "L04.caps.external-for-imported-owner-name",
       "L04.caps.generic-owner-cap-type",
+      "L04.caps.lowercase-name",
       "L04.caps.ordinary-block-body"
      ],
      "mandatory_cases": [
       "L04.caps.external-for-imported-owner-name",
       "L04.caps.generic-owner-cap-type",
+      "L04.caps.lowercase-name",
       "L04.caps.ordinary-block-body"
      ],
      "requirement": "required"
@@ -2431,6 +2443,7 @@
     "invalid": {
      "cases": [
       "L05.collections.operator-array-map-rejected",
+      "L05.map.key-holds-itself-fails",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-duplicate-int-keys",
       "L05.map.literal-duplicate-string-keys",
@@ -2446,6 +2459,7 @@
      ],
      "mandatory_cases": [
       "L05.collections.operator-array-map-rejected",
+      "L05.map.key-holds-itself-fails",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-duplicate-int-keys",
       "L05.map.literal-duplicate-string-keys",
@@ -7227,12 +7241,14 @@
      "cases": [
       "L01.lex.binding-names.case-sensitive",
       "L01.lex.binding-names.functional-lowercase",
-      "L01.lex.identifiers.minimal"
+      "L01.lex.identifiers.minimal",
+      "L04.rebind.uppercase-local"
      ],
      "mandatory_cases": [
       "L01.lex.binding-names.case-sensitive",
       "L01.lex.binding-names.functional-lowercase",
-      "L01.lex.identifiers.minimal"
+      "L01.lex.identifiers.minimal",
+      "L04.rebind.uppercase-local"
      ],
      "requirement": "required"
     },
@@ -7243,10 +7259,12 @@
     },
     "invalid": {
      "cases": [
-      "L01.lex.binding-names.keyword"
+      "L01.lex.binding-names.keyword",
+      "L01.lex.removed.none-parameter"
      ],
      "mandatory_cases": [
-      "L01.lex.binding-names.keyword"
+      "L01.lex.binding-names.keyword",
+      "L01.lex.removed.none-parameter"
      ],
      "requirement": "required"
     },
@@ -7254,12 +7272,14 @@
      "cases": [
       "L01.lex.binding-names.functional-lowercase.control",
       "L01.lex.binding-names.keyword.control",
-      "L01.lex.binding-names.uppercase"
+      "L01.lex.binding-names.uppercase",
+      "L01.lex.removed.none-parameter.control"
      ],
      "mandatory_cases": [
       "L01.lex.binding-names.functional-lowercase.control",
       "L01.lex.binding-names.keyword.control",
-      "L01.lex.binding-names.uppercase"
+      "L01.lex.binding-names.uppercase",
+      "L01.lex.removed.none-parameter.control"
      ],
      "requirement": "required"
     }
@@ -8070,6 +8090,7 @@
       "L01.lex.removed.isa",
       "L01.lex.removed.nil",
       "L01.lex.removed.none",
+      "L01.lex.removed.none-parameter",
       "L01.lex.removed.null",
       "L01.lex.removed.optional-chaining",
       "L01.lex.removed.optional-type",
@@ -8084,6 +8105,7 @@
       "L01.lex.removed.isa",
       "L01.lex.removed.nil",
       "L01.lex.removed.none",
+      "L01.lex.removed.none-parameter",
       "L01.lex.removed.null",
       "L01.lex.removed.optional-chaining",
       "L01.lex.removed.optional-type",
@@ -9838,16 +9860,20 @@
     "invalid": {
      "cases": [
       "L04.invariant.escaped-self-bound-action",
+      "L04.invariant.escaped-self-bound-call-before-arguments",
       "L04.invariant.escaped-self-collaborator-call",
       "L04.invariant.escaped-self-failed-constructor",
       "L04.invariant.escaped-self-role-call",
+      "L04.invariant.escaped-self-role-call-before-arguments",
       "L04.invariant.self-call-in-constructor"
      ],
      "mandatory_cases": [
       "L04.invariant.escaped-self-bound-action",
+      "L04.invariant.escaped-self-bound-call-before-arguments",
       "L04.invariant.escaped-self-collaborator-call",
       "L04.invariant.escaped-self-failed-constructor",
       "L04.invariant.escaped-self-role-call",
+      "L04.invariant.escaped-self-role-call-before-arguments",
       "L04.invariant.self-call-in-constructor"
      ],
      "requirement": "required"
@@ -10123,10 +10149,12 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L04.field.named-none",
       "L04.fields.defaults-per-construction",
       "L04.fields.scalar-replacement"
      ],
      "mandatory_cases": [
+      "L04.field.named-none",
       "L04.fields.defaults-per-construction",
       "L04.fields.scalar-replacement"
      ],
@@ -10388,10 +10416,14 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L04.operators.arithmetic-and-ordering"
+      "L04.operators.arithmetic-and-ordering",
+      "L04.operators.right-operand-any-box-rejected.control",
+      "L04.operators.right-operand-role-wrap-rejected.control"
      ],
      "mandatory_cases": [
-      "L04.operators.arithmetic-and-ordering"
+      "L04.operators.arithmetic-and-ordering",
+      "L04.operators.right-operand-any-box-rejected.control",
+      "L04.operators.right-operand-role-wrap-rejected.control"
      ],
      "requirement": "required"
     },
@@ -10402,10 +10434,14 @@
     },
     "invalid": {
      "cases": [
+      "L04.operators.right-operand-any-box-rejected",
+      "L04.operators.right-operand-role-wrap-rejected",
       "L04.operators.same-role-instance-twice-rejected",
       "L04.operators.undeclared-role-rejected"
      ],
      "mandatory_cases": [
+      "L04.operators.right-operand-any-box-rejected",
+      "L04.operators.right-operand-role-wrap-rejected",
       "L04.operators.same-role-instance-twice-rejected",
       "L04.operators.undeclared-role-rejected"
      ],
@@ -29758,6 +29794,7 @@
     "normal": {
      "cases": [
       "L03.return.value-in-successor.control",
+      "L04.field.named-none",
       "L04.hidden-actions.successor",
       "L04.successor.assign-in-constructor.control",
       "L04.successor.assign-in-destroy.control",
@@ -29770,6 +29807,7 @@
      ],
      "mandatory_cases": [
       "L03.return.value-in-successor.control",
+      "L04.field.named-none",
       "L04.hidden-actions.successor",
       "L04.successor.assign-in-constructor.control",
       "L04.successor.assign-in-destroy.control",
@@ -29798,10 +29836,12 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L04.rebind.different-type"
+      "L04.rebind.different-type",
+      "L04.rebind.uppercase-local"
      ],
      "mandatory_cases": [
-      "L04.rebind.different-type"
+      "L04.rebind.different-type",
+      "L04.rebind.uppercase-local"
      ],
      "requirement": "required"
     },
@@ -31003,11 +31043,13 @@
     "boundary": {
      "cases": [
       "L02.cast.int-arbitrary-precision",
-      "L02.cast.methods"
+      "L02.cast.methods",
+      "L02.cast.rat-float-nearest"
      ],
      "mandatory_cases": [
       "L02.cast.int-arbitrary-precision",
-      "L02.cast.methods"
+      "L02.cast.methods",
+      "L02.cast.rat-float-nearest"
      ],
      "requirement": "required"
     },
@@ -31018,10 +31060,12 @@
     },
     "invalid": {
      "cases": [
-      "L02.cast.method-byte-range"
+      "L02.cast.method-byte-range",
+      "L02.cast.rat-float-overflow-fails"
      ],
      "mandatory_cases": [
-      "L02.cast.method-byte-range"
+      "L02.cast.method-byte-range",
+      "L02.cast.rat-float-overflow-fails"
      ],
      "requirement": "required"
     },
@@ -35249,5 +35293,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b5b8c75f1a2cdb634068508707aea4985636f3c9d1a9c7129aab3af38001d50d"
+ "suite_tree_sha256": "ddda98ac68c6acf7d5ea8d53ab25204b26a3eaf649f5ff27efc821c0c55b65d9"
 }

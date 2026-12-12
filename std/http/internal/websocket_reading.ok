@@ -13,6 +13,8 @@ import "async/scope" take FutureGroup;
 import "io/buffer" take ByteBuffer;
 import "io/decorators" take InvalidReading;
 import "http/internal/wire_bytes" take HttpWireBytes;
+import "http/body" take ByteBodyInput;
+import "encoding/utf" take Utf8Encoded;
 
 // Memoized one-frame consumption, borrowed input and one supervised child per
 // physical read. No completed-read history survives to the next operation.
@@ -130,4 +132,37 @@ hidden object WebSocketFrameSettlement {
             await group.wait();
         }
     }
+}
+
+test "a frame reading is built over an input without reading it" {
+    let input = ByteBodyInput([]);
+    WebSocketFrameReading(origin: input, masked: true, maximum: 16);
+    test.ok(!input.closed());
+}
+
+async test "a masked frame is read unmasked, in order, and a frame breaking the rules is refused" {
+    let mask = [1.byte(), 2.byte(), 3.byte(), 4.byte()];
+    let input = ByteBodyInput(
+        WebSocketFrame(1, true, Utf8Encoded("hi").bytes()).bytes(mask) +
+            WebSocketFrame(2, false, [5.byte(), 6.byte()]).bytes(mask)
+    );
+    defer input.close();
+    let first = await WebSocketFrameReading(origin: input, masked: true, maximum: 16).frame();
+    test.is(first.opcode(), 1);
+    test.ok(first.final());
+    test.is(first.payload(), Utf8Encoded("hi").bytes());
+    let second = await WebSocketFrameReading(origin: input, masked: true, maximum: 16).frame();
+    test.is(second.opcode(), 2);
+    test.ok(!second.final());
+    test.is(second.payload(), [5.byte(), 6.byte()]);
+    let plain = ByteBodyInput(WebSocketFrame(1, true, Utf8Encoded("hi").bytes()).bytes([]));
+    test.throws(WebSocketFailure) {
+        await WebSocketFrameReading(origin: plain, masked: true, maximum: 16).frame();
+    };
+    let large = ByteBodyInput(
+        WebSocketFrame(1, true, Utf8Encoded("0123456789").bytes()).bytes(mask)
+    );
+    test.throws(WebSocketFailure) {
+        await WebSocketFrameReading(origin: large, masked: true, maximum: 4).frame();
+    };
 }

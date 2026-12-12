@@ -27,8 +27,8 @@ block_comment = "/*" { any character } "*/" ;      (* does not nest: the first "
 ```text
 WORD       = ( letter | "_" ) { letter | digit | "_" } ;   (* ASCII only *)
 LOWER_NAME = ( "a"…"z" | "_" ) { letter | digit | "_" } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
-TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, caps, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const and cap-field names: any case *)
+TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, type parameters, constructors *)
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
 - Имя члена после `.` и имя действия может быть ключевым словом: `test.ok()`,
@@ -80,7 +80,8 @@ next object panic return role self spawn take test throw true try
 | `?.` | Optional chaining is not part of Okkama v1.0 syntax. |
 | `**` | Exponent operator is not part of Okkama v1.0 syntax. |
 
-Как имя члена `none` по-прежнему допустимо, поэтому `Maybe.none` работает.
+Как имя члена (вариант enum или поле) `none` по-прежнему допустимо, поэтому `Maybe.none` работает. На месте
+привязки (параметр, `let`, `for`, `catch`, привязка замыкания, перепривязка) оно отклоняется с тем же сообщением.
 
 **Литералы.**
 
@@ -93,7 +94,13 @@ FLOAT     = DIGITS "." DIGITS [ EXPONENT ]
           | DIGITS EXPONENT ;                            (* 1e5, 1.5E-3, 2e+10; no ".5", no "1." *)
 EXPONENT  = ( "e" | "E" ) [ "+" | "-" ] DIGITS ;
 STRING    = '"' { char | ESCAPE } '"'                    (* may span lines; newlines kept *)
-          | "```
+          | "```" { any character } "```"                (* raw: no escapes, CR kept; first ``` closes *)
+          | "endl" ;                                     (* exactly "\n" *)
+CHAR      = "'" ( char | ESCAPE ) "'" ;                  (* exactly one character, no newline *)
+ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
+          | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
+BOOL      = "true" | "false" ;
+```
 
 Восьмеричных литералов нет (`0o17` — лексическая ошибка «octal literals are not supported», #968), как
 нет и экранирования `\0`. После `1.` точка остаётся для доступа к члену,
@@ -139,7 +146,10 @@ main_decl   = [ "async" ] "main" "(" ")" "is" result block ;
 
 На уровне модуля разрешено только действие `main`, и оно не принимает
 параметров: «Only main() may be declared at module scope.», «main() cannot
-declare parameters.» (проверка отвергает результат, отличный от `int`).
+declare parameters.» (проверка отвергает результат, отличный от `int`: «The
+module entry point must be declared `main() is int`.»). Модуль без `main`
+проверяется как библиотека, а `okkama run` отвергает его до запуска чего-либо:
+«Program requires main() declaration» (#1436).
 
 ### Объекты
 
@@ -148,7 +158,7 @@ object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type }
 object_body   = "{" { object_member } "}" ;
 object_member = has_decl | constructor | action_decl | "hidden" action_decl
               | cap_decl | destroy_decl | test_decl ;
-has_decl      = "has" LOWER_NAME { "," LOWER_NAME } ( "is" type [ "=" expression ] | "=" expression ) ";" ;
+has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
 ```
 
@@ -204,8 +214,8 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ### Cap
 
 ```text
-cap_decl     = "cap" TYPE_NAME "{" { cap_field } "}" ;             (* inside an object *)
-external_cap = "cap" name "::" TYPE_NAME "{" { cap_field } "}" ;   (* at module scope *)
+cap_decl     = "cap" BINDING "{" { cap_field } "}" ;               (* inside an object *)
+external_cap = "cap" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
 cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 
@@ -278,7 +288,7 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = LOWER_NAME "=" expression ";" ;    (* constructor field bind, or local rebind *)
+rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
 successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
 ```
@@ -298,20 +308,29 @@ compact_if  = "if" expression ":" expression "else" ":" expression ;
 внутри ветки берётся в скобки: `if c: (x else y) else: z`.
 
 ```text
-match_stmt = "match" expression "{" { match_arm } "}" ;
-match_arm  = "case" "_" case_body
-           | "case" pattern { "," pattern } case_body
-           | "else" block ;
+match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
+match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, Enum.case, or Enum.case(binding | "_", …) *)
+pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …) *)
 ```
 
-- `case _` и `else` оба означают остаток, и у `match` не больше одного из них.
+- `case _` и `else` оба означают остаток. У `match` не больше одного из них,
+  и он стоит после всех случаев: «Match else branch must come after every
+  case.»
 - `else` всегда принимает блок; `else:` — синтаксическая ошибка.
-- Образцы разбираются как выражения; проверка принимает значения и образцы
-  вариантов, поля которых — имена, `_` или образцы вариантов, до предела
-  вложенности парсера. Литералы внутри образца варианта, охранные условия и диапазоны
-  отвергаются.
+- `if` после образцов — охранное условие (§16.3, #1242): случай выбирается,
+  только когда оно истинно. Одно условие покрывает все образцы своего
+  случая, не может делать `await`, а случай с условием никогда не
+  засчитывается в исчерпывающую проверку. `case _ if c` — случай с условием,
+  а не остаток.
+- Образцы разбираются как выражения; проверка принимает значения, `_` и
+  образцы вариантов, поля которых — имена, `_`, литералы (целые, в том числе
+  отрицательные и `0x`/`0b`, строки, символы и `bool`), варианты без данных
+  или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` или диапазон отвергается, а имя
+  константы нельзя связать заново. На верхнем уровне `float`, константа и
+  диапазон могут быть образцами-значениями: они сравниваются через `==`, и
+  диапазон никогда не проверяет принадлежность (раздел 9.4).
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
@@ -325,8 +344,8 @@ last_stmt   = "last" [ expression ] [ "if" expression ] ";" ;
   функциональный вызов в роли источника берётся в скобки.
 - `for` без источника — ошибка: пишите `loop`.
 - Привязка — одно имя. `x[64]` — синтаксическая ошибка: пакеты — дело
-  источника (источник, который `does Batching<T>`, привязывает по одному `@T`
-  за шаг).
+  источника (источник, который `does Batching<T>`, возвращает пачки `@T`;
+  `for` привязывает один элемент типа `T` за итерацию).
 
 ```text
 return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
@@ -352,6 +371,8 @@ catch_clause = "catch" BINDING "is" type { "," type } block
 
 Одиночное имя в нижнем регистре без `is` — ошибка («Expect "is" after catch
 error name.»); формы «поймать всё» нет, `finally` не поддерживается.
+Образец `catch` не принимает охранного условия: «Catch patterns take no
+guard; test the error inside the catch.»
 
 ## A.4 Выражения
 
@@ -431,7 +452,7 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 ```text
 if_expr    = "if" expression block "else" ( if_expr | block ) | compact_if ;
-match_expr = "match" expression "{" { match_arm } "}" ;
+match_expr = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 loop_expr  = "loop" block ;                       (* value from "last value;" *)
 try_expr   = "try" block catch_clause { catch_clause }
            | ( "try?" | "try!" ) binary ;         (* no space before ? or ! *)

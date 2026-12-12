@@ -4,6 +4,80 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Bound-action boundary on the value; receiver checked before arguments on every route; exact operator operand (#1473, #1475, #1477, 2026-12-12; settled by me)
+
+- #1473: "written" is a flag of the action type (`ActionTy::written`, outside its identity: `==` and hashing
+  ignore it). A bound action made where no action type is expected is unwritten; the flag travels with the type
+  through aliases, collections, branches (`Ty::unify_all` keeps an unwritten action unwritten), generic inference
+  and results. A written type is the boundary: a typed `let` (its local's type is made written), a parameter, a
+  field, a declared result, a written element type. Calling an unwritten action value is refused. The
+  `Checker::unbounded` list of locals is gone. Bound role actions (`role.action`) keep their old rule (written).
+- #1475: a call through a role (`call.role`) or of an action value (`call.fn`) checks the receiver before its
+  arguments, as a direct call does. Two runtime intrinsics: `okkama.object.ready(role ref, action name)` at a call
+  through a role some object handing out `self` declares (`Ctx::pending_roles`, from `thir::escapes_self`), and
+  `okkama.closure.ready(action value)` at every action-value call when some body makes a bound action of such an
+  object or through such a role (`Ctx::pending_bound`). Its helpers are the functions of the bound actions that may
+  carry an unfinished receiver (a method of an object with `$pending`, a bound role thunk), filled when every body
+  is lowered; then the checks no specialized object with `$pending` can meet are removed
+  (`lowering::settle_ready_checks`). Programs without such objects (all of examples/, std's web stack) get none. The runtime reads `$pending` by descriptor (`Resources::pending`, #1308) and fails with the direct
+  call's text; the action name of a bound action is its function symbol's last segment before `#`
+  (`Node.read#1`, `member.read#3`). A role call on a receiver already known as an object uses `check_constructed`.
+  Not taken: a hidden role slot (changes every role table), a new SPB instruction (format change), a check when the
+  bound action is made (refuses a valid stored-for-later bound action).
+- #1477: classified as a clear rule, not open: #215's approved design (owner, 2026-11-08) reads "an exactly matching
+  right operand type and no implicit conversion", as std/operators.ok and Bible 14.7. The right operand of an
+  operator on an object may not reach the declared operand type by `RoleWrap`, `RoleNarrow` or `Box`; retagging an
+  untyped `[]`/`[:]` and settling a successor (`Take`, `Handoff`) are not conversions. Book 22.3 said "checked like
+  any argument"; it now states the exact rule (EN, RU).
+
+## `none` is never a binding; a rebind takes the binding names (#1471, 2026-12-12; coordinator's ruling, settled by me)
+
+- `none` stays a member name only: enum cases (`Maybe.none`, `enum E = (none)`), `has` fields, `^field`, shorthand
+  `O(:field)`, `.none`. In every binding position it is refused with the `let none` message at its token.
+- A rebind `name = expr;` takes exactly the names `let` takes (BINDING, any case); A.3 says so.
+- A field named `none` is assigned like any other: `self.none = …` in a constructor, `^none = …` in a successor (#1472).
+
+## Owner rulings of 2026-12-12 (0.7.10 / 0.8.0)
+
+- std tests (#1478, 2026-12-12): an object is covered when its name is an identifier in a `test` body of its own
+  module file (comments and strings do not count); `std/runtime/*` is exempt (inventory_std's "substrate" class);
+  checked by `tools/std/uncovered.py --check` with a temporary allow-list. Tests cannot import a module that imports
+  them (import cycles are refused): objects whose natural fixture lives upstream use runtime natives or hidden fakes.
+- Role-to-role narrowing (`let s is S = r`, r a role R) is an explicit conversion checked when it runs; the compiler
+  accepts it when some object could be both and refuses it otherwise. Generic bounds are strict (#1456): a role
+  argument meets a bound only by being that role.
+- Blade: an app's `[apps."NAME".dependencies]` says what Blade installs for it, not what it may import; every app
+  sees every package of the project (#1466).
+- Documentation states the intended behaviour, never a bug; a mismatch is a ticket and a fix.
+
+## The uncaught report: bounds name index and length; messages cut at 4096 characters (#1470, 2026-12-12; settled by me)
+
+- An array index outside the array fails with `Array index out of bounds: index I, length L` on every engine and
+  path (`okkama_runtime_core::failure::array_index_message`); only the cold failure path formats, the check is as before.
+- An uncaught-failure report shows at most `REPORT_TEXT_LIMIT` = 4096 characters (Unicode scalars) of each message
+  (an error's `text()`, panic, runtime and native messages, causes and secondaries); a longer one ends with
+  `… (N more characters)`. The printed report and the embedder's `Uncaught::message` cut alike. No existing limit
+  fitted (test output capture is 64 KiB of a stream, in okkama-cli). The program's own `e.text()` is never cut, and
+  `inspect` of a failure value is not a report.
+## rat to float rounds once; a key that holds itself is refused (#1474, #1476, 2026-12-12; tickets, settled by me)
+
+- `rat.float()` / `float(rat)` is the nearest binary64 to the exact fraction, ties to even, one rounding (no
+  34-digit decimal step); below half the smallest subnormal it is a zero with the fraction's sign; at or past
+  f64::MAX plus half its ulp it fails as before (`Cannot convert rat to float: …`). One implementation,
+  `okkama_runtime_core::rat::Rat::to_float`, serves every engine.
+- Early self can make an object that holds itself (`Node() { link = Link.via(self); }`), so not every value of a
+  key type is a finite tree. Such a value is no key: inserting it fails at run time (`map key must be a finite
+  value: this object holds itself …`); looking it up answers absent, since every stored key is finite. The
+  compiler still accepts the program (refusing early self into a key-typed field would be a language change;
+  not taken). Value `==` is unchanged (visited pairs, two self-holding nodes compare equal).
+
+## Documents state the intended rule, never a defect (owner, 2026-12-12; applied in docs/INTENT-AUDIT-0.8.0.md)
+
+- The Bible, the Book and every document describe how Okkama is meant to work. No "known gap", no defect's output,
+  no workaround for a defect; a disagreement is a ticket and a fix, and the document states the intended rule.
+- An example whose intended output waits on a fix is marked: `docs/OkkamaBible/examples/NAME.pending` (the issue;
+  `build.py --check` skips it) or the `PENDING` table of `docs/tools/book_diagnostics.py`. The fix's change removes
+  the marker.
 ## ext declare refuses `any`; the environment snapshot is UTF-8 only (#1467, 2026-12-12; settled by me)
 
 - `okkama ext declare` refuses an export that takes or returns `any` at any depth, with the compiler's #1463 reason

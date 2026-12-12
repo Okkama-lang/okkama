@@ -11,8 +11,8 @@ module net/multicast v1.0.0;
 //     options.hop_limit(); // 1
 
 import "error" take InvalidArgument;
-import "net/udp" take UdpSocket, UdpMembership;
-import "net/ip" take IpAddress, IpVersion, IpProperty;
+import "net/udp" take UdpSocket, UdpMembership, UdpBinding;
+import "net/ip" take IpAddress, IpVersion, IpProperty, IpInterface;
 import "net/interface" take NetworkInterface;
 import "net/failure" take NetworkClosed, NetworkError, NetworkOperation;
 import "runtime/network";
@@ -183,4 +183,53 @@ test "multicast hop limit rejects host default and overflow" {
 test "invalid multicast group diagnostic preserves canonical address" {
     let failure = InvalidMulticastGroup.origin((IpAddress("2001:0db8::1")).string());
     test.is(failure.text(), "InvalidMulticastGroup.origin(\"2001:db8::1\")");
+}
+
+async test "a join names a multicast group or is refused before the socket is touched" {
+    let socket = await UdpBinding(port: 0).socket();
+    defer socket.close();
+    let loopback = NetworkInterface(
+        name: "lo0",
+        index: 1,
+        addresses: [IpInterface(address: IpAddress("127.0.0.1"), prefix: 8)],
+        up: true,
+        loopback: true
+    );
+    let unicast = IpAddress("192.0.2.1");
+    test.throws(InvalidMulticastGroup) {
+        MulticastJoining(
+            socket: socket,
+            group: unicast,
+            interface: loopback,
+            options: MulticastOptions()
+        );
+    };
+    test.throws(InvalidMulticastGroup) {
+        MulticastMembership(
+            socket: socket,
+            group: unicast,
+            interface: loopback,
+            options: MulticastOptions()
+        );
+    };
+    let joining is MulticastJoining = MulticastJoining(
+        socket: socket,
+        group: IpAddress("239.255.0.1"),
+        interface: loopback,
+        options: MulticastOptions(hop_limit: 0, loopback: true)
+    );
+    // Hosts without a multicast route on this interface refuse; those that join can leave.
+    let joined = try {
+        Maybe.some(joining.membership());
+    }
+    catch error is Error {
+        Maybe<MulticastMembership>.none;
+    };
+    if joined != Maybe<MulticastMembership>.none {
+        let membership is MulticastMembership = joined else panic "joined";
+        test.ok(!membership.closed());
+        membership.close();
+        membership.close();
+        test.ok(membership.closed());
+    }
 }

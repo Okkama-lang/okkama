@@ -16,6 +16,10 @@ import "async/event" take Event;
 import "async/scope" take FutureGroup;
 import "strings/parse" take Number;
 import "error" take InvalidState;
+import "http/websocket" take TextWebSocketMessage, BinaryWebSocketMessage;
+import "random/source" take PcgRandom;
+import "io/stream" take ByteSource;
+import "io/buffer" take ByteBuffer;
 
 // Exactly one writer owns the wire. Started messages finish all fragments even
 // when a caller abandons its ticket; connection abort cancels physical writing.
@@ -355,3 +359,110 @@ object WebSocketOutputSettlement<T> {
 
 // The ticket was cancelled before it was written.
 enum WebSocketOutputCancelled is Error = (cancelled);
+
+// Keeps what the writer wrote, frame by frame.
+hidden object OutputTestWire does AsyncWriting {
+    has buffer is ByteBuffer;
+
+    OutputTestWire() {
+        buffer = ByteBuffer();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        buffer.writing().write(bytes);
+        self;
+    }
+
+    bytes() is @byte {
+        buffer.content().bytes();
+    }
+}
+
+async test "a writer cuts a message into frames, sends control frames and stops when finished" {
+    let wire = OutputTestWire();
+    let output = WebSocketOutput(
+        origin: wire,
+        masked: false,
+        random: PcgRandom(seed: 1),
+        limits: WebSocketLimits(message_bytes: 1024, frame_bytes: 2, queue: 4)
+    );
+    let running is async () is bool = output.run;
+    let writing = spawn running();
+    test.is(await output.message(TextWebSocketMessage("abcde")).delivered(), true);
+    test.is(await output.control(9, [7.byte()]).delivered(), true);
+    test.is(
+        wire.bytes(),
+        WebSocketFrame(1, false, [97.byte(), 98.byte()]).bytes([]) +
+            WebSocketFrame(0, false, [99.byte(), 100.byte()]).bytes([]) +
+            WebSocketFrame(0, true, [101.byte()]).bytes([]) +
+            WebSocketFrame(9, true, [7.byte()]).bytes([])
+    );
+    output.finish();
+    test.is(await writing, true);
+}
+
+test "a writer refuses a message over its limit and a data opcode as a control frame" {
+    let output = WebSocketOutput(
+        origin: OutputTestWire(),
+        masked: true,
+        random: PcgRandom(seed: 1),
+        limits: WebSocketLimits(message_bytes: 4, frame_bytes: 2, queue: 4)
+    );
+    test.throws(WebSocketFailure) {
+        output.message(BinaryWebSocketMessage([1.byte(), 2.byte(), 3.byte(), 4.byte(), 5.byte()]));
+    };
+    test.throws(WebSocketFailure) {
+        output.control(1, []);
+    };
+}
+
+async test "a writer masks client frames, and after closing takes no more data messages" {
+    let wire = OutputTestWire();
+    let output = WebSocketOutput(
+        origin: wire,
+        masked: true,
+        random: PcgRandom(seed: 1),
+        limits: WebSocketLimits()
+    );
+    let running is async () is bool = output.run;
+    let writing = spawn running();
+    test.is(await output.message(BinaryWebSocketMessage([1.byte()])).delivered(), true);
+    // Header 2 bytes, mask 4, payload 1: the payload is not sent as it is.
+    test.is(wire.bytes().size(), 7);
+    test.is(wire.bytes()[0].int(), 130);
+    output.closing();
+    test.throws(WebSocketClosed) {
+        await output.message(TextWebSocketMessage("late")).delivered();
+    };
+    test.is(await output.control(8, []).delivered(), true);
+    output.finish();
+    test.is(await writing, true);
+}
+
+async test "a cancelled ticket is not written, and an aborted writer fails what waits" {
+    let wire = OutputTestWire();
+    let output = WebSocketOutput(
+        origin: wire,
+        masked: false,
+        random: PcgRandom(seed: 1),
+        limits: WebSocketLimits()
+    );
+    let ticket = output.message(TextWebSocketMessage("never"));
+    ticket.cancel();
+    test.ok(ticket.cancelled());
+    test.throws(WebSocketOutputCancelled) {
+        await ticket.delivered();
+    };
+    let pending = output.message(TextWebSocketMessage("queued"));
+    let waiter is async () is bool = pending.delivered;
+    let waiting = spawn waiter();
+    output.abort();
+    test.throws(WebSocketClosed) {
+        await waiting;
+    };
+    test.is(wire.bytes().size(), 0);
+}

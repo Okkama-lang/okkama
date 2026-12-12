@@ -124,3 +124,11 @@ async test "a request is seen by every token, once" {
         "cancelled"
     );
 }
+
+async test "a Cancelling is only a view of the request; a request reaches every view" {
+    let cancellation = Cancellation();
+    let view is Cancelling = cancellation.cancelling();
+    test.ok(!view.requested());
+    cancellation.cancel();
+    test.ok(view.requested());
+}

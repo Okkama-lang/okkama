@@ -52,12 +52,11 @@ The compiler checks the claim:
   `Bottle does Package`.
 
 "Exactly" means exactly. A role action that takes `int` is not implemented
-by one that takes `float`, even though the float version could accept every
-integer:
+by one that takes `float`; the numeric categories are separate:
 
 {{example:14-mismatch-rejected}}
 
-Function subtyping in type theory would allow it, since parameters are
+Function subtyping can allow a broader input type, since parameters are
 contravariant [@pierce2002]. Okkama keeps parameters invariant for the same
 reason it keeps overloads strict (Chapter 13): a call through the role and
 a direct call must select the same code, with no conversion in between.
@@ -119,6 +118,10 @@ There is no way back to the concrete type:
 
 {{example:14-downcast-rejected}}
 
+A `match` is no way back either: a variant pattern on a role value is
+refused, `Variant pattern Kind.sq(s) cannot take apart a value of role type
+Shape; match on a value of the enum type Kind` (Section 16.5).
+
 The restriction holds through everything a reference can pass through:
 
 - aliases, parameters, fields, results and collections;
@@ -153,8 +156,9 @@ Exceptions do not reopen the restriction either. Objects cannot do `Error`:
 
 {{example:14-error-rejected}}
 
-Errors are enums (Chapter 10), so a `catch` never names an object type and
-can never recover a concrete object from a role.
+User-defined errors are enums (Chapter 10). Built-in failures such as
+`NativeFailure` and `Cancelled` are catchable too, but cannot recover a
+user's concrete object from a role.
 
 ## 14.4 Moving between roles
 
@@ -179,6 +183,21 @@ and it is rejected even though the object behind the reference does
 If `Wallet` did only `Account`, the narrowing would be rejected too, with
 the same message for `Labelled`. A role is a nominal contract, and a
 subset of signatures is not a contract the object signed.
+
+The two conditions are checked at different times. The second, that the
+target role asks for nothing the current role does not give, is a fact
+about the two roles, and the compiler checks it. The first is a fact about
+the object behind the reference, so it is checked when the program runs:
+narrowing is an explicit conversion, written as a binding or an argument of
+the target role. The compiler accepts it when an object of the program
+could be both, and refuses it otherwise. At run time, a reference whose
+object does not do the target role fails the conversion with `Cannot
+initialize variable "tag" of type Labelled with Account`, at that line.
+
+A generic bound is stricter (§17.4). A role argument meets a bound only by
+being that role, because the bound is a promise about every value of the
+type argument, not about one object. To pass an `Account` where `T:
+Labelled` is required, narrow it first: `let tag is Labelled = account;`.
 
 ## 14.5 Successors through a role
 
@@ -276,7 +295,7 @@ is the right operand, the second the result:
 
 {{example:14-operators}}
 
-With an object on the left, `a + b` means `a.plus(b)` through its declared role. The right operand gets no implicit conversion. Ordering uses `compare.Comparing<T>`: `a < b` means `a.order(b) == Order.less`. `==` stays structural (Chapter 12).
+With an object on the left, `a + b` means `a.plus(b)` through its declared role. The right operand gets no implicit conversion: it must already have the type the role names, so an object is not wrapped into a role operand and a value is not boxed into an `any` operand (#215). Ordering uses `compare.Comparing<T>`: `a < b` means `a.order(b) == Order.less`. `==` stays structural (Chapter 12).
 
 The roles are nominal, like every role (§14.2). An action named `plus` does
 not give an object `+`:
@@ -359,7 +378,7 @@ conform:
 {{example:14-async-shape-rejected}}
 
 The rule is the same as for parameters (§14.1): the implementation repeats
-the role's signature exactly. The colour follows the role to its callers
+the role's parameters and async shape exactly, with a compatible result. The colour follows the role to its callers
 (Chapter 20). An action that holds a `Rates` and wants a rate must itself be
 async:
 
@@ -384,8 +403,8 @@ direction of conformance:
   that returns `Task.FromResult(x)` conforms like any other.
 
 Okkama takes Kotlin's side, and it costs `Table` one word, `async`. In
-return, one rule covers parameters, results and waiting alike: an
-implementation repeats the role's signature exactly. A reader who sees one
+return, parameters and async shape match exactly, while results must be compatible
+with the role (§14.1). A reader who sees one
 implementation knows how every call through the role looks. Section 20.11
 gives the scheduler's side of the rule: an implementation cannot answer
 synchronously where the role promised to wait.

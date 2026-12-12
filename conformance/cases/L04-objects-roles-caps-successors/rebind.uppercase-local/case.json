@@ -1,0 +1,52 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.rebind.uppercase-local",
+  "title": "a local bound with an uppercase name is rebound like a lowercase one",
+  "purpose": "Rebinding accepts exactly the names a binding accepts: `let Value` and `let COUNTER is Counter` rebind to their successors, also from a loop scope.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "SUCC.LOCAL-REBIND",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "LEX.BINDING-NAMES",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "2\n13\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.7",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3",
+    "#1471"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1471 (Bible verification for 0.8.0)",
+    "expected_basis": "Bible A.1: binding names take either case; 13.7: an existing successor-capable local may be rebound; #1471 (coordinator's ruling): a rebind accepts exactly the binding names (A.3 rebind = BINDING). Exact calculation: 0+1+1 = 2; 10+3 = 13. Before the fix the parser refused `Value = ...` with \"Expect field name.\""
+  },
+  "status": "mandatory"
+}

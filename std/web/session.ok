@@ -27,6 +27,7 @@ import "random/source" take Randomizing, SecureRandom;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "async/atomic" take Atomic;
+import "testing/time" take ManualClock;
 import "async/cancellation" take Cancellation;
 import "compare" take Order;
 
@@ -552,4 +553,42 @@ async test "a session starts with a signed cookie, is found again and ends" {
     test.throws(InvalidSessions) {
         Sessions(key: SecretBytes("short"));
     };
+}
+
+async test "memory sessions keep values per id until they expire or are removed" {
+    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    let store is SessionStoring = MemorySessions(
+        clock: clock,
+        lifetime: Duration(seconds: 60.rat())
+    );
+    test.ok(await store.values("a") == Maybe<%string:string>.none);
+    await store.save("a", ["name": "Ada"]);
+    await store.save("b", ["name": "Bo"]);
+    let found = await store.values("a") else panic "a session is kept";
+    test.is(found["name"], "Ada");
+    await store.remove("b");
+    test.ok(await store.values("b") == Maybe<%string:string>.none);
+    clock.advance(Duration(seconds: 61.rat()));
+    test.ok(await store.values("a") == Maybe<%string:string>.none);
+}
+
+test "a session reads its values by name and carries its id, token and cookie" {
+    let session is Session = Session(
+        id: "s1",
+        values: ["user": "ada", "visits": "3"],
+        cookie: SetCookie(name: "sid", value: "s1.sig"),
+        token: "tok"
+    );
+    test.is(session.id(), "s1");
+    test.is(session.text("user"), "ada");
+    test.is(session.maybe("visits").int(), Maybe.some(3));
+    test.is(session.maybe("absent").text(), Maybe<string>.none);
+    test.is(session.csrf(), "tok");
+    test.ok(session.cookie().header().value().starts_with("sid=s1.sig"));
+    test.throws(MissingSessionValue) {
+        session.text("absent");
+    };
+    let pair is SessionValue = SessionValue(name: "k", value: "v");
+    test.is(pair::Pair::name, "k");
+    test.is(pair::Pair::value, "v");
 }

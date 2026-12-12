@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+object Probe {
+    Probe();
+    value(none is int) is int { 0; }
+}
+
+main() is int {
+    Probe().value(1);
+}

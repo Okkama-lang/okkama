@@ -1,0 +1,14 @@
+module ocs/operator_any v1.0.0;
+
+import "io/stdout" take Stdout;
+import "operators" take Adding;
+
+object Sink does Adding<any, int> {
+    Sink();
+    plus(other is any) is int { 2; }
+}
+
+main() is int {
+    Stdout().writeln((Sink() + 7).string());
+    0;
+}

@@ -104,6 +104,24 @@ fn typed_failure_matches_nominal_catches_and_role_references() {
     }
 }
 
+/// #1470: the embedder's structured report (`Uncaught::message`) cuts a long message as the printed one does: a
+/// thrown error's `text()` and a panic's message, at `REPORT_TEXT_LIMIT` characters with the count of the rest; the
+/// program's own `text()` is whole.
+#[test]
+fn a_long_message_is_cut_in_the_structured_and_the_printed_report() {
+    use okkama_runtime_core::failure::REPORT_TEXT_LIMIT;
+    let source = SourceFile::new("long.ok", "module app v1.0.0; enum Long is Error = (text(s is string)); main() is int { let e = Long.text(\"x\".repeat(200000)); if e.text().length() != 200013 { return 1; } throw e; }").unwrap();
+    let module = lowering::lower_program(&syntax::parse(&source, &syntax::ParseOptions::default()).unwrap()).unwrap();
+    // `Long.text("` is 11 characters of the 200013 of `text()`.
+    let message = format!("Long.text(\"{}… (195917 more characters)", "x".repeat(REPORT_TEXT_LIMIT - 11));
+    assert_eq!(support::sparrow(&module), support::Ending::Failure { category: "uncaught-error".into(), message: message.clone() });
+    assert_eq!(support::report(&module), format!("Long: {message}"));
+    let panicked = lower("Worker().fail(\"é\".repeat(5000));");
+    let message = format!("{}… (904 more characters)", "é".repeat(REPORT_TEXT_LIMIT));
+    assert_eq!(support::sparrow(&panicked), support::Ending::Failure { category: "panic".into(), message: message.clone() });
+    assert_eq!(support::report(&panicked), format!("Panic: {message}"));
+}
+
 #[test]
 fn uncaught_typed_failure_formats_text_only_at_the_boundary() {
     let error = support::report(&typed("Sender().fail();"));

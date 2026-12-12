@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.bound.untyped-element-call-rejected.control",
+  "title": "bound actions in a collection with a written element type are called",
+  "purpose": "Control: the element type is the boundary (#1473).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.BOUND-ACTIONS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "10\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.9",
+    "docs/OkkamaBible/chapters/en/18-closures.md#18.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1473 from the cited reference",
+    "expected_basis": "Bible 18.5: the map/array value type written at the binding is where the bound action goes."
+  },
+  "status": "mandatory"
+}

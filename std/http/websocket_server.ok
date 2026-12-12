@@ -29,13 +29,22 @@ import "http/http1_head" take Http1RequestHead, Http1ResponseHead;
 import "http/http1_writing" take Http1ResponseHeadWriting;
 import "http/body" take EmptyBody;
 import "io/stream" take AsyncReading, AsyncWriting, Closing;
-import "url/value" take UrlParts;
+import "url/value" take UrlParts, ParsedUrl;
 import "time/duration" take Duration;
 import "time/clock" take Timing;
 import "random/source" take SecureRandom;
 import "async/scope" take FutureGroup;
 import "async/event" take Event;
 import "async/timeout" take Within;
+import "async/atomic" take Atomic;
+import "http/http1_reading" take Http1RequestHeadReading;
+import "http/websocket_origin" take SameOriginWebSockets;
+import "http/internal/websocket_frame" take WebSocketFrame;
+import "io/stream" take ByteSource;
+import "io/buffer" take ByteBuffer;
+import "encoding/single_byte" take Latin1Decoded;
+import "encoding/utf" take Utf8Encoded;
+import "time/clock" take SystemClock;
 
 // Explicit upgrade policy. Origin approval is mandatory; server preference
 // orders subprotocol selection. No extension negotiation is implicit.
@@ -229,4 +238,149 @@ hidden object WebSocketServerUnpublished {
             owner.close();
         }
     }
+}
+
+// Keeps what the server wrote.
+hidden object UpgradeTestOutput does AsyncWriting {
+    has buffer is ByteBuffer;
+
+    UpgradeTestOutput() {
+        buffer = ByteBuffer();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        buffer.writing().write(bytes);
+        self;
+    }
+
+    text() is string {
+        Latin1Decoded(buffer.content().bytes()).string();
+    }
+}
+
+// Gives its bytes, then waits as a connection whose peer is quiet does.
+hidden object UpgradeHolding does AsyncReading, Closing {
+    has rest is Atomic<@byte>;
+    has stopped is Event;
+
+    UpgradeHolding(bytes is @byte) {
+        rest = Atomic(bytes);
+        stopped = Event();
+    }
+
+    async bytes(limit is int) is @byte {
+        let left = rest.value();
+        if left.size() == 0 {
+            await stopped.wait();
+            return [];
+        }
+        let size = if left.size() < limit {
+            left.size();
+        }
+        else {
+            limit;
+        };
+        rest.replace(left.slice(size, left.size()));
+        left.slice(0, size);
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    close() is void {
+        stopped.set();
+    }
+}
+
+hidden object UpgradeTestRequest {
+    has origin is string;
+
+    UpgradeTestRequest(origin is string) {
+        self.origin = origin;
+    }
+
+    // An upgrade request, then one masked text frame "hi".
+    wire() is @byte {
+        let head = "GET /chat HTTP/1.1\r\nHost: example.test\r\nUpgrade: websocket\r\n" +
+            "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+            "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: chat, v2\r\n" + origin + "\r\n";
+        Utf8Encoded(head).bytes() +
+            WebSocketFrame(1, true, Utf8Encoded("hi").bytes())
+            .bytes([1.byte(), 2.byte(), 3.byte(), 4.byte()]);
+    }
+}
+
+test "an upgrade policy keeps its protocols, limits, access and a positive deadline" {
+    let upgrade = WebSocketUpgrade(
+        protocols: ["chat", "v2"],
+        limits: WebSocketLimits(),
+        access: SameOriginWebSockets(),
+        deadline: Duration(seconds: 5.rat())
+    );
+    test.is(upgrade.protocols(), ["chat", "v2"]);
+    test.is(upgrade.deadline()::Span::seconds, 5.rat());
+    test.throws(WebSocketFailure) {
+        WebSocketUpgrade(
+            protocols: [],
+            limits: WebSocketLimits(),
+            access: SameOriginWebSockets(),
+            deadline: Duration(seconds: 0.rat())
+        );
+    };
+}
+
+async test "an accepted upgrade answers 101 with the first offered protocol and reads the first frame" {
+    let input = UpgradeHolding(UpgradeTestRequest("Origin: http://example.test\r\n").wire());
+    defer input.close();
+    let output = UpgradeTestOutput();
+    let head = await Http1RequestHeadReading(input).head();
+    let upgrade = WebSocketUpgrade(
+        protocols: ["v2", "chat"],
+        limits: WebSocketLimits(),
+        access: SameOriginWebSockets(),
+        deadline: Duration(seconds: 5.rat())
+    );
+    let connection = await WebSocketAccepting(
+        input: input,
+        output: output,
+        owner: input,
+        head: head,
+        destination: ParsedUrl("http://example.test/").parts(),
+        upgrade: upgrade,
+        clock: SystemClock()
+    ).connection();
+    test.is((await connection.message()).text(), "hi");
+    test.ok(output.text().contains("HTTP/1.1 101"));
+    test.ok(output.text().contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="));
+    test.ok(output.text().contains("Sec-WebSocket-Protocol: v2"));
+}
+
+async test "an upgrade from another origin is refused and its transport closed" {
+    let input = UpgradeHolding(UpgradeTestRequest("Origin: http://evil.test\r\n").wire());
+    let output = UpgradeTestOutput();
+    let head = await Http1RequestHeadReading(input).head();
+    let upgrade = WebSocketUpgrade(
+        protocols: [],
+        limits: WebSocketLimits(),
+        access: SameOriginWebSockets(),
+        deadline: Duration(seconds: 5.rat())
+    );
+    test.throws(WebSocketFailure) {
+        await WebSocketAccepting(
+            input: input,
+            output: output,
+            owner: input,
+            head: head,
+            destination: ParsedUrl("http://example.test/").parts(),
+            upgrade: upgrade,
+            clock: SystemClock()
+        ).connection();
+    };
+    test.ok(input.closed());
+    test.is(output.text(), "");
 }

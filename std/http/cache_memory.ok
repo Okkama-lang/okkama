@@ -29,6 +29,13 @@ import "async/atomic" take Atomic;
 import "io/stream" take Closing;
 import "encoding/single_byte" take AsciiEncoded;
 import "compare" take Order;
+import "http/version" take HttpVersion;
+import "http/exchange" take ExchangeDetails;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "net/endpoint" take IpEndpoint;
+import "time/clock" take SystemClock;
+import "encoding/utf" take Utf8Encoded;
 
 // Explicit completed storage boundary: bytes/trailers are supplied only after
 // clean body EOF by a consuming adapter. This store never opens a live body.
@@ -667,4 +674,123 @@ hidden object CacheAdmissionControl {
         }
         true;
     }
+}
+
+// Entries for the tests of this module, with a response received just now.
+hidden object CacheEntryTesting {
+    has clock is SystemClock;
+
+    CacheEntryTesting() {
+        clock = SystemClock();
+    }
+
+    entry(url is string, fields is Headers, text is string) is CachedHttpEntry {
+        let request = Request(url: url);
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+            remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+        );
+        let bytes = Utf8Encoded(text).bytes();
+        let result = ClientResponse(
+            request: request,
+            response: Response(status: Status.ok, headers: fields, body: ByteBody(bytes)),
+            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1)
+        );
+        let now = clock.monotonic_instant();
+        CachedHttpEntry(
+            request: request,
+            result: result,
+            timing: CacheResponseTiming(clock.instant(), now, now),
+            bytes: bytes,
+            trailers: Headers()
+        );
+    }
+
+    fresh(url is string, text is string) is CachedHttpEntry {
+        self.entry(
+            url,
+            Headers(Header(name: HeaderName("Cache-Control"), value: "max-age=60")),
+            text
+        );
+    }
+}
+
+test "an entry keeps its body and URL, matches the same request only, and a Vary of * is not storable" {
+    let testing = CacheEntryTesting();
+    let kept = testing.fresh("http://example.test/a", "abc");
+    test.is(kept.bytes(), Utf8Encoded("abc").bytes());
+    test.is(kept.key(), "http://example.test/a");
+    test.ok(kept.storable());
+    test.ok(kept.matches(Request(url: "http://example.test/a")));
+    test.ok(!kept.matches(Request(url: "http://example.test/b")));
+    test.ok(kept.same(testing.fresh("http://example.test/a", "other")));
+    test.ok(kept.cost() > 3);
+    let starred = testing.entry(
+        "http://example.test/a",
+        Headers(Header(name: HeaderName("Vary"), value: "*")),
+        "abc"
+    );
+    test.ok(!starred.storable());
+    test.throws(InvalidCachedResponse) {
+        CachedHttpEntry(
+            request: Request(url: "http://example.test/other"),
+            result: kept.response(),
+            timing: kept.timing(),
+            bytes: [],
+            trailers: Headers()
+        );
+    };
+}
+
+test "a memory cache serves a fresh entry with an Age, refuses what it must not keep, and forgets on invalidate" {
+    let testing = CacheEntryTesting();
+    let cache = MemoryHttpCache(clock: SystemClock(), maximum: 4096);
+    let request = Request(url: "http://example.test/a");
+    test.throws(MissingCachedResponse) {
+        cache.response(request);
+    };
+    cache.store(testing.fresh("http://example.test/a", "abc"));
+    test.is(cache.size(), 1);
+    test.ok(cache.response(request)::Head::headers.membership(HeaderName("Age")));
+    test.is(cache.revision(), 0);
+    cache.store(testing.entry(
+        "http://example.test/n",
+        Headers(Header(name: HeaderName("Cache-Control"), value: "no-store")),
+        "x"
+    ));
+    test.is(cache.size(), 1);
+    cache.invalidate(request);
+    test.is(cache.size(), 0);
+    test.is(cache.revision(), 1);
+    // A stale revision does not store.
+    cache.conditional_store(testing.fresh("http://example.test/a", "abc"), 0);
+    test.is(cache.size(), 0);
+    cache.conditional_store(testing.fresh("http://example.test/a", "abc"), 1);
+    test.is(cache.size(), 1);
+    cache.close();
+    test.ok(cache.closed());
+    test.throws(CacheClosed) {
+        cache.entry(request);
+    };
+}
+
+test "a memory cache evicts the oldest entry beyond its budget and keeps nothing for Authorization by default" {
+    let testing = CacheEntryTesting();
+    let one = testing.fresh("http://example.test/1", "aaaa");
+    let cache = MemoryHttpCache(clock: SystemClock(), maximum: one.cost() * 2);
+    test.is(cache.budget(), one.cost() * 2);
+    cache.store(one);
+    cache.store(testing.fresh("http://example.test/2", "bbbb"));
+    cache.store(testing.fresh("http://example.test/3", "cccc"));
+    test.is(cache.size(), 2);
+    test.throws(MissingCachedResponse) {
+        cache.entry(Request(url: "http://example.test/1"));
+    };
+    let secret = Request(
+        url: "http://example.test/2",
+        headers: Headers(Header(name: HeaderName("Authorization"), value: "Bearer x"))
+    );
+    test.throws(MissingCachedResponse) {
+        cache.entry(secret);
+    };
 }

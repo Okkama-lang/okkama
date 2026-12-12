@@ -1,0 +1,56 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.bound.untyped-element-call-rejected",
+  "title": "a bound action in a collection without a written type cannot be called",
+  "purpose": "The obligation follows the value into collection elements (#1473).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.BOUND-ACTIONS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 13
+      }
+    },
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.9",
+    "docs/OkkamaBible/chapters/en/18-closures.md#18.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1473 from the cited reference",
+    "expected_basis": "Bible 18.5: the array literal writes no action type, so its elements are bound actions without a boundary (#1473)."
+  },
+  "status": "mandatory",
+  "control_of": "L03.bound.untyped-element-call-rejected.control"
+}

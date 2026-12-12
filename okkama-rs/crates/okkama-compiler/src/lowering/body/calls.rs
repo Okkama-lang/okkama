@@ -283,10 +283,22 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     span,
                 )
             }
-            Callee::Role { receiver, slot, .. } => {
+            Callee::Role { receiver, role, slot } => {
                 let Some(target) = self.value(receiver)? else {
                     return Ok(Out::Diverged);
                 };
+                // As a direct call: an unfinished receiver is refused before
+                // the arguments (§11.4, Bible 12.10, #1475).
+                if self.ctx.pending_roles.contains(role) {
+                    let name = self.ctx.reg.roles[role.0].methods[*slot].name.clone();
+                    match target.ty {
+                        Type::Object(object) if Some(target.value) != self.self_value => {
+                            self.check_constructed(target.value, object, &name, span);
+                        }
+                        Type::Object(_) => {}
+                        _ => self.check_ready(target.value, target.ty.clone(), Some(name), span),
+                    }
+                }
                 let Some(values) = self.arguments_in(args, order, span)? else {
                     return Ok(Out::Diverged);
                 };

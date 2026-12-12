@@ -128,3 +128,12 @@ async test "a guard granted to a cancelled task releases the lock" {
     );
     test.ok(!lock.locked());
 }
+
+async test "a LockGuard reports closed and releases once" {
+    let lock = Lock();
+    let guard is LockGuard = await lock.guard();
+    test.ok(!guard.closed());
+    guard.close();
+    test.ok(guard.closed());
+    test.ok(!lock.locked());
+}

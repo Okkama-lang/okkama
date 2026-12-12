@@ -425,13 +425,10 @@ impl Runtime {
     /// A map key (#242): a value whose type is not a key type — an array, a
     /// map, an object holding one — is refused instead of being compared by
     /// identity; a generic map could otherwise reach one at run time. So is
-    /// an object with a field not bound yet (#1076).
+    /// an object with a field not bound yet (#1076), and one that holds itself
+    /// (#1476).
     pub(crate) fn checked_key(&self, word: Word, kind: Kind, ty: Option<&Type>) -> Result<Key, String> {
-        if self.is_key(word, kind, ty) {
-            Ok(self.key(word, kind, ty))
-        } else {
-            Err("map key must be a scalar, enum, variant, string or value object".into())
-        }
+        self.key_check(word, kind, ty).map(|()| self.key(word, kind, ty)).map_err(KeyRefusal::text)
     }
 
     /// The value `map` holds under `key`: a string key is looked up by its
@@ -441,48 +438,102 @@ impl Runtime {
         let found = match (kind, ty) {
             (Kind::Int | Kind::Float | Kind::Raw | Kind::Byte, _) => entries.get(&self.key(key, kind, ty)),
             (_, Some(Type::Str)) => entries.get_text(self.heap.text(key)),
-            _ => entries.get(&self.checked_key(key, kind, ty)?),
+            _ => match self.key_check(key, kind, ty) {
+                Ok(()) => entries.get(&self.key(key, kind, ty)),
+                // Every key a map holds is finite, so a value that holds itself equals none of them (#1476): it is
+                // absent, as `m[k] else d` (no failure path) and `has` answer, and `get` fails as for any absent key.
+                Err(KeyRefusal::Cyclic) => None,
+                Err(refusal) => return Err(refusal.text()),
+            },
         };
         Ok(found.map(|entry| entry.1))
     }
 
+    #[cfg(test)]
     fn is_key(&self, word: Word, kind: Kind, ty: Option<&Type>) -> bool {
+        self.key_check(word, kind, ty).is_ok()
+    }
+
+    fn key_check(&self, word: Word, kind: Kind, ty: Option<&Type>) -> Result<(), KeyRefusal> {
         match (kind, ty) {
-            (Kind::Int | Kind::Float | Kind::Raw | Kind::Byte, _) | (_, Some(Type::Str | Type::Rat)) => true,
-            (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(self.heap.header_of(word)) == heap::OBJECT => self.is_object_key(word),
-            _ => false,
+            (Kind::Int | Kind::Float | Kind::Raw | Kind::Byte, _) | (_, Some(Type::Str | Type::Rat)) => Ok(()),
+            (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(self.heap.header_of(word)) == heap::OBJECT => self.object_key_check(word),
+            _ => Err(KeyRefusal::NotKey),
         }
     }
 
     /// Whether every field of object `word` keys by, nested objects included: their fields are visited on an
     /// explicit stack (#1130), so a key's depth does not use the machine stack.
+    ///
+    /// A value is a finite tree but for one case: a constructor that stores `self` in a field (early self) makes
+    /// an object that holds itself, `Node -> Link.via(Node)` (#1476), and walking it never ends. The plain walk
+    /// keeps no record of where an object came from; past `PLAIN_WALK` objects it hands over to
+    /// `object_key_path_check`, which keeps the path and refuses a cycle. Shallow keys pay nothing for it.
     #[cold]
     #[inline(never)]
-    fn is_object_key(&self, word: Word) -> bool {
-        let program = &self.loaded.program;
+    fn object_key_check(&self, word: Word) -> Result<(), KeyRefusal> {
+        const PLAIN_WALK: usize = 1 << 12;
         let mut pending = vec![word];
+        let mut walked = 0usize;
         while let Some(object) = pending.pop() {
-            let declaration = heap::payload(self.heap.header_of(object));
-            for (index, &(ref name, field)) in program.objects[declaration as usize].fields.iter().enumerate() {
-                if is_once_slot(name) {
-                    continue;
-                }
-                // A field not bound yet (#1076) holds no value to key by.
-                let (value, kind) = (self.heap.field(object, index), self.kind_of(field));
-                if value == word::unbound(kind.repr()) {
-                    return false;
-                }
-                match (kind, program.ty(field)) {
-                    (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(self.heap.header_of(value)) == heap::OBJECT => pending.push(value),
-                    (kind, ty) => {
-                        if !self.is_key(value, kind, ty) {
-                            return false;
-                        }
-                    }
+            walked += 1;
+            if walked > PLAIN_WALK {
+                return self.object_key_path_check(word);
+            }
+            self.object_fields_check(object, &mut pending)?;
+        }
+        Ok(())
+    }
+
+    /// The fields of `object` that are not objects key by; the nested objects go on `children`.
+    fn object_fields_check(&self, object: Word, children: &mut Vec<Word>) -> Result<(), KeyRefusal> {
+        let program = &self.loaded.program;
+        let declaration = heap::payload(self.heap.header_of(object));
+        for (index, &(ref name, field)) in program.objects[declaration as usize].fields.iter().enumerate() {
+            if is_once_slot(name) {
+                continue;
+            }
+            // A field not bound yet (#1076) holds no value to key by.
+            let (value, kind) = (self.heap.field(object, index), self.kind_of(field));
+            if value == word::unbound(kind.repr()) {
+                return Err(KeyRefusal::NotKey);
+            }
+            match (kind, program.ty(field)) {
+                (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(self.heap.header_of(value)) == heap::OBJECT => children.push(value),
+                (kind, ty) => self.key_check(value, kind, ty)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// `object_key_check` with the path from `word` kept (#1476): a depth-first walk on an explicit stack of the
+    /// objects open, each with the nested objects it has still to visit. An object met again while it is open
+    /// holds itself. An object shared by two fields is closed before the second visit, so it is no cycle.
+    #[cold]
+    #[inline(never)]
+    fn object_key_path_check(&self, word: Word) -> Result<(), KeyRefusal> {
+        let mut on_path: crate::word::FastSet<Word> = Default::default();
+        let mut open: Vec<(Word, Vec<Word>)> = Vec::new();
+        let enter = |object: Word, open: &mut Vec<(Word, Vec<Word>)>, on_path: &mut crate::word::FastSet<Word>| {
+            let mut children = Vec::new();
+            self.object_fields_check(object, &mut children)?;
+            children.reverse();
+            on_path.insert(object);
+            open.push((object, children));
+            Ok(())
+        };
+        enter(word, &mut open, &mut on_path)?;
+        while let Some((object, children)) = open.last_mut() {
+            match children.pop() {
+                Some(child) if on_path.contains(&child) => return Err(KeyRefusal::Cyclic),
+                Some(child) => enter(child, &mut open, &mut on_path)?,
+                None => {
+                    on_path.remove(object);
+                    open.pop();
                 }
             }
         }
-        true
+        Ok(())
     }
 
     pub(crate) fn key(&self, word: Word, kind: Kind, ty: Option<&Type>) -> Key {
@@ -532,6 +583,26 @@ impl Runtime {
                         None => return key,
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Why a value cannot key a map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeyRefusal {
+    /// Its type is not a key type, or a field is not bound yet (#1076).
+    NotKey,
+    /// An object that holds itself (#1476).
+    Cyclic,
+}
+
+impl KeyRefusal {
+    fn text(self) -> String {
+        match self {
+            KeyRefusal::NotKey => "map key must be a scalar, enum, variant, string or value object".into(),
+            KeyRefusal::Cyclic => {
+                "map key must be a finite value: this object holds itself (its constructor stored self in a field)".into()
             }
         }
     }
@@ -971,7 +1042,7 @@ fn position_inside(runtime: &Runtime, array: Word, index: Word) -> Result<usize,
     word::small_value(index)
         .and_then(|i| usize::try_from(i).ok())
         .filter(|&i| i < length)
-        .ok_or_else(|| "Array index out of bounds".to_string())
+        .ok_or_else(|| crate::texts::array_index(&runtime.heap, index, length as u64))
 }
 
 /// `array.removed(index)`: a copy without one element

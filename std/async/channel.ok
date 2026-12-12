@@ -1029,3 +1029,25 @@ async test "a receive inside a user's async action that committed before a stop 
     test.is(await StopRace(wrapped: true).outcome(true), "-1 1007 0");
     test.is(await StopRace(wrapped: true).outcome(false), "-1 1007 0");
 }
+
+async test "a Sending hands values to the receiver and refuses after close" {
+    let channel is Channel<int> = Channel(capacity: 2);
+    let output is Sending<int> = channel.sending();
+    let sent = await output.send(4);
+    await sent.send(5);
+    let input = channel.receiving();
+    test.is(await input.item(), 4);
+    test.is(await input.item(), 5);
+    output.close();
+    output.close();
+    test.is(
+        try {
+            await output.send(6);
+            "sent";
+        }
+        catch error is ChannelClosed {
+            "closed";
+        },
+        "closed"
+    );
+}

@@ -59,7 +59,8 @@ native async dns_addresses(host is string, port is int) is @@string;
 native async udp_receive(origin is SocketState, limit is int) is @byte;
 ```
 
-A call returns a future like any async action. The host operation starts without blocking the scheduler, other tasks run meanwhile, and
+A call returns a lazy future like any async action. When awaited or spawned,
+the host operation starts without blocking the scheduler, other tasks run meanwhile, and
 the future settles when the host reports (Chapter 20). The program never
 sees the host's threads or callbacks.
 
@@ -82,7 +83,7 @@ native close(handle is FileHandle) is bool;
 
 A `native object` is a type with no fields, no actions and no constructor.
 Only its provider can make one. The program can store it, pass it and give
-it back to the natives of the same module, and nothing else: it cannot be
+it back to natives whose signatures accept that handle type, and nothing else: it cannot be
 compared, used as a map key, put into `any`, printed or taken apart. What
 stands behind it — a file descriptor, a socket, a TLS session — never
 becomes a value the program can see.
@@ -97,9 +98,13 @@ Closing a handle is idempotent, and using a closed handle fails safely:
   crash: it fails with a `NativeFailure` whose code is `already_closed`,
   which an ordinary `catch` takes.
 - If the program forgot `close`, the runtime would close every remaining
-  handle when the run ends, however it ends, at the end of the run.
+  handle when the run ends, however it ends.
 
-Programs rarely hold handles directly. std wraps each in an object with a `destroy` (Chapter 11), so files and connections close when their owner’s scope ends; the handle is a private field.
+Programs rarely hold handles directly. Many std wrappers, including files
+and connections, have a `destroy` (Chapter 11), so they close when their
+owner's scope ends; the handle is a private field. Check each wrapper's
+lifecycle: `Process` and `Port` require explicit `close()` for release before
+the run ends.
 
 ## 21.4 Authority is a value
 
@@ -146,8 +151,8 @@ the library, not a guarantee of the language: a program may still import
 The same discipline covers the two other things a program usually reaches
 for without asking: its environment variables and the time.
 
-`Environment` is a snapshot, not a window. `Environment()` reads the
-process environment exactly once, when it is constructed, and from then on
+`Environment` is a snapshot, not a window. `Environment()` copies the run's
+host environment when it is constructed, and from then on
 the object answers from its own copy; nothing another part of the program
 does to the process can change what it says. Variables are text: one whose
 name or value is not UTF-8 is not in the snapshot (#1467). `Environment(values: …)` makes
@@ -192,10 +197,9 @@ std keeps the discipline (issue #1460): every std object that waits,
 measures or checks a date takes its clock from its caller, with the
 system's as a default the signature shows, and hands it to the parts it is
 made of, so a test gives a whole HTTP client, TLS handshake or helper port
-one manual clock. For the environment it does not yet: `os/command` reads
-`Environment()` to pass it on, so a test of such code cannot hand it a
-fake one. Making every module take its environment as a value is one of
-the principles of the standard library's review after 0.5.3 (issue #352).
+one manual clock. `InheritedCommand` and `Run` read `Environment()` because inheriting it is
+what they are for. Making every module take its clock and its environment as
+values is a principle of the standard library's review (issue #352).
 
 ## 21.5 Running other programs
 
@@ -222,8 +226,10 @@ directory when it runs and only then.
 
 `Process` (`os/process`) owns the child of a command: its standard streams,
 `signal`, and `async exit()`, which waits for the child without blocking
-the other tasks. Constructing a `Process` does not start it; its first
-operation does, exactly once. `close()` is idempotent: it stops and reaps a
+the other tasks. Constructing a `Process` does not start it. `streams()`,
+`id()`, `running()`, `exit()`, `signal()` or an actual stream operation start
+it exactly once; merely obtaining a synchronous stream view does not.
+`close()` never starts an unstarted child and is idempotent: it stops and reaps a
 running child and discards what was left unread. A process handle still
 open when the run ends is closed by the runtime like any other
 (Section 21.3), so no child outlives the program by accident.
@@ -237,8 +243,9 @@ let branch = await Run("git", ["rev-parse", "--abbrev-ref", "HEAD"]).text();
 let finished = await Run("make", ["test"]).completion();   // any exit code
 ```
 
-`text()` and `bytes()` want exit code 0. Any other end is
-`CommandFailed.exited(code, errors)`, carrying what the program wrote to
+`text()` and `bytes()` want exit code 0. A nonzero exit is
+`CommandFailed.exited(code, errors)`; termination by a signal is
+`CommandFailed.stopped(kind, errors)`. Both carry what the program wrote to
 standard error, so a tool that failed cannot pass for one that printed
 nothing. Each stream is kept up to 1 MiB; more is `CaptureLimitExceeded`,
 not a silent cut. `Run` inherits the way `InheritedCommand` does, and its
@@ -277,8 +284,9 @@ the parent and decoded in the child: `int`, `float`, `string`, `char`,
 `byte`, `bool`, and arrays and maps of them. An object cannot cross, because
 an object is an identity (Chapter 12), and an identity does not survive a
 copy into another address space; a future, a closure or a native handle is
-the same kind of thing, and a `spawn` given one fails at once with
-`spawn cannot transfer …`, before any process starts. A worker that
+the same kind of thing, and the compiler refuses a `spawn` given one, or
+given an `any` that might hold one: `spawn cannot transfer value of type
+P`. A worker that
 needs a file gets the path, not the open `File`. It opens the file itself,
 with the authority it was started with.
 
@@ -288,7 +296,8 @@ runtime failure with that text. The failure's object stays in the worker.
 `catch e is ParseError` in the parent does not match a `ParseError` thrown
 in a worker. This is the same rule seen from the other side: the error
 object is an identity too. A worker that should report several kinds of
-outcome returns them as data, an enum of results, which does cross.
+outcome encodes a tag and payload using the supported scalars, arrays or maps.
+An Okkama enum itself cannot cross this worker boundary.
 
 **Cancellation kills the worker.** Unlike an async task, a synchronous worker has no suspension points for cooperative cancellation. Cancelling its future kills it; the future settles as `Cancelled` only after the worker has ended. A worker cancelled before starting is never started. Its `defer`s and `destroy`s do not run. If cleanup matters, pass it a deadline and let it finish cooperatively instead.
 
@@ -376,15 +385,18 @@ catch failure is PortFailure {
   Calls carry ids, so several can be in flight on one helper, and the
   replies may come back in any order. `instances: 2` keeps up to two
   helpers, and each call goes to the one with fewer calls in flight.
-- **Every failure has a type.** Every failure of a call is a
-  `PortFailure`. `refused` is the helper's own answer, with its code and
-  message, and the helper keeps serving. `crashed` carries the exit status
-  and the last of the helper's standard error. `malformed` is a helper that
+- **Helper failures have a type.** Operational failures of the helper are
+  `PortFailure` values. Invalid arguments can instead raise `InvalidArgument`,
+  and cancellation remains `Cancelled`. `refused` is the helper's own answer, with its code and
+  message, and the helper keeps serving. `crashed` says how the helper ended
+  and what it last wrote on its standard error. `malformed` is a helper that
   broke the protocol. `timed_out` is a call that took longer than its
   timeout, 30 seconds unless the call says otherwise. Timeouts run on the
   port's clock: the system's, unless `Port(command:, clock:)` is given one,
   so a test drives them with a `ManualClock`. `unavailable` is a helper
-  that could not be started, and `closed` is a port that was closed.
+  that could not be started, and `closed` is a port that was closed. `incompatible`, `unsupported` and `wrong_codec` are a helper that speaks
+  another protocol version, does not accept the codec, or answered in the
+  other one.
 - **A failed helper is replaced.** A helper that crashed, broke the protocol
   or did not answer in time is stopped. A hung helper would hold up every
   call after it, so a timeout stops the helper too. The calls in flight on
@@ -399,8 +411,8 @@ side. What the helper does with its own memory and threads is the
 operating system's business. The authority is explicit too. A helper is a
 `Command` like any other (Section 21.5): the program names its path,
 arguments and environment. An embedder that denies the `Process` group
-(Section 21.6) denies helpers with it. For now Blade does not carry helper
-binaries, so a project builds its helper and names the path.
+(Section 21.6) denies helpers with it. Blade does not carry helper
+binaries: a project builds its helper and names the path.
 
 **A helper can be written in any language.** `docs/port-protocol.md`
 specifies the protocol:
@@ -415,19 +427,19 @@ Python. A helper in Rust is a few lines with the crate `okkama-port`:
 `okkama_port::serve(|call| …)` hands every call to one function, reads the
 payload into a serde type and sends a reply or a failure back.
 
-**The price.** A call costs a few tens of microseconds: two writes to a pipe
-and the encoding. Data is copied both ways. That is nothing next to
-resizing an image or asking a model, and too much for an inner loop over
-numbers. The playground cannot start processes, so it has no helpers
-either. For code that must share the program's memory and calls, the
-answer is a native extension (issue #1083). A native extension is faster,
-but the program has to trust it completely.
+**The price.** Every call is encoded, written to a pipe and answered the
+same way, and data is copied both ways. That suits work such as resizing an
+image or asking a model, not an inner loop over numbers. The playground
+cannot start processes, so it has no helpers either. For code that must
+share the program's memory and calls, the answer is a native extension
+(issue #1083). A native extension needs no process boundary, but the
+program has to trust it completely.
 
 ### 21.5.4 Native extensions
 
-Sometimes std has no operation a program needs, and a helper process is too
-slow for frequent small calls or too coarse for a typed interface to a
-library. A **native extension** (issue #1083) supplies that interface inside
+Sometimes std has no operation a program needs, and a helper process, with
+a round trip through a pipe for every call, does not suit frequent small
+calls or a typed interface to a library. A **native extension** (issue #1083) supplies that interface inside
 the program's process. The package declares its natives in its own module;
 it does not add declarations to std. Here is part of imagekit's
 `src/native.ok`:
@@ -510,9 +522,9 @@ paths to Okkama. `blade run --no-native` skips both native builds and
 loading. Adding a dependency alone grants no permission to load its code.
 
 **An extension from scratch.** The Rust SDK, `okkama-ext`, turns ordinary
-Rust functions into natives. It is not on crates.io yet: a crate depends on
-it by path, in a checkout of the Okkama repository at the release tag (here
-`v0.6.8`). A minimal library is one `cdylib` crate:
+Rust functions into natives. It is published on crates.io, so a crate names
+it as `okkama-ext = "0.1.0"`; a checkout of the Okkama repository at a
+release tag works too, by path. A minimal library is one `cdylib` crate:
 
 ```toml
 # native/Cargo.toml
@@ -525,7 +537,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }
+okkama-ext = "0.1.0"
 ```
 
 ```rust
@@ -556,8 +568,8 @@ state types (none here) and writes the descriptor the host reads.
 `cargo build --release` in `native/` leaves the library in
 `target/release/`: `libgreet.dylib` on macOS, `libgreet.so` on Linux.
 
-`okkama ext declare` reads that descriptor, calling nothing, and prints a
-module to start from:
+`okkama ext declare` loads the library, reads that descriptor without calling
+any of its natives, and prints a module to start from:
 
 ```sh
 $ okkama ext declare native/target/release/libgreet.dylib > greet.ok
@@ -632,9 +644,9 @@ cancellation requires its cooperation. The playground and restricted runs
 refuse extensions. For code that may crash or needs isolation, use a port
 (Section 21.5.3) and operating-system isolation.
 
-**The price.** A call costs about as much as a std native call, plus the
-work the library does. Strings, byte arrays and other data still incur
-copies at the boundary; this is not a promise of free bulk transfer.
+**The price.** A call crosses the same boundary as a std native call: the
+library receives values for the length of the call and gives values back,
+and holds nothing of the program's once the call has returned.
 Ports pay for communication between processes and keep failures separate;
 extensions save that communication and give up that separation. For
 writing an extension in C or Rust, its interface and packaging, see
@@ -649,7 +661,7 @@ A program run by `okkama run` may use every native. A host running plug-ins or u
 | `Fs` | files, directories, file snapshots, SQLite databases |
 | `Net` | sockets, TLS, PostgreSQL |
 | `Process` | child processes, and the process workers of Chapter 20 |
-| `Env` | environment variables, users and groups, host facts, the local time zone |
+| `Env` | environment variables, users and groups, host facts, the preferred languages, the system's certificates |
 | `Clock` | wall and monotonic clocks, sleeping |
 | `Random` | secure random bytes |
 | `Terminal` | the controlling terminal and standard input |
@@ -667,7 +679,9 @@ nothing else.
 
 A host may also set step, memory and output budgets and interrupt a run. Exhaustion or interruption stops it with an uncatchable report (Chapter 10); cleanup does not run after a budget stop.
 
-A host restricting native groups refuses unclassified natives too. Finer authority, such as access only below one directory, is expressed by passing a `FileRoot` (21.4).
+A host restricting native groups refuses unclassified natives too. Library
+code expresses finer authority by taking a `FileRoot` (21.4). Passing one
+does not remove access to other paths when the `Fs` group is allowed.
 
 ## 21.7 The command line keeps the user's authority
 
@@ -699,7 +713,8 @@ and each native must respect the host’s policy.
   a module from reaching a native its parameters did not grant.
 - **No per-call permissions.** A native group is allowed or not for the
   whole run; there is no "this directory only" at the embedding level. A
-  host that needs it gives the program a `FileRoot` instead.
+  library that needs that discipline takes a `FileRoot`; this does not impose
+  a per-directory restriction on other `Fs` natives.
 - **Process workers need `Process`.** A host that denies child processes
   also denies the `spawn` of a synchronous action (Chapter 20.4).
 - **Natives are looked up at the call.** A program that declares a native
@@ -709,6 +724,6 @@ and each native must respect the host’s policy.
 
 ## 21.9 What this design costs
 
-The narrow native boundary costs copies when large strings or byte arrays cross by value. Explicit authority costs parameters: code reading a file takes an object that names where it may read. The command line’s full authority leaves isolation to the host.
+The narrow native boundary can cost copies when large strings or byte arrays cross by value. Explicit authority costs parameters: code reading a file takes an object that names where it may read. The command line’s full authority leaves isolation to the host.
 
 The design gives a short answer to “what can this program do”: the natives its imports reach, filtered by the groups its host allows.

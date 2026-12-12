@@ -15,8 +15,10 @@ module "keys" "1.0.0"
 type t0 int
 type t1 object obj0
 type t2 object obj1
+type t3 object obj2
 object obj0 "Node" { field "inner" t1 }
 object obj1 "Leaf" { field "n" t0 }
+object obj2 "Pair" { field "left" t1 field "right" t1 }
 function f0 "main" {
     registers [t0]
     params []
@@ -75,6 +77,72 @@ fn a_key_deeper_than_a_small_stack_is_checked_built_compared_sized_and_dropped()
                 top = runtime.heap.object_new(0, &[top]);
             }
             assert!(!runtime.is_key(top, kind, ty.as_ref()));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// #1476: a constructor that stores `self` in a field makes an object that holds itself. The key check
+/// refuses it, whether the cycle is one object, two, or at the bottom of a chain longer than the plain walk; an
+/// object shared by two fields, however deep, is no cycle and keys as before.
+#[test]
+fn an_object_that_holds_itself_is_refused_as_a_key_and_sharing_is_not_a_cycle() {
+    std::thread::Builder::new()
+        .stack_size(SMALL_STACK)
+        .spawn(|| {
+            let program = okkama_sparrow::assemble(PROGRAM).unwrap();
+            let mut runtime = Box::new(Runtime::new(Loaded::verified(program).unwrap()).unwrap());
+            let (kind, ty) = (runtime.kind_of(TypeRef(1)), runtime.loaded.program.ty(TypeRef(1)).cloned());
+            let refused = |runtime: &Runtime, word| match runtime.checked_key(word, kind, ty.as_ref()) {
+                Err(message) => message,
+                Ok(_) => panic!("a cyclic key was accepted"),
+            };
+            let pending = crate::word::unbound(crate::word::Repr::Ref);
+            // One object: Node.inner is the node itself.
+            let itself = runtime.heap.object_new(0, &[pending]);
+            runtime.roots.push((itself, crate::word::Repr::Ref));
+            runtime.heap.set_field(itself, 0, itself);
+            assert!(refused(&runtime, itself).contains("holds itself"), "{}", refused(&runtime, itself));
+            // Two: a -> b -> a.
+            let a = runtime.heap.object_new(0, &[pending]);
+            runtime.roots.push((a, crate::word::Repr::Ref));
+            let b = runtime.heap.object_new(0, &[a]);
+            runtime.roots.push((b, crate::word::Repr::Ref));
+            runtime.heap.set_field(a, 0, b);
+            assert!(refused(&runtime, a).contains("holds itself"));
+            assert!(refused(&runtime, b).contains("holds itself"));
+            // A long chain whose last node points back at its first: past the plain walk.
+            let bottom = runtime.heap.object_new(0, &[pending]);
+            runtime.roots.push((bottom, crate::word::Repr::Ref));
+            let mut top = bottom;
+            for _ in 0..DEPTH {
+                top = runtime.heap.object_new(0, &[top]);
+                runtime.roots.push((top, crate::word::Repr::Ref));
+            }
+            runtime.heap.set_field(bottom, 0, top);
+            assert!(refused(&runtime, top).contains("holds itself"));
+            // And a chain into a self-loop at its bottom.
+            runtime.heap.set_field(bottom, 0, bottom);
+            assert!(refused(&runtime, top).contains("holds itself"));
+            // Sharing is not a cycle: a pair holding one deep chain twice, past the plain walk, keys, and equals
+            // a pair of two separate equal chains.
+            let pair_ty = runtime.loaded.program.ty(TypeRef(3)).cloned();
+            let pair_kind = runtime.kind_of(TypeRef(3));
+            let deep = chain(&mut runtime, DEPTH, 7);
+            let shared = runtime.heap.object_new(2, &[deep, deep]);
+            runtime.roots.push((shared, crate::word::Repr::Ref));
+            let (left, right) = (chain(&mut runtime, DEPTH, 7), chain(&mut runtime, DEPTH, 7));
+            let separate = runtime.heap.object_new(2, &[left, right]);
+            runtime.roots.push((separate, crate::word::Repr::Ref));
+            let key = runtime.checked_key(shared, pair_kind, pair_ty.as_ref()).unwrap();
+            assert_eq!(key, runtime.checked_key(separate, pair_kind, pair_ty.as_ref()).unwrap());
+            // A shallow shared value stays on the plain walk.
+            let leaf = chain(&mut runtime, 2, 1);
+            let small = runtime.heap.object_new(2, &[leaf, leaf]);
+            runtime.roots.push((small, crate::word::Repr::Ref));
+            assert!(runtime.checked_key(small, pair_kind, pair_ty.as_ref()).is_ok());
+            drop(key);
         })
         .unwrap()
         .join()

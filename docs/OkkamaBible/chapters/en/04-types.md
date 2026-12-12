@@ -21,8 +21,8 @@ action an object does not have, forgetting that a value may be absent.
 
 Okkama uses its type system for two jobs:
 
-- **To reject meaningless programs** before they run — the examples of Chapter 3
-  were all rejected this way.
+- **To reject meaningless programs** before they run — the rejected examples of Chapter 3
+  show these checks.
 - **To document intent.** A signature such as `share(people is int) is rat`
   tells a reader what goes in and what comes out without reading the body.
 
@@ -43,6 +43,7 @@ The table lists every kind of type a program can write.
 | Map | `%K:V` | `%string:int` | 8 |
 | Object | its name | `Bottle`, `Percent` | 12 |
 | Role | its name | `Price`, `Shape` | 14 |
+| Cap | `Owner::Cap` | `Vault::Reader` | 12.8 |
 | Enum | its name | `Unknown`, `Maybe<int>` | 16 |
 | Applied generic | `Name<T>` | `Maybe<int>`, `List<string>` | 17 |
 | Successor | `^T` | `^Bottle` | 13 |
@@ -122,19 +123,26 @@ This is deliberately weaker than the Hindley–Milner inference of ML and
 Haskell, which finds the most general type of a whole program without any
 annotations [@milner1978]. Global inference is powerful, but its error
 messages can point far from the mistake, and its results depend on code the
-reader is not looking at. Okkama annotates every declaration — parameters,
-results, fields — and infers inside bodies, so that a type is always found
-within a few lines of where it is used.
+reader is not looking at. Okkama requires action parameters and results to
+be annotated; fields and module constants may infer their types from
+initialisers. Inference stays local, so the reader can find the evidence
+near the declaration or use.
 
-Inference has one known rough edge: an empty literal needs a declared type,
-because it contains no evidence. Until 0.4.1 anonymous actions had a second
+Inference has one limit by design: an empty literal contains no evidence of
+what it will hold. It takes the type of the first boundary or neighbour that
+gives one (`let names is @string = [];`, `[[1], []]`), and where nothing
+does, as for a generic constructor's argument, it needs a declared type
+(Section 8.1, Chapter 17). Until 0.4.1 anonymous actions had a second
 one: they could not declare their result type, so some generic calls needed
 an annotation on the binding that received them. Since issue #214 an
 anonymous action may state it, `(n is int) is int { n * 2; }`.
 
 ## 4.6 The top type `any`
 
-`any` is the one type that every value can enter. It exists for the places
+`any` accepts scalar values, enums, ranges, collections, objects and role
+values, subject to
+the Cell restrictions of Section 18.6. Action values, futures, caps and opaque
+handles cannot enter it. It exists for the places
 where heterogeneity is the point: a database row of mixed columns, a log
 record with fields of different kinds, a generic transport.
 
@@ -153,10 +161,11 @@ narrowing construct can open them.
 
 ## 4.7 Equality and order
 
-`==` asks whether two values are the same value, and the answer depends only
-on what the values are, never on where they live. Okkama has no reference
-equality: there is no "same object" test, because two objects with equal
-fields are interchangeable everywhere a program can observe them.
+`==` uses the equality rule of the values' type. Ordinary objects compare
+by their fields; there is no separate identity operator for them. Action
+values and futures compare by identity, as do objects whose state is held
+by the runtime, such as `Atomic`. Two separate atomics are unequal even
+when they currently hold equal values.
 
 {{example:04-equality}}
 
@@ -171,7 +180,19 @@ fields are interchangeable everywhere a program can observe them.
   is a compile-time error, and so is comparing an array, a map, an object or
   an enum payload that holds a role. The program compares what the role
   answers, `first.area() == second.area()`, or a value it chooses for the
-  purpose (Chapter 14).
+  purpose (Chapter 14). The same holds for an `any` and for a cap (Section
+  12.8): they are opaque, and the compiler refuses a comparison that
+  reaches one at any depth, naming the path to it ("Cannot compare Order
+  and Order: Order.shape → Shape is a role"). Every operation that compares follows
+  this rule — `contains`, `index_of`, array `-`, value patterns — and a
+  generic object whose body compares a type parameter accepts only
+  comparable type arguments.
+- **An enum constructor directs the comparison.** Against an explicitly
+  written case, on either side of `==`, the comparison compares the case,
+  and then only that case's payload: `m == Maybe.none` and `Maybe.none == m`
+  ask whether `m` is absent, and `p == Payment.pending`
+  whether `p` is pending, even when another case of the enum holds a role
+  (Chapter 16). A binding, a constant or a call is not a constructor.
 - **Numbers.** `int`, `byte` and `rat` are exact, so `1 / 2 == 2 / 4` is
   true: both are the rational one half. A `float` is equal only to the same
   binary64 value, so `0.1 + 0.2 == 0.3` is false (Chapter 5).
@@ -190,8 +211,10 @@ to objects that perform the standard role `Comparing<T>`, whose
 program imports it) compare strings by code point, so `"Zebra"` comes before
 `"apple"`, which is what a program that sorts identifiers wants and what a
 program that sorts names for people does not; a locale-aware order is a
-library's job, not an operator's (Chapter 6). Booleans, characters, arrays
-and maps have no order at all, and asking for one is a compile-time error.
+library's job, not an operator's (Chapter 6). Characters also have
+`order(other)` by code point, but no ordering operators or `less`.
+Booleans, arrays and maps have no builtin `order`; arrays can be sorted
+with `ordering()` when their elements perform `Comparing` (Section 8.1).
 
 ## 4.8 Conversions are explicit
 
@@ -206,16 +229,17 @@ says what is lost.
 | `int` → `byte` | `n.byte()`, `byte(n)` | fails outside 0..255 |
 | `byte` → `int` | `b.int()` | exact |
 | `float` → `int` | `x.int()` | drops the fraction toward zero; fails outside the signed 64-bit range |
-| `float` → `rat` | `x.rat()` | exact: `2.5.rat()` is `5/2` |
+| `float` → `rat` | `x.rat()` | the shortest decimal spelling, exactly: `0.1.rat()` is `1/10` (Section 5.7) |
 | `rat` → `int` | `q.int()` | drops the fraction toward zero |
 | `rat` → `float` | `q.float()` | the nearest binary64 value |
 | `int` → `char` | `n.char()` | the character with that code point; fails for a surrogate or a value beyond 0x10FFFF |
 | `char` → `int` | `c.code()` | its code point |
-| any value → `string` | `v.string()` | its canonical text |
+| number, `bool`, `char` or `string` → `string` | `v.string()` | its canonical text; objects need an action of their own |
 
 Two operations change type by design rather than by conversion, and both are
-exact. Dividing integers gives a rational, `7 / 2` is `7/2`; and arithmetic
-on bytes gives an integer, `byte(250) + byte(10)` is `260`, because a byte is
+exact. Dividing integers gives a rational, `7 / 2` is `7/2`; and `+`, `-`,
+`*` and `%` on bytes give an integer (division gives a `rat`), so
+`byte(250) + byte(10)` is `260`, because a byte is
 an octet to store and send, not a number that wraps. Mixing kinds in one
 operation is a compile-time error too: `1 + 1.0` is rejected with "Operator +
 cannot be applied to int and float". The cost is a call where C or JavaScript would convert
@@ -269,7 +293,9 @@ float result that stays finite. These are *runtime failures* (Chapter 10):
 precise, located errors that stop the program — or, in the case of typed
 errors, that a caller may catch.
 
-Types are checked before execution; the remaining dynamic checks concern values, such as bounds and divisors.
+Types are checked before execution. Dynamic checks also include explicit
+role-to-role narrowing: a value must actually perform the target role
+(Section 14.4), as well as satisfying bounds and divisor checks.
 
 ## 4.10 A worked example: units the compiler checks
 
@@ -348,10 +374,11 @@ Three rows place Okkama.
   between types is expressed by a role or by an enum with cases.
 - **No type-level computation.** Generics take types as parameters, but there
   are no type functions, associated types or dependent types (Chapter 17).
-- **Annotation of empty collections.** An empty literal needs a declared
-  type, because it carries no evidence of what it will hold.
-- **No explicit narrowing of `any` yet.** Opaque values can only be passed
-  on (Chapter 27).
+- **Annotation of empty collections.** An empty literal carries no evidence
+  of what it will hold, so where no boundary or neighbour gives its type, it
+  needs a declared one.
+- **No narrowing of `any`.** Opaque values can only be passed on; whether
+  to add a narrowing construct is an open question (Section 27.4).
 
 None of these is an accident. Each would add a kind of entity; the razor asks
 for the work each would do, and so far the answer has been "it saves an

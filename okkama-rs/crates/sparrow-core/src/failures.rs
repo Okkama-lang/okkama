@@ -3493,16 +3493,17 @@ impl Runtime {
         report
     }
 
-    /// Category, error type and message of a reported failure.
+    /// Category, error type and message of a reported failure; the message as the plain report shows it (#1470).
     fn uncaught_of(&self, root: Word, messages: &HashMap<Word, String>) -> Option<crate::Uncaught> {
+        use okkama_runtime_core::failure::report_text;
         let record = self.failure(root)?;
         let (category, error_type, message) = match &record.kind {
             FailureKind::Cancelled => ("runtime", None, "Operation was cancelled".to_owned()),
             FailureKind::Native(object) => {
-                ("runtime", Some("NativeFailure".to_owned()), self.heap.text(self.heap.field(*object, 3)).to_owned())
+                ("runtime", Some("NativeFailure".to_owned()), report_text(self.heap.text(self.heap.field(*object, 3))).into_owned())
             }
-            FailureKind::Program(message) => ("runtime", None, message.clone()),
-            FailureKind::Panic(message) => ("panic", None, message.clone()),
+            FailureKind::Program(message) => ("runtime", None, report_text(message).into_owned()),
+            FailureKind::Panic(message) => ("panic", None, report_text(message).into_owned()),
             FailureKind::Thrown(object) => {
                 let header = self.heap.header_of(*object);
                 let name = if heap::kind(header) == heap::OBJECT {
@@ -3510,7 +3511,7 @@ impl Runtime {
                 } else {
                     "value".into()
                 };
-                ("uncaught-error", Some(name), messages.get(&root).cloned().unwrap_or_default())
+                ("uncaught-error", Some(name), messages.get(&root).map(|text| report_text(text).into_owned()).unwrap_or_default())
             }
         };
         Some(crate::Uncaught {
@@ -3541,8 +3542,10 @@ impl Runtime {
         full.rsplit("::").next().unwrap_or(full).to_owned()
     }
 
+    /// The plain report: each failure's message as [`report_text`] shows it (#1470: cut at `REPORT_TEXT_LIMIT`).
     fn report(&self, root: Word, messages: &HashMap<Word, String>, uncaught: &mut Option<crate::Uncaught>) -> String {
         const CHAIN_ENTRIES: usize = 64;
+        use okkama_runtime_core::failure::report_text;
         use std::fmt::Write;
         let mut output = String::new();
         let mut pending = vec![(root, "", false)];
@@ -3579,7 +3582,7 @@ impl Runtime {
                     let field = |index| self.heap.text(self.heap.field(*object, index));
                     let text = format!(
                         "NativeFailure: {}\ncode: {}\ndomain: {}\noperation: {}",
-                        field(3),
+                        report_text(field(3)),
                         field(1),
                         field(0),
                         field(2)
@@ -3587,10 +3590,10 @@ impl Runtime {
                     output.push_str(&if label.is_empty() { text } else { text.replace('\n', "\n  ") });
                 }
                 FailureKind::Program(message) => {
-                    let _ = write!(output, "RuntimeError: {message}");
+                    let _ = write!(output, "RuntimeError: {}", report_text(message));
                 }
                 FailureKind::Panic(message) => {
-                    let _ = write!(output, "Panic: {message}");
+                    let _ = write!(output, "Panic: {}", report_text(message));
                 }
                 FailureKind::Thrown(object) => {
                     let header = self.heap.header_of(*object);
@@ -3602,7 +3605,7 @@ impl Runtime {
                     };
                     match messages.get(&failure) {
                         Some(message) => {
-                            let _ = write!(output, "{name}: {message}");
+                            let _ = write!(output, "{name}: {}", report_text(message));
                         }
                         None => {
                             let _ = write!(output, "Uncaught {name}");

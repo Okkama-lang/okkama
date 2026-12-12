@@ -3,7 +3,7 @@
 use super::stmt::{ElsePart, literal_condition, strip_grouping};
 use super::{Checker, Kind, LoopCtx};
 use crate::analysis::thir::{
-    ArithOp, ArrayPart, BinaryOp, BitOp, Catch, CatchAlt, CatchType, CompareKind, CompareOp,
+    ArithOp, ArrayPart, BinaryOp, BitOp, Catch, CatchAlt, CatchType, Coercion, CompareKind, CompareOp,
     Constant, Expr, ExprKind, Match, MatchArm, NumericKind, Pat, PatKind, StmtKind, Try, UnaryOp,
 };
 use crate::analysis::ty::{EnumId, ParamId, RoleId, Ty};
@@ -765,6 +765,23 @@ impl Checker<'_, '_> {
             ),
             _ => return call,
         };
+        // #1477 (#215: "an exactly matching right operand type and no implicit
+        // conversion"): the right operand is not wrapped into a role, narrowed
+        // to another role or boxed into `any` to reach the declared type.
+        if let ExprKind::Call { args, .. } = &call.kind
+            && let Some(Expr { kind: ExprKind::Coerce { coercion, value }, .. }) = args.first()
+            && matches!(coercion, Coercion::RoleWrap | Coercion::RoleNarrow { .. } | Coercion::Box)
+        {
+            let message = format!(
+                "Operator {} on {} takes a right operand of exactly {}, got {}: an operand is not converted implicitly",
+                op.symbol(),
+                self.type_name(&left),
+                operand.as_ref().map_or_else(String::new, |ty| self.type_name(ty)),
+                self.type_name(&Self::ty_of(value).taken()),
+            );
+            self.error(span, message);
+            return Self::poisoned(span);
+        }
         let comparison = !matches!(op, B::Add | B::Subtract | B::Multiply | B::Divide | B::Remainder);
         let declared = instances.iter().any(|args| {
             operand.as_ref() == args.first() && (comparison || Some(&result) == args.get(1))

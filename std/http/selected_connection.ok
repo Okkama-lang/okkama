@@ -36,6 +36,12 @@ import "url/value" take ParsedUrl;
 import "net/tls" take TlsVersion;
 import "crypto/x509/trust" take TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
+import "net/tcp" take TcpListening, TcpConnecting;
+import "net/endpoint" take IpEndpoint;
+import "net/ip" take IpAddress;
+import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
+import "http/client_policy" take ClientTimeouts;
+import "http/endpoint" take LoopbackEndpoints;
 
 // Opens a connection and speaks what ALPN selected, or the cleartext version.
 object HttpSelectedConnecting does HttpConversationConnecting {
@@ -267,4 +273,87 @@ object HttpConversationAdopting does HttpConversationConnecting {
         published.set();
         acquired;
     }
+}
+
+hidden object SelectedTesting {
+    SelectedTesting();
+
+    route(port is int) is HttpEndpointSelection {
+        HttpEndpointSelection(
+            url: ParsedUrl("http://127.0.0.1:" + port.string() + "/").parts(),
+            resolver: FixedResolution(),
+            access: AllEndpoints()
+        );
+    }
+
+    tls() is TlsClientPolicy {
+        TlsClientPolicy(TrustedCertificates());
+    }
+
+    // A client that speaks only HTTP/2, which cleartext takes on prior knowledge.
+    prior_knowledge() is ClientPolicy {
+        let two is Set<HttpVersion> = OrderedSet([HttpVersion.http_2]);
+        ClientPolicy(
+            protocols: two,
+            limits: HttpLimits(),
+            timeouts: ClientTimeouts(),
+            connections: 4,
+            access: LoopbackEndpoints()
+        );
+    }
+
+    // What an HTTP/2 server sends first: an empty SETTINGS frame.
+    settings() is @byte {
+        Http2Frame(header: Http2FrameHeader(4.byte(), 0.byte(), 0, 0), payload: []).bytes();
+    }
+}
+
+async test "a selected connection opens TCP to its route and speaks cleartext HTTP/1.1" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let testing = SelectedTesting();
+    let accepting is async () is TcpConnection = listener.connection;
+    let arriving = spawn accepting();
+    let acquired = await HttpSelectedConnecting(
+        route: testing.route(listener::Local::port),
+        policy: testing.tls(),
+        client: ClientPolicy(),
+        clock: SystemClock()
+    ).acquisition();
+    let wire = await arriving;
+    defer wire.close();
+    test.is(acquired.details().version(), HttpVersion.http_1_1);
+    test.ok(!acquired.session().multiplexed());
+    test.ok(acquired.session().accepting());
+    test.is(
+        acquired.details().endpoints().remote_endpoint().string(),
+        "127.0.0.1:" + listener::Local::port.string()
+    );
+    acquired.session().close();
+    test.ok(acquired.session().closed());
+}
+
+async test "an adopted connection speaks HTTP/2 on prior knowledge after the server's SETTINGS" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let testing = SelectedTesting();
+    let accepting is async () is TcpConnection = listener.connection;
+    let arriving = spawn accepting();
+    let tcp = await TcpConnecting(
+        remote: IpEndpoint(IpAddress("127.0.0.1"), listener::Local::port)
+    ).connection();
+    let wire = await arriving;
+    defer wire.close();
+    await wire.output().write(testing.settings());
+    let acquired = await HttpConversationAdopting(
+        tcp: tcp,
+        target: ParsedUrl("http://127.0.0.1/").parts(),
+        policy: testing.tls(),
+        client: testing.prior_knowledge(),
+        clock: SystemClock()
+    ).acquisition();
+    test.is(acquired.details().version(), HttpVersion.http_2);
+    test.ok(acquired.session().multiplexed());
+    acquired.session().close();
+    test.ok(acquired.session().closed());
 }
