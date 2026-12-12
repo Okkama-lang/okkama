@@ -118,7 +118,7 @@ impl PgPage {
                 }
                 let digit = |c: u8| (c as char).to_digit(16).ok_or("bytea");
                 let mut blob = Vec::with_capacity(hex.len() / 2);
-                for pair in hex.chunks_exact(2) {
+                for pair in hex.as_chunks::<2>().0 {
                     blob.push((digit(pair[0])? * 16 + digit(pair[1])?) as u8);
                 }
                 self.cell(6, self.blobs.len() as i64);

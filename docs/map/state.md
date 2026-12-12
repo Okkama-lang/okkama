@@ -88,6 +88,210 @@ okkama-ext README names 0.1.1 and `extras::revision()`; extras.rs's docs say rev
 and blade in an installed layout). Candidate sha256: okkama-ext-abi 131f2b26…cde0c, okkama-ext-macros
 98b91aa8…664b4, okkama-ext 10108110…651bb. Not published: the owner's handoff is okkama-work/sdk-publish-0711
 (README.md, publish-sdk.sh with the tag commit and sha256 to fill in after v0.7.10).
+## #1172 preparation — feature/1172 (2026-12-12)
+
+Preparation only; pins unchanged, no timing, commit or push. Binding inputs: release protocol and
+0710-fable-architecture §13; GitHub issue text unavailable offline. Rust probes confirm
+1.97.1 `char::UNICODE_VERSION = (17,0,0)` and 1.100.1 `(18,0,0)`.
+
+### Unicode 17 → 18 inventory (D-1172 pending)
+
+Paths below are relative to `okkama-rs/crates/`; lines refer to this preparation tree.
+“Observable” distinguishes executed values from compiler/tooling output. A reachable table-dependent call
+is a review surface, not proof that Unicode 18 changes a particular result. Owner #1006 requires a documented
+version and version tests **per surface**; this preparation does not silently adopt Unicode 18 or rewrite
+public behaviour. In particular, string case conversion/trim and regex case folding require D-1172 before
+toolchain adoption; IDNA, X.509 and diagnostic surfaces must be covered by that review too.
+ASCII methods, `to_digit`/`is_digit` (ASCII radix digits), scalar encoding/validation and `len_utf8` do not
+consult Unicode property/case tables and are excluded. No production direct `char::is_numeric` or
+`char::is_alphabetic` call exists in the requested crates; character numeric properties use our data.
+
+Every direct Unicode-sensitive `char` call/predicate in sparrow-core, okkama-compiler, runtime-core natives
+and regex dialect (okkama-native has none), including tests:
+
+| File:line | char method | Okkama observability / std API |
+|---|---|---|
+| `sparrow-core/src/host/native_regex.rs:163` | `to_uppercase` | Yes: std.regex pattern/search/match/replace with ignore_case; runtime/regex@1 query natives. D-1172 (case folding, not property sets). |
+| `sparrow-core/src/host/native_regex.rs:164` | `to_lowercase` | Yes: std.regex pattern/search/match/replace with ignore_case; runtime/regex@1 query natives. D-1172 (case folding, not property sets). |
+| `sparrow-core/src/host/native_regex.rs:246` | `to_uppercase` | Yes: std.regex pattern/search/match/replace with ignore_case; runtime/regex@1 query natives. D-1172 (case folding, not property sets). |
+| `sparrow-core/src/host/native_regex.rs:1223` | `to_lowercase` | No: test-only simple folding reference/corpus, no additional std API. |
+| `sparrow-core/src/host/native_regex.rs:1224` | `to_uppercase` | No: test-only simple folding reference/corpus, no additional std API. |
+| `sparrow-core/src/ops.rs:2692` | `is_whitespace` | Yes: builtin string.trim (JIT and interpreter); trim_start/end delegate to runtime-core. D-1172. |
+| `okkama-runtime-core/src/native/inspect.rs:116` | `is_alphanumeric` | Yes: std.debug.dumper via runtime/debug@1::data_type/data_leaf (short_type); identifiers themselves are ASCII. Audit D-1172; no new identifier acceptance. |
+| `okkama-runtime-core/src/native/x509.rs:579` | `is_whitespace` | Yes: std.crypto.x509 via runtime/x509@1::verify_chain and certificate_* snapshot parsing. D-1172. |
+| `okkama-runtime-core/src/regex_dialect/tests.rs:353` | `is_alphabetic` | No: test-only reference oracle; checked against Rust only when char::UNICODE_VERSION == (17,0,0). No std API. |
+| `okkama-runtime-core/src/regex_dialect/tests.rs:354` | `is_whitespace` | No: test-only reference oracle; checked against Rust only when char::UNICODE_VERSION == (17,0,0). No std API. |
+| `okkama-runtime-core/src/regex_dialect/tests.rs:355` | `is_uppercase` | No: test-only reference oracle; checked against Rust only when char::UNICODE_VERSION == (17,0,0). No std API. |
+| `okkama-runtime-core/src/regex_dialect/tests.rs:356` | `is_lowercase` | No: test-only reference oracle; checked against Rust only when char::UNICODE_VERSION == (17,0,0). No std API. |
+| `okkama-runtime-core/src/strings.rs:18` | `is_whitespace` | Yes: builtin string.trim/trim_start/trim_end, including compiler constant evaluation. D-1172. |
+| `okkama-runtime-core/src/strings.rs:22` | `is_whitespace` | Yes: builtin string.trim/trim_start/trim_end, including compiler constant evaluation. D-1172. |
+| `okkama-runtime-core/src/strings.rs:26` | `is_whitespace` | Yes: builtin string.trim/trim_start/trim_end, including compiler constant evaluation. D-1172. |
+| `okkama-compiler/src/analysis/check/builtin.rs:424` | `is_uppercase` | Diagnostics only: snake_case suggestions for builtin members, no executed std API; member identifiers are ASCII. |
+| `okkama-compiler/src/analysis/check/builtin.rs:428` | `to_lowercase` | Diagnostics only: snake_case suggestions for builtin members, no executed std API; member identifiers are ASCII. |
+| `okkama-compiler/src/commands/trace.rs:115` | `is_control` | Diagnostics only: runtime failure source snippets; observable in reports, no std value/API. |
+| `okkama-compiler/src/diagnostics/mod.rs:158` | `is_control` | Diagnostics only: escaping, display width/carets, visible snippets; no executed std API. |
+| `okkama-compiler/src/diagnostics/mod.rs:175` | `is_control` | Diagnostics only: escaping, display width/carets, visible snippets; no executed std API. |
+| `okkama-compiler/src/diagnostics/mod.rs:201` | `is_control` | Diagnostics only: escaping, display width/carets, visible snippets; no executed std API. |
+| `okkama-compiler/src/doc/examples.rs:101` | `is_whitespace` | Doctest tooling only: Markdown language tag classification; no std API. |
+| `okkama-compiler/src/doc/publish.rs:43` | `is_control` | Documentation tooling only: safe URL control-character filtering; no std API. |
+| `okkama-compiler/src/doc/render.rs:141` | `is_whitespace` | Documentation tooling only: runnable Markdown info classification; no executed std API. |
+| `okkama-compiler/src/ide/std_paths.rs:79` | `is_uppercase` | Tooling only: std path completion/token boundaries, no executed std API. Identifier alphabet is ASCII, so Unicode additions do not expand valid identifiers. |
+| `okkama-compiler/src/ide/std_paths.rs:177` | `is_alphanumeric` | Tooling only: std path completion/token boundaries, no executed std API. Identifier alphabet is ASCII, so Unicode additions do not expand valid identifiers. |
+| `okkama-compiler/src/ir/print.rs:930` | `is_control` | Tooling only: escaped char/string constants in OIR output (okkama ir), no std API. |
+| `okkama-compiler/src/ir/print.rs:945` | `is_control` | Tooling only: escaped char/string constants in OIR output (okkama ir), no std API. |
+| `okkama-compiler/src/lowering/std_paths.rs:491` | `is_uppercase` | Compile-time std.module.Declaration resolution (any std API); identifiers are ASCII, so no Unicode-version-dependent valid declaration names. |
+| `okkama-compiler/src/syntax/lexer/mod.rs:815` | `is_control` | Diagnostics only: unexpected character description, not identifier/whitespace acceptance; no std API. |
+| `okkama-compiler/src/syntax/lexer/mod.rs:815` | `is_whitespace` | Diagnostics only: unexpected character description, not identifier/whitespace acceptance; no std API. |
+| `okkama-compiler/tests/common/json.rs:52` | `is_whitespace` | No: test-only JSON reader, no std API. |
+
+Total: 25 production + 7 test-only = 32 direct calls/predicates (two methods on lexer line 815 are separate entries).
+
+These additional **str** case conversions also use Rust Unicode tables (not direct char calls):
+
+| File:line | str method | Okkama observability / std API |
+|---|---|---|
+| `sparrow-core/src/host/native_environment.rs:47` | `to_uppercase` | Windows only: std environment lookup/set name canonicalization via runtime/environment@1; D-1172; cfg!(windows), inactive on macOS. |
+| `sparrow-core/src/host/native_idna.rs:458` | `to_lowercase` | Yes: std.net.endpoint hostname canonicalization via runtime/idna@1::hostname_ascii/hostname_unicode; D-1172. |
+| `sparrow-core/src/host/path_syntax.rs:47` | `to_uppercase` | Yes: std Win32 path canonicalization; drive letter constrained to [A-Za-z], so no Unicode delta. |
+| `sparrow-core/src/ops.rs:2720` | `to_lowercase` | Yes: builtin string.lower/upper, including constant evaluation; D-1172. |
+| `sparrow-core/src/ops.rs:2721` | `to_uppercase` | Yes: builtin string.lower/upper, including constant evaluation; D-1172. |
+| `okkama-runtime-core/src/host.rs:130` | `to_lowercase` | Yes: std host-native failure code classification fallback; searches ASCII OS-error phrases, audit D-1172. |
+| `okkama-runtime-core/src/native/idna.rs:456` | `to_lowercase` | Yes: std.net.endpoint hostname canonicalization via runtime/idna@1::hostname_ascii/hostname_unicode; D-1172. |
+| `okkama-runtime-core/src/native/math.rs:213` | `to_uppercase` | Yes: std number formatting (runtime/number_text); input is ASCII radix digits, so no Unicode delta. |
+| `okkama-runtime-core/src/native/x509.rs:1317` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1377` | `to_uppercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1377` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1528` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1534` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1535` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1594` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1644` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1651` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/ops.rs:420` | `to_lowercase` | Yes: builtin string.lower/upper, including constant evaluation; D-1172. |
+| `okkama-runtime-core/src/ops.rs:421` | `to_uppercase` | Yes: builtin string.lower/upper, including constant evaluation; D-1172. |
+| `okkama-compiler/src/doc/links.rs:264` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/doc/links.rs:274` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/doc/links.rs:275` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/doc/links.rs:276` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/doc/render.rs:107` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/ide/std_paths.rs:148` | `to_lowercase` | IDE std completion search only, no executed std API. |
+| `okkama-compiler/src/ide/std_paths.rs:165` | `to_lowercase` | IDE std completion search only, no executed std API. |
+
+Implicit `str::trim*`/`split_whitespace` are another Rust White_Space dependency: notably X.509
+`native/x509.rs:1376` canonical names and its snapshot reader, compiler docs/formatter/module metadata,
+and host protocol/config text parsing. They are not direct `char` calls; the tables above do not claim to
+inventory all indirect std/dependency uses. Likewise Rust Debug/escape formatting and third-party crates
+have their own version dependencies. Unicode 18 adoption needs the surface-level tests, not just this call list.
+
+Related assembly tooling outside the requested four areas: `okkama-sparrow/src/asm.rs:346` is_whitespace,
+`:412` is_alphabetic, `:414` is_alphanumeric, `:433` is_whitespace + is_control. Observable through Sparrow
+assembly acceptance/escaping, no Okkama std API. `okkama-sparrow/src/codec.rs:669` is_whitespace is test-only.
+
+### Already pinned independently of Rust
+
+- #1220 `okkama-runtime-core/src/regex_dialect/unicode.rs:9`: `UNICODE_VERSION = "17.0.0"`.
+  Own generated General_Category, Script, Script_Extensions, Alphabetic, White_Space, Uppercase,
+  Lowercase and Emoji tables; offline generator `tools/generate-unicode-properties.py`, UCD inputs and
+  SHA-256 manifest under `tools/data/ucd-17.0.0/`. Parser resolves names against these tables;
+  `sparrow-core/src/host/native_regex.rs` Matcher::Property uses them; ignore_case does not fold property sets.
+  `regex_dialect/tests.rs` pins version and checks against UCD; Rust oracle only runs for matching Unicode 17.
+- `okkama-runtime-core/src/data.rs` / runtime `unicode.dat` (ICU4C 78, Unicode 17.0.0), reused by
+  `sparrow-core/src/host/native_data.rs`: character categories/numeric values, widths; regex `\d`/`\w`
+  use those categories; `\s` uses explicit White_Space ranges. Not Rust char properties.
+- #1006/#1019: character properties and display clusters/widths 17.0.0; normalization 18.0.0;
+  locale CLDR/ICU/UCA have their own pins. `native/unicode.rs::widths_and_clusters_follow_one_unicode_version`
+  checks unicode.dat against unicode-segmentation. A toolchain bump does not update these surfaces.
+
+### Verification and handoff
+
+All builds/checks use `CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1172`, offline,
+with `-j 4`; no workspace-wide cargo command. Raw commands/results, source-stamp snapshot and probes:
+`/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1172/1172-preparation/`.
+`clippy-results.json` records 48/48 final successes; final-lint-summary.log preserves the initial two failures
+and `final/retry-100-{compiler,cli}.log` their successful retries. No running task is left behind.
+
+- [x] Unicode call inventory and version probes; no Unicode semantics or pin changes.
+- [x] Clippy on **both 1.100.1 and default 1.97.1**: each of the 18 workspace packages separately,
+  `cargo [+1.100.1] clippy --offline -j 4 -p NAME --all-targets -- -D warnings`:
+  okkama-ext, okkama-ext-abi, okkama-ext-macros, okkama-compiler, okkama-cli, okkama-native,
+  okkama-sparrow, okkama-runtime-core, okkama-runtime-abi, sparrow-cli, blade, blade-cli,
+  sparrow-core, okkama-persistent, okkama-devtrace, okkama-wasm, sparrow-wasm, okkama-port.
+- [x] Both toolchains: sparrow-core `--all-targets` with `--no-default-features`, then
+  `--no-default-features --features host`, then `--no-default-features --features jit`.
+- [x] Both toolchains: separate `-p okkama-compiler`, `-p okkama-wasm`, `-p sparrow-wasm`
+  wasm Clippy commands with `--lib --target wasm32-unknown-unknown -- -D warnings`.
+  Compiler `--all-targets` is not a supported wasm check: its host-only dev dependencies enable aws-lc;
+  the library check matches the compiler's wasm CI boundary. Native checks cover every test target.
+  48 final matrix entries pass after two 1.100 retries (compiler printer and CLI logging lints).
+- [x] `cargo test --offline -j 4 -p NAME` on default 1.97.1: okkama-ext, okkama-ext-macros,
+  okkama-runtime-core and okkama-compiler pass. Compiler raw result groups total 946 pass / 2 ignored;
+  runtime-core main group 132 pass / 2 ignored (the child-process test prints a duplicate result).
+- [x] sparrow-core continuation: full crate + integrations pass with exactly the six denied socket tests
+  excluded via `--skip` (names in test-rest-summary.log). The initial unfiltered unit result was
+  701 passed / 6 failed / 5 ignored. No expectation/source changes hide those failures.
+- [ ] Unrestricted sparrow-core tests: six TCP/multicast/TLS binds fail with OS error 1, PermissionDenied.
+  Escalated repeat rejected: `approval request failed`.
+- [ ] Unrestricted okkama-cli tests: initial `tests/cli.rs` has 125 pass / 4 denied TCP-listener failures;
+  escalated repeat rejected. A `TERM=xterm-256color`, `--no-fail-fast` continuation excludes those exact
+  four cases and checks all remaining targets: **671 pass / 15 fail / 4 filtered, 62 result groups**.
+  Across the two runs: 18 environment-blocked cases + the separate helper-coverage defect below.
+  The touched `tests/logging.rs` target passes 2/2. Remaining failed targets:
+  - extensions (2): fixture frozen() at sample lib.rs:72 cannot bind TCP; no socket means no cancellation ticker.
+  - helpers (1): separate #1186 helper-coverage defect, reproduced independently below.
+  - native_budgets (1): sandboxed time(1) cannot provide the expected peak-memory field.
+  - parallel_map (2), test_workers (3): denied process inspection (`ps`).
+  - signals (5): TCP port reservation denied, then its shared port mutex is poisoned.
+  - terminal_pty (1): controlling terminal unavailable even with TERM=xterm-256color.
+  Exact names/errors are in test-okkama-cli-rest.log and cli-failures.json. No test expectations changed.
+- [x] Fresh Cargo 1.100.1 build: copied sources + fresh `stamp-fresh-fixed` target, `stamp`,
+  `cargo +1.100.1 build --offline -j 4 -p okkama-ext`, `seal`, `stamp`, `seal`: **905 → 0** new inputs.
+  Editing only an existing nested fingerprint after the seal: old scanner misses it; fixed scanner
+  reports **905 → 0** across invalidation/reseal/unchanged repeat. Stale probe cache removed on change.
+  Regression `python3 tools/gate/test_stamp_sources.py` passes; disabling build traversal makes the
+  five new-layout subcases red (native + target triple); restore/touch passes. No sleeps/timing in the proof.
+- [x] `conformance/ocs validate`: 1,820 mandatory cases, validation OK.
+- [x] Generated maps refreshed (`python3 tools/map/gen.py`); `--check` and `git diff --check` pass.
+- [x] Own 1.97.1 release binaries built under the shared `lockf -k .../bench.lock`,
+  `cargo build --offline -j 4 --release -p okkama-cli -p sparrow-cli`; no installed binary substituted.
+- [ ] Required t-suite on both engines: `python3 tools/t/run.py --configs sparrow,sparrow-interp
+  --okkama <target>/release/okkama --jobs 4 --cage` attempted all 163 files, but cage failed on `/bin/ps`
+  with PermissionError(1) before any Okkama check (Tests=0). Escalated caged repeat rejected:
+  `approval request failed`. Direct mass execution on macOS is prohibited by LLM-GUIDE safety rules.
+- [ ] Full-release OCS on JIT + interpreter: unavailable Docker socket (PermissionDenied);
+  escalated Docker access rejected (`approval request failed`). Not run directly on macOS, per safety rules.
+- [x] All four pins unchanged; no CHANGELOG edit, wall-time/count benchmark, commit or push.
+
+Lint changes, by crate (all preserve 1.97 compatibility and behaviour):
+
+- okkama-ext / okkama-ext-macros: their `Cargo.toml` files explicitly opt out of workspace lint inheritance
+  with empty `[lints]`; the standalone FFI SDK had no inherited policy, including no workspace unsafe forbid.
+- okkama-runtime-core: `src/log.rs` statement-local deprecated allowance for fetch_update (try_update is too
+  new for 1.97); `src/regex_dialect/tests.rs` useless format replaced by to_string.
+- sparrow-core: `src/host/native_postgres.rs`, `src/host/native_text.rs`, `src/worker_wire.rs`:
+  fixed-size chunks_exact becomes as_chunks; discarded remainders and error checks stay the same.
+- okkama-compiler: `tests/printer.rs` map_or identity becomes eager unwrap_or.
+- okkama-cli: `tests/logging.rs` chunks_exact(12) becomes as_chunks::<12>().0.
+- Gate: `tools/gate/stamp_sources.py` scans nested build outputs and target-triple profiles;
+  `tools/gate/test_stamp_sources.py` adds deterministic old/new-layout regression tests.
+- Maps: `docs/map/state.md` (inventory/results), `decisions.md` (settled preparation boundary),
+  `files.md` (regenerated source line counts).
+
+### Separate finding: helper coverage after #1186 (unfixed)
+
+Minimal reproduction on default Rust 1.97.1:
+`CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1172 cargo test --offline -j 4 -p okkama-cli --test helpers every_runtime_helper_runs -- --exact`.
+It fails at `okkama-cli/tests/helpers.rs:56`: `helpers no test runs: ["builder_new"]`.
+With `SPARROW_CORE_BUILDER_HINTS=0`, the same test instead misses `builder_learned`.
+Both were independently reproduced with the already-built 1.97 test executable (helper-repro-default/off.log).
+`jit.rs:3955` chooses exactly one helper by the #1186 builder-hints switch, but the coverage test's four
+program runs all inherit one setting. JIT, helper test and fixtures are unchanged against HEAD.
+A separate ticket should exercise both settings and merge their seen-helper sets. Per the binding protocol
+this is reported, not silently fixed; filing is left to the coordinator because GitHub is unavailable offline.
+
+No performance result is claimed. Coordinator owns D-1172 and the later quiet-machine 1.97.1 vs 1.100.1
+micro A/B (seeds 1/2, B1 C1 C2 B2) plus ladder steady state, before changing pins.
+
+
 
 ## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
 

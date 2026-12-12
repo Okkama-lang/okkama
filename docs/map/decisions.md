@@ -45,6 +45,24 @@ the session's memory; older rulings live in the commits and tickets named.
 - Counters `clif block params`, `clif block params needing stack maps` (a parameter stored to a stack slot in its own
   block: the store #1182 removes), `clif instructions` (OKKAMA_DEV=jit).
 
+## Toolchain preparation only (#1172, owner task / architecture §13, 2026-12-12)
+
+- This branch prepares Clippy compatibility and the source-stamp audit on Rust 1.100.1 while preserving
+  the four 1.97.1 pins and 1.97-compatible code. Adoption and the quiet-machine wall-time A/B belong to the
+  coordinator; no performance conclusion is drawn here.
+- Owner #1006 still pins Unicode per surface and requires version tests. Rust char tables are 17.0.0 on
+  1.97.1 and 18.0.0 on 1.100.1 (compiled probes). The complete direct-call inventory and additional str
+  conversions are in state.md §1172. Observable string/regex case-folding/IDNA/X.509 surfaces need D-1172;
+  this task grants no public Unicode behaviour change. #1220 regex property tables stay at their own 17.0.0.
+- Cargo 1.100 stores fingerprints/artifacts under `debug/build/<crate>/<hash>/{fingerprint,out}`.
+  Sealing and an unchanged second stamp already worked, but changing an existing nested fingerprint after
+  a seal was invisible to the two-level scanner (minimal reproduction in the preparation log).
+  `stamp_sources.py` now traverses build subtrees without following symlinks; other outputs are scanned three levels down to include target-triple profiles. Regression tests cover old layout update markers, nested fingerprint/artifact
+  changes, manifest exclusion and missing outputs; disabling build traversal makes the new-layout tests red.
+- `AtomicU64::fetch_update` keeps its old spelling with a statement-local deprecation allowance: 1.100
+  renamed it to try_update, which is unavailable on the retained 1.97 MSRV. No atomic/logging behaviour changes.
+
+
 ## SQLite request/reply allocation audit (#1447, owner and implementer, 2026-12-12)
 
 - Owner approved this scoped follow-up to #7 in 0.7.10: retain worker-first; attribute request/reply allocation

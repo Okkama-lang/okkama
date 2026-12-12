@@ -25,3 +25,6 @@ okkama-ext-abi = { version = "0.1.1", path = "../okkama-ext-abi" }
 # Exact: the macros' output calls this crate's hidden `__private` module.
 okkama-ext-macros = { version = "=0.1.1", path = "../okkama-ext-macros" }
 num-bigint = "0.4.8"
+
+# The standalone SDK owns its lint policy; workspace unsafe_code = "forbid" does not fit its FFI.
+[lints]

@@ -23,6 +23,8 @@ pub const DEFAULT_CAPACITY: usize = 1024 * 1024;
 pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn add(counter: &AtomicU64, count: u64) {
+    // Renamed to try_update in Rust 1.100; retain the spelling supported by our 1.97 MSRV (#1172).
+    #[allow(deprecated)]
     let _ = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_add(count)));
 }
 
