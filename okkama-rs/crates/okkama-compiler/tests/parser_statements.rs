@@ -68,7 +68,6 @@ fn statement_errors() {
             "Only \"self.field\" may be assigned; object fields are not mutable.",
         ),
         ("self.value = ;", "Expect expression."),
-        ("Value = 2;", "Expect field name."),
         (
             "^Opened = true;",
             "Expect successor field name after \"^\".",
@@ -375,6 +374,66 @@ fn nested_block_statements() {
     assert_eq!(body_sexpr("if a { 1; } ;"), body_sexpr("if a { 1; }"));
     // Empty statements remain invalid; only one optional terminator is consumed.
     assert_rejects(&wrap("if a { 1 } ;;"), "Expect expression.");
+}
+
+/// #1471: `none` is refused in every binding position with the message of
+/// `let none`, and pointed at the `none` token; it stays a member name.
+#[test]
+fn none_is_refused_in_every_binding_position() {
+    const NULL: &str = "Null/none/nil values are not part of Okkama v1.0 syntax.";
+    let object = |member: &str| format!("module app v1.0.0; object O {{ O(); {member} }} main() is int {{ 0; }}");
+    for source in [
+        wrap("let none = 1;"),
+        wrap("once let none = 1;"),
+        wrap("none = 1;"),
+        wrap("for items -> none { 0; }"),
+        wrap("for pairs -> key, none { 0; }"),
+        wrap("try { f(); } catch none is Error { 0; }"),
+        wrap("let x = match m { case Maybe.some(none): 1; case _: 0; };"),
+        wrap("let f = (none is int) is int { 0; };"),
+        wrap("let f = (a, none is int) is int { 0; };"),
+        wrap("values.map() -> none { 0; };"),
+        wrap("values.reduce(0) -> sum, none { sum; };"),
+        object("value(none is int) is int { 0; }"),
+        object("value(none, other is int) is int { 0; }"),
+        object("value(first, none is int) is int { 0; }"),
+        object("value(none is ...int) is int { 0; }"),
+        "module app v1.0.0; object O { O(none is int) {} } main() is int { 0; }".to_string(),
+        "module app v1.0.0; role R { value(none is int) is int; } main() is int { 0; }".to_string(),
+        "module app v1.0.0; enum E = (a(none is int)); main() is int { 0; }".to_string(),
+        "module app v1.0.0; const none = 1; main() is int { 0; }".to_string(),
+        "module app v1.0.0; import \"lib\" as none; main() is int { 0; }".to_string(),
+    ] {
+        match common::parse_in(&source, ParseMode::Full) {
+            Ok(_) => panic!("`none` was accepted as a binding:\n{source}"),
+            Err((message, found, _)) => {
+                assert_eq!(message, NULL, "{source}");
+                assert_eq!(found, "none", "{source}");
+            }
+        }
+    }
+    // A member name: an enum case, a field, `Maybe.none`.
+    parse_ok("module app v1.0.0; enum E = (none, some(value is int)); main() is int { 0; }");
+    parse_ok(
+        "module app v1.0.0; object O { has none is int; O(:none); \
+         again() is ^O { ^none = 1; } } main() is int { Maybe<int>.none; 0; }",
+    );
+}
+
+/// #1471: a rebinding accepts exactly the names a binding accepts.
+#[test]
+fn rebinding_accepts_every_binding_name() {
+    assert_eq!(
+        body_sexpr("let Value = 1; Value = Value + 1; let SNAKE_CASE = 2; SNAKE_CASE = 3; lower = 4;"),
+        "(LetStatement name=Value type=_ value=1); \
+         (FieldBindStatement name=Value value=(+ Value 1)); \
+         (LetStatement name=SNAKE_CASE type=_ value=2); \
+         (FieldBindStatement name=SNAKE_CASE value=3); \
+         (FieldBindStatement name=lower value=4)"
+    );
+    // A keyword-shaped word is refused as in `let`.
+    assert_rejects(&wrap("let take = 1;"), "Expect variable name after \"let\".");
+    assert_rejects(&wrap("take = 1;"), "Expect field name.");
 }
 
 #[test]

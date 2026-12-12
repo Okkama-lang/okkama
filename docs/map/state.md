@@ -7,6 +7,20 @@ documentation only: new README (+ docs/install.md, docs/tour.md, CONTRIBUTING.md
 checked against the code with audit ledgers, docs/tools/ checkers, reference docs. Devil books synced locally (#1429, private).
 Next: the site re-pinned to 0.8.0 (#1430), SDK 0.1.1 on crates.io (owner's token), the «парадный» run.
 
+## #1471 — feature/1471 (2026-12-12, ready for review; base release/080 6fc8babae)
+
+Worktree p-080-1471, target t-080-1471. Rules in decisions.md (top).
+- Parser: `none` is refused with "Null/none/nil values are not part of Okkama v1.0 syntax." at the `none` token in every
+  binding position (parameters, grouped parameters, anonymous-action parameters, closure bindings, `let`, `for`,
+  `catch`, `const`, import alias, rebind, pattern bindings). `consume_identifier` no longer takes `none`;
+  `consume_member_identifier` keeps it for member declarations (enum cases, `has` fields, `^field`, `O(:field)`).
+- Rebind (`field_bind`) takes `consume_binding_name`: `let Value = …; Value = Value.next();` compiles.
+- Bible A.1/A.3 EN/RU: `rebind = BINDING …`, the `none` note names member and binding positions.
+- Tests: parser_statements (`none_is_refused_in_every_binding_position`, `rebinding_accepts_every_binding_name`),
+  analysis (`a_rebind_takes_every_name_a_binding_takes`); OCS `L01.lex.removed.none-parameter` (+ control),
+  `L04.rebind.uppercase-local`. Corpus scan: no `none` binding in std/examples/t/conformance/Bible examples.
+- Open: `self.none = …` is not parsed as a field bind (`is_member_field_bind` takes no `none`; before this change too).
+
 ## Release 0.7.10 (2026-12-12) — release/0710
 
 The last engineering release before 0.8.0 (the first stable). Runtime and performance board (#457, #1173, #1183–#1186,

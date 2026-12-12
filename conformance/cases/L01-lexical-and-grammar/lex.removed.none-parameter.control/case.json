@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.removed.none-parameter.control",
+  "title": "positive control of L01.lex.removed.none-parameter",
+  "purpose": "The fixture of L01.lex.removed.none-parameter with the parameter renamed (`given` for `none`): it is accepted, so the negative is rejected for that name alone (#1400, MECH-16).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.BINDING-NAMES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "#1471"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1471 as the positive control of L01.lex.removed.none-parameter",
+    "expected_basis": "The program of L01.lex.removed.none-parameter with an ordinary lower-case parameter name; the cited grammar accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

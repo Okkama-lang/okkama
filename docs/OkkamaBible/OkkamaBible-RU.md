@@ -27156,7 +27156,7 @@ block_comment = "/*" { any character } "*/" ;      (* does not nest: the first "
 WORD       = ( letter | "_" ) { letter | digit | "_" } ;   (* ASCII only *)
 LOWER_NAME = ( "a"…"z" | "_" ) { letter | digit | "_" } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
 TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, caps, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const and cap-field names: any case *)
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind and cap-field names: any case *)
 ```
 
 - Имя члена после `.` и имя действия может быть ключевым словом: `test.ok()`,
@@ -27208,7 +27208,8 @@ next object panic return role self spawn take test throw true try
 | `?.` | Optional chaining is not part of Okkama v1.0 syntax. |
 | `**` | Exponent operator is not part of Okkama v1.0 syntax. |
 
-Как имя члена `none` по-прежнему допустимо, поэтому `Maybe.none` работает.
+Как имя члена (вариант enum или поле) `none` по-прежнему допустимо, поэтому `Maybe.none` работает. На месте
+привязки (параметр, `let`, `for`, `catch`, привязка замыкания, перепривязка) оно отклоняется с тем же сообщением.
 
 **Литералы.**
 
@@ -27415,7 +27416,7 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = LOWER_NAME "=" expression ";" ;    (* constructor field bind, or local rebind *)
+rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
 successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
 ```

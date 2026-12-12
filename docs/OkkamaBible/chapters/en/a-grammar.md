@@ -27,7 +27,7 @@ case by position, with three classes.
 WORD       = ( letter | "_" ) { letter | digit | "_" } ;   (* ASCII only *)
 LOWER_NAME = ( "a"…"z" | "_" ) { letter | digit | "_" } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
 TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, caps, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const and cap-field names: any case *)
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind and cap-field names: any case *)
 ```
 
 - A member name after `.` and an action name may be a keyword: `test.ok()`,
@@ -80,7 +80,8 @@ the parser rejects every one of them with a message:
 | `?.` | Optional chaining is not part of Okkama v1.0 syntax. |
 | `**` | Exponent operator is not part of Okkama v1.0 syntax. |
 
-`none` is still accepted as a member name, so `Maybe.none` works.
+`none` is still accepted as a member name (an enum case or a field), so `Maybe.none` works. In a binding
+position (a parameter, `let`, `for`, `catch`, a closure binding, a rebind) it is refused with the message above.
 
 **Literals.**
 
@@ -285,7 +286,7 @@ one optional `;`.
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = LOWER_NAME "=" expression ";" ;    (* constructor field bind, or local rebind *)
+rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
 successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
 ```

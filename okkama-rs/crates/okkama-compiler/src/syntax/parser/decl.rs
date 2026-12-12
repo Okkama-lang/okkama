@@ -392,9 +392,9 @@ impl Parser<'_> {
     /// After `has`: `a, b is Type = default;`
     fn has_declaration(&mut self) -> PResult<HasDecl> {
         let keyword = self.previous().span;
-        let mut names = vec![self.consume_identifier("Expect attribute name after \"has\".")?];
+        let mut names = vec![self.consume_member_identifier("Expect attribute name after \"has\".")?];
         while self.eat(TokenKind::Comma) {
-            names.push(self.consume_identifier("Expect attribute name after \",\".")?);
+            names.push(self.consume_member_identifier("Expect attribute name after \",\".")?);
         }
         let ty = if self.eat(TokenKind::Is) {
             Some(self.type_expr()?)
@@ -471,7 +471,7 @@ impl Parser<'_> {
                 TokenKind::Colon,
                 "Expect \":\" before constructor shorthand field.",
             )?;
-            fields.push(self.consume_identifier("Expect field name after \":\".")?);
+            fields.push(self.consume_member_identifier("Expect field name after \":\".")?);
             if !self.eat(TokenKind::Comma) || self.check(TokenKind::RightParen) {
                 break;
             }
@@ -662,12 +662,16 @@ impl Parser<'_> {
         self.nth(offset).kind == TokenKind::Identifier
     }
 
-    /// Do the tokens from `index` read `name ("," name)* is`?
+    /// Do the tokens from `index` read `name ("," name)* is`? A `none` among
+    /// the names still reads as a group, so the parameter itself is refused
+    /// with the reserved-word message (#1471).
     pub(super) fn group_ends_in_is(tokens: &[crate::syntax::token::Token], mut index: usize) -> bool {
+        let name = |kind: Option<TokenKind>| matches!(kind, Some(TokenKind::Identifier | TokenKind::None));
         loop {
-            match (tokens.get(index).map(|t| t.kind), tokens.get(index + 1).map(|t| t.kind)) {
-                (Some(TokenKind::Identifier), Some(TokenKind::Is)) => return true,
-                (Some(TokenKind::Identifier), Some(TokenKind::Comma)) => index += 2,
+            let (kind, next) = (tokens.get(index).map(|t| t.kind), tokens.get(index + 1).map(|t| t.kind));
+            match next {
+                Some(TokenKind::Is) if name(kind) => return true,
+                Some(TokenKind::Comma) if name(kind) => index += 2,
                 _ => return false,
             }
         }
@@ -888,7 +892,7 @@ impl Parser<'_> {
         let mut case_spans = Vec::new();
         if !self.check(TokenKind::RightParen) {
             loop {
-                let case = self.consume_identifier("Expect enum case name.")?;
+                let case = self.consume_member_identifier("Expect enum case name.")?;
                 payloads.push(if self.check(TokenKind::LeftParen) {
                     self.parameter_list(ParamContext::Signature)?
                 } else {

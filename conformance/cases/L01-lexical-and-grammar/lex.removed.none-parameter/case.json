@@ -1,0 +1,55 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.removed.none-parameter",
+  "title": "`none` is refused as a parameter name",
+  "purpose": "Invalid source is rejected before execution: `none` is reserved in every binding position, a parameter as well as `let`, with the message of `let none`.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.REMOVED-WORDS",
+      "aspects": [
+        "invalid"
+      ]
+    },
+    {
+      "contract": "LEX.BINDING-NAMES",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1",
+    "#1471"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1471 (Bible verification for 0.8.0)",
+    "expected_basis": "Bible A.1: null, nil and none are refused (\"Null/none/nil values are not part of Okkama v1.0 syntax.\"); none stays only a member name (Maybe.none). #1471: the refusal holds in every binding position; before the fix a parameter named none compiled. Stage parse: settled by running okkama check."
+  },
+  "status": "mandatory",
+  "control_of": "L01.lex.removed.none-parameter.control"
+}
