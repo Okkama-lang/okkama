@@ -25,6 +25,7 @@ import "async/timeout" take Within, TimedOut;
 import "time/clock" take Timing;
 import "time/duration" take Duration;
 import "http/websocket" take WebSocketMessageKind;
+import "http/body" take ByteBodyInput;
 import "http/internal/websocket_frame" take WebSocketFrame;
 import "io/stream" take ByteSource;
 import "io/buffer" take ByteBuffer;
@@ -198,8 +199,10 @@ hidden object WebSocketSessionState {
         if !started.ready() {
             confirm !self.closed() else throw failure.value();
             started.set();
-            loops.start(self.reading());
+            // The writer first: a reader that ends at once shuts the session down and
+            // seals the group, so both loops must be in it by then.
             loops.start(self.writing());
+            loops.start(self.reading());
         }
     }
 
@@ -493,11 +496,19 @@ hidden object SessionTesting {
     SessionTesting();
 
     // A server session over what a client sent.
+    session(output is AsyncWriting, input is ByteBodyInput) is WebSocketSession {
+        self.over(output, input, input);
+    }
+
     session(output is AsyncWriting, input is SessionHolding) is WebSocketSession {
+        self.over(output, input, input);
+    }
+
+    over(output is AsyncWriting, input is AsyncReading, owner is Closing) is WebSocketSession {
         WebSocketSession(
             input: input,
             output: output,
-            owner: input,
+            owner: owner,
             client: false,
             random: PcgRandom(seed: 1),
             limits: WebSocketLimits(),
@@ -537,6 +548,34 @@ async test "a session reads masked messages, writes unmasked frames and stops on
     };
     test.is(await session.settled(), true);
     test.ok(session.closed());
+}
+
+async test "a session over an input already at EOF starts, reads nothing and closes cleanly" {
+    let testing = SessionTesting();
+    let input = ByteBodyInput([]);
+    let session = testing.session(SessionTestOutput(), input);
+    test.is(await session.started(), true);
+    test.throws(WebSocketClosed) {
+        await session.message();
+    };
+    test.is(await session.settled(), true);
+    test.ok(session.closed());
+    test.ok(input.closed());
+}
+
+async test "a close frame from the peer at once ends the session after the echo" {
+    let testing = SessionTesting();
+    let sent = WebSocketFrame(8, true, [3.byte(), 232.byte()]).bytes(testing.mask());
+    let input = ByteBodyInput(sent);
+    let output = SessionTestOutput();
+    let session = testing.session(output, input);
+    test.is(await session.started(), true);
+    test.throws(WebSocketClosed) {
+        await session.message();
+    };
+    test.is(await session.settled(), true);
+    test.ok(session.closed());
+    test.is(output.bytes(), WebSocketFrame(8, true, [3.byte(), 232.byte()]).bytes([]));
 }
 
 async test "a closed session refuses to send, and next gives none" {
