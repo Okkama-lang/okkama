@@ -236,6 +236,16 @@ fn a_map_builder_is_walked_every_time_and_never_indexed() {
     }
     assert_eq!(runtime.heap.header_of(builder) & (heap::INERT | heap::SUMMARY), 0);
     assert!(!runtime.resources.structure.contains_key(&builder));
+    // No packet may form over what a walk through a builder found: `mbuilder.put` still writes it (as a buffer).
+    let holder = runtime.heap.allocate_array(Repr::Ref, &[builder]);
+    let mut info = packets::WalkInfo::measuring(Vec::new());
+    runtime.walk(&[holder], None, None, Some(&mut info));
+    assert!(!info.plain, "a walk through a map builder was plain");
+    let finished = map(&mut runtime, &[text], false);
+    let holder = runtime.heap.allocate_array(Repr::Ref, &[finished]);
+    let mut info = packets::WalkInfo::measuring(Vec::new());
+    runtime.walk(&[holder], None, None, Some(&mut info));
+    assert!(info.plain, "a walk through a finished map was not plain");
     // A put after those walks: the next walk finds it.
     let vault = vault(&mut runtime);
     runtime.heap.payload_mut::<MapValue>(builder).unwrap().entries.upsert(crate::ops::Key::Small(9), (crate::word::small(9).unwrap(), vault));

@@ -42,7 +42,8 @@ the session's memory; older rulings live in the commits and tickets named.
   parts that reach none; an empty inherited slice index; the shared empty array and map). `MapDiff`, `replaced`,
   `removed`: only if counts ask for them.
 - A map builder is a `MapValue` with `building`: a walk pushes its values every time and never indexes,
-  summarizes or marks it (this also closes the stale-index hole a builder had before).
+  summarizes or marks it, and the walk is not plain (no packet over what `mbuilder.put` still writes, as over a
+  buffer). This also closes the stale-index hole a builder had before.
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 

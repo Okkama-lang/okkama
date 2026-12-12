@@ -1823,7 +1823,11 @@ impl Runtime {
                 }
                 _ if self.heap.payload::<crate::ops::MapValue>(object).is_some_and(|map| map.building) => {
                     // #1183: a map builder's entries change in place: its values are pushed every time, and it is never
-                    // indexed, summarized (no `Walked` record) or made inert. Not a reason to make the walk not plain.
+                    // indexed, summarized (no `Walked` record) or made inert. As over a buffer, no packet may form over
+                    // what this walk found: `mbuilder.put` still writes it.
+                    if measure && let Some(info) = whole.as_deref_mut() {
+                        info.plain = false;
+                    }
                     let map = self.heap.payload::<crate::ops::MapValue>(object).expect("map");
                     let children: Vec<(Word, Repr)> = map.entries.values().map(|(_, v)| (*v, map.value)).collect();
                     pending.extend(children.into_iter().rev());
