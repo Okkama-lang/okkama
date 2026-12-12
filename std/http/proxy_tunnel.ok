@@ -9,11 +9,18 @@ import "http/proxy_policy" take ProxyConnectRejected;
 import "http/http1_message_writing" take Http1RequestWriting;
 import "http/http1_reading" take Http1ResponseHeadReading, Http1HeadRead;
 import "http/http1_head" take Http1ResponseHead, Http1Limits;
-import "http/header" take Header;
+import "http/header" take Header, HeaderName;
 import "http/message" take InvalidHttpMessage;
 import "io/stream" take AsyncReading, AsyncWriting;
 import "url/value" take UrlParts;
 import "http/media_type" take HttpMediaPosition;
+import "http/body" take ByteBodyInput;
+
+import "url/value" take ParsedUrl;
+import "io/stream" take ByteSource;
+import "io/buffer" take ByteBuffer;
+import "encoding/utf" take Utf8Encoded;
+import "encoding/single_byte" take Latin1Decoded;
 
 // Borrowed raw halves. Reading one byte at a time avoids consuming a tunnel
 // prefix that the native TLS handshake must receive from the same TCP stream.
@@ -83,4 +90,71 @@ object HttpProxyTunnel {
             throw ProxyConnectRejected.status(status);
         }
     }
+}
+
+// Keeps what the tunnel wrote.
+hidden object TunnelTestOutput does AsyncWriting {
+    has buffer is ByteBuffer;
+
+    TunnelTestOutput() {
+        buffer = ByteBuffer();
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        buffer.writing().write(bytes);
+        self;
+    }
+
+    text() is string {
+        Latin1Decoded(buffer.content().bytes()).string();
+    }
+}
+
+hidden object TunnelTesting {
+    TunnelTesting();
+
+    fields() is @Header {
+        [Header(name: HeaderName("Proxy-Authorization"), value: "Basic dGVzdA==")];
+    }
+
+    target() is UrlParts {
+        ParsedUrl("https://example.test:8443/").parts();
+    }
+}
+
+async test "a tunnel sends CONNECT with the proxy's fields and is ready after a 2xx, skipping a 1xx" {
+    let answer = "HTTP/1.1 102 Processing\r\n\r\nHTTP/1.1 200 Connection established\r\n\r\nTLS";
+    let input = ByteBodyInput(Utf8Encoded(answer).bytes());
+    let output = TunnelTestOutput();
+    let testing = TunnelTesting();
+    let tunnel = HttpProxyTunnel(
+        input: input,
+        output: output,
+        target: testing.target(),
+        fields: testing.fields()
+    );
+    test.is(await tunnel.ready(), true);
+    test.ok(output.text().starts_with("CONNECT example.test:8443 HTTP/1.1\r\n"));
+    test.ok(output.text().contains("Proxy-Authorization: Basic dGVzdA=="));
+    // Nothing past the proxy's head was consumed: TLS follows on the same stream.
+    test.is(Latin1Decoded(await input.bytes(16)).string(), "TLS");
+}
+
+async test "a tunnel the proxy refuses is a ProxyConnectRejected" {
+    let input = ByteBodyInput(
+        Utf8Encoded("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n").bytes()
+    );
+    let testing = TunnelTesting();
+    test.throws(ProxyConnectRejected) {
+        await HttpProxyTunnel(
+            input: input,
+            output: TunnelTestOutput(),
+            target: testing.target(),
+            fields: []
+        ).ready();
+    };
 }
