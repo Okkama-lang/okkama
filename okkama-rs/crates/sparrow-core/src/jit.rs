@@ -162,9 +162,6 @@ pub struct Jit {
     /// Compiled at the first restart (0 until then): a call that stays small never compiles it.
     general: BTreeMap<usize, Box<u64>>,
     general_ids: BTreeMap<usize, FuncId>,
-    /// #1147 (step 2): background codegen. `SPARROW_CORE_COMPILE_THREADS` workers (default 1 with a second core; 0: none,
-    /// every compile on the VM thread); the pool starts with the first speculation. `pending`: the functions emitted ahead of their first
-    /// call and submitted, with the static callees they left lazy (a unit is stale once one of them is published).
     /// #457, #1186: the JIT's cold state (boxed, and `compile_threads` a byte: the JIT lies inline in the runtime's
     /// hot part, whose layout is pinned, `runtime::layout_tests`), in the slot `compile_threads` had: code batches and
     /// the learned builder sizes.
@@ -172,6 +169,8 @@ pub struct Jit {
     isa: cranelift_codegen::isa::OwnedTargetIsa,
     pool: Option<background::Pool>,
     pending: BTreeMap<usize, Vec<usize>>,
+    /// #1147: background workers (default 1 with a second core; 0: all compilation on the VM thread).
+    /// The pool starts on the first speculation; `pending` records submitted functions and their lazy callees.
     compile_threads: u8,
     /// `SPARROW_CORE_SMALL_INTS=0` compiles no small-int versions (A/B in one binary).
     small_ints: bool,
@@ -4808,9 +4807,8 @@ impl Emitter<'_, '_> {
 
 
 
-    /// #912: with `OKKAMA_DEV=runtime`, count this site's executions (0: an identity is requested, 1: a region
-    /// add). Nothing is emitted otherwise, and never in a release build.
-    // #1404: separate diagnostic run; no entry calls in attribution or ordinary code.
+    /// #1404: count function entries under `OKKAMA_DEV=jit-calls`, in a separate diagnostic run.
+    /// No entry calls are emitted in attribution or ordinary code.
     fn dev_call(&mut self, function: usize, closure: bool) {
         static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("jit-calls");
         if GATE.on() {
@@ -4821,6 +4819,8 @@ impl Emitter<'_, '_> {
         }
     }
 
+    /// #912: count this site under `OKKAMA_DEV=runtime` (0: identity request, 1: region add).
+    /// Nothing is emitted otherwise, or in a packaged release build.
     fn dev_site(&mut self, kind: u64) {
         static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
         if !GATE.on() {

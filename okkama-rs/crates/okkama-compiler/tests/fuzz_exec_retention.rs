@@ -14,7 +14,7 @@ use sparrow_core::budget::{Counted, counted_bytes, set_memory_probe};
 static ALLOCATOR: Counted<std::alloc::System> = Counted(std::alloc::System);
 
 /// Programs over the outcomes a run can end in: a result through std's async code, an uncaught error, an exhausted
-/// memory budget, an exhausted step budget and a stack overflow.
+/// memory budget, a loop stopped by the step budget and recursion stopped by the step budget.
 const PROGRAMS: [(&str, bool); 5] = [
     (
         "module app;\nimport \"async/channel\" take Channel, ChannelClosed;\n\

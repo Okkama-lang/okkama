@@ -155,6 +155,36 @@ class MiniSuite(object):
         shutil.rmtree(self.base, ignore_errors=True)
 
 
+class CoverageFreshness(unittest.TestCase):
+    def test_check_detects_stale_or_missing_files_without_writing(self):
+        suite = MiniSuite()
+        try:
+            suite.add("covered", base_case("covered"))
+            self.assertEqual(suite.ocs("coverage").returncode, 0)
+            self.assertEqual(suite.ocs("coverage", "--check").returncode, 0)
+            for name in ("matrix.json", "COVERAGE.md"):
+                path = os.path.join(suite.root, "coverage", name)
+                with open(path, "a") as fh:
+                    fh.write("stale")
+                result = suite.ocs("coverage", "--check")
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(name, result.stdout)
+                with open(path) as fh:
+                    self.assertTrue(fh.read().endswith("stale"))
+                suite.ocs("coverage")
+                os.unlink(path)
+                self.assertNotEqual(suite.ocs("coverage", "--check").returncode, 0)
+                self.assertFalse(os.path.exists(path))
+                suite.ocs("coverage")
+            # Changing an input also invalidates the snapshot. Incomplete coverage can still be current.
+            suite.contracts([contract("T.ONE"), contract("T.TWO")])
+            self.assertNotEqual(suite.ocs("coverage", "--check").returncode, 0)
+            self.assertNotEqual(suite.ocs("coverage").returncode, 0)
+            self.assertEqual(suite.ocs("coverage", "--check").returncode, 0)
+        finally:
+            shutil.rmtree(suite.base)
+
+
 class RunnerBehaviour(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

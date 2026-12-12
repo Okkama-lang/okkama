@@ -849,7 +849,7 @@ fn pixels(file: HeldBytes) -> Result<HostBytes, Failure> {
 
 The macros read types by the last segment of their path, so these names are
 the SDK's own in a native's signature: `Cancel`, `Shared`, `Failure`, `BigInt`,
-`HeldBytes`, `HostBytes`, `Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
+`HeldBytes`, `HostBytes`, `Taken`, `Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
 with one of these names is read as the SDK's. `HeldBytes` and `HostBytes` (since 0.1.1) are guarded: a state
 may not take either name, and a path to another type of that name (`my::HeldBytes`) is refused; write them bare
 or as `okkama_ext::HeldBytes`. Other limits of the macros: the

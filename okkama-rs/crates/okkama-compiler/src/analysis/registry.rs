@@ -449,7 +449,6 @@ impl<'a> Registry<'a> {
         Self::build_mode(sources, roots, false)
     }
 
-    /// `test_mode` — тесты корня регистрируются, `Role.fake()` доступен.
     /// Where the `...` stub at `span` of `module` is (#1402): the file as diagnostics name it and the one-based
     /// line. Without the module's text (a caller that lowers a bare tree) the module path stands for the file and
     /// the line is 0.
@@ -470,6 +469,7 @@ impl<'a> Registry<'a> {
         found.into_iter().map(|(module, span)| self.unimplemented_site(module, span)).collect()
     }
 
+    /// `test_mode` — тесты корня регистрируются, `Role.fake()` доступен.
     pub fn build_mode(
         sources: Vec<SourceModule<'a>>,
         roots: usize,

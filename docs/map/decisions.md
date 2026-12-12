@@ -1,5 +1,17 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## REPL stubs and build sidecars (#1459, #1462, 2026-12-12; owner tickets)
+
+- Stub sites in an append-only session match occurrences of (file, line), retaining old cells and duplicate
+  locations of distinct stubs on one line. A successful REPL load warns about added declaration/import sites
+  and the current input's sites before user code runs; a rejected load emits no stub warnings.
+- Existing non-regular build destinations have no sidecar map. For ordinary outputs, write the map before any
+  SPB bytes so a map failure cannot publish or overwrite the artifact; retain compiler warnings on I/O errors.
+- Unreadable `SPARROW_CORE_CONTRACT_CELLS` values are errors under the shared choice-switch policy (#1205).
+  An unavailable profiling counter is missing evidence, never zero work.
+- Coverage snapshot freshness is independent of completeness: `ocs coverage --check` checks both generated
+  files without writing them and succeeds for a current snapshot even when coverage obligations have gaps.
+
 ## Small diagnostics (#1455, #1458 F2/F4/F5, 2026-12-12; owner task)
 
 - An out-of-range main result is status 1 with `RuntimeError: `, whether it fits i64 or not.
