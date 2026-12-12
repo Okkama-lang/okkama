@@ -318,6 +318,9 @@ only units speculation emitted, `page` also emits callees for the batch; each is
 `SPARROW_CORE_INERT=0` (#1183: no container is made INERT; an empty structure index is a table entry again: the
 single-binary A/B and the bisection switch), `SPARROW_CORE_CHECK_INERT=1` (every INERT container set or skipped is
 checked against a fresh scan; always on in debug builds),
+`SPARROW_CORE_MARK_SLICES=0` (#1185 A/B switch: mark a long array or builder buffer whole, queuing every element,
+instead of 256 at a time), `SPARROW_CORE_KEEP_UNIT_CONTEXT=1` (#1185 A/B switch: a compiled unit keeps its whole
+Cranelift context until it is installed, instead of only its machine code and relocation names),
 `SPARROW_CORE_PACKETS=0` (no kept packets, #1250: a region close keeps its
 graph one identity at a time again; the oracle of the packet differential),
 `SPARROW_CORE_PACKET_MIN=N` (kept identities from which a close forms a packet,
