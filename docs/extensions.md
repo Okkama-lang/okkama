@@ -116,11 +116,43 @@ smaller one. `okkama_ext.h` holds the same rules next to `okk_extras`.
 
 | Revision | Okkama | Entries |
 |---|---|---|
-| 0 | 0.7.10 | none: the table only tells the extension that its host has extras |
+| 0 | (0.7.10 work, never released alone) | none: the table only tells the extension that its host has extras |
+| 1 | 0.7.10 | `cancel_watch`, `cancel_unwatch`: the cancellation notification (#1289), below |
 
-Entries come as their own work (#1289's cancellation notification and #1300's
-retained `@byte` view are the candidates); this table lists each when a release
-has it.
+Further entries come as their own work (#1300's retained `@byte` view is the
+candidate); this table lists each when a release has it.
+
+**Revision 1: the cancellation notification** (#1289). Two entries, so a call
+is *told* instead of polling `okk_cancel`:
+
+```c
+uint32_t (*cancel_watch)(const okk_cancel *cancel, okk_notify notify, void *data);
+void (*cancel_unwatch)(const okk_cancel *cancel);
+```
+
+- `cancel_watch`: any thread, while `execute` of the call that got `cancel`
+  runs. Ask to be told when the cancellation is requested. `notify(data)` is
+  called at most once: at once, inside this call, when it is already
+  requested; otherwise on the thread that requests it. It must be short, must
+  not block and must not call the host. `OKK_OK`: registered, or already told.
+  `OKK_UNSUPPORTED`: this call cannot notify; poll as before. One registration
+  per call; a second replaces the first. A null `notify` registers nothing and
+  returns `OKK_RANGE`.
+- `cancel_unwatch`: any thread. Ends the registration. When it returns,
+  `notify` is not running and will not run. The extension calls it before
+  `execute` returns if it registered; the host drops a registration left when
+  `execute` returns.
+- When: a task cancellation (`cancel()`, a `Within`/`Before` limit, a closing
+  scope) and teardown are told at once, on the VM thread. A run interruption
+  (`--timeout`, an embedding's interrupt flag) has no setter the host could
+  hook: one host thread for the process reads the flags of the watched calls
+  every 2 ms and tells them, and sleeps while no call is watched. A host API
+  for immediate interruption can come later without changing the entries.
+
+The Rust SDK uses them for `Cancel`'s `on_cancel`, `fd` and `wait` (below) and
+falls back to its watcher thread on a host without them.
+`OKKAMA_EXT_CANCEL_WATCH=0` makes this host offer revision 1 with both entries
+null, as an older host would behave, so both paths run on one binary.
 
 Three things hold under every ABI number: the first 8 bytes of a descriptor
 are `abi` and `size`; a host never unloads a library before the process ends;
@@ -263,11 +295,13 @@ drafted; it is not in effect, and until it is, the runtime's license has no
 exception. This page describes the files and fields, not what the licenses
 allow for a particular extension.
 
-**Not published yet.** The crates are `publish = false` and are not on
-crates.io; the first publication is still the owner's decision. Until then a
-project gets the SDK
-either from a checkout (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
-at a release tag) or from a registry that holds the packaged crates (below).
+**Published.** `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi` 0.1.0
+are on crates.io since 2026-12-05; an extension names `okkama-ext = "0.1.0"`.
+The repository keeps `publish = false`: a publication is the owner's, from a
+`git archive` of the release commit. The repository's SDK has the extras
+(#1321, #1289) that 0.1.0 lacks; they go out as 0.1.1 with Okkama 0.7.10. A
+checkout works too (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
+at a release tag).
 
 Tested combinations: the SDK's contents as packaged from this repository's 0.7.4
 work, with the named host's archive. The 0.7.4 rows and the Linux 0.7.3 row used the
@@ -295,9 +329,9 @@ own `HOME` and `CARGO_HOME`). The extension's manifest names the SDK by version
 only: no `path`, `git` or `[patch]`, and no vendored crates (`num-bigint` and
 the macros' `syn`, `quote` and `proc-macro2` are the crates.io releases).
 
-**Where `okkama-ext = "0.1.0"` comes from.** After publication, from
-crates.io. Before it, Cargo must find the packaged crates in a registry that
-replaces crates.io; the check used a Cargo
+**Where `okkama-ext = "0.1.0"` comes from.** Now from crates.io. Before the
+publication, Cargo had to find the packaged crates in a registry that
+replaces crates.io; the check used (and `tools/sdk/check.py` still uses) a Cargo
 [local registry](https://doc.rust-lang.org/cargo/reference/source-replacement.html#local-registry-sources)
 holding `okkama-ext-abi`, `okkama-ext-macros` and `okkama-ext` (from `cargo
 package`, leaves first) and the crates.io releases they depend on, with this in
@@ -589,11 +623,15 @@ no newer host: ABI 1 always passed the flag. It is lent for
 the call; it is `Sync`, so scoped threads may poll it. Without the parameter the
 function cannot see cancellation and must return for it to settle.
 
-**Being told instead of polling** (#1289). ABI 1's flag can only be polled. A
-function blocked in a syscall (a socket read, `connect`) does not see it until
-the syscall returns. Instead of a helper thread per call, register with the
-extension's one watcher thread, which polls the flags of registered calls
-every `CANCEL_TICK` (2 ms) and sleeps while none is registered:
+**Being told instead of polling** (#1289). A function blocked in a syscall (a
+socket read, `connect`) does not see the flag until the syscall returns.
+Instead of a helper thread per call, register with `Cancel`. On a host that
+offers the extras' notification (revision 1, Okkama 0.7.10 and later) the host
+tells the call: at once for a task cancellation, a limit or teardown, within
+2 ms for a run interruption, and the extension starts no thread. On an older
+host ABI 1's flag can only be polled: the extension's one watcher thread polls
+the flags of registered calls every `CANCEL_TICK` (2 ms) and sleeps while none
+is registered. The code is the same either way:
 
 ```rust
 // `Conn`, `request` and `io_failure` stand for the extension's own code.
@@ -605,8 +643,10 @@ fn get(conn: Shared<Conn>, key: &str, cancel: &Cancel) -> Result<Vec<u8>, Failur
 }
 ```
 
-- `cancel.on_cancel(f)` returns a guard. `f` runs once on the watcher thread
-  (or at once if cancellation was already requested). Keep it short, and do
+- `cancel.on_cancel(f)` returns a guard. `f` runs once on the thread that
+  requests the cancellation (the VM thread for a task's; the host's ticker for
+  a run interruption) or, on an older host, on the watcher thread; at once if
+  cancellation was already requested. Keep it short, and do
   not register on the same `Cancel` from it. After the guard is dropped, `f`
   has run or never will.
 - `cancel.fd()` (unix) returns a descriptor that becomes readable on the
@@ -615,13 +655,14 @@ fn get(conn: Shared<Conn>, key: &str, cancel: &Cancel) -> Result<Vec<u8>, Failur
   any executor (`tokio::select!` inside `block_on`); the SDK depends on no runtime.
 
 All registrations end before the function returns, even a leaked guard's,
-because the borrow of the host's flag ends there. Latency is at most one tick
-(median 1.2 ms, max 2.4 ms measured). A registration costs about 0.2 µs and
-an unused `Cancel` nothing. With Okkama 0.7.2, a `Within` of 100 ms around a read
-that would block for good returns after 102–105 ms, for one call and for 32
-concurrent ones, with one watcher thread. A host that pushes the request
-instead of being polled needs an ABI addition (see docs/map/decisions.md);
-these calls would stay the same.
+because the borrow of the host's flag ends there. With the watcher, latency is
+at most one tick (median 1.2 ms, max 2.4 ms measured). A registration costs
+about 0.2 µs and an unused `Cancel` nothing. With Okkama 0.7.2, a `Within` of
+100 ms around a read that would block for good returns after 102–105 ms, for
+one call and for 32 concurrent ones, with one watcher thread. With the host's
+notification no watcher thread starts; a `future.cancel()` of a call frozen in
+a socket read settled in 0.3–0.8 ms against 0.5–2.8 ms with the watcher
+(macOS arm64, a debug build on a busy machine: orientation only).
 
 **Values taken from a source** (#1290). A function that *takes* something (a
 consumer poll, a queue pop, a stream read) has already moved the source's

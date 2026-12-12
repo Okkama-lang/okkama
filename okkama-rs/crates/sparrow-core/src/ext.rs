@@ -191,7 +191,7 @@ unsafe fn text(pointer: *const core::ffi::c_char) -> Result<&'static str, Error>
 /// The host's extras table (#1321), the argument of an extension's optional `okkama_extension_attach`. [`load`]
 /// attaches the libraries it opens. An embedding that registers a descriptor with [`Extension::from_static`] and
 /// links the extension's attach calls it with this table itself, once, before the first runtime binds the extension.
-pub fn extras() -> &'static okk_extras { &host::native_ext::EXTRAS }
+pub fn extras() -> &'static okk_extras { host::native_ext::extras() }
 
 /// Load trusted process code. Libraries and descriptor pointers live until process exit.
 /// Bytecode never supplies this path; loading can run the library's OS constructors.
@@ -312,13 +312,14 @@ fn type_text(program: &Program, ty: TypeRef) -> String {
 
 #[cfg(test)]
 mod extras_tests {
-    /// #1321: this host offers revision 0 of the extras, the header alone, from one table for the process.
+    /// #1321, #1289: this host offers revision 1 of the extras (the cancellation notification), from one table for
+    /// the process.
     #[test]
-    fn the_host_offers_extras_revision_0() {
+    fn the_host_offers_extras_revision_1() {
         use okkama_runtime_abi::ext::{OKK_EXTRAS_REVISION, okk_extras};
         let extras = super::extras();
         assert_eq!((extras.size as usize, extras.revision), (size_of::<okk_extras>(), OKK_EXTRAS_REVISION));
-        assert_eq!((extras.size, extras.revision), (8, 0));
+        assert_eq!((extras.size as usize, extras.revision), (8 + 2 * size_of::<usize>(), 1));
         assert!(std::ptr::eq(extras, super::extras()));
     }
 }

@@ -157,7 +157,8 @@ struct okk_host {
  * okk_extras: size is the bytes of this table as this host built it; revision
  * is the number of the last revision this host implements (0: no entries).
  * Entries follow: function pointers only, appended only, never moved, never
- * removed. Revision 0 has none.
+ * removed. Revision 0 has none; revision 1 adds cancel_watch and
+ * cancel_unwatch.
  * 1. An entry is present when offsetof(entry) + sizeof(pointer) <= extras->size
  *    and the pointer is not null. A host may null an entry it cannot offer on
  *    a platform or in a mode.
@@ -178,9 +179,24 @@ struct okk_host {
  *    a host minor change.
  * attach itself has no call (it cannot use okk_host), must return and must not
  * unwind. Never copy the table or read past size. */
-#define OKK_EXTRAS_REVISION 0
+#define OKK_EXTRAS_REVISION 1
+typedef void (*okk_notify)(void *);
 typedef struct okk_extras {
     uint32_t size, revision;
+    /* Revision 1 (#1289). Any thread, while execute of the call that got
+     * cancel runs. Ask to be told when the cancellation is requested.
+     * notify(data) is called at most once: at once, inside this call, when it
+     * is already requested; otherwise on the thread that requests it. It must
+     * be short, must not block and must not call the host. OKK_OK: registered,
+     * or already told. OKK_UNSUPPORTED: this call cannot notify; poll as
+     * before. One registration per call; a second replaces the first. A host
+     * tells a task cancellation at once and a run interruption (timeout,
+     * interrupt) within 2 ms. */
+    uint32_t (*cancel_watch)(const okk_cancel *cancel, okk_notify notify, void *data);
+    /* Revision 1 (#1289). Any thread. Ends the registration. When it returns,
+     * notify is not running and will not run. The extension calls it before
+     * execute returns if it registered. */
+    void (*cancel_unwatch)(const okk_cancel *cancel);
 } okk_extras;
 typedef uint32_t (*okk_attach)(const okk_extras *);
 uint32_t okkama_extension_attach(const okk_extras *extras);
