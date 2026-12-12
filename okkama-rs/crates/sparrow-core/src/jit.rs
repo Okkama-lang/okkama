@@ -931,6 +931,10 @@ fn speculate(runtime: &mut Runtime, compiling: usize, caller: usize, callees: &[
             okkama_devtrace::count!("jit", "speculation: cold callees skipped");
             continue;
         }
+        if skip_stale && calls_ahead(runtime, callee, compiling) {
+            okkama_devtrace::count!("jit", "speculation: units skipped, stale ahead");
+            continue;
+        }
         let Ok(Emitted::Unit(unit)) = emit_unit(runtime, callee, None, Version::Ordinary) else { continue };
         okkama_devtrace::count!("jit", "background units emitted");
         if skip_stale && unit.lazy.iter().any(|lazy| *lazy == compiling || runtime.jit.pending.contains_key(lazy)) {
@@ -949,6 +953,32 @@ fn speculate(runtime: &mut Runtime, compiling: usize, caller: usize, callees: &[
             speculate(runtime, compiling, callee, &lazy, depth + 1);
         }
     }
+}
+
+/// #1404 (Part B, `SPARROW_CORE_SKIP_STALE`): does `callee` call, never inlined, `compiling` or a function emitted
+/// ahead? Such a call stays lazy in its code, and that function is published before `callee` is called, so its unit
+/// would be stale: known here from its bytecode, before it is emitted. (A call that may be inlined is left to the check
+/// of the emitted unit's lazy calls.)
+fn calls_ahead(runtime: &Runtime, callee: usize, compiling: usize) -> bool {
+    let functions = &runtime.loaded.program.functions;
+    functions[callee].code.iter().any(|instruction| match instruction {
+        I::Call { function, .. } => {
+            let target = function.0 as usize;
+            (target == compiling || runtime.jit.pending.contains_key(&target)) && !inline_candidate(&functions[target])
+        }
+        _ => false,
+    })
+}
+
+/// Could a call of `source` be inlined (the part of `Emitter::inlinable` that depends on the callee alone)?
+fn inline_candidate(source: &okkama_sparrow::Function) -> bool {
+    !source.is_async
+        && source.native.is_none()
+        && source.intrinsic.is_none()
+        && source.handlers.is_empty()
+        && source.code.len() <= INLINE_CALLEE
+        && !source.code.iter().any(|instruction| matches!(instruction, I::Catch { .. }) || suspends(instruction))
+        && !has_loop(source)
 }
 
 /// #1404 (Part B): the functions `source` calls statically only on a way to a throw: every such call is followed,

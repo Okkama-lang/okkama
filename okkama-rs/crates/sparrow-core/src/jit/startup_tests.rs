@@ -69,27 +69,26 @@ fn a_synchronous_compile_still_compiles_its_closure_entries() {
     assert!(runtime.jit.closure_requests.is_empty());
 }
 
-/// Item 3: codegen in the thread's context gives the code a context of the unit's own gives (same sizes, same
-/// answers), whichever function the thread compiled before; the context is left cleared.
+/// Item 3: codegen in the thread's context gives the bytes a fresh context gives for the same function, whichever
+/// function the thread compiled before; the context is left cleared, and the unit keeps the names its relocations use.
 #[test]
 fn reused_contexts_compile_the_same_code() {
-    let sizes = |reuse: bool| {
-        let mut runtime = runtime(CLOSURE);
-        runtime.jit.compile_threads = 0;
-        runtime.jit.batches.startup.reuse_contexts = reuse;
-        let mut sizes = Vec::new();
-        for function in [1, 2, 0] {
-            compile(&mut runtime, function).unwrap();
-            let address = runtime.invocations[function].code;
-            let range = runtime.jit.ranges.iter().find(|(start, _)| *start == address).expect("registered");
-            sizes.push(range.1 - range.0);
-        }
-        assert_eq!(runtime.jit.batches.startup.frontend.is_some(), reuse, "reuse {reuse}");
-        assert_eq!(COMPILER.with(|compiler| compiler.borrow().func.dfg.num_insts()), 0, "reuse {reuse}");
-        assert_eq!(runtime.run_function_with(2, &[word::small(4).unwrap()], 2 << 20).unwrap(), word::small(8).unwrap());
-        sizes
-    };
-    assert_eq!(sizes(true), sizes(false));
+    let mut runtime = runtime(CLOSURE);
+    runtime.jit.compile_threads = 0;
+    for function in [1, 2, 0, 1] {
+        let Emitted::Unit(mut unit) = emit_unit(&mut runtime, function, None, Version::Ordinary).unwrap() else { panic!("published") };
+        assert!(unit.reuse);
+        let mut fresh = cranelift_codegen::Context::for_function(unit.context.func.clone());
+        let isa = runtime.jit.module.isa();
+        let expected = fresh.compile(isa, &mut Default::default()).unwrap().code_buffer().to_vec();
+        let symbol = unit.symbol.clone();
+        codegen(&runtime.jit, &mut unit, &symbol).unwrap();
+        assert_eq!(unit.compiled().code_buffer(), &expected[..], "function {function}");
+        assert_eq!(unit.context.func.params.user_named_funcs().len(), fresh.func.params.user_named_funcs().len());
+        assert_eq!(COMPILER.with(|compiler| compiler.borrow().func.dfg.num_insts()), 0);
+    }
+    assert!(runtime.jit.batches.startup.frontend.is_some(), "the builder's context is kept");
+    assert_eq!(runtime.run_function_with(2, &[word::small(4).unwrap()], 2 << 20).unwrap(), word::small(8).unwrap());
 }
 
 /// `main` calls `warm` always, `cold` only on its way to a trap, and `both` on either way.
@@ -313,4 +312,56 @@ fn cheap_codegen_takes_only_loop_free_units() {
     assert_ne!(normal[0], cheap[0], "the loop-free unit is compiled cheaply");
     assert_eq!(normal[1], cheap[1], "the loop keeps the optimizing codegen");
     assert_eq!(sizes(Some(100_000)), normal, "below the size, nothing changes");
+}
+
+/// As `STALE`, with a `g` no call inlines (it loops): `f`'s call of the waiting `g` is lazy for sure, so `f` is not even
+/// emitted ahead.
+const STALE_LOOP: &str = r#"
+sparrow 20
+module "stale-loop" "1.0.0"
+type t0 int
+type t1 bool
+function f0 "g" {
+ registers [t0, t0, t1]
+ params [r0]
+ result t0
+ 0: const r1, int 0
+ 1: int.cmp lt, r2, r1, r0
+ 2: br r2, @3, @5
+ 3: move r1, r0
+ 4: jmp @1
+ 5: ret r1
+}
+function f1 "f" {
+ registers [t0, t0]
+ params [r0]
+ result t0
+ 0: call r1, f0, [r0]
+ 1: ret r1
+}
+function f2 "p" {
+ registers [t0, t0]
+ params [r0]
+ result t0
+ 0: call r1, f0, [r0]
+ 1: call r1, f1, [r1]
+ 2: ret r1
+}
+"#;
+
+#[test]
+fn a_unit_known_stale_from_its_bytecode_is_not_emitted_ahead() {
+    for skip in [true, false] {
+        let mut runtime = runtime(STALE_LOOP);
+        // `p` keeps its calls (or `f` would be inlined into it); `f` may inline, but not `g`, which loops.
+        runtime.jit.no_inline = Chosen { all: false, symbols: ["p".to_string()].into() };
+        runtime.jit.compile_threads = 1;
+        // `g` waits as an ordinary unit, not as a small-int version compiled at its call.
+        runtime.jit.small_ints = false;
+        runtime.jit.batches.batching = Batching::Off;
+        runtime.jit.batches.startup.skip_stale = skip;
+        compile(&mut runtime, 2).unwrap();
+        assert_eq!(runtime.jit.emitted.contains_key(&1), !skip, "skip {skip}");
+        assert_eq!(runtime.run_function_with(2, &[word::small(5).unwrap()], 2 << 20).unwrap(), word::small(5).unwrap());
+    }
 }
