@@ -211,6 +211,8 @@ pub struct Jit {
     old_dispatch: Chosen,
     /// Callers compiled without inlining (`SPARROW_CORE_NO_INLINE`, #927), for differential runs.
     no_inline: Chosen,
+    /// #1182: when blocks are sealed (`SPARROW_CORE_SEAL`).
+    seal: seal::SealPolicy,
     #[cfg(test)]
     emitted: BTreeMap<usize, cranelift_codegen::ir::Function>,
     /// Async bodies whose stack maps Cranelift's frontend keeps, as before
@@ -283,6 +285,7 @@ impl Jit {
 mod background;
 #[path = "jit/passes.rs"]
 mod passes;
+mod seal;
 #[path = "jit/float_group.rs"]
 mod float_group;
 use float_group::FloatGroups;
@@ -375,6 +378,7 @@ impl Jit {
             None => ReloadPolicy::NotInLoops,
         };
         let _ = RELOADS.set(reloads);
+        let seal = seal::read_policy()?;
         let unoptimized = Chosen::from_env("SPARROW_CORE_UNOPTIMIZED");
         let unoptimized_isa = if unoptimized.any() { Some(target("none")?) } else { None };
         let batching = match crate::env_switch::choice("SPARROW_CORE_CODE_BATCH", &["0", "callees", "page"]).map_err(Error)? {
@@ -436,6 +440,7 @@ impl Jit {
             plain: Chosen::from_env("SPARROW_CORE_PLAIN"),
             old_dispatch: Chosen::from_env("SPARROW_CORE_OLD_DISPATCH"),
             no_inline: Chosen::from_env("SPARROW_CORE_NO_INLINE"),
+            seal,
             #[cfg(test)]
             emitted: BTreeMap::new(),
             frontend_maps: Chosen::from_env("SPARROW_CORE_FRONTEND_MAPS"),
@@ -1258,6 +1263,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     // of the code. A synchronous function keeps Cranelift's stack maps, which
     // cost a third less in call-heavy code such as recursion (#362).
     let explicit = source.is_async && !jit.frontend_maps.has(symbol);
+    let seal_policy = jit.seal;
     // #552: a big async body keeps every register in its heap frame (stored at definition, loaded at use), so a
     // suspension copies nothing; otherwise each await saves and reloads every register, O(awaits × registers).
     let suspensions = source.code.iter().filter(|instruction| suspends(instruction)).count();
@@ -1317,11 +1323,17 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
             small: general_code,
             entry_args: Vec::new(),
             restart: None,
+            seal_early: seal_policy == seal::SealPolicy::Early && !source.is_async,
+            seals: seal::Seals::default(),
+            open: cranelift_codegen::entity::EntitySet::new(),
+            seal_plan: seal::SealPlan::default(),
+            seal_refused: None,
             float_group: None,
         };
         emit.body(version != Version::General)?;
         call_sites = emit.call_sites;
         lazy = std::mem::take(&mut emit.lazy);
+        let seals = std::mem::take(&mut emit.seals);
         mark!();
         // #1151 (Fable): a synchronous function with a loop does not reload values live across safepoints from their
         // stack slots (the collector never moves objects, so slot and value agree): its loop amortizes keeping them in
@@ -1334,6 +1346,10 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
                 ReloadPolicy::Never => true,
             };
         builder.set_stack_map_reloads(!no_reloads);
+        // #1182: no branch was made into a block after it was sealed early (in release builds too).
+        if seal_policy == seal::SealPolicy::Early {
+            seal::check(builder.func, &seals, program)?;
+        }
         builder.seal_all_blocks();
         builder.finalize(config);
     }
@@ -1344,6 +1360,16 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     // #1404 (F2): held with the unit, released when it is installed; a unit emitted ahead and never called asks for
     // no closure entry.
     let closures = if jit.cold.startup.held_closures { jit.closure_requests.split_off(requested) } else { Vec::new() };
+    {
+        static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("jit");
+        if GATE.on() {
+            // #1182's counts: block parameters, those stored as stack-map definitions, and CLIF instructions.
+            let (params, stored) = seal::block_params(&context.func);
+            okkama_devtrace::count("jit", "clif block params", params);
+            okkama_devtrace::count("jit", "clif block params needing stack maps", stored);
+            okkama_devtrace::count("jit", "clif instructions", context.func.dfg.num_insts() as u64);
+        }
+    }
     mark!();
     // Sample before codegen, only for the diagnostic report (#481).
     let clif = profiling.then(|| {
@@ -1760,6 +1786,16 @@ struct Emitter<'a, 'b> {
     /// The entry's argument values, which a restart passes on unchanged.
     entry_args: Vec<Value>,
     restart: Option<Block>,
+    /// #1182: blocks are sealed as their last predecessor is emitted (`SPARROW_CORE_SEAL=early`, synchronous only).
+    seal_early: bool,
+    /// #1182: when each block was sealed early, and where each instruction's CLIF starts (the end-of-emission check).
+    seals: seal::Seals,
+    /// #1182: blocks no sweep seals (leaders until the schedule does, the shared exits, restart, inline ok/fail).
+    open: cranelift_codegen::entity::EntitySet<Block>,
+    /// #1182: when the leaders of the function being emitted are sealed.
+    seal_plan: seal::SealPlan,
+    /// #1182: a jump to a sealed leader, refused: the compile fails after the instruction.
+    seal_refused: Option<String>,
     /// #1184: the float group being emitted.
     float_group: Option<float_group::FloatGroup>,
 }
@@ -2043,6 +2079,7 @@ impl Emitter<'_, '_> {
                     self.builder.append_block_param(exit, types::I64);
                     self.builder.set_cold_block(exit);
                     self.exits.insert(key, exit);
+                    self.hold_exit(exit);
                     (exit, true)
                 }
             };
@@ -2216,6 +2253,7 @@ impl Emitter<'_, '_> {
                     Some(None) => {
                         let exit = self.builder.create_block();
                         self.builder.set_cold_block(exit);
+                        self.hold(exit);
                         self.builder.ins().jump(exit, &[]);
                         self.builder.switch_to_block(exit);
                         let zero = self.iconst(0);
@@ -2256,6 +2294,8 @@ impl Emitter<'_, '_> {
         self.builder.append_block_param(ok, types::I64);
         let fail = self.builder.create_block();
         self.builder.set_cold_block(fail);
+        self.hold(ok);
+        self.hold(fail);
         let loaded = self.loaded;
         let source = &loaded.program.functions[callee];
         let info = &loaded.functions[callee];
@@ -2264,6 +2304,7 @@ impl Emitter<'_, '_> {
         let saved_vars = std::mem::take(&mut self.vars);
         let saved_blocks = std::mem::take(&mut self.blocks);
         let saved_live = self.live.take();
+        let saved_plan = std::mem::take(&mut self.seal_plan);
         self.inline = Some(Inline { ok, fail, depth: 1 });
         self.inlined += source.code.len();
         for (register, kind) in info.kinds.iter().enumerate() {
@@ -2286,7 +2327,10 @@ impl Emitter<'_, '_> {
         if self.polled {
             self.poll();
         }
-        self.blocks = leaders(source).into_iter().map(|leader| leader.then(|| self.builder.create_block())).collect();
+        let leaders = leaders(source);
+        self.blocks = leaders.iter().map(|&leader| leader.then(|| self.builder.create_block())).collect();
+        // A callee that is inlined has no loop, so no header to look up.
+        self.seal_plan = self.plan_leaders(source, &leaders, &[]);
         let first = self.block(0);
         self.builder.ins().jump(first, &[]);
         let emitted = self.emit_code();
@@ -2295,14 +2339,34 @@ impl Emitter<'_, '_> {
         self.vars = saved_vars;
         self.blocks = saved_blocks;
         self.live = saved_live;
+        self.seal_plan = saved_plan;
         self.inline = None;
         self.pc = pc;
         emitted?;
+        // #1182: the callee's exits, then `fail`; `ok` after the blocks of `fail`'s body, which jump to it.
+        if self.seal_early {
+            let exits: Vec<Block> =
+                self.exits.iter().filter(|((_, inline, _, _), _)| *inline == Some(fail)).map(|(_, exit)| *exit).collect();
+            for exit in exits {
+                self.seal(exit);
+            }
+            self.seal(fail);
+        }
         // A failure or a stop in the callee: the caller's check, as after the call; it always leaves.
         self.builder.switch_to_block(fail);
-        self.check(pc);
-        let zero = self.iconst(0);
-        self.builder.ins().jump(ok, &[zero.into()]);
+        let body = self.builder.func.dfg.num_blocks();
+        // #1182: sealed early, `fail` shows whether anything in the callee reaches it. When nothing does, it stays
+        // empty and out of the layout: its zero registers would otherwise meet the callee's results at `ok` and keep
+        // a parameter there for every register live across the call.
+        if !(self.seal_early && self.builder.is_unreachable() && seal::skip_dead_fail()) {
+            self.check(pc);
+            let zero = self.iconst(0);
+            self.builder.ins().jump(ok, &[zero.into()]);
+        }
+        if self.seal_early {
+            self.seal_since(None, body);
+            self.seal(ok);
+        }
         self.builder.switch_to_block(ok);
         Ok(self.builder.block_params(ok)[0])
     }
@@ -2321,6 +2385,9 @@ impl Emitter<'_, '_> {
             self.set(dst, value);
         }
         let block = self.block(target.pc as usize);
+        if self.refuse_sealed_leader(target.pc as usize, block) {
+            return;
+        }
         self.builder.ins().jump(block, &[]);
     }
 
@@ -2611,6 +2678,8 @@ impl Emitter<'_, '_> {
         }
         let explicit = self.root_live.is_some();
         let mut words = Vec::with_capacity(self.kinds.len());
+        // #1182: the registers with frontend stack maps, the ones a loop header is looked up for.
+        let mut mapped = Vec::with_capacity(self.kinds.len());
         let mut next = 0u32;
         for (register, kind) in self.kinds.iter().enumerate() {
             let var = self.builder.declare_var(if *kind == Kind::Float { types::F64 } else { types::I64 });
@@ -2618,6 +2687,7 @@ impl Emitter<'_, '_> {
             let traced = kind.traced()
                 && !self.loaded.functions[self.function].pointer_free[register]
                 && !(self.small.is_some() && *kind == Kind::Int);
+            mapped.push(traced && !explicit);
             if traced && explicit {
                 words.push(Some(next));
                 next += 1;
@@ -2741,10 +2811,9 @@ impl Emitter<'_, '_> {
                 roots.reported = source.params.iter().filter_map(|register| roots.word[register.0 as usize]).collect();
             }
         }
-        self.blocks = leaders(source)
-            .into_iter()
-            .map(|leader| leader.then(|| self.builder.create_block()))
-            .collect();
+        let leaders = leaders(source);
+        self.blocks = leaders.iter().map(|&leader| leader.then(|| self.builder.create_block())).collect();
+        self.seal_plan = self.plan_leaders(source, &leaders, &mapped);
         // R2: stack exhaustion is a typed failure.
         let ctx = self.ctx();
         let sp = self.builder.ins().get_stack_pointer(types::I64);
@@ -2771,6 +2840,8 @@ impl Emitter<'_, '_> {
         self.builder.switch_to_block(overflow);
         self.helper(|h| h.stack_overflow, &[ctx]);
         self.exit_fail();
+        // #1182: the prologue's blocks are complete.
+        self.seal_since(None, 0);
         self.emit_code()?;
         if let (Some(slot), Some(restart)) = (self.small, self.restart) {
             // #1113: the general version from the entry, with the entry's arguments; its result and status are
@@ -2804,11 +2875,14 @@ impl Emitter<'_, '_> {
 
     /// #1113: the small-int version's restart in the general version (cold, made once).
     fn restart(&mut self) -> Block {
-        *self.restart.get_or_insert_with(|| {
-            let block = self.builder.create_block();
-            self.builder.set_cold_block(block);
-            block
-        })
+        if let Some(block) = self.restart {
+            return block;
+        }
+        let block = self.builder.create_block();
+        self.builder.set_cold_block(block);
+        self.hold(block);
+        self.restart = Some(block);
+        block
     }
 
     /// Emit the instructions of the current function (the compiled one, or an inlined callee).
@@ -2822,11 +2896,16 @@ impl Emitter<'_, '_> {
                     if open {
                         self.builder.ins().jump(block, &[]);
                     }
+                    self.seal_on_arrival(pc, block);
                     self.builder.switch_to_block(block);
+                    self.touch_header(pc);
                 }
                 // Unreachable: nothing jumps here and nothing falls through.
                 None if !open => {
                     let block = self.builder.create_block();
+                    if self.seal_early {
+                        self.seal(block);
+                    }
                     self.builder.switch_to_block(block);
                 }
                 None => {}
@@ -2834,7 +2913,15 @@ impl Emitter<'_, '_> {
             self.pc = pc;
             self.enter_roots(pc);
             let before = self.builder.func.dfg.num_blocks();
+            let start = self.builder.current_block();
+            if self.seal_early {
+                self.seals.starts.push((self.builder.func.dfg.num_insts() as u32, self.function, pc));
+            }
             open = !self.instruction(pc)?;
+            if let Some(refused) = self.seal_refused.take() {
+                return Err(Error(refused));
+            }
+            self.seal_instruction(pc, start, before);
             if let Some(live) = &self.live {
                 let blocks = self.builder.func.dfg.num_blocks() - before + usize::from(self.blocks[pc].is_some());
                 self.cost = self.cost.saturating_add(u64::from(live[pc]) * blocks as u64);
@@ -4907,6 +4994,9 @@ impl Emitter<'_, '_> {
         }
         self.set_word(&register, word);
         let block = self.block(target.pc as usize);
+        if self.refuse_sealed_leader(target.pc as usize, block) {
+            return;
+        }
         self.builder.ins().jump(block, &[]);
     }
 }
@@ -5088,6 +5178,8 @@ mod batch_tests;
 mod shared_constants_tests;
 #[cfg(test)]
 mod startup_tests;
+#[cfg(test)]
+mod seal_tests;
 #[cfg(test)]
 mod float_group_tests;
 

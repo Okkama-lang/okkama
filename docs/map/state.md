@@ -63,6 +63,20 @@ phase table, historical paired runs and test evidence: `bench/startup/results/14
 - Tier proposal: `okkama-docs/docs/design/1404-tier-design.md`, with lazy entries, bridge roots/loans, traces,
   handlers, captures and OSR; #1147's long-loop objection retained. Review the phase table before Part B.
   Coordinator later: cold CLI/empty and warmed ladder timings in the quiet window. Docker was not run (forbidden).
+## #1182 JIT seals blocks as their last predecessor is emitted — feature/1182 (2026-12-12)
+
+Worktree p-0710-1182, target t-0710-1182. `SPARROW_CORE_SEAL=early|late`, default late (flip after the quiet
+window). Code `sparrow-core/src/jit/seal.rs`, tests `jit/seal_tests.rs` (9; source mutations of order, header
+lookup, topological order, end check, guard each red). Counts (release, compile threads 0, lockf, discard first,
+median of 7, one binary early vs late; steady = (N12 − N4)/8): 01 +0.01%, 02 −7.52%, 03 +0.28% (late spread
+0.90%), 04 −0.06%, 05 −0.31%, 06 −13.83%, 07 −6.85%, 08 −0.77%, 09 −1.50%, 10 −3.87%, 11 −2.25%; cold 01 +0.28%,
+03 +0.56%, the rest −0.03…−6.62%. 08-roles missed −4%: `Report.score`'s header lost its three invariant parameters
+(5 → 2; loop stack stores 8 → 6) but that is little instruction weight; its gain, if any, is in cycles. CLIF
+params / stack-mapped params, late → early: 08 189/49 → 116/31, 06 467/144 → 251/56, 11 447/213 → 190/87; code bytes
+−0.2…−4.5%. #1404 CLI fixture (cold, process instructions): 536.7M → 542.4M (+1.07%): about half the header lookup's
+liveness pass, half the sweeps/end check. Tests: sparrow-core (late and early) green; t/ release sparrow +
+sparrow-interp, and early release sparrow + gc-stress, and early **debug** sparrow + gc-stress: 163 files, 51,334
+checks pass; OCS full-release 1820/1820 on the JIT (late), the JIT under early (debug) and the interpreter.
 
 ## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
 

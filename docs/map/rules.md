@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (147)
+## Tags in one layer (148)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
@@ -110,6 +110,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_PROFILE_COMPILE — sparrow: `jit.rs`, `program.rs`
 - SPARROW_CORE_RELOADS — sparrow: `jit.rs`
 - SPARROW_CORE_REUSE_CONTEXTS — sparrow: `jit.rs`
+- SPARROW_CORE_SEAL — sparrow: `jit/seal.rs`
 - SPARROW_CORE_SKIP_COLD — sparrow: `jit.rs`
 - SPARROW_CORE_SKIP_STALE — sparrow: `jit.rs`
 - SPARROW_CORE_SMALLS — sparrow: `runtime.rs`
