@@ -9,20 +9,30 @@ Worktree p-0710-1444, target t-0710-1444. Fable's §8a: `fields_may_reach_identi
 both filters). Machine code's inline test is a pre-filter: the `created` helper decides in Rust, so the twin's
 effect is the helper calls it saves (test `machine_code_calls_the_created_helper_only_where_a_field_may_reach_an_identity`).
 
-Proof: 7 new tests (6 of §8a plus the helper-call one), 4 mutations red. Destroy traces on t/ and examples/ (417
-programs): 312 byte-identical base (#1183, f88ae02e1) against change, 8 more identical once serials are replaced by
-their rank (fewer identities); JIT against interpreter byte-identical; the change with `SPARROW_CORE_CHECK_INERT=1`.
-The other 9 (HTTP/web examples with concurrent tasks) vary run to run on the base too:
-repeated 10× per configuration, 7 gave the same rank-normalized traces on base and change; https.ok and guarded.ok
-gave a variant one side had not shown, and under load the base shows it too (https: 3 variants on each side over
-80 runs; guarded: 11 variants on the base, 58 of 60 change runs in the base's set). The destroyed types come in
-one order in all 120 guarded runs; only the order in which identities got their serials varies. t/ on both engines with the
+Proof: 7 new tests (6 of §8a plus the helper-call one), 4 mutations red. Destroy traces of the 417 programs of t/
+and examples/ (tracked at b50cc51d8), base `git merge-base feature/1444 release/0710` = 458de483b against
+feature/1444 (56bafc73b), release builds, each program on JIT and interpreter, the change with
+`SPARROW_CORE_CHECK_INERT=1` (rerun for Fable's review; script, per-program table and traces in
+t-0710-1444/traces/):
+
+| category | programs |
+|---|---:|
+| no destroy on any run (empty trace): 234 exit 0; 100 exit 1 on all four runs (96 examples/bible pages that are rejected by design or modules without `main`, 4 extension sources without `main`); examples/port/text.ok exit 2 on all four; examples/web/hello.ok (a server) times out on all four | 336 |
+| all four traces byte-identical | 69 |
+| base = change once serials are replaced by their rank (fewer identities), JIT = interpreter on each side | 11 |
+| differs: examples/web/guarded.ok, which varies run to run on the base too (concurrent tasks) | 1 |
+
+The first comparison's "312 byte-identical" counted empty traces as identical, and its 9 varying programs were run
+under the OCS run's load; alone, 8 of them are identical or rank-equal. guarded.ok repeated: 11 variants on the base,
+58 of 60 change runs in the base's set; the destroyed types come in one order in all 120 runs, only the serials'
+order varies. One exit status differed once (examples/fs/file/read_whole.ok, change-JIT): it shares notes.txt with
+the examples beside it, which ran at the same time; alone, 12 of 12 runs exit 0. t/ on both engines with the
 check; OCS full-release 1820/1820 on both engines (debug: the check on).
 
 Counts: 11-ownership, 10-app and the async micro programs (`channel`, `spawn`, `async-await`) have no object over an
 inert container: identities requested, packets dissolved and walk steps are equal before and after (the micro
-programs use no resources at all); their instructions differ only by noise. The change shows in the 8 programs
-above (fewer identities).
+programs use no resources at all); their instructions differ only by noise. The change shows in the 11 rank-equal
+programs above (fewer identities).
 
 ## #1183 fix: a region met by a walk is never indexed or inert — fix/1183-inert-region (2026-12-12)
 
