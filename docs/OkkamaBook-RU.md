@@ -4284,7 +4284,8 @@ message)`. `Invocation` отвечает по имени:
 - `await TcpListening(port: 0).listener()` слушает, на loopback, если не
   указан `address:`, а `listener::Local::port` — полученный порт;
 - `await TcpConnecting(host: "example.com", port: 443).connection()`
-  разрешает имя и устраивает гонку его адресов (RFC 8305), а
+  разрешает имя и устраивает гонку его адресов (RFC 8305) с интервалом по
+  системным часам, если не передан `clock:`, а
   `TcpConnecting(address:, port:, no_delay:)` подключается к одному адресу;
 - `UdpBinding(port:, broadcast:).socket()` привязывает UDP-сокет;
 - `input()`/`output()` передают байты.

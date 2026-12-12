@@ -4129,7 +4129,8 @@ async:
 - `await TcpListening(port: 0).listener()` listens, on loopback unless
   `address:` is given, and `listener::Local::port` is the port it got;
 - `await TcpConnecting(host: "example.com", port: 443).connection()` resolves
-  the name and races its addresses (RFC 8305), and
+  the name and races its addresses (RFC 8305), staggered on the system's
+  clock unless `clock:` is given, and
   `TcpConnecting(address:, port:, no_delay:)` connects to one address;
 - `UdpBinding(port:, broadcast:).socket()` binds a UDP socket;
 - `input()`/`output()` stream bytes.

@@ -20380,8 +20380,10 @@ catch failure is PortFailure {
   message, and the helper keeps serving. `crashed` carries the exit status
   and the last of the helper's standard error. `malformed` is a helper that
   broke the protocol. `timed_out` is a call that took longer than its
-  timeout, 30 seconds unless the call says otherwise. `unavailable` is a
-  helper that could not be started, and `closed` is a port that was closed.
+  timeout, 30 seconds unless the call says otherwise. Timeouts run on the
+  port's clock: the system's, unless `Port(command:, clock:)` is given one,
+  so a test drives them with a `ManualClock`. `unavailable` is a helper
+  that could not be started, and `closed` is a port that was closed.
 - **A failed helper is replaced.** A helper that crashed, broke the protocol
   or did not answer in time is stopped. A hung helper would hold up every
   call after it, so a timeout stops the helper too. The calls in flight on

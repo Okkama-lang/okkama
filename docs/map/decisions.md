@@ -4,6 +4,19 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## std objects take their clock from the caller: `Port`, `TcpConnecting` (#1460, 2026-12-12; settled by me)
+
+- The form is std's existing one: a public entry point takes `clock is Timing = SystemClock()` as its last named
+  parameter (as `HttpClient`, `HttpServer`, `MemoryCookieJar`, `JwtToken`, `Now`, `Today`); a hidden object takes
+  `clock is Timing` required. No body in std/os/port.ok or the racing path of std/net/tcp.ok makes a
+  `SystemClock()`; every deadline and its `Before` read the one clock, so a `ManualClock` drives them.
+- `Port(command:, instances:, frame_limit:, clock:)` hands its clock to `PortHelper`, `PortSession` and
+  `PortWaiter` (hello wait, write, answer, the 200 ms drain of stderr).
+- `TcpConnecting` takes `clock:` only in its `host:` constructor, the one that races addresses; the field is
+  `@Timing`, empty for the single-address constructors, which have nothing to stagger (no unused parameter on
+  them). `TcpEndpointRace(origins, clock:)` and `TcpRacing(origins, clock:)` gained the defaulted clock too;
+  SMTP passes its settings' clock to `TcpConnecting(host:)`. Postgres has no clock and keeps the default.
+
 ## Start-up: speculation that is never used, and what stays off (#1404 Part B, 2026-12-12; Fable §11, settled by me)
 
 - Proof is native retired instructions of the CLI fixture, default config (worker on) and worker=0, each fix behind
