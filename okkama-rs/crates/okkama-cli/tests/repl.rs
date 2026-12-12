@@ -55,7 +55,7 @@ fn values_declarations_and_commands() {
 fn errors_leave_the_session_usable() {
     let (out, err) = repl(&["let a = 1", "let b = a +", ";", "let c = [1][5]", "a + 1", "nope()", "a"]);
     assert_eq!(out, "2 (int)\n1 (int)\n");
-    assert!(err.contains("Array index out of bounds"), "{err}");
+    assert!(err.contains("Array index out of bounds: index 5, length 1"), "{err}");
     assert!(err.contains("error"), "{err}");
 }
 

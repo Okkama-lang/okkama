@@ -281,7 +281,7 @@ fn run_executes_source_in_process_without_java() {
         b"module app v1.0.0; main() is int { let xs = [1]; xs[2]; }",
     );
     assert_eq!(output.status.code(), Some(1));
-    assert!(stderr(&output).contains("Array index out of bounds"));
+    assert!(stderr(&output).starts_with("RuntimeError: Array index out of bounds: index 2, length 1\n"), "{}", stderr(&output));
 }
 
 /// A run without `main` is refused before anything executes (#1436, owner
@@ -658,7 +658,7 @@ fn uncaught_failure_prints_place_and_call_stack() {
     assert_eq!(output.status.code(), Some(1));
     let text = stderr(&output);
     assert!(
-        text.starts_with("RuntimeError: Array index out of bounds\n"),
+        text.starts_with("RuntimeError: Array index out of bounds: index 5, length 2\n"),
         "{text}"
     );
     assert!(
@@ -679,7 +679,7 @@ fn uncaught_failure_prints_place_and_call_stack() {
     let mut child = command.spawn().unwrap();
     child.stdin.take().unwrap().write_all(source).unwrap();
     let output = child.wait_with_output().unwrap();
-    assert_eq!(stderr(&output), "RuntimeError: Array index out of bounds\n");
+    assert_eq!(stderr(&output), "RuntimeError: Array index out of bounds: index 5, length 2\n");
 }
 
 /// #797 (language spec 9.5): a program failure passes every catch, also when a driver raises it and it reaches
@@ -4273,6 +4273,48 @@ fn entry_result_report_is_independent_of_integer_magnitude() {
                 assert_eq!(output.status.code(), Some(code.into()), "{value}");
                 assert!(output.stdout.is_empty());
                 assert_eq!(stderr(&output), report);
+            }
+        }
+    }
+}
+
+/// #1470 (Book §14.4): an uncaught failure's report shows an array bounds failure's index and length, and cuts a long
+/// message at `REPORT_TEXT_LIMIT` characters with a visible marker, its control characters still escaped; the same
+/// on the JIT and the interpreter, through `run` and `exec`.
+#[test]
+fn uncaught_report_names_bounds_and_cuts_long_messages() {
+    use okkama_runtime_core::failure::REPORT_TEXT_LIMIT;
+    let kept = REPORT_TEXT_LIMIT - "E.bad(\"\\u{1b}".len();
+    let long = format!("E: E.bad(\"\\u{{1b}}{}… ({} more characters)\n", "x".repeat(kept), 200_000 - kept + 2);
+    for (source, report) in [
+        ("module app; main() is int { let xs = [1]; let i = 5; let y = xs[i]; 0; }", "RuntimeError: Array index out of bounds: index 5, length 1\n".to_string()),
+        ("module app; main() is int { let xs is @int = []; xs[-3]; }", "RuntimeError: Array index out of bounds: index -3, length 0\n".to_string()),
+        (
+            "module app; enum E is Error = (bad(s is string)); main() is int { throw E.bad(\"\\u{1b}\" + \"x\".repeat(200000)); }",
+            long,
+        ),
+    ] {
+        let artifact = TempFile::new("uncaught-report-1470.spb", b"");
+        let built = run_stdin(&["build", "-", "-o", artifact.path()], source.as_bytes());
+        assert_eq!(built.status.code(), Some(0), "{}", stderr(&built));
+        for interpret in ["0", "1"] {
+            let mut ran = okkama();
+            ran.args(["run", "-"]).env("SPARROW_CORE_INTERPRET", interpret).env("OKKAMA_TRACE", "off");
+            ran.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+            let mut child = ran.spawn().unwrap();
+            child.stdin.take().unwrap().write_all(source.as_bytes()).unwrap();
+            let ran = child.wait_with_output().unwrap();
+            let executed = okkama()
+                .args(["exec", artifact.path()])
+                .env("SPARROW_CORE_INTERPRET", interpret)
+                .env("OKKAMA_TRACE", "off")
+                .output()
+                .unwrap();
+            for output in [ran, executed] {
+                assert_eq!(output.status.code(), Some(1), "{source}");
+                let text = stderr(&output);
+                assert!(!text.contains('\u{1b}'), "a raw control character in the report");
+                assert_eq!(text, report, "{source} (interpreter: {interpret})");
             }
         }
     }
