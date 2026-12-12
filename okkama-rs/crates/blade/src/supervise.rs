@@ -28,10 +28,41 @@ pub fn run(_apps: Vec<(String, Command)>) -> Result<i32, String> {
     Err("`blade run --all` needs Unix; run each app with `blade run APP`".into())
 }
 
-struct Running {
+struct Running<P = Child> {
     app: String,
-    child: Child,
+    child: P,
     ended: Option<ExitStatus>,
+}
+
+#[cfg(unix)]
+/// What watching needs of a started app; [`Child`] in Blade, a scripted stand-in in the tests.
+trait Process {
+    fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>>;
+    /// Asks the app to end (SIGTERM).
+    fn terminate(&mut self);
+    fn kill(&mut self) -> std::io::Result<()>;
+    fn wait(&mut self) -> std::io::Result<ExitStatus>;
+}
+
+#[cfg(unix)]
+impl Process for Child {
+    fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        Child::try_wait(self)
+    }
+
+    fn terminate(&mut self) {
+        // The child is ours and not yet waited for, so its pid is still its own.
+        let _ = Command::new("kill").arg("-TERM").arg(self.id().to_string()).stdout(Stdio::null())
+            .stderr(Stdio::null()).status();
+    }
+
+    fn kill(&mut self) -> std::io::Result<()> {
+        Child::kill(self)
+    }
+
+    fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        Child::wait(self)
+    }
 }
 
 #[cfg(unix)]
@@ -56,43 +87,56 @@ fn watch(apps: Vec<(String, Command)>) -> Result<i32, String> {
         }
         running.push(Running { app, child, ended: None });
     }
-    let code = loop {
-        if let Some(signal) = signals::received() {
-            stop(&mut running);
-            break 128 + signal;
-        }
-        let mut failed = None;
-        for app in running.iter_mut().filter(|app| app.ended.is_none()) {
-            if let Some(status) = app.child.try_wait().map_err(|error| format!("app {}: {error}", app.app))? {
-                app.ended = Some(status);
-                eprintln!("blade: app {} ended ({status})", app.app);
-                if !status.success() {
-                    failed.get_or_insert(status_code(status));
-                }
-            }
-        }
-        if let Some(code) = failed {
-            stop(&mut running);
-            break code;
-        }
-        if running.iter().all(|app| app.ended.is_some()) {
-            break 0;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
+    let result = supervise(&mut running);
     for pump in pumps {
         let _ = pump.join();
     }
-    Ok(code)
+    result
 }
 
-/// SIGTERM to every app still running, SIGKILL after the grace, and wait for each.
 #[cfg(unix)]
-fn stop(running: &mut [Running]) {
+/// Watches the started apps until they end, or until one fails or Blade is interrupted and the rest are stopped.
+/// Whatever ends the watch, no app is left running (#1466): when an app's status cannot be read, the apps are
+/// stopped before the error is returned.
+fn supervise<P: Process>(running: &mut [Running<P>]) -> Result<i32, String> {
+    loop {
+        if let Some(signal) = signals::received() {
+            stop(running);
+            return Ok(128 + signal);
+        }
+        let mut failed = None;
+        for app in running.iter_mut().filter(|app| app.ended.is_none()) {
+            match app.child.try_wait() {
+                Ok(Some(status)) => {
+                    app.ended = Some(status);
+                    eprintln!("blade: app {} ended ({status})", app.app);
+                    if !status.success() {
+                        failed.get_or_insert(Ok(status_code(status)));
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    failed = Some(Err(format!("app {}: cannot read its status: {error}", app.app)));
+                    break;
+                }
+            }
+        }
+        if let Some(outcome) = failed {
+            stop(running);
+            return outcome;
+        }
+        if running.iter().all(|app| app.ended.is_some()) {
+            return Ok(0);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[cfg(unix)]
+/// SIGTERM to every app still running, SIGKILL after the grace, and wait for each.
+fn stop<P: Process>(running: &mut [Running<P>]) {
     for app in running.iter_mut().filter(|app| app.ended.is_none()) {
-        // The child is ours and not yet waited for, so its pid is still its own.
-        let _ = Command::new("kill").arg("-TERM").arg(app.child.id().to_string()).stdout(Stdio::null())
-            .stderr(Stdio::null()).status();
+        app.child.terminate();
     }
     let deadline = Instant::now() + GRACE;
     for app in running.iter_mut().filter(|app| app.ended.is_none()) {
@@ -192,5 +236,74 @@ mod signals {
     pub fn received() -> Option<i32> {
         let installed = INSTALLED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         installed.as_ref()?.flags.iter().find(|(_, flag)| flag.load(Ordering::SeqCst)).map(|(signal, _)| *signal)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::os::unix::process::ExitStatusExt;
+    use std::rc::Rc;
+
+    /// What happened to a scripted app.
+    #[derive(Default)]
+    struct Log {
+        terminated: bool,
+        killed: bool,
+    }
+
+    /// A stand-in for a child: runs until asked to end, or reports that its status cannot be read.
+    struct Scripted {
+        broken: bool,
+        log: Rc<RefCell<Log>>,
+    }
+
+    impl Process for Scripted {
+        fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+            if self.broken {
+                return Err(std::io::Error::from_raw_os_error(10)); // ECHILD
+            }
+            let log = self.log.borrow();
+            Ok((log.terminated || log.killed).then(|| ExitStatus::from_raw(15)))
+        }
+
+        fn terminate(&mut self) {
+            self.log.borrow_mut().terminated = true;
+        }
+
+        fn kill(&mut self) -> std::io::Result<()> {
+            self.log.borrow_mut().killed = true;
+            Ok(())
+        }
+
+        fn wait(&mut self) -> std::io::Result<ExitStatus> {
+            if self.broken { Err(std::io::Error::from_raw_os_error(10)) } else { Ok(ExitStatus::from_raw(9)) }
+        }
+    }
+
+    fn app(name: &str, broken: bool) -> (Running<Scripted>, Rc<RefCell<Log>>) {
+        let log = Rc::new(RefCell::new(Log::default()));
+        let child = Scripted { broken, log: Rc::clone(&log) };
+        (Running { app: name.to_string(), child, ended: None }, log)
+    }
+
+    /// #1466: an app whose status cannot be read ends the watch with an error, and the apps still running are
+    /// stopped first, before and after it in the list; none is left behind.
+    #[test]
+    fn a_status_that_cannot_be_read_stops_every_app() {
+        let (before, before_log) = app("cmd/before", false);
+        let (broken, broken_log) = app("cmd/broken", true);
+        let (after, after_log) = app("cmd/after", false);
+        let mut running = vec![before, broken, after];
+        let error = supervise(&mut running).unwrap_err();
+        assert!(error.starts_with("app cmd/broken: cannot read its status"), "{error}");
+        for (name, log) in [("before", &before_log), ("after", &after_log)] {
+            assert!(log.borrow().terminated, "{name} was not stopped");
+            assert!(!log.borrow().killed, "{name} ended on SIGTERM and needs no SIGKILL");
+        }
+        assert!(running[0].ended.is_some() && running[2].ended.is_some());
+        // The broken one is asked to end too, and killed when its status still cannot be read.
+        assert!(broken_log.borrow().terminated && broken_log.borrow().killed);
     }
 }

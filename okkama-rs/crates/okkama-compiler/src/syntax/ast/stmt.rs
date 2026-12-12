@@ -120,6 +120,10 @@ pub struct MatchBody {
     /// The remainder was spelled `case _` rather than `else` (#1296): the
     /// formatter keeps the spelling. Always true when `else_compact` is.
     pub else_case: bool,
+    /// The remainder's keyword: `else`, or `case` of `case _` (#1464). The
+    /// formatter places the remainder's leading comments by it. Meaningful
+    /// only when `else_block` is present.
+    pub else_keyword: Span,
     pub span: Span,
 }
 

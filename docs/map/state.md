@@ -1,5 +1,24 @@
 # State (update at the end of every task)
 
+## #1464, #1466, #1465 — feature/1464-1466 (2026-12-12, ready for review; base release/0710 18a8a1256)
+
+Worktree p-0710-1464, target t-0710-1464. Rules in decisions.md (top).
+- #1464: `MatchBody::else_keyword` (parser) replaces `keyword_before`'s `rfind` in `format.rs`. `okkama fmt --check`
+  over the 853 tracked std/ and examples/ files: output byte-identical to the base binary (262 files differ from
+  their formatted form before and after; 20 lines of syntax errors from the Bible's rejected examples, identical).
+  The codex-gigas III-05 repro now formats as with a plain comment (it opens the block, as in a case).
+- #1466: `run --all` stops every app when `try_wait` fails (`supervise` behind a `Process` trait, scripted in the
+  test); `blade add`/`remove` edit apps' own dependency tables; missing entry message names `[apps."NAME"] entry`.
+  Open for the owner (point 4, not changed): any app may import a package another app declares (verified: cmd/cli
+  imports `pkg/u` declared only by `[apps."cmd/web".dependencies]`, builds and runs), because okkama's
+  `check_import` reads the project manifest, whose `dependencies` hold every app's.
+- #1465: `option_failure` maps ECONNRESET/ECONNABORTED/EPIPE/ENOTCONN/EINVAL from keep-alive/no-delay to
+  `connection_reset` (connect and accept). Unit test of the mapping only; no socket test.
+  The VI-09 backlog repro (8 runs) now ends `connection_reset` either way ("TCP connection failed" or "… reset
+  before its options were applied").
+- Checks: clippy -D warnings (okkama-compiler, blade, blade-cli, sparrow-core); cargo test of the four (blade's
+  binary tests need OKKAMA_TEST_BIN_DIR=<target>/release); mutations red for each fix; t/ both engines 51334;
+  OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`; examples 76/76; maps; notices.
 ## #1456 and #1457 — feature/1456-1457 (2026-12-12, ready for review; base release/0710 6312aa375)
 
 Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).

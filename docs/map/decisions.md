@@ -18,6 +18,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Formatter placement by tokens; Blade edits apps' dependencies; option failures after a reset (#1464, #1466, #1465, 2026-12-12; settled by me)
+
+- #1464: `okkama fmt` places a `match` remainder's comments by its keyword token: the parser records
+  `MatchBody::else_keyword` (the `else` token, or `case` of `case _`), a layout hint like `else_case`, not in the
+  AST dump. No placement in the formatter searches the source text. A comment between the remainder's keyword and
+  `{` opens the block, as for a case.
+- #1466: `blade add NAME` moves the declaration where the manifest has it (`[dependencies]` and every app's own
+  table that declares NAME, so they stay alike); a name declared nowhere goes to `[dependencies]`. `blade remove`
+  drops NAME from every table. No `--app` option (a CLI addition, for the owner). `run --all` stops every app when
+  an app's status cannot be read, then returns the error. A missing entry names the program's section:
+  `[apps."NAME"] entry …` for an app (`Project::section`).
+- #1465: a failure to set keep-alive or no-delay on a stream just connected or accepted is `connection_reset` for
+  ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN and EINVAL (macOS/BSD after a reset): the values are always valid, so
+  only a gone connection fails them (`option_failure`). Other errors keep `host`'s codes.
+
 ## A role argument meets a bound only by being it; equality specializes either bare constructor (#1456, #1457, 2026-12-12; owner tickets, settled by me)
 
 - #1456: a type argument meets its parameter's role bound (`registry::satisfies_bound`, both bound checks: written

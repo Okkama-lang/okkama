@@ -662,6 +662,37 @@ fn match_remainder_keeps_its_spelling() {
     assert_eq!(fmt(spelled_else), spelled_else);
 }
 
+/// #1464: a comment is placed by the syntax around it, never by its text. The
+/// remainder's start was found by searching the raw text backwards for
+/// `case`/`else`, so a comment holding either word moved the remainder's start
+/// into the comment, and the comment above the remainder's line.
+#[test]
+fn match_remainder_comments_are_placed_by_tokens_not_text() {
+    let program = |keyword: &str, word: &str| {
+        format!(
+            "module app;\nmain() is int {{ match 1 {{ case 1 {{ 1; }} // {word} a\n /* {word} b */ {keyword} /* {word} c */ {{ // {word} d\n 2; }} }} 0; }}\n"
+        )
+    };
+    for keyword in ["case _", "else"] {
+        // As in a case: the comments before the keyword lead the remainder (the first trails the
+        // previous case's line), and one between the keyword and `{` opens the block.
+        let expected = format!(
+            "module app;\n\nmain() is int {{\n    match 1 {{\n        case 1 {{\n            1;\n        }} // plain a\n        /* plain b */\n        {keyword} {{\n            /* plain c */\n            // plain d\n            2;\n        }}\n    }}\n    0;\n}}\n"
+        );
+        assert_eq!(fmt(&program(keyword, "plain")), expected, "{keyword}");
+        for word in ["case", "else", "case _", "else {", "_ {"] {
+            assert_eq!(
+                fmt(&program(keyword, word)),
+                expected.replace("plain", word),
+                "{keyword} with comments holding {word:?}"
+            );
+        }
+    }
+    // A regular case places the same comments the same way.
+    let case = fmt(&program("case 2", "plain"));
+    assert!(case.contains("        /* plain b */\n        case 2 {\n            /* plain c */\n"), "{case}");
+}
+
 #[test]
 fn match_remainder_case_block_is_laid_out() {
     let text = "module app;\nmain() is int { match x { case 1 { 1; } case _ { match y { case 2 { 2; } case _ { 3; } } } } }\n";
