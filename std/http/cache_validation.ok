@@ -15,6 +15,14 @@ import "http/cache_control" take CacheControl, CacheDeltaSeconds;
 import "time/clock" take MonotonicInstant;
 import "compare" take Order;
 import "http/media_type" take HttpMediaItems;
+import "http/body" take ByteBody;
+import "http/version" take HttpVersion;
+import "http/exchange" take ExchangeDetails;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "net/endpoint" take IpEndpoint;
+import "time/clock" take SystemClock;
+import "encoding/utf" take Utf8Encoded;
 
 // One selected complete variant, conservative received validator matching.
 object CacheValidation {
@@ -288,3 +296,147 @@ object CacheRequestFreshness {
 
 // A revalidation result that cannot refresh the entry.
 enum InvalidCacheRevalidation is Error = (invalid);
+
+hidden object ValidationTesting {
+    has clock is SystemClock;
+    has url is string;
+
+    ValidationTesting() {
+        clock = SystemClock();
+        url = "http://example.test/doc";
+    }
+
+    address() is string {
+        url;
+    }
+
+    now() is MonotonicInstant {
+        clock.monotonic_instant();
+    }
+
+    details() is ExchangeDetails {
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+            remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+        );
+        ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1);
+    }
+
+    timing() is CacheResponseTiming {
+        let now = clock.monotonic_instant();
+        CacheResponseTiming(clock.instant(), now, now);
+    }
+
+    // A stored 200 with these fields and body "old".
+    entry(fields is Headers) is CachedHttpEntry {
+        let request = Request(url: url);
+        let bytes = Utf8Encoded("old").bytes();
+        CachedHttpEntry(
+            request: request,
+            result: ClientResponse(
+                request: request,
+                response: Response(status: Status.ok, headers: fields, body: ByteBody(bytes)),
+                details: self.details()
+            ),
+            timing: self.timing(),
+            bytes: bytes,
+            trailers: Headers()
+        );
+    }
+
+    answer(request is Request, status is Status, fields is Headers) is ClientResponse {
+        ClientResponse(
+            request: request,
+            response: Response(status: status, headers: fields, body: ByteBody([])),
+            details: self.details()
+        );
+    }
+}
+
+test "a stored validator makes the request conditional, and none leaves it as it was" {
+    let testing = ValidationTesting();
+    let tagged = CacheValidation(
+        Request(url: testing.address()),
+        testing.entry(Headers(Header(name: HeaderName("ETag"), value: "\"v1\"")))
+    );
+    test.ok(tagged.conditional());
+    test.is(tagged.request()::Head::headers.first(HeaderName("If-None-Match")), "\"v1\"");
+    let dated = CacheValidation(
+        Request(url: testing.address()),
+        testing.entry(
+            Headers(
+                Header(name: HeaderName("Last-Modified"), value: "Tue, 15 Nov 1994 12:45:26 GMT")
+            )
+        )
+    );
+    test.ok(dated.conditional());
+    test.is(
+        dated.request()::Head::headers.first(HeaderName("If-Modified-Since")),
+        "Tue, 15 Nov 1994 12:45:26 GMT"
+    );
+    let plain = CacheValidation(Request(url: testing.address()), testing.entry(Headers()));
+    test.ok(!plain.conditional());
+    test.ok(!plain.request()::Head::headers.membership(HeaderName("If-None-Match")));
+}
+
+test "a 304 refreshes the entry with its new fields and keeps the body; another answer is refused" {
+    let testing = ValidationTesting();
+    let validation = CacheValidation(
+        Request(url: testing.address()),
+        testing.entry(
+            Headers(
+                Header(name: HeaderName("ETag"), value: "\"v1\""),
+                Header(name: HeaderName("X-Old"), value: "kept")
+            )
+        )
+    );
+    let fresh = validation.refreshed(
+        testing.answer(
+            validation.request(),
+            Status.not_modified,
+            Headers(
+                Header(name: HeaderName("ETag"), value: "\"v1\""),
+                Header(name: HeaderName("Cache-Control"), value: "max-age=120")
+            )
+        ),
+        testing.timing()
+    );
+    test.is(fresh.bytes(), Utf8Encoded("old").bytes());
+    test.is(fresh.response()::Head::status, Status.ok);
+    test.is(fresh.response()::Head::headers.first(HeaderName("X-Old")), "kept");
+    test.is(fresh.response()::Head::headers.first(HeaderName("Cache-Control")), "max-age=120");
+    test.throws(InvalidCacheRevalidation) {
+        validation.refreshed(
+            testing.answer(validation.request(), Status.ok, Headers()),
+            testing.timing()
+        );
+    };
+    test.throws(InvalidCacheRevalidation) {
+        validation.refreshed(
+            testing.answer(
+                validation.request(),
+                Status.not_modified,
+                Headers(Header(name: HeaderName("ETag"), value: "\"other\""))
+            ),
+            testing.timing()
+        );
+    };
+}
+
+test "a request's own cache directives decide whether a stored entry may answer it" {
+    let testing = ValidationTesting();
+    let entry = testing.entry(
+        Headers(Header(name: HeaderName("Cache-Control"), value: "max-age=60"))
+    );
+    let now = testing.now();
+    let asked = (control is string) is Request {
+        Request(
+            url: testing.address(),
+            headers: Headers(Header(name: HeaderName("Cache-Control"), value: control))
+        );
+    };
+    test.ok(CacheRequestFreshness(Request(url: testing.address()), entry).usable(now));
+    test.ok(!CacheRequestFreshness(asked("no-cache"), entry).usable(now));
+    test.ok(!CacheRequestFreshness(asked("min-fresh=600"), entry).usable(now));
+    test.ok(CacheRequestFreshness(asked("max-age=30"), entry).usable(now));
+}
