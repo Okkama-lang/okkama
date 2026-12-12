@@ -33,6 +33,8 @@ impl Drop for Scope {
 fn record(column: usize, amount: u64) {
     let scope = SCOPE.try_with(Cell::get).unwrap_or(0);
     SCOPES[scope][column].fetch_add(amount, Relaxed);
+    let stage = STAGE.try_with(|s| s.get().0).unwrap_or(0);
+    STAGES[stage][column].fetch_add(amount, Relaxed);
 }
 
 #[derive(Debug)]
@@ -73,8 +75,14 @@ impl Drop for Report {
                       REALLOC_BYTES.load(Relaxed), FREES.load(Relaxed)];
         let scopes: [[u64; 5]; 3] = std::array::from_fn(|row|
             std::array::from_fn(|col| SCOPES[row][col].load(Relaxed)));
+        let stages: [[u64; 7]; 15] = std::array::from_fn(|row|
+            std::array::from_fn(|col| STAGES[row][col].load(Relaxed)));
         eprintln!("allocation_stats {counts:?}");
         eprintln!("allocation_scopes {scopes:?}");
+        eprintln!("sqlite_stages {stages:?}");
+        if !instructions_available() {
+            eprintln!("sqlite_instructions unavailable on this machine (column 5 of sqlite_stages is 0)");
+        }
     }
 }
 
@@ -115,5 +123,88 @@ mod tests {
             assert_eq!(plain as usize % 64, 0);
             Counting.dealloc(plain, layout);
         }
+    }
+}
+
+// Separate from GC/region scopes: SQLite stages are exclusive on each thread.
+static STAGES: [[AtomicU64; 7]; 15] = [const { [const { AtomicU64::new(0) }; 7] }; 15];
+thread_local! { static STAGE: Cell<(usize, u64)> = const { Cell::new((0, 0)) }; }
+
+#[derive(Debug)]
+pub struct Stage { previous: Option<usize>, _thread: PhantomData<Rc<()>> }
+
+/// Diagnostic synchronous scope. Never keep this guard across an await.
+/// macOS instructions use XNU THSC_CPI, not a time-based estimate. This private
+/// interface is linked only into the opt-in diagnostic allocator build.
+pub fn stage(index: usize) -> Stage {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let on = *ON.get_or_init(|| okkama_devtrace::env_switch::enabled("OKKAMA_SQLITE_AUDIT"));
+    if !on { return Stage { previous: None, _thread: PhantomData }; }
+    stage_active(index)
+}
+
+fn stage_active(index: usize) -> Stage {
+    assert!((1..15).contains(&index));
+    let now = instructions();
+    let previous = STAGE.with(|s| {
+        let (previous, start) = s.replace((index, now));
+        if previous != 0 { STAGES[previous][5].fetch_add(now.saturating_sub(start), Relaxed); }
+        previous
+    });
+    STAGES[index][6].fetch_add(1, Relaxed);
+    Stage { previous: Some(previous), _thread: PhantomData }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        if let Some(previous) = self.previous {
+            let now = instructions();
+            STAGE.with(|s| {
+                let (index, start) = s.replace((previous, now));
+                STAGES[index][5].fetch_add(now.saturating_sub(start), Relaxed);
+            });
+        }
+    }
+}
+
+/// The thread's retired instructions, or `None` where the OS does not give them: other systems, and macOS
+/// machines without the private counter (CI's virtual machines refuse `thread_selfcounts`).
+#[cfg(target_os = "macos")]
+fn counted_instructions() -> Option<u64> {
+    unsafe extern "C" { fn thread_selfcounts(kind: u32, data: *mut u64, size: usize) -> i32; }
+    let mut counts = [0u64; 2];
+    // SAFETY: THSC_CPI writes exactly two aligned u64s into this live buffer.
+    (unsafe { thread_selfcounts(1, counts.as_mut_ptr(), std::mem::size_of_val(&counts)) } == 0).then_some(counts[0])
+}
+
+#[cfg(not(target_os = "macos"))]
+fn counted_instructions() -> Option<u64> { None }
+
+/// Whether the stages' instruction column means anything on this machine; where it does not, it stays 0.
+pub fn instructions_available() -> bool {
+    counted_instructions().is_some()
+}
+
+fn instructions() -> u64 {
+    counted_instructions().unwrap_or(0)
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+    #[test]
+    fn synchronous_stages_restore_the_parent_after_unwind() {
+        assert_eq!(STAGE.with(|s| s.get().0), 0);
+        let parent = stage_active(1);
+        let _ = std::panic::catch_unwind(|| {
+            let _child = stage_active(2);
+            assert_eq!(STAGE.with(|s| s.get().0), 2);
+            panic!("stage cleanup");
+        });
+        assert_eq!(STAGE.with(|s| s.get().0), 1);
+        drop(parent);
+        assert_eq!(STAGE.with(|s| s.get().0), 0);
+        #[cfg(target_os = "macos")]
+        assert!(!instructions_available() || STAGES[1][5].load(Relaxed) > 0);
     }
 }

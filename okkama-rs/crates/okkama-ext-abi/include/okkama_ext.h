@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0 */
-/* Extension ABI 1. Keep in sync with src/lib.rs of the okkama-ext-abi crate; tests/header.rs checks both. */
+/* Extension ABI 1 and its optional extras (#1321). Keep in sync with src/lib.rs of the okkama-ext-abi crate;
+ * tests/header.rs checks both. */
 #ifndef OKKAMA_EXT_H
 #define OKKAMA_EXT_H
 #include <stddef.h>
@@ -76,6 +77,10 @@ typedef struct {
     const okk_async *async;
 } okk_export;
 typedef struct { const char *name; void (*drop)(void *); } okk_state_type;
+/* The first 8 bytes of a descriptor are abi and size under every ABI number,
+ * so a host can refuse another ABI before reading further. A host never
+ * unloads a library before the process ends. Exported symbols whose names
+ * start with okkama_extension are reserved for this ABI. */
 typedef struct {
     uint32_t abi, size;
     const char *name;
@@ -144,6 +149,84 @@ struct okk_host {
     uint32_t (*fail)(okk_call *, const uint8_t *, size_t, const uint8_t *, size_t);
     uint32_t (*interrupted)(okk_call *, uint32_t *);
 };
+/* Extras (#1321) begin. Optional additions next to ABI 1, by name: the
+ * descriptor, okk_host, the callbacks and OKKAMA_EXT_ABI 1 do not change.
+ * okkama_extension_attach is optional. A host that knows it calls it once per
+ * process for this library, on the thread that loads the library, after the
+ * descriptor is accepted and before any other callback of the library.
+ * okk_extras: size is the bytes of this table as this host built it; revision
+ * is the number of the last revision this host implements (0: no entries).
+ * Entries follow: function pointers only, appended only, never moved, never
+ * removed. Revision 0 has none; revision 1 adds cancel_watch and
+ * cancel_unwatch; revision 2 the bytes_ entries.
+ * 1. An entry is present when offsetof(entry) + sizeof(pointer) <= extras->size
+ *    and the pointer is not null. A host may null an entry it cannot offer on
+ *    a platform or in a mode.
+ * 2. Every entry is optional. An extension that needs one and does not find it
+ *    takes its ABI 1 fallback. A requirement that cannot fall back is ABI 2,
+ *    not an entry.
+ * 3. The table lives as long as the process. The extension may keep the
+ *    pointer.
+ * 4. attach returns OKK_OK. Any other status refuses the library with a load
+ *    error that names it. The Rust SDK's export always returns OKK_OK.
+ * 5. A host calls attach before any prepare, sync callback, execute or state
+ *    drop of that library, in any runtime of the process.
+ * 6. An old host never calls it; a new host that does not find the symbol goes
+ *    on as before: the library is plain ABI 1.
+ * 7. Each entry's comment states its threads, how often it may be called and
+ *    what it may not do. Nothing is inherited from okk_host's rules.
+ * 8. Versions: a new revision of the table is an SDK patch release (0.1.x) and
+ *    a host minor change.
+ * attach itself has no call (it cannot use okk_host), must return and must not
+ * unwind. Never copy the table or read past size. */
+#define OKK_EXTRAS_REVISION 2
+typedef void (*okk_notify)(void *);
+typedef struct okk_extras {
+    uint32_t size, revision;
+    /* Revision 1 (#1289). Any thread, while execute of the call that got
+     * cancel runs. Ask to be told when the cancellation is requested.
+     * notify(data) is called at most once: at once, inside this call, when it
+     * is already requested; otherwise on the thread that requests it. It must
+     * be short, must not block and must not call the host. notify must not
+     * call cancel_watch or cancel_unwatch: it runs under the registration's
+     * lock, so either would hang (on the VM thread for a task cancellation);
+     * the host refuses them there (OKK_RANGE, and nothing). OKK_OK:
+     * registered, or already told. OKK_UNSUPPORTED: this call cannot notify;
+     * poll as before. OKK_RANGE: a null cancel or notify, or a call from
+     * inside a notify; nothing registered. One registration per call; a
+     * second replaces the first. A host
+     * tells a task cancellation at once and a run interruption (timeout,
+     * interrupt) within 2 ms. */
+    uint32_t (*cancel_watch)(const okk_cancel *cancel, okk_notify notify, void *data);
+    /* Revision 1 (#1289). Any thread. Ends the registration. When it returns,
+     * notify is not running and will not run. The extension calls it before
+     * execute returns if it registered. */
+    void (*cancel_unwatch)(const okk_cancel *cancel);
+    /* Revision 2 (#1300): large @byte values without a copy on the VM thread.
+     * VM thread, in prepare or a sync callback. Keep value, an immutable
+     * @byte, readable after this callback returns: data and len stay valid
+     * until bytes_release(pin). OKK_UNSUPPORTED when the value is small or not
+     * flat bytes (always in checked mode): copy it as before. The value stays
+     * alive while pinned. */
+    uint32_t (*bytes_retain)(okk_call *call, okk_slot value, const uint8_t **data, size_t *len, void **pin);
+    /* Revision 2. Any thread, exactly once per pin, also after the runtime
+     * ended. After it the bytes may not be read. */
+    void (*bytes_release)(void *pin);
+    /* Revision 2. Any thread. A writable block of len bytes (uninitialised)
+     * and its handle. OKK_UNSUPPORTED for a small len: use bytes_new.
+     * OKK_RANGE past the length limit (4 GiB) or when no memory is left. */
+    uint32_t (*bytes_alloc)(size_t len, uint8_t **data, void **block);
+    /* Revision 2. VM thread, in complete or a sync callback. The first used
+     * bytes of the block become the @byte, without a copy. The block is
+     * consumed whatever the status: OKK_RANGE when used exceeds its length,
+     * OKK_STOPPED past the run's memory budget. */
+    uint32_t (*bytes_finish)(okk_call *call, void *block, size_t used, okk_slot *result);
+    /* Revision 2. Any thread. Give back a block that will not be finished. */
+    void (*bytes_discard)(void *block);
+} okk_extras;
+typedef uint32_t (*okk_attach)(const okk_extras *);
+uint32_t okkama_extension_attach(const okk_extras *extras);
+/* Extras (#1321) end. */
 #ifdef __cplusplus
 }
 #endif

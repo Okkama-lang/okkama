@@ -16,7 +16,7 @@ import "net/tcp_racing" take TcpRacing;
 import "net/tls" take TlsClientPolicy, TlsClientHandshake, TlsConnection;
 import "url/value" take UrlHostKind;
 import "crypto/x509/trust" take CertificateIdentity, DnsCertificateIdentity, IpCertificateIdentity;
-import "time/clock" take Timing, SystemClock;
+import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
@@ -27,6 +27,13 @@ import "url/value" take ParsedUrl;
 import "net/tls" take TlsVersion;
 import "crypto/x509/trust" take TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
+import "net/tcp" take TcpListening, TcpListener;
+import "http/http1_session" take Http1Exchange;
+import "http/http1_head" take ParsedHttp1RequestHead;
+import "http/message" take Request;
+import "http/body" take ByteBody;
+import "async/timeout" take TimedOut;
+import "testing/time" take ManualClock;
 
 // How to open an HTTP/1 connection to a route.
 object Http1Connecting {
@@ -35,23 +42,13 @@ object Http1Connecting {
     has limits is Http1Limits;
     has clock is Timing;
 
-    // To route with policy and the default limits.
-    Http1Connecting(route is HttpEndpointSelection, policy is TlsClientPolicy) {
-        for policy.protocols() -> protocol {
-            confirm protocol == "http/1.1" else throw UnsupportedHttpVersion.unsupported;
-        }
-        self.route = route;
-        self.policy = policy;
-        limits = Http1Limits();
-        clock = SystemClock();
-    }
-
-    // The same, within limits and with clock for timeouts.
+    // To route with policy, within limits, with clock for timeouts (the
+    // defaults unless given).
     Http1Connecting(
         route is HttpEndpointSelection,
         policy is TlsClientPolicy,
-        limits is Http1Limits,
-        clock is Timing
+        limits is Http1Limits = Http1Limits(),
+        clock is Timing = SystemClock()
     ) {
         for policy.protocols() -> protocol {
             confirm protocol == "http/1.1" else throw UnsupportedHttpVersion.unsupported;
@@ -148,7 +145,8 @@ object Http1Connecting {
                 input: observation.reading(tls.input()),
                 output: observation.writing(tls.output()),
                 owner: tls,
-                limits: limits
+                limits: limits,
+                clock: clock
             );
             let acquired = Http1Acquisition(
                 session: session,
@@ -167,7 +165,8 @@ object Http1Connecting {
             input: observation.reading(tcp.input()),
             output: observation.writing(tcp.output()),
             owner: tcp,
-            limits: limits
+            limits: limits,
+            clock: clock
         );
         let acquired = Http1Acquisition(
             session: session,
@@ -360,4 +359,69 @@ test "HTTP1 opener rejects incompatible ALPN before acquisition" {
     catch e is UnsupportedHttpVersion {
         true;
     });
+}
+
+// Accepts one connection and reads it to the end, answering nothing.
+hidden object Http1SilentPeer {
+    has listener is TcpListener;
+
+    Http1SilentPeer(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is int {
+        let accepted = await listener.connection();
+        defer accepted.close();
+        let total = Atomic(0);
+        loop {
+            let piece = await accepted.input().bytes(1024);
+            last if piece.size() == 0;
+            total.replace(total.value() + piece.size());
+        }
+        total.value();
+    }
+}
+
+// #1460: the sessions an opener makes wait for a 100 on the opener's clock.
+async test "an HTTP1 opener's sessions wait for a 100 on the clock it is given" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let peer = Http1SilentPeer(listener);
+    let serve is async () is int = peer.serve;
+    let serving = spawn serve();
+    let route = HttpEndpointSelection(
+        url: ParsedUrl("http://127.0.0.1:" + listener::Local::port.string() + "/").parts(),
+        resolver: FixedResolution(),
+        access: AllEndpoints()
+    );
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let session = await Http1Connecting(
+        route: route,
+        policy: TlsClientPolicy(
+            trust: TrustedCertificates(),
+            versions: OrderedSet([TlsVersion.tls1_3]),
+            protocols: ["http/1.1"]
+        ),
+        clock: clock
+    ).session();
+    let request = ParsedHttp1RequestHead(
+        "PUT / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n"
+    ).head().request(ByteBody([1.byte(), 2.byte(), 3.byte()]));
+    let exchanging is async (Request) is Http1Exchange = session.exchange;
+    let pending = spawn exchanging(request);
+    for 0..5000 -> attempt {
+        last if clock.pending() > 0;
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    }
+    test.is(clock.pending(), 1);
+    clock.advance(Duration(seconds: 1.rat()));
+    test.ok(try {
+        await pending;
+        false;
+    }
+    catch e is TimedOut {
+        true;
+    });
+    session.close();
+    test.ok(await serving > 0);
 }

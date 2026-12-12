@@ -28,8 +28,9 @@ object Tagged<T: Named> {
 main() is int {
     let out = Stdout();
     let counted is Counted = Tally(n: 7);
-    let tagged = Tagged(item: counted);
+    let named is Named = counted;
+    let tagged = Tagged(item: named);
     out.writeln(tagged.label());
-    out.writeln(tagged.get().count().string());
+    out.writeln(tagged.get().name());
     0;
 }

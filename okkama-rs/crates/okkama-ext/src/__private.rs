@@ -14,6 +14,12 @@ pub fn guard(body: impl FnOnce() -> Result<(), u32>) -> u32 {
 }
 pub fn status(status: u32) -> Result<(), u32> { if status == OKK_OK { Ok(()) } else { Err(status) } }
 
+/// The body of the `okkama_extension_attach` export that `extension!` generates (#1321).
+///
+/// # Safety
+/// `extras` is null or the host's extras table (okkama_ext.h).
+pub unsafe fn attach(extras: *const okk_extras) -> u32 { unsafe { crate::extras::attach(extras) } }
+
 pub struct Call { raw: *mut okk_call }
 impl Call {
     /// # Safety
@@ -132,6 +138,29 @@ impl Write for &[u8] {
         let mut out = okk_slot::default();
         status(unsafe { (c.host().bytes_new)(c.raw, self.as_ptr(), self.len(), &mut out) })?;
         Ok(out)
+    }
+}
+// #1300: a retained view when the host offers one, a copy otherwise.
+impl Read for crate::HeldBytes {
+    fn read(c: &Call, slot: okk_slot) -> Result<Self, u32> {
+        match crate::HeldBytes::retain(c.raw, slot)? {
+            Some(view) => Ok(view),
+            None => Ok(crate::HeldBytes::copied(c.bytes(slot)?.to_vec())),
+        }
+    }
+}
+// #1300: the host adopts its block; a vector is copied as `Vec<u8>` is.
+impl Write for crate::HostBytes {
+    fn write(self, c: &Call) -> Result<okk_slot, u32> {
+        match self.take() {
+            Ok((block, len)) => {
+                let finish = crate::extras::get::<crate::bytes::BytesFinish>().expect("the host's table does not change");
+                let mut out = okk_slot::default();
+                status(unsafe { finish(c.raw, block, len, &mut out) })?;
+                Ok(out)
+            }
+            Err(vec) => vec.as_slice().write(c),
+        }
     }
 }
 impl<T: Read> Read for Vec<T> {
@@ -273,7 +302,7 @@ pub fn execute<R>(body: impl FnOnce() -> R) -> Result<R, u32> {
 /// `Cancel` is only lent to the function for that call.
 pub unsafe fn cancel(raw: *const okk_cancel) -> Cancel { Cancel { raw, watch: std::sync::OnceLock::new() } }
 /// #1289: the watcher's counters, for tests.
-pub use super::watch::{registered as watcher_registered, threads as watcher_threads, ticks as watcher_ticks};
+pub use super::watch::{host_watches, registered as watcher_registered, threads as watcher_threads, ticks as watcher_ticks};
 
 /// #1290: writes a value from a reference, so that a refused host allocation leaves it with the caller.
 pub trait WriteRef {

@@ -218,16 +218,10 @@ impl Checker<'_, '_> {
             };
             let required = bound.subst(&env);
             // A void argument is judged with the parameter's uses (#1295).
-            if arg.is_error() || *arg == Ty::Void || self.reg.assignable(arg, &required) {
+            if arg.is_error() || *arg == Ty::Void || self.reg.satisfies_bound(arg, &required) {
                 continue;
             }
-            let message = format!(
-                "Generic parameter \"{}\" for object \"{}\" has type {}, which does not satisfy {}",
-                self.reg.params[param.0].name,
-                self.reg.objects[object.0].name,
-                self.type_name(arg),
-                self.type_name(&required)
-            );
+            let message = self.reg.bound_refusal(self.module, *param, object, arg, &required);
             self.error(span, message);
             return false;
         }

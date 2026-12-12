@@ -6,6 +6,7 @@ publish = false
 
 
 [dependencies]
+okkama-devtrace = { path = "../../crates/okkama-devtrace" }
 mimalloc = { version = "0.1.52", default-features = false }
 
 # The workspace's lints except `unsafe_code = "forbid"`: a global allocator is unsafe code, so this table is

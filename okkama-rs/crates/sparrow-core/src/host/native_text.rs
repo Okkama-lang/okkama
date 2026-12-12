@@ -84,7 +84,9 @@ impl Heap {
                 }
                 let bytes = text
                     .as_bytes()
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|p| {
                         ((p[0] as char).to_digit(16).unwrap() * 16
                             + (p[1] as char).to_digit(16).unwrap()) as u8

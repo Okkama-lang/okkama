@@ -55,6 +55,45 @@ impl Drop for Image { fn drop(&mut self) { IMAGE_DROPPED.fetch_add(1, Ordering::
 #[native(blocking)] fn panic_async() -> i64 { panic!("blocking panic") }
 #[native(blocking)] fn fail_async() -> Result<String, Failure> { Err(Failure::new("async_failure", "blocking failure")) }
 
+// #1321: what the loading host offers beyond ABI 1, seen from the VM thread and from a blocking job's pool thread.
+fn extras_text() -> String {
+    match (okkama_ext::extras::revision(), okkama_ext::extras::size()) {
+        (Some(revision), Some(size)) => format!("extras revision {revision} size {size}"),
+        _ => "no extras".into(),
+    }
+}
+#[native] fn host_extras() -> String { extras_text() }
+#[native(blocking)] fn host_extras_blocking() -> String { extras_text() }
+
+// #1289: a memcached-style call frozen in a socket read that never gets an answer; only the cancellation's
+// callback, which shuts the socket down, releases it. The counters tell who told it: the host or the SDK's watcher.
+#[native(blocking)] fn frozen(cancel: &okkama_ext::Cancel) -> i64 {
+    use std::{io::Read, net::{Shutdown, TcpListener, TcpStream}};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (_silent, _) = listener.accept().unwrap();
+    let shut = stream.try_clone().unwrap();
+    let _guard = cancel.on_cancel(move || { let _ = shut.shutdown(Shutdown::Both); });
+    let _ = stream.read(&mut [0u8; 1]);
+    0
+}
+#[native] fn watcher_threads() -> i64 { okkama_ext::__private::watcher_threads() as i64 }
+#[native] fn host_watches() -> i64 { okkama_ext::__private::host_watches() as i64 }
+
+// #1300, okkama-image style: a header probe of a large argument and a large decoded result, with the new types
+// (a retained view, a host block) and with the old ones (copies on the VM thread).
+#[native(blocking)] fn probe_view(value: okkama_ext::HeldBytes) -> i64 { i64::from(value.first().copied().unwrap_or(0)) + if value.is_view() { 1000 } else { 0 } }
+#[native(blocking)] fn probe_copy(value: &[u8]) -> i64 { i64::from(value.first().copied().unwrap_or(0)) }
+#[native(blocking)] fn pixels_block(len: i64) -> okkama_ext::HostBytes {
+    let mut out = okkama_ext::HostBytes::zeroed(len as usize);
+    for (i, byte) in out.iter_mut().enumerate() { *byte = (i % 251) as u8; }
+    out
+}
+#[native(blocking)] fn pixels_vec(len: i64) -> Vec<u8> { (0..len as usize).map(|i| (i % 251) as u8).collect() }
+#[native] fn pixels_check(value: &[u8]) -> bool { value.iter().enumerate().all(|(i, &b)| b == (i % 251) as u8) }
+
 extension!("rust_sample", [add, negate, floating, byte_copy, character, text_copy, bytes_copy, integers, bytes_owned,
     dictionary, nested, maybe, big, failure, panic_sync, not_finite, create, read, increment, release, drops, alias,
-    image, close, image_drops, finish_job, held_image, borrowed, uppercase, shared, panic_async, fail_async], states: [Counter, Image]);
+    image, close, image_drops, finish_job, held_image, borrowed, uppercase, shared, panic_async, fail_async, host_extras,
+    host_extras_blocking, frozen, watcher_threads, host_watches, probe_view, probe_copy, pixels_block,
+    pixels_vec, pixels_check], states: [Counter, Image]);

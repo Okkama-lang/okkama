@@ -111,7 +111,7 @@ fn ext_values_arrays_and_nested_maps_survive_collection() {
     assert_eq!(r.heap.elements(result).iter().map(|w| r.heap.text(*w)).collect::<Vec<_>>(), ["🐦", "second"]);
 
     let mut r = custom(c"(@%string:@int) -> @%string:@int", roundtrip, &[13], 13);
-    let mut map = crate::ops::MapValue { key: Repr::Ref, value: Repr::Ref, entries: Default::default(), owned: Default::default() };
+    let mut map = crate::ops::MapValue { key: Repr::Ref, value: Repr::Ref, building: false, entries: Default::default(), owned: Default::default() };
     for (key, n) in [("z", 29), ("a", 17)] {
         let k = r.heap.allocate_text(key); let n = r.heap.int(n);
         let v = r.heap.allocate_array(Repr::Int, &[n]);
@@ -334,7 +334,7 @@ fn ext_values_nested_empty_arrays_and_checked_bulk_ranges() {
 fn ext_values_rat_map_keys_use_value_order_and_equality() {
     use okkama_runtime_core::{IntValue, rat::Rat};
     let mut r = custom(c"(%rat:string) -> %rat:string", roundtrip, &[21], 21);
-    let mut map = crate::ops::MapValue { key: Repr::Ref, value: Repr::Ref, entries: Default::default(), owned: Default::default() };
+    let mut map = crate::ops::MapValue { key: Repr::Ref, value: Repr::Ref, building: false, entries: Default::default(), owned: Default::default() };
     for n in [3, -1, 2] {
         let rat = Rat::new(&IntValue::from_i64(n), &IntValue::from_i64(2)).unwrap();
         let key = r.rational_new(rat.clone()); let value = r.heap.allocate_text(&n.to_string());

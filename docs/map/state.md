@@ -1,5 +1,1165 @@
 # State (update at the end of every task)
 
+## Release 0.7.10 (2026-12-12) — release/0710
+
+The last engineering release before 0.8.0 (the first stable). Runtime and performance board (#457, #1173, #1183–#1186,
+#1222, #1289, #1300, #1321, #1396, #1404, #1442–#1448, #7 investigation, #1182 behind SEAL=early), CI timeouts and GC
+stress split (#1449), and the fixes found while the books were synced for 0.8.0 (#1454–#1467). Micro A/B against 0.7.9:
+geomean −0.25%; map-literal-12 stack placement → #1452; switch defaults → #1453; toolchain A/B → #1172 (Hotfixes TBD).
+Version 0.7.10; Bible rebuilt with okkama 0.7.10. Next: 0.8.0 from docs/readme-080 (documentation only).
+
+## #1467 — feature/1467 (2026-12-12, ready for review; base release/0710 b1ad20e47)
+
+Worktree p-0710-1467, target t-0710-1467. Rules in decisions.md (top).
+- `okkama ext declare` refuses `any` exports (sparrow-core ext.rs, `ext_declare_refuses_any`); docs/extensions.md.
+- Non-UTF-8 environment variables are left out of the program's snapshot, never a panic; an unreadable switch is its
+  #1205 error (okkama-runtime-core host.rs unit test; okkama-cli env_switches `invalid_utf8_in_the_environment_never_panics`).
+- #1350 place: test `a_comparison_obligation_names_file_line_and_column_on_every_path` (root, imported module,
+  stdin; check and run); no code change was needed after #1458.
+
+## #1464, #1466, #1465 — feature/1464-1466 (2026-12-12, ready for review; base release/0710 18a8a1256)
+
+Worktree p-0710-1464, target t-0710-1464. Rules in decisions.md (top).
+- #1464: `MatchBody::else_keyword` (parser) replaces `keyword_before`'s `rfind` in `format.rs`. `okkama fmt --check`
+  over the 853 tracked std/ and examples/ files: output byte-identical to the base binary (262 files differ from
+  their formatted form before and after; 20 lines of syntax errors from the Bible's rejected examples, identical).
+  The codex-gigas III-05 repro now formats as with a plain comment (it opens the block, as in a case).
+- #1466: `run --all` stops every app when `try_wait` fails (`supervise` behind a `Process` trait, scripted in the
+  test); `blade add`/`remove` edit apps' own dependency tables; missing entry message names `[apps."NAME"] entry`.
+  Open for the owner (point 4, not changed): any app may import a package another app declares (verified: cmd/cli
+  imports `pkg/u` declared only by `[apps."cmd/web".dependencies]`, builds and runs), because okkama's
+  `check_import` reads the project manifest, whose `dependencies` hold every app's.
+- #1465: `option_failure` maps ECONNRESET/ECONNABORTED/EPIPE/ENOTCONN/EINVAL from keep-alive/no-delay to
+  `connection_reset` (connect and accept). Unit test of the mapping only; no socket test.
+  The VI-09 backlog repro (8 runs) now ends `connection_reset` either way ("TCP connection failed" or "… reset
+  before its options were applied").
+- Checks: clippy -D warnings (okkama-compiler, blade, blade-cli, sparrow-core); cargo test of the four (blade's
+  binary tests need OKKAMA_TEST_BIN_DIR=<target>/release); mutations red for each fix; t/ both engines 51334;
+  OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`; examples 76/76; maps; notices.
+## #1461 and #1463 — feature/1461-1463 (2026-12-12, ready for review; base release/0710 18a8a1256)
+
+Worktree p-0710-1461, target t-0710-1461. Rules in decisions.md (top).
+- #1461: a key type through an object–variant cycle is accepted (no stack overflow); the key walk carries its path.
+  Unit test `key_types_may_cycle_through_objects_and_variants`; t/lang/recursive-keys.ok (20000-deep keys, both
+  engines); OCS `L05.map.key-cycle-through-object` (COLL.MAP boundary/interaction). Bible 16.9 EN/RU.
+- #1463: `any` in an extension native refused at the declaration; one message for a recursive error enum, a refused
+  constructor's use (fake field, shorthand, no constructor) and a #1350 instance; `a Reading.value key` in the
+  duplicate-key failure. Tests in tests/analysis.rs, tests/equality.rs, okkama-cli tests/sparrow_failures.rs.
+- Checks: clippy (okkama-compiler, okkama-cli, sparrow-core, all targets); tests okkama-compiler 953, sparrow-core
+  805 (5 ignored), okkama-cli 691, all passed; mutations of each fix red, restored, touched; release build; t/
+  both engines (164 files); OCS full-release 1824/1824 on JIT and interpreter; `ocs validate`; examples 76/76;
+  Bible `--check` (0.8.0); maps; third-party notices.
+- Open: `okkama ext declare` still writes `any` for an export whose signature has it (the file then fails the
+  check); the #1350 message still prints the use as a byte range (`at app:169..175`).
+## #1459 / #1462 — feature/1459-1462 (2026-12-12, implementation ready; unrestricted acceptance blocked)
+
+Worktree p-0710-1459, target t-0710-1459, base ff1dd47de. No commit or push; measurements do not apply.
+- Session merges retain old stub sites and match fresh occurrences, preserving multiple stubs on one line.
+  The REPL warns after a successful load; a new input warns even when its file/line matches an earlier cell.
+- Map-key refusal names variants. All listed comments, LSP help and the SDK type-name inventory are reviewed
+  and updated; micro inventory is 70 language programs and 709 std/builtin programs.
+- Build skips source maps for existing non-regular outputs (following symlinks), writes maps before SPB files,
+  and retains compiler warnings on I/O failures. Contract-cell choices propagate env-switch errors.
+- Pass profiling preserves unavailable counters, including missing child intervals, and emits `no counter`
+  instead of recording zero work.
+- `ocs coverage` regenerated both coverage files. `coverage --check` checks freshness independently of known
+  gaps and runs in `tools/test-python.sh`; regressions cover stale/missing files and changed inputs.
+- Eight mutations (session sites, REPL warnings, device maps, map-before-SPB order, contract choice errors,
+  missing pass counters, map-key wording, coverage freshness) each failed assertions; sources restored and
+  touched, focused tests green. The non-Unicode contract value has a direct subprocess unit test too.
+- Final offline Clippy, all targets, -D warnings, six touched crates: PASS. Release build of okkama, sparrow
+  and blade under the shared lock: PASS; release reproductions of REPL on both engines, /dev/null warnings
+  and a bad contract choice: PASS. `t/`: 163 files / 51,334 checks per config, JIT + interpreter, PASS.
+- Required offline `cargo test --no-fail-fast` on all six crates completed (132 targets): 2671 passed,
+  35 failed, 9 ignored. Eleven initial Blade failures needed prebuilt blade-cli/okkama-cli; after building
+  all three debug binaries, the four affected Blade targets were repeated and nine failures cleared.
+  The remaining 26 failures in nine targets are environmental: loopback bind (including the signals tests'
+  poisoned port lock), denied `ps`, denied `time -l` / `sysctl kern.clockrate`, no controlling terminal.
+  All new regression tests passed; the slow runaway-budget test also finished and passed.
+- OCS full-release: JIT and interpreter each 1818 PASS / 5 BLOCKED (loopback TCP/TLS), zero FAIL/TIMEOUT.
+  The initial JIT report's adapter-info build probe had exit 101; subsequent case probes built successfully.
+  Final JIT repeat: same 1818 PASS / 5 BLOCKED, zero FAIL/TIMEOUT, adapter build_exit 0 (as on interpreter).
+- Python tooling: all 18 test files PASS. `ocs validate`: 1823 cases, PASS. Notices, maps and diff whitespace
+  checks PASS. The regenerated coverage still shows 1127 existing aspect gaps / 360 uncovered mandatory
+  contracts; freshness checking does not hide incompleteness.
+- Outside-sandbox retries of Blade, affected Rust crates and an OCS TCP case were rejected with
+  `approval request failed`. Full host acceptance needs an unrestricted rerun; no implementation work is
+  known to remain within these tickets. Logs and the complete changed-file list: t-0710-1459/verification/.
+- Separate defect (not changed): a non-Unicode process environment value panics in
+  `okkama-runtime-core/src/host.rs:24` (`std::env::vars`) before CLI runtime construction reaches switch checks.
+  Repro on `module app; main() is int { 0; }`: Python `e = os.environb.copy();
+  e[b"SPARROW_CORE_CONTRACT_CELLS"] = b"\xff"; subprocess.run([...], env=e)`.
+  The strict contract checker itself rejects this value, covered by its subprocess unit test.
+
+## #1456 and #1457 — feature/1456-1457 (2026-12-12, ready for review; base release/0710 6312aa375)
+
+Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).
+- #1456: role-typed type arguments meet a role bound only by being that role. Corpus scan (`okkama check` over std,
+  examples, t, conformance, bench, Bible examples: 3960 files): only `L05.generic.bound-role-argument` relied on the
+  old acceptance (the defect itself); it now narrows to `Named` first. New negative
+  `L05.generic.bound-role-other-role` (+ `.control`), GEN.BOUNDS invalid.
+- #1457: `Maybe.none == m` checks. New positive `L02.equality.static-bare-left-constructor` (EQ.CONSTRUCTOR-TAG,
+  EQ.EXPLICIT-CONSTRUCTOR, EQ.CONSTRUCTOR-PAYLOAD).
+- Bible (another writer): 17.4 must drop the "narrows to the bound" paragraph and the known gap; 7.6 may write
+  `Maybe.none == m`.
+- Open, for the owner: the same "some object does both" test in role-to-role narrowing (`registry::narrows`,
+  checked at run time; coordinator's Bible 14.4 repro `let tag is Labelled = a;`). Made strict, it breaks std at
+  its root: `List<T>`, `Sequencing<T>`, `Set<T>` reach `Iterating<T>` (for, functional operations, constructor
+  arguments) and `DbConnection` reaches `DbExecuting` only by narrowing; 664 of 3960 corpus files stop checking.
+  Not merged; it needs declared role extension (`role List<T> is Iterating<T>`, a language change) or another
+  ruling. Attempt and scan kept in the session scratchpad (narrowing-strict-attempt.patch).
+## #1460 part 2 — feature/1460b (2026-12-12, ready for review)
+
+Worktree p-0710-1460b, target t-0710-1460b, base release/0710 18a8a1256. Every `SystemClock()` std made for
+itself outside tests is gone (decisions.md, #1460 part 2): TLS, the HTTP/1 and HTTP/2 openers, `Http1Session`,
+`Http1TlsSession`, `WebApplication`, `StaticFiles` fold their overloads into one constructor with
+`clock is Timing = SystemClock()`; `Files`, `FileReply`, `PostgresTls`, `PostgresDatabase(url)` gained one; the
+openers, SMTP and Postgres pass theirs down. Bible §21.4 and §22.6 (EN/RU) and the Book say so.
+
+- Tests (fake clocks; each mutation back to `SystemClock()` red): TLS, HTTP/2 opener, SMTP implicit TLS,
+  PostgresTls, PostgresDatabase by URL: a certificate valid until 2048 is `expired` on a ManualClock at 2100;
+  Http1Session, Http1TlsSession, Http1Connecting: the 100-continue wait registers on the manual clock and ends in
+  TimedOut on `advance`; StaticFiles, FileReply, Files: Date (and Last-Modified) are the clock's 2001 instant;
+  WebApplication without a policy: the log line's 0.412 ms comes from the manual clock.
+- Checks: changed modules ×3 on JIT and interpreter; `cargo test -p okkama-cli` 690 passed; t/ both engines;
+  examples 76/76; micro check 779; Bible `--check` (09-rpn and 24-notes-tests timed out under load once, pass
+  alone); inventory current; OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`.
+
+## #1460 — feature/1460 (2026-12-12, ready for review)
+
+Worktree p-0710-1460, target t-0710-1460, base release/0710 e34cea2bd. `Port` and `TcpConnecting` take their
+clock from the caller in std's form, `clock is Timing = SystemClock()` (decisions.md, #1460): Port hands it to
+every deadline and `Before` (ask, hello, write, answer, stderr drain); `TcpConnecting(host:, …, clock:)` staggers
+the race on it, and `TcpEndpointRace(origins, clock:)` / `TcpRacing(origins, clock:)` gained the same default.
+SMTP passes its clock. Callers elsewhere keep compiling through the default. Bible 21.5.3 (EN/RU) and the Book's
+TCP line name the clock.
+
+- Tests: "a port's timeouts run on the clock it was given" (ManualClock, one-hour timeout fired by `advance`,
+  bounded by a 10 s real-clock `Within`); "a host's addresses are staggered on the clock the caller gives" (a
+  recording fake `Timing`, the second attempt asks it for 250 ms). Mutations red: Port's answer wait and its
+  deadline on `SystemClock()` → IncompatibleClock; the race on `SystemClock()` → no wait recorded.
+- Checks: module tests ×10 on JIT and interpreter (port, tcp, tcp_racing, smtp_session); t/ both engines;
+  examples 76/76; micro check 779; Bible `--check`; std inventory current (no public declaration changed);
+  `cargo test -p okkama-cli` 690 passed; OCS full-release 1820/1820 on JIT and interpreter; `ocs validate`.
+  Start-up of a program importing net/tcp and os/port: instructions unchanged (29.86M → 29.85M, median of 5).
+## #1455 / #1458 small diagnostics — feature/1455-1458 (2026-12-12)
+
+Worktree p-0710-1455; target t-0710-1455. No commit or push (owner task).
+Implemented RuntimeError prefix for out-of-range main results (including integers beyond i64), source
+file:line:column for generic comparison witnesses, construct-specific Maybe fallback diagnostics and
+compare/order import guidance in exhaustive scalar builtin-action hints. No grammar or std API change.
+Compiler/CLI unit coverage includes scalar Unicode columns, all rejected exits, accepted block-bearing
+value forms, char.less without compare and run/exec/standalone outcomes on both engines. Shared outcome
+and playground unit expectations are updated. No old expected text found under conformance/, t/ or examples/.
+The requested Bible example 17-compare-rejected.ok is absent on this branch; the generic role fixture
+in the CLI test checks the reported issue independently.
+
+Five source mutations (small result, bigint result, comparison location, fallback, import hint) each
+failed their intended assertion; every source was restored and touched. Focused compiler/CLI/runtime/
+standalone/playground checks pass. Final verification (logs: t-0710-1455/diagnostics):
+
+- Required offline Clippy compiler/CLI, all targets, -D warnings: PASS after removing a needless borrow.
+  The same check for touched runtime-core, sparrow-core, sparrow-cli and sparrow-wasm: PASS.
+- Required offline `cargo test --no-fail-fast -p okkama-compiler -p okkama-cli -p sparrow-core`, -j 4:
+  completed, exit 101, 25 failed tests across 9 targets. All changed diagnostic tests passed.
+  Compiler separately: 947 passed, 2 ignored. Sparrow unit tests: 732 passed, 6 network failures,
+  5 ignored; all 15 integration targets passed, including the initially slow budget test. The budget
+  test also passed on the interpreter with a 240-second watchdog (the first 60-second attempt expired).
+- Failure targets: CLI cli/extensions/parallel_map/signals and Sparrow host network units cannot bind
+  sockets (Operation not permitted); test_workers cannot run ps; native_budgets cannot read peak memory
+  because `/usr/bin/time -l` is denied `sysctl kern.clockrate`; terminal_pty has no controlling terminal.
+  REPL arrow recall failed under inherited TERM=dumb and passed when retried with TERM=xterm-256color.
+  `cargo test -p okkama-cli --test cli --test extensions -- --exact` with the six failed names was
+  requested outside the sandbox; the permission system rejected it with `approval request failed`.
+  Full acceptance requires the coordinator's unrestricted host rerun with TERM=xterm-256color.
+- Release build okkama + sparrow (-j 4, offline, under the shared lock): PASS. Release main=256 reproducer:
+  exact RuntimeError text and status 1 on both engines. `t/`: 163 files, 51,334 checks per configuration,
+  sparrow + sparrow-interp, PASS with this worktree's std.
+- OCS full-release: 1815 PASS / 5 BLOCKED on each engine, no FAIL or TIMEOUT in the final runs. Five
+  loopback TCP/TLS cases are denied by the sandbox. The initial JIT run had 16 timeouts while builds
+  were active; a full repeat at the prescribed default timeout cleared all of them.
+- `./ocs validate` (1820 cases), generated maps check and git diff --check: PASS.
+
+No known implementation work remains within the assigned diagnostics; unrestricted environment checks
+remain blocked as above. Measurements do not apply to these diagnostic-only changes.
+
+## #1404 Part B — feature/1404 (2026-12-12, ready for review; release/0710 merged at 7e1fab93b)
+
+Worktree p-0710-1404, target t-0710-1404. Script `bench/startup/partb.py` (one binary, switches per config, 7
+samples alternating, first round dropped; traced run per config). Evidence `bench/startup/results/1404-partb-*.json`.
+
+- Missing measurements (Fable §11): default config 617.4M, 102 units emitted / 83 placed, 58 speculated, 6 stale,
+  13 never demanded, 0 closure entries (the fixture has no capturing closures, so F2 is 0 here). Fit at worker=0
+  over 83 units: codegen ≈ −0.24M + 14.1k × CLIF (r² 0.99), emission ≈ −0.17M + 3.6k × CLIF: no fixed part.
+  Loop units 30 (75% of CLIF). Cranelift split (instructions, self): regalloc 46.8%, egraph 21.3%, lowering 9.8%,
+  pass glue 8.3%, emission 7.1%, domtree/CFG/const-phi 5.5%.
+- CLI fixture, native retired instructions, median of 7 (base all switches off and base std):
+  default 617.4M → 541.4M (−12.3%): speculation rules −38.2M, contract cells −3.3M, std split −34.5M;
+  worker=0 537.5M → 466.6M (−13.2%). Units default 102/83 → 99/83, stale 6 → 0, never demanded 13 → 12.
+  Footprint default 18.1 → 16.0 MiB, worker=0 12.0 → 10.2 MiB. Off by default: cheap codegen ≥300 CLIF −28.6M
+  more; context reuse −4.4M.
+- Ladder cold (11 + 00-hello, default config, 5 samples): all within −1.9%…+0.21% (10-app +0.21%, range 0.29%);
+  06-collections −1.9%. Placed units' CLIF identical with switches on/off; code sizes within address noise.
+- Checks: clippy sparrow-core; sparrow-core tests 559 passed (host:: and the budget stall skipped, as Phase A);
+  t/ both engines; cli/command module tests on both engines and with cheap codegen for all loop-free units; std
+  fmt/inventory; ocs validate; maps; OCS full-release 1820/1820 PASS on JIT and on the interpreter (prebuilt
+  release binary; the adapter's per-case build under bench.lock was skipped). Mutations of each rule red,
+  restored, touched.
+- Fable's review (§11): a parked rider's held closure entries are now requested at its publication (`take_parked`,
+  which also cancels units made stale by it); default-switch tests of the stale path for a finished pool unit and
+  for a parked rider (both compiled again as a synchronous run compiles them) and of #1442's new behaviour; merged
+  origin/release/0710 d1259183c (`jit.batches` → `jit.cold`).
+- Coordinator: quiet-window wall time of the CLI fixture default/worker=0 (base: `SPARROW_CORE_SKIP_STALE=0
+  SPARROW_CORE_SKIP_COLD=0 SPARROW_CORE_HELD_CLOSURES=0 SPARROW_CORE_CONTRACT_CELLS=scan` and old std), the ladder
+  warm A/B of the speculation rules, and the owner's decision on `SPARROW_CORE_CHEAP_CODEGEN` and
+  `SPARROW_CORE_REUSE_CONTEXTS`.
+
+## #1404 Phase A — feature/1404 (2026-12-12, evidence ready; acceptance blocked)
+
+Worktree p-0710-1404, target t-0710-1404, base 5d77f8ab0. Owner D-1404(a). No commits, default changes,
+Part B optimization or tier implementation. Report/tracker: `bench/startup/1404-phase-a.md`; exact raw counts,
+phase table, historical paired runs and test evidence: `bench/startup/results/1404-*`.
+
+- Gated `jit` process counters: main/read/decode+verify/runtime/execute/drop; inclusive first-call compile,
+  per-function emit/codegen/install and new codegen timer (#F5); CLIF instructions/blocks/parameters.
+  Separate `jit-calls` profiles entries, inline entries and once-only small-int restarts. Default code has no
+  profiling entry hooks. #1173's C child counter copied unchanged; `counts.py`, `pair_counts.py` are reproducible.
+- Native plain-release, worker=0, median 3×7: CLI JIT 540.393M instructions, interpreter 61.358M (8.81×).
+  Profiled JIT total 556.041M: emit 91.804M, codegen 380.821M, install 9.498M, JIT orchestration/probes 5.417M;
+  first-call compilation 87.68%. Tables reconcile within 0.132% (2% gate); CLI probe overhead +2.90% explicitly
+  recorded. Base-against-base batch-median range 0.017% JIT / 0.109% interpreter. Peak physical footprint
+  12.42/4.84 MiB; no RSS claim. 83 emitted/placed/entered compiled functions, 33 entered exactly once;
+  with inline entries 111 logical functions, 42 once. Worker-on 104/83 and speculation are Fable's reference,
+  not re-measured against the binding worker=0 rule.
+- Historical unchanged fixtures, own compiler/std, offline tag rebuilds (GitHub artifact download blocked):
+  v0.5.8 764.650M → v0.6.0 669.242M CLI instructions, alternating 3×7 pairs, −12.47%, 5% material threshold.
+  High whole-process cost predates Tweed; no known-good v0.6.0 and no fabricated interior/commit bisection.
+  SPB 15/16/20 are not interchanged. Only CLI-flag adaptation: 0.5.8 requires --target sparrow; 0.6.0 removed it.
+- Clippy 3 crates/all targets passed; devtrace/CLI 31 tests passed; core non-host units 462 passed/4 ignored;
+  14 integration targets 65 passed; t/ 163 files/51,334 checks on both engines; no-default-features check;
+  OCS validate and generated maps. Mutations: missing codegen read, duplicated general restart, missing inline
+  entry and double-counted compilation fail and are restored/touched.
+- OCS full-release each engine: 1815 PASS, 5 BLOCKED (same TCP/TLS loopback cases, sandbox denies bind), zero FAIL.
+  Full host-unit tests likewise blocked; escalation requests failed `approval request failed`. Separate existing
+  budget integration test stalls on both #1222 and current binaries (repro/report in Phase A record); not fixed.
+  Full acceptance is not claimed. Coordinator must rerun unrestricted checks and diagnose the separate stall.
+- Tier proposal: `okkama-docs/docs/design/1404-tier-design.md`, with lazy entries, bridge roots/loans, traces,
+  handlers, captures and OSR; #1147's long-loop objection retained. Review the phase table before Part B.
+  Coordinator later: cold CLI/empty and warmed ladder timings in the quiet window. Docker was not run (forbidden).
+## #1182 JIT seals blocks as their last predecessor is emitted — feature/1182 (2026-12-12)
+
+Worktree p-0710-1182, target t-0710-1182. `SPARROW_CORE_SEAL=early|late`, default late (flip after the quiet
+window). Code `sparrow-core/src/jit/seal.rs`, tests `jit/seal_tests.rs` (9; source mutations of order, header
+lookup, topological order, end check, guard each red). Counts (release, compile threads 0, lockf, discard first,
+median of 7, one binary early vs late; steady = (N12 − N4)/8): 01 +0.01%, 02 −7.52%, 03 +0.28% (late spread
+0.90%), 04 −0.06%, 05 −0.31%, 06 −13.83%, 07 −6.85%, 08 −0.77%, 09 −1.50%, 10 −3.87%, 11 −2.25%; cold 01 +0.28%,
+03 +0.56%, the rest −0.03…−6.62%. 08-roles missed −4%: `Report.score`'s header lost its three invariant parameters
+(5 → 2; loop stack stores 8 → 6) but that is little instruction weight; its gain, if any, is in cycles. CLIF
+params / stack-mapped params, late → early: 08 189/49 → 116/31, 06 467/144 → 251/56, 11 447/213 → 190/87; code bytes
+−0.2…−4.5%. #1404 CLI fixture (cold, process instructions): 536.7M → 542.4M (+1.07%): about half the header lookup's
+liveness pass, half the sweeps/end check. Tests: sparrow-core (late and early) green; t/ release sparrow +
+sparrow-interp, and early release sparrow + gc-stress, and early **debug** sparrow + gc-stress: 163 files, 51,334
+checks pass; OCS full-release 1820/1820 on the JIT (late), the JIT under early (debug) and the interpreter.
+## SDK 0.1.1 prepared — feature/sdk-011 from release/0710 (2026-12-12)
+
+okkama-ext-abi, okkama-ext-macros and okkama-ext are 0.1.1 (okkama-ext: abi 0.1.1, macros =0.1.1), the owner's
+decision to ship #1300's HeldBytes/HostBytes with #1321 and #1289. docs/extensions.md says what 0.1.1 adds; the
+okkama-ext README names 0.1.1 and `extras::revision()`; extras.rs's docs say revision 2 for 0.7.10.
+`tools/sdk/check.py --commit ab7751bb4` passed whole: file lists as tools/sdk/package-files.txt, licences,
+`cargo package` with verification, the unpacked packages' tests, the three consumers (guide, README, conformance),
+`ext declare`, the conformance programs plain and checked, the Blade walkthrough (host: this tree's release okkama
+and blade in an installed layout). Candidate sha256: okkama-ext-abi 131f2b26…cde0c, okkama-ext-macros
+98b91aa8…664b4, okkama-ext 10108110…651bb. Not published: the owner's handoff is okkama-work/sdk-publish-0711
+(README.md, publish-sdk.sh with the tag commit and sha256 to fill in after v0.7.10).
+## #1172 preparation — feature/1172 (2026-12-12)
+
+Preparation only; pins unchanged, no timing, commit or push. Binding inputs: release protocol and
+0710-fable-architecture §13; GitHub issue text unavailable offline. Rust probes confirm
+1.97.1 `char::UNICODE_VERSION = (17,0,0)` and 1.100.1 `(18,0,0)`.
+
+### Unicode 17 → 18 inventory (D-1172 pending)
+
+Paths below are relative to `okkama-rs/crates/`; lines refer to this preparation tree.
+“Observable” distinguishes executed values from compiler/tooling output. A reachable table-dependent call
+is a review surface, not proof that Unicode 18 changes a particular result. Owner #1006 requires a documented
+version and version tests **per surface**; this preparation does not silently adopt Unicode 18 or rewrite
+public behaviour. In particular, string case conversion/trim and regex case folding require D-1172 before
+toolchain adoption; IDNA, X.509 and diagnostic surfaces must be covered by that review too.
+ASCII methods, `to_digit`/`is_digit` (ASCII radix digits), scalar encoding/validation and `len_utf8` do not
+consult Unicode property/case tables and are excluded. No production direct `char::is_numeric` or
+`char::is_alphabetic` call exists in the requested crates; character numeric properties use our data.
+
+Every direct Unicode-sensitive `char` call/predicate in sparrow-core, okkama-compiler, runtime-core natives
+and regex dialect (okkama-native has none), including tests:
+
+| File:line | char method | Okkama observability / std API |
+|---|---|---|
+| `sparrow-core/src/host/native_regex.rs:163` | `to_uppercase` | Yes: std.regex pattern/search/match/replace with ignore_case; runtime/regex@1 query natives. D-1172 (case folding, not property sets). |
+| `sparrow-core/src/host/native_regex.rs:164` | `to_lowercase` | Yes: std.regex pattern/search/match/replace with ignore_case; runtime/regex@1 query natives. D-1172 (case folding, not property sets). |
+| `sparrow-core/src/host/native_regex.rs:246` | `to_uppercase` | Yes: std.regex pattern/search/match/replace with ignore_case; runtime/regex@1 query natives. D-1172 (case folding, not property sets). |
+| `sparrow-core/src/host/native_regex.rs:1223` | `to_lowercase` | No: test-only simple folding reference/corpus, no additional std API. |
+| `sparrow-core/src/host/native_regex.rs:1224` | `to_uppercase` | No: test-only simple folding reference/corpus, no additional std API. |
+| `sparrow-core/src/ops.rs:2692` | `is_whitespace` | Yes: builtin string.trim (JIT and interpreter); trim_start/end delegate to runtime-core. D-1172. |
+| `okkama-runtime-core/src/native/inspect.rs:116` | `is_alphanumeric` | Yes: std.debug.dumper via runtime/debug@1::data_type/data_leaf (short_type); identifiers themselves are ASCII. Audit D-1172; no new identifier acceptance. |
+| `okkama-runtime-core/src/native/x509.rs:579` | `is_whitespace` | Yes: std.crypto.x509 via runtime/x509@1::verify_chain and certificate_* snapshot parsing. D-1172. |
+| `okkama-runtime-core/src/regex_dialect/tests.rs:353` | `is_alphabetic` | No: test-only reference oracle; checked against Rust only when char::UNICODE_VERSION == (17,0,0). No std API. |
+| `okkama-runtime-core/src/regex_dialect/tests.rs:354` | `is_whitespace` | No: test-only reference oracle; checked against Rust only when char::UNICODE_VERSION == (17,0,0). No std API. |
+| `okkama-runtime-core/src/regex_dialect/tests.rs:355` | `is_uppercase` | No: test-only reference oracle; checked against Rust only when char::UNICODE_VERSION == (17,0,0). No std API. |
+| `okkama-runtime-core/src/regex_dialect/tests.rs:356` | `is_lowercase` | No: test-only reference oracle; checked against Rust only when char::UNICODE_VERSION == (17,0,0). No std API. |
+| `okkama-runtime-core/src/strings.rs:18` | `is_whitespace` | Yes: builtin string.trim/trim_start/trim_end, including compiler constant evaluation. D-1172. |
+| `okkama-runtime-core/src/strings.rs:22` | `is_whitespace` | Yes: builtin string.trim/trim_start/trim_end, including compiler constant evaluation. D-1172. |
+| `okkama-runtime-core/src/strings.rs:26` | `is_whitespace` | Yes: builtin string.trim/trim_start/trim_end, including compiler constant evaluation. D-1172. |
+| `okkama-compiler/src/analysis/check/builtin.rs:424` | `is_uppercase` | Diagnostics only: snake_case suggestions for builtin members, no executed std API; member identifiers are ASCII. |
+| `okkama-compiler/src/analysis/check/builtin.rs:428` | `to_lowercase` | Diagnostics only: snake_case suggestions for builtin members, no executed std API; member identifiers are ASCII. |
+| `okkama-compiler/src/commands/trace.rs:115` | `is_control` | Diagnostics only: runtime failure source snippets; observable in reports, no std value/API. |
+| `okkama-compiler/src/diagnostics/mod.rs:158` | `is_control` | Diagnostics only: escaping, display width/carets, visible snippets; no executed std API. |
+| `okkama-compiler/src/diagnostics/mod.rs:175` | `is_control` | Diagnostics only: escaping, display width/carets, visible snippets; no executed std API. |
+| `okkama-compiler/src/diagnostics/mod.rs:201` | `is_control` | Diagnostics only: escaping, display width/carets, visible snippets; no executed std API. |
+| `okkama-compiler/src/doc/examples.rs:101` | `is_whitespace` | Doctest tooling only: Markdown language tag classification; no std API. |
+| `okkama-compiler/src/doc/publish.rs:43` | `is_control` | Documentation tooling only: safe URL control-character filtering; no std API. |
+| `okkama-compiler/src/doc/render.rs:141` | `is_whitespace` | Documentation tooling only: runnable Markdown info classification; no executed std API. |
+| `okkama-compiler/src/ide/std_paths.rs:79` | `is_uppercase` | Tooling only: std path completion/token boundaries, no executed std API. Identifier alphabet is ASCII, so Unicode additions do not expand valid identifiers. |
+| `okkama-compiler/src/ide/std_paths.rs:177` | `is_alphanumeric` | Tooling only: std path completion/token boundaries, no executed std API. Identifier alphabet is ASCII, so Unicode additions do not expand valid identifiers. |
+| `okkama-compiler/src/ir/print.rs:930` | `is_control` | Tooling only: escaped char/string constants in OIR output (okkama ir), no std API. |
+| `okkama-compiler/src/ir/print.rs:945` | `is_control` | Tooling only: escaped char/string constants in OIR output (okkama ir), no std API. |
+| `okkama-compiler/src/lowering/std_paths.rs:491` | `is_uppercase` | Compile-time std.module.Declaration resolution (any std API); identifiers are ASCII, so no Unicode-version-dependent valid declaration names. |
+| `okkama-compiler/src/syntax/lexer/mod.rs:815` | `is_control` | Diagnostics only: unexpected character description, not identifier/whitespace acceptance; no std API. |
+| `okkama-compiler/src/syntax/lexer/mod.rs:815` | `is_whitespace` | Diagnostics only: unexpected character description, not identifier/whitespace acceptance; no std API. |
+| `okkama-compiler/tests/common/json.rs:52` | `is_whitespace` | No: test-only JSON reader, no std API. |
+
+Total: 25 production + 7 test-only = 32 direct calls/predicates (two methods on lexer line 815 are separate entries).
+
+These additional **str** case conversions also use Rust Unicode tables (not direct char calls):
+
+| File:line | str method | Okkama observability / std API |
+|---|---|---|
+| `sparrow-core/src/host/native_environment.rs:47` | `to_uppercase` | Windows only: std environment lookup/set name canonicalization via runtime/environment@1; D-1172; cfg!(windows), inactive on macOS. |
+| `sparrow-core/src/host/native_idna.rs:458` | `to_lowercase` | Yes: std.net.endpoint hostname canonicalization via runtime/idna@1::hostname_ascii/hostname_unicode; D-1172. |
+| `sparrow-core/src/host/path_syntax.rs:47` | `to_uppercase` | Yes: std Win32 path canonicalization; drive letter constrained to [A-Za-z], so no Unicode delta. |
+| `sparrow-core/src/ops.rs:2720` | `to_lowercase` | Yes: builtin string.lower/upper, including constant evaluation; D-1172. |
+| `sparrow-core/src/ops.rs:2721` | `to_uppercase` | Yes: builtin string.lower/upper, including constant evaluation; D-1172. |
+| `okkama-runtime-core/src/host.rs:130` | `to_lowercase` | Yes: std host-native failure code classification fallback; searches ASCII OS-error phrases, audit D-1172. |
+| `okkama-runtime-core/src/native/idna.rs:456` | `to_lowercase` | Yes: std.net.endpoint hostname canonicalization via runtime/idna@1::hostname_ascii/hostname_unicode; D-1172. |
+| `okkama-runtime-core/src/native/math.rs:213` | `to_uppercase` | Yes: std number formatting (runtime/number_text); input is ASCII radix digits, so no Unicode delta. |
+| `okkama-runtime-core/src/native/x509.rs:1317` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1377` | `to_uppercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1377` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1528` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1534` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1535` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1594` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1644` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/native/x509.rs:1651` | `to_lowercase` | Yes: std.crypto.x509 chain/hostname/name-constraint checks via runtime/x509@1::verify_chain; D-1172. |
+| `okkama-runtime-core/src/ops.rs:420` | `to_lowercase` | Yes: builtin string.lower/upper, including constant evaluation; D-1172. |
+| `okkama-runtime-core/src/ops.rs:421` | `to_uppercase` | Yes: builtin string.lower/upper, including constant evaluation; D-1172. |
+| `okkama-compiler/src/doc/links.rs:264` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/doc/links.rs:274` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/doc/links.rs:275` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/doc/links.rs:276` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/doc/render.rs:107` | `to_lowercase` | Documentation search/render tooling only, no executed std API. |
+| `okkama-compiler/src/ide/std_paths.rs:148` | `to_lowercase` | IDE std completion search only, no executed std API. |
+| `okkama-compiler/src/ide/std_paths.rs:165` | `to_lowercase` | IDE std completion search only, no executed std API. |
+
+Implicit `str::trim*`/`split_whitespace` are another Rust White_Space dependency: notably X.509
+`native/x509.rs:1376` canonical names and its snapshot reader, compiler docs/formatter/module metadata,
+and host protocol/config text parsing. They are not direct `char` calls; the tables above do not claim to
+inventory all indirect std/dependency uses. Likewise Rust Debug/escape formatting and third-party crates
+have their own version dependencies. Unicode 18 adoption needs the surface-level tests, not just this call list.
+
+Related assembly tooling outside the requested four areas: `okkama-sparrow/src/asm.rs:346` is_whitespace,
+`:412` is_alphabetic, `:414` is_alphanumeric, `:433` is_whitespace + is_control. Observable through Sparrow
+assembly acceptance/escaping, no Okkama std API. `okkama-sparrow/src/codec.rs:669` is_whitespace is test-only.
+
+### Already pinned independently of Rust
+
+- #1220 `okkama-runtime-core/src/regex_dialect/unicode.rs:9`: `UNICODE_VERSION = "17.0.0"`.
+  Own generated General_Category, Script, Script_Extensions, Alphabetic, White_Space, Uppercase,
+  Lowercase and Emoji tables; offline generator `tools/generate-unicode-properties.py`, UCD inputs and
+  SHA-256 manifest under `tools/data/ucd-17.0.0/`. Parser resolves names against these tables;
+  `sparrow-core/src/host/native_regex.rs` Matcher::Property uses them; ignore_case does not fold property sets.
+  `regex_dialect/tests.rs` pins version and checks against UCD; Rust oracle only runs for matching Unicode 17.
+- `okkama-runtime-core/src/data.rs` / runtime `unicode.dat` (ICU4C 78, Unicode 17.0.0), reused by
+  `sparrow-core/src/host/native_data.rs`: character categories/numeric values, widths; regex `\d`/`\w`
+  use those categories; `\s` uses explicit White_Space ranges. Not Rust char properties.
+- #1006/#1019: character properties and display clusters/widths 17.0.0; normalization 18.0.0;
+  locale CLDR/ICU/UCA have their own pins. `native/unicode.rs::widths_and_clusters_follow_one_unicode_version`
+  checks unicode.dat against unicode-segmentation. A toolchain bump does not update these surfaces.
+
+### Verification and handoff
+
+All builds/checks use `CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1172`, offline,
+with `-j 4`; no workspace-wide cargo command. Raw commands/results, source-stamp snapshot and probes:
+`/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1172/1172-preparation/`.
+`clippy-results.json` records 48/48 final successes; final-lint-summary.log preserves the initial two failures
+and `final/retry-100-{compiler,cli}.log` their successful retries. No running task is left behind.
+
+- [x] Unicode call inventory and version probes; no Unicode semantics or pin changes.
+- [x] Clippy on **both 1.100.1 and default 1.97.1**: each of the 18 workspace packages separately,
+  `cargo [+1.100.1] clippy --offline -j 4 -p NAME --all-targets -- -D warnings`:
+  okkama-ext, okkama-ext-abi, okkama-ext-macros, okkama-compiler, okkama-cli, okkama-native,
+  okkama-sparrow, okkama-runtime-core, okkama-runtime-abi, sparrow-cli, blade, blade-cli,
+  sparrow-core, okkama-persistent, okkama-devtrace, okkama-wasm, sparrow-wasm, okkama-port.
+- [x] Both toolchains: sparrow-core `--all-targets` with `--no-default-features`, then
+  `--no-default-features --features host`, then `--no-default-features --features jit`.
+- [x] Both toolchains: separate `-p okkama-compiler`, `-p okkama-wasm`, `-p sparrow-wasm`
+  wasm Clippy commands with `--lib --target wasm32-unknown-unknown -- -D warnings`.
+  Compiler `--all-targets` is not a supported wasm check: its host-only dev dependencies enable aws-lc;
+  the library check matches the compiler's wasm CI boundary. Native checks cover every test target.
+  48 final matrix entries pass after two 1.100 retries (compiler printer and CLI logging lints).
+- [x] `cargo test --offline -j 4 -p NAME` on default 1.97.1: okkama-ext, okkama-ext-macros,
+  okkama-runtime-core and okkama-compiler pass. Compiler raw result groups total 946 pass / 2 ignored;
+  runtime-core main group 132 pass / 2 ignored (the child-process test prints a duplicate result).
+- [x] sparrow-core continuation: full crate + integrations pass with exactly the six denied socket tests
+  excluded via `--skip` (names in test-rest-summary.log). The initial unfiltered unit result was
+  701 passed / 6 failed / 5 ignored. No expectation/source changes hide those failures.
+- [ ] Unrestricted sparrow-core tests: six TCP/multicast/TLS binds fail with OS error 1, PermissionDenied.
+  Escalated repeat rejected: `approval request failed`.
+- [ ] Unrestricted okkama-cli tests: initial `tests/cli.rs` has 125 pass / 4 denied TCP-listener failures;
+  escalated repeat rejected. A `TERM=xterm-256color`, `--no-fail-fast` continuation excludes those exact
+  four cases and checks all remaining targets: **671 pass / 15 fail / 4 filtered, 62 result groups**.
+  Across the two runs: 18 environment-blocked cases + the separate helper-coverage defect below.
+  The touched `tests/logging.rs` target passes 2/2. Remaining failed targets:
+  - extensions (2): fixture frozen() at sample lib.rs:72 cannot bind TCP; no socket means no cancellation ticker.
+  - helpers (1): separate #1186 helper-coverage defect, reproduced independently below.
+  - native_budgets (1): sandboxed time(1) cannot provide the expected peak-memory field.
+  - parallel_map (2), test_workers (3): denied process inspection (`ps`).
+  - signals (5): TCP port reservation denied, then its shared port mutex is poisoned.
+  - terminal_pty (1): controlling terminal unavailable even with TERM=xterm-256color.
+  Exact names/errors are in test-okkama-cli-rest.log and cli-failures.json. No test expectations changed.
+- [x] Fresh Cargo 1.100.1 build: copied sources + fresh `stamp-fresh-fixed` target, `stamp`,
+  `cargo +1.100.1 build --offline -j 4 -p okkama-ext`, `seal`, `stamp`, `seal`: **905 → 0** new inputs.
+  Editing only an existing nested fingerprint after the seal: old scanner misses it; fixed scanner
+  reports **905 → 0** across invalidation/reseal/unchanged repeat. Stale probe cache removed on change.
+  Regression `python3 tools/gate/test_stamp_sources.py` passes; disabling build traversal makes the
+  five new-layout subcases red (native + target triple); restore/touch passes. No sleeps/timing in the proof.
+- [x] `conformance/ocs validate`: 1,820 mandatory cases, validation OK.
+- [x] Generated maps refreshed (`python3 tools/map/gen.py`); `--check` and `git diff --check` pass.
+- [x] Own 1.97.1 release binaries built under the shared `lockf -k .../bench.lock`,
+  `cargo build --offline -j 4 --release -p okkama-cli -p sparrow-cli`; no installed binary substituted.
+- [ ] Required t-suite on both engines: `python3 tools/t/run.py --configs sparrow,sparrow-interp
+  --okkama <target>/release/okkama --jobs 4 --cage` attempted all 163 files, but cage failed on `/bin/ps`
+  with PermissionError(1) before any Okkama check (Tests=0). Escalated caged repeat rejected:
+  `approval request failed`. Direct mass execution on macOS is prohibited by LLM-GUIDE safety rules.
+- [ ] Full-release OCS on JIT + interpreter: unavailable Docker socket (PermissionDenied);
+  escalated Docker access rejected (`approval request failed`). Not run directly on macOS, per safety rules.
+- [x] All four pins unchanged; no CHANGELOG edit, wall-time/count benchmark, commit or push.
+
+Lint changes, by crate (all preserve 1.97 compatibility and behaviour):
+
+- okkama-ext / okkama-ext-macros: their `Cargo.toml` files explicitly opt out of workspace lint inheritance
+  with empty `[lints]`; the standalone FFI SDK had no inherited policy, including no workspace unsafe forbid.
+- okkama-runtime-core: `src/log.rs` statement-local deprecated allowance for fetch_update (try_update is too
+  new for 1.97); `src/regex_dialect/tests.rs` useless format replaced by to_string.
+- sparrow-core: `src/host/native_postgres.rs`, `src/host/native_text.rs`, `src/worker_wire.rs`:
+  fixed-size chunks_exact becomes as_chunks; discarded remainders and error checks stay the same.
+- okkama-compiler: `tests/printer.rs` map_or identity becomes eager unwrap_or.
+- okkama-cli: `tests/logging.rs` chunks_exact(12) becomes as_chunks::<12>().0.
+- Gate: `tools/gate/stamp_sources.py` scans nested build outputs and target-triple profiles;
+  `tools/gate/test_stamp_sources.py` adds deterministic old/new-layout regression tests.
+- Maps: `docs/map/state.md` (inventory/results), `decisions.md` (settled preparation boundary),
+  `files.md` (regenerated source line counts).
+
+### Separate finding: helper coverage after #1186 (unfixed)
+
+Minimal reproduction on default Rust 1.97.1:
+`CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1172 cargo test --offline -j 4 -p okkama-cli --test helpers every_runtime_helper_runs -- --exact`.
+It fails at `okkama-cli/tests/helpers.rs:56`: `helpers no test runs: ["builder_new"]`.
+With `SPARROW_CORE_BUILDER_HINTS=0`, the same test instead misses `builder_learned`.
+Both were independently reproduced with the already-built 1.97 test executable (helper-repro-default/off.log).
+`jit.rs:3955` chooses exactly one helper by the #1186 builder-hints switch, but the coverage test's four
+program runs all inherit one setting. JIT, helper test and fixtures are unchanged against HEAD.
+A separate ticket should exercise both settings and merge their seen-helper sets. Per the binding protocol
+this is reported, not silently fixed; filing is left to the coordinator because GitHub is unavailable offline.
+
+No performance result is claimed. Coordinator owns D-1172 and the later quiet-machine 1.97.1 vs 1.100.1
+micro A/B (seeds 1/2, B1 C1 C2 B2) plus ladder steady state, before changing pins.
+
+
+
+## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
+
+Worktree p-0710-1447, all Cargo products/raw artifacts t-0710-1447/sqlite-audit. Owner authorized a
+worker-first allocation audit; no std/API/behaviour change. Two process switches, default ON (owner 2026-12-12:
+−4.26% allocations is the win; `=0` turns each off for A/B) and cached at first use: SPARROW_CORE_SQLITE_COMPACT_JOBS and SPARROW_CORE_SQLITE_INTEGER_WIDTH. Typed-cell/fetch/
+explicit-cleanup operations can live directly in the existing boxed job; i64 binding/row byte widths no
+longer need temporary decimal strings. Out-of-range BigInts retain formatting/budget/error order.
+Oneshot, receiver/cancel hook, native future/output, Rc<Reply>/arena handle, both awaits, first fetch,
+interrupt lifetime, worker affinity, close/settle, exact errors/autocommit and both 50 µs spins remain.
+The reply-cell vector prototype was rejected/removed: std builds flat DbPage arrays and does not call
+legacy sqlite_reply_cells. Rejected raw datasets/binaries are separate in prototype-collect and
+rejected-legacy-cells; they are not the final performance baseline.
+
+- [x] Read ticket #1447, #7 plan/code analysis, release protocol and architecture sections 12/19.
+- [x] Implement gated operation-box removal and decimal widths; reject the unused cell-reader candidate.
+- [x] Width and owned/boxed autocommit-contract mutations red; restore/touch green; ordinary/audit clippy pass.
+- [x] Normal crate tests: 668 Sparrow unit + 66 integration, 14 CLI + one extension, three allocator tests pass.
+  Five ignored; unfiltered test reports six known sandbox socket failures, excluded exactly on green rerun;
+  doc tests zero/pass. SQLite unit suite 14 pass; diagnostic feature SQLite suite also passes.
+  Optional diagnostic CLI golden-stderr tests fail seven checks on intentionally appended allocation counters;
+  this is not reported as a green feature CLI suite (tests-diagnostic-cli.log).
+- [x] Release/fat-LTO/one-codegen-unit, lockf bench.lock, compile threads=0, discard first, median7 N4/N12,
+  separate A/A/per-switch/combined campaigns: 1,260 normal instruction + 420 allocation records, whole ladder.
+- [x] SQLite std and L11.sqlite OCS on both engines, switches OFF/ON: 11/11 per setting/engine. The full-release
+  profile's other 1,809 cases are NOT_RUN (exit 1 for incomplete coverage), not a full OCS profile pass.
+- [x] t-suite 163 files / 51,334 checks on both engines; exact devtrace rows/fetch/cleanup boundaries and
+  instrumentation-OFF output; OCS validate 1,820 mandatory cases; Python syntax/generated maps/diff checks.
+- [x] Publish the stage tables and settled decisions; reconcile every raw stage/global allocator column,
+  validate complete unique sample sets, workload checksums, source/SPB/helper/binary hashes and symbol isolation.
+
+Prepared normal instructions OFF → both ON: **231,363 → 232,058 (+0.30%)**, A/A +0.85%: no point-query CPU
+win established. Job-only 233,335 (+0.85%), width-only 227,604 (−1.62%). Unprepared combined +0.76% versus
+A/A +0.95%; first-row −3.57% versus A/A −3.90% are unresolved within spread. Batch100 −2.84% (A/A +0.23%),
+scan1000 −0.90% (A/A +0.09%). Entire ladder: largest cold +0.16%, largest steady +0.07%, none >+0.5%.
+Prepared N12 lifetime footprint 19,808,832 bytes both OFF/ON; A/A 19,841,576. No RSS/time/fairness inference.
+
+Final stage table per prepared query (rows request + fetch request + cleanup). Before = both OFF, after = both
+ON in the same diagnostic binary. Rust allocation/reallocation requests and requested byte traffic exclude
+SQLite/C. Thread instruction columns use synchronous exclusive XNU THSC_CPI scopes and include profiling/
+allocator overhead; they are not slices of ordinary RUSAGE totals. No guard crosses an await. Ordinary
+builds contain no private counter call (nm checked); the two preserved binaries have separate hashes.
+Historical #7's ~157 requests/query is not the current checkout baseline.
+
+| stage / query | allocations before | after | requested bytes before | after | diagnostic instructions before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| outside stages | 88.153 | 88.139 | 3190.0 | 3198.3 | — | — |
+| parameters | 4.000 | 2.000 | 75.4 | 64.0 | 2732 | 2130 |
+| packaging | 0.097 | 0.097 | 72.7 | 72.7 | 48353 | 43594 |
+| operation box | 3.000 | 0.000 | 72.0 | 0.0 | 5023 | 0 |
+| job box | 3.000 | 3.000 | 72.0 | 96.0 | 5013 | 4986 |
+| oneshot | 2.000 | 2.000 | 848.0 | 848.0 | 3740 | 3750 |
+| receiver Rc | 2.000 | 2.000 | 80.0 | 80.0 | 3475 | 3546 |
+| cancel hook | 2.000 | 2.000 | 80.0 | 80.0 | 3326 | 3396 |
+| native future | 4.000 | 4.000 | 608.0 | 608.0 | 3715 | 3792 |
+| worker service | 11.000 | 11.000 | 499.0 | 499.0 | 14549 | 14328 |
+| reply publication | 2.000 | 2.000 | 784.0 | 784.0 | 3922 | 3927 |
+| reply readers | 9.000 | 8.000 | 235.0 | 216.0 | 36738 | 36537 |
+| driver | 9.039 | 9.043 | 345.2 | 345.4 | 44795 | 44779 |
+| output box | 2.000 | 2.000 | 736.0 | 736.0 | 3540 | 3544 |
+| reply send | 0.000 | 0.000 | 0.0 | 0.0 | 3446 | 3443 |
+
+Total Rust requests **141.291 → 135.267 (−4.26%)**, bytes **7,697.8 → 7,627.5 (−0.91%)**;
+A/A baseline 141.264 / 7,694.9. Fixed savings: three operation boxes + two parameter formatting requests
++ one reply width string. Outer job payload grows 24 B, so box traffic saves 48 B net/query. Residual/
+waker/queue differences account for the small deviation from exactly six in process medians.
+
+Detailed table/limits: docs/inline-first-7.md §5.1. Reproduction: bench/blocking/README.md, audit.py,
+verify_audit.py. Final artifacts: counts.json, allocations.json, summary.json, stages.md, instructions.md,
+fixtures.json, both *-manifest.json files, provenance.json, sparrow-instructions, sparrow-allocations,
+macos-count, verification.json, OCS/t-suite/clippy/test/mutation logs. Defaults ON (owner, 2026-12-12); still pending: the
+coordinator's quiet-window single-binary A/B (point/first-row/write/batch/scan, ladder, idle CPU and tail/
+unrelated-task delay). No inline admission, public std change, commits, push, CHANGELOG or Docker.
+## #1444 every may-reach-identity test through `interesting` — feature/1444 on feature/1183 (2026-12-12)
+
+Worktree p-0710-1444, target t-0710-1444. Fable's §8a: `fields_may_reach_identity` (so `created_built` and
+`packets::holds_members_of`), machine code's `pointer_may_reach_identity(…, false)` in the same commit,
+`message_identities` (also skips objects that are no identity, #905) and the `lent.rs` stop walk ask
+`heap::interesting`. Check mode compares with the tests before (`interesting(header & !INERT)`; the message walk runs
+both filters). Machine code's inline test is a pre-filter: the `created` helper decides in Rust, so the twin's
+effect is the helper calls it saves (test `machine_code_calls_the_created_helper_only_where_a_field_may_reach_an_identity`).
+
+Proof: 7 new tests (6 of §8a plus the helper-call one), 4 mutations red. Destroy traces of the 417 programs of t/
+and examples/ (tracked at b50cc51d8), base `git merge-base feature/1444 release/0710` = 458de483b against
+feature/1444 (56bafc73b), release builds, each program on JIT and interpreter, the change with
+`SPARROW_CORE_CHECK_INERT=1` (rerun for Fable's review; script, per-program table and traces in
+t-0710-1444/traces/):
+
+| category | programs |
+|---|---:|
+| no destroy on any run (empty trace): 234 exit 0; 100 exit 1 on all four runs (96 examples/bible pages that are rejected by design or modules without `main`, 4 extension sources without `main`); examples/port/text.ok exit 2 on all four; examples/web/hello.ok (a server) times out on all four | 336 |
+| all four traces byte-identical | 69 |
+| base = change once serials are replaced by their rank (fewer identities), JIT = interpreter on each side | 11 |
+| differs: examples/web/guarded.ok, which varies run to run on the base too (concurrent tasks) | 1 |
+
+The first comparison's "312 byte-identical" counted empty traces as identical, and its 9 varying programs were run
+under the OCS run's load; alone, 8 of them are identical or rank-equal. guarded.ok repeated: 11 variants on the base,
+58 of 60 change runs in the base's set; the destroyed types come in one order in all 120 runs, only the serials'
+order varies. One exit status differed once (examples/fs/file/read_whole.ok, change-JIT): it shares notes.txt with
+the examples beside it, which ran at the same time; alone, 12 of 12 runs exit 0. t/ on both engines with the
+check; OCS full-release 1820/1820 on both engines (debug: the check on).
+
+Counts: 11-ownership, 10-app and the async micro programs (`channel`, `spawn`, `async-await`) have no object over an
+inert container: identities requested, packets dissolved and walk steps are equal before and after (the micro
+programs use no resources at all); their instructions differ only by noise. The change shows in the 11 rank-equal
+programs above (fewer identities).
+
+## #1183 fix: a region met by a walk is never indexed or inert — fix/1183-inert-region (2026-12-12)
+
+Found by #1183's debug tripwire in the interpreter-only build (`cargo test -p sparrow-core --no-default-features
+--test region_payload`, the Wave wasm job): `region_push` met an INERT region. The interpreter (and
+`SPARROW_CORE_PLAIN`) makes regions eagerly at `region.enter`; an object field of region type then holds an empty
+region array, a walk through the object's fields reached it, found an empty index and made it inert. The JIT makes
+a region at its first add, so the field held 0 there. Before #1183 the same walk cached the region's index (empty
+or not) in the table, which went stale as the region filled.
+
+Fix: `Heap::region_shaped` (an array of `1 + REGION_SLOTS` whose overflow slot is unbound or a `RegionValue`: no
+value array has either) excludes regions, packets and lent holders from `inert_eligible`, and the walk treats one
+like a map builder: its slots are pushed every time, no index, no summary (`Walked` record), not plain. Test
+`a_region_met_by_a_walk_is_walked_every_time_and_never_inert` runs in both builds; mutation (detection off) red in
+both and in `region_payload`.
+## #1448 package.sh without --target under macOS bash 3.2 — feature/1448 (2026-12-12)
+
+`tools/package.sh` expanded the empty `CARGO_TARGET` array as `"${CARGO_TARGET[@]}"`, which `/bin/bash` 3.2 under
+`set -u` reports as unbound; now `${CARGO_TARGET[@]+"${CARGO_TARGET[@]}"}`. Checked under bash 3.2 (a cargo shim,
+#1446's release binaries): with and without `--target`, with `--no-build`; the Mach-O guard still accepts them and
+refuses a minos 11.0 binary. bash 5.2 (debian:12): same expansion, `bash -n`. `LICENSE_NAMES` is only expanded on
+the Linux .deb/.rpm path and is never empty (tools/package-licenses.txt).
+
+## #7 blocking native: investigation complete, implementation HOLD — feature/7 (2026-12-12)
+
+Worktree p-0710-7, target t-0710-7. Owner D-7(a): research/plan only. Plan/report:
+`/Volumes/SamsungSSD/stuff/okkama-docs/docs/design/7-inline-first-plan.md`.
+Only runtime additions are gated SQLite devtrace counters + a mutation-tested unit test. No execution-policy,
+50 µs spin, PREFETCH_FIRST_PAGE=false, ownership, cancellation or public API change. Standalone scheduling
+example + fixtures/runner are under `sparrow-core/examples/blocking_counts.rs` and `bench/blocking/`.
+
+Counts (release/fat LTO/one codegen unit, compile threads=0, lockf bench.lock, two independent groups of
+seven N=4/12 differences): VM prepared point SELECT 245,560–248,563 instructions/query; API-unprepared
+(warm implicit statement cache) 266,086–271,065; INSERT 89,615–90,155; batch100 8.13–8.29 M; scan1000
+12.95–12.98 M. SHA-256(8 B) 6,359–6,475; streaming zlib 118,884–119,150; Zstd round trip 86,723–86,843;
+1 KiB file write/open/close 496,868–504,679, with sync 706,505–716,464. Instructions are process-wide,
+worker included. First VM pass mistakenly used --stats; archived for heap/GC only and repeated without it.
+Normal instruction binaries are preserved separately from the allocation-stats build. Host-tools-only
+CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG=1 bypasses the local CLT tokio-macros LINKEDIT alignment defect.
+
+Prepared point query: 2 awaited requests/replies + 1 release job; scan1000: 18 + 1; batch100: 102 + 0.
+Both worker and VM already spin 50 µs. Actual VM prepared point query adds ~0.023 OS context switches/query
+in group A, not a sleep/wake per message. The standalone cached native point operation: 3.34–3.94k inline,
+36.93–38.00k sleeping worker, 26.88–40.68k spinning worker (+51% base/base spread). It is not an inline VM
+A/B; the historical "quarter of time" remains unverified. Rust allocation/reallocation requests per VM
+point query: ~157 prepared / ~168 API-unprepared; native transport alone adds ~1.032 requests / 96.23 bytes.
+Recommendation: separately approve a scoped worker-first allocation/publication audit; history alone cannot
+admit SQLite safely. Class limits, budgets/fairness targets, prefetch diagnostics and any implementation need owner decisions.
+
+Artifacts: `t-0710-7/blocking/` — 1,316 instruction samples + hashes/preserved binaries, 658 separate allocation
+samples, 84 diagnostic trace samples, tables, heap/GC pass, OCS and t-suite logs. Checksums independently
+validated; native modes agree. Clippy passes; 638 core unit + 66 integration tests pass with six sandbox
+socket failures excluded (unfiltered cargo test reports those failures; 5 ignored); doc tests zero/pass;
+12 SQLite unit tests pass; counter mutation red/restore green; measurement/counter Python checks pass.
+t/: 163 files / 51,334 checks on both engines pass. OCS SQLite subset 11/11 per engine passes including
+throughput-lifetime; other 1,809 full-profile cases NOT_RUN, not a full gate pass. OCS validate/maps/diff checks pass.
+The native fs subset was rerun on the same SamsungSSD volume as the VM fixture; final datasets and
+checksums were revalidated, including the exact 1,024-byte VM file payload.
+Quiet-window decomposition, idle CPU, p99/p99.9 fairness and the historical full implementation gates remain
+future approval gates. No commits/push/CHANGELOG/Docker/PostgreSQL/MySQL work.
+
+## #1446 macOS 12 target scoped to the CLI packages — feature/1446 (2026-12-12)
+
+Worktree p-0710-1446, target t-0710-1446. #1173's workspace `[env] MACOSX_DEPLOYMENT_TARGET=12.0` also reached
+host proc-macro dylibs; a 12.0 target makes ld-27106 emit chained fixups for them, and rustc's `dlopen` refused
+the result (`libserde_derive…dylib: mis-aligned LINKEDIT string pool`, reproduced in an empty target dir with
+the variable exported). Fix: the `[env]` entry is gone; `tools/cli-build.rs` emits
+`cargo:rustc-env=MACOSX_DEPLOYMENT_TARGET=12.0` (cargo sets it on the rustc of okkama-cli, sparrow-cli,
+blade-cli only; rustc passes `-mmacosx-version-min=12.0.0` to the link) next to the existing
+`-Wl,-fixup_chains` for bins. Survives Make/package/PGO `RUSTFLAGS`; overrides an inherited variable.
+Verified: fresh Makefile-flag release build (`--cfg okkama_release -C force-frame-pointers=yes`, three packages)
+succeeds; okkama/sparrow/blade minos 12.0 + `LC_DYLD_CHAINED_FIXUPS`; `tools/package.sh --no-build` accepts them;
+serde_derive, serde_repr, tokio_macros dylibs minos 11.0, `LC_DYLD_INFO`, no chains (as before #1173).
+Separate defect found: `tools/package.sh` without `--target` fails under macOS `/bin/bash` 3.2
+(`CARGO_TARGET[@]: unbound variable`, empty array under `set -u`); CI always passes `--target` on macOS.
+## #1186 06-collections: int arrays as GC leaves, learned builder sizes — feature/1186 (2026-12-12)
+
+Worktree p-0710-1186, target t-0710-1186, branch feature/1186 from release/0710 (with #1185 merged). Design: Fable
+§9, CP0 okkama-docs `docs/design/0710-1186-cp0.md` (go); deviations in decisions.md.
+
+- `heap::SMALLS` (bit 31, the header's last free bit): flat Int arrays of small ints are collector leaves, found
+  by a tag scan when first marked, or born so (slice copy, flat concat, small-int sort, empty, removed/replaced).
+  Debug/stress re-scan. Switch `SPARROW_CORE_SMALLS=0`.
+- Learned builder sizes: JIT `builder.new` sites (`Jit::cold`, renamed from `batches`), hint = last length when the
+  last two agreed within 2×, results ≥ 64 only, room taken at the first push. Switch `SPARROW_CORE_BUILDER_HINTS=0`.
+- `--stats` lines: elements traced / scanned for smalls, arrays marked small, large builder buffers moved and bytes,
+  hinted room unused.
+- Counts, 06-collections, 20 repetitions (base = both switches off → default): elements traced 8 496 920 → 146 558
+  (+4 407 940 scanned once), collections 50 → 41, large-buffer moves 1060 → 106, bytes moved 104 MB → 10 MB.
+- Steady instructions per repetition ((N=12 − N=4)/8, threads 0, median of 5, one binary): 06 139.4 → 135.4 M
+  (−2.9%); 10-app 668.6 → 670.2 (+0.24%); every other ladder program within ±0.1%. Timing (≤ 6 ms) is the quiet
+  window's.
+## #1184 float groups — feature/1184 (2026-12-12)
+
+Worktree p-0710-1184, target t-0710-1184, branch feature/1184 from release/0710. Design: Fable §7, CP0
+(okkama-docs/docs/design/0710-1184-cp0.md) and the CP1 ruling. Code: `sparrow-core/src/jit/float_group.rs`, hooks in
+the float arms of `jit.rs`.
+
+- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `sinks` (CP1). Sink = a checked result no later checked operation
+  of the group carries; no liveness. Cold replay: inputs as block parameters, CLIF recompute, terminal slow path.
+- Instructions retired (release builds, median of 5 after one discarded, `SPARROW_CORE_COMPILE_THREADS=0`), steady
+  per repetition (N=12 − N=4)/8, CP1 table: 03-float 76.93M → −37.5% (cold −19.8%); micro `float` −2.2% per
+  iteration, inside its spread (one group of 2). No other ladder program has a float group (devtrace); their machine
+  code is identical to the base, and so is the whole ladder's under `0` (addresses masked).
+- Frame: unchanged for Mandel.escape's published small-int version and inlined callers (test
+  `grouping_keeps_the_frame`); the general version of a loop that already spills its floats around int helper calls
+  takes one 16-byte slot more (the inputs live to the test).
+- Open: the quiet-window time A/B through the switch (03-float, micro `float`, whole ladder).
+
+General-version follow-up (2026-12-12, `4e3f682de`): one release `sparrow` built in `t-0710-1184`,
+03-float using the same SPB/harness as above, with `SPARROW_CORE_SMALL_INTS=0` and
+`SPARROW_CORE_COMPILE_THREADS=0`, groups `0` versus `sinks`; build and runs under `lockf -k bench.lock`.
+Existing devtrace `code placed` events give `Mandel.escape` **1,236 → 1,328 bytes** (+92, +7.44%);
+both runs print 1358606. Steady instructions per repetition ((N=12 − N=4)/8, median of 7 after a discarded
+run): groups `0` **95.92M**, `sinks` **68.60M (−28.5%)**; base-against-base spread 0.001% (95.920M / 95.921M).
+So the general version gains almost as much as the small-int one, despite the extra slot. Measured by the
+coordinator outside Codex's sandbox (its `/usr/bin/time -l` is refused there).
+Raw output, devtrace and binary/SPB hashes: `t-0710-1184/general-count/` (sibling target directory).
+
+## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
+
+Worktree p-0710-1443, target t-0710-1443. `sparrow-core/src/ext.rs` loader: after `dlopen`, a per-handle map
+(`LIBRARIES`) returns the first path's result (`describe`: descriptor + attach), so a hard link no longer fails
+with "duplicate extension symbol … in two extensions". Tests (okkama-cli `tests/extensions.rs`, both engines):
+`repeated_and_canonical_paths_share_one_descriptor` (repeat, symlink, hard link, all three; a copy keeps the
+error text), `a_hard_link_to_an_attached_library_is_not_attached_again` now asserts the run succeeds. Mutation
+(no handle map): both red.
+## #1183 INERT header bit — feature/1183 from release/0710 (2026-12-12)
+
+Worktree p-0710-1183, target t-0710-1183. CP0 (okkama-docs/docs/design/0710-1183-cp0.md) and Fable's verdict
+(architecture note §8): bit 30, `set_inert` the only writer (eligibility checked in every build), one predicate
+`heap::interesting` for the walk's pre-check, `may_hold_identity`, `may_reach_free`, `inherit_summary`; inheritance
+at birth (slice, concat, map.new, map.merge, empty inherited slice index, shared empties); `MapValue::building`;
+JIT region-add test `SUMMARY | INERT`; identity creation unchanged (#1444 routes the other copies, v0.7.11). The
+array scan is a branch-free loop over headers. Reserves (index at `builder.push`, fused track/adopt) not taken:
+the remaining steady cost of 11-ownership is the collector (about 40% of samples), not the walks.
+
+Counts, 11-ownership (bench/ownership/ownership.ok), per repetition, base `release/0710` → change (release builds
+with devtrace, both with `MACOSX_DEPLOYMENT_TARGET=11.0`, see below):
+
+| counter | base | change |
+|---|---:|---:|
+| structure index built | 2 | 2 |
+| structure index used | 607 | 337 |
+| inert containers made at birth | — | 1 800 |
+| resource graph walks | 1 210 | 940 |
+| resource graph steps | 6 642 | 6 372 |
+| summaries inherited / dropped | 2 999 / 3 000 | 2 099 / 2 100 |
+| helper calls (`--stats`) | 7 799 | 7 529 |
+| steady instructions (N=21 − N=1, medians of 7) | 75.36 M | 71.02 M (−5.8%) |
+
+Fable's count target was −8%: missed by 2.2 points, remainder reported (rule against over-tuning). Ladder cold
+instructions, medians of 11: −0.38%…+0.24% on 00–10, 11-ownership −1.4%.
+
+Parity: destroy traces byte-identical, base against change and JIT against interpreter, on 415 of the 417 programs
+of t/ and examples/ (incl. Bible), the change with `SPARROW_CORE_CHECK_INERT=1`. The other two
+(examples/http/xmlrpc/greet.ok, examples/web/guarded.ok) vary run to run on the base too (concurrent tasks), and
+the change gives only traces the base gives. t/ both engines with the check on; OCS full-release 1820/1820 on both
+engines (debug build: the check is on).
+
+Build note: since #1173 (`MACOSX_DEPLOYMENT_TARGET=12.0`), a fresh release target on this Mac (ld-27106) fails at
+proc-macro dylibs (`mis-aligned LINKEDIT string pool`, serde_derive); reported to the coordinator. Measurements
+here used `--config 'env.MACOSX_DEPLOYMENT_TARGET.value="11.0"'` for base and change alike.
+
+## #1442 speculation never emits the function being compiled — feature/1442 on feature/457 (2026-12-12)
+
+Worktree p-0710-1442, target t-0710-1442. `speculate` takes the function whose compile speculates and skips it: a
+callee that calls it back (mutual recursion) reached it, and its unit was never installed (it stayed in
+`pending`). Installed (published or placed) and pending functions were already skipped (`speculable`). New devtrace
+counter `background units emitted`. Test: `ready_callees_tests::speculation_never_emits_the_function_being_compiled`
+(pending after `compile(0)` is `[odd]` only; mutation: red).
+
+Counts (`OKKAMA_DEV=jit`, functions compiled / background units emitted, before → after): chain-400 400/266 →
+400/266, ownership.ok 16/12 → 16/12, 10-app 34/26 → 34/26: in these the demanded function of a cycle was already
+pending from an earlier speculation. A fixture where it is not (main → a → b → even ⇄ odd, object methods,
+`SPARROW_CORE_NO_INLINE='*'`): 11/6 → 10/5. Output identical on JIT and interpreter, before and after.
+
+## #1396 The end's walk without O(d²) — feature/1396 (2026-12-12)
+
+Worktree p-0710-1396, target t-0710-1396, branch feature/1396 from release/0710. Design: Fable, 0.7.10 architecture
+note §13d (memo of proven frames for one epoch; `publish` untouched). Decisions: decisions.md, "The end's walk
+remembers what it proved".
+
+- `tasks::EndMemo` + `Runtime::end_epoch` (cold; Runtime 6272 → 6288 bytes). Bumps: `remove_waiter`,
+  `Runtime::abandon` (all four ABANDONED sites), `drivers::inbox_settles` (collections, stream completion),
+  `collect_at_safepoint`, `Runtime::end_new`. Switches: `SPARROW_CORE_END_MEMO=0` (old walk),
+  `SPARROW_CORE_CHECK_END` (cross-check; default on in debug, set by the CLI root-cleanup and REPL harnesses).
+- Stat line `end walk steps`. deep_chain.ok in a destroy at the end, both engines: 408 / 8 008 / 32 008 steps at
+  200 / 4 000 / 16 000 deep (memo off: 21 114 / 8.0 M / 128.1 M). In main: 14.
+- Instructions retired (release, same flags, median of 5, first run dropped, spread < 0.1%): deep_16000 at the end
+  6 316 M → 1 702 M (= main_16000, 1 693 M); deep_4000 634 → 347 M; 200 deep unchanged (251 M).
+- Ladder steady instructions (N=12 − N=4)/8, base vs change: every program within ±0.35% (03-float +0.33%,
+  07-objects −0.35%; spread up to 0.6 M/it).
+- Tests: unit (linear count; one per bump site with its mutation; cross-check), CLI deep_chain 200/4 000/16 000
+  at the end and in main with step counts, leave_child.ok (cancel / Within / race leave a running child halfway up a
+  300-deep unwind; end and scope; memo on and off).
+
+- Micro cells, instructions per iteration ((N=120k − N=40k)/80k, median of 7): cancel −0.06%,
+  cancel-async-cleanup +0.03%, async-await +0.06%, spawn −0.04%, event-wake +0.28%; channel is bimodal on its own
+  (base 1 704–1 814 across three batches, change 1 795–1 803). The INBOX bump first sat in `drive`'s loop (channel
+  +0.6% in a quiet batch) and was moved to the collection and stream arms.
+
+Open: the coordinator's quiet-window micro A/B of the async cells (cancel, cancel-async-cleanup, channel, event-wake).
+## #1185 memory — feature/1185 (2026-12-12)
+
+Worktree p-0710-1185, target t-0710-1185, branch feature/1185 from release/0710. Design: Fable §5
+(okkama-docs/docs/design/0710-fable-architecture.md); levers 1 and 2 measured and rejected (decisions.md).
+
+- Step 0: `--stats` lines `heap pages, peak bytes`, `heap empty pages kept, peak`, `heap large objects, peak bytes`,
+  `heap mark work list, peak bytes`, `heap liveness map, peak bytes` (`HeapStats::peaks`; with #457's
+  `machine code, committed bytes`).
+- Mark slices (`SPARROW_CORE_MARK_SLICES=0` off) and the compiled unit's context dropped after codegen
+  (`SPARROW_CORE_KEEP_UNIT_CONTEXT=1` off). Both on by default. `Heap` and `Jit` keep their sizes (the cold fields
+  are boxed in `Heap::memory`), so `runtime::layout_tests` is unchanged.
+- Peak footprint, plain release build, median of 7, one binary: base (both switches off) → default. 01–03 and 07
+  −0.2…−0.3 MB, 05 14.62 → 14.21, 06 19.92 → 18.02, 08 19.33 → 15.94, 09 9.11 → 8.86, 10-app 15.14 → 13.30,
+  11 19.61 → 17.84, bench/startup cli.ok 27.26 → 19.56; 00-hello 4.51 → 4.52; 04-bigint 15.57 → 15.76 (+0.18 MB,
+  from the context release with the worker on; equal with `SPARROW_CORE_COMPILE_THREADS=0`). Instructions: no
+  program up; 06 −2.0%, 08 −1.5%, cli −1.0%, 11 −0.7%. The full table is in the commit body.
+- Rejected with numbers: idle retirement of the compile worker, the `cycle` rule for empty pages (decisions.md).
+- Open: the ≤ 5 MB hello and 1.5× Go targets are not reached on a plain build (binary pages, D-1185; the compile
+  worker's remaining cost). The coordinator times both switches in the quiet window.
+
+## #457 JIT code pages — feature/457 (2026-12-12)
+
+Worktree p-0710-457, target t-0710-457, branch feature/457 from release/0710. Design: Fable,
+okkama-docs/docs/design/0710-fable-architecture.md §#457 (Stage A and the Stage B prototype); one deviation below.
+
+- Stage A (always on): devtrace `functions placed`, `code memory: tail bytes`, read-only and data memory apart
+  from code; `--stats` line `machine code, committed bytes` (`code_memory::Meter`); `bench/jit-pages/`
+  (`chain.py` the 400-method chain, `pages.py` the table, README).
+- Stage B, `SPARROW_CORE_CODE_BATCH=callees|page`, **default off**: with background codegen a first compile
+  (`compile_ordinary`, also through `take_pending`) defines after itself up to 16 riders (static callees left lazy,
+  breadth first, ≤64 SPB instructions, 64-byte aligned) while their code fits in the room left on its last page
+  (`Meter::room`, from the allocator), then one finalization. `callees` takes only units speculation emitted
+  (completed: waited for or compiled on the VM thread); `page` also emits callees for the batch.
+- Deviation from Fable's rule 7: riders are **parked, not published**: registered (maps, ranges) with the batch,
+  published at their first call (`take_parked`) unless stale then (a lazy callee published since: compiled again
+  under an anonymous FuncId, as a stale background unit is) or background codegen is no longer allowed (a
+  budget or polling since). Publication order and timing, staleness and every published function's code stay
+  those of today; Fable's rule-4 exclusion of riders naming earlier riders is not needed.
+- `Jit` size unchanged (layout pin): the state is in `Box<Batches>` in the slot of `compile_threads`, now a byte.
+
+Counts (release build with devtrace, macOS arm64 16 KiB pages; `pages.py`, committed code bytes off → callees →
+page; instructions retired, median of 7, off → callees):
+
+| fixture | off | callees | page | riders never called (callees) | instructions |
+|---|---:|---:|---:|---:|---|
+| chain-400 (NO_INLINE) | 6 553 600 (400 fin.) | 2 195 456 (134) | 409 600 (25) | 0 | −1.4% |
+| 00-hello | 65 536 | 16 384 | 16 384 | 0 | −1.7% |
+| 06-collections | 475 136 | 344 064 | 327 680 | 1 | −0.3% |
+| 08-roles | 327 680 | 229 376 | 229 376 | 1 | −0.1% |
+| 10-app | 491 520 | 147 456 | 147 456 | 3 | 0.0% |
+| 11-ownership = bench/ownership | 245 760 | 81 920 | 65 536 | 1 | −0.4% |
+| bible/25-section | 114 688 | 81 920 | 49 152 | 0 | +0.2% |
+| startup/cli (#1404) | 1 359 872 | 1 048 576 | 1 032 192 | 11 | +0.2% |
+
+Instructions retired are of the whole process (worker included); their run-to-run spread is ±1–2% (25-section
+90.4–92.0 M off, 90.4–93.0 M callees), so no difference shows beyond noise. `functions compiled` is unchanged
+under `callees` on every fixture; `page` compiles one more on 06, 08 and 11 and
+one fewer on the CLI. Off equals v0.7.9's counters. Riders never called are units speculation compiled anyway;
+they sit in room that was committed anyway.
+
+Open: the quiet-window ladder A/B (off vs callees) by the coordinator; then the default (my proposal: `callees`)
+and whether `page` stays. Seen, not changed: speculation emits the demanded function itself when a callee calls
+it back (mutual recursion), a unit never installed.
+## #1222 JIT literals shared across inline sites — feature/1222 (2026-12-12)
+
+Worktree p-0710-1222, target t-0710-1222. `Runtime::literals` (`literals.rs`): literals by `(function, pc)`,
+engine texts by content; JIT (`Const`, `Trap`, failure texts) and interpreter (`make_plan`) both use it.
+Runtime size pin 6272 → 6280 (cold part only). Tests `jit/shared_constants_tests.rs` (inline sites, closure entry,
+dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-only key, no lookup, no root).
+`alloc runtime string` (sparrow --stats), base → change, interpreter in brackets: probe (8 callers × 12 inline
+sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
+The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
+vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+## #1300 large `@byte` without a copy — feature/1300 from feature/1289 (2026-12-12)
+
+Worktree p-0710-1300, target t-0710-1300. Revision 2 of `okk_extras` (§13c): retained view + adopted block.
+
+- Heap pins (roots, released at the next collection, handed to the pin at `Heap::drop`), `ByteBlock`/`adopt_bytes`;
+  host entries in `native_ext/values.rs`; SDK `HeldBytes`/`HostBytes` (owner's names; guarded in the macros); switch `OKKAMA_EXT_BYTES_VIEW=0`.
+- Proof (counts, okkama-cli `rust_large_bytes_cross_without_a_copy_with_the_new_types`, both engines): 68 MiB
+  result + the same value as an argument: new types 0 copies / 0 bytes on the VM thread; old types 2 / 136 MiB;
+  switch off 2 / 136 MiB; checked mode 3 / 204 MiB (every view copied), same values.
+- Host tests: pin survives collections (mutation "no root" fails), released pin unrooted, runtime dropped while
+  execute reads a pin (mutation "no hand-over" fails/crashes), adopted block = `allocate_bytes` for every padding.
+- Instructions (release host, debug sample extension, `/usr/bin/time -l`, median of 5 after a discarded run,
+  under the bench lock): 68 MiB result + argument with the new types 17 104.4 M, the same binary with
+  `OKKAMA_EXT_BYTES_VIEW=0` 17 158.9 M (−54.6 M, the two copies; base-against-base spread ±2 M).
+- Sanity only (shared machine): a 1 ms ticker's longest gap around a 48 MiB probe and a 68 MiB result: 2.8–3.5 ms
+  with the view and block (the ticker's own baseline), 5.9–8.3 ms with the copies. The quiet-window figure is the
+  coordinator's.
+- Cross-version: released v0.7.9 runs the new-SDK sample on the copy path (`is_view` false); this host runs an
+  extension built against crates.io okkama-ext 0.1.0 unchanged, both engines.
+
+## #1289 cancellation notification — feature/1289 from feature/1321 (2026-12-12)
+
+Worktree p-0710-1289, target t-0710-1289. Revision 1 of `okk_extras`: `cancel_watch`/`cancel_unwatch` (§13b).
+
+- Host: listener under the call's lock, fired at once on task cancellation and teardown (VM thread), by one process
+  ticker within 2 ms on a run interruption; `OKKAMA_EXT_CANCEL_WATCH=0` offers the entries null.
+- SDK: `Cancel`'s `on_cancel`/`fd`/`wait` use the entries when offered, the watcher thread otherwise.
+- Proof (counts): the frozen-socket sample (okkama-cli tests/extensions.rs) on both engines: `future.cancel()` and
+  `Within(300 ms)` release the call with 0 SDK watcher threads and 2 host registrations, and with 1 watcher
+  thread and 0 host registrations under the switch; `--timeout 0.3` releases it with one host ticker (devtrace)
+  or none under the switch. Released v0.7.9 × this SDK: watcher path, works. Latency (debug, busy machine,
+  sanity only): cancel 0.3–0.8 ms told vs 0.5–2.8 ms watcher; Within 302–306 ms either way.
+- docs/extensions.md: revision 1, the SDK text, and the stale "Not published yet" section (0.1.0 is on crates.io;
+  the extras go out as 0.1.1).
+
+## #1321 extension ABI evolution — feature/1321 from release/0710 (2026-12-12)
+
+Worktree p-0710-1321, target t-0710-1321. Mechanism only (no entries); contract: Fable's 0710 note §13a.
+
+- okkama-ext-abi: `okk_extras` (size 8), `okk_attach`, `OKK_EXTRAS_REVISION = 0`, header extras section with rules
+  1–8, reserved `okkama_extension*` symbols, descriptor's first 8 bytes, never unloaded. Header tests: ABI 1 hash
+  unchanged; `extras_only_ever_append`.
+- sparrow-core: `EXTRAS` table, attach in the loader (once per handle, status checked), `ext::extras()`.
+- okkama-ext/-macros: generated `okkama_extension_attach` (always OK), `okkama_ext::extras::{revision, size}`,
+  internal `get::<E: Entry>()`; tests/extras.rs (old host, malformed tables, new host, once).
+- okkama-cli tests/extensions.rs: C attach sample (attach.c) on both engines, named twice and via symlink; hard
+  link attached once (devtrace); refused descriptor never attached; non-OK attach refuses the library; Rust sample
+  sees revision 0 in a sync call and a blocking job.
+- The four combinations, macOS arm64: old host = the v0.7.9 release archive, new extension (Rust sample and C
+  attach sample) runs, attach never called; new host × an extension built against crates.io okkama-ext 0.1.0 runs
+  (both engines, plain/checked). Rows added to docs/extensions.md's tested table.
+- Open: the brief said "revision 1"; §13a says 0 = no entries, taken. SDK needs 0.1.1 before publishing again.
+## #1173 process startup attribution — feature/1173, release/0710 (2026-12-12)
+
+Worktree `p-0710-1173`, target `t-0710-1173`, base `f22c1721a` (v0.7.9). Investigation followed by
+the owner's 2026-12-12 choice: **chained fixups only; minimum macOS 12.0 instead of 11.0**, for
+both arm64 and x86_64. Direct `/usr/lib/system` binding is rejected: its internal component partition
+is outside the accepted compatibility contract. No runtime, dependency, CLI behavior, toolchain, CHANGELOG,
+commit or push change. The temporary experimental `sparrow-cli/build.rs` remains removed.
+#1146's wall-time conclusion is not revisited: no wall-time result is evidence here.
+
+- [x] Reproduce the instruction gap on binaries built in this lane, release / fat LTO / one codegen unit.
+- [x] Attribute imports/binding, rebasing, image loading, constructors, Rust initialization and CLI work.
+- [x] Test a substantial optimization on the complete Sparrow, without removing a subsystem.
+- [x] Retain the measurement tool and raw samples; verify the measurement guard with a red/green mutation.
+- [x] Owner chose chained fixups alone and macOS 12.0; retain the normal libSystem umbrella.
+- [x] Verify final shipping release-profile A/B, Mach-O contract, clippy and packaging.
+- [ ] Complete affected-crate runtime tests without sandbox restrictions (TCP listeners, ps and time(1)
+  counters and controlling TTY are denied; the unrestricted retry could not be authorized). See the final test results below.
+
+### Measurement and provenance
+
+Apple M2 Max, macOS 27.2.1 (26B131), rustc 1.97.1 (8bab26f4f), Apple clang 21.0.0, SDK 27.2,
+ld 27106.1; no toolchain change. Builds: `CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173
+cargo build --release --offline -j 4 -p sparrow-cli` from `okkama-rs`. No `RUSTFLAGS` for the base or the
+successful variants; experimental linker arguments were scoped to the executable by its temporary build script.
+These are ordinary `cargo build --release` binaries (development instrumentation compiled in, disabled at run time),
+not packaging's `--cfg okkama_release` builds. The final packaging-profile A/B is recorded separately below.
+
+`/usr/bin/time -l` cannot print counters in the Codex sandbox: `sysctl kern.clockrate: Operation not permitted`;
+the escalation request failed with `approval request failed`. The fallback stays inside the sandbox:
+`tools/profile/macos-startup-count.c` reads the waitable, exited child's
+`proc_pid_rusage(RUSAGE_INFO_V4).ri_instructions`, then reaps it. It includes the short pre-exec child stub;
+all comparisons use the same helper. It records page-ins and lifetime maximum physical footprint too, never
+elapsed time. This is an OS instruction counter, not a wall-time-derived estimate. A direct time(1) cross-check
+is outstanding. Three warmups per binary for the attribution campaigns; 51 shuffled rounds, seed 1173.
+The standalone A/B tool uses one warmup and checks equal exit status, stdout and stderr on every run.
+
+Raw samples, binaries and diagnostic scripts live in
+`/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173/startup/`: `attribution-final.json`,
+`mimalloc-loader-final.json`, `loader-control-final.json`, `chains-final.json`, `direct-final.json`,
+`direct-chains-final.json`, `signing-final.json`;
+the JSON A/B reports include executable SHA-256s. `sparrow-base`, `sparrow-direct`, `sparrow-chains`
+preserve the actual measured artifacts. Diagnostic patches affect copies only, followed by ad-hoc signing:
+an arm64 `mov w0, #0; ret` at LC_MAIN or the Rust main symbol separates loader / std / CLI work;
+returning at the four initializer entry points separates constructors. For loader-only controls, initializer
+and TLS-descriptor sections become regular unnamed data; selected LC_DYLD_INFO_ONLY stream sizes become zero.
+These copies never execute runtime code and are not executable distributions. All reported samples exited 0;
+early malformed-patch trials that aborted in dyld were discarded. `experiments.py`, `isolate.py` and
+`bind-isolate.py` in that directory retain the diagnostic recipes, with the final valid controls in the JSON.
+
+### Attribution (millions of retired instructions, medians)
+
+The same-session main comparison is Sparrow `--version` **31.922M**, empty Rust + mimalloc **17.067M**:
+**14.855M** excess. Empty C is 11.594M, empty Rust 15.737M. A Rust binary with the C entry point patched to
+return still takes 15.623M: the extra cost is already in loading its imports, before std's Rust entry code.
+
+Matched loader-only controls compare the full image with the minimal mimalloc image. The contribution of binds
+is the difference with only bind streams disabled; rebases use the corresponding no-bind/no-fixup pair. These
+are conditional A/B deltas, not profiler samples. Medians from separate campaigns need not sum exactly.
+
+| Cause | Full Sparrow | Minimal Rust + mimalloc | Contribution to the excess | Evidence |
+|---|---:|---:|---:|---|
+| dyld symbol binding (including nominally lazy imports) | 15.698M | 4.454M | **11.244M (~76%)** | loader-only control minus no-bind; C with Sparrow's 268 explicit imports reaches 26.049M before main |
+| dyld rebase processing / pages reached by it | 3.198M | 0.149M | **3.049M (~21%)** | no-bind minus no-fixup; 100k synthetic classic rebases add ~9.6M, chained pointers add <0.2M |
+| common loading / metadata / pages / signing residual | 12.157M | 11.926M | ~0.231M | no fixups, constructors or Rust entry; includes all unseparated loader effects |
+| static constructors | ~0.331M | ~0.308M | ~0.023M | same image, initializer entry instructions replaced by ret |
+| std init/exit + CLI/shutdown after Rust main | ~0.503M | ~0.230M | ~0.273M | C entry vs Rust main return vs normal invocation |
+| **Attributed excess** | | | **~14.82M** | measured excess 14.855M; ~0.03M difference between campaign medians |
+
+For the full image, C-entry return is 31.419M, Rust-main return 31.711M, normal `--version` 31.922M:
+std init/exit ~0.292M, CLI/shutdown ~0.211M. The four current initializer symbols are `_do_library_init`,
+`___GLOBAL_init_65535`, `_mi_process_attach`, `___GLOBAL_init_101`; their aggregate is small, as #1146 found.
+
+Structural checks: empty C/Rust load 82 images; Sparrow loads 84, adding libiconv/libcharset. Empty C explicitly
+linked with iconv stays at ~11.6M: image count itself does not explain the gap. Sparrow has 26,560 rebases,
+66 eager bind locations and 260 lazy binds; 25,294 of the rebases are in `__DATA_CONST,__const`.
+Empty Rust has 577 / 6 / 67. `__DATA_CONST` is 655,360 bytes
+(`__const` 653,600), `__DATA` 180,224 bytes, TLS initialized/BSS 352/1,504 bytes. Empty Rust's
+`__DATA_CONST` is 16,384 bytes. Plain 20 MB TEXT, DATA and zero-fill C probes all remain around 11.7–11.8M;
+size/zero-fill alone is not the missing work. Hiding unwind metadata or TLS descriptors in return-only copies
+changes no material count. Steady measurement page-ins are zero. This does **not** isolate cold kernel
+code-signing validation: it stays in the residual, not a claimed zero-cost component.
+Re-signing an otherwise unmodified Sparrow is a control for the diagnostic patches: 31.898M → 31.925M
+in 51 shuffled runs (+0.027M, immaterial to this gap). This bounds re-signing's warm-run effect only.
+
+`DYLD_PRINT_LIBRARIES` and `DYLD_PRINT_INITIALIZERS` work; `DYLD_PRINT_STATISTICS` and
+`DYLD_PRINT_STATISTICS_DETAILS` emit nothing on this OS. The observed mechanism agrees with Apple's dyld source:
+[JustInTimeLoader::applyFixups](https://github.com/apple-oss-distributions/dyld/blob/main/dyld/JustInTimeLoader.cpp)
+builds bind targets before initializers, and
+[Loader::resolveSymbol / hasExportedSymbol](https://github.com/apple-oss-distributions/dyld/blob/main/dyld/Loader.cpp)
+search re-exported dependents. The source is explanatory evidence, not a profile of this installed dyld version.
+
+### Historical optimization experiments (before the owner's choice)
+
+| Complete Sparrow variant | Before | After | Delta | Status / tradeoff |
+|---|---:|---:|---:|---|
+| only `_main` exported | ~31.9M | ~31.9M | none | discarded: 978 exports become 1, but code/imports/fixups do not change |
+| chained fixups, min OS still 11.0 | 31.903M | 27.663M | **−4.240M (−13.3%)** | investigation only: #1146 had deferred this option; no macOS 11 compatibility established |
+| directly bind libSystem's component dylibs | 31.875M | 19.830M | **−12.045M (−37.8%)** | prototype only: same 26,560/66/260 fixups; compatibility decision required |
+| direct binding + chained fixups | 31.901M | 16.956M | **−14.945M (−46.8%)** | prototype only; the two gains overlap, so do not add the separate percentages |
+
+The direct-binding prototype adds SDK `usr/lib/system` to native library search paths and puts
+`system_c`, `system_kernel`, `system_malloc`, `system_pthread`, `system_platform`, `system_m`, `dyld`
+before the usual libSystem at link time. It keeps libSystem and all runtime subsystems. It loads the same
+84 images but has 9 direct LC_LOAD_DYLIB entries instead of 2. `direct-link-build.rs` in the target scratch
+directory retains the exact prototype. It currently hardcodes this lane's SDK path and is not suitable as
+production build logic. The gain demonstrates expensive re-export symbol lookup, not fewer loaded images.
+
+Owner decision (2026-12-12): adopt chained fixups alone, raise the minimum macOS to 12.0 on
+both architectures, and retain the libSystem umbrella. Only macOS 27.2.1 arm64 was used for the
+attribution; the component-library prototype never established older-OS or x86_64 compatibility.
+No dependency removal, private-symbol export restriction, custom allocator or CLI semantic change
+is justified by this profile.
+
+### Shipping implementation and final verification
+
+- Cargo's deployment environment is pinned to 12.0, including native C dependencies.
+  `okkama-cli`, `sparrow-cli` and `blade-cli` share `okkama-rs/tools/cli-build.rs`, which emits
+  `cargo:rustc-link-arg-bins=-Wl,-fixup_chains` only for target OS macOS. This covers ordinary Cargo,
+  Make/build/install, `tools/package.sh` (arm64 and Intel `packages.yml` jobs) and both PGO stages,
+  including their `RUSTFLAGS` overrides. README and LLM-GUIDE state macOS 12.0 minimum.
+- Audit: `install.sh` delegates builds to Make; `install-pgo` delegates to the two-stage PGO script.
+  The existing `okkama-wasm/build.rs` is unchanged. `bench/micro/toolchain.sh`,
+  `tools/docker/Dockerfile` and `tools/docker/runtime` are Linux-only; they and Linux/wasm compiler/linker
+  flags are unchanged. No shipping config previously stated 11.0: it was Rust's arm64 default;
+  old attribution reports above retain their historical version.
+- Packaging refuses macOS inputs without `LC_DYLD_CHAINED_FIXUPS` and `LC_BUILD_VERSION minos 12.0`,
+  including `--no-build`. The actual baseline (classic fixups / minos 11.0) is rejected as intended.
+- A target-wide `RUSTFLAGS=-C link-arg=-Wl,-fixup_chains` trial failed: `tokio-macros` built, but
+  `dlopen` refused its dylib with `mis-aligned LINKEDIT string pool, fileOffset=0x001FD78C`, surfacing
+  as Rust E0463 (`can't find crate for tokio_macros`). Scoping the flag to executable links avoids forcing
+  this on host proc-macro dylibs. The failed build log and dylib are retained under the lane's target;
+  no dependency source was changed.
+
+
+Final release-profile A/B (this continuation, not the prototypes): both builds use fat LTO / one codegen
+unit, `--cfg okkama_release -C force-frame-pointers=yes`. Baseline: `cargo build --release --offline
+--locked -j 4 -p okkama-cli -p sparrow-cli -p blade-cli` from `okkama-rs`, with those `RUSTFLAGS` before
+the shipping changes. Candidate: `CARGO_TARGET_DIR=<target> CARGO_BUILD_JOBS=4 make build
+CARGO='cargo --offline --locked'`. Both use the same fixed lane target. Each pair: one warmup per file,
+**51 shuffled rounds, seed 1173**, the retained RUSAGE counter, identical successful status/stdout/stderr.
+
+| Command | Before: classic / minos 11.0 | After: chains / minos 12.0 | Saved instructions | Change |
+|---|---:|---:|---:|---:|
+| `okkama --version` | 33,297,271 | 28,153,460 | 5,143,811 | **−15.45%** |
+| `sparrow --version` | 31,920,636 | 27,654,469 | 4,266,167 | **−13.36%** |
+
+These are retired-instruction medians, not elapsed time. Raw reports and SHA-256s:
+`<target>/startup/{okkama,sparrow}-release-chains12.json`; preserved binaries:
+`{okkama,sparrow,blade}-release-before` and `-release-chains12` in that directory. All 51 samples of each
+baseline report 0 page-ins; all 51 candidate samples report 8. This OS-counter difference is recorded,
+not converted to a wall-time claim or assigned a cause by this A/B.
+
+`otool -l` on all three candidate release binaries confirms `LC_DYLD_CHAINED_FIXUPS`, no
+`LC_DYLD_INFO_ONLY`, and `LC_BUILD_VERSION minos 12.0`. `otool -L` confirms exactly the same two
+direct dependencies as the baseline: libiconv and libSystem; no `/usr/lib/system/` components.
+`tools/package.sh --no-build --out <target>/startup/package-chains12` PASS. Extracted, stripped,
+re-signed archive binaries all pass the same load-command checks, `codesign --verify --strict` and
+`--version`. Package-guard probes independently reject missing chains and minos 11.0/13.0 and accept
+chains + minos 12.0. Shared build-script target probes emit the flag for macOS and no flag for
+Linux, WASI or unknown targets.
+A minimal Cargo crate using the exact shared build script and repository Cargo config built successfully
+for `aarch64-apple-darwin` and `x86_64-apple-darwin`; both Mach-O files have chains and minos 12.0.
+The same crate passes `cargo check` for wasm32 and x86_64 Linux; verbose commands confirm the previous
+frame-pointer flag and no macOS linker argument. Artifacts/log: `startup/chains-contract`,
+`startup/contract-<triple>.loads`, `startup/cargo-contract.log`. Full CLI builds, tests and performance
+measurements here are native arm64; neither a full Intel CLI package nor execution on macOS 12 was tested.
+
+- Shipping-tree `cargo clippy --offline --locked -j 4 -p okkama-cli -p sparrow-cli -p blade-cli
+  --all-targets -- -D warnings` PASS (`startup/clippy-chains12.log`).
+- Initial `cargo test --offline --locked -j 4 -p okkama-cli -p sparrow-cli -p blade-cli` stops at
+  `okkama-cli/tests/cli.rs`: 125 pass, 4 fail on `Cannot bind TCP listener`, `permission_denied`:
+  `a_handlers_panic_still_ends_the_server`, `a_shared_clients_opening_keeps_nothing_of_a_request_that_left`,
+  `an_http_clients_clock_and_resolver_end_with_its_scope`, `http_clients_leave_nothing_to_the_root`.
+  A focused re-run of the first case confirms the denied `runtime/network@1::tcp_bound/4` operation.
+  An escalated repeat was rejected with `approval request failed`; Docker is prohibited by the task.
+  No test expectation or product source was changed to mask these environment failures.
+  Initial log: `startup/tests-chains12.log`; continuation uses `--no-fail-fast` and skips only those
+  four already diagnosed cases (`startup/tests-chains12-remaining.log`).
+- Additional sandbox failures in the continuation: `native_budgets::a_join_past_the_memory_budget_is_stopped_before_it_is_built`
+  reaches the intended memory-budget refusal but cannot parse RSS from sandboxed `/usr/bin/time -l`
+  (`expect("peak memory")`; the same unavailable time(1) counters motivated #1173's RUSAGE helper).
+  `parallel_map::{item_failure_preserves_spawn_diagnostic_and_stops_later_items,
+  inline_map_contracts_leave_no_workers_after_success_cancel_or_dispatch_failure}` both fail while starting
+  `ps -ax -o command` with OS error 1 / PermissionDenied, before checking that no workers remain.
+- Remaining host-dependent failures: five `signals` tests cannot reserve a TCP port (`bind` PermissionDenied;
+  the four later tests encounter the poisoned port mutex); three `test_workers` cases cannot start `ps`.
+  `terminal_pty::terminal_reads_survive_cancellation_and_resizes_report_geometry` cannot open the controlling
+  terminal. Re-running it with `TERM=xterm-256color` and a PTY-equipped executor still fails; a minimal Python
+  `pty.fork()` probe independently confirms `/dev/tty` open returns PermissionError(1, "Operation not permitted").
+- The `repl::the_up_arrow_recalls_the_previous_input` failure was ordinary environment setup (`TERM=dumb`),
+  resolved without source changes: `TERM=xterm-256color cargo test --offline --locked -j 4 -p okkama-cli
+  --test repl the_up_arrow_recalls_the_previous_input -- --exact --nocapture` PASS
+  (`startup/test-repl-term.log`).
+- Final unique Rust-test status across the **67 targets / 708 tests**: **692 pass, 16 blocked by the sandbox**;
+  no ignored tests. `blade-cli` 11/11 PASS; `sparrow-cli` 14 CLI + 1 extension = 15/15 PASS;
+  `okkama-cli` 666 pass, 16 blocked (9 TCP/signal, 5 ps, 1 time(1) RSS, 1 controlling TTY).
+  The continuation itself reports 691 pass / 13 fail / 4 filtered, with its one TERM-related failure
+  subsequently passing above. Full unrestricted cargo-test verification remains unchecked; these runs are
+  not reported as a green suite. No runtime/compiler changes were made to work around host restrictions.
+- Final counter compilation with `clang -O2 -Wall -Wextra -Werror`, all 5 measurement-protocol tests,
+  `conformance/ocs validate` (1820 cases), `python3 tools/map/gen.py --check` and `git diff --check` PASS.
+  No cargo fmt, workspace-wide command, Docker execution, CHANGELOG edit, commit or push.
+
+
+### Verification and separate finding
+
+- Prototype: `cargo clippy --offline -j 4 -p sparrow-cli --all-targets -- -D warnings` PASS;
+  `cargo test --offline -j 4 -p sparrow-cli` PASS, 14 CLI tests + 1 native-extension integration test.
+  These checks do not establish cross-version macOS compatibility.
+- `clang -O2 -Wall -Wextra -Werror tools/profile/macos-startup-count.c -o <target>/startup-count` PASS.
+  Native counter smoke checks: child status 0, 7, SIGTERM → 143, missing executable → 127 PASS; a scratch
+  mutant forcing a zero instruction count is rejected. No counter failure is reported as a performance gain.
+  `python3 tools/profile/test_macos_startup.py` PASS (5 tests). Removing the warmup output-equivalence guard
+  produces two intended assertion failures; restored and touched, 5/5 pass.
+- `conformance/ocs validate` PASS (1820 cases); `python3 tools/map/gen.py --check` PASS after removing
+  instrumentation (`files.md` and `rules.md` current); `git diff --check` PASS.
+  Runtime/compiler sources are unchanged, so the runtime/compiler t/ and two-engine OCS runs are not claimed.
+- Optional coordinator follow-up outside this instruction-count task: wall-time checks of the shipped
+  `--version` commands and trivial programs in a quiet window, after a counter cross-check against
+  `/usr/bin/time -l` outside the sandbox. No milliseconds are inferred from these instruction savings.
+
+Separate tool finding, not fixed (#1172 is separate): CLT's `dyld_info -fixups` rejects a runnable minimal
+release Rust+mimalloc executable with `mis-aligned LINKEDIT string pool, fileOffset=0x000650B4`;
+`-no_validate` traps instead. Repro sources are `<target>/startup/probes/{Cargo.toml,main.rs,Cargo.lock}`:
+standalone package with `mimalloc = { version = "0.1.52", default-features = false }`, a MiMalloc global
+allocator, empty `fn main() {}`, and the same fat-LTO/one-unit release profile (`[[bin]] name = "empty-mimalloc",
+path = "main.rs"`). From the repository root (not `okkama-rs`, to avoid its new Cargo configuration):
+
+```sh
+CARGO_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173 MACOSX_DEPLOYMENT_TARGET=11.0 RUSTFLAGS= \
+  cargo build --release --offline -j 4 -p startup-probes \
+  --manifest-path /Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173/startup/probes/Cargo.toml
+/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173/release/empty-mimalloc
+xcrun dyld_info -fixups /Volumes/SamsungSSD/stuff/okkama-work/t-0710-1173/release/empty-mimalloc
+# Also: xcrun dyld_info -no_validate -fixups <same executable> (traps).
+```
+
+The program exits 0, both before/after ad-hoc signing and `strip -S`; the inspector still refuses it.
+The preserved `startup/mimalloc-control` reproduces the same `-fixups` error in this continuation too.
+Owner will file the separate ticket; no inspector fix or new ticket is included in #1173.
+It prevented a trustworthy dyld_info fixup count for that minimal probe, not the loader-control instruction A/B.
+
+Artifact-restoration precaution: removing an auto-discovered experimental `build.rs` and running cargo build
+reported a fresh build while the output still had the previous experiment's LC_LOAD_DYLIB/fixup commands.
+Touching `sparrow-cli/src/main.rs` forced relinking; no source text changed. Always inspect/hash the output,
+rather than interpreting cargo's "Finished" as proof that a linker-flag experiment was reverted.
+Before the shipping change, the restored investigation release binary was byte-identical to `sparrow-base`, SHA-256
+`889500ce360e6e5e20687c9366f085a2181dbc3e3d4f70901802cba2d14c3662`;
+it had the original two direct dylibs and LC_DYLD_INFO_ONLY. Investigation clippy and tests were rerun
+after removing the experimental build script. The shipping binaries recorded above supersede that output.
+
 ## Release 0.7.9 — release/079 (2026-12-12)
 
 Contents:

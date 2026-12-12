@@ -206,7 +206,7 @@ fn check_snapshot(name: &str, actual: &str) {
             .lines()
             .zip(actual.lines())
             .position(|(a, b)| a != b)
-            .map_or(expected.lines().count().min(actual.lines().count()), |n| n);
+            .unwrap_or(expected.lines().count().min(actual.lines().count()));
         panic!(
             "snapshot {name} differs at line {}:\n  expected: {:?}\n  actual:   {:?}\n\
              If the change is intended, run with OKKAMA_UPDATE_SNAPSHOTS=1 and review the diff.",

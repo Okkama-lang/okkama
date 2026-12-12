@@ -49,3 +49,6 @@ describe features the specification marks as not yet runtime-supported.
 required: their behaviour is observed through public modules.
 
 `ocs coverage` writes `coverage/matrix.json` and `coverage/COVERAGE.md`.
+
+`ocs coverage --check` checks that both generated files are current without writing them.
+It checks freshness independently of coverage completeness; `tools/test-python.sh` runs it.

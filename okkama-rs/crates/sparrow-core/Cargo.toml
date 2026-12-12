@@ -31,8 +31,11 @@ host = [
 # `budget::mimalloc_committed`: a memory probe for processes whose allocator
 # is mimalloc (the CLIs); it links against mimalloc's C library.
 mimalloc = []
+# Diagnostic only; ordinary binaries contain no stage hooks or private OS counters.
+sqlite-audit = ["dep:okkama-allocation-counter"]
 
 [dependencies]
+okkama-allocation-counter = { path = "../../tools/allocation-counter", optional = true }
 okkama-devtrace = { path = "../okkama-devtrace" }
 okkama-sparrow = { path = "../okkama-sparrow" }
 okkama-runtime-abi = { path = "../okkama-runtime-abi" }
@@ -87,3 +90,8 @@ missing_debug_implementations = "warn"
 dbg_macro = "warn"
 todo = "warn"
 unimplemented = "warn"
+
+# #7: the blocking-work counter diagnostic needs the host (Tokio, SQLite); the wasm and no-host builds skip it.
+[[example]]
+name = "blocking_counts"
+required-features = ["host"]

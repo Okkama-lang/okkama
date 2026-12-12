@@ -24,12 +24,14 @@ USAGE:
     blade add NAME GIT [MIN]         depend on the package in the git repository
                                      GIT, version MIN or later (default: its
                                      newest tag), and install it; adding NAME
-                                     again with another MIN moves it
+                                     again with another MIN moves it where it
+                                     is declared ([dependencies] or apps' own)
     blade sync                       install exactly what blade.lock records into
                                      pkg/; without blade.lock, resolve and write it
     blade update [NAME...]           resolve NAMEs again, the others staying where
                                      they are; without NAME, everything
-    blade remove NAME                drop a dependency and what only it needed
+    blade remove NAME                drop a dependency (from [dependencies] and
+                                     every app) and what only it needed
     blade build [APP|--all]          compile the project as [build] says, or
                                      the app APP, or each app on its own
     blade run [--no-native] [APP|--all] [-- ARGS...]

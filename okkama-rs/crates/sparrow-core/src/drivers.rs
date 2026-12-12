@@ -72,6 +72,17 @@ pub fn drive(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word) -> bool {
     }
 }
 
+/// #1396: the only drivers that listen without awaiting (`INBOX`: a collection, a stream's completion) settle with
+/// this step: still listed as a waiter of inputs that may run on, so the end's memo is stale. Here, not in `drive`'s
+/// loop, so that the other drivers (channels, events, timers) pay nothing.
+#[inline]
+fn inbox_settles(runtime: &mut Runtime, step: Step) -> Step {
+    if matches!(step, Done(_) | Failed(_)) {
+        runtime.end_changed();
+    }
+    step
+}
+
 fn param(runtime: &Runtime, frame: Word, function: usize, index: usize) -> Word {
     let register = runtime.loaded.program.functions[function].params[index].0;
     tasks::get(frame, REGISTERS + u64::from(register) * 8)
@@ -176,6 +187,7 @@ fn native(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, de
 /// An async native provider: start its request, then poll it on each wake.
 fn native_io(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: usize, native: crate::host::NativeKey, deliver: bool) -> Step {
     use crate::host::Start;
+    let _audit = crate::sqlite_audit::enter(12);
     let started = match runtime.io.requests.get(&frame) {
         Some(&id) => {
             // A cancellation requested before the result is published counts as
@@ -345,9 +357,13 @@ fn intrinsic_step(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
         SelectionItem => selection(runtime, frame, function, deliver),
         GroupWait | ScopeResult => group_wait(runtime, ctx, frame, function, intrinsic == ScopeResult, deliver),
         CollectAll | CollectRace | CollectFirst | TimeoutBefore | TimeoutWithin => {
-            collect(runtime, ctx, frame, function, intrinsic, deliver)
+            let step = collect(runtime, ctx, frame, function, intrinsic, deliver);
+            inbox_settles(runtime, step)
         }
-        StreamCompletion => completion(runtime, ctx, frame, function, deliver),
+        StreamCompletion => {
+            let step = completion(runtime, ctx, frame, function, deliver);
+            inbox_settles(runtime, step)
+        }
         _ => {
             crate::runtime::fatal(unsafe { &mut *ctx }, runtime, format!("intrinsic {intrinsic:?} is not async"));
             Stop

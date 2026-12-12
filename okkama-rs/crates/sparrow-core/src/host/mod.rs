@@ -538,6 +538,7 @@ impl Heap {
         let mut map = MapValue {
             key: repr(entries.first().map(|e| &e.0)),
             value: repr(entries.first().map(|e| &e.1)),
+            building: false,
             entries: Default::default(),
             owned: Default::default(),
         };
@@ -1118,3 +1119,5 @@ mod ext_states_tests;
 
 #[cfg(all(test, feature = "host"))]
 mod ext_async_tests;
+#[cfg(all(test, feature = "host"))]
+mod ext_bytes_tests;

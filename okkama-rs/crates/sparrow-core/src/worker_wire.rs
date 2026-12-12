@@ -265,10 +265,11 @@ fn build(runtime: &mut Runtime, ty: TypeRef, values: &[Word]) -> Word {
             let mut map = MapValue {
                 key: key_kind.repr(),
                 value: Kind::of(program, item).repr(),
+                building: false,
                 entries: Default::default(),
                 owned: Default::default(),
             };
-            for pair in values.chunks_exact(2) {
+            for pair in values.as_chunks::<2>().0 {
                 let k = runtime.key(pair[0], key_kind, key_type.as_ref());
                 map.entries.insert(k, (pair[0], pair[1]));
             }

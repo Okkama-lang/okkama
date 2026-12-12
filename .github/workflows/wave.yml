@@ -44,6 +44,7 @@ jobs:
         # natively, the jit-only and host-only builds clean (#1124), and that suite on i686 too, the 32-bit check (#1131).
         part: [compiler, sparrow, cli, rest, clippy, debug, wasm]
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with:
@@ -122,6 +123,7 @@ jobs:
       SPARROW_CORE_INTERPRET: ${{ matrix.engine == 'sparrow-interp' && '1' || '' }}
     # SQLite 3.41+ for std db/sqlite.
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -180,15 +182,17 @@ jobs:
           bin=conformance/adapters/rust/.target/debug/okkama
           t="--configs sparrow --okkama $bin"; pipeline=""
           if [ -n "$SPARROW_CORE_INTERPRET" ]; then
-            # The interpreter's branch compares its TAP with the JIT's, file by file, and with GC stress.
-            t="--configs sparrow,sparrow-interp,sparrow-interp-gc-stress --okkama $bin"
+            # The interpreter's branch compares its TAP with the JIT's, file by file. GC stress runs in its own
+            # job (gc-stress below), in parallel, so this step is not the wave's critical path.
+            t="--configs sparrow,sparrow-interp --okkama $bin"
           fi
           status=0
           run() {
             name=$1; shift
+            started=$SECONDS
             "$@" > out/corpora/$name.txt 2>&1 || status=1
             {
-              echo "### $name on ${{ matrix.engine }}"
+              echo "### $name on ${{ matrix.engine }}: $((SECONDS - started)) s"
               echo '```'
               sed -n '/^Failures by reason:/,/^$/p' out/corpora/$name.txt | head -40
               tail -2 out/corpora/$name.txt
@@ -217,6 +221,52 @@ jobs:
         if: always()
         run: test "${ocs_status:-1}" = 0 || { echo "::error::conformance cases failed (see the annotations)"; exit 1; }
 
+  gc-stress:
+    # t/ on the interpreter under GC stress (a collection at every safepoint), compared file by file with the
+    # JIT's TAP. It was the longest part of the interpreter's Corpora step (the step took 37 of the wave's 42
+    # minutes, 2026-12-12); in two shards beside the conformance jobs it leaves the critical path.
+    name: GC stress (${{ matrix.shard.name }})
+    if: inputs.suites != 'tests'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - {name: t-gen, paths: t/gen}
+          - {name: t-rest, paths: t/base t/lang t/op t/support}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            conformance/adapters/rust/.target
+          key: wave-ocs-sparrow-interp-${{ hashFiles('okkama-rs/Cargo.lock') }}
+          restore-keys: |
+            wave-ocs-sparrow-interp-
+            wave-ocs-
+      # The binary the conformance jobs' adapter builds: the debug profile, the workspace's default members.
+      - name: Build okkama
+        working-directory: okkama-rs
+        run: |
+          cargo fetch --locked
+          CARGO_TARGET_DIR=../conformance/adapters/rust/.target cargo build --quiet --offline
+      - name: t/ under GC stress
+        run: |
+          python3 tools/t/run.py --configs sparrow,sparrow-interp-gc-stress \
+            --okkama conformance/adapters/rust/.target/debug/okkama --jobs 4 ${{ matrix.shard.paths }} \
+            | tee gc-stress.txt
+          status=${PIPESTATUS[0]}
+          { echo "### t/ under GC stress (${{ matrix.shard.name }})"; echo '```'
+            sed -n '/^Failures by reason:/,/^$/p' gc-stress.txt | head -40; tail -2 gc-stress.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
   language-gate:
     # #1400: the 0.8.0 language gate. It judges the two conformance runs above (sparrow-jit and
     # sparrow-interpreter, one suite tree, one implementation) by contract scope: every case that is
@@ -228,6 +278,7 @@ jobs:
     needs: conformance
     if: always() && inputs.suites != 'tests'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
@@ -289,6 +340,7 @@ jobs:
       matrix:
         toolchain: ["1.97.0", stable]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
@@ -311,6 +363,7 @@ jobs:
   maps:
     name: Code maps current
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:

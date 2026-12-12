@@ -103,6 +103,8 @@ struct Call<'a> {
     stopped: bool,
     scratch: usize,
     shape_start: usize,
+    /// An async export's `prepare`: a byte view read here is copied into the job (#1300's count).
+    preparing: bool,
 }
 
 impl Drop for Call<'_> {
@@ -184,6 +186,7 @@ fn invoke(host: &mut Heap, binding: &Binding, arguments: &[Word], result_require
         public: okk_call { host: &HOST }, host, binding, serial,
         inline: [Slot::default(); 8], overflow: Vec::new(), count: 0,
         views: Vec::new(), checked, failure: None, fault: false, stopped: false, scratch: 0, shape_start,
+        preparing: !result_required,
     };
     let mut stack = [okk_slot::default(); 8];
     let mut overflow = Vec::new();
@@ -283,6 +286,9 @@ unsafe extern "C" fn bytes(call: *mut okk_call, value: okk_slot, data: *mut *con
         let view = call.host.core().byte_view(slot.bits);
         let view = if call.checked { Cow::Owned(view.into_owned()) } else { view };
         *len = view.len();
+        // #1300: a host copy, and in an async prepare the job's own copy of the view.
+        if matches!(view, Cow::Owned(_)) { copied(view.len()); }
+        if call.preparing { copied(view.len()); }
         match view {
             Cow::Borrowed(view) => *data = view.as_ptr(),
             Cow::Owned(view) => {
@@ -311,6 +317,7 @@ unsafe extern "C" fn bytes_new(call: *mut okk_call, data: *const u8, len: usize,
         if output(result).is_err() { return OKK_BAD_SHAPE; }
         if let Err(s) = call.preflight(len, 1) { return s; }
         let data = match input(data, len) { Ok(d) => d, Err(s) => return s };
+        copied(len);
         let slot = Slot { bits: call.host.core_mut().allocate_bytes(data), tag: call.binding.bytes_tag };
         match call.token(slot, OKK_ARRAY) { Ok(s) => { *result = s; OKK_OK }, Err(s) => s }
     }) }
@@ -345,8 +352,49 @@ static HOST: okk_host = okk_host {
     state_new, state_get, state_release, fail, interrupted,
 };
 
+/// #1300: `@byte` values copied on the VM thread for an extension (devtrace `runtime` counters: the copies and their
+/// bytes): host copies, `bytes_new`, and byte views an async `prepare` reads, which its job copies. The retained view
+/// and the adopted block copy nothing.
+fn copied(bytes: usize) {
+    okkama_devtrace::count!("runtime", "extension byte copies on the VM thread", 1);
+    okkama_devtrace::count!("runtime", "extension bytes copied on the VM thread", bytes);
+}
+
+/// What this host offers beyond ABI 1 (#1321), handed to a library's `okkama_extension_attach` by the loader
+/// (`ext::load`), and through `ext::extras`. Revision 1 is the cancellation notification (#1289), revision 2 large
+/// `@byte` values without a copy on the VM thread (#1300). An entry this host knows but cannot offer on a platform or
+/// in a mode stays null: a build without the host has no async calls; `OKKAMA_EXT_CANCEL_WATCH=0` and
+/// `OKKAMA_EXT_BYTES_VIEW=0` (both on by default) offer the table without their entries, so extensions take their
+/// ABI 1 fallbacks (the old-host path, on one binary).
+pub(crate) fn extras() -> &'static okk_extras {
+    static TABLE: std::sync::OnceLock<okk_extras> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let cancel = cfg!(feature = "host") && crate::env_switch::enabled_or("OKKAMA_EXT_CANCEL_WATCH", true);
+        let bytes = crate::env_switch::enabled_or("OKKAMA_EXT_BYTES_VIEW", true);
+        okk_extras {
+            size: std::mem::size_of::<okk_extras>() as u32,
+            revision: OKK_EXTRAS_REVISION,
+            #[cfg(feature = "host")]
+            cancel_watch: cancel.then_some(asynchronous::cancel_watch as _),
+            #[cfg(feature = "host")]
+            cancel_unwatch: cancel.then_some(asynchronous::cancel_unwatch as _),
+            #[cfg(not(feature = "host"))]
+            cancel_watch: { let _ = cancel; None },
+            #[cfg(not(feature = "host"))]
+            cancel_unwatch: None,
+            bytes_retain: bytes.then_some(bytes_retain as _),
+            bytes_release: bytes.then_some(bytes_release as _),
+            bytes_alloc: bytes.then_some(bytes_alloc as _),
+            bytes_finish: bytes.then_some(bytes_finish as _),
+            bytes_discard: bytes.then_some(bytes_discard as _),
+        }
+    })
+}
+
 #[cfg(feature = "host")]
 mod asynchronous;
+#[cfg(all(test, feature = "host"))]
+pub(crate) use asynchronous::TICKER_SERIAL;
 
 pub(crate) fn start(host: &mut Heap, binding: std::rc::Rc<Binding>, arguments: &[Word]) -> Result<Slot, Refusal> {
     #[cfg(feature = "host")]
@@ -378,6 +426,7 @@ mod checked_tests {
                     public: okk_call { host: &HOST }, host, binding: &binding, serial: 1,
                     inline: [Slot::default(); 8], overflow: Vec::new(), count: 0,
                     views: Vec::new(), checked, failure: None, fault: false, stopped: false, scratch: 0, shape_start,
+                    preparing: false,
                 };
                 let context = (&mut call as *mut Call<'_>).cast::<okk_call>();
                 for (word, kind, tag, view_fn) in [

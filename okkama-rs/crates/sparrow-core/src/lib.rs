@@ -58,6 +58,7 @@ pub(crate) mod host;
 pub mod io;
 pub mod intrinsics;
 mod interp;
+mod literals;
 #[cfg(feature = "jit")]
 pub mod jit;
 pub mod natives;
@@ -546,6 +547,10 @@ pub fn run_executable(
             }
             (Error(prefix.to_owned()), rendered)
         });
+        {
+            let _instructions = okkama_devtrace::instruction_span!("runtime drop");
+            drop(runtime);
+        }
         Ok(Ok(Execution::Main(result)))
     }).map_err(ExecutionError::Run)?
 }
@@ -557,6 +562,7 @@ fn configured_runtime(
     worker_command: Vec<std::ffi::OsString>,
     limits: budget::Limits,
 ) -> Result<Box<runtime::Runtime>, Error> {
+    let _instructions = okkama_devtrace::instruction_span!("runtime construction");
     let mut runtime = match program {
         DecodedProgram::Legacy(program) => Box::new(runtime::Runtime::with_limits(program::Loaded::new(program), limits)?),
     };
@@ -586,6 +592,7 @@ fn warn_unimplemented(program: &okkama_sparrow::Program) {
 }
 
 fn execute(runtime: &mut Box<runtime::Runtime>) -> Result<i64, Box<(Error, Option<Uncaught>)>> {
+    let _instructions = okkama_devtrace::instruction_span!("execute inclusive");
     warn_unimplemented(&runtime.loaded.program);
     let result = runtime.run_entry(STACK_BYTES);
     if let Some(report) = runtime.stats_report() {
@@ -1083,6 +1090,8 @@ impl DecodedProgram {
 }
 
 fn decode_runtime(bytes: &[u8]) -> Result<DecodedProgram, okkama_sparrow::CodecError> {
+    crate::startup::enable();
+    let _instructions = okkama_devtrace::instruction_span!("decode and verify SPB");
     okkama_sparrow::decode(bytes).map(DecodedProgram::Legacy)
 }
 
@@ -1181,4 +1190,19 @@ mod feature_tests {
         assert_eq!(runtime.run_entry(64 << 20).unwrap(), 3);
         assert_eq!(runtime.invocations[0].code != 0, cfg!(feature = "jit") && !chosen, "only the JIT publishes code");
     }
+}
+
+/// Native development instruction counters (#1404).
+pub mod startup;
+/// Synchronous measurement hooks compiled out of ordinary runtime builds.
+mod sqlite_audit {
+    #[cfg(feature = "sqlite-audit")]
+    pub(crate) use okkama_allocation_counter::stage as enter;
+    #[cfg(not(feature = "sqlite-audit"))]
+    #[inline(always)]
+    pub(crate) fn enter(_stage: usize) -> Guard { Guard }
+    #[cfg(not(feature = "sqlite-audit"))]
+    pub(crate) struct Guard;
+    #[cfg(not(feature = "sqlite-audit"))]
+    impl Drop for Guard { fn drop(&mut self) {} }
 }

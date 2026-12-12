@@ -886,9 +886,10 @@ out while editing; `okkama lint` still reports it, and a completed std
 documentation wave's missing-docs error still shows.
 
 A file is checked with the other files of its module, as `okkama check`
-takes them: in a blade project, the files `[build] entry` lists (a file it
-does not list is checked alone); outside a project, the files of its
-directory that declare the same module and a name the module's files use,
+takes them: in a blade project, the entries of the program or of an app
+that includes the file (a file no entry lists is checked alone); outside
+a project, the files of its directory that declare the same module and a
+name the module's files use,
 unless two of them declare it or one brings a second `main()`. A sibling's
 error is shown in the sibling.
 ";
@@ -1357,8 +1358,16 @@ fn build_command(args: &[String]) -> Outcome {
         Ok(built) => built,
         Err(report) => return report_failure(report),
     };
-    // Open the destinations only after generation succeeds. Backend errors must
-    // leave a previous artifact intact and must not create an empty bytecode file.
+    // Publish the source map first: a map failure must leave any previous SPB intact.
+    // Devices and other non-regular destinations have no companion map.
+    let regular = std::fs::metadata(output).map_or(true, |metadata| metadata.is_file());
+    if regular {
+        let base = current_dir().unwrap_or_default();
+        if let Err(message) = stack_map::write(Path::new(output), &module, artifact.main(), &base, &stdlib_dir()) {
+            return Outcome::failure(format!("{}okkama: {message}\n", warnings.text), EXIT_IO);
+        }
+    }
+    // Open the destinations only after generation and the map write succeed.
     let directory = Path::new(output).parent().unwrap_or(Path::new(""));
     for (index, file) in artifact.files.iter().enumerate() {
         let path = if index == 0 {
@@ -1369,21 +1378,16 @@ fn build_command(args: &[String]) -> Outcome {
         if let Some(parent) = path.parent().filter(|_| index > 0)
             && let Err(error) = std::fs::create_dir_all(parent) {
                 return Outcome::failure(
-                    format!("okkama: cannot create `{}`: {error}\n", parent.display()),
+                    format!("{}okkama: cannot create `{}`: {error}\n", warnings.text, parent.display()),
                     EXIT_IO,
                 );
             }
         if let Err(error) = std::fs::write(&path, &file.bytes) {
             return Outcome::failure(
-                format!("okkama: cannot write `{}`: {error}\n", path.display()),
+                format!("{}okkama: cannot write `{}`: {error}\n", warnings.text, path.display()),
                 EXIT_IO,
             );
         }
-    }
-    // The places of the instructions, for the stack of a failure under `okkama exec` (#1403).
-    let base = current_dir().unwrap_or_default();
-    if let Err(message) = stack_map::write(Path::new(output), &module, artifact.main(), &base, &stdlib_dir()) {
-        return Outcome::failure(format!("okkama: {message}\n"), EXIT_IO);
     }
     Outcome {
         stdout: String::new(),

@@ -1,0 +1,333 @@
+{
+  "clippy": {
+    "crates": [
+      "okkama-devtrace",
+      "sparrow-core",
+      "sparrow-cli"
+    ],
+    "flags": "--offline -j 4 --all-targets -- -D warnings",
+    "result": "PASS"
+  },
+  "tests": {
+    "devtrace": 14,
+    "sparrow_cli": 16,
+    "sparrow_cli_extensions": 1,
+    "sparrow_core_nonhost_unit": {
+      "passed": 462,
+      "ignored": 4,
+      "filtered_host": 181
+    },
+    "sparrow_core_integration_except_budget": {
+      "targets": 14,
+      "passed": 65
+    },
+    "python_accounting": 4,
+    "t": {
+      "files": 163,
+      "checks": 51334,
+      "engines": [
+        "sparrow",
+        "sparrow-interp"
+      ],
+      "result": "PASS"
+    },
+    "no_default_features_check": "PASS"
+  },
+  "mutations": [
+    "missing codegen interval: red, restored and touched",
+    "count small-int general restart twice: red (2 vs 1), restored and touched",
+    "double-count nested compilation: red, restored and touched",
+    "missing inline entry hook: red, restored and touched"
+  ],
+  "ocs": {
+    "jit": {
+      "mandatory": {
+        "counts": {
+          "BLOCKED": 5,
+          "PASS": 1815
+        },
+        "total": 1820
+      },
+      "command": [
+        "./ocs",
+        "run",
+        "--adapter",
+        "/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404/ocs-release-adapter.json",
+        "--profile",
+        "full-release",
+        "--adapter-env",
+        "OCS_RUST_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404",
+        "-j",
+        "4",
+        "--quiet",
+        "--out",
+        "/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404/ocs-jit"
+      ],
+      "non_pass": [
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "interaction"
+              ],
+              "contract": "STD.NET.TCP"
+            },
+            {
+              "aspects": [
+                "interaction"
+              ],
+              "contract": "STD.NET.STREAM"
+            }
+          ],
+          "id": "L11.tcp.cancelled-read-keeps-data",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        },
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "invalid"
+              ],
+              "contract": "STD.NET.TCP"
+            },
+            {
+              "aspects": [
+                "normal"
+              ],
+              "contract": "STD.NET.FAILURE"
+            }
+          ],
+          "id": "L11.tcp.connection-refused",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        },
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "normal"
+              ],
+              "contract": "STD.NET.TCP"
+            },
+            {
+              "aspects": [
+                "normal"
+              ],
+              "contract": "STD.NET.STREAM"
+            }
+          ],
+          "id": "L11.tcp.echo-round-trip",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        },
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "boundary"
+              ],
+              "contract": "STD.NET.STREAM"
+            }
+          ],
+          "id": "L11.tcp.peer-eof",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        },
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "interaction"
+              ],
+              "contract": "STD.NET.TLS"
+            }
+          ],
+          "id": "L11.tls.cancelled-read-keeps-data",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)",
+            "environment unavailable: tls ()"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        }
+      ],
+      "profile_sha256": "302a831306d3f80f8104ea42fa537da8e8974df2f5acb305e17eca6c51ac7661",
+      "suite_tree_sha256": "3eb281b319dbfa21228602a460f9416c90dac7f316bbf3f9bb4a5e84208b0a7a"
+    },
+    "interp": {
+      "mandatory": {
+        "counts": {
+          "BLOCKED": 5,
+          "PASS": 1815
+        },
+        "total": 1820
+      },
+      "command": [
+        "./ocs",
+        "run",
+        "--adapter",
+        "/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404/ocs-release-adapter.json",
+        "--profile",
+        "full-release",
+        "--adapter-env",
+        "OCS_RUST_TARGET_DIR=/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404",
+        "--adapter-env",
+        "SPARROW_CORE_INTERPRET=1",
+        "--timeout-scale",
+        "4",
+        "-j",
+        "4",
+        "--quiet",
+        "--out",
+        "/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404/ocs-interp"
+      ],
+      "non_pass": [
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "interaction"
+              ],
+              "contract": "STD.NET.TCP"
+            },
+            {
+              "aspects": [
+                "interaction"
+              ],
+              "contract": "STD.NET.STREAM"
+            }
+          ],
+          "id": "L11.tcp.cancelled-read-keeps-data",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        },
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "invalid"
+              ],
+              "contract": "STD.NET.TCP"
+            },
+            {
+              "aspects": [
+                "normal"
+              ],
+              "contract": "STD.NET.FAILURE"
+            }
+          ],
+          "id": "L11.tcp.connection-refused",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        },
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "normal"
+              ],
+              "contract": "STD.NET.TCP"
+            },
+            {
+              "aspects": [
+                "normal"
+              ],
+              "contract": "STD.NET.STREAM"
+            }
+          ],
+          "id": "L11.tcp.echo-round-trip",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        },
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "boundary"
+              ],
+              "contract": "STD.NET.STREAM"
+            }
+          ],
+          "id": "L11.tcp.peer-eof",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        },
+        {
+          "contracts": [
+            {
+              "aspects": [
+                "interaction"
+              ],
+              "contract": "STD.NET.TLS"
+            }
+          ],
+          "id": "L11.tls.cancelled-read-keeps-data",
+          "level": "L11",
+          "mode": "run",
+          "reasons": [
+            "environment unavailable: loopback-network (cannot bind 127.0.0.1: [Errno 1] Operation not permitted)",
+            "environment unavailable: tls ()"
+          ],
+          "status": "BLOCKED",
+          "status_class": "mandatory"
+        }
+      ],
+      "profile_sha256": "302a831306d3f80f8104ea42fa537da8e8974df2f5acb305e17eca6c51ac7661",
+      "suite_tree_sha256": "3eb281b319dbfa21228602a460f9416c90dac7f316bbf3f9bb4a5e84208b0a7a"
+    }
+  },
+  "blocked": [
+    "full host unit tests: sandbox socket permissions; escalation request failed",
+    "budget::runaway_programs_stop_within_their_budgets: baseline #1222 and current both exceed isolated 30s bound; original run stopped after >120s"
+  ],
+  "map_check": "PASS",
+  "ocs_validate": "PASS",
+  "not_run": [
+    "Docker (forbidden in lane)",
+    "quiet wall-time acceptance (coordinator)",
+    "whole ladder perf A/B (no Phase B performance change in this patch)"
+  ]
+}

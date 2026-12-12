@@ -1,4 +1,4 @@
-//! Lowering владения (OIR-1 §7, §19.3): регионы областей, `defer`, `destroy`.
+//! Lowering владения (OIR-2 §7, §19.3): регионы областей, `defer`, `destroy`.
 
 use okkama_compiler::SourceFile;
 use okkama_compiler::ir::{self, InstKind, TermKind};

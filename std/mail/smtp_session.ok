@@ -98,7 +98,8 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock;
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take Timing, SystemClock;
+import "time/clock" take Timing, SystemClock, Instant;
+import "testing/time" take ManualClock;
 import "time/duration" take Duration;
 import "error" take InvalidArgument;
 import "cell" take Cell;
@@ -106,7 +107,8 @@ import "mail/message" as fixtures take ParsedMail;
 import "net/tcp" as test_tcp take TcpListening, TcpListener;
 import "net/tls" as test_tls take TlsServerHandshake, TlsServerPolicy, TlsIdentity;
 import "net/dns" as test_dns take FixedResolution, HostAddresses;
-import "crypto/x509/trust" as test_trust take PemTrustStore, CertificateVerificationFailed;
+import "crypto/x509/trust" as test_trust take PemTrustStore, CertificateVerificationFailed,
+    CertificateFailure;
 import "encoding/utf" as test_utf take Utf8Decoded;
 
 // How the connection is protected.
@@ -692,7 +694,8 @@ hidden object SmtpOpening {
             TcpConnecting(
                 host: settings.host(),
                 port: settings.port(),
-                resolver: settings.resolver()
+                resolver: settings.resolver(),
+                clock: settings.clock()
             ).connection();
         };
         let bounded is Within<TcpConnection> = Within(
@@ -720,7 +723,8 @@ hidden object SmtpOpening {
             origin: TlsClientHandshake(
                 origin: tcp,
                 server: identity,
-                policy: TlsClientPolicy(trust: settings.trust())
+                policy: TlsClientPolicy(trust: settings.trust()),
+                clock: settings.clock()
             ).connection(),
             limit: settings.timeout(),
             clock: settings.clock()
@@ -1655,6 +1659,51 @@ async test "implicit TLS: a refused login closes the connection and the error ho
     test.ok(refusal.contains("535"));
     test.ok(!refusal.contains("secret") && !refusal.contains("AGFkYQ"));
     test.is(await serving, "EHLO localhost\nAUTH PLAIN AGFkYQBzZWNyZXQ=");
+}
+
+// #1460: the TLS step checks the certificate's dates on the session's clock.
+// The test certificate is valid until 2048; on a clock at 2100 it has expired.
+async test "implicit TLS checks the certificate's dates on the clock it is given" {
+    let listener = await test_tcp.TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = SmtpTestServer(
+        listener: listener,
+        script: ["tls:EHLO localhost": "250 test.example\r\n"],
+        implicit: true
+    );
+    let serve is async () is string = server.serve;
+    let serving = spawn serve();
+    let refusal = try {
+        await SmtpConnecting(
+            host: "127.0.0.1",
+            port: listener::Local::port,
+            security: SmtpSecurity.implicit_tls,
+            trust: test_trust.PemTrustStore(SMTP_TEST_CA),
+            clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+        ).session();
+        "connected";
+    }
+    catch failure is SmtpFailure {
+        failure.text();
+    }
+    catch failure is test_trust.CertificateVerificationFailed {
+        match failure {
+            case test_trust.CertificateVerificationFailed.because(reason) {
+                if reason == test_trust.CertificateFailure.expired: "expired" else: "refused";
+            }
+        }
+    };
+    test.is(refusal, "expired");
+    let served = try {
+        await serving;
+    }
+    catch e is Error {
+        "refused";
+    }
+    catch e is NativeFailure {
+        "refused";
+    };
+    test.ok(served != "connected");
 }
 
 async test "TLS is never skipped: no STARTTLS offered, no PLAIN offered, a wrong host name, bytes after the STARTTLS reply" {

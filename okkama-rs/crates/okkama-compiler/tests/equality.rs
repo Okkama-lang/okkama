@@ -424,6 +424,40 @@ fn generic_direct_obligations_are_checked_at_written_and_inferred_instances() {
     refuses(&format!("{COMPARED} role R {{ n() is int; }} object V does R {{ V(); n() is int {{ 1; }} }} main() is int {{ let r is R = V(); Box(value: r); 0; }}"), "R is a role");
 }
 
+/// One message per compared instance (#1463): `let instance is Compared<any> = Compared();` writes the instance in
+/// its annotation and the constructor takes it from there; both are the one instance `Compared<any>`, reported
+/// once, at its first use.
+#[test]
+fn a_compared_instance_is_reported_once() {
+    let decl = "object Holder<T> { has item is T; Holder(:item); } \
+        object Compared<T> { Compared(); equal(a is Holder<T>, b is Holder<T>) is bool { a == b; } }";
+    let found = messages(&format!("{decl} main() is int {{ let bad is Compared<any> = Compared(); let again is Compared<any> = Compared(); 0; }}"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("Generic parameter \"T\" for object \"Compared\" is compared"), "{found:?}");
+    assert!(found[0].ends_with("Cannot compare any and any: Holder.item → any is opaque"), "{found:?}");
+    // Another instance is another error.
+    let two = messages(&format!("{decl} object Other {{ has hidden is any; Other(:hidden); }} \
+        main() is int {{ let a is Compared<any> = Compared(); let b is Compared<Other> = Compared(); 0; }}"));
+    assert_eq!(two.len(), 2, "{two:?}");
+}
+
+/// A recursive error enum is refused once, by the recursion check (#1463); its own type among its payloads is not
+/// a second error. A payload that is not a shown type is still one.
+#[test]
+fn a_recursive_error_enum_is_one_error() {
+    assert_eq!(
+        messages("enum Fail is Error = (plain, nested(inner is Fail)); main() is int { 0; }"),
+        ["Recursive variant \"Fail\" is an error enum; an error cannot contain itself"]
+    );
+    assert_eq!(
+        messages("enum Fail is Error = (plain, nested(inner is Fail), listed(items is @int)); main() is int { 0; }"),
+        [
+            "Recursive variant \"Fail\" is an error enum; an error cannot contain itself",
+            "Payload \"items\" of error enum \"Fail\" has type @int; error payloads are limited to string, int, byte, float, rat, bool and enums with such payloads",
+        ]
+    );
+}
+
 #[test]
 fn generic_obligations_cover_comparison_consumers_and_selected_payloads() {
     for expression in ["a == b", "a != b", "[a].contains(b)", "[a].index_of(b) == Maybe.some(0)", "[a] - [b] == []", "match a { case b { true; } else { false; } }", "Maybe.some(a) == Maybe.some(b)"] {
@@ -498,14 +532,14 @@ fn generic_obligations_include_annotations_without_construction_and_enum_role_si
 
 #[test]
 fn generic_diagnostics_name_first_use_path_and_actionable_span() {
-    let text = "module app v1.0.0; object Holder<T> { has item is T; Holder(:item); } object Compared<T> { Compared(); equal(a is Holder<T>, b is Holder<T>) is bool { a == b; } } main() is int { let bad is Compared<any> = panic \"unused\"; 0; }".to_string();
+    let text = "module app v1.0.0;\nobject Holder<T> { has item is T; Holder(:item); }\nobject Compared<T> { Compared(); equal(a is Holder<T>, b is Holder<T>) is bool { /* é🙂 */ a == b; } }\nmain() is int { let bad is Compared<any> = panic \"unused\"; 0; }".to_string();
     let source = SourceFile::new("diagnostic.ok", text.clone()).unwrap();
     let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
     let errors = analysis::analyze(vec![SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) }]).unwrap_err();
     let error = errors.iter().find(|error| error.message.contains("is compared")).unwrap();
     assert_eq!(&text[error.span.range()], "Compared<any>");
     assert!(!error.unsupported && !error.internal);
-    for part in ["parameter \"T\"", "object \"Compared\"", "Compared.equal", "comparison of Holder<T>", "Holder.item → any", &format!("app:{}..{}", text.find("a == b").unwrap(), text.find("a == b").unwrap() + 6)] {
+    for part in ["parameter \"T\"", "object \"Compared\"", "Compared.equal", "comparison of Holder<T>", "Holder.item → any", "at diagnostic.ok:3:91"] {
         assert!(error.message.contains(part), "{}", error.message);
     }
 }
@@ -584,4 +618,19 @@ fn generic_selected_payload_obligation_retains_the_variant_path() {
 #[test]
 fn a_refused_search_does_not_cascade_into_its_fallback() {
     assert_eq!(messages("main() is int { let xs is @any = [1]; let at = xs.index_of(1) else -1; 0; }"), ["Cannot compare any and any: any is opaque"]);
+}
+
+/// A bare generic constructor on the left takes its type from the right operand, as the right one does from the left
+/// (#1457, DEC-04 symmetric): `Maybe.none == m` checks like `m == Maybe.none`.
+#[test]
+fn a_bare_constructor_on_the_left_takes_the_right_operands_type() {
+    let setup = "let m is Maybe<int> = Maybe.some(1); let e is Maybe<@int> = Maybe.none;";
+    for expression in ["Maybe.none == m", "Maybe.none != m", "(Maybe.none) == m", "Maybe.some(1) == m", "Maybe.some([]) == e",
+        "m == Maybe.none", "Maybe<int>.none == m"] {
+        accepts(&format!("main() is int {{ {setup} let x = {expression}; 0; }}"));
+    }
+    // Two bare constructors still give no type to infer from.
+    refuses("main() is int { let x = Maybe.none == Maybe.none; 0; }", "Cannot infer type arguments for Maybe.none");
+    // A right operand of another type is still a mismatch, not an inference failure.
+    refuses("main() is int { let x = Maybe.none == 1; 0; }", "Cannot infer type arguments for Maybe.none");
 }

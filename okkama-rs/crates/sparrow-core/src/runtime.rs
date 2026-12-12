@@ -206,6 +206,14 @@ pub struct Runtime {
     /// Workers run in this instance, each on a runtime of its own (#1127: `worker_emulated`): always without the
     /// host; with it, for an embedding that asks (the playground's native run), instead of processes.
     pub emulated_workers: bool,
+    /// #1222: the word of each program literal already made, by its instruction, and of each engine text, by
+    /// content (`literals`); every word there is also in `constants`.
+    pub(crate) literals: Box<crate::literals::Literals>,
+    /// #1396: bumped wherever a frame the end proved its own may stop being so (`Runtime::end_changed`): the end's
+    /// memo (`end_memo`) holds for one value of it.
+    pub(crate) end_epoch: u64,
+    /// #1396: the frames the program's end proved its own (`of_the_end`), with its switches and step count.
+    pub(crate) end_memo: Box<crate::tasks::EndMemo>,
 }
 
 /// Budget state of the current run.
@@ -487,6 +495,10 @@ impl Runtime {
         }
         let mut heap = Heap::new(loaded.layouts());
         heap.set_stress(crate::env_switch::enabled("SPARROW_CORE_GC_STRESS"));
+        // #1185: the A/B switch of marking long arrays a slice at a time, read once here.
+        heap.set_mark_slices(crate::env_switch::enabled_or("SPARROW_CORE_MARK_SLICES", true));
+        // #1186: the A/B switch of int arrays as collector leaves.
+        heap.set_smalls(crate::env_switch::enabled_or("SPARROW_CORE_SMALLS", true));
         if crate::env_switch::enabled("SPARROW_CORE_STATS") {
             heap.allocations = Some(Box::default());
         }
@@ -520,6 +532,7 @@ impl Runtime {
             result_pins: Vec::new(),
             channel_packets: Default::default(),
             failed_tasks: Default::default(),
+            literals: Default::default(),
             timers: Vec::new(),
             states: crate::word::FastMap::default(),
             external: vec![None; loaded.program.functions.len()],
@@ -554,6 +567,8 @@ impl Runtime {
             roots: Vec::new(),
             fatal: None,
             uncaught: None,
+            end_epoch: 0,
+            end_memo: Box::new(crate::tasks::EndMemo::new()),
         })
     }
 
@@ -573,6 +588,8 @@ impl Runtime {
     #[inline(never)]
     fn collect_at_safepoint(&mut self, frame: u64, ctx: &Ctx, extra: &[(Word, Repr)]) {
         self.count(|_| "gc collection".into());
+        // #1396: a frame's cell may be reused after this: the end's memo is stale.
+        self.end_changed();
         let started = self.heap.allocations.is_some().then(crate::clock::Instant::now);
         self.prune_spawned();
         #[cfg(feature = "jit")]
@@ -687,6 +704,22 @@ impl Runtime {
             // #1324: with the bytes live extension states declared.
             ("owned Rust and declared native bytes live after the last collection, estimate".to_string(), heap.external_live_bytes as u64),
             ("collections triggered by owned Rust memory".to_string(), heap.external_collections as u64),
+            // #1185: where the heap's memory went, at its most.
+            ("heap pages, peak bytes".to_string(), heap.peaks.page_bytes as u64),
+            ("heap empty pages kept, peak".to_string(), heap.peaks.empty_pages_kept as u64),
+            ("heap large objects, peak bytes".to_string(), heap.peaks.large_bytes as u64),
+            ("heap mark work list, peak bytes".to_string(), heap.peaks.mark_bytes as u64),
+            // #1186: what marking read of arrays, and the arrays it found to hold small ints only.
+            ("collection array elements traced".to_string(), heap.elements_traced),
+            ("collection array elements scanned for smalls".to_string(), heap.elements_scanned),
+            ("arrays marked small".to_string(), heap.smalls_set),
+            // #1186: large builder buffers a resize moved (and the bytes copied), and hinted room unused at finish.
+            ("builder large buffers moved".to_string(), heap.large_moves),
+            ("builder large buffer bytes moved".to_string(), heap.large_bytes_moved),
+            ("builder hinted room unused, elements".to_string(), heap.hinted_unused),
+            ("heap liveness map, peak bytes".to_string(), heap.peaks.liveness_bytes as u64),
+            // #1300: large @byte values extensions hold pinned for their jobs at the end of the run.
+            ("extension @byte bytes pinned".to_string(), heap.pinned_bytes as u64),
         ];
         #[cfg(feature = "jit")]
         let helpers = self.jit.helper_calls();
@@ -728,8 +761,12 @@ impl Runtime {
                     ])
             })
             .collect();
+        // #1396: the end's walks, when it asked any.
+        let end_steps = self.end_memo.steps.get();
+        let end_walks = (end_steps > 0).then(|| (crate::tasks::END_WALK_STEPS_STAT.to_string(), end_steps));
         let mut entries: Vec<_> = stats
             .iter()
+            .chain(end_walks.iter().map(|(k, v)| (k, v)))
             .chain(extra.iter().map(|(k, v)| (k, v)))
             .chain(helpers.iter().map(|(k, v)| (k, v)))
             .chain(allocations.iter().map(|(k, v)| (k, v)))
@@ -1285,7 +1322,7 @@ impl Runtime {
             Integer::Small(n) => Ok(n),
             // Past i64 the result is out of range as surely as within it: the
             // same message the CLIs give for any result outside 0..255 (#1009).
-            Integer::Big(n) => n.to_i64().ok_or_else(|| Error(format!("main() must return an int in 0..255, got {n}"))),
+            Integer::Big(n) => n.to_i64().ok_or_else(|| Error(format!("RuntimeError: main() must return an int in 0..255, got {n}"))),
         }
     }
 
@@ -1377,7 +1414,7 @@ impl Runtime {
             let mut closed = primary;
             if ctx.status == OK {
                 // #1367: the end of the program; what it gives up is never resumed (`tasks::End`, `of_the_end`).
-                let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
+                let mut end = self.end_new();
                 let awaited;
                 (closed, awaited) = self.close_root_awaiting(&mut ctx, primary, &mut end);
                 if awaited {
@@ -1765,10 +1802,11 @@ mod layout_tests {
         assert_eq!(std::mem::size_of::<Runtime>(), PINNED_SIZE, "Runtime's size changed: re-measure the micro A/B");
     }
 
+    // #1404: +8 (5944 → 5952, 6296 → 6304) for the `dev_call` helper's id in `Helpers` (Phase A's jit-calls entries).
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_COLD: usize = 5944;
+    const PINNED_COLD: usize = 5952;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6272;
+    const PINNED_SIZE: usize = 6304;
 }
 
 #[cfg(test)]
@@ -2012,4 +2050,10 @@ mod trace_tests {
             assert_eq!(omitted, u64::from(count) - 8, "{count}");
         }
     }
+}
+
+// #1404: compiled only into diagnostic JIT entries (OKKAMA_DEV=jit-calls).
+#[cfg(feature = "jit")]
+pub extern "C" fn rt_dev_call(_ctx: *mut Ctx, function: u64, closure: u64) {
+    okkama_devtrace::count!("jit-calls", format!("{} {function}", if closure == 0 { "entry" } else { "closure" }));
 }

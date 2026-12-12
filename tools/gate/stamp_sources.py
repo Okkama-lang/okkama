@@ -27,8 +27,9 @@ no one else built there since (#334): a gate from a tree older than #333
 builds into the same volumes without stamping. So every gate `seal`s the
 manifest when it ends, failed or not, and `stamp` compares the seal with
 the build outputs (each output directory, the entries in it, and the
-entries one level below: profiles, `deps`, `build`, `.fingerprint`,
-binaries). An output changed after the seal, or no seal (a gate killed
+entries two levels below (also under target triples): profiles, `deps`, `build`, `.fingerprint`,
+binaries), including Cargo 1.100's nested `build/<crate>/<hash>` outputs.
+An output changed after the seal, or no seal (a gate killed
 before its end, an older manifest), makes every file new: one full
 rebuild instead of a run on stale binaries.
 """
@@ -61,9 +62,11 @@ def save(manifest_path, manifest):
 
 
 def newest_output(directories, skip):
-    """The latest change among the build outputs, two levels down."""
+    """The latest change three levels down, plus nested Cargo build outputs."""
     newest = 0.0
-    for top in directories:
+    pending = [(top, 3) for top in directories]
+    while pending:
+        top, depth = pending.pop()
         try:
             entries = list(os.scandir(top))
         except OSError:
@@ -73,8 +76,12 @@ def newest_output(directories, skip):
                 continue
             newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
             if entry.is_dir(follow_symlinks=False):
-                for inner in os.scandir(entry.path):
-                    newest = max(newest, inner.stat(follow_symlinks=False).st_mtime)
+                # Cargo 1.100 moved deps/fingerprints into build/<crate>/<hash>.
+                # Follow that subtree in full, including build-script outputs.
+                if entry.name == "build" or depth is None:
+                    pending.append((entry.path, None))
+                elif depth > 1:
+                    pending.append((entry.path, depth - 1))
     return newest
 
 

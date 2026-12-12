@@ -6,9 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+# Shared macOS executable linker contract (#1173); unaffected by RUSTFLAGS overrides.
+build = "../../tools/cli-build.rs"
 
 [features]
 allocation-stats = ["dep:okkama-allocation-counter"]
+sqlite-audit = ["allocation-stats", "sparrow-core/sqlite-audit"]
 
 [dependencies]
 okkama-devtrace = { path = "../okkama-devtrace" }

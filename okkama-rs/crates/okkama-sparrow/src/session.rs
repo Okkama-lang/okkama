@@ -158,6 +158,19 @@ pub fn extend(published: &Program, fresh: &Program) -> Result<Program, SessionEr
     let func = |f: FuncRef| FuncRef(maps.functions[f.0 as usize]);
     out.entry = fresh.entry.map(func);
     out.tests = fresh.tests.as_ref().map(|tests| tests.iter().map(|(name, f)| (name.clone(), func(*f))).collect());
+    // Match occurrences: two distinct stubs may share a file and line.
+    let mut sites = HashMap::new();
+    for site in &published.unimplemented {
+        *sites.entry(site).or_insert(0usize) += 1;
+    }
+    for site in &fresh.unimplemented {
+        let remaining = sites.entry(site).or_default();
+        if *remaining == 0 {
+            out.unimplemented.push(site.clone());
+        } else {
+            *remaining -= 1;
+        }
+    }
     out.module = fresh.module.clone();
     out.version = fresh.version.clone();
     Ok(out)

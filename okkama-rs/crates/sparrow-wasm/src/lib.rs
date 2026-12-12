@@ -562,7 +562,7 @@ function f2 "host" native "runtime/system@1::system_host_name/0" {
         assert_eq!(seven["output"][0]["stream"], "stdout");
         let wide = ran(&spb("    0: const r1, int 300\n    1: ret r1\n"), "{}");
         assert_eq!(wide["exit"], 1);
-        assert_eq!(wide["report"], "main() must return an int in 0..255, got 300\n");
+        assert_eq!(wide["report"], "RuntimeError: main() must return an int in 0..255, got 300\n");
         assert_eq!(wide["uncaught"], Value::Null);
         assert_eq!(wide["output"], json!([]));
     }

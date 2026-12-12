@@ -264,7 +264,8 @@ fn dispatch_537_builders_reuse_grow_and_trace_all_element_reprs() {
                     }
                     assert_eq!(event(&rt, "exec builder.new"), if plain { 6 } else { 0 });
                     assert_eq!(event(&rt, "exec builder.finish"), if plain { 3 } else { 0 });
-                    assert_eq!(helper(&rt, "builder_new"), if plain { 0 } else { 6 });
+                    // #1186: a JIT builder of a numbered site comes from `builder_learned`.
+                    assert_eq!(helper(&rt, "builder_new") + helper(&rt, "builder_learned"), if plain { 0 } else { 6 });
                     assert_eq!(helper(&rt, "builder_finish"), if plain { 0 } else { 3 });
                 }
             }
@@ -292,7 +293,7 @@ fn dispatch_537_map_lengths_btree_persistent_shared() {
                     assert_eq!(entries.is_persistent(), persistent);
                     for _ in 0..2 {
                         let map = rt.heap.allocate_payload(Box::new(crate::ops::MapValue {
-                            key: Repr::Int, value: Repr::Int, entries: entries.clone(), owned: None.into(),
+                            key: Repr::Int, value: Repr::Int, building: false, entries: entries.clone(), owned: None.into(),
                         }));
                         let result = rt.run_function_with(0, &[map], 1 << 24).unwrap();
                         assert_eq!(word::small_value(result), Some(length as i64));

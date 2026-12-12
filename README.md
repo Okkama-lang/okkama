@@ -45,7 +45,7 @@ Okkama is general-purpose. It is designed with backend engineers in mind, especi
 
 ## Install
 
-Prebuilt packages for **macOS (Apple Silicon and Intel)** and **Linux x86_64**
+Prebuilt packages for **macOS 12 Monterey or newer (Apple Silicon and Intel)** and **Linux x86_64**
 are on the [Releases](https://github.com/Okkama-lang/okkama/releases) page:
 tagged versions and a rolling `nightly` built from `develop`. Each package
 contains `okkama`, `sparrow`, `blade`, the standard library and the host
@@ -73,7 +73,7 @@ Every file has a `.sha256` next to it. The macOS packages are not signed yet:
 open the `.pkg` with right-click → *Open*, and for an archive downloaded in a
 browser run `xattr -dr com.apple.quarantine okkama-*` once.
 
-**From source** (Rust 1.97+):
+**From source** (Rust 1.97+; macOS requires 12.0 or newer):
 
 ```sh
 git clone https://github.com/Okkama-lang/okkama.git && cd okkama

@@ -15,6 +15,8 @@ const c: i64 = 0;
 const a: i64 = 0;
 const out: i64 = 0;
 const result: i64 = 0;
+// Named like the generated `okkama_extension_attach`'s parameter would be without its prefix (#1321).
+const extras: i64 = 0;
 // A blanket trait whose method has a std trait method's name (`ToOwned::to_owned`).
 trait Clash { fn to_owned(&self) -> u8 { 0 } }
 impl<T: ?Sized> Clash for T {}

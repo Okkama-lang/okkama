@@ -3,7 +3,7 @@ name = "okkama-ext"
 description = "Rust SDK for Okkama native extensions (C ABI 1)"
 # The SDK's own version (#1238), apart from the toolchain's (workspace) and the wire ABI's (OKKAMA_EXT_ABI);
 # docs/extensions.md lists which Okkama releases each SDK version was tested with.
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 # The SDK's MSRV, stated here and not inherited, so that the toolchain's MSRV cannot move it (#1238).
 rust-version = "1.97"
@@ -21,7 +21,10 @@ publish = false
 ext-abi = 1
 
 [dependencies]
-okkama-ext-abi = { version = "0.1.0", path = "../okkama-ext-abi" }
+okkama-ext-abi = { version = "0.1.1", path = "../okkama-ext-abi" }
 # Exact: the macros' output calls this crate's hidden `__private` module.
-okkama-ext-macros = { version = "=0.1.0", path = "../okkama-ext-macros" }
+okkama-ext-macros = { version = "=0.1.1", path = "../okkama-ext-macros" }
 num-bigint = "0.4.8"
+
+# The standalone SDK owns its lint policy; workspace unsafe_code = "forbid" does not fit its FFI.
+[lints]

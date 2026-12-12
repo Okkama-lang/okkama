@@ -426,7 +426,7 @@ fn plan<'a>(runtime: &mut Runtime, interp: *mut Interp, function: usize) -> Resu
 }
 
 fn make_plan(runtime: &mut Runtime, interp: &mut Interp, function: usize) -> Result<Plan, String> {
-    let Runtime { loaded, heap, constants, .. } = runtime;
+    let Runtime { loaded, heap, constants, literals, .. } = runtime;
     let program = &loaded.program;
     let source = &program.functions[function];
     let kinds = &loaded.functions[function].kinds;
@@ -448,21 +448,13 @@ fn make_plan(runtime: &mut Runtime, interp: &mut Interp, function: usize) -> Res
             I::Const { value, .. } => Prep::Word(match value {
                 Constant::Int(text) => {
                     let n: num_bigint::BigInt = text.parse().map_err(|_| "invalid integer constant".to_string())?;
-                    let word = heap.big(n);
-                    if word & 1 == 0 {
-                        constants.push((word, Repr::Int));
-                    }
-                    word
+                    literals.int(heap, constants, function, pc, n)
                 }
                 Constant::Bool(b) => Word::from(*b),
                 Constant::Byte(b) => Word::from(*b),
                 Constant::Char(c) => Word::from(u32::from(*c)),
                 Constant::Float(bits) => *bits,
-                Constant::Str(text) => {
-                    let word = heap.allocate_text(text);
-                    constants.push((word, Repr::Ref));
-                    word
-                }
+                Constant::Str(text) => literals.text(heap, constants, function, pc, text),
             }),
             other if crate::program::generic(other) || crate::program::failure_or_region(other) => {
                 let (mut uses, mut def) = (Vec::new(), None);
