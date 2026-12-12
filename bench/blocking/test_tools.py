@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Measurement guard: child outcome/output must survive the counter wrapper."""
+import os
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 from run import fields
 
-HELPER=Path('/Volumes/SamsungSSD/stuff/okkama-work/t-0710-7/blocking/macos-count')
+# The macOS counter helper that `run.py prepare` builds under the target dir; without it (CI, Linux) the
+# measurement guard has nothing to test and is skipped.
+TARGET=Path(os.environ.get('CARGO_TARGET_DIR', Path(__file__).resolve().parents[2]/'okkama-rs'/'target'))
+HELPER=Path(os.environ.get('BLOCKING_COUNT_HELPER', TARGET/'blocking'/'macos-count'))
 
+@unittest.skipUnless(sys.platform == 'darwin' and HELPER.exists(), 'needs the macOS counter helper from run.py prepare')
 class CounterWrapper(unittest.TestCase):
     def test_counts_and_preserves_success_stdout_and_failure(self):
         for command,code,stdout in [(['/usr/bin/true'],0,''),(['/usr/bin/false'],1,''),

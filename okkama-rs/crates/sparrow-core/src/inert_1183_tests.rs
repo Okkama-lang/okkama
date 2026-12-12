@@ -252,6 +252,41 @@ fn a_map_builder_is_walked_every_time_and_never_indexed() {
     assert_eq!(runtime.resource_graph(&[builder], None), vec![vault]);
 }
 
+/// A region (or packet, or lent holder) is an array written in place. With eager regions (the interpreter,
+/// `SPARROW_CORE_PLAIN`) a walk meets one through a field of region type: it is walked every time, never indexed,
+/// summarized or made inert, and a member added later is found by the next walk.
+#[test]
+fn a_region_met_by_a_walk_is_walked_every_time_and_never_inert() {
+    let mut runtime = runtime();
+    let region = runtime.heap.allocate_array(Repr::Ref, &[UNBOUND; 1 + REGION_SLOTS]);
+    assert!(runtime.heap.region_shaped(region));
+    assert!(!runtime.heap.inert_eligible(region), "a region is eligible");
+    let holder = runtime.heap.allocate_array(Repr::Ref, &[region]);
+    for _ in 0..3 {
+        assert!(runtime.resource_graph(&[holder], Some(region)).is_empty());
+    }
+    assert_eq!(runtime.heap.header_of(region) & (heap::INERT | heap::SUMMARY), 0);
+    assert!(!runtime.resources.structure.contains_key(&region), "a region was indexed");
+    // A member after those walks: region_push asserts the region is not inert, and the next walk finds it.
+    let vault = vault(&mut runtime);
+    runtime.region_add(region, vault, true);
+    assert_eq!(runtime.resource_graph(&[holder], Some(region)), vec![vault]);
+    // Full: four slots and the overflow `RegionValue` in slot 0.
+    for _ in 0..REGION_SLOTS {
+        let more = runtime.heap.object_new(0, &[crate::word::small(2).unwrap()]);
+        runtime.created(0, more);
+        runtime.region_add(region, more, true);
+    }
+    assert_ne!(runtime.heap.field(region, 0), UNBOUND, "no overflow yet");
+    assert!(runtime.heap.region_shaped(region) && !runtime.heap.inert_eligible(region));
+    // The slots' members are found; the overflow is an in-place payload the walk does not enter (as before #1183).
+    assert_eq!(runtime.resource_graph(&[holder], Some(region)).len(), REGION_SLOTS);
+    // A value array of the same length is no region.
+    let text = runtime.heap.allocate_text("leaf");
+    let five = runtime.heap.allocate_array(Repr::Ref, &[text; 1 + REGION_SLOTS]);
+    assert!(!runtime.heap.region_shaped(five) && runtime.heap.inert_eligible(five));
+}
+
 /// The two `Repr` bytes leave room for the flag: a map is no bigger.
 #[test]
 fn the_building_flag_fits_in_the_padding() {
