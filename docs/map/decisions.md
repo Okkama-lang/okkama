@@ -4,6 +4,38 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Blocking native execution: research only (#7, owner D-7(a), 2026-12-12)
+
+- Release 0.7.10 schedules measurements and an approval plan; implementation remains HOLD. PostgreSQL and
+  server databases keep priority. The historical 2026-11-08/09 ownership, fairness and cancellation rules stand.
+- No migration of an active SQLite prepare/step/fetch, no transparent replay after interrupt. Keep the
+  connection-owned worker, 50 µs spin and PREFETCH_FIRST_PAGE=false. Counter instrumentation is the only
+  runtime change authorized by this investigation. A standalone scheduling probe is not a VM inline A/B.
+- Plan and the owner questions: `/Volumes/SamsungSSD/stuff/okkama-docs/docs/design/7-inline-first-plan.md`.
+  Static short-class admission, call-history prediction and worker-first improvements are alternatives for
+  approval, not adopted execution policies. A prefetch=true diagnostic also needs separate authorization
+  under D-7(a)'s narrower runtime-edit boundary.
+## macOS 12 is set per package, not workspace-wide (#1446, 2026-12-12; settled by me, within #1173)
+
+- The owner's #1173 contract stands: okkama, sparrow and blade ship with minos 12.0 and chained fixups.
+- `tools/cli-build.rs` sets `MACOSX_DEPLOYMENT_TARGET=12.0` with `cargo:rustc-env`, so only the three CLI
+  packages' rustc (their bins and tests) links for 12.0. No `[env]` deployment target in `.cargo/config.toml`:
+  it reached host proc-macro dylibs, which a 12.0 target links with chained fixups by default, and the CLT
+  linker's output then fails to `dlopen` (mis-aligned LINKEDIT string pool). Other crates, C dependencies built
+  by `cc` and proc-macros keep rustc's default target (11.0 arm64, 10.12 x86_64), as before #1173.
+- Rejected: `-no_fixup_chains` for proc-macros (no per-crate-type hook in cargo for third-party crates);
+  setting the variable only in release/package scripts (plain `cargo build` would ship 11.0 binaries); a
+  `-mmacosx-version-min` link-arg for bins (relies on the driver's last-flag-wins over rustc's own flag).
+
+## One library, one extension: identity is the `dlopen` handle (#1443, 2026-12-12; settled by me)
+
+- `ext::load` caches by canonical path as before; behind it the loader keeps one answer per `dlopen` handle, so
+  every path to one file (repeated, symlink, hard link) yields the same `Extension` (same `exports` Arc) and
+  `same_descriptor` binds it once. The handle, not device+inode: it is what the OS itself treats as one library
+  and the identity #1321's attach already uses.
+- Two different files (a copy) are two extensions; a symbol both export still fails with
+  "duplicate extension symbol S in two extensions", text unchanged.
+
 ## macOS startup: chained fixups only (#1173, owner, 2026-12-12)
 
 - The ~14.9M retired-instruction gap above empty Rust+mimalloc is mostly dyld work: ~11.2M extra binding and
@@ -26,6 +58,29 @@ the session's memory; older rulings live in the commits and tickets named.
   verification are recorded in state.md, separately from the earlier attribution prototypes.
 
 
+## Memory: the mark work list and compiled units' contexts (#1185, 2026-12-12; Fable's design §5, implementer)
+
+- Footprint is the figure of record; RSS only at memory-pressure level 1. Each kept lever has a process switch read
+  once (heap construction, the first JIT), so the quiet-window A/B runs one binary.
+- Marking takes a long array (more than 256 traced elements) or builder buffer 256 elements at a time, once the
+  work list is empty (`Marker::slices`). The list had held every element of every live array at once, and the heap
+  kept that capacity (08-roles 2 MB, 11-ownership 1 MB). What is marked is unchanged; only the order is.
+  `SPARROW_CORE_MARK_SLICES=0` traces arrays whole.
+- A compiled unit keeps its `CompiledCode` (`Unit::code`) and the names its relocations use. The rest of its
+  Cranelift context (CLIF, analyses, the register allocator's scratch) is dropped right after codegen, on the thread
+  that built it. Speculated units can wait the whole run, and their contexts were most of the compile worker's cost
+  (bench/startup cli.ok: 27.2 → 19.6 MB). `SPARROW_CORE_KEEP_UNIT_CONTEXT=1` keeps them.
+- Rejected with numbers (Fable's levers 1 and 2). An idle compile worker retiring after 50 ms (`IDLE_MS`) never
+  fires in a cold ladder run, and on 04-bigint it cost +3.7 MB of footprint: the thread's pages were abandoned and
+  the dropped units were compiled again on the VM thread. At 1 to 5 ms it saved up to 0.9 MB on some programs and
+  added up to 14% instructions on others. Keeping empty pages by the last cycle's page use (instead of a threshold)
+  changed nothing on the ladder, because the programs that keep empty pages use as many again.
+- Also measured and not taken: mimalloc options (purge delay, page retention, v2 instead of v3); `mi_collect` on the
+  worker or the VM thread after compiles; in-place growth of large builder buffers in reserved address space (the
+  moved buffers' memory is reused, so the peak did not change). `COLLECTION_FLOOR` stays at the owner's 4 MB (#920);
+  2 MB would give −1 to −2 MB.
+- On a plain build, 00-hello's RSS is mostly pages of the binary: RSS minus footprint is about 4 MB there, and about
+  1.3 MB on the PGO build. The ≤ 5 MB target therefore depends on which binary is measured (D-1185, owner).
 
 
 ## Every may-reach-identity test through `interesting` (#1444, 2026-12-12; Fable's design §8a, implementer)
@@ -43,6 +98,28 @@ the session's memory; older rulings live in the commits and tickets named.
   scan; `message_identities` runs the old filter too and compares; the stop walk checks each inert container it
   skips.
 
+## The end's walk remembers what it proved, for one epoch (#1396, 2026-12-12; Fable's design §13d, implementer)
+
+- `of_the_end` keeps the frames a true verdict walked (`tasks::EndMemo`, boxed in the cold part of `Runtime`) and
+  stops a later walk at the first of them. Valid while `Runtime::end_epoch` and the end's `from` stay; a false
+  verdict is never kept (#1411). `publish`, `listen`, `settle` and `schedule`'s loop are not touched.
+- The epoch is bumped (`Runtime::end_changed`) in exactly these places: `remove_waiter`; `Runtime::abandon`, the one
+  way to set ABANDONED (forget_abandoned, abandon_spawned, await_root_destroy, the root closer's close of a running
+  Future in failures.rs); when an `INBOX` driver settles (`drivers::inbox_settles`, on the arms of the collections and
+  the stream completion, the only drivers that set INBOX: Fable placed it in `drive`'s loop; moved there because the
+  flag test cost the channel cell +0.6% instructions); every collection
+  (`collect_at_safepoint`, the only collection of a run); `Runtime::end_new`, the one way the runtime makes an `End`.
+  Adding a waiter bumps nothing: only the end's own frames run during the end.
+- The three direct `settle` calls in tasks.rs cannot settle a frame still listed as another frame's waiter:
+  `settled_new` settles a fresh Future; `complete_action` (and `finish_inputs`' publish) settles a body frame that is
+  running, so its await is over (woken by `publish`, which empties the awaited Future's list) or was left by
+  `deliver_cancel` (`remove_waiter`); `cancel` of a COLD Future settles one that never ran. No fourth bump.
+- The memo is also keyed by the end's `from`, so an `End` made by hand (the tests) cannot reuse another end's set.
+- `SPARROW_CORE_END_MEMO=0`: the walk of #1394 (the single-binary A/B). `SPARROW_CORE_CHECK_END` (default on in a
+  debug build): every memo hit is followed by the full walk, which must agree, or the runtime panics with the frame
+  and the epoch. The CLI's root-cleanup and REPL harnesses set it to 1, so the gate profile checks too.
+- `SPARROW_CORE_STATS` line `end walk steps` (`tasks::END_WALK_STEPS_STAT`): frames the end's walks examined, the
+  cross-check's not counted.
 ## INERT: header bit 30 for empty structure indexes (#1183, 2026-12-12; Fable's design and CP0 verdict, implementer)
 
 - `heap::INERT` (1 << 30): the container reaches no identity and never will. `Heap::set_inert` is the bit's only
@@ -59,6 +136,9 @@ the session's memory; older rulings live in the commits and tickets named.
 - A map builder is a `MapValue` with `building`: a walk pushes its values every time and never indexes,
   summarizes or marks it, and the walk is not plain (no packet over what `mbuilder.put` still writes, as over a
   buffer). This also closes the stale-index hole a builder had before.
+- A region, packet or lent holder (`Heap::region_shaped`) met by a walk through a field of region type (eager
+  regions: the interpreter, `SPARROW_CORE_PLAIN`) is walked every time and never indexed, summarized or inert
+  (fix of 2026-12-12, found by the region tripwire in the interpreter-only build).
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 
@@ -77,6 +157,28 @@ the session's memory; older rulings live in the commits and tickets named.
 - A callee that fails to compile or define is left out of the batch and fails at its own first call.
 - `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) stays off by default until the coordinator's quiet-window
   ladder A/B; `Jit`'s size is kept (state boxed) so the default-off merge needs no micro A/B.
+## Cancellation notification: `okk_extras` revision 1 (#1289, 2026-12-12; owner D-1289 a, design Fable's 0710 note §13b)
+
+- Entries `cancel_watch(cancel, notify, data)` and `cancel_unwatch(cancel)`, signatures and comments as §13b, with a
+  typedef `okk_notify` (same C type). A null `notify` or `cancel` returns `OKK_RANGE`. Offsets asserted (8, 8+P).
+- Host (`host/native_ext/asynchronous.rs`): `Cancellation` gains `Mutex<Listener>`; `request()` (the cancel closure,
+  `Pending::drop`) sets the flag and fires; `notify` runs only under that lock, so `cancel_unwatch` cannot return while
+  it runs (stress test; the mutation "notify outside the lock" fails it). `Job::execute` drops any registration left
+  when execute returns. Run interruption: one process ticker thread (`sparrow-ext-cancel`, 2 ms), only for watched
+  calls of runs with an interrupt flag, sleeping on a condvar otherwise; devtrace `extension cancel ticker`. If the
+  thread cannot start, `cancel_watch` answers UNSUPPORTED.
+- Fable's review (2026-12-12): accepted with two contract additions, done. `notify` must not call `cancel_watch` or
+  `cancel_unwatch` (it runs under the registration's lock); the host refuses them from inside a `notify` (a
+  thread-local flag: `OKK_RANGE` and nothing) instead of hanging; `OKK_RANGE` is listed among `cancel_watch`'s
+  statuses. The null rule (`OKK_RANGE`) and the #1321 SDK header-size fix were accepted.
+- `OKKAMA_EXT_CANCEL_WATCH=0` (default on): the host offers revision 1 with both entries null (rule 1, "in a mode"),
+  so the old-host path runs on one binary (tests, the coordinator's A/B).
+- SDK (`watch.rs`): `Entry::sync` registers with the host when both entries are present and OK comes back, else with
+  the watcher thread; registration runs without the entry's state lock (the host may notify inside `cancel_watch`
+  and holds its lock while notifying; lock order: the entry's `via`, the host's, the entry's state). Public API
+  unchanged. The SDK reads the extras header through `u32` reads and accepts a table of 8 bytes or more aligned
+  for `u32`, never `size_of::<okk_extras>()` (that grew with revision 1).
+
 ## Extension ABI evolution: optional `okkama_extension_attach` and `okk_extras` (#1321, 2026-12-12; owner option 1, contract Fable's 0710 architecture note §13a)
 
 - ABI 1 stays (descriptor, `okk_host`, callbacks, number 1). An extension may export
@@ -124,6 +226,21 @@ the session's memory; older rulings live in the commits and tickets named.
 - Not equal counts by design: the JIT still makes the literals of code it compiles but never runs (an inlined callee
   on a cold branch, a closure entry compiled ahead) and its engine texts ahead; the interpreter only those of the
   functions it calls. The bound is the number of distinct literals, not of sites.
+## #7 inline-first of blocking native work: HOLD, investigation before any code (owner, 2026-11-08 and 2026-12-12)
+
+- Stays in the backlog (2026-11-08): PostgreSQL and server databases come first. The 2026-11-09 review of the
+  proposal is the contract: a SQLite progress callback interrupts a running `sqlite3_step()`, it does not
+  suspend it, so no operation may be migrated to another thread mid-flight and no interrupted statement may
+  be replayed transparently (writes, transaction state, side effects and row iteration are not restored by a
+  restart). Cancellation, interrupt lifetime, statement/cursor lifetimes, exact error propagation, autocommit
+  reporting and cleanup after a cancelled success must all be preserved; `L11.sqlite.throughput-lifetime`
+  pins the fetch cancellation point.
+- Owner, 2026-12-12 (D-7 a): an investigation and a plan in 0.7.10; nothing is built without approval.
+  Preferred direction is cheaper dispatch (reply and publication inside the existing
+  per-connection thread), with fully inline execution as a diagnostic experiment only and connection
+  ownership migration at idle boundaries as research.
+- The code-side investigation and the measurement protocol are in `docs/inline-first-7.md`. No runtime, std
+  or conformance change has been made for #7.
 
 ## Migrating off role equality (#1351, 2026-12-12; owner contract #1348, choices settled by me)
 
@@ -558,6 +675,8 @@ Choices the owner's specification left open, settled in the implementation:
 - Known cost: the end's scheduler walks a resumed frame's chain at each resume, so unwinding a recursion d deep in a
   destroy of the end costs O(d²) hops in all (16 000 deep: 1.8 s against 0.8 s in `main`; 4 000: 0.37 s). No memo:
   a waiter can leave a running child (cancellation, `within`), which only a walk sees. Ticket #1396 (Hotfixes TBD).
+- 2026-12-12, #1396: the cost is gone: the walk keeps what it proved for one epoch, bumped where a verdict can turn
+  (see "The end's walk remembers what it proved", above); `publish` is untouched.
 
 ## A finished Future a close keeps takes what its result borrows of that close (#1357; 2026-12-10, owner's rule of 2026-12-06, Fable's design 2 §4)
 

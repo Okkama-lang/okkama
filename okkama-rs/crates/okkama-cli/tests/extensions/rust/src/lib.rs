@@ -65,7 +65,22 @@ fn extras_text() -> String {
 #[native] fn host_extras() -> String { extras_text() }
 #[native(blocking)] fn host_extras_blocking() -> String { extras_text() }
 
+// #1289: a memcached-style call frozen in a socket read that never gets an answer; only the cancellation's
+// callback, which shuts the socket down, releases it. The counters tell who told it: the host or the SDK's watcher.
+#[native(blocking)] fn frozen(cancel: &okkama_ext::Cancel) -> i64 {
+    use std::{io::Read, net::{Shutdown, TcpListener, TcpStream}};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (_silent, _) = listener.accept().unwrap();
+    let shut = stream.try_clone().unwrap();
+    let _guard = cancel.on_cancel(move || { let _ = shut.shutdown(Shutdown::Both); });
+    let _ = stream.read(&mut [0u8; 1]);
+    0
+}
+#[native] fn watcher_threads() -> i64 { okkama_ext::__private::watcher_threads() as i64 }
+#[native] fn host_watches() -> i64 { okkama_ext::__private::host_watches() as i64 }
+
 extension!("rust_sample", [add, negate, floating, byte_copy, character, text_copy, bytes_copy, integers, bytes_owned,
     dictionary, nested, maybe, big, failure, panic_sync, not_finite, create, read, increment, release, drops, alias,
     image, close, image_drops, finish_job, held_image, borrowed, uppercase, shared, panic_async, fail_async, host_extras,
-    host_extras_blocking], states: [Counter, Image]);
+    host_extras_blocking, frozen, watcher_threads, host_watches], states: [Counter, Image]);

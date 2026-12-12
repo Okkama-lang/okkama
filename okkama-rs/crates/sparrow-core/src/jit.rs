@@ -347,6 +347,8 @@ impl Jit {
         let isa = target("speed")?;
         // #1205: both read through `env_switch`, so a value they cannot read is an error, not the default.
         let compile_threads = crate::env_switch::count("SPARROW_CORE_COMPILE_THREADS", 64).map_err(Error)?;
+        // #1185: the A/B switch of dropping a compiled unit's Cranelift context.
+        let _ = KEEP_UNIT_CONTEXT.set(crate::env_switch::enabled("SPARROW_CORE_KEEP_UNIT_CONTEXT"));
         let reloads = match crate::env_switch::choice("SPARROW_CORE_RELOADS", &["always", "never"]).map_err(Error)? {
             Some(0) => ReloadPolicy::Always,
             Some(_) => ReloadPolicy::Never,
@@ -896,6 +898,9 @@ struct Unit {
     version: Version,
     id: FuncId,
     context: cranelift_codegen::Context,
+    /// #1185: the machine code, taken out of `context` after codegen, which then keeps only the names its
+    /// relocations use (`SPARROW_CORE_KEEP_UNIT_CONTEXT=1`: the code stays in the whole context).
+    code: Option<cranelift_codegen::CompiledCode>,
     call_sites: [u64; 3],
     clif: Option<(usize, usize)>,
     started: Option<std::time::Instant>,
@@ -930,6 +935,15 @@ fn codegen(jit: &Jit, unit: &mut Unit, symbol: &str) -> Result<(), Error> {
 fn codegen_with(isa: &dyn cranelift_codegen::isa::TargetIsa, unit: &mut Unit, symbol: &str) -> Result<(), Error> {
     // The text `define_function` gave a Cranelift error.
     unit.context.compile(isa, &mut Default::default()).map_err(|e| Error(format!("{symbol}: Compilation({:?})", e.inner)))?;
+    // #1185: a compiled unit may wait for its call the whole run (speculated, or parked by a batch). It keeps its
+    // machine code and the names its relocations use; the CLIF and Cranelift's scratch go now, on the thread that
+    // made them (the register allocator's context keeps the size of the function it allocated).
+    if !KEEP_UNIT_CONTEXT.get().copied().unwrap_or(false) {
+        unit.code = unit.context.take_compiled_code();
+        let params = std::mem::replace(&mut unit.context.func.params, cranelift_codegen::ir::function::FunctionParameters::new());
+        unit.context = cranelift_codegen::Context::new();
+        unit.context.func.params = params;
+    }
     Ok(())
 }
 
@@ -1134,7 +1148,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     }
     let unoptimized = jit.unoptimized_isa.is_some() && jit.unoptimized.has(symbol);
     let symbol = symbol.to_string();
-    Ok(Emitted::Unit(Unit { function, captures, version, id, context, call_sites, clif, started, marks, dump, unoptimized, symbol, lazy }))
+    Ok(Emitted::Unit(Unit { function, captures, version, id, context, code: None, call_sites, clif, started, marks, dump, unoptimized, symbol, lazy }))
 }
 
 /// #1147: the second half of a compile: the compiled unit's code defined, finalized, registered and published.
@@ -1147,7 +1161,7 @@ fn install(runtime: &mut Runtime, unit: Unit) -> Result<u64, Error> {
 fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, Error> {
     let alignment = code_alignment(&runtime.jit, &unit);
     define(&mut runtime.jit, &unit, alignment)?;
-    let Unit { function, captures, version, id, context, call_sites, clif, started, mut marks, dump, lazy, .. } = unit;
+    let Unit { function, captures, version, id, context, code, call_sites, clif, started, mut marks, dump, lazy, .. } = unit;
     let profiling = runtime.jit.profile.is_some();
     macro_rules! mark {
         () => {
@@ -1161,8 +1175,8 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     let Runtime { loaded, jit, invocations, stats, .. } = runtime;
     let source = &loaded.program.functions[function];
     let symbol = source.symbol.as_str();
-    let compiled = context.compiled_code().expect("compiled function");
-    let (maps, fp_to_sp) = stack_maps(&context);
+    let compiled = compiled_of(&code, &context);
+    let (maps, fp_to_sp) = stack_maps(compiled);
     jit.largest_frame = jit.largest_frame.max(fp_to_sp);
     let size = compiled.code_info().total_size;
     mark!();
@@ -1176,9 +1190,9 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     }
     // Riders are registered now and published at their first call (`take_parked`).
     for rider in riders {
-        let (maps, fp_to_sp) = stack_maps(&rider.context);
+        let (maps, fp_to_sp) = stack_maps(rider.compiled());
         jit.largest_frame = jit.largest_frame.max(fp_to_sp);
-        let size = rider.context.compiled_code().expect("compiled function").code_info().total_size;
+        let size = rider.compiled().code_info().total_size;
         let address = jit.module.get_finalized_function(rider.id) as u64;
         okkama_devtrace::event!("jit", "code placed", fn = rider.symbol.as_str(), address = format!("{address:#x}"), bytes = size, rider = true);
         register_code(&mut jit.maps, &mut jit.ranges, address, size, fp_to_sp, maps);
@@ -1251,8 +1265,8 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
 /// #457: a compiled unit's code defined in the JIT module, to be finalized with its batch. A machine frame over the
 /// limit is the unit's error, found before anything is defined.
 fn define(jit: &mut Jit, unit: &Unit, alignment: u64) -> Result<(), Error> {
-    let compiled = unit.context.compiled_code().expect("compiled function");
-    let (_, fp_to_sp) = stack_maps(&unit.context);
+    let compiled = unit.compiled();
+    let (_, fp_to_sp) = stack_maps(compiled);
     // The prologue compares SP with the stack limit after reserving the
     // frame; a frame within the headroom below that limit cannot reach the
     // guard page before the comparison fails (#25).
@@ -1270,22 +1284,30 @@ fn define(jit: &mut Jit, unit: &Unit, alignment: u64) -> Result<(), Error> {
 
 /// The alignment a unit's code is placed at.
 fn code_alignment(jit: &Jit, unit: &Unit) -> u64 {
-    let compiled = unit.context.compiled_code().expect("compiled function");
+    let compiled = unit.compiled();
     let isa = jit.module.isa();
     u64::from(compiled.buffer.min_alignment).max(u64::from(isa.function_alignment().minimum)).max(isa.symbol_alignment())
 }
 
 impl Unit {
     fn relocs(&self) -> Vec<ModuleReloc> {
-        let compiled = self.context.compiled_code().expect("compiled function");
+        let compiled = self.compiled();
         compiled.buffer.relocs().iter().map(|reloc| ModuleReloc::from_mach_reloc(reloc, &self.context.func, self.id)).collect()
     }
+
+    fn compiled(&self) -> &cranelift_codegen::CompiledCode {
+        compiled_of(&self.code, &self.context)
+    }
+}
+
+/// A compiled unit's machine code: taken out after codegen (#1185), or still in its context.
+fn compiled_of<'a>(code: &'a Option<cranelift_codegen::CompiledCode>, context: &'a cranelift_codegen::Context) -> &'a cranelift_codegen::CompiledCode {
+    code.as_ref().or_else(|| context.compiled_code()).expect("compiled function")
 }
 
 /// A compiled function's stack maps (return offset, SP offsets of its live words) and the distance from its frame's
 /// FP down to its SP inside the body.
-fn stack_maps(context: &cranelift_codegen::Context) -> (Vec<(u32, Vec<u32>)>, u32) {
-    let compiled = context.compiled_code().expect("compiled function");
+fn stack_maps(compiled: &cranelift_codegen::CompiledCode) -> (Vec<(u32, Vec<u32>)>, u32) {
     let maps = compiled
         .buffer
         .user_stack_maps()
@@ -1344,7 +1366,7 @@ fn gather(runtime: &mut Runtime, function: usize, lazy: &[usize]) -> Vec<Unit> {
             continue;
         };
         let alignment = code_alignment(&runtime.jit, &unit).max(RIDER_ALIGNMENT);
-        let size = unit.context.compiled_code().expect("compiled function").code_buffer().len() as u64;
+        let size = unit.compiled().code_buffer().len() as u64;
         // Aligned, it starts within `alignment - 1` bytes of the room's start.
         if size + alignment > room {
             give_back(runtime, unit);
@@ -1513,6 +1535,9 @@ enum ReloadPolicy {
 
 /// The process's policy, read once by the first JIT ([`Jit::with_code_shift`], which refuses a value it cannot read).
 static RELOADS: std::sync::OnceLock<ReloadPolicy> = std::sync::OnceLock::new();
+/// #1185: `SPARROW_CORE_KEEP_UNIT_CONTEXT=1` keeps a compiled unit's whole Cranelift context until it is installed
+/// (the A/B switch of `codegen_with`'s release; read when the first JIT is made).
+static KEEP_UNIT_CONTEXT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 fn reload_policy() -> ReloadPolicy {
     RELOADS.get().copied().unwrap_or(ReloadPolicy::NotInLoops)

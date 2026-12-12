@@ -1814,6 +1814,16 @@ impl Runtime {
                 heap::ARRAY => {
                     let repr = Repr::from_bits((header >> 9) & 3);
                     let elements = self.heap.elements(object);
+                    // #1183: a region's slots are written in place (a region reached through a field of region type):
+                    // walked every time, never indexed, summarized (no `Walked` record) or inert, and no packet over
+                    // what the walk found.
+                    if self.heap.region_shaped(object) {
+                        if measure && let Some(info) = whole.as_deref_mut() {
+                            info.plain = false;
+                        }
+                        pending.extend(elements.iter().rev().map(|&e| (e, repr)));
+                        continue;
+                    }
                     // A buffer's slots past its frontier are still written: no index for it.
                     if header & heap::BUFFER != 0 {
                         if measure && let Some(info) = whole.as_deref_mut() {
@@ -2780,7 +2790,7 @@ impl Runtime {
     /// failure is attached to it as a secondary, as on every close).
     #[cfg(test)]
     pub(crate) fn close_root(&mut self, ctx: *mut Ctx, primary: Option<Word>) -> Option<Word> {
-        let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
+        let mut end = self.end_new();
         self.close_root_awaiting(ctx, primary, &mut end).0
     }
 
@@ -3183,8 +3193,7 @@ impl Runtime {
                     if frame && self.resources.root_closing
                         && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
                     {
-                        crate::tasks::set(object, crate::tasks::FLAGS,
-                            crate::tasks::get(object, crate::tasks::FLAGS) | crate::tasks::ABANDONED);
+                        self.abandon(object);
                     }
                     self.set_owner(object, Owner::Dead);
                     if frame && !self.resources.lent_holders.is_empty() && !self.defer_result_pins(object, region) {

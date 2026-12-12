@@ -1555,14 +1555,22 @@ fn next_job<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
     let mut turns = 0u32;
     loop {
         match queue.try_recv() {
-            Ok(job) => return Some(job),
+            Ok(job) => {
+                okkama_devtrace::count!("runtime", if turns == 0 { "sqlite queue ready" } else { "sqlite spin hit" });
+                return Some(job);
+            },
             Err(mpsc::TryRecvError::Disconnected) => return None,
             Err(mpsc::TryRecvError::Empty) => {
                 std::hint::spin_loop();
                 turns += 1;
                 // Reading the clock costs more than a turn; look every 64.
                 if turns.is_multiple_of(64) && spin.elapsed() >= std::time::Duration::from_micros(50) {
-                    return queue.recv().ok();
+                    okkama_devtrace::count!("runtime", "sqlite recv entered");
+                    let job = queue.recv().ok();
+                    if job.is_some() {
+                        okkama_devtrace::count!("runtime", "sqlite recv job");
+                    }
+                    return job;
                 }
             }
         }
@@ -1570,6 +1578,7 @@ fn next_job<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
 }
 
 fn perform(engine: &mut Engine, operation: Operation) -> (bool, Data) {
+    okkama_devtrace::count!("runtime", "sqlite jobs performed");
     engine.shared.cancelled.store(false, Ordering::SeqCst);
     let (ok, data) = match operation(engine) {
         Ok(data) => (true, data),
@@ -1613,6 +1622,7 @@ fn maintenance(state: &ConnectionRef, operation: Operation) -> bool {
         return true;
     };
     let shared = connection.shared.clone();
+    okkama_devtrace::count!("runtime", "sqlite maintenance queued");
     let job: Job = Box::new(move |engine| {
         if !perform(engine, operation).0 {
             shared.broken.store(true, Ordering::SeqCst);
@@ -1773,9 +1783,12 @@ impl Heap {
             }
             (connection.jobs(), connection.shared.clone())
         };
+        okkama_devtrace::count!("runtime", format!("sqlite request {op}"));
         let (reply, receiver) = tokio::sync::oneshot::channel::<(bool, Data)>();
         let job: Job = Box::new(move |engine| {
-            let _ = reply.send(perform(engine, operation));
+            let result = perform(engine, operation);
+            okkama_devtrace::count!("runtime", "sqlite replies posted");
+            let _ = reply.send(result);
         });
         if jobs.is_none_or(|jobs| jobs.send(job).is_err()) {
             return self.sqlite_failed(fail(n, "already_closed", "SQLite connection is closed"));
@@ -1786,12 +1799,21 @@ impl Heap {
             let shared = shared.clone();
             async move {
                 let delivered = std::future::poll_fn(|cx| match receiver.borrow_mut().as_mut() {
-                    Some(receiver) => std::pin::Pin::new(receiver).poll(cx).map(Result::ok),
+                    Some(receiver) => {
+                        let result = std::pin::Pin::new(receiver).poll(cx);
+                        if result.is_pending() {
+                            okkama_devtrace::count!("runtime", "sqlite reply pending polls");
+                        }
+                        result.map(Result::ok)
+                    },
                     None => std::task::Poll::Ready(None),
                 })
                 .await;
                 match delivered {
-                    Some((ok, data)) => Ok(ReplyOutput(ok, data)),
+                    Some((ok, data)) => {
+                        okkama_devtrace::count!("runtime", "sqlite replies received");
+                        Ok(ReplyOutput(ok, data))
+                    },
                     None => {
                         shared.broken.store(true, Ordering::SeqCst);
                         Err(fail(n, "connection_reset", "SQLite worker lost"))
@@ -2756,6 +2778,31 @@ mod pool_tests {
     //! transaction state and the same errors and locks as before.
     use super::*;
     use std::time::{Duration, Instant};
+
+    /// The instrumentation must count work actually dequeued, and stay off by
+    /// default. A child gives devtrace a fresh process-wide configuration.
+    #[test]
+    fn dequeue_counter_observes_a_ready_job() {
+        const CHILD: &str = "OKKAMA_SQLITE_COUNTER_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "host::native_sqlite::pool_tests::dequeue_counter_observes_a_ready_job"])
+                .env(CHILD, "1")
+                .env("OKKAMA_DEV", "runtime")
+                .status().unwrap();
+            assert!(status.success());
+            return;
+        }
+        let (send, queue) = mpsc::channel();
+        send.send(7).unwrap();
+        assert_eq!(next_job(&queue), Some(7));
+        drop(send);
+        assert_eq!(next_job(&queue), None);
+        let summary = okkama_devtrace::summary().unwrap();
+        let ready = summary.lines().find(|line| line.contains("sqlite queue ready")).unwrap();
+        assert_eq!(ready.split_whitespace().last(), Some("1"));
+        assert!(!summary.contains("sqlite recv entered"));
+    }
 
     fn pool(limit: usize, wait: Duration) -> &'static Pool {
         Box::leak(Box::new(Pool::new(limit, wait)))

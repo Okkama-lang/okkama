@@ -191,7 +191,7 @@ unsafe fn text(pointer: *const core::ffi::c_char) -> Result<&'static str, Error>
 /// The host's extras table (#1321), the argument of an extension's optional `okkama_extension_attach`. [`load`]
 /// attaches the libraries it opens. An embedding that registers a descriptor with [`Extension::from_static`] and
 /// links the extension's attach calls it with this table itself, once, before the first runtime binds the extension.
-pub fn extras() -> &'static okk_extras { &host::native_ext::EXTRAS }
+pub fn extras() -> &'static okk_extras { host::native_ext::extras() }
 
 /// Load trusted process code. Libraries and descriptor pointers live until process exit.
 /// Bytecode never supplies this path; loading can run the library's OS constructors.
@@ -224,6 +224,16 @@ mod loader {
             let library = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
             if library.is_null() { return Err(dlerror()); }
             // Never dlclose, including refused descriptors: constructors may have retained pointers.
+            // #1443: the handle is the library's identity. Two canonical paths to one file (hard links) get the
+            // same handle and so the first path's answer: one descriptor, which runtimes bind once, as a symlink.
+            static LIBRARIES: OnceLock<Mutex<HashMap<usize, Result<Extension, String>>>> = OnceLock::new();
+            let mut libraries = LIBRARIES.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+            libraries.entry(library as usize).or_insert_with(|| describe(library, &path)).clone()
+        }
+    }
+
+    unsafe fn describe(library: *mut core::ffi::c_void, path: &CStr) -> Result<Extension, String> {
+        unsafe {
             libc::dlerror();
             let descriptor = libc::dlsym(library, c"okkama_extension".as_ptr());
             let failure = libc::dlerror();
@@ -237,7 +247,7 @@ mod loader {
                 return Err("extension ABI or descriptor size does not match".into());
             }
             let extension = Extension::from_static(&*descriptor).map_err(|e| e.0)?;
-            attach(library, &path)?;
+            attach(library, path)?;
             Ok(extension)
         }
     }
@@ -312,13 +322,14 @@ fn type_text(program: &Program, ty: TypeRef) -> String {
 
 #[cfg(test)]
 mod extras_tests {
-    /// #1321: this host offers revision 0 of the extras, the header alone, from one table for the process.
+    /// #1321, #1289: this host offers revision 1 of the extras (the cancellation notification), from one table for
+    /// the process.
     #[test]
-    fn the_host_offers_extras_revision_0() {
+    fn the_host_offers_extras_revision_1() {
         use okkama_runtime_abi::ext::{OKK_EXTRAS_REVISION, okk_extras};
         let extras = super::extras();
         assert_eq!((extras.size as usize, extras.revision), (size_of::<okk_extras>(), OKK_EXTRAS_REVISION));
-        assert_eq!((extras.size, extras.revision), (8, 0));
+        assert_eq!((extras.size as usize, extras.revision), (8 + 2 * size_of::<usize>(), 1));
         assert!(std::ptr::eq(extras, super::extras()));
     }
 }

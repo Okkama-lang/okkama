@@ -24,6 +24,82 @@ inert container: identities requested, packets dissolved and walk steps are equa
 programs use no resources at all); their instructions differ only by noise. The change shows in the 8 programs
 above (fewer identities).
 
+## #1183 fix: a region met by a walk is never indexed or inert — fix/1183-inert-region (2026-12-12)
+
+Found by #1183's debug tripwire in the interpreter-only build (`cargo test -p sparrow-core --no-default-features
+--test region_payload`, the Wave wasm job): `region_push` met an INERT region. The interpreter (and
+`SPARROW_CORE_PLAIN`) makes regions eagerly at `region.enter`; an object field of region type then holds an empty
+region array, a walk through the object's fields reached it, found an empty index and made it inert. The JIT makes
+a region at its first add, so the field held 0 there. Before #1183 the same walk cached the region's index (empty
+or not) in the table, which went stale as the region filled.
+
+Fix: `Heap::region_shaped` (an array of `1 + REGION_SLOTS` whose overflow slot is unbound or a `RegionValue`: no
+value array has either) excludes regions, packets and lent holders from `inert_eligible`, and the walk treats one
+like a map builder: its slots are pushed every time, no index, no summary (`Walked` record), not plain. Test
+`a_region_met_by_a_walk_is_walked_every_time_and_never_inert` runs in both builds; mutation (detection off) red in
+both and in `region_payload`.
+
+## #7 blocking native: investigation complete, implementation HOLD — feature/7 (2026-12-12)
+
+Worktree p-0710-7, target t-0710-7. Owner D-7(a): research/plan only. Plan/report:
+`/Volumes/SamsungSSD/stuff/okkama-docs/docs/design/7-inline-first-plan.md`.
+Only runtime additions are gated SQLite devtrace counters + a mutation-tested unit test. No execution-policy,
+50 µs spin, PREFETCH_FIRST_PAGE=false, ownership, cancellation or public API change. Standalone scheduling
+example + fixtures/runner are under `sparrow-core/examples/blocking_counts.rs` and `bench/blocking/`.
+
+Counts (release/fat LTO/one codegen unit, compile threads=0, lockf bench.lock, two independent groups of
+seven N=4/12 differences): VM prepared point SELECT 245,560–248,563 instructions/query; API-unprepared
+(warm implicit statement cache) 266,086–271,065; INSERT 89,615–90,155; batch100 8.13–8.29 M; scan1000
+12.95–12.98 M. SHA-256(8 B) 6,359–6,475; streaming zlib 118,884–119,150; Zstd round trip 86,723–86,843;
+1 KiB file write/open/close 496,868–504,679, with sync 706,505–716,464. Instructions are process-wide,
+worker included. First VM pass mistakenly used --stats; archived for heap/GC only and repeated without it.
+Normal instruction binaries are preserved separately from the allocation-stats build. Host-tools-only
+CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG=1 bypasses the local CLT tokio-macros LINKEDIT alignment defect.
+
+Prepared point query: 2 awaited requests/replies + 1 release job; scan1000: 18 + 1; batch100: 102 + 0.
+Both worker and VM already spin 50 µs. Actual VM prepared point query adds ~0.023 OS context switches/query
+in group A, not a sleep/wake per message. The standalone cached native point operation: 3.34–3.94k inline,
+36.93–38.00k sleeping worker, 26.88–40.68k spinning worker (+51% base/base spread). It is not an inline VM
+A/B; the historical "quarter of time" remains unverified. Rust allocation/reallocation requests per VM
+point query: ~157 prepared / ~168 API-unprepared; native transport alone adds ~1.032 requests / 96.23 bytes.
+Recommendation: separately approve a scoped worker-first allocation/publication audit; history alone cannot
+admit SQLite safely. Class limits, budgets/fairness targets, prefetch diagnostics and any implementation need owner decisions.
+
+Artifacts: `t-0710-7/blocking/` — 1,316 instruction samples + hashes/preserved binaries, 658 separate allocation
+samples, 84 diagnostic trace samples, tables, heap/GC pass, OCS and t-suite logs. Checksums independently
+validated; native modes agree. Clippy passes; 638 core unit + 66 integration tests pass with six sandbox
+socket failures excluded (unfiltered cargo test reports those failures; 5 ignored); doc tests zero/pass;
+12 SQLite unit tests pass; counter mutation red/restore green; measurement/counter Python checks pass.
+t/: 163 files / 51,334 checks on both engines pass. OCS SQLite subset 11/11 per engine passes including
+throughput-lifetime; other 1,809 full-profile cases NOT_RUN, not a full gate pass. OCS validate/maps/diff checks pass.
+The native fs subset was rerun on the same SamsungSSD volume as the VM fixture; final datasets and
+checksums were revalidated, including the exact 1,024-byte VM file payload.
+Quiet-window decomposition, idle CPU, p99/p99.9 fairness and the historical full implementation gates remain
+future approval gates. No commits/push/CHANGELOG/Docker/PostgreSQL/MySQL work.
+
+## #1446 macOS 12 target scoped to the CLI packages — feature/1446 (2026-12-12)
+
+Worktree p-0710-1446, target t-0710-1446. #1173's workspace `[env] MACOSX_DEPLOYMENT_TARGET=12.0` also reached
+host proc-macro dylibs; a 12.0 target makes ld-27106 emit chained fixups for them, and rustc's `dlopen` refused
+the result (`libserde_derive…dylib: mis-aligned LINKEDIT string pool`, reproduced in an empty target dir with
+the variable exported). Fix: the `[env]` entry is gone; `tools/cli-build.rs` emits
+`cargo:rustc-env=MACOSX_DEPLOYMENT_TARGET=12.0` (cargo sets it on the rustc of okkama-cli, sparrow-cli,
+blade-cli only; rustc passes `-mmacosx-version-min=12.0.0` to the link) next to the existing
+`-Wl,-fixup_chains` for bins. Survives Make/package/PGO `RUSTFLAGS`; overrides an inherited variable.
+Verified: fresh Makefile-flag release build (`--cfg okkama_release -C force-frame-pointers=yes`, three packages)
+succeeds; okkama/sparrow/blade minos 12.0 + `LC_DYLD_CHAINED_FIXUPS`; `tools/package.sh --no-build` accepts them;
+serde_derive, serde_repr, tokio_macros dylibs minos 11.0, `LC_DYLD_INFO`, no chains (as before #1173).
+Separate defect found: `tools/package.sh` without `--target` fails under macOS `/bin/bash` 3.2
+(`CARGO_TARGET[@]: unbound variable`, empty array under `set -u`); CI always passes `--target` on macOS.
+
+## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
+
+Worktree p-0710-1443, target t-0710-1443. `sparrow-core/src/ext.rs` loader: after `dlopen`, a per-handle map
+(`LIBRARIES`) returns the first path's result (`describe`: descriptor + attach), so a hard link no longer fails
+with "duplicate extension symbol … in two extensions". Tests (okkama-cli `tests/extensions.rs`, both engines):
+`repeated_and_canonical_paths_share_one_descriptor` (repeat, symlink, hard link, all three; a copy keeps the
+error text), `a_hard_link_to_an_attached_library_is_not_attached_again` now asserts the run succeeds. Mutation
+(no handle map): both red.
 ## #1183 INERT header bit — feature/1183 from release/0710 (2026-12-12)
 
 Worktree p-0710-1183, target t-0710-1183. CP0 (okkama-docs/docs/design/0710-1183-cp0.md) and Fable's verdict
@@ -74,6 +150,51 @@ Counts (`OKKAMA_DEV=jit`, functions compiled / background units emitted, before 
 pending from an earlier speculation. A fixture where it is not (main → a → b → even ⇄ odd, object methods,
 `SPARROW_CORE_NO_INLINE='*'`): 11/6 → 10/5. Output identical on JIT and interpreter, before and after.
 
+## #1396 The end's walk without O(d²) — feature/1396 (2026-12-12)
+
+Worktree p-0710-1396, target t-0710-1396, branch feature/1396 from release/0710. Design: Fable, 0.7.10 architecture
+note §13d (memo of proven frames for one epoch; `publish` untouched). Decisions: decisions.md, "The end's walk
+remembers what it proved".
+
+- `tasks::EndMemo` + `Runtime::end_epoch` (cold; Runtime 6272 → 6288 bytes). Bumps: `remove_waiter`,
+  `Runtime::abandon` (all four ABANDONED sites), `drivers::inbox_settles` (collections, stream completion),
+  `collect_at_safepoint`, `Runtime::end_new`. Switches: `SPARROW_CORE_END_MEMO=0` (old walk),
+  `SPARROW_CORE_CHECK_END` (cross-check; default on in debug, set by the CLI root-cleanup and REPL harnesses).
+- Stat line `end walk steps`. deep_chain.ok in a destroy at the end, both engines: 408 / 8 008 / 32 008 steps at
+  200 / 4 000 / 16 000 deep (memo off: 21 114 / 8.0 M / 128.1 M). In main: 14.
+- Instructions retired (release, same flags, median of 5, first run dropped, spread < 0.1%): deep_16000 at the end
+  6 316 M → 1 702 M (= main_16000, 1 693 M); deep_4000 634 → 347 M; 200 deep unchanged (251 M).
+- Ladder steady instructions (N=12 − N=4)/8, base vs change: every program within ±0.35% (03-float +0.33%,
+  07-objects −0.35%; spread up to 0.6 M/it).
+- Tests: unit (linear count; one per bump site with its mutation; cross-check), CLI deep_chain 200/4 000/16 000
+  at the end and in main with step counts, leave_child.ok (cancel / Within / race leave a running child halfway up a
+  300-deep unwind; end and scope; memo on and off).
+
+- Micro cells, instructions per iteration ((N=120k − N=40k)/80k, median of 7): cancel −0.06%,
+  cancel-async-cleanup +0.03%, async-await +0.06%, spawn −0.04%, event-wake +0.28%; channel is bimodal on its own
+  (base 1 704–1 814 across three batches, change 1 795–1 803). The INBOX bump first sat in `drive`'s loop (channel
+  +0.6% in a quiet batch) and was moved to the collection and stream arms.
+
+Open: the coordinator's quiet-window micro A/B of the async cells (cancel, cancel-async-cleanup, channel, event-wake).
+## #1185 memory — feature/1185 (2026-12-12)
+
+Worktree p-0710-1185, target t-0710-1185, branch feature/1185 from release/0710. Design: Fable §5
+(okkama-docs/docs/design/0710-fable-architecture.md); levers 1 and 2 measured and rejected (decisions.md).
+
+- Step 0: `--stats` lines `heap pages, peak bytes`, `heap empty pages kept, peak`, `heap large objects, peak bytes`,
+  `heap mark work list, peak bytes`, `heap liveness map, peak bytes` (`HeapStats::peaks`; with #457's
+  `machine code, committed bytes`).
+- Mark slices (`SPARROW_CORE_MARK_SLICES=0` off) and the compiled unit's context dropped after codegen
+  (`SPARROW_CORE_KEEP_UNIT_CONTEXT=1` off). Both on by default. `Heap` and `Jit` keep their sizes (the cold fields
+  are boxed in `Heap::memory`), so `runtime::layout_tests` is unchanged.
+- Peak footprint, plain release build, median of 7, one binary: base (both switches off) → default. 01–03 and 07
+  −0.2…−0.3 MB, 05 14.62 → 14.21, 06 19.92 → 18.02, 08 19.33 → 15.94, 09 9.11 → 8.86, 10-app 15.14 → 13.30,
+  11 19.61 → 17.84, bench/startup cli.ok 27.26 → 19.56; 00-hello 4.51 → 4.52; 04-bigint 15.57 → 15.76 (+0.18 MB,
+  from the context release with the worker on; equal with `SPARROW_CORE_COMPILE_THREADS=0`). Instructions: no
+  program up; 06 −2.0%, 08 −1.5%, cli −1.0%, 11 −0.7%. The full table is in the commit body.
+- Rejected with numbers: idle retirement of the compile worker, the `cycle` rule for empty pages (decisions.md).
+- Open: the ≤ 5 MB hello and 1.5× Go targets are not reached on a plain build (binary pages, D-1185; the compile
+  worker's remaining cost). The coordinator times both switches in the quiet window.
 
 ## #457 JIT code pages — feature/457 (2026-12-12)
 
@@ -128,6 +249,21 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+## #1289 cancellation notification — feature/1289 from feature/1321 (2026-12-12)
+
+Worktree p-0710-1289, target t-0710-1289. Revision 1 of `okk_extras`: `cancel_watch`/`cancel_unwatch` (§13b).
+
+- Host: listener under the call's lock, fired at once on task cancellation and teardown (VM thread), by one process
+  ticker within 2 ms on a run interruption; `OKKAMA_EXT_CANCEL_WATCH=0` offers the entries null.
+- SDK: `Cancel`'s `on_cancel`/`fd`/`wait` use the entries when offered, the watcher thread otherwise.
+- Proof (counts): the frozen-socket sample (okkama-cli tests/extensions.rs) on both engines: `future.cancel()` and
+  `Within(300 ms)` release the call with 0 SDK watcher threads and 2 host registrations, and with 1 watcher
+  thread and 0 host registrations under the switch; `--timeout 0.3` releases it with one host ticker (devtrace)
+  or none under the switch. Released v0.7.9 × this SDK: watcher path, works. Latency (debug, busy machine,
+  sanity only): cancel 0.3–0.8 ms told vs 0.5–2.8 ms watcher; Within 302–306 ms either way.
+- docs/extensions.md: revision 1, the SDK text, and the stale "Not published yet" section (0.1.0 is on crates.io;
+  the extras go out as 0.1.1).
+
 ## #1321 extension ABI evolution — feature/1321 from release/0710 (2026-12-12)
 
 Worktree p-0710-1321, target t-0710-1321. Mechanism only (no entries); contract: Fable's 0710 note §13a.
@@ -420,6 +556,17 @@ tc-0790-rc-s1/s2.
 
 Package: okkama-clickhouse PR #3 (comparable forms instead of Uuid equality) is merged into develop. It goes to
 main after the release.
+
+## #7 inline-first of blocking native work: investigation only, no code (2026-12-12)
+
+Owner's contract: HOLD (issue comments 2026-11-08, 2026-11-09, D-7 a 2026-12-12: investigation and a plan in
+0.7.10, nothing is built without approval). Delivered: `docs/inline-first-7.md`, the code-side investigation
+(decomposition of one SQLite request with file and line references, what the per-connection thread model
+buys, why `PREFETCH_FIRST_PAGE` stays off, ranked cheaper-dispatch options, the inline-first constraints and the
+A-D architectures, the measurement protocol for 0.7.10 and the gates from the ticket's review). decisions.md
+records the ruling. No Rust, std, conformance or benchmark change; `tools/map/gen.py --check` passes.
+Not done here: every timing in the note's section 5 (no Rust toolchain and no Docker in this environment),
+so the bottleneck numbers and the spin-window costs remain to be measured in 0.7.10.
 
 ## #1351 role-equality migration — feature/1351-migration on feature/1349-equality (2026-12-12)
 

@@ -334,13 +334,20 @@ fn chain(n: usize, adds: usize) -> String {
     text
 }
 
-/// At most `RIDERS` callees ride with one caller, whatever room is left.
+/// At most `RIDERS` callees ride with one caller, whatever room is left. Riders are taken in order while they fit
+/// in the last page, so on 4 KiB pages (x86_64 Linux) the room ends first; on 16 KiB pages (Apple Silicon) the
+/// cap does.
 #[test]
 fn a_batch_takes_at_most_its_riders() {
     const N: usize = 40;
     let mut runtime = runtime(&chain(N, 1), 1, Batching::Page);
     let first = compile(&mut runtime, 0).unwrap();
-    assert_eq!(parked(&runtime), (1..=RIDERS).collect::<Vec<_>>());
+    let riders = parked(&runtime);
+    assert!(!riders.is_empty() && riders.len() <= RIDERS, "{riders:?}");
+    assert_eq!(riders, (1..=riders.len()).collect::<Vec<_>>(), "riders are the chain's next functions, in order");
+    if crate::code_memory::page() >= 16 << 10 {
+        assert_eq!(riders.len(), RIDERS, "a 16 KiB page holds the whole cap of this chain");
+    }
     assert!(runtime.jit.batches.parked.values().all(|entry| page_of(entry.address) == page_of(first)));
     assert!(runtime.jit.batches.parked.values().all(|entry| entry.address % RIDER_ALIGNMENT == 0), "a rider off its cache line");
     assert_eq!(runtime.run_function_with(0, &[word::small(0).unwrap()], 8 << 20).unwrap(), word::small(N as i64).unwrap());

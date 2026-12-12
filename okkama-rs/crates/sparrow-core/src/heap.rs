@@ -433,12 +433,20 @@ impl Liveness {
     }
 }
 
-/// What marking writes to: the worklist and the liveness map.
+/// What marking writes to: the worklist, the long element runs still to mark, and the liveness map.
 struct Marker<'a> {
     worklist: &'a mut Vec<Word>,
+    /// #1185: elements of long arrays and builder buffers not yet marked, as (address of the next slot, slots
+    /// left, their representation). Marking takes [`MARK_SLICE`] of them at a time, so the worklist holds one
+    /// slice's objects and what they reach, not every element of every live array at once.
+    slices: &'a mut Vec<(Word, usize, Repr)>,
     lo: Word,
     map: &'a mut [u8],
 }
+
+/// #1185: the elements a long array or builder buffer queues at a time while marking. Queuing all of them made the
+/// worklist as long as the live arrays (2 MB at 260 000 elements, 08-roles), kept for the life of the heap.
+const MARK_SLICE: usize = 256;
 
 #[derive(Debug)]
 struct Page {
@@ -571,6 +579,32 @@ pub struct HeapStats {
     pub external_live_bytes: usize,
     /// Collections triggered mostly by that memory rather than by heap cells.
     pub external_collections: usize,
+    /// #1185: high-water marks of the heap's own memory.
+    pub peaks: HeapPeaks,
+}
+
+/// #1185: the most memory each part of the heap held at once, for `--stats`: with the process's footprint they
+/// say where a program's memory went.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct HeapPeaks {
+    /// Pages of small cells, in use or kept empty.
+    pub page_bytes: usize,
+    /// Empty pages a sweep kept for the next cycle.
+    pub empty_pages_kept: usize,
+    /// Large objects and large builder buffers.
+    pub large_bytes: usize,
+    /// The mark work list and the element runs still to mark, by their capacity.
+    pub mark_bytes: usize,
+    /// The liveness map (#1114).
+    pub liveness_bytes: usize,
+}
+
+/// #1185: the heap's cold bookkeeping.
+#[derive(Debug, Default)]
+pub(crate) struct HeapMemory {
+    /// #1114: general pages the sweeps took back whole by the liveness map, without reading a cell.
+    pub(crate) dead_pages_unread: u64,
+    peaks: HeapPeaks,
 }
 
 #[derive(Debug)]
@@ -600,8 +634,11 @@ pub struct Heap {
     next_page: u32,
     /// Pages the sweeps kept idle without walking them (#538), for tests and statistics.
     pub(crate) idle_pages_kept: u64,
-    /// #1114: general pages the sweeps took back whole by the liveness map, without reading a cell.
-    pub(crate) dead_pages_unread: u64,
+    /// #1185: cold bookkeeping, boxed in the slot `dead_pages_unread` had (the runtime's hot part, the heap first,
+    /// is pinned: `runtime::layout_tests`).
+    pub(crate) memory: Box<HeapMemory>,
+    /// #1185: long arrays and builder buffers are marked a slice at a time (`SPARROW_CORE_MARK_SLICES=0`: whole).
+    mark_slices: bool,
     large: Vec<Block>,
     /// Bytes of the large objects, live or not yet swept.
     large_bytes: usize,
@@ -785,7 +822,8 @@ impl Heap {
             touched: std::collections::HashSet::new(),
             next_page: 0,
             idle_pages_kept: 0,
-            dead_pages_unread: 0,
+            memory: Box::default(),
+            mark_slices: true,
             large: Vec::new(),
             large_bytes: 0,
             allocated: 0,
@@ -981,7 +1019,13 @@ impl Heap {
             external_allocated_bytes: self.external_before + self.external,
             external_live_bytes: self.external_live,
             external_collections: self.external_collections,
+            peaks: self.memory.peaks,
         }
+    }
+
+    /// #1185: off, a long array is traced whole, every element queued at once (the A/B switch).
+    pub fn set_mark_slices(&mut self, on: bool) {
+        self.mark_slices = on;
     }
 
     /// Uninitialized storage of `words` words (header included); the caller
@@ -1000,6 +1044,7 @@ impl Heap {
         let bytes = memory.len() * 8;
         self.allocated += bytes;
         self.large_bytes += bytes;
+        self.memory.peaks.large_bytes = self.memory.peaks.large_bytes.max(self.large_bytes);
         let held = self.held_bytes();
         if let Some(watch) = &mut self.watch {
             watch.grow(bytes, held);
@@ -1060,6 +1105,7 @@ impl Heap {
         self.free[class] = thread(base, memory.len(), size);
         self.next_page = self.next_page.wrapping_add(1);
         self.pages.push(Page { class, memory, id: self.next_page, idle: None });
+        self.memory.peaks.page_bytes = self.memory.peaks.page_bytes.max(self.pages.len() * PAGE_BYTES);
     }
 
     // ---- objects ----
@@ -1219,7 +1265,7 @@ impl Heap {
     pub(crate) fn inert_eligible(&self, container: Word) -> bool {
         let header = self.header_of(container);
         match kind(header) {
-            ARRAY => header & (PACKED | BUFFER) == 0 && header & (2 << 9) != 0,
+            ARRAY => header & (PACKED | BUFFER) == 0 && header & (2 << 9) != 0 && !self.region_shaped(container),
             CLOSURE => true,
             PAYLOAD => {
                 self.payload::<crate::ops::MapValue>(container).is_some_and(|map| !map.building)
@@ -1227,6 +1273,20 @@ impl Heap {
             }
             _ => false,
         }
+    }
+
+    /// #1183: is `array` (a reference array) a region, a packet or a lent holder: `[overflow, slot × REGION_SLOTS]`,
+    /// written in place? Its overflow slot holds nothing or a `RegionValue`; no value array holds either (a value
+    /// array has no unbound slot, and a `RegionValue` is never a value). A walk can meet one through a field of
+    /// region type (eagerly made regions: the interpreter, `SPARROW_CORE_PLAIN`): it is walked every time, never
+    /// indexed, summarized or inert.
+    pub(crate) fn region_shaped(&self, array: Word) -> bool {
+        let header = self.header_of(array);
+        if kind(header) != ARRAY || payload(header) as usize != 1 + crate::failures::REGION_SLOTS || header & (SHARED | TRIE) != 0 {
+            return false;
+        }
+        let overflow = self.field(array, 0);
+        overflow == 0 || self.payload::<crate::failures::RegionValue>(overflow).is_some()
     }
 
     /// Mark `object` as having a resource identity ([`IDENTITY`]).
@@ -1864,6 +1924,7 @@ impl Heap {
     fn grow_large_bytes(&mut self, bytes: usize) {
         self.allocated += bytes;
         self.large_bytes += bytes;
+        self.memory.peaks.large_bytes = self.memory.peaks.large_bytes.max(self.large_bytes);
         let held = self.held_bytes();
         if let Some(watch) = &mut self.watch {
             watch.grow(bytes, held);
@@ -2490,9 +2551,10 @@ impl Heap {
         crate::maps::begin_pass();
         let marking = self.allocations.is_some().then(crate::clock::Instant::now);
         let mut worklist = std::mem::take(&mut self.worklist);
+        let mut slices = Vec::new();
         let mut liveness = std::mem::take(&mut self.liveness);
         liveness.reset(&self.pages);
-        let mut marker = Marker { worklist: &mut worklist, lo: liveness.lo, map: &mut liveness.map };
+        let mut marker = Marker { worklist: &mut worklist, slices: &mut slices, lo: liveness.lo, map: &mut liveness.map };
         // An object is marked when it is queued, not when it is traced
         // (#438): one shared by many edges enters the worklist once.
         let roots_span = okkama_devtrace::span!("gc", "mark roots");
@@ -2531,6 +2593,9 @@ impl Heap {
         if let (Some(allocations), Some(marking)) = (&mut self.allocations, marking) {
             allocations.mark_nanos += marking.elapsed().as_nanos() as u64;
         }
+        self.memory.peaks.mark_bytes = self.memory.peaks.mark_bytes
+            .max(worklist.capacity() * size_of::<Word>() + slices.capacity() * size_of::<(Word, usize, Repr)>());
+        self.memory.peaks.liveness_bytes = self.memory.peaks.liveness_bytes.max(liveness.map.capacity());
         self.liveness = liveness;
         self.worklist = worklist;
         // Watched objects that died, found by their marks before the sweep:
@@ -2560,16 +2625,43 @@ impl Heap {
         }
     }
 
-    /// Mark everything reachable from the worklist.
+    /// Mark everything reachable from the worklist. A long array or builder buffer becomes a run of elements
+    /// (#1185), marked a slice at a time once the worklist is empty: the worklist then holds one slice's objects and
+    /// what they reach. What is marked is the same as tracing each object whole; only the order differs.
     fn mark_reachable(&self, marker: &mut Marker<'_>) {
-        while let Some(object) = marker.worklist.pop() {
-            let mut push = |word: Word, repr: Repr| {
-                if let Some(pointer) = repr.pointer(word) {
-                    // SAFETY: a traced field holds a live object pointer.
-                    unsafe { mark_and_queue(pointer, marker) };
+        loop {
+            if let Some(object) = marker.worklist.pop() {
+                if self.mark_slices && let Some(run) = long_elements(object) {
+                    if let Some(buffer) = run.1 {
+                        // SAFETY: a builder's buffer is a live object pointer.
+                        unsafe { mark_and_queue(buffer, marker) };
+                    }
+                    marker.slices.push(run.0);
+                    continue;
                 }
-            };
-            self.trace_object(object, &mut push);
+                let mut push = |word: Word, repr: Repr| {
+                    if let Some(pointer) = repr.pointer(word) {
+                        // SAFETY: a traced field holds a live object pointer.
+                        unsafe { mark_and_queue(pointer, marker) };
+                    }
+                };
+                self.trace_object(object, &mut push);
+            } else if let Some((slot, left, repr)) = marker.slices.pop() {
+                let taken = left.min(MARK_SLICE);
+                if left > taken {
+                    marker.slices.push((slot + (taken * 8) as Word, left - taken, repr));
+                }
+                for index in 0..taken {
+                    // SAFETY: the run lies within its array's elements or its builder's slots below the length.
+                    let word = unsafe { *((slot + (index * 8) as Word) as *const u64) };
+                    if let Some(pointer) = repr.pointer(word) {
+                        // SAFETY: an element holds a live object pointer.
+                        unsafe { mark_and_queue(pointer, marker) };
+                    }
+                }
+            } else {
+                return;
+            }
         }
     }
 
@@ -2732,6 +2824,7 @@ impl Heap {
     /// any other; the allocator returns freed ones to the system.
     fn release_empty_pages(&mut self, empty: Vec<(usize, Reserved)>) {
         let keep = self.threshold / PAGE_BYTES + EMPTY_PAGES_SLACK;
+        self.memory.peaks.empty_pages_kept = self.memory.peaks.empty_pages_kept.max(keep.min(empty.len()));
         let mut freed = Vec::new();
         for (count, (index, reserved)) in empty.into_iter().enumerate() {
             if count < keep || self.stress {
@@ -2938,7 +3031,7 @@ impl Heap {
         okkama_devtrace::count!("gc", "sweep cells in empty pages", empty_cells);
         okkama_devtrace::count!("gc", "sweep pages kept idle without a walk", idle_pages);
         okkama_devtrace::count!("gc", "sweep pages dead by the liveness map", dead_pages);
-        self.dead_pages_unread += dead_pages;
+        self.memory.dead_pages_unread += dead_pages;
         self.idle_pages_kept += idle_pages;
     }
 }
@@ -2974,6 +3067,34 @@ unsafe fn owned_bytes(address: Word, header: u64) -> usize {
         PAYLOAD => unsafe { &(*(address as *const PayloadCell)).owner }
             .as_deref().map_or(0, payload_bytes),
         _ => 0,
+    }
+}
+
+/// #1185: the elements of `object` when it is an array or builder whose traced elements are more than
+/// [`MARK_SLICE`], as a run (first slot, count, representation), with a builder's buffer to mark. `trace_object`
+/// traces the same words.
+///
+/// SAFETY of the reads: `object` is a live object pointer (queued by marking).
+#[inline(always)]
+fn long_elements(object: Word) -> Option<((Word, usize, Repr), Option<Word>)> {
+    // SAFETY: a queued word is a live object pointer; its header is marked.
+    let header = unsafe { *(object as *const u64) } & !MARK;
+    let repr = element_repr(header);
+    if repr == Repr::Raw {
+        return None;
+    }
+    match kind(header) {
+        ARRAY if header & (SHARED | TRIE) == 0 && payload(header) as usize > MARK_SLICE => {
+            Some(((object + 8, payload(header) as usize, repr), None))
+        }
+        BUILDER => {
+            // SAFETY: a builder has four words; its buffer, when it has one, `capacity` slots.
+            let (length, buffer) = unsafe {
+                (*((object + BUILDER_LENGTH as Word) as *const u64), *((object + BUILDER_BUFFER as Word) as *const u64))
+            };
+            (buffer != 0 && length as usize > MARK_SLICE).then_some(((buffer + 8, length as usize, repr), Some(buffer)))
+        }
+        _ => None,
     }
 }
 
@@ -4020,7 +4141,7 @@ mod tests {
             let survivor = objects[keep];
             for _ in 0..3 {
                 heap.collect(|visit| visit(survivor, Repr::Ref));
-                assert_eq!(heap.dead_pages_unread, 0, "a page with a live cell is walked");
+                assert_eq!(heap.memory.dead_pages_unread, 0, "a page with a live cell is walked");
                 assert_eq!(&*heap.elements(survivor), &[keep as u64]);
                 // SAFETY: a live object's header.
                 assert_eq!(unsafe { *(survivor as *const u64) } & MARK, 0);
@@ -4044,7 +4165,7 @@ mod tests {
             heap.set_stress(stress);
             let objects: Vec<Word> = (0..cells).map(|n| heap.allocate_array(Repr::Raw, &[n as u64])).collect();
             heap.collect(|_| {});
-            assert_eq!(heap.dead_pages_unread, 1);
+            assert_eq!(heap.memory.dead_pages_unread, 1);
             assert_eq!(heap.stats().live_bytes, 0);
             if stress {
                 for &object in &objects {
@@ -4054,7 +4175,7 @@ mod tests {
             }
             // An idle dead page stays as it is.
             heap.collect(|_| {});
-            assert_eq!(heap.dead_pages_unread, 1);
+            assert_eq!(heap.memory.dead_pages_unread, 1);
             let mut again: Vec<Word> = (0..cells).map(|n| heap.allocate_array(Repr::Raw, &[n as u64 + 1])).collect();
             assert_eq!(heap.pages.len(), 1);
             for (n, &object) in again.iter().enumerate() {
@@ -4593,3 +4714,7 @@ mod tests {
 #[cfg(test)]
 #[path = "builders_1171_tests.rs"]
 mod builders_1171_tests;
+
+#[cfg(test)]
+#[path = "memory_1185_tests.rs"]
+mod memory_1185_tests;
