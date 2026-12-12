@@ -6738,7 +6738,8 @@ Stack trace (most recent call first):
 
 Ошибка исполнения выглядит так же, только вместо `Panic:` стоит
 `RuntimeError:`. Индекс за концом массива печатает
-`RuntimeError: Array index out of bounds`, а `7 % d` при нулевом `d` —
+`RuntimeError: Array index out of bounds: index 3, length 3` (индекс и длину
+массива), а `7 % d` при нулевом `d` —
 `RuntimeError: Modulo by zero`, и в обоих случаях виновное выражение
 подчёркнуто.
 

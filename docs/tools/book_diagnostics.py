@@ -139,6 +139,10 @@ CASES = [
      "Future result must be used: an async call runs only when its Future is awaited or spawned, so this one would "
      "never run"),
     ("18.7", M + "object A { A(); f() is int { ... } }\nmain() is int { A().f(); }", "unimplemented at \"main.ok\" line 2"),
+    ("14.4", M + "main() is int { let xs = [1]; let i = 5; let y = xs[i]; 0; }",
+     "RuntimeError: Array index out of bounds: index 5, length 1"),
+    ("14.4", M + "enum E is Error = (bad(s is string));\nmain() is int { throw E.bad(\"x\".repeat(200000)); }",
+     "E: E.bad(\"" + "x" * 4089 + "… (195913 more characters)\n"),
 ]
 
 # Intended diagnostic -> the issue whose fix makes the toolchain print it.

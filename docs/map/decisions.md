@@ -13,6 +13,16 @@ the session's memory; older rulings live in the commits and tickets named.
   sees every package of the project (#1466).
 - Documentation states the intended behaviour, never a bug; a mismatch is a ticket and a fix.
 
+## The uncaught report: bounds name index and length; messages cut at 4096 characters (#1470, 2026-12-12; settled by me)
+
+- An array index outside the array fails with `Array index out of bounds: index I, length L` on every engine and
+  path (`okkama_runtime_core::failure::array_index_message`); only the cold failure path formats, the check is as before.
+- An uncaught-failure report shows at most `REPORT_TEXT_LIMIT` = 4096 characters (Unicode scalars) of each message
+  (an error's `text()`, panic, runtime and native messages, causes and secondaries); a longer one ends with
+  `… (N more characters)`. The printed report and the embedder's `Uncaught::message` cut alike. No existing limit
+  fitted (test output capture is 64 KiB of a stream, in okkama-cli). The program's own `e.text()` is never cut, and
+  `inspect` of a failure value is not a report.
+
 ## Documents state the intended rule, never a defect (owner, 2026-12-12; applied in docs/INTENT-AUDIT-0.8.0.md)
 
 - The Bible, the Book and every document describe how Okkama is meant to work. No "known gap", no defect's output,

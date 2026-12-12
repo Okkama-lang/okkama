@@ -211,9 +211,10 @@ Stack trace (most recent call first):
 ```
 
 A runtime error looks the same, with `RuntimeError:` in place of `Panic:`.
-An index past the end prints `RuntimeError: Array index out of bounds`, and
-`7 % d` with `d` zero prints `RuntimeError: Modulo by zero`, each with the
-offending expression underlined.
+An index past the end prints
+`RuntimeError: Array index out of bounds: index 3, length 3` (the index and
+the array's length), and `7 % d` with `d` zero prints
+`RuntimeError: Modulo by zero`, each with the offending expression underlined.
 
 Why not let the program catch these? Because a caught bug is a hidden bug.
 A handler that catches an out-of-bounds index has no way to know which
