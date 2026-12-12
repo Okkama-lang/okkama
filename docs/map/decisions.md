@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A role argument meets a bound only by being it; equality specializes either bare constructor (#1456, #1457, 2026-12-12; owner tickets, settled by me)
+
+- #1456: a type argument meets its parameter's role bound (`registry::satisfies_bound`, both bound checks: written
+  types in the registry, inferred constructors in `check_specialization`). A concrete type does the role; a
+  parameter's own bound is the role; a role type only *is* the role (roles declare no other roles). Narrowing
+  (§12.1, `narrows`: "some object does both") stays a run-time checked conversion of a value and is never evidence
+  for a bound. Diagnostic: `… has type Counted, which does not satisfy Named: role Counted is not Named; that some
+  object does both roles does not make every Counted a Named`. To pass a `Counted` value, narrow it first
+  (`let n is Named = c;`), which makes `T = Named`.
+- #1457: in `==`/`!=`, a constructor of a generic variant written without type arguments on the left (grouping
+  allowed), facing anything but another such constructor on the right, is checked after the right operand and takes
+  the right's variant type as its expected type, as the right one does from the left. Only the checking order
+  changes; operands still run once, left to right. Two bare constructors still report "Cannot infer" (as before).
+
 ## Start-up: speculation that is never used, and what stays off (#1404 Part B, 2026-12-12; Fable §11, settled by me)
 
 - Proof is native retired instructions of the CLI fixture, default config (worker on) and worker=0, each fix behind

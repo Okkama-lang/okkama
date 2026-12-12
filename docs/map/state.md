@@ -1,5 +1,23 @@
 # State (update at the end of every task)
 
+## #1456 and #1457 — feature/1456-1457 (2026-12-12, ready for review; base release/0710 6312aa375)
+
+Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).
+- #1456: role-typed type arguments meet a role bound only by being that role. Corpus scan (`okkama check` over std,
+  examples, t, conformance, bench, Bible examples: 3960 files): only `L05.generic.bound-role-argument` relied on the
+  old acceptance (the defect itself); it now narrows to `Named` first. New negative
+  `L05.generic.bound-role-other-role` (+ `.control`), GEN.BOUNDS invalid.
+- #1457: `Maybe.none == m` checks. New positive `L02.equality.static-bare-left-constructor` (EQ.CONSTRUCTOR-TAG,
+  EQ.EXPLICIT-CONSTRUCTOR, EQ.CONSTRUCTOR-PAYLOAD).
+- Bible (another writer): 17.4 must drop the "narrows to the bound" paragraph and the known gap; 7.6 may write
+  `Maybe.none == m`.
+- Open, for the owner: the same "some object does both" test in role-to-role narrowing (`registry::narrows`,
+  checked at run time; coordinator's Bible 14.4 repro `let tag is Labelled = a;`). Made strict, it breaks std at
+  its root: `List<T>`, `Sequencing<T>`, `Set<T>` reach `Iterating<T>` (for, functional operations, constructor
+  arguments) and `DbConnection` reaches `DbExecuting` only by narrowing; 664 of 3960 corpus files stop checking.
+  Not merged; it needs declared role extension (`role List<T> is Iterating<T>`, a language change) or another
+  ruling. Attempt and scan kept in the session scratchpad (narrowing-strict-attempt.patch).
+
 ## #1404 Part B — feature/1404 (2026-12-12, ready for review; release/0710 merged at 7e1fab93b)
 
 Worktree p-0710-1404, target t-0710-1404. Script `bench/startup/partb.py` (one binary, switches per config, 7
