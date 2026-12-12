@@ -624,3 +624,23 @@ test "a regex shortcut reports what it cannot read" {
         3
     );
 }
+
+test "an observation is the prepared query: found() tells, match() gives or refuses" {
+    let digits = Regex("\\d+");
+    let seen is RegexQueryObservation = digits.observation(
+        "ab 42",
+        RegexRange(start: 0, end: 5),
+        RegexQuery.first
+    );
+    test.ok(seen.found());
+    test.is(seen.match().text(), "42");
+    let missed is RegexQueryObservation = digits.observation(
+        "ab",
+        RegexRange(start: 0, end: 2),
+        RegexQuery.first
+    );
+    test.ok(!missed.found());
+    test.throws(NoRegexMatch) {
+        missed.match();
+    };
+}

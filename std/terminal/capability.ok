@@ -298,3 +298,17 @@ test "NO_COLOR disables automatic color only when nonempty" {
         test.is(found::Support::colors == TerminalColorDepth.disabled, value != "");
     }
 }
+
+test "capabilities carry what the terminal supports, as given" {
+    let known is TerminalCapabilities = TerminalCapabilities(
+        input_interactive: true,
+        output_interactive: false,
+        colors: TerminalColorDepth.indexed,
+        size: TerminalSize(columns: 100, rows: 30)
+    );
+    test.ok(known::Support::input_interactive);
+    test.ok(!known::Support::output_interactive);
+    test.ok(known::Support::colors == TerminalColorDepth.indexed);
+    test.is(known.size()::Size::columns, 100);
+    test.is(known.size()::Size::rows, 30);
+}

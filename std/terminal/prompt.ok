@@ -11,6 +11,9 @@ import "terminal/session" take TerminalSession;
 import "terminal/mode" take TerminalMode;
 import "terminal/error" take TerminalUnavailable, TerminalInputLimit;
 import "async/event" take Event;
+import "os/environment" take Environment;
+import "terminal/capability" take ColorPolicy;
+import "runtime/application" take terminal_standard;
 
 // A line read after a prompt.
 object PromptedLine {
@@ -79,4 +82,22 @@ hidden object SecretPromptCleanup {
             origin.close();
         }
     }
+}
+
+async test "a prompt refuses a limit outside 1 to 1048576 before it writes anything" {
+    let state = await terminal_standard(1);
+    let session = TerminalSession(
+        state: state,
+        policy: ColorPolicy.never,
+        environment: Environment(values: ["TERM": "dumb"]),
+    );
+    let line is PromptedLine = PromptedLine(origin: session, prompt: "> ", limit: 0);
+    test.throws(TerminalInputLimit) {
+        await line.string();
+    };
+    let secret is PromptedSecret = PromptedSecret(origin: session, prompt: "? ", limit: 1048577);
+    test.throws(TerminalInputLimit) {
+        await secret.string();
+    };
+    session.close();
 }
