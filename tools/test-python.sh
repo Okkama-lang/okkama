@@ -23,6 +23,7 @@ if [[ $count -eq 0 ]]; then
     exit 1
 fi
 python3 conformance/ocs coverage --check || failed+=("conformance/ocs coverage --check")
+python3 tools/std/uncovered.py --check || failed+=("tools/std/uncovered.py --check")
 if [[ ${#failed[@]} -gt 0 ]]; then
     echo "FAILED: ${failed[*]}" >&2
     exit 1

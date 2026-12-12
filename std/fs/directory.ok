@@ -512,3 +512,21 @@ test "a directory symlink is a leaf: listed, never entered, removed without its 
     test.ok(Directory(path: target.child("kept")).existence());
     temporary_directory_close(scratch);
 }
+
+hidden object FixedLocation does DirectoryLocating {
+    has where is Path;
+
+    FixedLocation(:where);
+
+    path() is Path {
+        where;
+    }
+}
+
+test "anything that knows its path is a DirectoryLocating" {
+    let located is DirectoryLocating = Directory(path: Path("some/where"));
+    test.is(located.path().string(), "some/where");
+    let held is DirectoryLocating = FixedLocation(where: Path("elsewhere"));
+    test.is(held.path().string(), "elsewhere");
+    test.ok(!Directory(path: held.path()).existence());
+}
