@@ -174,7 +174,6 @@ pub struct Jit {
     small_ints: bool,
     /// #1184: one finiteness test per group of float operations (`SPARROW_CORE_FLOAT_GROUPS`).
     float_groups: FloatGroups,
-    float_replay: FloatReplay,
     /// Stack map of each call site: return address, the frame's FP-to-SP
     /// distance, and the SP offsets of its live words.
     maps: Vec<(u64, u32, Vec<u32>)>,
@@ -281,7 +280,7 @@ impl Jit {
 mod background;
 #[path = "jit/float_group.rs"]
 mod float_group;
-use float_group::{FloatGroups, FloatReplay};
+use float_group::FloatGroups;
 
 /// The target for compiled code, at a Cranelift optimization level.
 fn target(opt_level: &str) -> Result<std::sync::Arc<dyn cranelift_codegen::isa::TargetIsa>, Error> {
@@ -369,7 +368,6 @@ impl Jit {
             Some(_) => Batching::Page,
         };
         let float_groups = FloatGroups::from_env().map_err(Error)?;
-        let float_replay = FloatReplay::from_env().map_err(Error)?;
         let jit_isa = isa.clone();
         let mut builder = JITBuilder::with_isa(isa, default_libcall_names());
         let memory = crate::code_memory::CodeMemory::new(shift);
@@ -406,7 +404,6 @@ impl Jit {
             pending: BTreeMap::new(),
             small_ints: crate::env_switch::enabled_or("SPARROW_CORE_SMALL_INTS", true),
             float_groups,
-            float_replay,
             maps: Vec::new(),
             ranges: Vec::new(),
             dispatch: BTreeMap::new(),
@@ -1106,7 +1103,6 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
             entry_args: Vec::new(),
             restart: None,
             float_group: None,
-            float_live: Vec::new(),
         };
         emit.body()?;
         call_sites = emit.call_sites;
@@ -1526,9 +1522,8 @@ struct Emitter<'a, 'b> {
     /// The entry's argument values, which a restart passes on unchanged.
     entry_args: Vec<Value>,
     restart: Option<Block>,
-    /// #1184: the float group being emitted, and the liveness of each function that had one (compiled or inlined).
+    /// #1184: the float group being emitted.
     float_group: Option<float_group::FloatGroup>,
-    float_live: Vec<(usize, Option<okkama_sparrow::LiveSets>)>,
 }
 
 /// An inlined callee's exits (#926): its `ret` jumps to `ok` with the result; a failure or a stop jumps to

@@ -101,19 +101,20 @@ the session's memory; older rulings live in the commits and tickets named.
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 
-## Float groups: one finiteness test per group, exact replay (#1184, 2026-12-12; design Fable §7 + CP0 verdict, implementer)
+## Float groups: one finiteness test per group, exact replay (#1184, 2026-12-12; design Fable §7, CP0 and CP1 rulings)
 
 - A group: a straight run (no leader after its first instruction) of float.add/sub/mul/div, float.neg/abs, move,
   const, float.cmp; 2..16 checked operations; it ends at its last checked operation. Off in functions with
   handlers, async bodies, plain code. An inlined callee groups (no handlers; the caller's handler sees only the
   caller's registers).
-- The sink rule lives only in `jit/float_group.rs::float_sinks` (divisor, comparison, live-after, unused). Note for
-  review: the unused rule alone ("a result no later checked operation carries") already implies the lemma; the other
-  three only add tests.
-- Every replay block is cold by hand; failure text, pc, trace and handler are those of the per-operation check.
-- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `0` (the verdict's default rule failed on Mandel.escape's code
-  size); `SPARROW_CORE_FLOAT_REPLAY=calls|ops`, default `calls` (Fable's form), `ops` an experiment for the CP1
-  ruling. The quiet-window A/B and Fable decide both defaults.
+- The sink rule (CP1): a checked result is tested exactly when no later checked operation of the group carries it
+  (+ − × operands and ÷ dividend carry, through neg/abs/move; a divisor and a comparison do not). It is the lemma
+  alone; no liveness analysis. `all` (every checked result) stays as a switch value.
+- The cold replay (CP1): the group's inputs are the cold block's parameters (opaque to the egraph), the operations are
+  recomputed in CLIF, and the first non-finite result goes to its operation's own slow path (rt_float, check(pc),
+  trap), which is terminal: no value lives across a call. The replay through rt_float calls is rejected (it kept the
+  inputs live across calls: spills in the hot loop). Every replay block is marked cold by hand.
+- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `sinks`; the quiet window confirms the time through the switch.
 
 ## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
 

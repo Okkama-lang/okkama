@@ -1,13 +1,13 @@
 //! #1184: float groups. The sink rule on its own (`float_sinks`, `float_group_end`), then whole runs: the JIT under
-//! `SPARROW_CORE_FLOAT_GROUPS=0` (today's code, the control), `all`, `sinks` and `sinks` without liveness, against the
+//! `SPARROW_CORE_FLOAT_GROUPS=0` (today's code, the control), `all` and `sinks`, against the
 //! interpreter. Results, failure texts and traces must be equal everywhere; the emitted code must hold one finiteness
 //! test per group where groups are on.
-use super::float_group::{FloatGroups, FloatReplay, float_group_end, float_sinks};
+use super::float_group::{FloatGroups, float_group_end, float_sinks};
 use super::*;
 use crate::program::Loaded;
 use cranelift_codegen::ir::InstructionData;
 
-const MODES: [FloatGroups; 4] = [FloatGroups::Off, FloatGroups::All, FloatGroups::Sinks, FloatGroups::SinksWithoutLiveness];
+const MODES: [FloatGroups; 3] = [FloatGroups::Off, FloatGroups::All, FloatGroups::Sinks];
 
 /// A float constant operand.
 fn f(x: f64) -> String {
@@ -28,10 +28,6 @@ struct Outcome {
 
 /// A runtime for `source`: the interpreter (`None`) or the JIT with `mode`.
 fn runtime(source: &str, mode: Option<FloatGroups>, small_ints: bool) -> Box<Runtime> {
-    replayed(source, mode, small_ints, FloatReplay::Calls)
-}
-
-fn replayed(source: &str, mode: Option<FloatGroups>, small_ints: bool, replay: FloatReplay) -> Box<Runtime> {
     let program = okkama_sparrow::assemble(source).unwrap_or_else(|e| panic!("{e}\n{source}"));
     let mut runtime = Box::new(Runtime::new(Loaded::verified(program).unwrap()).unwrap());
     match mode {
@@ -40,7 +36,6 @@ fn replayed(source: &str, mode: Option<FloatGroups>, small_ints: bool, replay: F
             runtime.use_engine(crate::Engine::Jit);
             runtime.jit.float_groups = mode;
             runtime.jit.small_ints = small_ints;
-            runtime.jit.float_replay = replay;
         }
     }
     runtime
@@ -61,26 +56,23 @@ fn engines(source: &str, function: usize, cases: &[Vec<f64>]) -> Vec<Outcome> {
     let expected: Vec<Outcome> = cases.iter().map(|args| call(&mut interpreter, function, args)).collect();
     for mode in MODES {
         for small_ints in [true, false] {
-            for replay in [FloatReplay::Calls, FloatReplay::Ops] {
-                let mut jit = replayed(source, Some(mode), small_ints, replay);
-                for (args, expected) in cases.iter().zip(&expected) {
-                    let actual = call(&mut jit, function, args);
-                    assert_eq!(&actual, expected, "{mode:?} {replay:?} (small ints {small_ints}) {args:?}\n{source}");
-                }
+            let mut jit = runtime(source, Some(mode), small_ints);
+            for (args, expected) in cases.iter().zip(&expected) {
+                assert_eq!(&call(&mut jit, function, args), expected, "{mode:?} (small ints {small_ints}) {args:?}\n{source}");
             }
         }
     }
     expected
 }
 
-/// The finiteness tests (`fcmp ord`) in the code `function` compiles to under `mode` (the replay through calls has
-/// none of its own).
+/// The finiteness tests (`fcmp ord`) in the hot code (blocks not marked cold) `function` compiles to under `mode`.
 fn finiteness_tests(source: &str, function: usize, mode: FloatGroups) -> usize {
     let mut runtime = runtime(source, Some(mode), false);
     compile(&mut runtime, function).unwrap();
     let func = &runtime.jit.emitted[&function];
     func.layout
         .blocks()
+        .filter(|&block| !func.layout.is_cold(block))
         .flat_map(|block| func.layout.block_insts(block))
         .filter(|&inst| matches!(func.dfg.insts[inst], InstructionData::FloatCompare { cond: FloatCC::Ordered, .. }))
         .count()
@@ -129,13 +121,11 @@ const ESCAPE: &str = r#"function f0 "escape" {
 }
 "#;
 
-/// The sinks (as pcs) of the group starting at `start` in `function`, with liveness or without.
-fn sinks_of(function: &okkama_sparrow::Function, start: usize, rule: FloatGroups, liveness: bool) -> Vec<usize> {
+/// The sinks (as pcs) of the group starting at `start` in `function`.
+fn sinks_of(function: &okkama_sparrow::Function, start: usize, rule: FloatGroups) -> Vec<usize> {
     let leaders = leaders(function);
     let end = float_group_end(&function.code, start, |pc| leaders[pc]).expect("a group");
-    let live = okkama_sparrow::live_sets(function).unwrap();
-    let live_after = liveness.then(|| &live[end + 1]);
-    float_sinks(&function.code[start..=end], live_after, rule).into_iter().map(|position| start + position).collect()
+    float_sinks(&function.code[start..=end], rule).into_iter().map(|position| start + position).collect()
 }
 
 fn function_of(functions: &str) -> okkama_sparrow::Function {
@@ -148,10 +138,9 @@ fn escape_tests_three_sinks_for_ten_operations() {
     let leaders = leaders(&escape);
     assert_eq!(float_group_end(&escape.code, 7, |pc| leaders[pc]), Some(9), "the group ends at its last checked operation");
     assert_eq!(float_group_end(&escape.code, 14, |pc| leaders[pc]), Some(20));
-    assert_eq!(sinks_of(&escape, 7, FloatGroups::Sinks, true), [9]);
-    assert_eq!(sinks_of(&escape, 14, FloatGroups::Sinks, true), [17, 20], "pc 19's result is carried and dead");
-    assert_eq!(sinks_of(&escape, 14, FloatGroups::Sinks, false), [17, 19, 20], "without liveness every held result is live");
-    assert_eq!(sinks_of(&escape, 14, FloatGroups::All, true), [14, 15, 16, 17, 18, 19, 20]);
+    assert_eq!(sinks_of(&escape, 7, FloatGroups::Sinks), [9], "pc 9 is only compared");
+    assert_eq!(sinks_of(&escape, 14, FloatGroups::Sinks), [17, 20], "every other result is carried");
+    assert_eq!(sinks_of(&escape, 14, FloatGroups::All), [14, 15, 16, 17, 18, 19, 20]);
 }
 
 #[test]
@@ -181,7 +170,7 @@ fn rule(body: &str, rule: FloatGroups) -> Vec<usize> {
     let function = function_of(&format!(
         "function f0 \"g\" {{\n registers [t0, t0, t0, t0, t0, t0, t0, t0, t1]\n params [r0, r1]\n result t0\n{body}}}\n"
     ));
-    sinks_of(&function, 0, rule, true)
+    sinks_of(&function, 0, rule)
 }
 
 #[test]
@@ -193,26 +182,28 @@ fn the_divisor_rule() {
     // Through neg, move and abs to a divisor.
     let chain = " 0: float.mul r2, r0, r0\n 1: float.neg r3, r2\n 2: move r4, r3\n 3: float.abs r5, r4\n 4: float.div r6, r1, r5\n 5: ret r6\n";
     assert_eq!(rule(chain, FloatGroups::Sinks), [0, 4]);
-    // x ÷ x: the divisor use wins.
-    assert_eq!(rule(" 0: float.mul r2, r0, r0\n 1: float.div r3, r2, r2\n 2: ret r3\n", FloatGroups::Sinks), [0, 1]);
+    // x ÷ x: the dividend carries (inf ÷ inf is NaN).
+    assert_eq!(rule(" 0: float.mul r2, r0, r0\n 1: float.div r3, r2, r2\n 2: ret r3\n", FloatGroups::Sinks), [1]);
 }
 
 #[test]
 fn the_comparison_rule() {
     let body = " 0: float.mul r2, r0, r0\n 1: float.add r3, r1, r1\n 2: float.cmp gt, r8, r2, r3\n 3: float.mul r4, r3, r3\n 4: br r8, @5, @6\n 5: ret r4\n 6: ret r1\n";
-    assert_eq!(rule(body, FloatGroups::Sinks), [0, 1, 3], "r2 and r3 are compared; a carrying use does not undo that");
+    assert_eq!(rule(body, FloatGroups::Sinks), [0, 3], "r2 is only compared; r3, compared too, is carried by pc 3");
     let body = " 0: float.mul r2, r0, r0\n 1: float.add r3, r1, r1\n 2: float.cmp gt, r8, r2, r1\n 3: float.mul r4, r3, r3\n 4: br r8, @5, @6\n 5: ret r4\n 6: ret r1\n";
     assert_eq!(rule(body, FloatGroups::Sinks), [0, 3], "r2 is only compared; r3 is carried by pc 3");
 }
 
 #[test]
-fn the_unused_and_live_after_rules() {
+fn a_result_is_tested_exactly_when_nothing_carries_it() {
     // r2 is overwritten before any use: unused, tested.
     assert_eq!(rule(" 0: float.mul r2, r0, r0\n 1: float.add r2, r1, r1\n 2: ret r2\n", FloatGroups::Sinks), [0, 1]);
     // Overwritten by a constant after a carrying use: not tested.
     assert_eq!(rule(&format!(" 0: float.mul r2, r0, r0\n 1: float.add r3, r2, r1\n 2: const r2, {}\n 3: float.add r4, r3, r2\n 4: ret r4\n", f(1.0)), FloatGroups::Sinks), [3]);
-    // Moved, then the move is live after the group: the origin is tested.
-    assert_eq!(rule(" 0: float.mul r2, r0, r0\n 1: move r5, r2\n 2: float.add r3, r2, r1\n 3: float.add r6, r3, r5\n 4: ret r5\n", FloatGroups::Sinks), [0, 3]);
+    // Carried through a move, then the move is live after the group: carried is enough.
+    assert_eq!(rule(" 0: float.mul r2, r0, r0\n 1: move r5, r2\n 2: float.add r3, r2, r1\n 3: float.add r6, r3, r5\n 4: ret r5\n", FloatGroups::Sinks), [3]);
+    // Live after the group and carried: not tested.
+    assert_eq!(rule(" 0: float.mul r2, r0, r0\n 1: float.add r3, r2, r1\n 2: ret r2\n", FloatGroups::Sinks), [1]);
     // A carrier of an input is not a group result: the input is never tested.
     assert_eq!(rule(" 0: float.mul r2, r0, r0\n 1: float.neg r3, r1\n 2: float.add r4, r2, r3\n 3: float.div r5, r0, r3\n 4: ret r5\n", FloatGroups::Sinks), [2, 3]);
 }
@@ -429,4 +420,31 @@ fn random_groups_fail_and_compute_as_the_interpreter() {
         failures += engines(&source, 0, &cases).iter().filter(|outcome| outcome.result.is_err()).count();
     }
     assert!(failures > 100, "the inputs exercise the failure paths ({failures} failures)");
+}
+
+/// The largest frame `function` compiles to (it alone) under `mode`.
+fn frame(source: &str, function: usize, mode: FloatGroups, small_ints: bool) -> u32 {
+    let mut runtime = runtime(source, Some(mode), small_ints);
+    compile(&mut runtime, function).unwrap();
+    runtime.jit.largest_frame
+}
+
+/// CP1: the replay keeps nothing alive across a call, so grouping must not grow the frame (a Cranelift that merged
+/// the replay into the hot code would spill there). `escape` as a small-int version (its published code: no call in
+/// its loop) and the inlined callers keep their frame exactly. The general version of `escape`, whose loop already
+/// keeps its floats in stack slots around the int helpers' calls, takes one slot more: the group's inputs are live
+/// to its test.
+#[test]
+fn grouping_keeps_the_frame() {
+    let cases = [(module(ESCAPE), 0, true), (inlined(), 2, true), (inlined(), 2, false), (inlined(), 1, true), (inlined(), 1, false)];
+    for (source, function, small_ints) in &cases {
+        let off = frame(source, *function, FloatGroups::Off, *small_ints);
+        assert!(off > 0);
+        for mode in [FloatGroups::All, FloatGroups::Sinks] {
+            assert_eq!(frame(source, *function, mode, *small_ints), off, "f{function} {mode:?} small ints {small_ints}");
+        }
+    }
+    let general = module(ESCAPE);
+    let off = frame(&general, 0, FloatGroups::Off, false);
+    assert!(frame(&general, 0, FloatGroups::Sinks, false) <= off + 16, "one spill slot at most");
 }
