@@ -2,9 +2,10 @@
 
 Sparrow is the bytecode of Okkama: `okkama build` writes it,
 the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tweed) verifies it
-and runs it as machine code. This book teaches its text form, Sparrow assembly
-(`.spa`), well enough to read what the compiler produces and to write programs
-by hand. It describes SPB version 20, the format of Okkama 0.7.9.
+and runs it, as machine code or on its interpreter (chapter 17). This book teaches its
+text form, Sparrow assembly (`.spa`), well enough to read what the compiler produces
+and to write programs by hand. It describes SPB version 20, the format of Okkama
+0.7.9 and 0.7.10.
 
 Every example lives in [examples/](examples/) and is assembled, checked and
 run as part of writing this book; the result shown after each one is what
@@ -37,7 +38,7 @@ Contents:
 sparrow --assemble prog.spa -o prog.spb    # text -> bytecode (verifies)
 sparrow --disassemble prog.spb             # bytecode -> text
 sparrow check prog.spb                     # verify, check intrinsic contracts
-sparrow run prog.spb [ARGS...]             # verify and run
+sparrow run prog.spb [ARGS...]             # verify and run (`sparrow prog.spb` too)
 sparrow test prog.spb                      # run the tests of a test profile
 okkama build prog.ok -o prog.spb   # compile Okkama to SPB
 okkama exec prog.spb                       # run SPB inside okkama
@@ -48,7 +49,12 @@ Assembly and disassembly are exact inverses: `--disassemble` of a file and
 idiom is therefore to write it in Okkama, build it, and read the disassembly.
 
 `sparrow run` returns `main`'s integer result (0–255) as the exit status; an
-uncaught failure is printed on stderr and the exit status is 1.
+uncaught failure is printed on stderr with the call stack and the exit status
+is 1, and so is a result outside 0..255 (`main() must return an int in 0..255,
+got 300`). `run` and `test` also take budgets (`--max-steps`, `--max-memory`,
+`--max-output`, `--timeout`) and native extensions (`--ext PATH`,
+`--no-native`); `run --stats` prints counts of runtime events at exit.
+`sparrow --help` lists them all, with the debugging switches.
 
 ## 2. A first program
 
@@ -72,8 +78,9 @@ sparrow 20                      ; format version
 module "name" "version"         ; the module's name and version (may be "")
 type t0 …                       ; the type table, in order
 enum enum0 "Name" ["a", "b"]    ; enums with their cases
-role role0 "Name" { method "m" [t…] -> t… … }
-object obj0 "Name" { field "f" t… … does role0 [f…] destroy f… }
+role role0 "Name" [builtin] { method "m" [t…] -> t… … }
+object obj0 "Name" [builtin] { field "f" t… … does role0 [f…] destroy f… }
+variant variant0 "Name" { case "c" obj1 … }  ; an enum with payloads (chapter 9)
 handle "Name"                   ; opaque host types (handles)
 cap cap0 "Name" obj0 { field "f" f… }
 global g0 t3 f2 [data …]       ; a module constant: type, init (#153), value as data (#506)
@@ -89,8 +96,8 @@ arrays and maps of them — carries that value in the file after `data`, and the
 runtime builds it there without running code (#506): a scalar is written as in
 `const` (`str "a"`, `int 7`), an array as `array N` and its N items, a map as
 `map N` and N key–value pairs. Its init then only reads the global. A table of
-thousands of strings costs a few bytes each in the file and no instructions;
-before format 15 each element was an instruction of the init.
+thousands of strings thus needs no instructions; before format 15 each
+element was an instruction of the init.
 
 An `unimplemented` line (format 20, #1402) names a `...` stub of the source:
 its file and one-based line. A run prints `unimplemented at "app.ok" line 12`
@@ -103,13 +110,15 @@ are consecutive, so a declaration cannot silently move. A type may refer only
 to earlier types (`type t3 array t0`).
 
 The disassembler prints declarations in this order: types, enums, roles,
-objects, handles, caps, functions, then `entry` or `tests`, then the
-`unimplemented` sites; the assembler
-accepts them in any order, each table numbered on its own.
+objects, variants, handles, caps, globals, functions, then `entry` or `tests`,
+then the `unimplemented` sites; the assembler accepts them in any order, each
+table numbered on its own. `builtin` marks a role or an object that the runtime
+provides, such as the role `Error` (chapter 12); `obj.new` cannot make a value
+of a builtin object.
 
 ## 4. Types
 
-| Type | Meaning | Machine form |
+| Type | Meaning | Machine form (JIT) |
 |---|---|---|
 | `int` | exact integer of any size | tagged word, or a pointer to a BigInt |
 | `bool`, `char`, `byte` | | raw word |
@@ -155,7 +164,7 @@ compiler names them `Type.method`, constructors `Type.new#N`.
 
 ## 6. Arithmetic and comparisons
 
-Integer operations never overflow: results that leave 64 bits become BigInt.
+Integer arithmetic never overflows: results that leave 64 bits become BigInt.
 
 {{example:factorial}}
 
@@ -168,7 +177,18 @@ $ sparrow run factorial.spb
 ge`. Each numeric kind has its own instructions — `int.*`, `float.*`, `rat.*`,
 `byte.*` — and `cvt` converts between kinds, to the type of its destination
 (`int` to `str` above). `int.mod` is the remainder of truncated division and
-fails on a zero divisor, like `rat.new` with a zero denominator.
+fails on a zero divisor, like `rat.new` with a zero denominator. A `float`
+operation fails when its result is not finite (`Float value must contain a
+finite number`), on a zero divisor and on the square root of a negative number.
+
+The bitwise instructions are the one exception to exact arithmetic. `int.and`,
+`int.or`, `int.xor`, `int.not`, the shifts and `bits` work on the 64-bit two's
+complement word of an `int`: an operand outside it fails (`Bitwise operand is
+outside signed-64 range`), a shift count must be in 0..63, and a left shift
+drops the bits that leave the word (`int.shl` of 1 by 63 is
+−9223372036854775808). `int.shr` copies the sign bit, `int.ushr` fills with
+zeros. On a `byte` the count must be in 0..7, and both `byte.shr` and
+`byte.ushr` fill with zeros.
 
 ## 7. Control flow and edge moves
 
@@ -193,7 +213,8 @@ reading them is the key to reading compiled code.
 `str.replace_first`, `str.trim`, `str.chomp`, `str.cmp` and `str.utf8` (to
 `array byte`) work on immutable text; `str.fn` names the rest — searches,
 edges, case, repetition and the characters of a string. Lengths and offsets count Unicode
-scalar values. String constants use `\n`, `\t`, `\"`, `\\` and `\u{…}`.
+scalar values; `str.fn find` gives −1 when the text is absent. String
+constants use `\n`, `\r`, `\t`, `\"`, `\\` and `\u{…}`.
 
 ## 9. Objects, successors and roles
 
@@ -239,8 +260,8 @@ written to their destination register on the *found* edge only. Maps
 (`map.new r11, [r10: r12]`) keep keys in their natural order.
 
 The operators `+` and `-` of Okkama collections compile to one instruction
-per chain: `arr.concat rD, [rA, rB, rC]` allocates its result once for the sum
-of the parts' lengths, `arr.diff rD, rA, [rB, rC]` keeps the elements of `rA`
+per chain: `arr.concat rD, [rA, rB, rC]` joins the parts in order,
+`arr.diff rD, rA, [rB, rC]` keeps the elements of `rA`
 equal to none of the others, and `map.merge` and `map.diff` do the same for
 maps (a repeated key takes the rightmost value). `arr.replace rD, rA, rI, rV`
 is `replaced(index, value)` (#250): a copy of `rA` whose element `rI` is
@@ -378,14 +399,25 @@ model (`docs/security-model.md`).
 
 ## 17. How Sparrow runs it
 
-Sparrow compiles each function to machine code with Cranelift on its first
-call; there is no interpreter. Registers live in machine registers or the
-frame according to their types. Objects are allocated inline from size
-classes; a precise, non-moving collector finds pointers through stack maps at
-calls (safepoints). Failures travel as a status that every fallible
-instruction checks, so handlers cost nothing when nothing fails. Budgets
-(`--max-steps`, `--max-memory`, `--max-output`, `--timeout`) make machine
-code poll at function entries and loop back-edges.
+Sparrow has two engines over one runtime (heap, collector, failures, regions,
+natives, budgets), and a program prints the same on both. By default each
+function is compiled to machine code with Cranelift; the code is installed at
+the function's first call, and code generation may run ahead of it on a
+background thread. `SPARROW_CORE_INTERPRET=1` chooses the interpreter instead
+(for `run` and `test`); it is the only engine of the browser playground.
+
+Under the JIT, registers live in machine registers or the frame according to
+their types, and objects are allocated inline. The collector is precise and
+does not move objects; it finds pointers through stack maps at calls
+(safepoints), and the interpreter's roots are its registers. A failure travels
+as a status that the fallible instructions check, and goes to the handler
+that covers the instruction. A straight run of checked `float` operations
+tests for a non-finite result once, after the run; when the test fires, the
+run is computed again step by step, so the failure names the same instruction
+with the same text. A string or big-integer constant is one heap value per
+instruction for the whole run, whichever site of it executes. Budgets
+(`--max-steps`, `--max-memory`, `--max-output`, `--timeout`) are checked at
+function entries and loop back-edges.
 
 ## 18. Instruction reference
 
