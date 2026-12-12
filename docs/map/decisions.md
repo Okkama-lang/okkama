@@ -4,6 +4,27 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## macOS startup: chained fixups only (#1173, owner, 2026-12-12)
+
+- The ~14.9M retired-instruction gap above empty Rust+mimalloc is mostly dyld work: ~11.2M extra binding and
+  ~3.0M extra rebasing, not eager initialization of a runtime subsystem. Returning before Rust's entry retains
+  almost all the cost. Initializers, std init/exit and CLI work are measured separately in state.md.
+- Direct component-library binding is an experiment, not an adopted macOS dependency contract: Sparrow
+  `--version` 31.875M → 19.830M, but it depends on the internal partition of `/usr/lib/system`.
+  The owner chose **chained fixups only**, with the minimum macOS raised from **11.0 to 12.0** on both
+  Apple Silicon and Intel. This supersedes #1146's deferral of chained fixups. Keep the normal libSystem
+  umbrella: depending directly on Apple's internal component partition is outside the accepted compatibility
+  contract. No direct `/usr/lib/system` binding is adopted.
+- Cargo defaults, Make/install, both PGO stages and release packaging must agree on chained fixups and
+  macOS 12.0. A shared CLI build script scopes the linker flag to macOS executable targets; it survives
+  Make/package/PGO `RUSTFLAGS` overrides and avoids forcing chains on host proc-macro dylibs (the current
+  CLT can emit an un-loadable LINKEDIT string pool). Packaging checks Mach-O even for `--no-build`.
+  Linux and wasm flags stay unchanged.
+- Counts use the exited child's `RUSAGE_INFO_V4.ri_instructions` when sandboxed time(1) cannot read
+  `kern.clockrate`. Store raw shuffled samples and executable hashes; never substitute wall time or convert
+  instruction savings to milliseconds on the shared machine. Final packaging-profile A/B and load-command
+  verification are recorded in state.md, separately from the earlier attribution prototypes.
+
 
 
 
