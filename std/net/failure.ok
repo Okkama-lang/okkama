@@ -14,6 +14,7 @@ module net/failure v1.0.0;
 //
 // NetworkError turns a runtime failure into that error.
 
+import "runtime/network" as network;
 import "async/timeout" take TimedOut;
 import "error" take InvalidArgument;
 
@@ -153,4 +154,28 @@ test "network failure values remain catchable with stable diagnostics" {
         "NetworkFailure.detailed(NetworkOperation.connecting, NetworkFailureKind.refused, \"Ошибка\\nсети\")"
     );
     test.is(NetworkClosed.closed.text(), "NetworkClosed.closed");
+}
+
+async test "a native network failure becomes the error it means, in the operation it names" {
+    let failure = try {
+        await network.unix_connect([byte(47), byte(110), byte(111), byte(112), byte(101)]);
+        panic "no socket listens at /nope";
+    }
+    catch caught is NativeFailure {
+        caught;
+    };
+    let wrapped is NetworkError = NetworkError(
+        operation: NetworkOperation.connecting,
+        failure: failure
+    );
+    test.ok(wrapped.applicable());
+    test.ok(try {
+        throw wrapped.error();
+    }
+    catch error is NetworkFailure {
+        true;
+    }
+    catch error is TimedOut {
+        true;
+    });
 }
