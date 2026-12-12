@@ -487,6 +487,8 @@ impl Runtime {
         }
         let mut heap = Heap::new(loaded.layouts());
         heap.set_stress(crate::env_switch::enabled("SPARROW_CORE_GC_STRESS"));
+        // #1185: the A/B switch of marking long arrays a slice at a time, read once here.
+        heap.set_mark_slices(crate::env_switch::enabled_or("SPARROW_CORE_MARK_SLICES", true));
         if crate::env_switch::enabled("SPARROW_CORE_STATS") {
             heap.allocations = Some(Box::default());
         }
@@ -687,6 +689,12 @@ impl Runtime {
             // #1324: with the bytes live extension states declared.
             ("owned Rust and declared native bytes live after the last collection, estimate".to_string(), heap.external_live_bytes as u64),
             ("collections triggered by owned Rust memory".to_string(), heap.external_collections as u64),
+            // #1185: where the heap's memory went, at its most.
+            ("heap pages, peak bytes".to_string(), heap.peaks.page_bytes as u64),
+            ("heap empty pages kept, peak".to_string(), heap.peaks.empty_pages_kept as u64),
+            ("heap large objects, peak bytes".to_string(), heap.peaks.large_bytes as u64),
+            ("heap mark work list, peak bytes".to_string(), heap.peaks.mark_bytes as u64),
+            ("heap liveness map, peak bytes".to_string(), heap.peaks.liveness_bytes as u64),
         ];
         #[cfg(feature = "jit")]
         let helpers = self.jit.helper_calls();

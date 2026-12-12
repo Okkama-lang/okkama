@@ -1,5 +1,25 @@
 # State (update at the end of every task)
 
+## #1185 memory — feature/1185 (2026-12-12)
+
+Worktree p-0710-1185, target t-0710-1185, branch feature/1185 from release/0710. Design: Fable §5
+(okkama-docs/docs/design/0710-fable-architecture.md); levers 1 and 2 measured and rejected (decisions.md).
+
+- Step 0: `--stats` lines `heap pages, peak bytes`, `heap empty pages kept, peak`, `heap large objects, peak bytes`,
+  `heap mark work list, peak bytes`, `heap liveness map, peak bytes` (`HeapStats::peaks`; with #457's
+  `machine code, committed bytes`).
+- Mark slices (`SPARROW_CORE_MARK_SLICES=0` off) and the compiled unit's context dropped after codegen
+  (`SPARROW_CORE_KEEP_UNIT_CONTEXT=1` off). Both on by default. `Heap` and `Jit` keep their sizes (the cold fields
+  are boxed in `Heap::memory`), so `runtime::layout_tests` is unchanged.
+- Peak footprint, plain release build, median of 7, one binary: base (both switches off) → default. 01–03 and 07
+  −0.2…−0.3 MB, 05 14.62 → 14.21, 06 19.92 → 18.02, 08 19.33 → 15.94, 09 9.11 → 8.86, 10-app 15.14 → 13.30,
+  11 19.61 → 17.84, bench/startup cli.ok 27.26 → 19.56; 00-hello 4.51 → 4.52; 04-bigint 15.57 → 15.76 (+0.18 MB,
+  from the context release with the worker on; equal with `SPARROW_CORE_COMPILE_THREADS=0`). Instructions: no
+  program up; 06 −2.0%, 08 −1.5%, cli −1.0%, 11 −0.7%. The full table is in the commit body.
+- Rejected with numbers: idle retirement of the compile worker, the `cycle` rule for empty pages (decisions.md).
+- Open: the ≤ 5 MB hello and 1.5× Go targets are not reached on a plain build (binary pages, D-1185; the compile
+  worker's remaining cost). The coordinator times both switches in the quiet window.
+
 ## #457 JIT code pages — feature/457 (2026-12-12)
 
 Worktree p-0710-457, target t-0710-457, branch feature/457 from release/0710. Design: Fable,

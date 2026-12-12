@@ -606,6 +606,22 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
     }
 }
 
+/// #1185: a compiled unit keeps its machine code and the names its relocations use, not its CLIF or Cranelift's
+/// scratch; it installs and runs as before.
+#[test]
+fn a_compiled_unit_keeps_its_code_and_drops_its_context() {
+    let mut runtime = runtime(STALE, false);
+    let Emitted::Unit(mut unit) = emit_unit(&mut runtime, 0, None, Version::Ordinary).unwrap() else { panic!("g is not compiled yet") };
+    let symbol = unit.symbol.clone();
+    assert!(unit.context.func.dfg.num_insts() > 0);
+    codegen(&runtime.jit, &mut unit, &symbol).unwrap();
+    assert!(unit.code.is_some(), "the code is taken out of the context");
+    assert_eq!(unit.context.func.dfg.num_insts(), 0, "the CLIF body is gone");
+    assert!(unit.context.compiled_code().is_none());
+    install(&mut runtime, unit).unwrap();
+    assert_eq!(runtime.run_function_with(2, &[word::small(9).unwrap()], 2 << 20).unwrap(), word::small(9).unwrap());
+}
+
 /// A runtime dropped while its compile workers still hold units stops them and frees everything.
 #[test]
 fn a_runtime_with_units_in_flight_drops_cleanly() {

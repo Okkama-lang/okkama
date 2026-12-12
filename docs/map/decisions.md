@@ -6,6 +6,29 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Memory: the mark work list and compiled units' contexts (#1185, 2026-12-12; Fable's design §5, implementer)
+
+- Footprint is the figure of record; RSS only at memory-pressure level 1. Each kept lever has a process switch read
+  once (heap construction, the first JIT), so the quiet-window A/B runs one binary.
+- Marking takes a long array (more than 256 traced elements) or builder buffer 256 elements at a time, once the
+  work list is empty (`Marker::slices`). The list had held every element of every live array at once, and the heap
+  kept that capacity (08-roles 2 MB, 11-ownership 1 MB). What is marked is unchanged; only the order is.
+  `SPARROW_CORE_MARK_SLICES=0` traces arrays whole.
+- A compiled unit keeps its `CompiledCode` (`Unit::code`) and the names its relocations use. The rest of its
+  Cranelift context (CLIF, analyses, the register allocator's scratch) is dropped right after codegen, on the thread
+  that built it. Speculated units can wait the whole run, and their contexts were most of the compile worker's cost
+  (bench/startup cli.ok: 27.2 → 19.6 MB). `SPARROW_CORE_KEEP_UNIT_CONTEXT=1` keeps them.
+- Rejected with numbers (Fable's levers 1 and 2). An idle compile worker retiring after 50 ms (`IDLE_MS`) never
+  fires in a cold ladder run, and on 04-bigint it cost +3.7 MB of footprint: the thread's pages were abandoned and
+  the dropped units were compiled again on the VM thread. At 1 to 5 ms it saved up to 0.9 MB on some programs and
+  added up to 14% instructions on others. Keeping empty pages by the last cycle's page use (instead of a threshold)
+  changed nothing on the ladder, because the programs that keep empty pages use as many again.
+- Also measured and not taken: mimalloc options (purge delay, page retention, v2 instead of v3); `mi_collect` on the
+  worker or the VM thread after compiles; in-place growth of large builder buffers in reserved address space (the
+  moved buffers' memory is reused, so the peak did not change). `COLLECTION_FLOOR` stays at the owner's 4 MB (#920);
+  2 MB would give −1 to −2 MB.
+- On a plain build, 00-hello's RSS is mostly pages of the binary: RSS minus footprint is about 4 MB there, and about
+  1.3 MB on the PGO build. The ≤ 5 MB target therefore depends on which binary is measured (D-1185, owner).
 
 ## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
 
