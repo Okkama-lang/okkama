@@ -636,6 +636,57 @@ fn a_runtime_with_units_in_flight_drops_cleanly() {
     }
 }
 
+/// #1442 under the default switches (#1404): the situation above no longer arises. `odd`, emitted ahead, would call
+/// `even` (being compiled) lazily, so it is dropped: no unit waits for `even` or `odd`, and `odd` is compiled at its
+/// call with a direct call of the published `even`.
+#[test]
+fn by_default_no_unit_is_emitted_ahead_for_the_function_being_compiled() {
+    const MUTUAL: &str = r#"
+sparrow 20
+module "mutual" "1.0.0"
+type t0 int
+type t1 bool
+function f0 "even" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 1
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f1, [r3]
+ 8: ret r3
+}
+function f1 "odd" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 0
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f0, [r3]
+ 8: ret r3
+}
+"#;
+    let mut runtime = runtime(MUTUAL, false);
+    runtime.jit.compile_threads = 1;
+    runtime.jit.cold.batching = Batching::Off;
+    assert!(runtime.jit.cold.startup.skip_stale, "the default switch");
+    compile(&mut runtime, 0).unwrap();
+    assert!(runtime.jit.pending.is_empty(), "nothing waits: neither even nor odd");
+    for (n, parity) in [(10, 1), (7, 0)] {
+        assert_eq!(runtime.run_function_with(0, &[word::small(n).unwrap()], 2 << 20).unwrap(), word::small(parity).unwrap());
+    }
+    assert_eq!(compiles(&runtime, 1), 0, "odd calls the published even directly");
+}
+
 /// #1442: `even` and `odd` call each other. Compiling `even` speculates `odd`, whose call of `even` is lazy, but never
 /// `even` itself: its code is being made by this compile. One unit waits, `odd`'s, and each function is emitted once.
 #[test]

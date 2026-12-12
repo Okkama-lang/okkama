@@ -23,6 +23,10 @@ the session's memory; older rulings live in the commits and tickets named.
 - std/cli/command.ok: `CliParsing.option` → `long_option`/`short_option`; `CliSyntaxValidation.validate`'s flag
   and operand checks are hidden methods called only when there are flags/operands. The outliers' cost per CLIF
   instruction is at the fit (no emitter anomaly); their size was code a run does not execute. Public API unchanged.
+- The stale path stays reachable with the default switches (a unit a worker is compiling cannot leave the pool; a
+  callee may be published through a call no bytecode rule sees, and a parked rider is not in the pool): #1147's
+  invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults. A rider's
+  closure entries are requested at its publication, like any unit's at installation (Fable's review, 2026-12-12).
 - Mechanism tests of #1147/#457/#1442 that exercise a stale unit pin `skip_stale` off; `jit/startup_tests.rs`
   covers the rules.
 

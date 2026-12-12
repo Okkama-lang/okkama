@@ -866,6 +866,8 @@ struct Parked {
     address: u64,
     /// The static callees its code left lazy: one published since makes it stale, as a background unit is.
     lazy: Vec<usize>,
+    /// #1404 (F2): the closure entries its code asked for, requested when it is published (`take_parked`).
+    closures: Vec<(usize, usize)>,
 }
 
 /// #457: publish `function`'s placed code at its first call. Its code is the unit #1147's speculation would have
@@ -878,6 +880,10 @@ fn take_parked(runtime: &mut Runtime, function: usize, background: bool) -> Resu
     if background && !stale {
         okkama_devtrace::count!("jit", "batch: riders called");
         runtime.invocations[function].code = parked.address;
+        // #1404: published now, so its closure entries are asked for now (`compile` compiles them after it), and a
+        // unit emitted ahead that calls it lazily is stale.
+        runtime.jit.closure_requests.extend(parked.closures);
+        cancel_stale(runtime, function);
         return Ok(Some(parked.address));
     }
     okkama_devtrace::count!("jit", "batch: riders compiled again");
@@ -1429,8 +1435,7 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
         let address = jit.module.get_finalized_function(rider.id) as u64;
         okkama_devtrace::event!("jit", "code placed", fn = rider.symbol.as_str(), address = format!("{address:#x}"), bytes = size, rider = true);
         register_code(&mut jit.maps, &mut jit.ranges, address, size, fp_to_sp, maps);
-        jit.cold.parked.insert(rider.function, Parked { address, lazy: rider.lazy });
-        jit.closure_requests.extend(rider.closures);
+        jit.cold.parked.insert(rider.function, Parked { address, lazy: rider.lazy, closures: rider.closures });
     }
     let safepoints = maps.len();
     let (root_words, traced, omitted) = if dump || profiling || stats.is_some() {

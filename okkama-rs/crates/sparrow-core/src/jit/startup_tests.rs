@@ -366,3 +366,107 @@ fn a_unit_known_stale_from_its_bytecode_is_not_emitted_ahead() {
         assert_eq!(runtime.run_function_with(2, &[word::small(5).unwrap()], 2 << 20).unwrap(), word::small(5).unwrap());
     }
 }
+
+/// #457 with F2 (`SPARROW_CORE_CODE_BATCH=page`): `make` rides with `main`'s batch, placed but not published. Its
+/// closure entry is asked for when it is published at its first call, not when its batch is installed.
+#[test]
+fn a_parked_rider_asks_for_its_closure_entries_when_it_is_published() {
+    let mut runtime = runtime(CLOSURE);
+    runtime.jit.compile_threads = 1;
+    runtime.jit.cold.batching = Batching::Page;
+    compile(&mut runtime, 2).unwrap();
+    assert_eq!(runtime.jit.cold.parked.keys().copied().collect::<Vec<_>>(), vec![1], "make rides, parked");
+    assert_eq!(runtime.jit.closure_entries.get(&(0, 1)).map_or(0, |slot| **slot), 0, "not asked for while parked");
+    assert_eq!(runtime.run_function_with(2, &[word::small(21).unwrap()], 2 << 20).unwrap(), word::small(42).unwrap());
+    assert!(runtime.jit.cold.parked.is_empty());
+    assert!(runtime.jit.closure_entries[&(0, 1)].ne(&Box::new(0)), "published, make's closure entry is compiled");
+}
+
+/// Calls of the lazy-compile helper in `function`'s last emitted code.
+fn lazy_sites(runtime: &Runtime, function: usize) -> usize {
+    use cranelift_codegen::ir::{ExternalName, InstructionData};
+    let func = &runtime.jit.emitted[&function];
+    let compile = runtime.jit.helpers.compile.as_u32();
+    func.layout.blocks().flat_map(|block| func.layout.block_insts(block)).filter(|&inst| {
+        let InstructionData::Call { func_ref, .. } = func.dfg.insts[inst] else { return false };
+        let ExternalName::User(name) = func.dfg.ext_funcs[func_ref].name else { return false };
+        func.params.user_named_funcs()[name].index == compile
+    }).count()
+}
+
+/// `p` calls `g` through a closure (a call no bytecode rule sees), then `f`, which calls `g`.
+const HIDDEN: &str = r#"
+sparrow 20
+module "hidden" "1.0.0"
+type t0 int
+type t1 fn [t0] -> t0
+function f0 "g" {
+ registers [t0]
+ params [r0]
+ result t0
+ 0: ret r0
+}
+function f1 "f" {
+ registers [t0, t0]
+ params [r0]
+ result t0
+ 0: call r1, f0, [r0]
+ 1: ret r1
+}
+function f2 "p" {
+ registers [t0, t1, t0]
+ params [r0]
+ result t0
+ 0: fn.closure r1, f0, []
+ 1: call.fn r2, r1, [r0]
+ 2: call r2, f1, [r2]
+ 3: ret r2
+}
+"#;
+
+/// The default switches still reach #1147's stale path: `f` is emitted ahead (its lazy call of `g` is no call the
+/// rules can see coming), and `g` is published while the worker compiles `f` (a running unit cannot leave the pool;
+/// the test publishes `g` with `skip_stale` off for that one compile, which is that case). At its call `f` is stale,
+/// compiled again, and its code is the synchronous run's: a direct call of `g`.
+#[test]
+fn a_finished_unit_stale_at_its_first_call_is_compiled_again_as_a_synchronous_run_compiles_it() {
+    let mut synchronous = runtime(HIDDEN);
+    synchronous.jit.compile_threads = 0;
+    assert_eq!(synchronous.run_function_with(2, &[word::small(6).unwrap()], 2 << 20).unwrap(), word::small(6).unwrap());
+    let mut runtime = runtime(HIDDEN);
+    runtime.jit.compile_threads = 1;
+    runtime.jit.cold.batching = Batching::Off;
+    assert!(runtime.jit.cold.startup.skip_stale && runtime.jit.cold.startup.skip_cold, "the default switches");
+    compile(&mut runtime, 2).unwrap();
+    assert!(runtime.jit.pending.contains_key(&1), "f emitted ahead");
+    runtime.jit.pool.as_ref().unwrap().settle();
+    runtime.jit.cold.startup.skip_stale = false;
+    compile(&mut runtime, 0).unwrap();
+    runtime.jit.cold.startup.skip_stale = true;
+    assert!(runtime.jit.pending.contains_key(&1), "f, finished, still waits");
+    assert_eq!(runtime.run_function_with(2, &[word::small(6).unwrap()], 2 << 20).unwrap(), word::small(6).unwrap());
+    assert!(runtime.jit.pending.is_empty());
+    assert_eq!(lazy_sites(&runtime, 1), 0, "f compiled again calls g directly");
+    assert_eq!(lazy_sites(&synchronous, 1), 0);
+    assert_eq!(runtime.jit.emitted[&1].dfg.num_insts(), synchronous.jit.emitted[&1].dfg.num_insts());
+}
+
+/// The same for a parked rider (#457) under the default switches: `g` and `f` ride with `p`; `g` is published first,
+/// so `f`'s placed code is stale at its call and `f` is compiled again as a synchronous run compiles it.
+#[test]
+fn a_parked_rider_stale_at_its_first_call_is_compiled_again_as_a_synchronous_run_compiles_it() {
+    let mut synchronous = runtime(STALE);
+    synchronous.jit.compile_threads = 0;
+    assert_eq!(synchronous.run_function_with(2, &[word::small(5).unwrap()], 2 << 20).unwrap(), word::small(5).unwrap());
+    let mut runtime = runtime(STALE);
+    runtime.jit.compile_threads = 1;
+    runtime.jit.cold.batching = Batching::Page;
+    assert!(runtime.jit.cold.startup.skip_stale && runtime.jit.cold.startup.skip_cold, "the default switches");
+    compile(&mut runtime, 2).unwrap();
+    assert_eq!(runtime.jit.cold.parked.keys().copied().collect::<Vec<_>>(), vec![0, 1]);
+    let placed = runtime.jit.cold.parked[&1].address;
+    assert_eq!(runtime.run_function_with(2, &[word::small(5).unwrap()], 2 << 20).unwrap(), word::small(5).unwrap());
+    assert_ne!(runtime.invocations[1].code, placed, "the stale placed code was not published");
+    assert_eq!(lazy_sites(&runtime, 1), 0);
+    assert_eq!(runtime.jit.emitted[&1].dfg.num_insts(), synchronous.jit.emitted[&1].dfg.num_insts());
+}

@@ -22,6 +22,10 @@ samples alternating, first round dropped; traced run per config). Evidence `benc
   fmt/inventory; ocs validate; maps; OCS full-release 1820/1820 PASS on JIT and on the interpreter (prebuilt
   release binary; the adapter's per-case build under bench.lock was skipped). Mutations of each rule red,
   restored, touched.
+- Fable's review (§11): a parked rider's held closure entries are now requested at its publication (`take_parked`,
+  which also cancels units made stale by it); default-switch tests of the stale path for a finished pool unit and
+  for a parked rider (both compiled again as a synchronous run compiles them) and of #1442's new behaviour; merged
+  origin/release/0710 d1259183c (`jit.batches` → `jit.cold`).
 - Coordinator: quiet-window wall time of the CLI fixture default/worker=0 (base: `SPARROW_CORE_SKIP_STALE=0
   SPARROW_CORE_SKIP_COLD=0 SPARROW_CORE_HELD_CLOSURES=0 SPARROW_CORE_CONTRACT_CELLS=scan` and old std), the ladder
   warm A/B of the speculation rules, and the owner's decision on `SPARROW_CORE_CHEAP_CODEGEN` and
