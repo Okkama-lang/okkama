@@ -180,6 +180,16 @@ the float arms of `jit.rs`.
   takes one 16-byte slot more (the inputs live to the test).
 - Open: the quiet-window time A/B through the switch (03-float, micro `float`, whole ladder).
 
+General-version follow-up (2026-12-12, `4e3f682de`): one release `sparrow` built in `t-0710-1184`,
+03-float using the same SPB/harness as above, with `SPARROW_CORE_SMALL_INTS=0` and
+`SPARROW_CORE_COMPILE_THREADS=0`, groups `0` versus `sinks`; build and runs under `lockf -k bench.lock`.
+Existing devtrace `code placed` events give `Mandel.escape` **1,236 → 1,328 bytes** (+92, +7.44%);
+both runs print 1358606. Steady instructions per repetition ((N=12 − N=4)/8, median of 7 after a discarded
+run): groups `0` **95.92M**, `sinks` **68.60M (−28.5%)**; base-against-base spread 0.001% (95.920M / 95.921M).
+So the general version gains almost as much as the small-int one, despite the extra slot. Measured by the
+coordinator outside Codex's sandbox (its `/usr/bin/time -l` is refused there).
+Raw output, devtrace and binary/SPB hashes: `t-0710-1184/general-count/` (sibling target directory).
+
 ## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
 
 Worktree p-0710-1443, target t-0710-1443. `sparrow-core/src/ext.rs` loader: after `dlopen`, a per-handle map
