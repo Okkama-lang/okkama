@@ -66,6 +66,24 @@ fn program_errors_unwind_and_panic_bypasses_error_catches() {
 
 }
 
+/// A repeated variant key in a map literal is named as the source writes it, enum and case, never by the case's
+/// internal layout object (`$variant_Reading_0.value`, #1463); a generic variant without its arguments.
+#[test]
+fn a_repeated_variant_key_names_its_enum_and_case() {
+    for (literal, key) in [
+        ("[Reading.value(1): \"a\", Reading.value(1): \"b\"]", "a Reading.value key"),
+        ("[Reading.empty: \"a\", Reading.value(2): \"b\", Reading.empty: \"c\"]", "a Reading.empty key"),
+        ("[Maybe.some(4): \"a\", Maybe.some(4): \"b\"]", "a Maybe.some key"),
+    ] {
+        let text = format!("module app v1.0.0; enum Reading = (empty, value(item is int)); main() is int {{ let m = {literal}; m.size(); }}");
+        let source = SourceFile::new("keys.ok", text).unwrap();
+        let module = lowering::lower_program(&syntax::parse(&source, &syntax::ParseOptions::default()).unwrap()).unwrap();
+        let report = support::report(&module);
+        assert!(report.starts_with(&format!("RuntimeError: Duplicate key in map literal: {key} (entry ")), "{report}");
+        assert!(!report.contains('$'), "{report}");
+    }
+}
+
 fn typed(body: &str) -> ir::Module {
     let source = SourceFile::new("typed.ok", format!("module app v1.0.0; enum Missing is Error = (code(value is int)); enum Denied is Error = (denied); object Sender {{ Sender(); fail() is int {{ throw Missing.code(42); }} }} main() is int {{ {body} }}")).unwrap();
     lowering::lower_program(&syntax::parse(&source, &syntax::ParseOptions::default()).unwrap())

@@ -375,11 +375,34 @@ fn bound_listener(endpoint: SocketAddr, reuse: bool, dual: bool) -> Result<Socke
 fn start_listening(socket: SockRef<'_>, backlog: i32) -> std::io::Result<()> {
     socket.listen(backlog)
 }
+/// Keep-alive and no-delay on a stream just connected or accepted. A reset by the peer in between is
+/// `connection_reset`, as on the read and write paths (#1465): see [`option_failure`].
 fn options(stream: &TcpStream, keep: bool, delay: bool, n: Native) -> Result<(), NativeFailure> {
     SockRef::from(stream)
         .set_keepalive(keep)
         .and_then(|()| stream.set_nodelay(delay))
-        .map_err(|e| host(n, "Cannot apply TCP connection option", e))
+        .map_err(|e| option_failure(n, e))
+}
+/// The failure of setting a stream's options (#1465). The values are always valid, so the call fails because the
+/// connection is gone: the peer reset it after the handshake and before the options. The system reports that in
+/// several ways, by platform and by timing: ECONNRESET or ECONNABORTED (the reset itself), EPIPE, ENOTCONN, and
+/// EINVAL (macOS and the BSDs: "the socket has been shut down"). Each of them is `connection_reset`, the code a
+/// reset gets from a read or a write; any other error is classified as [`host`] does.
+fn option_failure(n: Native, error: std::io::Error) -> NativeFailure {
+    let reset = matches!(
+        error.raw_os_error(),
+        Some(libc::ECONNRESET | libc::ECONNABORTED | libc::EPIPE | libc::ENOTCONN | libc::EINVAL)
+    ) || matches!(
+        error.kind(),
+        std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::BrokenPipe
+            | std::io::ErrorKind::NotConnected
+    );
+    if reset {
+        return failure(n, "connection_reset", "TCP connection was reset before its options were applied");
+    }
+    host(n, "Cannot apply TCP connection option", error)
 }
 impl Heap {
     pub(crate) fn network_new(&mut self, state: NetworkHandle) -> Result<Slot, Error> {
@@ -770,6 +793,30 @@ impl Heap {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// #1465: an option that fails because the peer reset the connection is `connection_reset`, whichever of the
+    /// errors the system reports after a reset; what is not a reset keeps `host`'s classification.
+    #[test]
+    fn an_option_failing_after_a_reset_is_a_reset() {
+        for n in [Native::NetworkTcpConnect, Native::NetworkTcpAccept] {
+            for errno in [libc::ECONNRESET, libc::ECONNABORTED, libc::EPIPE, libc::ENOTCONN, libc::EINVAL] {
+                let failed = option_failure(n, std::io::Error::from_raw_os_error(errno));
+                assert_eq!(failed.code, "connection_reset", "errno {errno}");
+                assert_eq!((failed.domain.as_str(), failed.operation.as_str()), ("core.net", n.symbol()));
+                // The read and write paths give a reset the same code.
+                if errno == libc::ECONNRESET {
+                    assert_eq!(host(n, "read", std::io::Error::from_raw_os_error(errno)).code, failed.code);
+                }
+            }
+            for kind in [std::io::ErrorKind::ConnectionReset, std::io::ErrorKind::BrokenPipe, std::io::ErrorKind::NotConnected] {
+                assert_eq!(option_failure(n, kind.into()).code, "connection_reset", "{kind:?}");
+            }
+            for (errno, code) in [(libc::ENOBUFS, "unexpected"), (libc::EMFILE, "resource_exhausted"), (libc::EACCES, "permission_denied")] {
+                let failed = option_failure(n, std::io::Error::from_raw_os_error(errno));
+                assert_eq!((failed.code.as_str(), failed.message.as_str()), (code, "Cannot apply TCP connection option"));
+            }
+        }
+    }
 
     fn loopback() -> SocketAddr {
         SocketAddr::from((Ipv4Addr::LOCALHOST, 0))

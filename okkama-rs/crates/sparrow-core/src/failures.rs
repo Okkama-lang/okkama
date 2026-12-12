@@ -469,6 +469,8 @@ pub(crate) fn descriptor_flags(program: &Program) -> Vec<bool> {
 impl Runtime {
     /// A new object of `descriptor` gets a resource identity if it can matter.
     pub fn created(&mut self, descriptor: usize, object: Word) {
+        // #1183: `obj.next` copies its source's header word; an object is never inert, so the copy carries no INERT.
+        debug_assert!(self.heap.header_of(object) & heap::INERT == 0, "#1183: an inert object");
         let resources = &mut self.resources;
         if resources.enabled && resources.flags[descriptor] {
             resources.serial += 1;
@@ -502,12 +504,12 @@ impl Runtime {
                 return repr == Repr::Ref && word == UNBOUND;
             };
             let header = self.heap.header_of(pointer);
-            match heap::kind(header) {
-                heap::OBJECT => header & heap::IDENTITY != 0,
-                heap::ARRAY => header & heap::PACKED == 0 && Repr::from_bits((header >> 9) & 3) == Repr::Ref,
-                heap::CLOSURE | heap::PAYLOAD | heap::BUILDER | heap::FRAME => true,
-                _ => false,
+            // #1444: an inert container forces no identity (machine code: `pointer_may_reach_identity`).
+            let reaches = heap::interesting(header);
+            if !reaches && heap::inert_checked() && heap::interesting(header & !heap::INERT) {
+                self.check_inert(pointer, "created");
             }
+            reaches
         })
     }
 
@@ -1203,17 +1205,30 @@ impl Runtime {
 
     /// #915: every identity `value` reaches, whatever its owner (a dead one excluded).
     fn message_identities(&mut self, value: Word) -> Vec<Word> {
+        let found = self.message_identities_by(value, heap::interesting);
+        // #1444: the filter before it, `interesting` without INERT and descending into every object whose type can
+        // reach a destroy, must find the same identities.
+        if heap::inert_checked() {
+            let before = self.message_identities_by(value, |header| {
+                heap::kind(header) == heap::OBJECT || heap::interesting(header & !heap::INERT)
+            });
+            assert_eq!(found, before, "#1444: a message's identities differ from the filter before it");
+        }
+        found
+    }
+
+    /// `message_identities` with `descend`: whether a value of this header is looked into (objects whose type
+    /// cannot reach a destroy never are).
+    fn message_identities_by(&mut self, value: Word, descend: impl Fn(u64) -> bool) -> Vec<Word> {
         let mut found = Vec::new();
         let mut seen: Vec<Word> = Vec::new();
         let mut pending = vec![(value, Repr::Ref)];
         while let Some((word, repr)) = pending.pop() {
             let Some(object) = repr.pointer(word) else { continue };
             let header = self.heap.header_of(object);
-            match heap::kind(header) {
-                heap::OBJECT if !self.resources.flags[heap::payload(header) as usize] => continue,
-                heap::ARRAY if header & heap::PACKED != 0 || Repr::from_bits((header >> 9) & 3) != Repr::Ref => continue,
-                heap::OBJECT | heap::ARRAY | heap::CLOSURE | heap::PAYLOAD | heap::BUILDER | heap::FRAME => {}
-                _ => continue,
+            // #1444: an object that is no identity reaches none (#905), an inert container reaches none (#1183).
+            if heap::kind(header) == heap::OBJECT && !self.resources.flags[heap::payload(header) as usize] || !descend(header) {
+                continue;
             }
             if !self.heap.visit(object) {
                 continue;
@@ -1565,7 +1580,7 @@ impl Runtime {
     }
 
     /// A Future's private regions (its cached outcome, its inputs) or a group's packet of registered Futures.
-    /// Inline in its one caller, the close's loop (#1421).
+    /// Inline in the region-close loop (#1421).
     #[inline(always)]
     fn private_regions(&self, object: Word) -> [Option<Word>; 2] {
         if heap::kind(self.heap.header_of(object)) == heap::FRAME {
@@ -1670,10 +1685,17 @@ impl Runtime {
                 continue;
             };
             let header = self.heap.header_of(object);
-            // Leaves cannot reach an identity: skip them before the visited set.
+            // Leaves cannot reach an identity: skip them before the visited set. #1183: so is an inert container
+            // (`heap::interesting`), neither marked nor pushed.
             match heap::kind(header) {
                 heap::OBJECT if !self.resources.flags[heap::payload(header) as usize] => continue,
-                heap::ARRAY if header & heap::PACKED != 0 || Repr::from_bits((header >> 9) & 3) != Repr::Ref => continue,
+                kind if kind != heap::OBJECT && !heap::interesting(header) => {
+                    if header & heap::INERT != 0 {
+                        okkama_devtrace::count!("runtime", "inert containers skipped");
+                        self.check_inert(object, "walk");
+                    }
+                    continue;
+                }
                 heap::OBJECT => {
                     if header & heap::IDENTITY == 0 {
                         continue;
@@ -1734,8 +1756,7 @@ impl Runtime {
                     found.push(object);
                     continue;
                 }
-                heap::ARRAY | heap::CLOSURE | heap::PAYLOAD | heap::BUILDER | heap::FRAME => {}
-                _ => continue,
+                _ => {}
             }
             if header & heap::SUMMARY != 0 && self.summary_holds(object, via, &mut oldest) {
                 // What a summarized container reaches is no newer than its summary.
@@ -1793,6 +1814,16 @@ impl Runtime {
                 heap::ARRAY => {
                     let repr = Repr::from_bits((header >> 9) & 3);
                     let elements = self.heap.elements(object);
+                    // #1183: a region's slots are written in place (a region reached through a field of region type):
+                    // walked every time, never indexed, summarized (no `Walked` record) or inert, and no packet over
+                    // what the walk found.
+                    if self.heap.region_shaped(object) {
+                        if measure && let Some(info) = whole.as_deref_mut() {
+                            info.plain = false;
+                        }
+                        pending.extend(elements.iter().rev().map(|&e| (e, repr)));
+                        continue;
+                    }
                     // A buffer's slots past its frontier are still written: no index for it.
                     if header & heap::BUFFER != 0 {
                         if measure && let Some(info) = whole.as_deref_mut() {
@@ -1801,17 +1832,29 @@ impl Runtime {
                         pending.extend(elements.iter().rev().map(|&e| (e, repr)));
                     } else {
                         let (index, positions) = self.array_structure(&elements, repr);
-                        pending.extend(index.iter().rev().copied());
-                        self.remember_structure(object, index);
-                        self.resources.positions.insert(object, positions);
+                        drop(elements);
+                        if !self.inert_or_remember(object, index, &mut pending) {
+                            self.resources.positions.insert(object, positions);
+                        }
                     }
                 }
                 heap::CLOSURE => {
                     let layout = &self.heap.layouts().closures[heap::payload(header) as usize];
                     let children = layout.iter().enumerate().map(|(index, &field)| (self.heap.field(object, index), field));
                     let index = self.structure_of(children.collect::<Vec<_>>().into_iter());
-                    pending.extend(index.iter().rev().copied());
-                    self.remember_structure(object, index);
+                    self.inert_or_remember(object, index, &mut pending);
+                }
+                _ if self.heap.payload::<crate::ops::MapValue>(object).is_some_and(|map| map.building) => {
+                    // #1183: a map builder's entries change in place: its values are pushed every time, and it is never
+                    // indexed, summarized (no `Walked` record) or made inert. As over a buffer, no packet may form over
+                    // what this walk found: `mbuilder.put` still writes it.
+                    if measure && let Some(info) = whole.as_deref_mut() {
+                        info.plain = false;
+                    }
+                    let map = self.heap.payload::<crate::ops::MapValue>(object).expect("map");
+                    let children: Vec<(Word, Repr)> = map.entries.values().map(|(_, v)| (*v, map.value)).collect();
+                    pending.extend(children.into_iter().rev());
+                    continue;
                 }
                 _ => {
                     let children: Vec<(Word, Repr)> = if let Some(map) = self.heap.payload::<crate::ops::MapValue>(object) {
@@ -1827,8 +1870,7 @@ impl Runtime {
                         continue;
                     };
                     let index = self.structure_of(children.into_iter());
-                    pending.extend(index.iter().rev().copied());
-                    self.remember_structure(object, index);
+                    self.inert_or_remember(object, index, &mut pending);
                 }
             }
             open.push(Walked { container: object, base, steps, events });
@@ -1886,14 +1928,14 @@ impl Runtime {
                         return;
                     }
                 }
-                heap::ARRAY if header & heap::PACKED != 0 || Repr::from_bits((header >> 9) & 3) != Repr::Ref => {}
-                heap::ARRAY | heap::PAYLOAD | heap::BUILDER | heap::CLOSURE | heap::FRAME => {
+                // #1183: a leaf, an inert container or a container that holds no references.
+                _ if !heap::interesting(header) => {}
+                _ => {
                     if header & heap::SUMMARY == 0 {
                         return;
                     }
                     summarized = true;
                 }
-                _ => {}
             }
         }
         let header = self.heap.header_of(result);
@@ -1964,8 +2006,85 @@ impl Runtime {
     /// Keep a container's index until the collector reclaims the container (`forget`): a watched address
     /// reports its release, so a reused address never inherits an old index.
     fn remember_structure(&mut self, container: Word, index: StructureIndex) {
+        okkama_devtrace::count!("runtime", "structure index remembered");
         self.resources.structure.insert(container, index);
         self.heap.watch(container);
+    }
+
+    /// #1183: an empty index makes `container` inert (no table entry, no watch: the bit dies with the
+    /// container); any other is remembered and its children pushed. True when the container became inert.
+    fn inert_or_remember(&mut self, container: Word, index: StructureIndex, pending: &mut Vec<(Word, Repr)>) -> bool {
+        if index.is_empty() && self.heap.set_inert(container) {
+            okkama_devtrace::count!("runtime", "inert containers made (walk)");
+            return true;
+        }
+        pending.extend(index.iter().rev().copied());
+        self.remember_structure(container, index);
+        false
+    }
+
+    /// #1183: a container made inert or skipped as inert must have an empty index by a fresh scan
+    /// (`SPARROW_CORE_CHECK_INERT=1`, every debug build); otherwise the run stops with its kind and the site.
+    pub(crate) fn check_inert(&self, container: Word, site: &str) {
+        if !heap::inert_checked() {
+            return;
+        }
+        let children = self.children_of(container);
+        let reaching: Vec<&(Word, Repr)> = children.iter().filter(|&&(word, repr)| self.may_hold_identity(word, repr)).collect();
+        assert!(
+            reaching.is_empty(),
+            "#1183: an inert container (kind {}, {site}) holds {} child(ren) that may reach an identity",
+            heap::kind(self.heap.header_of(container)),
+            reaching.len()
+        );
+    }
+
+    /// The children of an immutable container, as the walk reads them.
+    fn children_of(&self, container: Word) -> Vec<(Word, Repr)> {
+        let header = self.heap.header_of(container);
+        match heap::kind(header) {
+            heap::ARRAY => {
+                let repr = Repr::from_bits((header >> 9) & 3);
+                self.heap.elements(container).iter().map(|&word| (word, repr)).collect()
+            }
+            heap::CLOSURE => {
+                let layout = &self.heap.layouts().closures[heap::payload(header) as usize];
+                layout.iter().enumerate().map(|(index, &field)| (self.heap.field(container, index), field)).collect()
+            }
+            _ => {
+                if let Some(map) = self.heap.payload::<crate::ops::MapValue>(container) {
+                    map.entries.values().map(|(_, v)| (*v, map.value)).collect()
+                } else if let Some(boxed) = self.heap.payload::<crate::ops::AnyBox>(container) {
+                    vec![(boxed.value, boxed.repr)]
+                } else {
+                    Vec::new()
+                }
+            }
+        }
+    }
+
+    /// #1183: a container made from parts (`arr.slice`, `arr.concat`, `map.new`, `map.merge`) is inert at birth
+    /// when no part may reach an identity: it holds the parts' children (or the parts) and nothing else.
+    pub(crate) fn inherit_inert(&mut self, result: Word, parts: &[(Word, Repr)]) {
+        if !self.resources.enabled || !heap::inert_enabled() {
+            return;
+        }
+        for &(word, repr) in parts {
+            if let Some(pointer) = repr.pointer(word) {
+                debug_assert!(
+                    !self.heap.payload::<crate::ops::MapValue>(pointer).is_some_and(|map| map.building),
+                    "#1183: a map builder is no part of a value"
+                );
+                if heap::interesting(self.heap.header_of(pointer)) {
+                    return;
+                }
+            }
+        }
+        let header = self.heap.header_of(result);
+        if header & heap::INERT == 0 && heap::kind(header) != heap::OBJECT && heap::interesting(header) && self.heap.set_inert(result) {
+            okkama_devtrace::count!("runtime", "inert containers made (birth)");
+            self.check_inert(result, "birth");
+        }
     }
 
     /// Tweed #906: the children of an immutable container that may hold an identity, in order. A leaf (a scalar, a
@@ -1975,38 +2094,54 @@ impl Runtime {
         children.filter(|&(word, repr)| self.may_hold_identity(word, repr)).collect()
     }
 
-    /// Whether a child belongs in a structure index: it may hold an identity now or later.
+    /// Whether a child belongs in a structure index: it may hold an identity now or later (`heap::interesting`).
+    /// With `SPARROW_CORE_INERT=0` an array whose index is empty is a table entry, as before #1183.
     fn may_hold_identity(&self, word: Word, repr: Repr) -> bool {
         let Some(pointer) = repr.pointer(word) else { return false };
         let header = self.heap.header_of(pointer);
-        match heap::kind(header) {
-            heap::OBJECT => header & heap::IDENTITY != 0,
-            heap::ARRAY => header & heap::PACKED == 0 && Repr::from_bits((header >> 9) & 3) == Repr::Ref
-                && self.resources.structure.get(&pointer).is_none_or(|index| !index.is_empty()),
-            heap::CLOSURE | heap::PAYLOAD | heap::BUILDER | heap::FRAME => true,
-            _ => false,
-        }
+        heap::interesting(header)
+            && (heap::kind(header) != heap::ARRAY
+                || heap::inert_enabled()
+                || self.resources.structure.get(&pointer).is_none_or(|index| !index.is_empty()))
     }
 
-    /// #1152: `structure_of` an array's elements, with the position of each child kept.
+    /// #1152: `structure_of` an array's elements, with the position of each child kept. #1183: one header load per
+    /// element and no data-dependent branch: the position is written, and the end advances when the element may
+    /// reach an identity.
     fn array_structure(&self, elements: &[Word], repr: Repr) -> (StructureIndex, Box<[u32]>) {
         okkama_devtrace::count!("runtime", "structure index built");
-        let mut positions = Vec::new();
-        let index = elements
-            .iter()
-            .enumerate()
-            .filter(|&(_, &word)| self.may_hold_identity(word, repr))
-            .map(|(position, &word)| {
-                positions.push(position as u32);
-                (word, repr)
-            })
-            .collect();
+        if repr != Repr::Ref || !heap::inert_enabled() {
+            let mut positions = Vec::new();
+            let index = elements
+                .iter()
+                .enumerate()
+                .filter(|&(_, &word)| self.may_hold_identity(word, repr))
+                .map(|(position, &word)| {
+                    positions.push(position as u32);
+                    (word, repr)
+                })
+                .collect();
+            return (index, positions.into_boxed_slice());
+        }
+        // An unbound slot (0) reads a header that is never interesting instead of address 0.
+        static NONE: u64 = 0;
+        let none = &raw const NONE as Word;
+        let mut positions = vec![0u32; elements.len()];
+        let mut end = 0;
+        for (position, &word) in elements.iter().enumerate() {
+            positions[end] = position as u32;
+            let at = if word == 0 { none } else { word };
+            end += usize::from(heap::interesting(self.heap.header_of(at)));
+        }
+        positions.truncate(end);
+        let index = positions.iter().map(|&position| (elements[position as usize], repr)).collect();
         (index, positions.into_boxed_slice())
     }
 
     /// #1152: a copied slice `range` of `parent` gets the part of the parent's index inside the range (positions
     /// rebased), when the parent has one: the index is complete for the parent's elements, so its restriction is
-    /// complete for the slice. Without a parent index the slice is indexed by its first walk, as before.
+    /// complete for the slice. Without a parent index the slice is indexed by its first walk, as before. #1183: an
+    /// empty restriction makes the slice inert (the parent's inert bit is inherited by `inherit_inert`).
     pub(crate) fn inherit_slice_structure(&mut self, parent: Word, range: std::ops::Range<usize>, slice: Word) {
         if !self.resources.enabled {
             return;
@@ -2019,6 +2154,11 @@ impl Runtime {
         let children: StructureIndex = index[low..high].into();
         let rebased: Box<[u32]> = positions[low..high].iter().map(|&position| position - range.start as u32).collect();
         okkama_devtrace::count!("runtime", "structure index inherited");
+        if children.is_empty() && self.heap.set_inert(slice) {
+            okkama_devtrace::count!("runtime", "inert containers made (birth)");
+            self.check_inert(slice, "slice");
+            return;
+        }
         self.remember_structure(slice, children);
         self.resources.positions.insert(slice, rebased);
     }
@@ -2031,12 +2171,8 @@ impl Runtime {
         }
         let header = self.heap.header_of(value);
         match heap::kind(header) {
-            heap::OBJECT => {
-                header & heap::IDENTITY != 0 && self.owner_of(value) == Some(Owner::Free)
-            }
-            heap::ARRAY => header & heap::PACKED == 0 && Repr::from_bits((header >> 9) & 3) == Repr::Ref,
-            heap::CLOSURE | heap::PAYLOAD | heap::BUILDER | heap::FRAME => true,
-            _ => false,
+            heap::OBJECT => header & heap::IDENTITY != 0 && self.owner_of(value) == Some(Owner::Free),
+            _ => heap::interesting(header),
         }
     }
 
@@ -2112,6 +2248,8 @@ impl Runtime {
     /// Destroy order is reverse creation: sort the region's entries by serial. A region that fits its inline
     /// slots (the common close) sorts on the stack and rewrites the slots in place (#909 step 2a, #932).
     fn region_sort(&mut self, region: Word) {
+        // #1183: a region is an array written in place: never inert.
+        debug_assert!(self.heap.header_of(region) & heap::INERT == 0, "#1183: an inert region");
         let length = self.region_len(region);
         if length < 2 {
             return;
@@ -2214,6 +2352,8 @@ impl Runtime {
 
     fn region_push(&mut self, region: Word, object: Word) {
         okkama_devtrace::count!("cleanup-count", "region_push");
+        // #1183: a region is an array written in place: never inert.
+        debug_assert!(self.heap.header_of(region) & heap::INERT == 0, "#1183: an inert region");
         // Check membership and find the free inline slot in one scan (#329).
         for slot in 1..=REGION_SLOTS {
             let entry = self.heap.field(region, slot);
@@ -2650,7 +2790,7 @@ impl Runtime {
     /// failure is attached to it as a secondary, as on every close).
     #[cfg(test)]
     pub(crate) fn close_root(&mut self, ctx: *mut Ctx, primary: Option<Word>) -> Option<Word> {
-        let mut end = crate::tasks::End { from: self.serial_now(), awaited: false };
+        let mut end = self.end_new();
         self.close_root_awaiting(ctx, primary, &mut end).0
     }
 
@@ -3053,8 +3193,7 @@ impl Runtime {
                     if frame && self.resources.root_closing
                         && crate::tasks::get(object, crate::tasks::STATE) == crate::tasks::RUNNING
                     {
-                        crate::tasks::set(object, crate::tasks::FLAGS,
-                            crate::tasks::get(object, crate::tasks::FLAGS) | crate::tasks::ABANDONED);
+                        self.abandon(object);
                     }
                     self.set_owner(object, Owner::Dead);
                     if frame && !self.resources.lent_holders.is_empty() && !self.defer_result_pins(object, region) {
@@ -3860,10 +3999,21 @@ mod cause_stack_tests {
 }
 
 #[cfg(test)]
+#[path = "inert_1183_tests.rs"]
+mod inert_tests;
+
+#[cfg(test)]
+#[path = "predicates_1444_tests.rs"]
+mod predicates_tests;
+
+#[cfg(test)]
 mod structure_tests {
     use super::*;
 
+    /// The index table as it is without #1183 (`SPARROW_CORE_INERT=0`): empty indexes are table entries.
+    /// `inert_tests` states the same paths with the bit.
     fn runtime() -> Runtime {
+        heap::INERT_OVERRIDE.with(|inert| inert.set(Some(false)));
         let program = okkama_sparrow::assemble(
             "sparrow 20\nmodule \"structure\" \"1.0.0\"\ntype t0 int\n\
              function f0 \"main\" {\n registers [t0]\n params []\n result t0\n\

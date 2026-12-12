@@ -15,7 +15,12 @@ fn run(args: &[&str]) -> Output {
 }
 
 fn run_stdin(args: &[&str], input: &[u8]) -> Output {
+    run_stdin_engine(args, input, &std::env::var("SPARROW_CORE_INTERPRET").unwrap_or_default())
+}
+
+fn run_stdin_engine(args: &[&str], input: &[u8], interpret: &str) -> Output {
     let mut child = okkama()
+        .env("SPARROW_CORE_INTERPRET", interpret)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -4259,14 +4264,16 @@ fn entry_result_report_is_independent_of_integer_magnitude() {
         let source = format!("module app; main() is int {{ {value}; }}");
         let built = run_stdin(&["build", "-", "-o", artifact.path()], source.as_bytes());
         assert_eq!(built.status.code(), Some(0), "{}", stderr(&built));
-        for output in [run_stdin(&["run", "-"], source.as_bytes()), run(&["exec", artifact.path()])] {
-            let (code, report) = match value.parse::<u8>() {
-                Ok(code) => (code, String::new()),
-                Err(_) => (1, format!("main() must return an int in 0..255, got {value}\n")),
-            };
-            assert_eq!(output.status.code(), Some(code.into()), "{value}");
-            assert!(output.stdout.is_empty());
-            assert_eq!(stderr(&output), report);
+        for interpret in ["0", "1"] {
+            for output in [run_stdin_engine(&["run", "-"], source.as_bytes(), interpret), okkama().args(["exec", artifact.path()]).env("SPARROW_CORE_INTERPRET", interpret).output().unwrap()] {
+                let (code, report) = match value.parse::<u8>() {
+                    Ok(code) => (code, String::new()),
+                    Err(_) => (1, format!("RuntimeError: main() must return an int in 0..255, got {value}\n")),
+                };
+                assert_eq!(output.status.code(), Some(code.into()), "{value}");
+                assert!(output.stdout.is_empty());
+                assert_eq!(stderr(&output), report);
+            }
         }
     }
 }
@@ -4351,4 +4358,113 @@ fn tests_run_okkama_with_the_std_of_this_tree() {
         .collect();
     assert!(files.len() > 40, "{files:?}");
     assert!(stray.is_empty(), "run the binary through tree::okkama(): {stray:?}");
+}
+
+/// #1458 F2/F4/F5: source locations, rejected fallback statements and conditional builtin actions.
+#[test]
+fn small_diagnostics_name_source_construct_and_import() {
+    let program = TempFile::new("comparison-location.ok", br#"module app;
+role Pricing { price() is int; }
+object Compared<T> { Compared(); equal(a is T, b is T) is bool { a == b; } }
+main() is int { let bad is Compared<Pricing> = panic "unused"; 0; }
+"#);
+    let output = run(&["check", program.path()]);
+    let report = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(report.contains(&format!("at {}:3:66", program.path())), "{report}");
+    assert!(report.contains("Pricing is a role"), "{report}");
+    for (statement, name) in [("next", "next"), ("last", "last"), ("return 1", "return")] {
+        let source = format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {statement}; 0; }}");
+        let output = run_stdin(&["check", "-"], source.as_bytes());
+        let report = stderr(&output);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(report.contains(&format!("After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{name}\" is a statement.")), "{report}");
+    }
+    let output = run_stdin(&["check", "-"], b"module app; main() is int { let c = 'a'.less('b'); 0; }");
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stderr(&output).contains("its builtin actions: code, string; import \"compare\" take Order for order"), "{}", stderr(&output));
+}
+
+/// #1462: devices accept bytecode without a sidecar and keep compiler warnings.
+#[cfg(unix)]
+#[test]
+fn build_to_a_non_regular_output_keeps_warnings() {
+    let link = TempFile::absent("null-output.spb");
+    std::os::unix::fs::symlink("/dev/null", &link.0).unwrap();
+    for output in [std::path::Path::new("/dev/null"), link.0.as_path()] {
+        let built = run_stdin(&["build", "-", "-o", output.to_str().unwrap()],
+            b"module app; main() is int { let n = 2; for 0..n -> index { index; } }");
+        assert_eq!(built.status.code(), Some(0), "{}", stderr(&built));
+        assert!(stderr(&built).contains("warning: For loop value is undefined"), "{}", stderr(&built));
+        if output != std::path::Path::new("/dev/null") {
+            assert!(!PathBuf::from(format!("{}.map", output.display())).exists());
+        }
+    }
+}
+
+/// #1462: a refused map write neither publishes a new SPB nor overwrites an existing one.
+#[test]
+fn a_map_write_failure_leaves_the_artifact_unpublished_and_keeps_warnings() {
+    for previous in [None, Some(b"previous artifact".as_slice())] {
+        let output = TempFile::absent(if previous.is_some() { "old-map-fail.spb" } else { "new-map-fail.spb" });
+        if let Some(bytes) = previous { std::fs::write(&output.0, bytes).unwrap(); }
+        let map = PathBuf::from(format!("{}.map", output.path()));
+        std::fs::create_dir(&map).unwrap();
+        let built = run_stdin(&["build", "-", "-o", output.path()],
+            b"module app; main() is int { let n = 2; for 0..n -> index { index; } }");
+        std::fs::remove_dir(&map).unwrap();
+        assert_eq!(built.status.code(), Some(3), "{}", stderr(&built));
+        assert!(stderr(&built).contains("warning: For loop value is undefined"), "{}", stderr(&built));
+        assert!(stderr(&built).contains(&format!("cannot write `{}`", map.display())), "{}", stderr(&built));
+        assert_eq!(std::fs::read(&output.0).ok().as_deref(), previous);
+    }
+}
+
+/// #1462 / #1205: contract mode is a strict choice.
+#[test]
+fn contract_cells_switch_rejects_unreadable_values() {
+    let file = TempFile::new("contract-cells-env.ok", HELLO.as_bytes());
+    for value in [None, Some(std::ffi::OsString::from("")), Some("scan".into())] {
+        let mut command = okkama();
+        command.args(["run", file.path()]).env_remove("SPARROW_CORE_CONTRACT_CELLS");
+        if let Some(value) = value { command.env("SPARROW_CORE_CONTRACT_CELLS", value); }
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+    }
+    for value in ["scna", "SCAN", "scan "] {
+        let output = okkama().args(["run", file.path()]).env("SPARROW_CORE_CONTRACT_CELLS", value).output().unwrap();
+        assert!(!output.status.success());
+        assert!(stderr(&output).contains("SPARROW_CORE_CONTRACT_CELLS: expected one of scan"), "{}", stderr(&output));
+    }
+}
+
+/// #1467: the place of a #1350 comparison obligation is `file:line:col` on every path that reports it: a
+/// comparison through a generic object's field (`Holder<T>` holding `any`) in the root file, in a module the root
+/// imports (the place names that module's file), and a root read from stdin, under `check` and `run` alike. Never
+/// a byte range.
+#[test]
+fn a_comparison_obligation_names_file_line_and_column_on_every_path() {
+    let library = "module shelf v1.0.0;\n\nobject Holder<T> {\n    has item is T;\n    Holder(:item);\n}\n\n\
+        object Compared<T> {\n    Compared();\n    equal(a is Holder<T>, b is Holder<T>) is bool { a == b; }\n}\n";
+    let user = "\nmain() is int {\n    let bad is Compared<any> = Compared();\n    0;\n}\n";
+    let dir = std::env::temp_dir().join(format!("okkama-cli-1467-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = dir.join("root.ok");
+    std::fs::write(&root, format!("{}{user}", library.replace("module shelf v1.0.0;", "module app v1.0.0;"))).unwrap();
+    std::fs::write(dir.join("shelf.ok"), library).unwrap();
+    let main = dir.join("main.ok");
+    std::fs::write(&main, format!("module app v1.0.0;\nimport \"shelf\" take Compared;\n{user}")).unwrap();
+    for command in ["check", "run"] {
+        for (file, at) in [(&root, format!("comparison of Holder<T> at {}:10:53)", root.display())), (&main, "shelf.ok:10:53)".to_string())] {
+            let output = run(&[command, file.to_str().unwrap()]);
+            let report = stderr(&output);
+            assert_eq!(output.status.code(), Some(1), "{report}");
+            assert!(report.contains(&at), "{command} {}: {report}", file.display());
+            assert!(!report.contains("..") && !report.contains("at app:"), "{report}");
+        }
+    }
+    let source = std::fs::read(&root).unwrap();
+    let output = run_stdin(&["check", "-"], &source);
+    assert!(stderr(&output).contains("comparison of Holder<T> at <stdin>:10:53)"), "{}", stderr(&output));
+    let _ = std::fs::remove_dir_all(&dir);
 }

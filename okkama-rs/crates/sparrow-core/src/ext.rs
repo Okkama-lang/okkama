@@ -56,6 +56,20 @@ impl Extension {
             }) || names.iter().enumerate().any(|(i, n)| names[..i].contains(n)) {
                 return Err(Error(format!("extension {} has invalid parameter names", export.symbol)));
             }
+            // #1467: ABI 1 has no `any`, and the compiler refuses a declaration with it (#1463): such an export is
+            // refused here with the compiler's reason, so the command never writes a module that does not check.
+            if let Some((param, ty)) = names.iter().zip(&export.signature.params).find(|(_, ty)| mentions_any(ty)) {
+                return Err(Error(format!(
+                    "Extension native \"{name}\": parameter \"{param}\" is {}, and extension ABI 1 has no any",
+                    declaration_type(ty)
+                )));
+            }
+            if mentions_any(&export.signature.result) {
+                return Err(Error(format!(
+                    "Extension native \"{name}\": the result is {}, and extension ABI 1 has no any",
+                    declaration_type(&export.signature.result)
+                )));
+            }
             let params: Vec<_> = names.iter().zip(&export.signature.params)
                 .map(|(name, ty)| format!("{name} is {}", declaration_type(ty))).collect();
             let asynchronous = if export.signature.is_async { "async " } else { "" };
@@ -147,6 +161,16 @@ impl Extension {
     }
 }
 
+/// Whether `ty` is `any` or is made of it (#1467).
+fn mentions_any(ty: &Abi) -> bool {
+    match ty {
+        Abi::Any => true,
+        Abi::Array(t) | Abi::Maybe(t) => mentions_any(t),
+        Abi::Map(k, v) => mentions_any(k) || mentions_any(v),
+        _ => false,
+    }
+}
+
 fn declaration_type(ty: &Abi) -> String {
     match ty {
         Abi::Int => "int".into(), Abi::Float => "float".into(), Abi::Rat => "rat".into(),
@@ -188,8 +212,14 @@ unsafe fn text(pointer: *const core::ffi::c_char) -> Result<&'static str, Error>
     unsafe { CStr::from_ptr(pointer) }.to_str().map_err(|_| Error("extension descriptor has invalid UTF-8".into()))
 }
 
+/// The host's extras table (#1321), the argument of an extension's optional `okkama_extension_attach`. [`load`]
+/// attaches the libraries it opens. An embedding that registers a descriptor with [`Extension::from_static`] and
+/// links the extension's attach calls it with this table itself, once, before the first runtime binds the extension.
+pub fn extras() -> &'static okk_extras { host::native_ext::extras() }
+
 /// Load trusted process code. Libraries and descriptor pointers live until process exit.
 /// Bytecode never supplies this path; loading can run the library's OS constructors.
+/// A valid library that exports `okkama_extension_attach` is attached once, before this returns (#1321).
 pub fn load(path: impl AsRef<std::path::Path>) -> Result<Extension, Error> {
     #[cfg(all(unix, feature = "host"))]
     { loader::load(path.as_ref()) }
@@ -218,6 +248,16 @@ mod loader {
             let library = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
             if library.is_null() { return Err(dlerror()); }
             // Never dlclose, including refused descriptors: constructors may have retained pointers.
+            // #1443: the handle is the library's identity. Two canonical paths to one file (hard links) get the
+            // same handle and so the first path's answer: one descriptor, which runtimes bind once, as a symlink.
+            static LIBRARIES: OnceLock<Mutex<HashMap<usize, Result<Extension, String>>>> = OnceLock::new();
+            let mut libraries = LIBRARIES.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+            libraries.entry(library as usize).or_insert_with(|| describe(library, &path)).clone()
+        }
+    }
+
+    unsafe fn describe(library: *mut core::ffi::c_void, path: &CStr) -> Result<Extension, String> {
+        unsafe {
             libc::dlerror();
             let descriptor = libc::dlsym(library, c"okkama_extension".as_ptr());
             let failure = libc::dlerror();
@@ -230,8 +270,32 @@ mod loader {
             if prefix.read() != OKKAMA_EXT_ABI || prefix.add(1).read() as usize != std::mem::size_of::<okk_extension>() {
                 return Err("extension ABI or descriptor size does not match".into());
             }
-            Extension::from_static(&*descriptor).map_err(|e| e.0)
+            let extension = Extension::from_static(&*descriptor).map_err(|e| e.0)?;
+            attach(library, path)?;
+            Ok(extension)
         }
+    }
+
+    /// #1321: hand the extras to an accepted library's optional `okkama_extension_attach`, once per process for the
+    /// library, under the cache lock `load` holds, before any binding and so before any other callback of it. Two
+    /// paths to one file (a hard link) reach `open` twice and get the same handle: the second gets the first's
+    /// answer. A library without the export is plain ABI 1; one whose attach does not return OK is refused.
+    unsafe fn attach(library: *mut core::ffi::c_void, path: &CStr) -> Result<(), String> {
+        static ATTACHED: OnceLock<Mutex<HashMap<usize, u32>>> = OnceLock::new();
+        let status = unsafe {
+            libc::dlerror();
+            let symbol = libc::dlsym(library, c"okkama_extension_attach".as_ptr());
+            libc::dlerror();
+            if symbol.is_null() { return Ok(()); }
+            let mut attached = ATTACHED.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+            *attached.entry(library as usize).or_insert_with(|| {
+                let extras = super::extras();
+                okkama_devtrace::event!("runtime", "extension attach", library = path.to_string_lossy(),
+                    size = extras.size, revision = extras.revision);
+                std::mem::transmute::<*mut core::ffi::c_void, okk_attach>(symbol)(extras)
+            })
+        };
+        if status == OKK_OK { Ok(()) } else { Err(format!("okkama_extension_attach refused the host (status {status})")) }
     }
 
     unsafe fn dlerror() -> String {
@@ -281,6 +345,23 @@ fn type_text(program: &Program, ty: TypeRef) -> String {
 }
 
 #[cfg(test)]
+mod extras_tests {
+    /// #1321, #1289, #1300: this host offers revision 2 of the extras (the cancellation notification, the large
+    /// `@byte` entries), from one table for the process.
+    #[test]
+    fn the_host_offers_extras_revision_2() {
+        use okkama_runtime_abi::ext::{OKK_EXTRAS_REVISION, okk_extras};
+        let extras = super::extras();
+        assert_eq!((extras.size as usize, extras.revision), (size_of::<okk_extras>(), OKK_EXTRAS_REVISION));
+        assert_eq!((extras.size as usize, extras.revision), (8 + 7 * size_of::<usize>(), 2));
+        let offered = crate::env_switch::enabled_or("OKKAMA_EXT_BYTES_VIEW", true);
+        assert_eq!([extras.bytes_retain.is_some(), extras.bytes_release.is_some(), extras.bytes_alloc.is_some(),
+            extras.bytes_finish.is_some(), extras.bytes_discard.is_some()], [offered; 5]);
+        assert!(std::ptr::eq(extras, super::extras()));
+    }
+}
+
+#[cfg(test)]
 mod declaration_tests {
     use super::*;
     unsafe extern "C" fn callback(_: *mut okk_call, _: *const okk_slot, _: *mut okk_slot) -> u32 { OKK_PANIC }
@@ -319,6 +400,21 @@ mod declaration_tests {
         for module in [declared, descriptor(vec![]).declarations().unwrap()] {
             let source = okkama_compiler::source::SourceFile::new("declared.ok", module.clone()).unwrap();
             assert_eq!(okkama_compiler::syntax::format::format(&source).unwrap(), module);
+        }
+    }
+    /// #1467: ABI 1 has no `any`. An export that takes or returns it, at any depth, is refused with the reason the
+    /// compiler gives for such a declaration (#1463), so the command never writes a module that does not check.
+    #[test]
+    fn ext_declare_refuses_any() {
+        for (signature, params, reason) in [
+            (c"(any) -> int", c"value", "Extension native \"f\": parameter \"value\" is any, and extension ABI 1 has no any"),
+            (c"(int, %string:@any) -> int", c"n, values", "Extension native \"f\": parameter \"values\" is %string:@any, and extension ABI 1 has no any"),
+            (c"() -> ?any", c"", "Extension native \"f\": the result is Maybe<any>, and extension ABI 1 has no any"),
+        ] {
+            let arity = params.to_str().unwrap().split(',').filter(|p| !p.trim().is_empty()).count();
+            let symbol = std::ffi::CString::new(format!("sample@1::f/{arity}")).unwrap();
+            let extension = descriptor(vec![export(Box::leak(symbol.into_boxed_c_str()), signature, params)]);
+            assert_eq!(extension.declarations().unwrap_err().0, reason, "{signature:?}");
         }
     }
     #[test]

@@ -469,6 +469,7 @@ impl Parser<'_> {
         let mut else_block = None;
         let mut else_compact = false;
         let mut else_case = false;
+        let mut else_keyword = start;
         while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
             if self.eat(TokenKind::Case) {
                 let keyword = self.previous().clone();
@@ -481,6 +482,7 @@ impl Parser<'_> {
                     else_block = Some(body);
                     else_compact = compact;
                     else_case = true;
+                    else_keyword = keyword.span;
                     continue;
                 }
                 // The formatter prints the cases first: an earlier else
@@ -509,6 +511,7 @@ impl Parser<'_> {
                     let token = self.previous().clone();
                     return Err(self.error_at(&token, "Match cannot have multiple else branches."));
                 }
+                else_keyword = self.previous().span;
                 else_block = Some(self.block()?);
                 continue;
             }
@@ -521,6 +524,7 @@ impl Parser<'_> {
             else_block,
             else_compact,
             else_case,
+            else_keyword,
             span: start.to(close.span),
         })
     }

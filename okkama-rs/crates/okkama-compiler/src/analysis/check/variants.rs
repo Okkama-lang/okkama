@@ -866,6 +866,23 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// A written constructor of a generic variant without type arguments
+    /// (`Maybe.none`, `(Maybe.some(x))`): its specialization may need an expected type (#1457).
+    pub(super) fn generic_constructor(&mut self, syntax: &ast::Expr) -> bool {
+        let syntax = strip_grouping(syntax);
+        let callee = match &syntax.kind {
+            ast::ExprKind::Call { callee, .. } => strip_grouping(callee),
+            _ => syntax,
+        };
+        let ast::ExprKind::Get { object, name } = &callee.kind else { return false; };
+        if matches!(strip_grouping(object).kind, ast::ExprKind::TypeValue(_)) {
+            return false;
+        }
+        let Some(id) = self.enum_receiver(object) else { return false; };
+        let decl = &self.reg.enums[id.0];
+        decl.variant && !decl.params.is_empty() && decl.cases.iter().any(|case| case == &name.text)
+    }
+
     /// Resolve the written constructor, never a constant-inlined checked value.
     pub(super) fn explicit_variant_case(&mut self, syntax: &ast::Expr, checked: &Expr) -> Option<usize> {
         let Ty::Variant(expected, _) = Self::ty_of(checked).taken() else { return None; };

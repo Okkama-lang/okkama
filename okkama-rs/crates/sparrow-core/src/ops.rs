@@ -44,6 +44,10 @@ pub struct AnyBox {
 pub struct MapValue {
     pub key: Repr,
     pub value: Repr,
+    /// #1183: a map builder (`mbuilder.new`), whose entries `mbuilder.put` changes in place; `mbuilder.finish`
+    /// makes a finished map. A walk pushes a building map's values every time and never indexes, summarizes or
+    /// marks it [`crate::heap::INERT`]. In the padding after the two `Repr` bytes (`MapValue` does not grow).
+    pub building: bool,
     pub entries: crate::maps::Entries,
     /// The Rust memory estimate (#331), computed once: a finished map does
     /// not change, and a builder adds each new entry's share as it goes.
@@ -426,7 +430,7 @@ impl Runtime {
         if self.is_key(word, kind, ty) {
             Ok(self.key(word, kind, ty))
         } else {
-            Err("map key must be a scalar, enum, string or value object".into())
+            Err("map key must be a scalar, enum, variant, string or value object".into())
         }
     }
 
@@ -919,6 +923,10 @@ pub(crate) fn concat_arrays(runtime: &mut Runtime, repr: Repr, bytes: bool, word
         items.extend_from_slice(&runtime.heap.elements(w));
     }
     let array = runtime.heap.allocate_array(repr, &items);
+    // #1186: small ints from parts that hold only small ints.
+    if words.iter().all(|&w| runtime.heap.is_smalls(w)) {
+        runtime.heap.mark_smalls(array);
+    }
     if shared_arrays() && words.len() > 1 {
         let first = crate::heap::payload(runtime.heap.header_of(words[0])) as usize;
         let last = crate::heap::payload(runtime.heap.header_of(words[words.len() - 1])) as usize;
@@ -948,6 +956,10 @@ pub(crate) fn slice_array(runtime: &mut Runtime, array: Word, start: Word, end: 
     }
     let items: Vec<Word> = runtime.heap.elements(array)[range.clone()].to_vec();
     let slice = runtime.heap.allocate_array(repr, &items);
+    // #1186: a copied range of small ints.
+    if runtime.heap.is_smalls(array) {
+        runtime.heap.mark_smalls(slice);
+    }
     // #1152: the slice's structure index from its parent's, when the parent has one.
     runtime.inherit_slice_structure(array, range, slice);
     Ok(slice)
@@ -974,7 +986,12 @@ pub(crate) fn remove_at(runtime: &mut Runtime, array: Word, index: Word) -> Resu
     let repr = element_repr(runtime, array);
     let mut items = runtime.heap.elements(array).into_owned();
     items.remove(at);
-    Ok(runtime.heap.allocate_array(repr, &items))
+    let copy = runtime.heap.allocate_array(repr, &items);
+    // #1186: small ints less one.
+    if runtime.heap.is_smalls(array) {
+        runtime.heap.mark_smalls(copy);
+    }
+    Ok(copy)
 }
 
 /// `array.replaced(index, item)`: a copy with one
@@ -993,6 +1010,8 @@ pub(crate) fn replace_at(runtime: &mut Runtime, array: Word, index: Word, item: 
     if trie_arrays() && header & crate::heap::TRIE != 0 {
         return Ok(runtime.heap.trie_set(array, at, item));
     }
+    // #1186: small ints with one small int replaced.
+    let smalls = runtime.heap.is_smalls(array) && item & 1 == 1;
     let mut items = runtime.heap.elements(array).into_owned();
     items[at] = item;
     let length = items.len();
@@ -1002,9 +1021,16 @@ pub(crate) fn replace_at(runtime: &mut Runtime, array: Word, index: Word, item: 
         }
         let copy = runtime.heap.allocate_array(repr, &items);
         runtime.heap.mark(copy, crate::heap::REPLACED);
+        if smalls {
+            runtime.heap.mark_smalls(copy);
+        }
         return Ok(copy);
     }
-    Ok(runtime.heap.allocate_array(repr, &items))
+    let copy = runtime.heap.allocate_array(repr, &items);
+    if smalls {
+        runtime.heap.mark_smalls(copy);
+    }
+    Ok(copy)
 }
 
 // ---- structural equality ----
@@ -1192,8 +1218,7 @@ pub(crate) fn is_once_slot(name: &str) -> bool {
 
 // ---- the helper ----
 
-/// Positional builder entry points. Keep the generic path on the same
-/// implementation, including spare payloads and external-byte accounting.
+/// Positional `builder.new` entry point; shares `builder_new` and its accounting with the generic path.
 #[inline(never)]
 pub extern "C" fn rt_builder_new(ctx: *mut Ctx, repr: u64) -> Word {
     let frame = crate::runtime::frame_pointer!();
@@ -1247,6 +1272,113 @@ pub(crate) fn builder_new(runtime: &mut Runtime, repr: Repr) -> Word {
     runtime.heap.allocate_builder(repr, 0)
 }
 
+/// #1186: a builder of the `builder.new` site `site`. It starts empty, as `builder_new`'s: its first push
+/// (`rt_builder_push`, where a builder without room goes) makes the room the site learned. A builder that stays
+/// empty (a filter that keeps nothing, the common case) allocates nothing.
+pub(crate) fn builder_learned(runtime: &mut Runtime, repr: Repr, site: u32) -> Word {
+    runtime.heap.allocate_builder_at(repr, 0, site)
+}
+
+/// #1186: a builder without room yet (its first push): the room its site learned (0: none), bounded by the cap as
+/// `builder.sized`'s is. Loads and tests only: `rt_builder_push` keeps its frame.
+#[inline]
+fn learned_room(runtime: &Runtime, builder: Word) -> usize {
+    let site = runtime.heap.builder_site(builder);
+    if site == 0 {
+        return 0;
+    }
+    (hint_of(runtime, site) as i64).min(SIZED_LIMIT) as usize
+}
+
+/// #1186: the first push of a builder whose site learned `room`, bounded by the memory budget as `builder.sized`'s
+/// is. The room is a hint only: the result is the same with any room. Out of line: the budget's registers and
+/// the second call would otherwise be saved by every push (reduce-build: +26 instructions a builder).
+#[inline(never)]
+fn push_learned(runtime: &mut Runtime, builder: Word, item: Word, room: usize) -> Word {
+    if !runtime.would_exceed((room as u64 + 1) * 8) {
+        runtime.heap.builder_reserve(builder, room);
+    }
+    runtime.heap.builder_push(builder, item);
+    builder
+}
+
+/// #1186: a hint entry's flag: the site's last two lengths agreed within a factor of two. Only then is the last length
+/// a hint: a site that alternates between long and short results (a helper called on a large array, then a small
+/// one) would otherwise give a short result the long one's room (10-app: 1.7 million unused elements in 20
+/// repetitions). The rest of the entry is the last length (at most `SIZED_LIMIT` is ever used).
+#[cfg(feature = "jit")]
+const HINT_AGREED: u32 = 1 << 31;
+
+/// #1186: the learned length of `site` (0: none, the last two lengths did not agree, or no JIT).
+fn hint_of(runtime: &Runtime, site: u32) -> u32 {
+    #[cfg(feature = "jit")]
+    {
+        let entry = runtime.jit.cold.hints.get(site as usize).copied().unwrap_or(0);
+        if entry & HINT_AGREED != 0 { entry & !HINT_AGREED } else { 0 }
+    }
+    #[cfg(not(feature = "jit"))]
+    {
+        let _ = (runtime, site);
+        0
+    }
+}
+
+/// #1186: `site`'s builder finished with `length` elements: the next one starts with that room. Hinted room the
+/// builder did not use is counted. Out of line, and reached by long results only (`builder_finish`): inlined, it
+/// made `builder_finish` too large for `rt_builder_finish`, and every finish paid the frame of the heap's part
+/// (reduce-build: +52 instructions an iteration).
+#[inline(never)]
+fn learn(runtime: &mut Runtime, site: u32, length: usize, capacity: usize) {
+    if site == 0 {
+        return;
+    }
+    #[cfg(feature = "jit")]
+    {
+        // The common case, without touching the table: a short result in a builder that took no long room. (A
+        // builder that took a long room is the case where a short result must clear its site's entry.)
+        if length < HINT_MIN && capacity < HINT_MIN {
+            return;
+        }
+        let Some(entry) = runtime.jit.cold.hints.get_mut(site as usize) else { return };
+        let old = *entry;
+        // The room the builder took at its first push (the agreed last length) and did not use. An empty builder
+        // took none.
+        if old & HINT_AGREED != 0 && length > 0 {
+            let room = u64::from(old & !HINT_AGREED).min(SIZED_LIMIT as u64);
+            runtime.heap.memory.hinted_unused += room.saturating_sub(length as u64);
+        }
+        // A short result is cheap to grow to: nothing learned, and a site that made a long one before forgets it
+        // (a short result must not get the long room). The common case in real code costs one comparison.
+        if length < HINT_MIN {
+            if old != 0 {
+                *entry = 0;
+            }
+            return;
+        }
+        let last = u64::from(old & !HINT_AGREED);
+        let length = (length as u64).min(u64::from(!HINT_AGREED));
+        let agreed = length <= 2 * last && last <= 2 * length;
+        *entry = length as u32 | if agreed { HINT_AGREED } else { 0 };
+    }
+    #[cfg(not(feature = "jit"))]
+    let _ = (runtime, length, capacity);
+}
+
+/// #1186: results shorter than this are not learned: a builder grows to them through a few small cells, and the
+/// table is not written for the many short builders of real code (10-app: 330 000 a repetition).
+const HINT_MIN: usize = 64;
+
+#[inline(never)]
+pub extern "C" fn rt_builder_learned(ctx: *mut Ctx, repr: u64, site: u64) -> Word {
+    let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
+    let ctx = unsafe { &mut *ctx };
+    let word = builder_learned(runtime, Repr::from_bits(repr), site as u32);
+    runtime.safepoint(frame, ctx, &[(word, Repr::Ref)]);
+    word
+}
+
 /// #1171: the most room `builder.sized` makes before the first push (32 MiB of words); past it the builder grows
 /// as it is filled. A larger count still works: a map over a huge range keeps failing at the length limit, without
 /// claiming its memory up front.
@@ -1275,8 +1407,15 @@ pub extern "C" fn rt_builder_sized(ctx: *mut Ctx, repr: u64, count: Word) -> Wor
     word
 }
 
+#[inline]
 pub(crate) fn builder_finish(runtime: &mut Runtime, object: Word, packed: bool) -> Outcome {
     let length = runtime.heap.builder_length(object);
+    let capacity = runtime.heap.builder_capacity(object);
+    // #1186: a short result in a builder that took no long room learns nothing (`learn`'s first rule, tested here).
+    if length >= HINT_MIN || capacity >= HINT_MIN {
+        let site = runtime.heap.builder_site(object);
+        learn(runtime, site, length, capacity);
+    }
     // An array or byte array holds at most 2^32 - 1 elements (#985): `map` or `filter` over a huge
     // range fails the program here, before the heap's length check would panic (#1033).
     if crate::heap::passes_length_limit(length) {
@@ -1312,6 +1451,13 @@ fn map_len(runtime: &mut Runtime, map: Word) -> Word {
 #[inline(never)]
 pub extern "C" fn rt_builder_push(ctx: *mut Ctx, builder: Word, item: Word) -> Word {
     let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
+    // #1186: machine code pushes inline while there is room; a builder's first push comes here.
+    if runtime.heap.builder_capacity(builder) == 0 {
+        let room = learned_room(runtime, builder);
+        if room > 1 {
+            return push_learned(runtime, builder, item, room);
+        }
+    }
     runtime.heap.builder_push(builder, item);
     builder
 }
@@ -1456,7 +1602,8 @@ pub extern "C" fn rt_exec(
             }
         },
     };
-    // #529: a container made from summarized parts is summarized at birth.
+    // #529: a container made from summarized parts is summarized at birth; #1183: from parts that reach no
+    // identity, inert at birth.
     if let Ok(result) = outcome
         && runtime.resources.enabled
         && matches!(instruction, I::ArraySlice { .. } | I::ArrayConcat { .. } | I::MapNew { .. } | I::MapMerge { .. })
@@ -1466,6 +1613,7 @@ pub extern "C" fn rt_exec(
             .map(|(register, &word)| (word, runtime.kind_of(types[register.0 as usize]).repr()))
             .collect();
         runtime.inherit_summary(result, &parts);
+        runtime.inherit_inert(result, &parts);
     }
     exec_outcome(runtime, ctx, frame, outcome, |runtime| def_repr(runtime, function, instruction))
 }
@@ -1488,7 +1636,7 @@ fn exec_outcome(runtime: &mut Runtime, ctx: &mut Ctx, frame: u64, outcome: Outco
 }
 
 /// The words of an instruction's uses, in the order the call site recorded
-/// them (the instruction's visit order, a register used twice twice).
+/// them (the instruction's visit order, with one word per occurrence of a register).
 pub(crate) struct Operands<'a> {
     registers: &'a [okkama_sparrow::Register],
     words: &'a [Word],
@@ -1912,7 +2060,7 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
             Ok(runtime.heap.allocate_payload(Box::new(map)))
         }
         I::MapBuilderNew { dst } => Ok({
-            let map = map_for(runtime, function, dst.0)?;
+            let map = MapValue { building: true, ..map_for(runtime, function, dst.0)? };
             runtime.heap.allocate_payload(Box::new(map))
         }),
         I::MapBuilderPut { builder: register, key, value: item, .. } => {
@@ -1937,7 +2085,8 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
         I::MapBuilderFinish { builder, .. } => {
             let map = runtime.heap.payload_mut::<MapValue>(value(builder)).expect("map builder");
             let owned = map.owned.replace(Some(0));
-            let finished = MapValue { key: map.key, value: map.value, entries: std::mem::take(&mut map.entries), owned: owned.into() };
+            let finished =
+                MapValue { key: map.key, value: map.value, building: false, entries: std::mem::take(&mut map.entries), owned: owned.into() };
             // The entries were charged as the builder took them.
             Ok(runtime.heap.allocate_payload_moved(Box::new(finished)))
         }
@@ -2030,6 +2179,7 @@ pub(crate) fn materialize(runtime: &mut Runtime, data: &Data, ty: TypeRef) -> Re
             let mut map = MapValue {
                 key: key_kind.repr(),
                 value: runtime.kind_of(value).repr(),
+                building: false,
                 entries: Default::default(),
                 owned: Default::default(),
             };
@@ -2053,6 +2203,7 @@ fn map_for(runtime: &Runtime, function: usize, register: okkama_sparrow::Registe
         Some(Type::Map(key, value) | Type::MapBuilder(key, value)) => Ok(MapValue {
             key: runtime.kind_of(*key).repr(),
             value: runtime.kind_of(*value).repr(),
+            building: false,
             entries: Default::default(),
             owned: Default::default(),
         }),
@@ -2080,10 +2231,18 @@ fn key_text(runtime: &Runtime, word: Word, kind: Kind, ty: Option<&Type>) -> Str
         (_, Some(Type::Bool)) => if word != 0 { "true" } else { "false" }.to_string(),
         (_, Some(Type::Rat)) => runtime.rational(word).to_string(),
         // An object key is named by its type, not printed (#954): its fields
-        // need not have a text. A variant key is named by its case's layout (#289).
+        // need not have a text. A variant key is named by its enum and case as
+        // the source writes them, `Reading.value` (#289, #1463), never by the
+        // case's internal layout object.
         (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(runtime.heap.header_of(word)) == heap::OBJECT => {
+            use okkama_runtime_core::testing::{display_name, variant_name};
+            let program = &runtime.loaded.program;
             let descriptor = heap::payload(runtime.heap.header_of(word)) as usize;
-            let name = runtime.loaded.program.objects.get(descriptor).map_or("?", |object| object.name.as_str());
+            let case = program.variants.iter().find_map(|variant| {
+                let (case, _) = variant.cases.iter().find(|(_, object)| object.0 as usize == descriptor)?;
+                Some(variant_name(&variant.name, case))
+            });
+            let name = case.unwrap_or_else(|| program.objects.get(descriptor).map_or("?".into(), |object| display_name(&object.name)));
             format!("a {name} key")
         }
         (Kind::Float, _) => crate::scalar::float_text(f64::from_bits(word)),
@@ -2653,6 +2812,10 @@ mod key_depth_tests;
 #[cfg(test)]
 #[path = "strings_1177_tests.rs"]
 mod strings_1177_tests;
+
+#[cfg(all(test, feature = "jit"))]
+#[path = "smalls_1186_tests.rs"]
+mod smalls_1186_tests;
 
 #[cfg(test)]
 #[path = "strings_1176_tests.rs"]

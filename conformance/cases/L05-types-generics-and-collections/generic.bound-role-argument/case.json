@@ -1,8 +1,8 @@
 {
   "schema": "ocs-case/2",
   "id": "L05.generic.bound-role-argument",
-  "title": "a role-bounded type parameter accepts a role reference that narrows to the bound",
-  "purpose": "With T = Counted and bound Named, the body calls the bound's action and callers get T back with its own role contract.",
+  "title": "a role-bounded type parameter accepts a reference of the bound role itself",
+  "purpose": "A Counted reference narrowed (checked) to Named gives T = Named; the body calls the bound's action and callers get T back as Named. A Counted reference itself is not accepted (L05.generic.bound-role-other-role, #1456).",
   "level": "L05",
   "contracts": [
     {
@@ -26,7 +26,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "#tally\n7\n"
+      "text": "#tally\ntally\n"
     }
   },
   "spec_refs": [
@@ -37,8 +37,8 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "role-oriented typestate research (docs/research/role-oriented-typestate.md)",
-    "expected_basis": "spec 6.5 role bounds; spec 12.1: generic inference from a role reference uses the role type, and a role reference crosses another role boundary when it already exposes every target action."
+    "origin": "role-oriented typestate research (docs/research/role-oriented-typestate.md); the role argument corrected by #1456",
+    "expected_basis": "spec 6.5 role bounds; #1456: a role type satisfies a bound only by being that role, never because some object does both roles; spec 12.1: a role reference narrows (checked at run time) to another role its object does."
   },
   "status": "mandatory"
 }

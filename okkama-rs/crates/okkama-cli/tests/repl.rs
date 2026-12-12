@@ -6,8 +6,10 @@ use std::process::{Command, Stdio};
 
 /// Run `okkama repl` on `lines`; (stdout, stderr).
 fn repl(lines: &[&str]) -> (String, String) {
+    // #1396: every memo hit of a cell's end is checked by its full walk (on in a debug build only).
     let mut child = tree::okkama()
         .arg("repl")
+        .env("SPARROW_CORE_CHECK_END", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -278,4 +280,39 @@ fn a_task_a_cells_end_gave_up_never_wakes_in_a_later_cell() {
     ]);
     let (out, err) = repl(&lines);
     assert_eq!(out, "cell 1 done\nsleeper woke\ncell 2 done\n", "{err}");
+}
+
+/// #1459: an appended declaration warns before its stub can run, once per site, on either engine.
+#[test]
+fn a_new_cells_stub_warns_and_panics_at_the_same_site() {
+    for interpret in ["0", "1"] {
+        let mut child = tree::okkama().arg("repl").env("SPARROW_CORE_INTERPRET", interpret)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(
+            b"1+1\nobject L { L(); p() is int { ...; } }\nL().p()\n1+2\n"
+        ).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let out = String::from_utf8(output.stdout).unwrap();
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(out, "2 (int)\n3 (int)\n", "{err}");
+        let site = "unimplemented at \"<repl>\" line 4";
+        assert!(err.starts_with(&format!("{site}\n")), "{err}");
+        assert!(err.contains(&format!("Panic: {site}\n")), "{err}");
+        assert_eq!(err.matches(site).count(), 2, "one warning and one panic: {err}");
+    }
+}
+
+#[test]
+fn every_stub_on_a_line_and_in_a_new_input_warns() {
+    let (out, err) = repl(&[
+        "object L { L(); p() is int { ...; ...; } }",
+        "...;",
+        "...;",
+        "1+2",
+    ]);
+    assert_eq!(out, "3 (int)\n", "{err}");
+    assert_eq!(err.matches("unimplemented at \"<repl>\" line 4").count(), 2, "{err}");
+    // Each input warns and then panics, even when its source location equals the preceding input's.
+    assert_eq!(err.matches("unimplemented at \"<input>\"").count(), 4, "{err}");
 }

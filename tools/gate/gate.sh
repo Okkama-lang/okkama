@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ворота релиза (H-08): всё, что должно пройти перед выпуском версии.
 #
-#     tools/gate/gate.sh            # полный прогон (~15 минут)
+#     tools/gate/gate.sh            # полный прогон (длительность зависит от машины и нагрузки)
 #     tools/gate/gate.sh --quick    # без тестов Rust и clippy
 #     make gate                     # в контейнере (tools/gate/docker.sh)
 #

@@ -1,0 +1,4027 @@
+{
+  "label": "current 5d77f8ab04c13a56b95e744d32853894fabd37be; plain release fat LTO; rustc 1.97.1; no PGO; uncommitted #1404 instrumentation",
+  "host": "macOS-27.2.1-arm64-arm-64bit",
+  "isa": "arm64",
+  "stdlib": "/Volumes/SamsungSSD/stuff/okkama-work/p-0710-1404/std",
+  "binaries": {
+    "sparrow": {
+      "path": "/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404/current/bin/sparrow",
+      "sha256": "3afdf0067e750e58347deeae14b586223d30c7f5cbc8ab1282a3d92e9cb249af",
+      "version": "sparrow 0.7.9"
+    },
+    "okkama": {
+      "path": "/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404/current/bin/okkama",
+      "sha256": "6616f59b1055eed7c25c138673eb88e5b6bd3c97d1a3a43305336073362d0440",
+      "version": "okkama 0.7.9"
+    }
+  },
+  "results": {
+    "empty": {
+      "jit-sync": {
+        "env": {
+          "SPARROW_CORE_COMPILE_THREADS": "0"
+        },
+        "batches": [
+          {
+            "raw": [
+              {
+                "instructions": 35679572,
+                "pageins": 0,
+                "footprint": 2884112
+              },
+              {
+                "instructions": 35844244,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35808271,
+                "pageins": 0,
+                "footprint": 2884112
+              },
+              {
+                "instructions": 35702372,
+                "pageins": 0,
+                "footprint": 2851320
+              },
+              {
+                "instructions": 35664241,
+                "pageins": 0,
+                "footprint": 2884112
+              },
+              {
+                "instructions": 35761861,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35743565,
+                "pageins": 0,
+                "footprint": 2867704
+              }
+            ],
+            "instructions": {
+              "median": 35743565,
+              "min": 35664241,
+              "max": 35844244,
+              "range_percent": 0.5035955423025096
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 35827143,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35706855,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35969509,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35696520,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35915965,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35571828,
+                "pageins": 0,
+                "footprint": 2884112
+              },
+              {
+                "instructions": 35670240,
+                "pageins": 0,
+                "footprint": 2851320
+              }
+            ],
+            "instructions": {
+              "median": 35706855,
+              "min": 35571828,
+              "max": 35969509,
+              "range_percent": 1.1137385244373945
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 35750343,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35674947,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35768081,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35650962,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35686279,
+                "pageins": 0,
+                "footprint": 2867704
+              },
+              {
+                "instructions": 35806790,
+                "pageins": 0,
+                "footprint": 2884112
+              },
+              {
+                "instructions": 35663247,
+                "pageins": 0,
+                "footprint": 2867704
+              }
+            ],
+            "instructions": {
+              "median": 35686279,
+              "min": 35650962,
+              "max": 35806790,
+              "range_percent": 0.4366608241783908
+            }
+          }
+        ],
+        "attribution": [
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 38759587,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31962415,
+              "host/launcher and instrumentation gaps": 2289009,
+              "read SPB": 160366,
+              "decode and verify SPB": 129015,
+              "runtime construction (incl contracts)": 1117030,
+              "emit": 171273,
+              "codegen": 542569,
+              "install": 87486,
+              "JIT orchestration and probes": 72279,
+              "application and VM execution (excl compilation)": 57131,
+              "runtime drop": 76643,
+              "devtrace reporting and process exit": 2094371
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 38902654,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31929104,
+              "host/launcher and instrumentation gaps": 2343532,
+              "read SPB": 160413,
+              "decode and verify SPB": 129109,
+              "runtime construction (incl contracts)": 1116936,
+              "emit": 171373,
+              "codegen": 542748,
+              "install": 86862,
+              "JIT orchestration and probes": 72362,
+              "application and VM execution (excl compilation)": 64169,
+              "runtime drop": 75216,
+              "devtrace reporting and process exit": 2210830
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 38705980,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31940772,
+              "host/launcher and instrumentation gaps": 2275450,
+              "read SPB": 160401,
+              "decode and verify SPB": 129085,
+              "runtime construction (incl contracts)": 1116761,
+              "emit": 171406,
+              "codegen": 542949,
+              "install": 87514,
+              "JIT orchestration and probes": 72457,
+              "application and VM execution (excl compilation)": 56984,
+              "runtime drop": 76693,
+              "devtrace reporting and process exit": 2075508
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 38679961,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31808443,
+              "host/launcher and instrumentation gaps": 2275711,
+              "read SPB": 160438,
+              "decode and verify SPB": 129184,
+              "runtime construction (incl contracts)": 1116969,
+              "emit": 171414,
+              "codegen": 549341,
+              "install": 87497,
+              "JIT orchestration and probes": 72480,
+              "application and VM execution (excl compilation)": 57017,
+              "runtime drop": 76690,
+              "devtrace reporting and process exit": 2174777
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 38734320,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31816641,
+              "host/launcher and instrumentation gaps": 2340487,
+              "read SPB": 160389,
+              "decode and verify SPB": 129121,
+              "runtime construction (incl contracts)": 1117008,
+              "emit": 171369,
+              "codegen": 542974,
+              "install": 87143,
+              "JIT orchestration and probes": 72257,
+              "application and VM execution (excl compilation)": 56927,
+              "runtime drop": 75151,
+              "devtrace reporting and process exit": 2164853
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 40788535,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 33950399,
+              "host/launcher and instrumentation gaps": 2688057,
+              "read SPB": 160565,
+              "decode and verify SPB": 129175,
+              "runtime construction (incl contracts)": 1117083,
+              "emit": 171340,
+              "codegen": 542590,
+              "install": 87393,
+              "JIT orchestration and probes": 72374,
+              "application and VM execution (excl compilation)": 56967,
+              "runtime drop": 76668,
+              "devtrace reporting and process exit": 1735924
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 38671152,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31869139,
+              "host/launcher and instrumentation gaps": 2286471,
+              "read SPB": 160351,
+              "decode and verify SPB": 129064,
+              "runtime construction (incl contracts)": 1116754,
+              "emit": 171348,
+              "codegen": 542887,
+              "install": 87447,
+              "JIT orchestration and probes": 72257,
+              "application and VM execution (excl compilation)": 57148,
+              "runtime drop": 76643,
+              "devtrace reporting and process exit": 2101643
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 38532682,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31780219,
+              "host/launcher and instrumentation gaps": 2268565,
+              "read SPB": 160349,
+              "decode and verify SPB": 129091,
+              "runtime construction (incl contracts)": 1123573,
+              "emit": 171273,
+              "codegen": 542657,
+              "install": 87218,
+              "JIT orchestration and probes": 72257,
+              "application and VM execution (excl compilation)": 56910,
+              "runtime drop": 75151,
+              "devtrace reporting and process exit": 2065419
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 38746188,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31954809,
+              "host/launcher and instrumentation gaps": 2291470,
+              "read SPB": 160379,
+              "decode and verify SPB": 129177,
+              "runtime construction (incl contracts)": 1117003,
+              "emit": 171373,
+              "codegen": 543060,
+              "install": 87457,
+              "JIT orchestration and probes": 72241,
+              "application and VM execution (excl compilation)": 56917,
+              "runtime drop": 76643,
+              "devtrace reporting and process exit": 2085659
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 38753371,
+              "pageins": 0,
+              "footprint": 2916880
+            },
+            "phases": {
+              "process before first main snapshot": 31829091,
+              "host/launcher and instrumentation gaps": 2282840,
+              "read SPB": 160369,
+              "decode and verify SPB": 129142,
+              "runtime construction (incl contracts)": 1116957,
+              "emit": 171356,
+              "codegen": 542835,
+              "install": 94495,
+              "JIT orchestration and probes": 72290,
+              "application and VM execution (excl compilation)": 57114,
+              "runtime drop": 81526,
+              "devtrace reporting and process exit": 2215356
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 38753388,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31878677,
+              "host/launcher and instrumentation gaps": 2284965,
+              "read SPB": 160371,
+              "decode and verify SPB": 129061,
+              "runtime construction (incl contracts)": 1116973,
+              "emit": 171315,
+              "codegen": 542662,
+              "install": 94270,
+              "JIT orchestration and probes": 72293,
+              "application and VM execution (excl compilation)": 57141,
+              "runtime drop": 81459,
+              "devtrace reporting and process exit": 2164201
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 38695455,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31917865,
+              "host/launcher and instrumentation gaps": 2277599,
+              "read SPB": 160586,
+              "decode and verify SPB": 129068,
+              "runtime construction (incl contracts)": 1116570,
+              "emit": 171373,
+              "codegen": 549117,
+              "install": 87238,
+              "JIT orchestration and probes": 72379,
+              "application and VM execution (excl compilation)": 56960,
+              "runtime drop": 75176,
+              "devtrace reporting and process exit": 2081524
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 38811475,
+              "pageins": 0,
+              "footprint": 2884064
+            },
+            "phases": {
+              "process before first main snapshot": 31869417,
+              "host/launcher and instrumentation gaps": 2287606,
+              "read SPB": 160391,
+              "decode and verify SPB": 129006,
+              "runtime construction (incl contracts)": 1116767,
+              "emit": 171373,
+              "codegen": 549898,
+              "install": 87401,
+              "JIT orchestration and probes": 72329,
+              "application and VM execution (excl compilation)": 56942,
+              "runtime drop": 76643,
+              "devtrace reporting and process exit": 2233702
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 38632896,
+              "pageins": 0,
+              "footprint": 2916880
+            },
+            "phases": {
+              "process before first main snapshot": 31833439,
+              "host/launcher and instrumentation gaps": 2273977,
+              "read SPB": 160351,
+              "decode and verify SPB": 129129,
+              "runtime construction (incl contracts)": 1116878,
+              "emit": 171273,
+              "codegen": 542716,
+              "install": 93857,
+              "JIT orchestration and probes": 72318,
+              "application and VM execution (excl compilation)": 56910,
+              "runtime drop": 83513,
+              "devtrace reporting and process exit": 2098535
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 38713434,
+              "pageins": 0,
+              "footprint": 2916880
+            },
+            "phases": {
+              "process before first main snapshot": 31874183,
+              "host/launcher and instrumentation gaps": 2281943,
+              "read SPB": 160565,
+              "decode and verify SPB": 129092,
+              "runtime construction (incl contracts)": 1123799,
+              "emit": 172184,
+              "codegen": 543147,
+              "install": 93863,
+              "JIT orchestration and probes": 72288,
+              "application and VM execution (excl compilation)": 56939,
+              "runtime drop": 83513,
+              "devtrace reporting and process exit": 2121918
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 38706332,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31845526,
+              "host/launcher and instrumentation gaps": 2332496,
+              "read SPB": 160363,
+              "decode and verify SPB": 129126,
+              "runtime construction (incl contracts)": 1116724,
+              "emit": 171273,
+              "codegen": 542665,
+              "install": 87447,
+              "JIT orchestration and probes": 72254,
+              "application and VM execution (excl compilation)": 56929,
+              "runtime drop": 76643,
+              "devtrace reporting and process exit": 2114886
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 38572157,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31763058,
+              "host/launcher and instrumentation gaps": 2282045,
+              "read SPB": 160399,
+              "decode and verify SPB": 129142,
+              "runtime construction (incl contracts)": 1116847,
+              "emit": 171348,
+              "codegen": 543115,
+              "install": 87220,
+              "JIT orchestration and probes": 72262,
+              "application and VM execution (excl compilation)": 56927,
+              "runtime drop": 75151,
+              "devtrace reporting and process exit": 2114643
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 38913325,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31904620,
+              "host/launcher and instrumentation gaps": 2282220,
+              "read SPB": 160561,
+              "decode and verify SPB": 129059,
+              "runtime construction (incl contracts)": 1117065,
+              "emit": 171270,
+              "codegen": 542716,
+              "install": 94191,
+              "JIT orchestration and probes": 72321,
+              "application and VM execution (excl compilation)": 56961,
+              "runtime drop": 81459,
+              "devtrace reporting and process exit": 2300882
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 38964983,
+              "pageins": 0,
+              "footprint": 2916880
+            },
+            "phases": {
+              "process before first main snapshot": 31960885,
+              "host/launcher and instrumentation gaps": 2324462,
+              "read SPB": 160403,
+              "decode and verify SPB": 137486,
+              "runtime construction (incl contracts)": 1116733,
+              "emit": 171348,
+              "codegen": 543119,
+              "install": 87382,
+              "JIT orchestration and probes": 72253,
+              "application and VM execution (excl compilation)": 57148,
+              "runtime drop": 76643,
+              "devtrace reporting and process exit": 2257121
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 38592452,
+              "pageins": 0,
+              "footprint": 2900472
+            },
+            "phases": {
+              "process before first main snapshot": 31786346,
+              "host/launcher and instrumentation gaps": 2611614,
+              "read SPB": 160411,
+              "decode and verify SPB": 129112,
+              "runtime construction (incl contracts)": 1116716,
+              "emit": 171419,
+              "codegen": 550476,
+              "install": 87193,
+              "JIT orchestration and probes": 72462,
+              "application and VM execution (excl compilation)": 57010,
+              "runtime drop": 75213,
+              "devtrace reporting and process exit": 1774480
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 38742039,
+              "pageins": 0,
+              "footprint": 2916880
+            },
+            "phases": {
+              "process before first main snapshot": 31856285,
+              "host/launcher and instrumentation gaps": 2277887,
+              "read SPB": 160386,
+              "decode and verify SPB": 135736,
+              "runtime construction (incl contracts)": 1117224,
+              "emit": 171381,
+              "codegen": 543128,
+              "install": 93798,
+              "JIT orchestration and probes": 72418,
+              "application and VM execution (excl compilation)": 57186,
+              "runtime drop": 83747,
+              "devtrace reporting and process exit": 2172863
+            }
+          }
+        ],
+        "functions": {
+          "emitted": 1,
+          "placed": 1,
+          "called_at_least_once": 1,
+          "called_exactly_once": 1,
+          "stale": 0,
+          "ordinary_units_never_demanded": 0,
+          "speculated_functions_never_entered": [],
+          "closure_units_for_functions_never_entered": [],
+          "compiled_closure_requests_from_unentered_sources": [],
+          "calls_by_function": {
+            "0": 1
+          },
+          "closure_calls_by_function": {},
+          "units": [
+            {
+              "t_us": 483,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "main",
+              "function": "0",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "13",
+              "blocks": "3",
+              "block_parameters": "1"
+            }
+          ]
+        }
+      },
+      "interpreter": {
+        "env": {
+          "SPARROW_CORE_INTERPRET": "1",
+          "SPARROW_CORE_COMPILE_THREADS": "0"
+        },
+        "batches": [
+          {
+            "raw": [
+              {
+                "instructions": 34992081,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 35040185,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 34986727,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 34883773,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 35032926,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 35110843,
+                "pageins": 0,
+                "footprint": 2753040
+              },
+              {
+                "instructions": 34948342,
+                "pageins": 0,
+                "footprint": 2736632
+              }
+            ],
+            "instructions": {
+              "median": 34992081,
+              "min": 34883773,
+              "max": 35110843,
+              "range_percent": 0.6489182509608388
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 34958943,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 34969498,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 34852106,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 34975571,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 36140574,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 37772124,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 34914908,
+                "pageins": 0,
+                "footprint": 2753040
+              }
+            ],
+            "instructions": {
+              "median": 34969498,
+              "min": 34852106,
+              "max": 37772124,
+              "range_percent": 8.350185638924527
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 35156766,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 34961050,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 35063494,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 35006488,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 35011915,
+                "pageins": 0,
+                "footprint": 2736632
+              },
+              {
+                "instructions": 35033542,
+                "pageins": 0,
+                "footprint": 2753040
+              },
+              {
+                "instructions": 35033533,
+                "pageins": 0,
+                "footprint": 2736632
+              }
+            ],
+            "instructions": {
+              "median": 35033533,
+              "min": 34961050,
+              "max": 35156766,
+              "range_percent": 0.558653333650363
+            }
+          }
+        ],
+        "attribution": [
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 37764571,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31959019,
+              "host/launcher and instrumentation gaps": 2275411,
+              "read SPB": 160368,
+              "decode and verify SPB": 129150,
+              "runtime construction (incl contracts)": 1119630,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66131,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 1987590
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 37615624,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31759401,
+              "host/launcher and instrumentation gaps": 2277150,
+              "read SPB": 160399,
+              "decode and verify SPB": 129199,
+              "runtime construction (incl contracts)": 1119947,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66163,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2036093
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 38013356,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31966145,
+              "host/launcher and instrumentation gaps": 2390728,
+              "read SPB": 160394,
+              "decode and verify SPB": 129038,
+              "runtime construction (incl contracts)": 1125872,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66130,
+              "runtime drop": 67271,
+              "devtrace reporting and process exit": 2107778
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 37620205,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31792393,
+              "host/launcher and instrumentation gaps": 2286318,
+              "read SPB": 160435,
+              "decode and verify SPB": 129190,
+              "runtime construction (incl contracts)": 1119676,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66056,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 1998865
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 37733694,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31857166,
+              "host/launcher and instrumentation gaps": 2292420,
+              "read SPB": 160391,
+              "decode and verify SPB": 129115,
+              "runtime construction (incl contracts)": 1140834,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66139,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2020357
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 37830274,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31788694,
+              "host/launcher and instrumentation gaps": 2322221,
+              "read SPB": 160430,
+              "decode and verify SPB": 129206,
+              "runtime construction (incl contracts)": 1119752,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66139,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2176560
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 37943755,
+              "pageins": 0,
+              "footprint": 2802192
+            },
+            "phases": {
+              "process before first main snapshot": 32010902,
+              "host/launcher and instrumentation gaps": 2277281,
+              "read SPB": 160610,
+              "decode and verify SPB": 148769,
+              "runtime construction (incl contracts)": 1119760,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66164,
+              "runtime drop": 67297,
+              "devtrace reporting and process exit": 2092972
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 38028933,
+              "pageins": 0,
+              "footprint": 2785808
+            },
+            "phases": {
+              "process before first main snapshot": 32047860,
+              "host/launcher and instrumentation gaps": 2282582,
+              "read SPB": 160397,
+              "decode and verify SPB": 137599,
+              "runtime construction (incl contracts)": 1119780,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66139,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2147304
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 37728281,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31887732,
+              "host/launcher and instrumentation gaps": 2269811,
+              "read SPB": 160394,
+              "decode and verify SPB": 144403,
+              "runtime construction (incl contracts)": 1119899,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66131,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2012639
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 37732974,
+              "pageins": 0,
+              "footprint": 2752992
+            },
+            "phases": {
+              "process before first main snapshot": 31879443,
+              "host/launcher and instrumentation gaps": 2295812,
+              "read SPB": 160399,
+              "decode and verify SPB": 129076,
+              "runtime construction (incl contracts)": 1119697,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66131,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2015144
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 37752475,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31773439,
+              "host/launcher and instrumentation gaps": 2275677,
+              "read SPB": 160375,
+              "decode and verify SPB": 129035,
+              "runtime construction (incl contracts)": 1120033,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66031,
+              "runtime drop": 67247,
+              "devtrace reporting and process exit": 2160638
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 37753478,
+              "pageins": 0,
+              "footprint": 2785784
+            },
+            "phases": {
+              "process before first main snapshot": 31879187,
+              "host/launcher and instrumentation gaps": 2271578,
+              "read SPB": 160429,
+              "decode and verify SPB": 151577,
+              "runtime construction (incl contracts)": 1132902,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66131,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2024402
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 37678998,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31818511,
+              "host/launcher and instrumentation gaps": 2283440,
+              "read SPB": 160584,
+              "decode and verify SPB": 129174,
+              "runtime construction (incl contracts)": 1119603,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66131,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2034283
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 37781032,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31890127,
+              "host/launcher and instrumentation gaps": 2619254,
+              "read SPB": 160377,
+              "decode and verify SPB": 129176,
+              "runtime construction (incl contracts)": 1119695,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66164,
+              "runtime drop": 67297,
+              "devtrace reporting and process exit": 1728942
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 37834436,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31980141,
+              "host/launcher and instrumentation gaps": 2618761,
+              "read SPB": 160404,
+              "decode and verify SPB": 129085,
+              "runtime construction (incl contracts)": 1119058,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66156,
+              "runtime drop": 67297,
+              "devtrace reporting and process exit": 1693534
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 37871743,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31954196,
+              "host/launcher and instrumentation gaps": 2284948,
+              "read SPB": 160612,
+              "decode and verify SPB": 129159,
+              "runtime construction (incl contracts)": 1119804,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66147,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2089605
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 38079335,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31967304,
+              "host/launcher and instrumentation gaps": 2327398,
+              "read SPB": 160413,
+              "decode and verify SPB": 129175,
+              "runtime construction (incl contracts)": 1137717,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66139,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2223917
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 37730019,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31860252,
+              "host/launcher and instrumentation gaps": 2281906,
+              "read SPB": 160412,
+              "decode and verify SPB": 129143,
+              "runtime construction (incl contracts)": 1119835,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66131,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2045068
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 37781358,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31911082,
+              "host/launcher and instrumentation gaps": 2276822,
+              "read SPB": 160578,
+              "decode and verify SPB": 129207,
+              "runtime construction (incl contracts)": 1119832,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66131,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2050434
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 37799809,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31750600,
+              "host/launcher and instrumentation gaps": 2321980,
+              "read SPB": 160390,
+              "decode and verify SPB": 129199,
+              "runtime construction (incl contracts)": 1119918,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66139,
+              "runtime drop": 67272,
+              "devtrace reporting and process exit": 2184311
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 37659168,
+              "pageins": 0,
+              "footprint": 2769400
+            },
+            "phases": {
+              "process before first main snapshot": 31841627,
+              "host/launcher and instrumentation gaps": 2611518,
+              "read SPB": 160420,
+              "decode and verify SPB": 129199,
+              "runtime construction (incl contracts)": 1120058,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 66106,
+              "runtime drop": 67247,
+              "devtrace reporting and process exit": 1662993
+            }
+          }
+        ]
+      },
+      "check": {
+        "env": {
+          "SPARROW_CORE_COMPILE_THREADS": "0"
+        },
+        "batches": [
+          {
+            "raw": [
+              {
+                "instructions": 32268404,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32415820,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32375986,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32247643,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 34654143,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32268451,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32439775,
+                "pageins": 0,
+                "footprint": 2261448
+              }
+            ],
+            "instructions": {
+              "median": 32375986,
+              "min": 32247643,
+              "max": 34654143,
+              "range_percent": 7.432978257403496
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 32356233,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32326427,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32452253,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32349447,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32527298,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32323922,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32381436,
+                "pageins": 0,
+                "footprint": 2245064
+              }
+            ],
+            "instructions": {
+              "median": 32356233,
+              "min": 32323922,
+              "max": 32527298,
+              "range_percent": 0.6285527737422338
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 32467376,
+                "pageins": 0,
+                "footprint": 2245064
+              },
+              {
+                "instructions": 32461422,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32414185,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32286037,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 33201519,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32327466,
+                "pageins": 0,
+                "footprint": 2261448
+              },
+              {
+                "instructions": 32354434,
+                "pageins": 0,
+                "footprint": 2261448
+              }
+            ],
+            "instructions": {
+              "median": 32414185,
+              "min": 32286037,
+              "max": 33201519,
+              "range_percent": 2.8243252144084448
+            }
+          }
+        ]
+      }
+    },
+    "cli": {
+      "jit-sync": {
+        "env": {
+          "SPARROW_CORE_COMPILE_THREADS": "0"
+        },
+        "batches": [
+          {
+            "raw": [
+              {
+                "instructions": 540493033,
+                "pageins": 0,
+                "footprint": 13025832
+              },
+              {
+                "instructions": 540283237,
+                "pageins": 0,
+                "footprint": 13042240
+              },
+              {
+                "instructions": 540335296,
+                "pageins": 0,
+                "footprint": 13009448
+              },
+              {
+                "instructions": 540526332,
+                "pageins": 0,
+                "footprint": 13025832
+              },
+              {
+                "instructions": 540372380,
+                "pageins": 0,
+                "footprint": 13009448
+              },
+              {
+                "instructions": 540189283,
+                "pageins": 0,
+                "footprint": 13025856
+              },
+              {
+                "instructions": 540462216,
+                "pageins": 0,
+                "footprint": 13009448
+              }
+            ],
+            "instructions": {
+              "median": 540372380,
+              "min": 540189283,
+              "max": 540526332,
+              "range_percent": 0.06237346919914745
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 540282989,
+                "pageins": 0,
+                "footprint": 13009448
+              },
+              {
+                "instructions": 540566194,
+                "pageins": 0,
+                "footprint": 13009448
+              },
+              {
+                "instructions": 540266486,
+                "pageins": 0,
+                "footprint": 13009448
+              },
+              {
+                "instructions": 540337260,
+                "pageins": 0,
+                "footprint": 13025832
+              },
+              {
+                "instructions": 540247914,
+                "pageins": 0,
+                "footprint": 13009448
+              },
+              {
+                "instructions": 540492693,
+                "pageins": 0,
+                "footprint": 13025832
+              },
+              {
+                "instructions": 540435883,
+                "pageins": 0,
+                "footprint": 13025832
+              }
+            ],
+            "instructions": {
+              "median": 540337260,
+              "min": 540247914,
+              "max": 540566194,
+              "range_percent": 0.058903951950306
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 540430397,
+                "pageins": 0,
+                "footprint": 13025832
+              },
+              {
+                "instructions": 540488458,
+                "pageins": 0,
+                "footprint": 13025832
+              },
+              {
+                "instructions": 540293613,
+                "pageins": 0,
+                "footprint": 13042240
+              },
+              {
+                "instructions": 540347628,
+                "pageins": 0,
+                "footprint": 13042240
+              },
+              {
+                "instructions": 540473217,
+                "pageins": 0,
+                "footprint": 13009448
+              },
+              {
+                "instructions": 540457783,
+                "pageins": 0,
+                "footprint": 13025832
+              },
+              {
+                "instructions": 540393030,
+                "pageins": 0,
+                "footprint": 13025832
+              }
+            ],
+            "instructions": {
+              "median": 540430397,
+              "min": 540293613,
+              "max": 540488458,
+              "range_percent": 0.03605367149620194
+            }
+          }
+        ],
+        "attribution": [
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 555774830,
+              "pageins": 0,
+              "footprint": 13124112
+            },
+            "phases": {
+              "process before first main snapshot": 31830942,
+              "host/launcher and instrumentation gaps": 2338226,
+              "read SPB": 393130,
+              "decode and verify SPB": 14386206,
+              "runtime construction (incl contracts)": 9086873,
+              "emit": 91760376,
+              "codegen": 380750778,
+              "install": 9494384,
+              "JIT orchestration and probes": 5406198,
+              "application and VM execution (excl compilation)": 3804773,
+              "runtime drop": 1137868,
+              "devtrace reporting and process exit": 5385076
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 555938294,
+              "pageins": 0,
+              "footprint": 13124112
+            },
+            "phases": {
+              "process before first main snapshot": 31919942,
+              "host/launcher and instrumentation gaps": 2346320,
+              "read SPB": 400961,
+              "decode and verify SPB": 14383911,
+              "runtime construction (incl contracts)": 9087281,
+              "emit": 91754811,
+              "codegen": 380834158,
+              "install": 9493489,
+              "JIT orchestration and probes": 5444327,
+              "application and VM execution (excl compilation)": 3811542,
+              "runtime drop": 1150400,
+              "devtrace reporting and process exit": 5311152
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 555937781,
+              "pageins": 0,
+              "footprint": 13156904
+            },
+            "phases": {
+              "process before first main snapshot": 31971894,
+              "host/launcher and instrumentation gaps": 2375710,
+              "read SPB": 401076,
+              "decode and verify SPB": 14394678,
+              "runtime construction (incl contracts)": 9088063,
+              "emit": 91753051,
+              "codegen": 380821589,
+              "install": 9481884,
+              "JIT orchestration and probes": 5393955,
+              "application and VM execution (excl compilation)": 3804318,
+              "runtime drop": 1135504,
+              "devtrace reporting and process exit": 5316059
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 556840845,
+              "pageins": 0,
+              "footprint": 13156904
+            },
+            "phases": {
+              "process before first main snapshot": 31800155,
+              "host/launcher and instrumentation gaps": 2410946,
+              "read SPB": 400958,
+              "decode and verify SPB": 14394167,
+              "runtime construction (incl contracts)": 9087503,
+              "emit": 91899420,
+              "codegen": 381445570,
+              "install": 9517601,
+              "JIT orchestration and probes": 5422387,
+              "application and VM execution (excl compilation)": 3817405,
+              "runtime drop": 1149850,
+              "devtrace reporting and process exit": 5494883
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 556060226,
+              "pageins": 0,
+              "footprint": 13140496
+            },
+            "phases": {
+              "process before first main snapshot": 31834912,
+              "host/launcher and instrumentation gaps": 2347354,
+              "read SPB": 403198,
+              "decode and verify SPB": 14383239,
+              "runtime construction (incl contracts)": 9087543,
+              "emit": 91965744,
+              "codegen": 380702953,
+              "install": 9493147,
+              "JIT orchestration and probes": 5448420,
+              "application and VM execution (excl compilation)": 3798933,
+              "runtime drop": 1129036,
+              "devtrace reporting and process exit": 5465747
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 556014002,
+              "pageins": 0,
+              "footprint": 13156904
+            },
+            "phases": {
+              "process before first main snapshot": 31830048,
+              "host/launcher and instrumentation gaps": 2689461,
+              "read SPB": 409657,
+              "decode and verify SPB": 14395134,
+              "runtime construction (incl contracts)": 9088360,
+              "emit": 91895495,
+              "codegen": 380819657,
+              "install": 9504414,
+              "JIT orchestration and probes": 5406330,
+              "application and VM execution (excl compilation)": 3803931,
+              "runtime drop": 1145028,
+              "devtrace reporting and process exit": 5026487
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 556040725,
+              "pageins": 0,
+              "footprint": 13140520
+            },
+            "phases": {
+              "process before first main snapshot": 31956663,
+              "host/launcher and instrumentation gaps": 2339716,
+              "read SPB": 400964,
+              "decode and verify SPB": 14391708,
+              "runtime construction (incl contracts)": 9089660,
+              "emit": 91765982,
+              "codegen": 380790341,
+              "install": 9490766,
+              "JIT orchestration and probes": 5410243,
+              "application and VM execution (excl compilation)": 3789497,
+              "runtime drop": 1138198,
+              "devtrace reporting and process exit": 5476987
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 556071359,
+              "pageins": 0,
+              "footprint": 13140520
+            },
+            "phases": {
+              "process before first main snapshot": 31845594,
+              "host/launcher and instrumentation gaps": 2746519,
+              "read SPB": 395705,
+              "decode and verify SPB": 14438132,
+              "runtime construction (incl contracts)": 9088918,
+              "emit": 91761490,
+              "codegen": 380784783,
+              "install": 9500595,
+              "JIT orchestration and probes": 5410880,
+              "application and VM execution (excl compilation)": 3788690,
+              "runtime drop": 1137219,
+              "devtrace reporting and process exit": 5172834
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 556198016,
+              "pageins": 0,
+              "footprint": 13107704
+            },
+            "phases": {
+              "process before first main snapshot": 31919696,
+              "host/launcher and instrumentation gaps": 2342399,
+              "read SPB": 401377,
+              "decode and verify SPB": 14384266,
+              "runtime construction (incl contracts)": 9087273,
+              "emit": 91741247,
+              "codegen": 380899546,
+              "install": 9564442,
+              "JIT orchestration and probes": 5475207,
+              "application and VM execution (excl compilation)": 3790927,
+              "runtime drop": 1156851,
+              "devtrace reporting and process exit": 5434785
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 556209596,
+              "pageins": 0,
+              "footprint": 13124112
+            },
+            "phases": {
+              "process before first main snapshot": 31866209,
+              "host/launcher and instrumentation gaps": 2333289,
+              "read SPB": 401030,
+              "decode and verify SPB": 14395531,
+              "runtime construction (incl contracts)": 9088559,
+              "emit": 91829191,
+              "codegen": 380825354,
+              "install": 9490313,
+              "JIT orchestration and probes": 5410393,
+              "application and VM execution (excl compilation)": 3807734,
+              "runtime drop": 1145283,
+              "devtrace reporting and process exit": 5616710
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 556182550,
+              "pageins": 0,
+              "footprint": 13140496
+            },
+            "phases": {
+              "process before first main snapshot": 31917001,
+              "host/launcher and instrumentation gaps": 2348539,
+              "read SPB": 394202,
+              "decode and verify SPB": 14383874,
+              "runtime construction (incl contracts)": 9094110,
+              "emit": 91852030,
+              "codegen": 380803420,
+              "install": 9536212,
+              "JIT orchestration and probes": 5462873,
+              "application and VM execution (excl compilation)": 3789634,
+              "runtime drop": 1128473,
+              "devtrace reporting and process exit": 5472182
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 555837607,
+              "pageins": 0,
+              "footprint": 13140520
+            },
+            "phases": {
+              "process before first main snapshot": 31853399,
+              "host/launcher and instrumentation gaps": 2351604,
+              "read SPB": 395113,
+              "decode and verify SPB": 14396453,
+              "runtime construction (incl contracts)": 9088172,
+              "emit": 91759529,
+              "codegen": 380766689,
+              "install": 9488121,
+              "JIT orchestration and probes": 5424127,
+              "application and VM execution (excl compilation)": 3802659,
+              "runtime drop": 1127489,
+              "devtrace reporting and process exit": 5384252
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 556003718,
+              "pageins": 0,
+              "footprint": 13140520
+            },
+            "phases": {
+              "process before first main snapshot": 31924264,
+              "host/launcher and instrumentation gaps": 2346828,
+              "read SPB": 393698,
+              "decode and verify SPB": 14394105,
+              "runtime construction (incl contracts)": 9087645,
+              "emit": 91826633,
+              "codegen": 380796743,
+              "install": 9522996,
+              "JIT orchestration and probes": 5416920,
+              "application and VM execution (excl compilation)": 3799462,
+              "runtime drop": 1127362,
+              "devtrace reporting and process exit": 5367062
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 557484260,
+              "pageins": 0,
+              "footprint": 13140520
+            },
+            "phases": {
+              "process before first main snapshot": 32046780,
+              "host/launcher and instrumentation gaps": 2689218,
+              "read SPB": 400231,
+              "decode and verify SPB": 14391549,
+              "runtime construction (incl contracts)": 9087594,
+              "emit": 93116975,
+              "codegen": 380915320,
+              "install": 9507170,
+              "JIT orchestration and probes": 5424923,
+              "application and VM execution (excl compilation)": 3803236,
+              "runtime drop": 1145370,
+              "devtrace reporting and process exit": 4955894
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 556009667,
+              "pageins": 0,
+              "footprint": 13156904
+            },
+            "phases": {
+              "process before first main snapshot": 31817848,
+              "host/launcher and instrumentation gaps": 2384028,
+              "read SPB": 395732,
+              "decode and verify SPB": 14391002,
+              "runtime construction (incl contracts)": 9089084,
+              "emit": 91752171,
+              "codegen": 380954245,
+              "install": 9512850,
+              "JIT orchestration and probes": 5428854,
+              "application and VM execution (excl compilation)": 3796658,
+              "runtime drop": 1144486,
+              "devtrace reporting and process exit": 5342709
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 556003770,
+              "pageins": 0,
+              "footprint": 13124112
+            },
+            "phases": {
+              "process before first main snapshot": 31845890,
+              "host/launcher and instrumentation gaps": 2358231,
+              "read SPB": 393250,
+              "decode and verify SPB": 14391326,
+              "runtime construction (incl contracts)": 9087158,
+              "emit": 91856067,
+              "codegen": 380762741,
+              "install": 9539254,
+              "JIT orchestration and probes": 5412289,
+              "application and VM execution (excl compilation)": 3794370,
+              "runtime drop": 1145421,
+              "devtrace reporting and process exit": 5417773
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 556022580,
+              "pageins": 0,
+              "footprint": 13140520
+            },
+            "phases": {
+              "process before first main snapshot": 31870406,
+              "host/launcher and instrumentation gaps": 2352830,
+              "read SPB": 401740,
+              "decode and verify SPB": 14391774,
+              "runtime construction (incl contracts)": 9087203,
+              "emit": 91902065,
+              "codegen": 380821111,
+              "install": 9493628,
+              "JIT orchestration and probes": 5411299,
+              "application and VM execution (excl compilation)": 3798187,
+              "runtime drop": 1130278,
+              "devtrace reporting and process exit": 5362059
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 556156376,
+              "pageins": 0,
+              "footprint": 13107704
+            },
+            "phases": {
+              "process before first main snapshot": 31894289,
+              "host/launcher and instrumentation gaps": 2341124,
+              "read SPB": 394570,
+              "decode and verify SPB": 14386080,
+              "runtime construction (incl contracts)": 9103709,
+              "emit": 91761804,
+              "codegen": 380823019,
+              "install": 9497794,
+              "JIT orchestration and probes": 5468278,
+              "application and VM execution (excl compilation)": 3786404,
+              "runtime drop": 1144957,
+              "devtrace reporting and process exit": 5554348
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 555914952,
+              "pageins": 0,
+              "footprint": 13140520
+            },
+            "phases": {
+              "process before first main snapshot": 31943549,
+              "host/launcher and instrumentation gaps": 2344277,
+              "read SPB": 394853,
+              "decode and verify SPB": 14389478,
+              "runtime construction (incl contracts)": 9101855,
+              "emit": 91751086,
+              "codegen": 380778684,
+              "install": 9487702,
+              "JIT orchestration and probes": 5409857,
+              "application and VM execution (excl compilation)": 3811275,
+              "runtime drop": 1129030,
+              "devtrace reporting and process exit": 5373306
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 556305602,
+              "pageins": 0,
+              "footprint": 13124112
+            },
+            "phases": {
+              "process before first main snapshot": 31914656,
+              "host/launcher and instrumentation gaps": 2350522,
+              "read SPB": 394357,
+              "decode and verify SPB": 14386523,
+              "runtime construction (incl contracts)": 9097149,
+              "emit": 91810609,
+              "codegen": 380921565,
+              "install": 9529983,
+              "JIT orchestration and probes": 5416836,
+              "application and VM execution (excl compilation)": 3812769,
+              "runtime drop": 1134517,
+              "devtrace reporting and process exit": 5536116
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 556321566,
+              "pageins": 0,
+              "footprint": 13156928
+            },
+            "phases": {
+              "process before first main snapshot": 32028981,
+              "host/launcher and instrumentation gaps": 2423022,
+              "read SPB": 409737,
+              "decode and verify SPB": 14395191,
+              "runtime construction (incl contracts)": 9087826,
+              "emit": 91803773,
+              "codegen": 380845875,
+              "install": 9496839,
+              "JIT orchestration and probes": 5407218,
+              "application and VM execution (excl compilation)": 3800709,
+              "runtime drop": 1128966,
+              "devtrace reporting and process exit": 5493429
+            }
+          }
+        ],
+        "functions": {
+          "emitted": 83,
+          "placed": 83,
+          "called_at_least_once": 111,
+          "called_exactly_once": 42,
+          "stale": 0,
+          "ordinary_units_never_demanded": 0,
+          "speculated_functions_never_entered": [],
+          "closure_units_for_functions_never_entered": [],
+          "compiled_closure_requests_from_unentered_sources": [],
+          "calls_by_function": {
+            "0": 1,
+            "1": 22,
+            "10": 1,
+            "107": 1,
+            "108": 4,
+            "11": 1,
+            "112": 1,
+            "116": 4,
+            "122": 4,
+            "126": 2,
+            "127": 2,
+            "13": 61,
+            "14": 38,
+            "147": 1,
+            "148": 1,
+            "172": 2,
+            "174": 2,
+            "175": 1,
+            "18": 2,
+            "184": 2,
+            "19": 2,
+            "195": 1,
+            "199": 2,
+            "2": 2,
+            "200": 2,
+            "202": 1,
+            "21": 2,
+            "217": 1,
+            "218": 2,
+            "22": 1,
+            "221": 1,
+            "228": 2,
+            "231": 1,
+            "234": 1,
+            "236": 1,
+            "237": 2,
+            "24": 2,
+            "241": 1,
+            "247": 1,
+            "248": 4,
+            "254": 4,
+            "257": 4,
+            "258": 8,
+            "26": 1,
+            "262": 2,
+            "263": 4,
+            "27": 1,
+            "274": 1,
+            "278": 1,
+            "28": 1,
+            "289": 2,
+            "290": 4,
+            "291": 2,
+            "3": 1,
+            "30": 1,
+            "307": 5,
+            "317": 1,
+            "321": 2,
+            "322": 2,
+            "324": 2,
+            "325": 2,
+            "326": 2,
+            "34": 1,
+            "340": 1,
+            "343": 2,
+            "344": 2,
+            "346": 2,
+            "35": 1,
+            "354": 1,
+            "358": 4,
+            "367": 2,
+            "368": 2,
+            "372": 2,
+            "377": 2,
+            "383": 3,
+            "390": 2,
+            "391": 2,
+            "4": 1,
+            "40": 1,
+            "403": 3,
+            "405": 1,
+            "410": 4,
+            "412": 2,
+            "417": 4,
+            "42": 1,
+            "421": 2,
+            "423": 4,
+            "43": 1,
+            "437": 1,
+            "44": 22,
+            "440": 4,
+            "441": 4,
+            "442": 4,
+            "445": 4,
+            "447": 2,
+            "45": 2,
+            "451": 4,
+            "452": 8,
+            "47": 2,
+            "49": 5,
+            "52": 2,
+            "53": 6,
+            "58": 2,
+            "63": 1,
+            "64": 2,
+            "69": 2,
+            "73": 1,
+            "79": 1,
+            "96": 1,
+            "97": 1,
+            "98": 1
+          },
+          "closure_calls_by_function": {},
+          "units": [
+            {
+              "t_us": 3109,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "main",
+              "function": "0",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "2087",
+              "blocks": "500",
+              "block_parameters": "119"
+            },
+            {
+              "t_us": 6290,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.key::SettingKey.new#1",
+              "function": "45",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "472",
+              "blocks": "128",
+              "block_parameters": "46"
+            },
+            {
+              "t_us": 7089,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliSpellings.names",
+              "function": "47",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "162",
+              "blocks": "40",
+              "block_parameters": "10"
+            },
+            {
+              "t_us": 7505,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliOptionName.new#0",
+              "function": "184",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "654",
+              "blocks": "187",
+              "block_parameters": "66"
+            },
+            {
+              "t_us": 8563,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliCommand.new#0",
+              "function": "3",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "1070",
+              "blocks": "266",
+              "block_parameters": "115"
+            },
+            {
+              "t_us": 10303,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CommandSyntax.new#0",
+              "function": "69",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "769",
+              "blocks": "209",
+              "block_parameters": "77"
+            },
+            {
+              "t_us": 11374,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<Option, Option>.size",
+              "function": "52",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "26",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 11445,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<Flag, Flag>.size",
+              "function": "58",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "26",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 11505,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<Operand, Operand>.size",
+              "function": "64",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "26",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 11622,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<Option, Option>.item",
+              "function": "53",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "94",
+              "blocks": "21",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 12177,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliAliasIndex.new#0",
+              "function": "289",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "1276",
+              "blocks": "307",
+              "block_parameters": "138"
+            },
+            {
+              "t_us": 14044,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.list::EmptyList<CliAliasSlot>.prefix",
+              "function": "372",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "39",
+              "blocks": "6",
+              "block_parameters": "4"
+            },
+            {
+              "t_us": 14147,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.list::LinkedList<CliAliasSlot>.prefix",
+              "function": "421",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "65",
+              "blocks": "10",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 14267,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.list::LinkedList<CliAliasSlot>.cursor",
+              "function": "417",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "45",
+              "blocks": "6",
+              "block_parameters": "3"
+            },
+            {
+              "t_us": 14347,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+              "function": "377",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "18",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 14400,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.list::LinkedListCursor<CliAliasSlot>.available",
+              "function": "440",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "14",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 14456,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.list::LinkedListCursor<CliAliasSlot>.item",
+              "function": "441",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "18",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 14534,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+              "function": "442",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "61",
+              "blocks": "13",
+              "block_parameters": "4"
+            },
+            {
+              "t_us": 14650,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.list::EmptyList<CliAliasSlot>.cursor",
+              "function": "368",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "31",
+              "blocks": "6",
+              "block_parameters": "3"
+            },
+            {
+              "t_us": 14720,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.list::EmptyListCursor<CliAliasSlot>.available",
+              "function": "412",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "14",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 14811,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliAliasSlot.order",
+              "function": "367",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "193",
+              "blocks": "44",
+              "block_parameters": "11"
+            },
+            {
+              "t_us": 16146,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliSyntaxValidation.validate",
+              "function": "200",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "2919",
+              "blocks": "772",
+              "block_parameters": "297"
+            },
+            {
+              "t_us": 20454,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.ordering::Ranked<int, SettingKey>.order",
+              "function": "291",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "72",
+              "blocks": "13",
+              "block_parameters": "5"
+            },
+            {
+              "t_us": 20721,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.key::SettingKey.order",
+              "function": "1",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "437",
+              "blocks": "119",
+              "block_parameters": "40"
+            },
+            {
+              "t_us": 21339,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<string, string>.size",
+              "function": "13",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "26",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 21438,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<string, string>.item",
+              "function": "14",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "93",
+              "blocks": "21",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 21716,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingKeyIndex.new#0",
+              "function": "307",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "515",
+              "blocks": "124",
+              "block_parameters": "48"
+            },
+            {
+              "t_us": 22418,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingIndexSlot.order",
+              "function": "383",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "43",
+              "blocks": "9",
+              "block_parameters": "4"
+            },
+            {
+              "t_us": 22615,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliTreeBudget.new#0",
+              "function": "79",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "396",
+              "blocks": "104",
+              "block_parameters": "32"
+            },
+            {
+              "t_us": 23206,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<CliCommand, CliCommand>.cursor",
+              "function": "73",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "39",
+              "blocks": "6",
+              "block_parameters": "3"
+            },
+            {
+              "t_us": 23290,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArrayCursor<CliCommand, CliCommand>.available",
+              "function": "202",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "43",
+              "blocks": "6",
+              "block_parameters": "3"
+            },
+            {
+              "t_us": 23600,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.arguments::ArgumentSnapshot.new#0",
+              "function": "112",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "453",
+              "blocks": "123",
+              "block_parameters": "42"
+            },
+            {
+              "t_us": 24236,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<@byte, @byte>.size",
+              "function": "107",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "26",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 24314,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<@byte, @byte>.item",
+              "function": "108",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "94",
+              "blocks": "21",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 24598,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.arguments::ProcessArguments.strings",
+              "function": "11",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "454",
+              "blocks": "113",
+              "block_parameters": "33"
+            },
+            {
+              "t_us": 25330,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliArgumentSnapshot.strings",
+              "function": "96",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "432",
+              "blocks": "113",
+              "block_parameters": "41"
+            },
+            {
+              "t_us": 26027,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliParsing.new#0",
+              "function": "97",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "391",
+              "blocks": "51",
+              "block_parameters": "20"
+            },
+            {
+              "t_us": 26559,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliParsing.invocation",
+              "function": "98",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "621",
+              "blocks": "170",
+              "block_parameters": "56"
+            },
+            {
+              "t_us": 28309,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliParsing.option",
+              "function": "228",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "3163",
+              "blocks": "783",
+              "block_parameters": "281"
+            },
+            {
+              "t_us": 32497,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CommandSyntax.option_index",
+              "function": "390",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "388",
+              "blocks": "80",
+              "block_parameters": "20"
+            },
+            {
+              "t_us": 32944,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.ordering::LowerBound<string>.index",
+              "function": "445",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "88",
+              "blocks": "19",
+              "block_parameters": "5"
+            },
+            {
+              "t_us": 33158,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.ordering::LowerBound<string>.search",
+              "function": "451",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "204",
+              "blocks": "50",
+              "block_parameters": "20"
+            },
+            {
+              "t_us": 33530,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ScalarOrder<string>.order",
+              "function": "452",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "105",
+              "blocks": "23",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 33758,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CommandSyntax.flag_index",
+              "function": "391",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "376",
+              "blocks": "72",
+              "block_parameters": "20"
+            },
+            {
+              "t_us": 34442,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliParsing.value_option",
+              "function": "325",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "928",
+              "blocks": "239",
+              "block_parameters": "69"
+            },
+            {
+              "t_us": 35838,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingEntry.new#0",
+              "function": "344",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "429",
+              "blocks": "116",
+              "block_parameters": "48"
+            },
+            {
+              "t_us": 36553,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingOverlay.replaced",
+              "function": "343",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "356",
+              "blocks": "72",
+              "block_parameters": "19"
+            },
+            {
+              "t_us": 37009,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingOverlayNode.new#0",
+              "function": "403",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "273",
+              "blocks": "56",
+              "block_parameters": "18"
+            },
+            {
+              "t_us": 37322,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingOverlayNode.position",
+              "function": "317",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "134",
+              "blocks": "35",
+              "block_parameters": "12"
+            },
+            {
+              "t_us": 37641,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingOverlayNode.updated",
+              "function": "405",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "660",
+              "blocks": "130",
+              "block_parameters": "30"
+            },
+            {
+              "t_us": 38548,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingOverlayBalance.node",
+              "function": "437",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "1074",
+              "blocks": "267",
+              "block_parameters": "66"
+            },
+            {
+              "t_us": 40015,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::CliParsing.finish_operands",
+              "function": "231",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "941",
+              "blocks": "241",
+              "block_parameters": "105"
+            },
+            {
+              "t_us": 41376,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<Operand, Operand>.cursor",
+              "function": "63",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "39",
+              "blocks": "6",
+              "block_parameters": "3"
+            },
+            {
+              "t_us": 41467,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArrayCursor<Operand, Operand>.available",
+              "function": "195",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "43",
+              "blocks": "6",
+              "block_parameters": "3"
+            },
+            {
+              "t_us": 41607,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingOverlay.entries",
+              "function": "234",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "244",
+              "blocks": "59",
+              "block_parameters": "18"
+            },
+            {
+              "t_us": 42114,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingOverlayNode.items",
+              "function": "346",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "535",
+              "blocks": "135",
+              "block_parameters": "52"
+            },
+            {
+              "t_us": 42857,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingOverlaySlot.order",
+              "function": "217",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "91",
+              "blocks": "18",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 43080,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::Settings.new#0",
+              "function": "241",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "405",
+              "blocks": "110",
+              "block_parameters": "36"
+            },
+            {
+              "t_us": 43678,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<SettingEntry, SettingEntry>.size",
+              "function": "236",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "26",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 43775,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<SettingEntry, SettingEntry>.item",
+              "function": "237",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "94",
+              "blocks": "21",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 44044,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::SettingKeyIndex.valid",
+              "function": "354",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "478",
+              "blocks": "122",
+              "block_parameters": "41"
+            },
+            {
+              "t_us": 44848,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::Invocation.option_key",
+              "function": "127",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "475",
+              "blocks": "118",
+              "block_parameters": "62"
+            },
+            {
+              "t_us": 45545,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::Option::Spec.name",
+              "function": "263",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "18",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 45718,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "cli.command::Invocation.values",
+              "function": "126",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "445",
+              "blocks": "122",
+              "block_parameters": "33"
+            },
+            {
+              "t_us": 46397,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "config.source::Settings.index",
+              "function": "122",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "301",
+              "blocks": "60",
+              "block_parameters": "14"
+            },
+            {
+              "t_us": 46746,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.ordering::LowerBound<SettingKey>.index",
+              "function": "358",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "88",
+              "blocks": "19",
+              "block_parameters": "5"
+            },
+            {
+              "t_us": 46885,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<SettingKey, SettingKey>.size",
+              "function": "257",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "26",
+              "blocks": "3",
+              "block_parameters": "2"
+            },
+            {
+              "t_us": 47017,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "collections.ordering::LowerBound<SettingKey>.search",
+              "function": "410",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "189",
+              "blocks": "47",
+              "block_parameters": "19"
+            },
+            {
+              "t_us": 47342,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "core::ArraySequence<SettingKey, SettingKey>.item",
+              "function": "258",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "94",
+              "blocks": "21",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 47573,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "fs.file::FileOpening.state",
+              "function": "147",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "286",
+              "blocks": "76",
+              "block_parameters": "14"
+            },
+            {
+              "t_us": 48021,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "fs.file::FileEncoding.supported",
+              "function": "274",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "288",
+              "blocks": "79",
+              "block_parameters": "23"
+            },
+            {
+              "t_us": 48365,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "fs.file::NativeFileMode.code",
+              "function": "278",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "67",
+              "blocks": "23",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 48543,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "fs.file::File.text",
+              "function": "28",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "411",
+              "blocks": "67",
+              "block_parameters": "16"
+            },
+            {
+              "t_us": 49067,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "fs.file::FileText.new#0",
+              "function": "148",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "521",
+              "blocks": "88",
+              "block_parameters": "24"
+            },
+            {
+              "t_us": 49588,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "fs.file::FileText.content",
+              "function": "30",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "345",
+              "blocks": "64",
+              "block_parameters": "15"
+            },
+            {
+              "t_us": 50044,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "json::ParsedJson.root",
+              "function": "35",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "276",
+              "blocks": "50",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 50403,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "json::Json.position",
+              "function": "175",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "226",
+              "blocks": "54",
+              "block_parameters": "12"
+            },
+            {
+              "t_us": 50776,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "json::Json.text#1",
+              "function": "43",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "371",
+              "blocks": "79",
+              "block_parameters": "17"
+            },
+            {
+              "t_us": 51270,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "io.stdout::Stdout.writeln",
+              "function": "40",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "279",
+              "blocks": "74",
+              "block_parameters": "28"
+            },
+            {
+              "t_us": 51719,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "encoding.utf::Utf8Encoded.bytes",
+              "function": "49",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "40",
+              "blocks": "9",
+              "block_parameters": "3"
+            },
+            {
+              "t_us": 51818,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "io.stdout::Stdout.write_bytes",
+              "function": "172",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "95",
+              "blocks": "21",
+              "block_parameters": "6"
+            },
+            {
+              "t_us": 52027,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "fs.file::File.close",
+              "function": "24",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "339",
+              "blocks": "64",
+              "block_parameters": "14"
+            },
+            {
+              "t_us": 52397,
+              "cat": "jit",
+              "name": "unit emitted",
+              "fn": "fs.file::File.destroy",
+              "function": "22",
+              "closure": "false",
+              "captures": "0",
+              "version": "ordinary",
+              "instructions": "34",
+              "blocks": "9",
+              "block_parameters": "3"
+            }
+          ]
+        }
+      },
+      "interpreter": {
+        "env": {
+          "SPARROW_CORE_INTERPRET": "1",
+          "SPARROW_CORE_COMPILE_THREADS": "0"
+        },
+        "batches": [
+          {
+            "raw": [
+              {
+                "instructions": 61360474,
+                "pageins": 0,
+                "footprint": 5063160
+              },
+              {
+                "instructions": 61349349,
+                "pageins": 0,
+                "footprint": 5079568
+              },
+              {
+                "instructions": 61358403,
+                "pageins": 0,
+                "footprint": 5095952
+              },
+              {
+                "instructions": 61435316,
+                "pageins": 0,
+                "footprint": 5063160
+              },
+              {
+                "instructions": 61281016,
+                "pageins": 0,
+                "footprint": 5095952
+              },
+              {
+                "instructions": 61315893,
+                "pageins": 0,
+                "footprint": 5063160
+              },
+              {
+                "instructions": 61394920,
+                "pageins": 0,
+                "footprint": 5079568
+              }
+            ],
+            "instructions": {
+              "median": 61358403,
+              "min": 61281016,
+              "max": 61435316,
+              "range_percent": 0.25147329861241663
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 61331977,
+                "pageins": 0,
+                "footprint": 5063160
+              },
+              {
+                "instructions": 61270113,
+                "pageins": 0,
+                "footprint": 5095952
+              },
+              {
+                "instructions": 61396400,
+                "pageins": 0,
+                "footprint": 5046752
+              },
+              {
+                "instructions": 61365041,
+                "pageins": 0,
+                "footprint": 5063160
+              },
+              {
+                "instructions": 61364663,
+                "pageins": 0,
+                "footprint": 5079568
+              },
+              {
+                "instructions": 61612473,
+                "pageins": 0,
+                "footprint": 5046752
+              },
+              {
+                "instructions": 62323533,
+                "pageins": 0,
+                "footprint": 5079568
+              }
+            ],
+            "instructions": {
+              "median": 61365041,
+              "min": 61270113,
+              "max": 62323533,
+              "range_percent": 1.716645149801171
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 61297947,
+                "pageins": 0,
+                "footprint": 5079568
+              },
+              {
+                "instructions": 61462166,
+                "pageins": 0,
+                "footprint": 5063160
+              },
+              {
+                "instructions": 61295257,
+                "pageins": 0,
+                "footprint": 5079568
+              },
+              {
+                "instructions": 61255940,
+                "pageins": 0,
+                "footprint": 5095952
+              },
+              {
+                "instructions": 61216920,
+                "pageins": 0,
+                "footprint": 5063160
+              },
+              {
+                "instructions": 61300392,
+                "pageins": 0,
+                "footprint": 5063160
+              },
+              {
+                "instructions": 61366782,
+                "pageins": 0,
+                "footprint": 5079568
+              }
+            ],
+            "instructions": {
+              "median": 61297947,
+              "min": 61216920,
+              "max": 61462166,
+              "range_percent": 0.400088440156079
+            }
+          }
+        ],
+        "attribution": [
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 64052745,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31824429,
+              "host/launcher and instrumentation gaps": 2351812,
+              "read SPB": 394720,
+              "decode and verify SPB": 14387120,
+              "runtime construction (incl contracts)": 9117113,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2936289,
+              "runtime drop": 528427,
+              "devtrace reporting and process exit": 2512835
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 64141677,
+              "pageins": 0,
+              "footprint": 5063136
+            },
+            "phases": {
+              "process before first main snapshot": 31895831,
+              "host/launcher and instrumentation gaps": 2398566,
+              "read SPB": 401060,
+              "decode and verify SPB": 14399572,
+              "runtime construction (incl contracts)": 9120851,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2941793,
+              "runtime drop": 528415,
+              "devtrace reporting and process exit": 2455589
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 63985402,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 31834840,
+              "host/launcher and instrumentation gaps": 2328937,
+              "read SPB": 397590,
+              "decode and verify SPB": 14386239,
+              "runtime construction (incl contracts)": 9123377,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2928484,
+              "runtime drop": 528410,
+              "devtrace reporting and process exit": 2457525
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 64071510,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31822783,
+              "host/launcher and instrumentation gaps": 2406761,
+              "read SPB": 393672,
+              "decode and verify SPB": 14392835,
+              "runtime construction (incl contracts)": 9115987,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2936263,
+              "runtime drop": 528342,
+              "devtrace reporting and process exit": 2474867
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 63994138,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31863558,
+              "host/launcher and instrumentation gaps": 2350042,
+              "read SPB": 393778,
+              "decode and verify SPB": 14397533,
+              "runtime construction (incl contracts)": 9116016,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2945654,
+              "runtime drop": 528342,
+              "devtrace reporting and process exit": 2399215
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 64142242,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 31955428,
+              "host/launcher and instrumentation gaps": 2390420,
+              "read SPB": 394066,
+              "decode and verify SPB": 14386934,
+              "runtime construction (incl contracts)": 9124316,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2937958,
+              "runtime drop": 528415,
+              "devtrace reporting and process exit": 2424705
+            }
+          },
+          {
+            "batch": 0,
+            "whole": {
+              "instructions": 64054629,
+              "pageins": 0,
+              "footprint": 5112336
+            },
+            "phases": {
+              "process before first main snapshot": 31853318,
+              "host/launcher and instrumentation gaps": 2349325,
+              "read SPB": 413177,
+              "decode and verify SPB": 14382561,
+              "runtime construction (incl contracts)": 9116076,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2934927,
+              "runtime drop": 528332,
+              "devtrace reporting and process exit": 2476913
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 64120060,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31888430,
+              "host/launcher and instrumentation gaps": 2772146,
+              "read SPB": 400375,
+              "decode and verify SPB": 14392450,
+              "runtime construction (incl contracts)": 9116184,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2949317,
+              "runtime drop": 528354,
+              "devtrace reporting and process exit": 2072804
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 64162766,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31873248,
+              "host/launcher and instrumentation gaps": 2693437,
+              "read SPB": 393757,
+              "decode and verify SPB": 14400434,
+              "runtime construction (incl contracts)": 9116296,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2934714,
+              "runtime drop": 528412,
+              "devtrace reporting and process exit": 2222468
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 63930390,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31784451,
+              "host/launcher and instrumentation gaps": 2337349,
+              "read SPB": 394076,
+              "decode and verify SPB": 14393677,
+              "runtime construction (incl contracts)": 9126079,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2937536,
+              "runtime drop": 528469,
+              "devtrace reporting and process exit": 2428753
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 64613589,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 32443903,
+              "host/launcher and instrumentation gaps": 2723257,
+              "read SPB": 393646,
+              "decode and verify SPB": 14384063,
+              "runtime construction (incl contracts)": 9123012,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2937833,
+              "runtime drop": 528379,
+              "devtrace reporting and process exit": 2079496
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 64321724,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 32005258,
+              "host/launcher and instrumentation gaps": 2384419,
+              "read SPB": 394275,
+              "decode and verify SPB": 14385766,
+              "runtime construction (incl contracts)": 9116982,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2937025,
+              "runtime drop": 528379,
+              "devtrace reporting and process exit": 2569620
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 63917016,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31778979,
+              "host/launcher and instrumentation gaps": 2339645,
+              "read SPB": 402658,
+              "decode and verify SPB": 14394385,
+              "runtime construction (incl contracts)": 9120586,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2937471,
+              "runtime drop": 528379,
+              "devtrace reporting and process exit": 2414913
+            }
+          },
+          {
+            "batch": 1,
+            "whole": {
+              "instructions": 63984100,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31808596,
+              "host/launcher and instrumentation gaps": 2326888,
+              "read SPB": 408850,
+              "decode and verify SPB": 14410446,
+              "runtime construction (incl contracts)": 9135210,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2928204,
+              "runtime drop": 528454,
+              "devtrace reporting and process exit": 2437452
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 64039214,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 31878915,
+              "host/launcher and instrumentation gaps": 2342415,
+              "read SPB": 394584,
+              "decode and verify SPB": 14386125,
+              "runtime construction (incl contracts)": 9124106,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2930668,
+              "runtime drop": 528464,
+              "devtrace reporting and process exit": 2453937
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 64009729,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 31899442,
+              "host/launcher and instrumentation gaps": 2331130,
+              "read SPB": 393564,
+              "decode and verify SPB": 14382927,
+              "runtime construction (incl contracts)": 9116516,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2944759,
+              "runtime drop": 528404,
+              "devtrace reporting and process exit": 2412987
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 64200955,
+              "pageins": 0,
+              "footprint": 5112336
+            },
+            "phases": {
+              "process before first main snapshot": 31887312,
+              "host/launcher and instrumentation gaps": 2337492,
+              "read SPB": 402663,
+              "decode and verify SPB": 14422747,
+              "runtime construction (incl contracts)": 9122722,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2934817,
+              "runtime drop": 528459,
+              "devtrace reporting and process exit": 2564743
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 63900919,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 31788647,
+              "host/launcher and instrumentation gaps": 2334613,
+              "read SPB": 393642,
+              "decode and verify SPB": 14383338,
+              "runtime construction (incl contracts)": 9125156,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2934449,
+              "runtime drop": 528388,
+              "devtrace reporting and process exit": 2412686
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 63922160,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 31775114,
+              "host/launcher and instrumentation gaps": 2334146,
+              "read SPB": 393843,
+              "decode and verify SPB": 14382447,
+              "runtime construction (incl contracts)": 9128698,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2939132,
+              "runtime drop": 528409,
+              "devtrace reporting and process exit": 2440371
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 64213121,
+              "pageins": 0,
+              "footprint": 5079544
+            },
+            "phases": {
+              "process before first main snapshot": 31908460,
+              "host/launcher and instrumentation gaps": 2332536,
+              "read SPB": 400483,
+              "decode and verify SPB": 14426807,
+              "runtime construction (incl contracts)": 9123708,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2940835,
+              "runtime drop": 528456,
+              "devtrace reporting and process exit": 2551836
+            }
+          },
+          {
+            "batch": 2,
+            "whole": {
+              "instructions": 64018759,
+              "pageins": 0,
+              "footprint": 5095952
+            },
+            "phases": {
+              "process before first main snapshot": 31943706,
+              "host/launcher and instrumentation gaps": 2313947,
+              "read SPB": 400440,
+              "decode and verify SPB": 14392705,
+              "runtime construction (incl contracts)": 9126198,
+              "emit": 0,
+              "codegen": 0,
+              "install": 0,
+              "JIT orchestration and probes": 0,
+              "application and VM execution (excl compilation)": 2936019,
+              "runtime drop": 528409,
+              "devtrace reporting and process exit": 2377335
+            }
+          }
+        ]
+      },
+      "check": {
+        "env": {
+          "SPARROW_CORE_COMPILE_THREADS": "0"
+        },
+        "batches": [
+          {
+            "raw": [
+              {
+                "instructions": 53844596,
+                "pageins": 0,
+                "footprint": 3654112
+              },
+              {
+                "instructions": 53455152,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53466897,
+                "pageins": 0,
+                "footprint": 3621296
+              },
+              {
+                "instructions": 53481382,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53603881,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53590986,
+                "pageins": 0,
+                "footprint": 3654112
+              },
+              {
+                "instructions": 53353972,
+                "pageins": 0,
+                "footprint": 3654112
+              }
+            ],
+            "instructions": {
+              "median": 53481382,
+              "min": 53353972,
+              "max": 53844596,
+              "range_percent": 0.9173734515686225
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 53601055,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53475758,
+                "pageins": 0,
+                "footprint": 3621320
+              },
+              {
+                "instructions": 53544129,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53431150,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53415234,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53475002,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53346649,
+                "pageins": 0,
+                "footprint": 3670496
+              }
+            ],
+            "instructions": {
+              "median": 53475002,
+              "min": 53346649,
+              "max": 53601055,
+              "range_percent": 0.47574752778877877
+            }
+          },
+          {
+            "raw": [
+              {
+                "instructions": 53358186,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53517865,
+                "pageins": 0,
+                "footprint": 3654112
+              },
+              {
+                "instructions": 53448846,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53432605,
+                "pageins": 0,
+                "footprint": 3637704
+              },
+              {
+                "instructions": 53301638,
+                "pageins": 0,
+                "footprint": 3654112
+              },
+              {
+                "instructions": 53432019,
+                "pageins": 0,
+                "footprint": 3670496
+              },
+              {
+                "instructions": 53489485,
+                "pageins": 0,
+                "footprint": 3654112
+              }
+            ],
+            "instructions": {
+              "median": 53432605,
+              "min": 53301638,
+              "max": 53517865,
+              "range_percent": 0.40467239057500565
+            }
+          }
+        ]
+      }
+    }
+  },
+  "method": "native proc_pid_rusage; fresh processes; first run discarded per batch; no wall time",
+  "compiler_target_option": [],
+  "artifacts": {
+    "empty": {
+      "sha256": "74c087d68a82dc59182e758efc084b9147aa5c91bcecf1a6470e554bcaeda228",
+      "bytes": 53
+    },
+    "cli": {
+      "sha256": "c9878909b56f6cd72ddc850abcf374e06a033e94cab67e8d8e254b0d4c5d44cb",
+      "bytes": 68844
+    }
+  },
+  "version_control": {
+    "raw": [
+      {
+        "instructions": 31887972,
+        "pageins": 0,
+        "footprint": 2179528
+      },
+      {
+        "instructions": 32011008,
+        "pageins": 0,
+        "footprint": 2179528
+      },
+      {
+        "instructions": 32166246,
+        "pageins": 0,
+        "footprint": 2179528
+      },
+      {
+        "instructions": 32324337,
+        "pageins": 0,
+        "footprint": 2179528
+      },
+      {
+        "instructions": 32000364,
+        "pageins": 0,
+        "footprint": 2179528
+      },
+      {
+        "instructions": 31955089,
+        "pageins": 0,
+        "footprint": 2179528
+      },
+      {
+        "instructions": 32057550,
+        "pageins": 0,
+        "footprint": 2179528
+      }
+    ],
+    "instructions": {
+      "median": 32011008,
+      "min": 31887972,
+      "max": 32324337,
+      "range_percent": 1.3631716939372855
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.equality.static-bare-left-constructor",
+  "title": "A bare generic constructor on the left takes its type from the right operand",
+  "purpose": "DEC-04 is symmetric (#1457): Maybe.none, (Maybe.none), Reading.missing, Maybe.some(1) and Maybe.some([]) on the left of == and != are specialized by the right operand, as on the right they are by the left; a role payload stays a tag test; the operands still run once, left to right.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "EQ.CONSTRUCTOR-TAG",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    },
+    {
+      "contract": "EQ.EXPLICIT-CONSTRUCTOR",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "EQ.CONSTRUCTOR-PAYLOAD",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "false\ntrue\ntrue\nfalse\ntrue\nfalse\ntrue\ntrue\nleft\nright\ntrue\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.7",
+    "#1348",
+    "#1457"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1457 (Bible sync finding F3, #1428)",
+    "expected_basis": "DEC-04 (#1349, owner comment in #1348): an explicit constructor on either side selects the comparison; #1457: the left operand takes its expected type from the right one, exactly as the right one does from the left. Before the fix `Maybe.none == m` failed with \"Cannot infer type arguments for Maybe.none\"."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

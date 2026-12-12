@@ -29,7 +29,7 @@ import "fs/file" take File, FileMode;
 import "fs/path" take Path;
 import "mime/types" take StandardMediaTypes;
 import "random/source" take SecureRandom;
-import "time/clock" take SystemClock;
+import "time/clock" take Timing, SystemClock;
 import "web/exception" take Exception, ProblemReply;
 
 // Route tables built from controller actions. An endpoint is any bound action
@@ -593,12 +593,14 @@ object Files does WebRouting {
     has path is string;
     has files is StaticFiles;
 
-    // Serves root at path; cache becomes Cache-Control, tags picks ETags.
+    // Serves root at path; cache becomes Cache-Control, tags picks ETags, and
+    // clock dates the responses (the system's unless given).
     Files(
         path is string,
         root is FileRoot,
         cache is string = "",
-        tags is FileTags = FileTags.metadata
+        tags is FileTags = FileTags.metadata,
+        clock is Timing = SystemClock()
     ) {
         confirm path == "" || (path.starts_with("/") && !path.ends_with("/"))
             else throw InvalidWebRoute.because(
@@ -618,8 +620,8 @@ object Files does WebRouting {
                 tags: tags
             ),
             random: SecureRandom(),
-            clock: SystemClock(),
-            parameter: "file"
+            parameter: "file",
+            clock: clock
         );
     }
 

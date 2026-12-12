@@ -30,10 +30,11 @@ import "async/collect" take FirstSuccessful, Raced;
 import "async/scope" take FutureGroup;
 import "async/atomic" take Atomic;
 import "collections/sequence" take Sequencing;
-import "time/clock" take Timing, SystemClock;
+import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "net/endpoint" take HostEndpoint, HostName;
 import "net/dns" take Resolving, SystemResolution, FixedResolution, HostAddresses;
+import "testing/time" take ManualClock;
 
 // How a connection behaves: keep-alive and no-delay.
 object TcpOptions {
@@ -151,6 +152,9 @@ object TcpConnecting {
     has port is int;
     has resolver is Resolving;
     has options is TcpOptions;
+    // The clock that staggers the attempts on a host's addresses; a single
+    // address has none to stagger.
+    has clock is @Timing;
 
     // To remote with the default options.
     TcpConnecting(remote is IpEndpoint) {
@@ -161,6 +165,7 @@ object TcpConnecting {
         port = remote::Parts::port;
         resolver = SystemResolution();
         options = TcpOptions();
+        clock = [];
     }
 
     // To remote with options.
@@ -172,6 +177,7 @@ object TcpConnecting {
         port = remote::Parts::port;
         resolver = SystemResolution();
         self.options = options;
+        clock = [];
     }
 
     // TcpConnecting(address: IpAddress("127.0.0.1"), port: 8080, no_delay: true)
@@ -188,16 +194,19 @@ object TcpConnecting {
         self.port = port;
         resolver = SystemResolution();
         options = TcpOptions(keep_alive: keep_alive, no_delay: no_delay);
+        clock = [];
     }
 
     // TcpConnecting(host: "example.com", port: 443): the resolver's addresses,
-    // raced as RFC 8305 asks (the system's DNS unless resolver: is given).
+    // raced as RFC 8305 asks (the system's DNS unless resolver: is given),
+    // the attempts 250 ms apart on clock (the system's unless given).
     TcpConnecting(
         host is string,
         port is int,
         keep_alive is bool = false,
         no_delay is bool = true,
-        resolver is Resolving = SystemResolution()
+        resolver is Resolving = SystemResolution(),
+        clock is Timing = SystemClock()
     ) {
         confirm host != ""
             else throw InvalidArgument.because("TCP destination host must not be empty");
@@ -209,6 +218,7 @@ object TcpConnecting {
         self.port = port;
         self.resolver = resolver;
         options = TcpOptions(keep_alive: keep_alive, no_delay: no_delay);
+        self.clock = [clock];
     }
 
     // Connects; NetworkFailure when it cannot.
@@ -221,7 +231,7 @@ object TcpConnecting {
             origins: endpoints,
             options: options,
             delay: Duration(seconds: rat(250, 1000)),
-            clock: SystemClock()
+            clock: clock[0]
         ).connection();
     }
 
@@ -567,12 +577,12 @@ object TcpEndpointRace {
     has delay is Duration;
     has clock is Timing;
 
-    // Races origins 250 ms apart.
-    TcpEndpointRace(origins is Sequencing<IpEndpoint>) {
+    // Races origins 250 ms apart on clock (the system's unless given).
+    TcpEndpointRace(origins is Sequencing<IpEndpoint>, clock is Timing = SystemClock()) {
         endpoints = TcpRaceEndpoints(origins).items();
         options = TcpOptions();
         delay = Duration(seconds: rat(250, 1000));
-        clock = SystemClock();
+        self.clock = clock;
     }
 
     // Races origins delay apart with options.
@@ -906,4 +916,62 @@ async test "a listener on a port; connections by address and by host name" {
     test.throws(InvalidArgument) {
         TcpConnecting(address: IpAddress("127.0.0.1"), port: 0);
     };
+}
+
+// A clock for the tests that keeps the waits it is asked for; they end when
+// its manual origin is advanced.
+hidden object TcpTestClock does Timing {
+    has origin is ManualClock;
+    has asked is Atomic<@Duration>;
+
+    TcpTestClock(origin is ManualClock) {
+        self.origin = origin;
+        let empty is @Duration = [];
+        asked = Atomic(empty);
+    }
+
+    instant() is Instant {
+        origin.instant();
+    }
+
+    monotonic_instant() is MonotonicInstant {
+        origin.monotonic_instant();
+    }
+
+    async wait(duration is Duration) is void {
+        asked.replace(asked.value() + [duration]);
+        await origin.wait(duration);
+    }
+
+    // The waits asked for so far.
+    waits() is @Duration {
+        asked.value();
+    }
+}
+
+// #1460: the attempts on a host's addresses are staggered on the caller's
+// clock. The second attempt starts once the first has (futures are eager), and
+// asks the clock for the stagger before the first can win; the manual clock
+// never moves, so the second address is never tried.
+async test "a host's addresses are staggered on the clock the caller gives" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let port = listener::Local::port;
+    let names = FixedResolution(
+        HostAddresses(
+            host: HostName("db.local"),
+            addresses: [IpAddress("127.0.0.1"), IpAddress("127.0.0.2")]
+        )
+    );
+    let clock = TcpTestClock(ManualClock(Instant(Duration(seconds: 0.rat()))));
+    let connection = await TcpConnecting(
+        host: "db.local",
+        port: port,
+        resolver: names,
+        clock: clock
+    )
+        .connection();
+    defer connection.close();
+    test.is(clock.waits().size(), 1);
+    test.is(clock.waits()[0] == Duration(seconds: rat(250, 1000)), true);
 }

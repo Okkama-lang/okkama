@@ -1069,6 +1069,51 @@ fn add_declares_a_minimum_and_moves_it() {
     assert_eq!(std::fs::read(app.join("blade.toml")).unwrap(), manifest);
 }
 
+/// #1466: `blade add` and `blade remove` know the apps' own dependencies. Adding a name an app declares moves the
+/// minimum where it is declared (every app that declares it, and `[dependencies]` too if it does), so the
+/// declarations stay alike; a new name goes to `[dependencies]`; removing drops it from every table.
+#[test]
+fn add_and_remove_edit_the_apps_dependencies_where_declared() {
+    let (tree, app, web) = world("apps");
+    let json = tree.path("repos/json");
+    let url = web.to_str().unwrap();
+    let web_at = |min: &str| format!("web = {{ git = \"{url}\", version = \"{min}\" }}\n");
+    tree.write(
+        "app/blade.toml",
+        &format!(
+            "[module]\nname = \"app\"\n\n[apps.\"cmd/web\"]\n# web's own\n[apps.\"cmd/web\".dependencies]\n{}\n\
+             [apps.\"cmd/api\".dependencies]\n{}\n[apps.\"cmd/cli\"]\n",
+            web_at("12.3.0"),
+            web_at("12.3.0")
+        ),
+    );
+    install::sync(&app).unwrap();
+    assert_eq!(locked(&app), pairs(&[("json", "1.0.0"), ("web", "12.3.0")]));
+    assert_eq!(install::add(&app, "web", url, Some("12.3.1")).unwrap().lines, ["~ web 12.3.0 -> 12.3.1"]);
+    let manifest = Manifest::read(&app).unwrap();
+    assert_eq!(manifest.dependencies["web"].version.as_deref(), Some("12.3.1"));
+    let text = std::fs::read_to_string(app.join("blade.toml")).unwrap();
+    assert!(!text.contains("[dependencies]"), "web stays the apps' own:\n{text}");
+    assert_eq!(text.matches(&web_at("12.3.1")).count(), 2, "{text}");
+    assert!(text.contains("# web's own\n"), "the rest stays as written:\n{text}");
+    // Another source is refused for an app's dependency too, naming the one declared.
+    let error = install::add(&app, "web", json.to_str().unwrap(), None).unwrap_err();
+    assert!(error.contains(&format!("\"web\" is already a dependency, from {url}")), "{error}");
+    // A new name serves every app.
+    assert!(install::add(&app, "json", json.to_str().unwrap(), Some("1.0.0")).unwrap().lines.is_empty());
+    let text = std::fs::read_to_string(app.join("blade.toml")).unwrap();
+    assert!(text.contains("[dependencies]\njson = "), "{text}");
+    assert_eq!(Manifest::read(&app).unwrap().app_dependencies["cmd/web"], ["web"]);
+    // Removing an app's dependency drops it from every app.
+    assert_eq!(install::remove(&app, "web").unwrap().lines, ["- web 12.3.1"]);
+    let manifest = Manifest::read(&app).unwrap();
+    assert!(!manifest.dependencies.contains_key("web"));
+    assert!(manifest.app_dependencies.values().all(Vec::is_empty), "{:?}", manifest.app_dependencies);
+    assert!(!app.join("pkg/web").exists());
+    let error = install::remove(&app, "web").unwrap_err();
+    assert!(error.contains("\"web\" is not a dependency"), "{error}");
+}
+
 /// `blade update NAME` resolves NAME again with every other package where
 /// it is, unless NAME's requirements force it up; `blade update` keeps
 /// nothing where it is (#351).

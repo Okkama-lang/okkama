@@ -21,7 +21,7 @@
 
 use crate::heap::{self, Payload};
 use crate::runtime::{Ctx, FAILED, FailureKind, OK, Runtime};
-use crate::word::{self, Repr, UNBOUND, Word};
+use crate::word::{self, FastMap, FastSet, Repr, UNBOUND, Word};
 
 pub const COLD: u64 = 0;
 pub const RUNNING: u64 = 1;
@@ -188,6 +188,51 @@ pub(crate) struct End {
 /// No end: `schedule` and `shutdown` never read it.
 const NO_END: End = End { from: 0, awaited: false };
 
+/// The `SPARROW_CORE_STATS` line of the frames the end's walks examined (#1396: linear in the depth of an await chain
+/// the end unwinds, not quadratic).
+pub const END_WALK_STEPS_STAT: &str = "end walk steps";
+
+/// #1396 (Fable's design, 0.7.10 §13d): the frames `of_the_end` proved to be the end's, valid for one epoch
+/// (`Runtime::end_epoch`). A verdict depends only on what is above a frame: its running waiters, theirs, and the two
+/// facts at the top (`SPAWNED`, a serial newer than the end's `from`). A true verdict turns false only when a frame on
+/// its path is given up (`ABANDONED`), when a waiter leaves a child that still runs (`remove_waiter`), when a frame
+/// still listed as a waiter settles (only listeners that do not await: the `INBOX` drivers), or when a frame's cell is
+/// reused (after a collection). Each of these bumps the epoch (`Runtime::end_changed`); settling a frame changes
+/// nothing above it, so `publish`, `listen` and `settle` are not touched. A false verdict is never remembered: a frame
+/// the end skips may become its own later (#1411). Cold: only the end of the program reads it.
+#[derive(Debug)]
+pub(crate) struct EndMemo {
+    /// `SPARROW_CORE_END_MEMO=0`: every question walks, as before #1396 (the single-binary A/B).
+    pub(crate) on: bool,
+    /// Every memo hit is checked by the full walk, which must agree, or the runtime panics: debug builds, and any
+    /// build with `SPARROW_CORE_CHECK_END=1` (`=0` turns it off in a debug build).
+    pub(crate) check: bool,
+    proven: std::cell::RefCell<Proven>,
+    /// Frames the end's walks examined (`END_WALK_STEPS_STAT`), the cross-check's not counted.
+    pub(crate) steps: std::cell::Cell<u64>,
+}
+
+#[derive(Debug, Default)]
+struct Proven {
+    /// The epoch and the end's `from` the set belongs to.
+    epoch: u64,
+    from: u64,
+    frames: FastSet<Word>,
+    /// The frames of the walk under way (scratch).
+    path: Vec<Word>,
+}
+
+impl EndMemo {
+    pub(crate) fn new() -> Self {
+        Self {
+            on: crate::env_switch::enabled_or("SPARROW_CORE_END_MEMO", true),
+            check: crate::env_switch::enabled_or("SPARROW_CORE_CHECK_END", cfg!(debug_assertions)),
+            proven: Default::default(),
+            steps: Default::default(),
+        }
+    }
+}
+
 /// Several frames awaiting one Future.
 #[derive(Debug, Default)]
 pub struct Waiters(pub Vec<Word>);
@@ -275,6 +320,8 @@ impl Runtime {
 
     /// A cold Future of async `function` with its parameters.
     pub fn future_new(&mut self, function: usize, arguments: &[Word]) -> Word {
+        #[cfg(feature = "sqlite-audit")]
+        let _audit = self.loaded.functions[function].driver.then(|| crate::sqlite_audit::enter(12));
         let _cost = okkama_devtrace::span!("cleanup-time", "future_new");
         okkama_devtrace::count!("cleanup-count", "future_new");
         self.count(|r| format!("future {}", r.loaded.program.functions[function].symbol));
@@ -327,7 +374,10 @@ impl Runtime {
         }
     }
 
+    /// `waiter` leaves `future`, which may still run (a cancellation, `Within`, a scope's body): what the end proved
+    /// through that wait may no longer hold (#1396).
     pub(crate) fn remove_waiter(&mut self, future: Word, waiter: Word) {
+        self.end_changed();
         let current = get(future, WAITER);
         if current == waiter {
             set(future, WAITER, UNBOUND);
@@ -794,40 +844,95 @@ impl Runtime {
     /// await chain (one running waiter per frame) is followed with no allocation, a cycle in it found by Brent's
     /// method; from a frame with several running waiters (a group's listeners) the rest is walked once per frame,
     /// with a set of the frames seen.
+    ///
+    /// #1396: the end asks for every frame it takes from the ready queue, so unwinding a recursion `d` deep walked
+    /// O(d²) frames. The frames a true verdict walked are remembered (`EndMemo`) until the epoch changes, and a walk
+    /// stops at the first of them: one walk of `d`, then one lookup per frame.
     #[cold]
     #[inline(never)]
     pub(crate) fn of_the_end(&self, frame: Word, end: &End) -> bool {
+        let memo = &self.end_memo;
+        let mut steps = 0;
+        if !memo.on {
+            let (verdict, _) = self.end_walk(frame, end, None, &mut steps);
+            self.end_steps(steps);
+            return verdict;
+        }
+        let mut proven = memo.proven.borrow_mut();
+        if proven.epoch != self.end_epoch || proven.from != end.from {
+            proven.frames.clear();
+            (proven.epoch, proven.from) = (self.end_epoch, end.from);
+        }
+        let (verdict, hit) = self.end_walk(frame, end, Some(&mut proven), &mut steps);
+        drop(proven);
+        self.end_steps(steps);
+        if hit && memo.check {
+            self.end_check(frame, end);
+        }
+        verdict
+    }
+
+    /// #1396: the walk of `of_the_end`, stopping at a frame `memo` holds (then the second value is true: a memo hit).
+    /// On a true verdict the frames of the path found join `memo`.
+    fn end_walk(&self, frame: Word, end: &End, mut memo: Option<&mut Proven>, steps: &mut u64) -> (bool, bool) {
+        if let Some(memo) = memo.as_deref_mut() {
+            memo.path.clear();
+        }
         // The chain: `tortoise` is where the cycle check stands, moved to `current` at each power of two.
-        let (mut current, mut tortoise, mut power, mut steps) = (frame, frame, 1u64, 0u64);
-        loop {
+        let (mut current, mut tortoise, mut power, mut lap) = (frame, frame, 1u64, 0u64);
+        let found = loop {
+            *steps += 1;
+            if let Some(memo) = memo.as_deref_mut() {
+                if memo.frames.contains(&current) {
+                    break (true, true);
+                }
+                memo.path.push(current);
+            }
             let flags = get(current, FLAGS);
             if flags & ABANDONED != 0 {
-                return false;
+                break (false, false);
             }
             match self.running_waiters(current) {
-                (0, _) => return flags & SPAWNED != 0 || self.serial_of(current) > end.from,
+                (0, _) => break (flags & SPAWNED != 0 || self.serial_of(current) > end.from, false),
                 (1, waiter) => {
                     current = waiter;
                     if current == tortoise {
-                        return false;
+                        break (false, false);
                     }
-                    steps += 1;
-                    if steps == power {
-                        (tortoise, power, steps) = (current, power * 2, 0);
+                    lap += 1;
+                    if lap == power {
+                        (tortoise, power, lap) = (current, power * 2, 0);
                     }
                 }
-                _ => return self.of_the_end_branching(current, end),
+                _ => break self.of_the_end_branching(current, end, memo.as_deref_mut(), steps),
             }
+        };
+        if found.0 && let Some(memo) = memo {
+            let Proven { frames, path, .. } = memo;
+            frames.extend(path.drain(..));
         }
+        found
     }
 
-    /// `of_the_end` from a frame with several running waiters: each frame walked once.
+    /// `of_the_end` from a frame with several running waiters: each frame walked once. With `memo`, a frame it holds
+    /// ends the walk as the end's, and the path found (after `frame`, which the caller has) goes to `memo.path`.
     #[cold]
     #[inline(never)]
-    fn of_the_end_branching(&self, frame: Word, end: &End) -> bool {
+    fn of_the_end_branching(&self, frame: Word, end: &End, memo: Option<&mut Proven>, steps: &mut u64)
+        -> (bool, bool) {
         let mut pending = vec![frame];
-        let mut seen = std::collections::HashSet::from([frame]);
+        // Each frame seen, with the frame it was reached from.
+        let mut parent: FastMap<Word, Word> = FastMap::default();
+        parent.insert(frame, UNBOUND);
+        let mut found = None;
         while let Some(current) = pending.pop() {
+            if current != frame {
+                *steps += 1;
+                if memo.as_ref().is_some_and(|memo| memo.frames.contains(&current)) {
+                    found = Some((current, true));
+                    break;
+                }
+            }
             let flags = get(current, FLAGS);
             if flags & ABANDONED != 0 {
                 continue;
@@ -835,17 +940,65 @@ impl Runtime {
             let (count, _) = self.running_waiters(current);
             if count == 0 {
                 if flags & SPAWNED != 0 || self.serial_of(current) > end.from {
-                    return true;
+                    found = Some((current, false));
+                    break;
                 }
                 continue;
             }
             for &waiter in self.waiters_of(current) {
-                if get(waiter, STATE) == RUNNING && seen.insert(waiter) {
+                if get(waiter, STATE) == RUNNING && !parent.contains_key(&waiter) {
+                    parent.insert(waiter, current);
                     pending.push(waiter);
                 }
             }
         }
-        false
+        let Some((top, hit)) = found else { return (false, false) };
+        if let Some(memo) = memo {
+            let start = memo.path.len();
+            let mut at = top;
+            while at != frame {
+                memo.path.push(at);
+                at = parent[&at];
+            }
+            memo.path[start..].reverse();
+        }
+        (true, hit)
+    }
+
+    /// #1396: count the frames a walk of the end examined (`END_WALK_STEPS_STAT`).
+    fn end_steps(&self, steps: u64) {
+        self.end_memo.steps.set(self.end_memo.steps.get() + steps);
+        okkama_devtrace::count!("runtime", "end walk steps", steps);
+    }
+
+    /// #1396: a memo hit said `frame` is the end's; the full walk must say so too, or a place that changes the
+    /// verdict does not bump the epoch (`end_changed`).
+    #[cold]
+    #[inline(never)]
+    fn end_check(&self, frame: Word, end: &End) {
+        let (walked, _) = self.end_walk(frame, end, None, &mut 0);
+        assert!(walked, "#1396: the end's memo holds frame {frame:#x} as the end's, its walk says not (epoch {}, from {})",
+            self.end_epoch, end.from);
+    }
+
+    /// #1396: something that may turn a frame proven to be the end's into one that is not happened: the end's memo is
+    /// stale. Called where a frame is given up (`abandon`), where a waiter leaves a running child (`remove_waiter`),
+    /// where a listener that does not await settles (an `INBOX` driver), at every collection and when an end begins.
+    #[inline]
+    pub(crate) fn end_changed(&mut self) {
+        self.end_epoch = self.end_epoch.wrapping_add(1);
+    }
+
+    /// #1367: the end gives `frame` up (`ABANDONED`): never resumed again (#1396: the memo of the end is stale).
+    pub(crate) fn abandon(&mut self, frame: Word) {
+        set(frame, FLAGS, get(frame, FLAGS) | ABANDONED);
+        self.end_changed();
+    }
+
+    /// #1367, #1396: a program's end begins (its memo starts empty).
+    pub(crate) fn end_new(&mut self) -> End {
+        self.end_changed();
+        End { from: self.serial_now(), awaited: false }
     }
 
     /// The frames listed as `frame`'s waiters (running or not).
@@ -928,7 +1081,7 @@ impl Runtime {
         let mut forgotten = 0u64;
         for frame in waits {
             if get(frame, FLAGS) & ABANDONED == 0 && get(frame, STATE) == RUNNING && self.only_given_up_await(frame) {
-                set(frame, FLAGS, get(frame, FLAGS) | ABANDONED);
+                self.abandon(frame);
                 forgotten += 1;
             }
             if get(frame, FLAGS) & ABANDONED != 0 && self.is_driver(frame) {
@@ -971,7 +1124,7 @@ impl Runtime {
         let mark = mark.min(self.spawned.len());
         for task in self.spawned.split_off(mark) {
             if get(task, STATE) == RUNNING {
-                set(task, FLAGS, get(task, FLAGS) | ABANDONED);
+                self.abandon(task);
             }
         }
         self.forget_failed_tasks();
@@ -1088,7 +1241,7 @@ impl Runtime {
                 };
                 // The destroy is given up with what only it awaits: a later destroy that wakes it does not make it
                 // run on, after the values it reads were destroyed.
-                set(future, FLAGS, get(future, FLAGS) | ABANDONED);
+                self.abandon(future);
                 return Ok(link(self, primary, stall));
             }
             _ => return Err(primary),

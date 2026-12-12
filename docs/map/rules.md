@@ -20,9 +20,10 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (125)
+## Tags in one layer (150)
 
 - AMP_AMP — front: `syntax/token.rs`
+- BAD_VALUE — other: `host.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
 - BLADE_OKKAMA — other: `project.rs`
 - CARGO_CFG_TARGET_ARCH — other: `okkama-wasm/build.rs`
@@ -53,6 +54,8 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_DEV — devtrace: `lib.rs`
 - OKKAMA_DEV_OUT — devtrace: `lib.rs`
 - OKKAMA_DUMP_INVALID_IR — lower: `lowering/mod.rs`
+- OKKAMA_EXT_BYTES_VIEW — sparrow: `ext.rs`, `host/native_ext.rs`
+- OKKAMA_EXT_CANCEL_WATCH — sparrow: `host/native_ext.rs`
 - OKKAMA_EXT_CHECK — sparrow: `host/native_ext.rs`
 - OKKAMA_ICU_LIBDIR — cli: `main.rs`, `repl.rs`
 - OKKAMA_IMPORT_DIRS — cli: `main.rs`
@@ -60,14 +63,17 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_MAPS — other: `heap.rs`
 - OKKAMA_OWNERSHIP_PROTOTYPE — lower: `lowering/mod.rs`
 - OKKAMA_OWNERSHIP_REPORT — lower: `lowering/mod.rs`
+- OKKAMA_SQLITE_COUNTER_CHILD — sparrow: `host/native_sqlite.rs`
 - OKKAMA_STDLIB_DIR — cli: `main.rs`
 - OKKAMA_STRINGS — sparrow: `ops.rs`
+- OKKAMA_TEST_CONTRACT_CELLS_CHILD — sparrow: `contracts.rs`
 - OKKAMA_TEST_CPU_CHILD — other: `native/host.rs`
 - OKKAMA_TRACE — cli: `main.rs`, `stack_map.rs`
 - OKKAMA_VERIFY_OWNERSHIP — lower: `lowering/mod.rs`
 - OUT_DIR — other: `okkama-wasm/build.rs`, `lib.rs`
 - PIPE_PIPE — front: `syntax/token.rs`
 - PR-N — other: `catalogue.rs`
+- PROBE_ALLOCS — other: `sparrow-core/examples/blocking_counts.rs`
 - QUESTION_DOT — front: `syntax/token.rs`
 - RIGHT_BRACE — front: `syntax/token.rs`
 - RIGHT_BRACKET — front: `syntax/token.rs`
@@ -76,16 +82,28 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SHIFT_RIGHT — front: `syntax/token.rs`
 - SHIFT_UNSIGNED — front: `syntax/token.rs`
 - SO_LISTENQLIMIT — sparrow: `host/native_network.rs`
+- SPARROW_CORE_BUILDER_HINTS — sparrow: `jit.rs`
+- SPARROW_CORE_CHEAP_CODEGEN — sparrow: `jit.rs`
+- SPARROW_CORE_CHECK_END — ownership-runtime: `tasks.rs`
+- SPARROW_CORE_CHECK_INERT — sparrow: `heap.rs`
 - SPARROW_CORE_CLOSURE_BRIDGE — sparrow: `runtime.rs`
+- SPARROW_CORE_CODE_BATCH — sparrow: `jit.rs`
 - SPARROW_CORE_CODE_SHIFT — sparrow: `jit.rs`
 - SPARROW_CORE_COMPILE_THREADS — sparrow: `jit.rs`
+- SPARROW_CORE_CONTRACT_CELLS — sparrow: `contracts.rs`
 - SPARROW_CORE_DUMP — sparrow: `jit.rs`
+- SPARROW_CORE_END_MEMO — ownership-runtime: `tasks.rs`
+- SPARROW_CORE_FLOAT_GROUPS — sparrow: `jit/float_group.rs`
 - SPARROW_CORE_FRONTEND_MAPS — sparrow: `jit.rs`
 - SPARROW_CORE_FS_FAULTS — sparrow: `host/native_fs.rs`
 - SPARROW_CORE_GC_AGES — sparrow: `heap.rs`
 - SPARROW_CORE_GC_STRESS — sparrow: `runtime.rs`
+- SPARROW_CORE_HELD_CLOSURES — sparrow: `jit.rs`
+- SPARROW_CORE_INERT — sparrow: `heap.rs`
 - SPARROW_CORE_INTERPRET — sparrow: `lib.rs`, `runtime.rs`
 - SPARROW_CORE_INT_RANGE — sparrow: `program.rs`
+- SPARROW_CORE_KEEP_UNIT_CONTEXT — sparrow: `jit.rs`
+- SPARROW_CORE_MARK_SLICES — sparrow: `runtime.rs`
 - SPARROW_CORE_NO_INLINE — sparrow: `jit.rs`
 - SPARROW_CORE_OLD_DISPATCH — sparrow: `jit.rs`
 - SPARROW_CORE_PACKETS — ownership-runtime: `failures.rs`
@@ -93,7 +111,14 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_POINTER_FREE — sparrow: `program.rs`
 - SPARROW_CORE_PROFILE_COMPILE — sparrow: `jit.rs`, `program.rs`
 - SPARROW_CORE_RELOADS — sparrow: `jit.rs`
+- SPARROW_CORE_REUSE_CONTEXTS — sparrow: `jit.rs`
+- SPARROW_CORE_SEAL — sparrow: `jit/seal.rs`
+- SPARROW_CORE_SKIP_COLD — sparrow: `jit.rs`
+- SPARROW_CORE_SKIP_STALE — sparrow: `jit.rs`
+- SPARROW_CORE_SMALLS — sparrow: `runtime.rs`
 - SPARROW_CORE_SMALL_INTS — sparrow: `jit.rs`
+- SPARROW_CORE_SQLITE_COMPACT_JOBS — sparrow: `host/native_sqlite.rs`
+- SPARROW_CORE_SQLITE_INTEGER_WIDTH — sparrow: `host/native_sqlite.rs`
 - SPARROW_CORE_STATS — sparrow: `runtime.rs`
 - SPARROW_CORE_UNOPTIMIZED — sparrow: `jit.rs`
 - SPARROW_CORE_VERIFY — sparrow: `jit.rs`

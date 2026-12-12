@@ -1,0 +1,6406 @@
+{
+ "command": [
+  "/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404/bins/r4/sparrow",
+  "/Volumes/SamsungSSD/stuff/okkama-work/t-0710-1404/partb/r4-base/cli.spb",
+  "--interface",
+  "cli",
+  "--mode",
+  "dev"
+ ],
+ "configs": {
+  "d-base": {
+   "env": {
+    "SPARROW_CORE_HELD_CLOSURES": "0",
+    "SPARROW_CORE_SKIP_STALE": "0",
+    "SPARROW_CORE_SKIP_COLD": "0",
+    "SPARROW_CORE_CONTRACT_CELLS": "scan"
+   },
+   "instructions": {
+    "median": 617430188,
+    "min": 616267043,
+    "max": 617806179,
+    "range_percent": 0.24928097620001696,
+    "raw": [
+     616267043,
+     617430188,
+     617806179,
+     616834364,
+     617781660,
+     617798572,
+     617121798
+    ]
+   },
+   "footprint_median": 18973224,
+   "units": {
+    "units emitted": 102,
+    "ordinary units emitted": 102,
+    "closure-entry units emitted": 0,
+    "units placed": 83,
+    "speculated (background units emitted)": 58,
+    "background units compiled": 35,
+    "background units taken back": 4,
+    "background units stale": 6,
+    "ordinary units never demanded": 13,
+    "speculated functions never demanded": 13,
+    "closure entries of unentered producers": 0,
+    "closure entries held (never released)": 0,
+    "CLIF instructions emitted": 34907,
+    "machine code bytes placed": 148136
+   },
+   "sizes": [
+    [
+     "cli.arguments::ArgumentSnapshot.new#0",
+     "false",
+     2316
+    ],
+    [
+     "cli.arguments::ProcessArguments.strings",
+     "false",
+     2312
+    ],
+    [
+     "cli.command::CliAliasIndex.new#0",
+     "false",
+     6500
+    ],
+    [
+     "cli.command::CliAliasSlot.order",
+     "false",
+     656
+    ],
+    [
+     "cli.command::CliArgumentSnapshot.strings",
+     "false",
+     2368
+    ],
+    [
+     "cli.command::CliCommand.new#0",
+     "false",
+     5180
+    ],
+    [
+     "cli.command::CliOptionName.new#0",
+     "false",
+     2292
+    ],
+    [
+     "cli.command::CliParsing.finish_operands",
+     "false",
+     4900
+    ],
+    [
+     "cli.command::CliParsing.invocation",
+     "false",
+     3184
+    ],
+    [
+     "cli.command::CliParsing.new#0",
+     "false",
+     1688
+    ],
+    [
+     "cli.command::CliParsing.option",
+     "false",
+     16324
+    ],
+    [
+     "cli.command::CliParsing.value_option",
+     "false",
+     4864
+    ],
+    [
+     "cli.command::CliSpellings.names",
+     "false",
+     904
+    ],
+    [
+     "cli.command::CliSyntaxValidation.validate",
+     "false",
+     14368
+    ],
+    [
+     "cli.command::CliTreeBudget.new#0",
+     "false",
+     2248
+    ],
+    [
+     "cli.command::CommandSyntax.flag_index",
+     "false",
+     1440
+    ],
+    [
+     "cli.command::CommandSyntax.new#0",
+     "false",
+     4160
+    ],
+    [
+     "cli.command::CommandSyntax.option_index",
+     "false",
+     1456
+    ],
+    [
+     "cli.command::Invocation.option_key",
+     "false",
+     2296
+    ],
+    [
+     "cli.command::Invocation.values",
+     "false",
+     2328
+    ],
+    [
+     "cli.command::Option::Spec.name",
+     "false",
+     68
+    ],
+    [
+     "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "false",
+     68
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "false",
+     180
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "false",
+     200
+    ],
+    [
+     "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "false",
+     204
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "false",
+     292
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "false",
+     304
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.search",
+     "false",
+     1084
+    ],
+    [
+     "collections.ordering::LowerBound<string>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<string>.search",
+     "false",
+     1204
+    ],
+    [
+     "collections.ordering::Ranked<int, SettingKey>.order",
+     "false",
+     324
+    ],
+    [
+     "config.key::SettingKey.new#1",
+     "false",
+     2480
+    ],
+    [
+     "config.key::SettingKey.order",
+     "false",
+     2112
+    ],
+    [
+     "config.source::SettingEntry.new#0",
+     "false",
+     2324
+    ],
+    [
+     "config.source::SettingIndexSlot.order",
+     "false",
+     184
+    ],
+    [
+     "config.source::SettingKeyIndex.new#0",
+     "false",
+     2640
+    ],
+    [
+     "config.source::SettingKeyIndex.valid",
+     "false",
+     2276
+    ],
+    [
+     "config.source::SettingOverlay.entries",
+     "false",
+     1308
+    ],
+    [
+     "config.source::SettingOverlay.replaced",
+     "false",
+     1488
+    ],
+    [
+     "config.source::SettingOverlayBalance.node",
+     "false",
+     4340
+    ],
+    [
+     "config.source::SettingOverlayNode.items",
+     "false",
+     2500
+    ],
+    [
+     "config.source::SettingOverlayNode.new#0",
+     "false",
+     916
+    ],
+    [
+     "config.source::SettingOverlayNode.position",
+     "false",
+     552
+    ],
+    [
+     "config.source::SettingOverlayNode.updated",
+     "false",
+     2824
+    ],
+    [
+     "config.source::SettingOverlaySlot.order",
+     "false",
+     260
+    ],
+    [
+     "config.source::Settings.index",
+     "false",
+     1188
+    ],
+    [
+     "config.source::Settings.new#0",
+     "false",
+     2276
+    ],
+    [
+     "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArrayCursor<Operand, Operand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Flag, Flag>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Option, Option>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<Option, Option>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<string, string>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<string, string>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ScalarOrder<string>.order",
+     "false",
+     456
+    ],
+    [
+     "encoding.utf::Utf8Encoded.bytes",
+     "false",
+     216
+    ],
+    [
+     "fs.file::File.close",
+     "false",
+     1476
+    ],
+    [
+     "fs.file::File.destroy",
+     "false",
+     172
+    ],
+    [
+     "fs.file::File.text",
+     "false",
+     1636
+    ],
+    [
+     "fs.file::FileEncoding.supported",
+     "false",
+     1412
+    ],
+    [
+     "fs.file::FileOpening.state",
+     "false",
+     1684
+    ],
+    [
+     "fs.file::FileText.content",
+     "false",
+     1480
+    ],
+    [
+     "fs.file::FileText.new#0",
+     "false",
+     1732
+    ],
+    [
+     "fs.file::NativeFileMode.code",
+     "false",
+     164
+    ],
+    [
+     "io.stdout::Stdout.write_bytes",
+     "false",
+     472
+    ],
+    [
+     "io.stdout::Stdout.writeln",
+     "false",
+     1600
+    ],
+    [
+     "json::Json.position",
+     "false",
+     1148
+    ],
+    [
+     "json::Json.text#1",
+     "false",
+     1784
+    ],
+    [
+     "json::ParsedJson.root",
+     "false",
+     1432
+    ],
+    [
+     "main",
+     "false",
+     11460
+    ]
+   ]
+  },
+  "d-base2": {
+   "env": {
+    "SPARROW_CORE_HELD_CLOSURES": "0",
+    "SPARROW_CORE_SKIP_STALE": "0",
+    "SPARROW_CORE_SKIP_COLD": "0",
+    "SPARROW_CORE_CONTRACT_CELLS": "scan"
+   },
+   "instructions": {
+    "median": 617316183,
+    "min": 616420902,
+    "max": 618095405,
+    "range_percent": 0.2712553220073286,
+    "raw": [
+     617687956,
+     617317905,
+     617232031,
+     618095405,
+     617316183,
+     616420902,
+     616730650
+    ]
+   },
+   "footprint_median": 18973248,
+   "units": {
+    "units emitted": 102,
+    "ordinary units emitted": 102,
+    "closure-entry units emitted": 0,
+    "units placed": 83,
+    "speculated (background units emitted)": 58,
+    "background units compiled": 35,
+    "background units taken back": 4,
+    "background units stale": 6,
+    "ordinary units never demanded": 13,
+    "speculated functions never demanded": 13,
+    "closure entries of unentered producers": 0,
+    "closure entries held (never released)": 0,
+    "CLIF instructions emitted": 34907,
+    "machine code bytes placed": 148144
+   },
+   "sizes": [
+    [
+     "cli.arguments::ArgumentSnapshot.new#0",
+     "false",
+     2316
+    ],
+    [
+     "cli.arguments::ProcessArguments.strings",
+     "false",
+     2312
+    ],
+    [
+     "cli.command::CliAliasIndex.new#0",
+     "false",
+     6500
+    ],
+    [
+     "cli.command::CliAliasSlot.order",
+     "false",
+     656
+    ],
+    [
+     "cli.command::CliArgumentSnapshot.strings",
+     "false",
+     2368
+    ],
+    [
+     "cli.command::CliCommand.new#0",
+     "false",
+     5180
+    ],
+    [
+     "cli.command::CliOptionName.new#0",
+     "false",
+     2292
+    ],
+    [
+     "cli.command::CliParsing.finish_operands",
+     "false",
+     4900
+    ],
+    [
+     "cli.command::CliParsing.invocation",
+     "false",
+     3184
+    ],
+    [
+     "cli.command::CliParsing.new#0",
+     "false",
+     1692
+    ],
+    [
+     "cli.command::CliParsing.option",
+     "false",
+     16324
+    ],
+    [
+     "cli.command::CliParsing.value_option",
+     "false",
+     4864
+    ],
+    [
+     "cli.command::CliSpellings.names",
+     "false",
+     904
+    ],
+    [
+     "cli.command::CliSyntaxValidation.validate",
+     "false",
+     14368
+    ],
+    [
+     "cli.command::CliTreeBudget.new#0",
+     "false",
+     2248
+    ],
+    [
+     "cli.command::CommandSyntax.flag_index",
+     "false",
+     1440
+    ],
+    [
+     "cli.command::CommandSyntax.new#0",
+     "false",
+     4160
+    ],
+    [
+     "cli.command::CommandSyntax.option_index",
+     "false",
+     1456
+    ],
+    [
+     "cli.command::Invocation.option_key",
+     "false",
+     2296
+    ],
+    [
+     "cli.command::Invocation.values",
+     "false",
+     2328
+    ],
+    [
+     "cli.command::Option::Spec.name",
+     "false",
+     68
+    ],
+    [
+     "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "false",
+     68
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "false",
+     180
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "false",
+     200
+    ],
+    [
+     "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "false",
+     204
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "false",
+     292
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "false",
+     308
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.search",
+     "false",
+     1084
+    ],
+    [
+     "collections.ordering::LowerBound<string>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<string>.search",
+     "false",
+     1204
+    ],
+    [
+     "collections.ordering::Ranked<int, SettingKey>.order",
+     "false",
+     324
+    ],
+    [
+     "config.key::SettingKey.new#1",
+     "false",
+     2480
+    ],
+    [
+     "config.key::SettingKey.order",
+     "false",
+     2112
+    ],
+    [
+     "config.source::SettingEntry.new#0",
+     "false",
+     2324
+    ],
+    [
+     "config.source::SettingIndexSlot.order",
+     "false",
+     184
+    ],
+    [
+     "config.source::SettingKeyIndex.new#0",
+     "false",
+     2640
+    ],
+    [
+     "config.source::SettingKeyIndex.valid",
+     "false",
+     2276
+    ],
+    [
+     "config.source::SettingOverlay.entries",
+     "false",
+     1308
+    ],
+    [
+     "config.source::SettingOverlay.replaced",
+     "false",
+     1488
+    ],
+    [
+     "config.source::SettingOverlayBalance.node",
+     "false",
+     4340
+    ],
+    [
+     "config.source::SettingOverlayNode.items",
+     "false",
+     2500
+    ],
+    [
+     "config.source::SettingOverlayNode.new#0",
+     "false",
+     916
+    ],
+    [
+     "config.source::SettingOverlayNode.position",
+     "false",
+     552
+    ],
+    [
+     "config.source::SettingOverlayNode.updated",
+     "false",
+     2824
+    ],
+    [
+     "config.source::SettingOverlaySlot.order",
+     "false",
+     260
+    ],
+    [
+     "config.source::Settings.index",
+     "false",
+     1188
+    ],
+    [
+     "config.source::Settings.new#0",
+     "false",
+     2272
+    ],
+    [
+     "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArrayCursor<Operand, Operand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Flag, Flag>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Option, Option>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<Option, Option>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<string, string>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<string, string>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ScalarOrder<string>.order",
+     "false",
+     456
+    ],
+    [
+     "encoding.utf::Utf8Encoded.bytes",
+     "false",
+     216
+    ],
+    [
+     "fs.file::File.close",
+     "false",
+     1476
+    ],
+    [
+     "fs.file::File.destroy",
+     "false",
+     176
+    ],
+    [
+     "fs.file::File.text",
+     "false",
+     1636
+    ],
+    [
+     "fs.file::FileEncoding.supported",
+     "false",
+     1412
+    ],
+    [
+     "fs.file::FileOpening.state",
+     "false",
+     1684
+    ],
+    [
+     "fs.file::FileText.content",
+     "false",
+     1480
+    ],
+    [
+     "fs.file::FileText.new#0",
+     "false",
+     1732
+    ],
+    [
+     "fs.file::NativeFileMode.code",
+     "false",
+     164
+    ],
+    [
+     "io.stdout::Stdout.write_bytes",
+     "false",
+     472
+    ],
+    [
+     "io.stdout::Stdout.writeln",
+     "false",
+     1600
+    ],
+    [
+     "json::Json.position",
+     "false",
+     1148
+    ],
+    [
+     "json::Json.text#1",
+     "false",
+     1784
+    ],
+    [
+     "json::ParsedJson.root",
+     "false",
+     1432
+    ],
+    [
+     "main",
+     "false",
+     11460
+    ]
+   ]
+  },
+  "d-spec": {
+   "env": {
+    "SPARROW_CORE_CONTRACT_CELLS": "scan"
+   },
+   "instructions": {
+    "median": 579237714,
+    "min": 578826921,
+    "max": 580965001,
+    "range_percent": 0.3691196115728058,
+    "raw": [
+     578826921,
+     580965001,
+     579942710,
+     579030054,
+     579237714,
+     579950407,
+     579109292
+    ]
+   },
+   "footprint_median": 17498688,
+   "units": {
+    "units emitted": 98,
+    "ordinary units emitted": 98,
+    "closure-entry units emitted": 0,
+    "units placed": 83,
+    "speculated (background units emitted)": 54,
+    "background units compiled": 37,
+    "background units taken back": 2,
+    "background units stale": 0,
+    "ordinary units never demanded": 11,
+    "speculated functions never demanded": 10,
+    "closure entries of unentered producers": 0,
+    "closure entries held (never released)": 0,
+    "CLIF instructions emitted": 32626,
+    "machine code bytes placed": 148140
+   },
+   "sizes": [
+    [
+     "cli.arguments::ArgumentSnapshot.new#0",
+     "false",
+     2316
+    ],
+    [
+     "cli.arguments::ProcessArguments.strings",
+     "false",
+     2312
+    ],
+    [
+     "cli.command::CliAliasIndex.new#0",
+     "false",
+     6500
+    ],
+    [
+     "cli.command::CliAliasSlot.order",
+     "false",
+     656
+    ],
+    [
+     "cli.command::CliArgumentSnapshot.strings",
+     "false",
+     2368
+    ],
+    [
+     "cli.command::CliCommand.new#0",
+     "false",
+     5180
+    ],
+    [
+     "cli.command::CliOptionName.new#0",
+     "false",
+     2292
+    ],
+    [
+     "cli.command::CliParsing.finish_operands",
+     "false",
+     4900
+    ],
+    [
+     "cli.command::CliParsing.invocation",
+     "false",
+     3184
+    ],
+    [
+     "cli.command::CliParsing.new#0",
+     "false",
+     1688
+    ],
+    [
+     "cli.command::CliParsing.option",
+     "false",
+     16324
+    ],
+    [
+     "cli.command::CliParsing.value_option",
+     "false",
+     4864
+    ],
+    [
+     "cli.command::CliSpellings.names",
+     "false",
+     904
+    ],
+    [
+     "cli.command::CliSyntaxValidation.validate",
+     "false",
+     14368
+    ],
+    [
+     "cli.command::CliTreeBudget.new#0",
+     "false",
+     2248
+    ],
+    [
+     "cli.command::CommandSyntax.flag_index",
+     "false",
+     1440
+    ],
+    [
+     "cli.command::CommandSyntax.new#0",
+     "false",
+     4160
+    ],
+    [
+     "cli.command::CommandSyntax.option_index",
+     "false",
+     1456
+    ],
+    [
+     "cli.command::Invocation.option_key",
+     "false",
+     2296
+    ],
+    [
+     "cli.command::Invocation.values",
+     "false",
+     2328
+    ],
+    [
+     "cli.command::Option::Spec.name",
+     "false",
+     68
+    ],
+    [
+     "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "false",
+     68
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "false",
+     180
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "false",
+     200
+    ],
+    [
+     "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "false",
+     204
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "false",
+     292
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "false",
+     308
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.search",
+     "false",
+     1084
+    ],
+    [
+     "collections.ordering::LowerBound<string>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<string>.search",
+     "false",
+     1204
+    ],
+    [
+     "collections.ordering::Ranked<int, SettingKey>.order",
+     "false",
+     324
+    ],
+    [
+     "config.key::SettingKey.new#1",
+     "false",
+     2480
+    ],
+    [
+     "config.key::SettingKey.order",
+     "false",
+     2112
+    ],
+    [
+     "config.source::SettingEntry.new#0",
+     "false",
+     2324
+    ],
+    [
+     "config.source::SettingIndexSlot.order",
+     "false",
+     184
+    ],
+    [
+     "config.source::SettingKeyIndex.new#0",
+     "false",
+     2640
+    ],
+    [
+     "config.source::SettingKeyIndex.valid",
+     "false",
+     2276
+    ],
+    [
+     "config.source::SettingOverlay.entries",
+     "false",
+     1308
+    ],
+    [
+     "config.source::SettingOverlay.replaced",
+     "false",
+     1488
+    ],
+    [
+     "config.source::SettingOverlayBalance.node",
+     "false",
+     4340
+    ],
+    [
+     "config.source::SettingOverlayNode.items",
+     "false",
+     2500
+    ],
+    [
+     "config.source::SettingOverlayNode.new#0",
+     "false",
+     916
+    ],
+    [
+     "config.source::SettingOverlayNode.position",
+     "false",
+     552
+    ],
+    [
+     "config.source::SettingOverlayNode.updated",
+     "false",
+     2824
+    ],
+    [
+     "config.source::SettingOverlaySlot.order",
+     "false",
+     260
+    ],
+    [
+     "config.source::Settings.index",
+     "false",
+     1188
+    ],
+    [
+     "config.source::Settings.new#0",
+     "false",
+     2276
+    ],
+    [
+     "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArrayCursor<Operand, Operand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Flag, Flag>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Option, Option>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<Option, Option>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<string, string>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<string, string>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ScalarOrder<string>.order",
+     "false",
+     456
+    ],
+    [
+     "encoding.utf::Utf8Encoded.bytes",
+     "false",
+     216
+    ],
+    [
+     "fs.file::File.close",
+     "false",
+     1476
+    ],
+    [
+     "fs.file::File.destroy",
+     "false",
+     172
+    ],
+    [
+     "fs.file::File.text",
+     "false",
+     1636
+    ],
+    [
+     "fs.file::FileEncoding.supported",
+     "false",
+     1412
+    ],
+    [
+     "fs.file::FileOpening.state",
+     "false",
+     1684
+    ],
+    [
+     "fs.file::FileText.content",
+     "false",
+     1480
+    ],
+    [
+     "fs.file::FileText.new#0",
+     "false",
+     1732
+    ],
+    [
+     "fs.file::NativeFileMode.code",
+     "false",
+     164
+    ],
+    [
+     "io.stdout::Stdout.write_bytes",
+     "false",
+     472
+    ],
+    [
+     "io.stdout::Stdout.writeln",
+     "false",
+     1600
+    ],
+    [
+     "json::Json.position",
+     "false",
+     1148
+    ],
+    [
+     "json::Json.text#1",
+     "false",
+     1784
+    ],
+    [
+     "json::ParsedJson.root",
+     "false",
+     1432
+    ],
+    [
+     "main",
+     "false",
+     11460
+    ]
+   ]
+  },
+  "d-spec-cells": {
+   "env": {},
+   "instructions": {
+    "median": 575973221,
+    "min": 575649974,
+    "max": 577814506,
+    "range_percent": 0.37580427719225507,
+    "raw": [
+     575973221,
+     576684237,
+     575708307,
+     577814506,
+     576647912,
+     575726398,
+     575649974
+    ]
+   },
+   "footprint_median": 17400384,
+   "units": {
+    "units emitted": 98,
+    "ordinary units emitted": 98,
+    "closure-entry units emitted": 0,
+    "units placed": 83,
+    "speculated (background units emitted)": 54,
+    "background units compiled": 37,
+    "background units taken back": 2,
+    "background units stale": 0,
+    "ordinary units never demanded": 11,
+    "speculated functions never demanded": 10,
+    "closure entries of unentered producers": 0,
+    "closure entries held (never released)": 0,
+    "CLIF instructions emitted": 32626,
+    "machine code bytes placed": 148140
+   },
+   "sizes": [
+    [
+     "cli.arguments::ArgumentSnapshot.new#0",
+     "false",
+     2316
+    ],
+    [
+     "cli.arguments::ProcessArguments.strings",
+     "false",
+     2312
+    ],
+    [
+     "cli.command::CliAliasIndex.new#0",
+     "false",
+     6500
+    ],
+    [
+     "cli.command::CliAliasSlot.order",
+     "false",
+     656
+    ],
+    [
+     "cli.command::CliArgumentSnapshot.strings",
+     "false",
+     2368
+    ],
+    [
+     "cli.command::CliCommand.new#0",
+     "false",
+     5180
+    ],
+    [
+     "cli.command::CliOptionName.new#0",
+     "false",
+     2292
+    ],
+    [
+     "cli.command::CliParsing.finish_operands",
+     "false",
+     4900
+    ],
+    [
+     "cli.command::CliParsing.invocation",
+     "false",
+     3184
+    ],
+    [
+     "cli.command::CliParsing.new#0",
+     "false",
+     1688
+    ],
+    [
+     "cli.command::CliParsing.option",
+     "false",
+     16324
+    ],
+    [
+     "cli.command::CliParsing.value_option",
+     "false",
+     4864
+    ],
+    [
+     "cli.command::CliSpellings.names",
+     "false",
+     904
+    ],
+    [
+     "cli.command::CliSyntaxValidation.validate",
+     "false",
+     14368
+    ],
+    [
+     "cli.command::CliTreeBudget.new#0",
+     "false",
+     2248
+    ],
+    [
+     "cli.command::CommandSyntax.flag_index",
+     "false",
+     1440
+    ],
+    [
+     "cli.command::CommandSyntax.new#0",
+     "false",
+     4160
+    ],
+    [
+     "cli.command::CommandSyntax.option_index",
+     "false",
+     1456
+    ],
+    [
+     "cli.command::Invocation.option_key",
+     "false",
+     2296
+    ],
+    [
+     "cli.command::Invocation.values",
+     "false",
+     2328
+    ],
+    [
+     "cli.command::Option::Spec.name",
+     "false",
+     68
+    ],
+    [
+     "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "false",
+     68
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "false",
+     180
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "false",
+     200
+    ],
+    [
+     "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "false",
+     204
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "false",
+     292
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "false",
+     308
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.search",
+     "false",
+     1084
+    ],
+    [
+     "collections.ordering::LowerBound<string>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<string>.search",
+     "false",
+     1204
+    ],
+    [
+     "collections.ordering::Ranked<int, SettingKey>.order",
+     "false",
+     324
+    ],
+    [
+     "config.key::SettingKey.new#1",
+     "false",
+     2480
+    ],
+    [
+     "config.key::SettingKey.order",
+     "false",
+     2112
+    ],
+    [
+     "config.source::SettingEntry.new#0",
+     "false",
+     2324
+    ],
+    [
+     "config.source::SettingIndexSlot.order",
+     "false",
+     184
+    ],
+    [
+     "config.source::SettingKeyIndex.new#0",
+     "false",
+     2640
+    ],
+    [
+     "config.source::SettingKeyIndex.valid",
+     "false",
+     2276
+    ],
+    [
+     "config.source::SettingOverlay.entries",
+     "false",
+     1308
+    ],
+    [
+     "config.source::SettingOverlay.replaced",
+     "false",
+     1488
+    ],
+    [
+     "config.source::SettingOverlayBalance.node",
+     "false",
+     4340
+    ],
+    [
+     "config.source::SettingOverlayNode.items",
+     "false",
+     2500
+    ],
+    [
+     "config.source::SettingOverlayNode.new#0",
+     "false",
+     916
+    ],
+    [
+     "config.source::SettingOverlayNode.position",
+     "false",
+     552
+    ],
+    [
+     "config.source::SettingOverlayNode.updated",
+     "false",
+     2824
+    ],
+    [
+     "config.source::SettingOverlaySlot.order",
+     "false",
+     260
+    ],
+    [
+     "config.source::Settings.index",
+     "false",
+     1188
+    ],
+    [
+     "config.source::Settings.new#0",
+     "false",
+     2276
+    ],
+    [
+     "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArrayCursor<Operand, Operand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Flag, Flag>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Option, Option>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<Option, Option>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<string, string>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<string, string>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ScalarOrder<string>.order",
+     "false",
+     456
+    ],
+    [
+     "encoding.utf::Utf8Encoded.bytes",
+     "false",
+     216
+    ],
+    [
+     "fs.file::File.close",
+     "false",
+     1476
+    ],
+    [
+     "fs.file::File.destroy",
+     "false",
+     172
+    ],
+    [
+     "fs.file::File.text",
+     "false",
+     1636
+    ],
+    [
+     "fs.file::FileEncoding.supported",
+     "false",
+     1412
+    ],
+    [
+     "fs.file::FileOpening.state",
+     "false",
+     1684
+    ],
+    [
+     "fs.file::FileText.content",
+     "false",
+     1480
+    ],
+    [
+     "fs.file::FileText.new#0",
+     "false",
+     1732
+    ],
+    [
+     "fs.file::NativeFileMode.code",
+     "false",
+     164
+    ],
+    [
+     "io.stdout::Stdout.write_bytes",
+     "false",
+     472
+    ],
+    [
+     "io.stdout::Stdout.writeln",
+     "false",
+     1600
+    ],
+    [
+     "json::Json.position",
+     "false",
+     1148
+    ],
+    [
+     "json::Json.text#1",
+     "false",
+     1784
+    ],
+    [
+     "json::ParsedJson.root",
+     "false",
+     1432
+    ],
+    [
+     "main",
+     "false",
+     11460
+    ]
+   ]
+  },
+  "w0-base": {
+   "env": {
+    "SPARROW_CORE_COMPILE_THREADS": "0",
+    "SPARROW_CORE_HELD_CLOSURES": "0",
+    "SPARROW_CORE_SKIP_STALE": "0",
+    "SPARROW_CORE_SKIP_COLD": "0",
+    "SPARROW_CORE_CONTRACT_CELLS": "scan"
+   },
+   "instructions": {
+    "median": 537413361,
+    "min": 536930845,
+    "max": 537769080,
+    "range_percent": 0.15597583923857822,
+    "raw": [
+     537413361,
+     537544769,
+     537065648,
+     537769080,
+     537409028,
+     537463653,
+     536930845
+    ]
+   },
+   "footprint_median": 12583464,
+   "units": {
+    "units emitted": 83,
+    "ordinary units emitted": 83,
+    "closure-entry units emitted": 0,
+    "units placed": 83,
+    "speculated (background units emitted)": 0,
+    "background units compiled": 0,
+    "background units taken back": 0,
+    "background units stale": 0,
+    "ordinary units never demanded": 0,
+    "speculated functions never demanded": 0,
+    "closure entries of unentered producers": 0,
+    "closure entries held (never released)": 0,
+    "CLIF instructions emitted": 29774,
+    "machine code bytes placed": 148148
+   },
+   "sizes": [
+    [
+     "cli.arguments::ArgumentSnapshot.new#0",
+     "false",
+     2316
+    ],
+    [
+     "cli.arguments::ProcessArguments.strings",
+     "false",
+     2312
+    ],
+    [
+     "cli.command::CliAliasIndex.new#0",
+     "false",
+     6508
+    ],
+    [
+     "cli.command::CliAliasSlot.order",
+     "false",
+     656
+    ],
+    [
+     "cli.command::CliArgumentSnapshot.strings",
+     "false",
+     2368
+    ],
+    [
+     "cli.command::CliCommand.new#0",
+     "false",
+     5180
+    ],
+    [
+     "cli.command::CliOptionName.new#0",
+     "false",
+     2292
+    ],
+    [
+     "cli.command::CliParsing.finish_operands",
+     "false",
+     4900
+    ],
+    [
+     "cli.command::CliParsing.invocation",
+     "false",
+     3184
+    ],
+    [
+     "cli.command::CliParsing.new#0",
+     "false",
+     1688
+    ],
+    [
+     "cli.command::CliParsing.option",
+     "false",
+     16324
+    ],
+    [
+     "cli.command::CliParsing.value_option",
+     "false",
+     4864
+    ],
+    [
+     "cli.command::CliSpellings.names",
+     "false",
+     904
+    ],
+    [
+     "cli.command::CliSyntaxValidation.validate",
+     "false",
+     14368
+    ],
+    [
+     "cli.command::CliTreeBudget.new#0",
+     "false",
+     2248
+    ],
+    [
+     "cli.command::CommandSyntax.flag_index",
+     "false",
+     1440
+    ],
+    [
+     "cli.command::CommandSyntax.new#0",
+     "false",
+     4160
+    ],
+    [
+     "cli.command::CommandSyntax.option_index",
+     "false",
+     1456
+    ],
+    [
+     "cli.command::Invocation.option_key",
+     "false",
+     2296
+    ],
+    [
+     "cli.command::Invocation.values",
+     "false",
+     2328
+    ],
+    [
+     "cli.command::Option::Spec.name",
+     "false",
+     68
+    ],
+    [
+     "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "false",
+     68
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "false",
+     180
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "false",
+     200
+    ],
+    [
+     "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "false",
+     204
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "false",
+     292
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "false",
+     308
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.search",
+     "false",
+     1084
+    ],
+    [
+     "collections.ordering::LowerBound<string>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<string>.search",
+     "false",
+     1204
+    ],
+    [
+     "collections.ordering::Ranked<int, SettingKey>.order",
+     "false",
+     324
+    ],
+    [
+     "config.key::SettingKey.new#1",
+     "false",
+     2480
+    ],
+    [
+     "config.key::SettingKey.order",
+     "false",
+     2112
+    ],
+    [
+     "config.source::SettingEntry.new#0",
+     "false",
+     2324
+    ],
+    [
+     "config.source::SettingIndexSlot.order",
+     "false",
+     184
+    ],
+    [
+     "config.source::SettingKeyIndex.new#0",
+     "false",
+     2640
+    ],
+    [
+     "config.source::SettingKeyIndex.valid",
+     "false",
+     2276
+    ],
+    [
+     "config.source::SettingOverlay.entries",
+     "false",
+     1308
+    ],
+    [
+     "config.source::SettingOverlay.replaced",
+     "false",
+     1488
+    ],
+    [
+     "config.source::SettingOverlayBalance.node",
+     "false",
+     4340
+    ],
+    [
+     "config.source::SettingOverlayNode.items",
+     "false",
+     2500
+    ],
+    [
+     "config.source::SettingOverlayNode.new#0",
+     "false",
+     916
+    ],
+    [
+     "config.source::SettingOverlayNode.position",
+     "false",
+     552
+    ],
+    [
+     "config.source::SettingOverlayNode.updated",
+     "false",
+     2824
+    ],
+    [
+     "config.source::SettingOverlaySlot.order",
+     "false",
+     260
+    ],
+    [
+     "config.source::Settings.index",
+     "false",
+     1188
+    ],
+    [
+     "config.source::Settings.new#0",
+     "false",
+     2276
+    ],
+    [
+     "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArrayCursor<Operand, Operand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Flag, Flag>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Option, Option>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<Option, Option>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<string, string>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<string, string>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ScalarOrder<string>.order",
+     "false",
+     456
+    ],
+    [
+     "encoding.utf::Utf8Encoded.bytes",
+     "false",
+     216
+    ],
+    [
+     "fs.file::File.close",
+     "false",
+     1476
+    ],
+    [
+     "fs.file::File.destroy",
+     "false",
+     172
+    ],
+    [
+     "fs.file::File.text",
+     "false",
+     1636
+    ],
+    [
+     "fs.file::FileEncoding.supported",
+     "false",
+     1412
+    ],
+    [
+     "fs.file::FileOpening.state",
+     "false",
+     1684
+    ],
+    [
+     "fs.file::FileText.content",
+     "false",
+     1480
+    ],
+    [
+     "fs.file::FileText.new#0",
+     "false",
+     1732
+    ],
+    [
+     "fs.file::NativeFileMode.code",
+     "false",
+     164
+    ],
+    [
+     "io.stdout::Stdout.write_bytes",
+     "false",
+     472
+    ],
+    [
+     "io.stdout::Stdout.writeln",
+     "false",
+     1600
+    ],
+    [
+     "json::Json.position",
+     "false",
+     1148
+    ],
+    [
+     "json::Json.text#1",
+     "false",
+     1784
+    ],
+    [
+     "json::ParsedJson.root",
+     "false",
+     1432
+    ],
+    [
+     "main",
+     "false",
+     11460
+    ]
+   ],
+   "per_unit": [
+    {
+     "symbol": "main",
+     "function": 0,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 2052,
+     "blocks": 500,
+     "block_parameters": 119,
+     "has_loop": true,
+     "emit": 7722158,
+     "codegen": 29590779
+    },
+    {
+     "symbol": "config.key::SettingKey.new#1",
+     "function": 45,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 469,
+     "blocks": 128,
+     "block_parameters": 46,
+     "has_loop": true,
+     "emit": 1359537,
+     "codegen": 6714246
+    },
+    {
+     "symbol": "cli.command::CliSpellings.names",
+     "function": 47,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 159,
+     "blocks": 40,
+     "block_parameters": 10,
+     "has_loop": false,
+     "emit": 421612,
+     "codegen": 2162126
+    },
+    {
+     "symbol": "cli.command::CliOptionName.new#0",
+     "function": 184,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 646,
+     "blocks": 187,
+     "block_parameters": 66,
+     "has_loop": true,
+     "emit": 1891562,
+     "codegen": 7039956
+    },
+    {
+     "symbol": "cli.command::CliCommand.new#0",
+     "function": 3,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1062,
+     "blocks": 266,
+     "block_parameters": 115,
+     "has_loop": true,
+     "emit": 3607275,
+     "codegen": 15109537
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.new#0",
+     "function": 69,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 763,
+     "blocks": 209,
+     "block_parameters": 77,
+     "has_loop": true,
+     "emit": 2521679,
+     "codegen": 10842037
+    },
+    {
+     "symbol": "core::ArraySequence<Option, Option>.size",
+     "function": 52,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 73227,
+     "codegen": 407839
+    },
+    {
+     "symbol": "core::ArraySequence<Flag, Flag>.size",
+     "function": 58,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 72909,
+     "codegen": 407369
+    },
+    {
+     "symbol": "core::ArraySequence<Operand, Operand>.size",
+     "function": 64,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 146920,
+     "codegen": 407242
+    },
+    {
+     "symbol": "core::ArraySequence<Option, Option>.item",
+     "function": 53,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 211940,
+     "codegen": 1223563
+    },
+    {
+     "symbol": "cli.command::CliAliasIndex.new#0",
+     "function": 289,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1273,
+     "blocks": 307,
+     "block_parameters": 138,
+     "has_loop": true,
+     "emit": 4245211,
+     "codegen": 18810821
+    },
+    {
+     "symbol": "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "function": 372,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 36,
+     "blocks": 6,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 115241,
+     "codegen": 588058
+    },
+    {
+     "symbol": "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "function": 421,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 62,
+     "blocks": 10,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 185793,
+     "codegen": 851486
+    },
+    {
+     "symbol": "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "function": 417,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 36,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 113428,
+     "codegen": 595390
+    },
+    {
+     "symbol": "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "function": 377,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 61529,
+     "codegen": 351576
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "function": 440,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 57970,
+     "codegen": 347653
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "function": 441,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 122558,
+     "codegen": 351399
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "function": 442,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 54,
+     "blocks": 13,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 153729,
+     "codegen": 882421
+    },
+    {
+     "symbol": "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "function": 368,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 28,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 98364,
+     "codegen": 547001
+    },
+    {
+     "symbol": "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "function": 412,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 58061,
+     "codegen": 346385
+    },
+    {
+     "symbol": "cli.command::CliAliasSlot.order",
+     "function": 367,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 190,
+     "blocks": 44,
+     "block_parameters": 11,
+     "has_loop": false,
+     "emit": 445292,
+     "codegen": 1850724
+    },
+    {
+     "symbol": "cli.command::CliSyntaxValidation.validate",
+     "function": 200,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 2907,
+     "blocks": 772,
+     "block_parameters": 297,
+     "has_loop": true,
+     "emit": 12322767,
+     "codegen": 43885638
+    },
+    {
+     "symbol": "collections.ordering::Ranked<int, SettingKey>.order",
+     "function": 291,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 61,
+     "blocks": 13,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 164807,
+     "codegen": 950850
+    },
+    {
+     "symbol": "config.key::SettingKey.order",
+     "function": 1,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 429,
+     "blocks": 119,
+     "block_parameters": 40,
+     "has_loop": true,
+     "emit": 1197972,
+     "codegen": 5881229
+    },
+    {
+     "symbol": "core::ArraySequence<string, string>.size",
+     "function": 13,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 142839,
+     "codegen": 419901
+    },
+    {
+     "symbol": "core::ArraySequence<string, string>.item",
+     "function": 14,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 80,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 209696,
+     "codegen": 1147118
+    },
+    {
+     "symbol": "config.source::SettingKeyIndex.new#0",
+     "function": 307,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 512,
+     "blocks": 124,
+     "block_parameters": 48,
+     "has_loop": true,
+     "emit": 1501231,
+     "codegen": 7119091
+    },
+    {
+     "symbol": "config.source::SettingIndexSlot.order",
+     "function": 383,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 9,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 107385,
+     "codegen": 622207
+    },
+    {
+     "symbol": "cli.command::CliTreeBudget.new#0",
+     "function": 79,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 393,
+     "blocks": 104,
+     "block_parameters": 32,
+     "has_loop": true,
+     "emit": 1107916,
+     "codegen": 5828477
+    },
+    {
+     "symbol": "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "function": 73,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 107469,
+     "codegen": 579341
+    },
+    {
+     "symbol": "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "function": 202,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 34,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 108745,
+     "codegen": 580158
+    },
+    {
+     "symbol": "cli.arguments::ArgumentSnapshot.new#0",
+     "function": 112,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 444,
+     "blocks": 123,
+     "block_parameters": 42,
+     "has_loop": true,
+     "emit": 1346030,
+     "codegen": 6063103
+    },
+    {
+     "symbol": "core::ArraySequence<@byte, @byte>.size",
+     "function": 107,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 73206,
+     "codegen": 408173
+    },
+    {
+     "symbol": "core::ArraySequence<@byte, @byte>.item",
+     "function": 108,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 211650,
+     "codegen": 1148171
+    },
+    {
+     "symbol": "cli.arguments::ProcessArguments.strings",
+     "function": 11,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 448,
+     "blocks": 113,
+     "block_parameters": 33,
+     "has_loop": true,
+     "emit": 1379729,
+     "codegen": 5935650
+    },
+    {
+     "symbol": "cli.command::CliArgumentSnapshot.strings",
+     "function": 96,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 429,
+     "blocks": 113,
+     "block_parameters": 41,
+     "has_loop": true,
+     "emit": 1206018,
+     "codegen": 5979006
+    },
+    {
+     "symbol": "cli.command::CliParsing.new#0",
+     "function": 97,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 385,
+     "blocks": 51,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 860468,
+     "codegen": 3565099
+    },
+    {
+     "symbol": "cli.command::CliParsing.invocation",
+     "function": 98,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 616,
+     "blocks": 170,
+     "block_parameters": 56,
+     "has_loop": true,
+     "emit": 1928863,
+     "codegen": 8177176
+    },
+    {
+     "symbol": "cli.command::CliParsing.option",
+     "function": 228,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 3097,
+     "blocks": 783,
+     "block_parameters": 281,
+     "has_loop": true,
+     "emit": 9575901,
+     "codegen": 41959307
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.option_index",
+     "function": 390,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 382,
+     "blocks": 80,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 997565,
+     "codegen": 3857689
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<string>.index",
+     "function": 445,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 85,
+     "blocks": 19,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 218123,
+     "codegen": 1204546
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<string>.search",
+     "function": 451,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 195,
+     "blocks": 50,
+     "block_parameters": 20,
+     "has_loop": true,
+     "emit": 645294,
+     "codegen": 2993885
+    },
+    {
+     "symbol": "core::ScalarOrder<string>.order",
+     "function": 452,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 98,
+     "blocks": 23,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 229518,
+     "codegen": 1189932
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.flag_index",
+     "function": 391,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 370,
+     "blocks": 72,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 928524,
+     "codegen": 3764987
+    },
+    {
+     "symbol": "cli.command::CliParsing.value_option",
+     "function": 325,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 914,
+     "blocks": 239,
+     "block_parameters": 69,
+     "has_loop": true,
+     "emit": 2836950,
+     "codegen": 12599786
+    },
+    {
+     "symbol": "config.source::SettingEntry.new#0",
+     "function": 344,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 426,
+     "blocks": 116,
+     "block_parameters": 48,
+     "has_loop": true,
+     "emit": 1311943,
+     "codegen": 6083158
+    },
+    {
+     "symbol": "config.source::SettingOverlay.replaced",
+     "function": 343,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 353,
+     "blocks": 72,
+     "block_parameters": 19,
+     "has_loop": false,
+     "emit": 831782,
+     "codegen": 3818203
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.new#0",
+     "function": 403,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 270,
+     "blocks": 56,
+     "block_parameters": 18,
+     "has_loop": false,
+     "emit": 712501,
+     "codegen": 2693065
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.position",
+     "function": 317,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 127,
+     "blocks": 35,
+     "block_parameters": 12,
+     "has_loop": true,
+     "emit": 372069,
+     "codegen": 1666223
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.updated",
+     "function": 405,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 657,
+     "blocks": 130,
+     "block_parameters": 30,
+     "has_loop": false,
+     "emit": 1467596,
+     "codegen": 6915268
+    },
+    {
+     "symbol": "config.source::SettingOverlayBalance.node",
+     "function": 437,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1053,
+     "blocks": 267,
+     "block_parameters": 66,
+     "has_loop": true,
+     "emit": 2794092,
+     "codegen": 12086584
+    },
+    {
+     "symbol": "cli.command::CliParsing.finish_operands",
+     "function": 231,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 933,
+     "blocks": 241,
+     "block_parameters": 105,
+     "has_loop": true,
+     "emit": 3132995,
+     "codegen": 13318929
+    },
+    {
+     "symbol": "core::ArraySequence<Operand, Operand>.cursor",
+     "function": 63,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 107521,
+     "codegen": 584272
+    },
+    {
+     "symbol": "core::ArrayCursor<Operand, Operand>.available",
+     "function": 195,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 34,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 108231,
+     "codegen": 581046
+    },
+    {
+     "symbol": "config.source::SettingOverlay.entries",
+     "function": 234,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 241,
+     "blocks": 59,
+     "block_parameters": 18,
+     "has_loop": true,
+     "emit": 628200,
+     "codegen": 3233739
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.items",
+     "function": 346,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 532,
+     "blocks": 135,
+     "block_parameters": 52,
+     "has_loop": true,
+     "emit": 1619460,
+     "codegen": 7181296
+    },
+    {
+     "symbol": "config.source::SettingOverlaySlot.order",
+     "function": 217,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 80,
+     "blocks": 18,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 203612,
+     "codegen": 867886
+    },
+    {
+     "symbol": "config.source::Settings.new#0",
+     "function": 241,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 402,
+     "blocks": 110,
+     "block_parameters": 36,
+     "has_loop": true,
+     "emit": 1218921,
+     "codegen": 5700672
+    },
+    {
+     "symbol": "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "function": 236,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 73997,
+     "codegen": 408994
+    },
+    {
+     "symbol": "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "function": 237,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 212443,
+     "codegen": 1138250
+    },
+    {
+     "symbol": "config.source::SettingKeyIndex.valid",
+     "function": 354,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 470,
+     "blocks": 122,
+     "block_parameters": 41,
+     "has_loop": true,
+     "emit": 1368467,
+     "codegen": 6344805
+    },
+    {
+     "symbol": "cli.command::Invocation.option_key",
+     "function": 127,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 472,
+     "blocks": 118,
+     "block_parameters": 62,
+     "has_loop": true,
+     "emit": 1595392,
+     "codegen": 6793915
+    },
+    {
+     "symbol": "cli.command::Option::Spec.name",
+     "function": 263,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 60454,
+     "codegen": 361848
+    },
+    {
+     "symbol": "cli.command::Invocation.values",
+     "function": 126,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 431,
+     "blocks": 122,
+     "block_parameters": 33,
+     "has_loop": true,
+     "emit": 1149531,
+     "codegen": 5764760
+    },
+    {
+     "symbol": "config.source::Settings.index",
+     "function": 122,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 291,
+     "blocks": 60,
+     "block_parameters": 14,
+     "has_loop": false,
+     "emit": 685201,
+     "codegen": 3081227
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<SettingKey>.index",
+     "function": 358,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 85,
+     "blocks": 19,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 220922,
+     "codegen": 1210897
+    },
+    {
+     "symbol": "core::ArraySequence<SettingKey, SettingKey>.size",
+     "function": 257,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 74074,
+     "codegen": 408806
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<SettingKey>.search",
+     "function": 410,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 180,
+     "blocks": 47,
+     "block_parameters": 19,
+     "has_loop": true,
+     "emit": 595645,
+     "codegen": 2823746
+    },
+    {
+     "symbol": "core::ArraySequence<SettingKey, SettingKey>.item",
+     "function": 258,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 243096,
+     "codegen": 1140411
+    },
+    {
+     "symbol": "fs.file::FileOpening.state",
+     "function": 147,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 283,
+     "blocks": 76,
+     "block_parameters": 14,
+     "has_loop": true,
+     "emit": 730640,
+     "codegen": 3894751
+    },
+    {
+     "symbol": "fs.file::FileEncoding.supported",
+     "function": 274,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 285,
+     "blocks": 79,
+     "block_parameters": 23,
+     "has_loop": false,
+     "emit": 720218,
+     "codegen": 3584343
+    },
+    {
+     "symbol": "fs.file::NativeFileMode.code",
+     "function": 278,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 54,
+     "blocks": 23,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 179023,
+     "codegen": 735594
+    },
+    {
+     "symbol": "fs.file::File.text",
+     "function": 28,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 382,
+     "blocks": 67,
+     "block_parameters": 16,
+     "has_loop": false,
+     "emit": 849481,
+     "codegen": 4141361
+    },
+    {
+     "symbol": "fs.file::FileText.new#0",
+     "function": 148,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 518,
+     "blocks": 88,
+     "block_parameters": 24,
+     "has_loop": false,
+     "emit": 1270375,
+     "codegen": 4881849
+    },
+    {
+     "symbol": "fs.file::FileText.content",
+     "function": 30,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 316,
+     "blocks": 64,
+     "block_parameters": 15,
+     "has_loop": false,
+     "emit": 714022,
+     "codegen": 3601178
+    },
+    {
+     "symbol": "json::ParsedJson.root",
+     "function": 35,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 273,
+     "blocks": 50,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 595627,
+     "codegen": 3016330
+    },
+    {
+     "symbol": "json::Json.position",
+     "function": 175,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 216,
+     "blocks": 54,
+     "block_parameters": 12,
+     "has_loop": false,
+     "emit": 553725,
+     "codegen": 2721565
+    },
+    {
+     "symbol": "json::Json.text#1",
+     "function": 43,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 365,
+     "blocks": 79,
+     "block_parameters": 17,
+     "has_loop": false,
+     "emit": 880474,
+     "codegen": 4209275
+    },
+    {
+     "symbol": "io.stdout::Stdout.writeln",
+     "function": 40,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 266,
+     "blocks": 74,
+     "block_parameters": 28,
+     "has_loop": true,
+     "emit": 760263,
+     "codegen": 4243958
+    },
+    {
+     "symbol": "encoding.utf::Utf8Encoded.bytes",
+     "function": 49,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 33,
+     "blocks": 9,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 106201,
+     "codegen": 623223
+    },
+    {
+     "symbol": "io.stdout::Stdout.write_bytes",
+     "function": 172,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 92,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 225094,
+     "codegen": 1196249
+    },
+    {
+     "symbol": "fs.file::File.close",
+     "function": 24,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 310,
+     "blocks": 64,
+     "block_parameters": 14,
+     "has_loop": false,
+     "emit": 702890,
+     "codegen": 3574603
+    },
+    {
+     "symbol": "fs.file::File.destroy",
+     "function": 22,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 27,
+     "blocks": 9,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 93852,
+     "codegen": 573569
+    }
+   ],
+   "fit_emit": {
+    "a": -164163.5900161874,
+    "b": 3556.467688968347,
+    "r2": 0.9683758079673929,
+    "n": 83
+   },
+   "fit_codegen": {
+    "a": -234131.3882565163,
+    "b": 14103.8114202086,
+    "r2": 0.9894290122799371,
+    "n": 83
+   },
+   "fit_codegen_loop_True": {
+    "a": -249685.20537999086,
+    "b": 14295.8743005297,
+    "r2": 0.9921017712910465,
+    "n": 30
+   },
+   "fit_codegen_loop_False": {
+    "a": 280738.0992580808,
+    "b": 9843.835920005708,
+    "r2": 0.9870571217668562,
+    "n": 53
+   },
+   "passes": {
+    "Register allocation": {
+     "instructions": 184912203,
+     "share": 0.46815881491581635
+    },
+    "Egraph based optimizations": {
+     "instructions": 84203722,
+     "share": 0.21318611786276134
+    },
+    "VCode lowering": {
+     "instructions": 38696487,
+     "share": 0.09797136804067655
+    },
+    "Compilation passes": {
+     "instructions": 32897853,
+     "share": 0.08329044608134777
+    },
+    "VCode emission": {
+     "instructions": 28155778,
+     "share": 0.07128450933826587
+    },
+    "Dominator tree": {
+     "instructions": 7599357,
+     "share": 0.019239973941807473
+    },
+    "Control flow graph": {
+     "instructions": 7389352,
+     "share": 0.018708285441366015
+    },
+    "Remove constant phi-nodes": {
+     "instructions": 6756902,
+     "share": 0.017107055032070054
+    },
+    "Loop analysis": {
+     "instructions": 1765498,
+     "share": 0.004469869689542577
+    },
+    "VCode emission finalization": {
+     "instructions": 1420711,
+     "share": 0.0035969415068721256
+    },
+    "Remove unreachable blocks": {
+     "instructions": 1179647,
+     "share": 0.0029866181494738776
+    }
+   }
+  },
+  "w0-base2": {
+   "env": {
+    "SPARROW_CORE_COMPILE_THREADS": "0",
+    "SPARROW_CORE_HELD_CLOSURES": "0",
+    "SPARROW_CORE_SKIP_STALE": "0",
+    "SPARROW_CORE_SKIP_COLD": "0",
+    "SPARROW_CORE_CONTRACT_CELLS": "scan"
+   },
+   "instructions": {
+    "median": 537633664,
+    "min": 537159666,
+    "max": 538341814,
+    "range_percent": 0.21987983252477286,
+    "raw": [
+     537420719,
+     538341814,
+     537159666,
+     537895371,
+     538099228,
+     537633664,
+     537394736
+    ]
+   },
+   "footprint_median": 12583464,
+   "units": {
+    "units emitted": 83,
+    "ordinary units emitted": 83,
+    "closure-entry units emitted": 0,
+    "units placed": 83,
+    "speculated (background units emitted)": 0,
+    "background units compiled": 0,
+    "background units taken back": 0,
+    "background units stale": 0,
+    "ordinary units never demanded": 0,
+    "speculated functions never demanded": 0,
+    "closure entries of unentered producers": 0,
+    "closure entries held (never released)": 0,
+    "CLIF instructions emitted": 29774,
+    "machine code bytes placed": 148152
+   },
+   "sizes": [
+    [
+     "cli.arguments::ArgumentSnapshot.new#0",
+     "false",
+     2316
+    ],
+    [
+     "cli.arguments::ProcessArguments.strings",
+     "false",
+     2312
+    ],
+    [
+     "cli.command::CliAliasIndex.new#0",
+     "false",
+     6508
+    ],
+    [
+     "cli.command::CliAliasSlot.order",
+     "false",
+     656
+    ],
+    [
+     "cli.command::CliArgumentSnapshot.strings",
+     "false",
+     2368
+    ],
+    [
+     "cli.command::CliCommand.new#0",
+     "false",
+     5180
+    ],
+    [
+     "cli.command::CliOptionName.new#0",
+     "false",
+     2292
+    ],
+    [
+     "cli.command::CliParsing.finish_operands",
+     "false",
+     4904
+    ],
+    [
+     "cli.command::CliParsing.invocation",
+     "false",
+     3184
+    ],
+    [
+     "cli.command::CliParsing.new#0",
+     "false",
+     1692
+    ],
+    [
+     "cli.command::CliParsing.option",
+     "false",
+     16324
+    ],
+    [
+     "cli.command::CliParsing.value_option",
+     "false",
+     4864
+    ],
+    [
+     "cli.command::CliSpellings.names",
+     "false",
+     904
+    ],
+    [
+     "cli.command::CliSyntaxValidation.validate",
+     "false",
+     14368
+    ],
+    [
+     "cli.command::CliTreeBudget.new#0",
+     "false",
+     2248
+    ],
+    [
+     "cli.command::CommandSyntax.flag_index",
+     "false",
+     1436
+    ],
+    [
+     "cli.command::CommandSyntax.new#0",
+     "false",
+     4160
+    ],
+    [
+     "cli.command::CommandSyntax.option_index",
+     "false",
+     1456
+    ],
+    [
+     "cli.command::Invocation.option_key",
+     "false",
+     2296
+    ],
+    [
+     "cli.command::Invocation.values",
+     "false",
+     2328
+    ],
+    [
+     "cli.command::Option::Spec.name",
+     "false",
+     68
+    ],
+    [
+     "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "false",
+     68
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "false",
+     180
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "false",
+     200
+    ],
+    [
+     "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "false",
+     204
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "false",
+     292
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "false",
+     308
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.search",
+     "false",
+     1084
+    ],
+    [
+     "collections.ordering::LowerBound<string>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<string>.search",
+     "false",
+     1204
+    ],
+    [
+     "collections.ordering::Ranked<int, SettingKey>.order",
+     "false",
+     324
+    ],
+    [
+     "config.key::SettingKey.new#1",
+     "false",
+     2480
+    ],
+    [
+     "config.key::SettingKey.order",
+     "false",
+     2112
+    ],
+    [
+     "config.source::SettingEntry.new#0",
+     "false",
+     2324
+    ],
+    [
+     "config.source::SettingIndexSlot.order",
+     "false",
+     184
+    ],
+    [
+     "config.source::SettingKeyIndex.new#0",
+     "false",
+     2640
+    ],
+    [
+     "config.source::SettingKeyIndex.valid",
+     "false",
+     2276
+    ],
+    [
+     "config.source::SettingOverlay.entries",
+     "false",
+     1308
+    ],
+    [
+     "config.source::SettingOverlay.replaced",
+     "false",
+     1488
+    ],
+    [
+     "config.source::SettingOverlayBalance.node",
+     "false",
+     4340
+    ],
+    [
+     "config.source::SettingOverlayNode.items",
+     "false",
+     2500
+    ],
+    [
+     "config.source::SettingOverlayNode.new#0",
+     "false",
+     916
+    ],
+    [
+     "config.source::SettingOverlayNode.position",
+     "false",
+     552
+    ],
+    [
+     "config.source::SettingOverlayNode.updated",
+     "false",
+     2824
+    ],
+    [
+     "config.source::SettingOverlaySlot.order",
+     "false",
+     260
+    ],
+    [
+     "config.source::Settings.index",
+     "false",
+     1188
+    ],
+    [
+     "config.source::Settings.new#0",
+     "false",
+     2276
+    ],
+    [
+     "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArrayCursor<Operand, Operand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Flag, Flag>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Option, Option>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<Option, Option>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<string, string>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<string, string>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ScalarOrder<string>.order",
+     "false",
+     456
+    ],
+    [
+     "encoding.utf::Utf8Encoded.bytes",
+     "false",
+     216
+    ],
+    [
+     "fs.file::File.close",
+     "false",
+     1476
+    ],
+    [
+     "fs.file::File.destroy",
+     "false",
+     176
+    ],
+    [
+     "fs.file::File.text",
+     "false",
+     1636
+    ],
+    [
+     "fs.file::FileEncoding.supported",
+     "false",
+     1412
+    ],
+    [
+     "fs.file::FileOpening.state",
+     "false",
+     1684
+    ],
+    [
+     "fs.file::FileText.content",
+     "false",
+     1480
+    ],
+    [
+     "fs.file::FileText.new#0",
+     "false",
+     1732
+    ],
+    [
+     "fs.file::NativeFileMode.code",
+     "false",
+     164
+    ],
+    [
+     "io.stdout::Stdout.write_bytes",
+     "false",
+     472
+    ],
+    [
+     "io.stdout::Stdout.writeln",
+     "false",
+     1600
+    ],
+    [
+     "json::Json.position",
+     "false",
+     1148
+    ],
+    [
+     "json::Json.text#1",
+     "false",
+     1780
+    ],
+    [
+     "json::ParsedJson.root",
+     "false",
+     1432
+    ],
+    [
+     "main",
+     "false",
+     11460
+    ]
+   ],
+   "per_unit": [
+    {
+     "symbol": "main",
+     "function": 0,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 2052,
+     "blocks": 500,
+     "block_parameters": 119,
+     "has_loop": true,
+     "emit": 7722173,
+     "codegen": 29600938
+    },
+    {
+     "symbol": "config.key::SettingKey.new#1",
+     "function": 45,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 469,
+     "blocks": 128,
+     "block_parameters": 46,
+     "has_loop": true,
+     "emit": 1358843,
+     "codegen": 6716112
+    },
+    {
+     "symbol": "cli.command::CliSpellings.names",
+     "function": 47,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 159,
+     "blocks": 40,
+     "block_parameters": 10,
+     "has_loop": false,
+     "emit": 421765,
+     "codegen": 2162024
+    },
+    {
+     "symbol": "cli.command::CliOptionName.new#0",
+     "function": 184,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 646,
+     "blocks": 187,
+     "block_parameters": 66,
+     "has_loop": true,
+     "emit": 1889931,
+     "codegen": 7034802
+    },
+    {
+     "symbol": "cli.command::CliCommand.new#0",
+     "function": 3,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1062,
+     "blocks": 266,
+     "block_parameters": 115,
+     "has_loop": true,
+     "emit": 3611338,
+     "codegen": 15491134
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.new#0",
+     "function": 69,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 763,
+     "blocks": 209,
+     "block_parameters": 77,
+     "has_loop": true,
+     "emit": 2538718,
+     "codegen": 10870408
+    },
+    {
+     "symbol": "core::ArraySequence<Option, Option>.size",
+     "function": 52,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 73165,
+     "codegen": 407164
+    },
+    {
+     "symbol": "core::ArraySequence<Flag, Flag>.size",
+     "function": 58,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 72915,
+     "codegen": 407094
+    },
+    {
+     "symbol": "core::ArraySequence<Operand, Operand>.size",
+     "function": 64,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 188931,
+     "codegen": 406567
+    },
+    {
+     "symbol": "core::ArraySequence<Option, Option>.item",
+     "function": 53,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 211935,
+     "codegen": 1139358
+    },
+    {
+     "symbol": "cli.command::CliAliasIndex.new#0",
+     "function": 289,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1273,
+     "blocks": 307,
+     "block_parameters": 138,
+     "has_loop": true,
+     "emit": 4205805,
+     "codegen": 18816085
+    },
+    {
+     "symbol": "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "function": 372,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 36,
+     "blocks": 6,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 115181,
+     "codegen": 588096
+    },
+    {
+     "symbol": "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "function": 421,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 62,
+     "blocks": 10,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 185775,
+     "codegen": 851486
+    },
+    {
+     "symbol": "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "function": 417,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 36,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 113415,
+     "codegen": 595317
+    },
+    {
+     "symbol": "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "function": 377,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 61529,
+     "codegen": 351576
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "function": 440,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 57970,
+     "codegen": 347653
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "function": 441,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 122040,
+     "codegen": 351399
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "function": 442,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 54,
+     "blocks": 13,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 150461,
+     "codegen": 882488
+    },
+    {
+     "symbol": "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "function": 368,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 28,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 98342,
+     "codegen": 546991
+    },
+    {
+     "symbol": "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "function": 412,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 58061,
+     "codegen": 346385
+    },
+    {
+     "symbol": "cli.command::CliAliasSlot.order",
+     "function": 367,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 190,
+     "blocks": 44,
+     "block_parameters": 11,
+     "has_loop": false,
+     "emit": 444909,
+     "codegen": 1850714
+    },
+    {
+     "symbol": "cli.command::CliSyntaxValidation.validate",
+     "function": 200,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 2907,
+     "blocks": 772,
+     "block_parameters": 297,
+     "has_loop": true,
+     "emit": 12370757,
+     "codegen": 44019040
+    },
+    {
+     "symbol": "collections.ordering::Ranked<int, SettingKey>.order",
+     "function": 291,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 61,
+     "blocks": 13,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 164713,
+     "codegen": 950880
+    },
+    {
+     "symbol": "config.key::SettingKey.order",
+     "function": 1,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 429,
+     "blocks": 119,
+     "block_parameters": 40,
+     "has_loop": true,
+     "emit": 1197228,
+     "codegen": 5881129
+    },
+    {
+     "symbol": "core::ArraySequence<string, string>.size",
+     "function": 13,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 142999,
+     "codegen": 406906
+    },
+    {
+     "symbol": "core::ArraySequence<string, string>.item",
+     "function": 14,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 80,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 220588,
+     "codegen": 1146972
+    },
+    {
+     "symbol": "config.source::SettingKeyIndex.new#0",
+     "function": 307,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 512,
+     "blocks": 124,
+     "block_parameters": 48,
+     "has_loop": true,
+     "emit": 1521124,
+     "codegen": 7141626
+    },
+    {
+     "symbol": "config.source::SettingIndexSlot.order",
+     "function": 383,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 9,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 107369,
+     "codegen": 622047
+    },
+    {
+     "symbol": "cli.command::CliTreeBudget.new#0",
+     "function": 79,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 393,
+     "blocks": 104,
+     "block_parameters": 32,
+     "has_loop": true,
+     "emit": 1107548,
+     "codegen": 5840847
+    },
+    {
+     "symbol": "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "function": 73,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 107431,
+     "codegen": 579198
+    },
+    {
+     "symbol": "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "function": 202,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 34,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 108696,
+     "codegen": 580148
+    },
+    {
+     "symbol": "cli.arguments::ArgumentSnapshot.new#0",
+     "function": 112,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 444,
+     "blocks": 123,
+     "block_parameters": 42,
+     "has_loop": true,
+     "emit": 1347235,
+     "codegen": 6063169
+    },
+    {
+     "symbol": "core::ArraySequence<@byte, @byte>.size",
+     "function": 107,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 73212,
+     "codegen": 408165
+    },
+    {
+     "symbol": "core::ArraySequence<@byte, @byte>.item",
+     "function": 108,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 211557,
+     "codegen": 1148029
+    },
+    {
+     "symbol": "cli.arguments::ProcessArguments.strings",
+     "function": 11,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 448,
+     "blocks": 113,
+     "block_parameters": 33,
+     "has_loop": true,
+     "emit": 1378006,
+     "codegen": 5935607
+    },
+    {
+     "symbol": "cli.command::CliArgumentSnapshot.strings",
+     "function": 96,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 429,
+     "blocks": 113,
+     "block_parameters": 41,
+     "has_loop": true,
+     "emit": 1203535,
+     "codegen": 5984865
+    },
+    {
+     "symbol": "cli.command::CliParsing.new#0",
+     "function": 97,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 385,
+     "blocks": 51,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 856860,
+     "codegen": 3568575
+    },
+    {
+     "symbol": "cli.command::CliParsing.invocation",
+     "function": 98,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 616,
+     "blocks": 170,
+     "block_parameters": 56,
+     "has_loop": true,
+     "emit": 1929986,
+     "codegen": 8176890
+    },
+    {
+     "symbol": "cli.command::CliParsing.option",
+     "function": 228,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 3097,
+     "blocks": 783,
+     "block_parameters": 281,
+     "has_loop": true,
+     "emit": 9583963,
+     "codegen": 41998436
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.option_index",
+     "function": 390,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 382,
+     "blocks": 80,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 1002540,
+     "codegen": 3857020
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<string>.index",
+     "function": 445,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 85,
+     "blocks": 19,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 217973,
+     "codegen": 1203826
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<string>.search",
+     "function": 451,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 195,
+     "blocks": 50,
+     "block_parameters": 20,
+     "has_loop": true,
+     "emit": 645321,
+     "codegen": 2993240
+    },
+    {
+     "symbol": "core::ScalarOrder<string>.order",
+     "function": 452,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 98,
+     "blocks": 23,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 229464,
+     "codegen": 1189355
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.flag_index",
+     "function": 391,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 370,
+     "blocks": 72,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 927567,
+     "codegen": 3764074
+    },
+    {
+     "symbol": "cli.command::CliParsing.value_option",
+     "function": 325,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 914,
+     "blocks": 239,
+     "block_parameters": 69,
+     "has_loop": true,
+     "emit": 2836256,
+     "codegen": 12585159
+    },
+    {
+     "symbol": "config.source::SettingEntry.new#0",
+     "function": 344,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 426,
+     "blocks": 116,
+     "block_parameters": 48,
+     "has_loop": true,
+     "emit": 1313228,
+     "codegen": 6084509
+    },
+    {
+     "symbol": "config.source::SettingOverlay.replaced",
+     "function": 343,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 353,
+     "blocks": 72,
+     "block_parameters": 19,
+     "has_loop": false,
+     "emit": 831098,
+     "codegen": 3817245
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.new#0",
+     "function": 403,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 270,
+     "blocks": 56,
+     "block_parameters": 18,
+     "has_loop": false,
+     "emit": 712425,
+     "codegen": 2692263
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.position",
+     "function": 317,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 127,
+     "blocks": 35,
+     "block_parameters": 12,
+     "has_loop": true,
+     "emit": 371966,
+     "codegen": 1665218
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.updated",
+     "function": 405,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 657,
+     "blocks": 130,
+     "block_parameters": 30,
+     "has_loop": false,
+     "emit": 1533177,
+     "codegen": 6917859
+    },
+    {
+     "symbol": "config.source::SettingOverlayBalance.node",
+     "function": 437,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1053,
+     "blocks": 267,
+     "block_parameters": 66,
+     "has_loop": true,
+     "emit": 2796672,
+     "codegen": 12097317
+    },
+    {
+     "symbol": "cli.command::CliParsing.finish_operands",
+     "function": 231,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 933,
+     "blocks": 241,
+     "block_parameters": 105,
+     "has_loop": true,
+     "emit": 3135558,
+     "codegen": 13326681
+    },
+    {
+     "symbol": "core::ArraySequence<Operand, Operand>.cursor",
+     "function": 63,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 107457,
+     "codegen": 583405
+    },
+    {
+     "symbol": "core::ArrayCursor<Operand, Operand>.available",
+     "function": 195,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 34,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 108223,
+     "codegen": 580361
+    },
+    {
+     "symbol": "config.source::SettingOverlay.entries",
+     "function": 234,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 241,
+     "blocks": 59,
+     "block_parameters": 18,
+     "has_loop": true,
+     "emit": 627904,
+     "codegen": 3233117
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.items",
+     "function": 346,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 532,
+     "blocks": 135,
+     "block_parameters": 52,
+     "has_loop": true,
+     "emit": 1617248,
+     "codegen": 7180676
+    },
+    {
+     "symbol": "config.source::SettingOverlaySlot.order",
+     "function": 217,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 80,
+     "blocks": 18,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 203490,
+     "codegen": 867201
+    },
+    {
+     "symbol": "config.source::Settings.new#0",
+     "function": 241,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 402,
+     "blocks": 110,
+     "block_parameters": 36,
+     "has_loop": true,
+     "emit": 1142957,
+     "codegen": 5700071
+    },
+    {
+     "symbol": "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "function": 236,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 73977,
+     "codegen": 408309
+    },
+    {
+     "symbol": "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "function": 237,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 212447,
+     "codegen": 1137422
+    },
+    {
+     "symbol": "config.source::SettingKeyIndex.valid",
+     "function": 354,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 470,
+     "blocks": 122,
+     "block_parameters": 41,
+     "has_loop": true,
+     "emit": 1367965,
+     "codegen": 6344050
+    },
+    {
+     "symbol": "cli.command::Invocation.option_key",
+     "function": 127,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 472,
+     "blocks": 118,
+     "block_parameters": 62,
+     "has_loop": true,
+     "emit": 1595967,
+     "codegen": 6792991
+    },
+    {
+     "symbol": "cli.command::Option::Spec.name",
+     "function": 263,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 60429,
+     "codegen": 356777
+    },
+    {
+     "symbol": "cli.command::Invocation.values",
+     "function": 126,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 431,
+     "blocks": 122,
+     "block_parameters": 33,
+     "has_loop": true,
+     "emit": 1149389,
+     "codegen": 5763826
+    },
+    {
+     "symbol": "config.source::Settings.index",
+     "function": 122,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 291,
+     "blocks": 60,
+     "block_parameters": 14,
+     "has_loop": false,
+     "emit": 685371,
+     "codegen": 3080018
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<SettingKey>.index",
+     "function": 358,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 85,
+     "blocks": 19,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 220654,
+     "codegen": 1210124
+    },
+    {
+     "symbol": "core::ArraySequence<SettingKey, SettingKey>.size",
+     "function": 257,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 73986,
+     "codegen": 408121
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<SettingKey>.search",
+     "function": 410,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 180,
+     "blocks": 47,
+     "block_parameters": 19,
+     "has_loop": true,
+     "emit": 595338,
+     "codegen": 2782124
+    },
+    {
+     "symbol": "core::ArraySequence<SettingKey, SettingKey>.item",
+     "function": 258,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 236462,
+     "codegen": 1132652
+    },
+    {
+     "symbol": "fs.file::FileOpening.state",
+     "function": 147,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 283,
+     "blocks": 76,
+     "block_parameters": 14,
+     "has_loop": true,
+     "emit": 730992,
+     "codegen": 3873717
+    },
+    {
+     "symbol": "fs.file::FileEncoding.supported",
+     "function": 274,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 285,
+     "blocks": 79,
+     "block_parameters": 23,
+     "has_loop": false,
+     "emit": 719952,
+     "codegen": 3569912
+    },
+    {
+     "symbol": "fs.file::NativeFileMode.code",
+     "function": 278,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 54,
+     "blocks": 23,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 176766,
+     "codegen": 735407
+    },
+    {
+     "symbol": "fs.file::File.text",
+     "function": 28,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 382,
+     "blocks": 67,
+     "block_parameters": 16,
+     "has_loop": false,
+     "emit": 846581,
+     "codegen": 4136954
+    },
+    {
+     "symbol": "fs.file::FileText.new#0",
+     "function": 148,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 518,
+     "blocks": 88,
+     "block_parameters": 24,
+     "has_loop": false,
+     "emit": 1270107,
+     "codegen": 4865285
+    },
+    {
+     "symbol": "fs.file::FileText.content",
+     "function": 30,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 316,
+     "blocks": 64,
+     "block_parameters": 15,
+     "has_loop": false,
+     "emit": 783396,
+     "codegen": 3594390
+    },
+    {
+     "symbol": "json::ParsedJson.root",
+     "function": 35,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 273,
+     "blocks": 50,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 592206,
+     "codegen": 3029319
+    },
+    {
+     "symbol": "json::Json.position",
+     "function": 175,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 216,
+     "blocks": 54,
+     "block_parameters": 12,
+     "has_loop": false,
+     "emit": 554386,
+     "codegen": 2721399
+    },
+    {
+     "symbol": "json::Json.text#1",
+     "function": 43,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 365,
+     "blocks": 79,
+     "block_parameters": 17,
+     "has_loop": false,
+     "emit": 877988,
+     "codegen": 4180998
+    },
+    {
+     "symbol": "io.stdout::Stdout.writeln",
+     "function": 40,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 266,
+     "blocks": 74,
+     "block_parameters": 28,
+     "has_loop": true,
+     "emit": 759757,
+     "codegen": 4240736
+    },
+    {
+     "symbol": "encoding.utf::Utf8Encoded.bytes",
+     "function": 49,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 33,
+     "blocks": 9,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 106179,
+     "codegen": 623223
+    },
+    {
+     "symbol": "io.stdout::Stdout.write_bytes",
+     "function": 172,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 92,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 224962,
+     "codegen": 1197274
+    },
+    {
+     "symbol": "fs.file::File.close",
+     "function": 24,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 310,
+     "blocks": 64,
+     "block_parameters": 14,
+     "has_loop": false,
+     "emit": 703268,
+     "codegen": 3571242
+    },
+    {
+     "symbol": "fs.file::File.destroy",
+     "function": 22,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 27,
+     "blocks": 9,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 93830,
+     "codegen": 578643
+    }
+   ],
+   "fit_emit": {
+    "a": -164294.36509739934,
+    "b": 3561.675297342787,
+    "r2": 0.9681146741767193,
+    "n": 83
+   },
+   "fit_codegen": {
+    "a": -241402.84938695282,
+    "b": 14137.377124307017,
+    "r2": 0.989236844278703,
+    "n": 83
+   },
+   "fit_codegen_loop_True": {
+    "a": -257295.39194523543,
+    "b": 14331.332372951572,
+    "r2": 0.9919006917455852,
+    "n": 30
+   },
+   "fit_codegen_loop_False": {
+    "a": 278267.3613160986,
+    "b": 9838.163887022409,
+    "r2": 0.9873481580550454,
+    "n": 53
+   },
+   "passes": {
+    "Register allocation": {
+     "instructions": 185079106,
+     "share": 0.46810758606961345
+    },
+    "Egraph based optimizations": {
+     "instructions": 84324453,
+     "share": 0.213275917490495
+    },
+    "VCode lowering": {
+     "instructions": 38729671,
+     "share": 0.09795623716207226
+    },
+    "Compilation passes": {
+     "instructions": 32978205,
+     "share": 0.08340945809117349
+    },
+    "VCode emission": {
+     "instructions": 28141870,
+     "share": 0.07117725559569578
+    },
+    "Dominator tree": {
+     "instructions": 7597612,
+     "share": 0.019216106507525102
+    },
+    "Control flow graph": {
+     "instructions": 7397543,
+     "share": 0.018710086035190632
+    },
+    "Remove constant phi-nodes": {
+     "instructions": 6765913,
+     "share": 0.017112548630892007
+    },
+    "Loop analysis": {
+     "instructions": 1764604,
+     "share": 0.004463088982117647
+    },
+    "VCode emission finalization": {
+     "instructions": 1419830,
+     "share": 0.0035910763148446333
+    },
+    "Remove unreachable blocks": {
+     "instructions": 1178477,
+     "share": 0.0029806391203800165
+    }
+   }
+  },
+  "w0-cells": {
+   "env": {
+    "SPARROW_CORE_COMPILE_THREADS": "0"
+   },
+   "instructions": {
+    "median": 534772190,
+    "min": 534369964,
+    "max": 535552919,
+    "range_percent": 0.22120727706502463,
+    "raw": [
+     534494588,
+     534872379,
+     534477167,
+     534776892,
+     535552919,
+     534369964,
+     534772190
+    ]
+   },
+   "footprint_median": 12599848,
+   "units": {
+    "units emitted": 83,
+    "ordinary units emitted": 83,
+    "closure-entry units emitted": 0,
+    "units placed": 83,
+    "speculated (background units emitted)": 0,
+    "background units compiled": 0,
+    "background units taken back": 0,
+    "background units stale": 0,
+    "ordinary units never demanded": 0,
+    "speculated functions never demanded": 0,
+    "closure entries of unentered producers": 0,
+    "closure entries held (never released)": 0,
+    "CLIF instructions emitted": 29774,
+    "machine code bytes placed": 148148
+   },
+   "sizes": [
+    [
+     "cli.arguments::ArgumentSnapshot.new#0",
+     "false",
+     2316
+    ],
+    [
+     "cli.arguments::ProcessArguments.strings",
+     "false",
+     2312
+    ],
+    [
+     "cli.command::CliAliasIndex.new#0",
+     "false",
+     6508
+    ],
+    [
+     "cli.command::CliAliasSlot.order",
+     "false",
+     656
+    ],
+    [
+     "cli.command::CliArgumentSnapshot.strings",
+     "false",
+     2368
+    ],
+    [
+     "cli.command::CliCommand.new#0",
+     "false",
+     5180
+    ],
+    [
+     "cli.command::CliOptionName.new#0",
+     "false",
+     2292
+    ],
+    [
+     "cli.command::CliParsing.finish_operands",
+     "false",
+     4900
+    ],
+    [
+     "cli.command::CliParsing.invocation",
+     "false",
+     3184
+    ],
+    [
+     "cli.command::CliParsing.new#0",
+     "false",
+     1688
+    ],
+    [
+     "cli.command::CliParsing.option",
+     "false",
+     16324
+    ],
+    [
+     "cli.command::CliParsing.value_option",
+     "false",
+     4864
+    ],
+    [
+     "cli.command::CliSpellings.names",
+     "false",
+     904
+    ],
+    [
+     "cli.command::CliSyntaxValidation.validate",
+     "false",
+     14368
+    ],
+    [
+     "cli.command::CliTreeBudget.new#0",
+     "false",
+     2248
+    ],
+    [
+     "cli.command::CommandSyntax.flag_index",
+     "false",
+     1440
+    ],
+    [
+     "cli.command::CommandSyntax.new#0",
+     "false",
+     4160
+    ],
+    [
+     "cli.command::CommandSyntax.option_index",
+     "false",
+     1456
+    ],
+    [
+     "cli.command::Invocation.option_key",
+     "false",
+     2296
+    ],
+    [
+     "cli.command::Invocation.values",
+     "false",
+     2328
+    ],
+    [
+     "cli.command::Option::Spec.name",
+     "false",
+     68
+    ],
+    [
+     "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "false",
+     68
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "false",
+     180
+    ],
+    [
+     "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "false",
+     200
+    ],
+    [
+     "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "false",
+     204
+    ],
+    [
+     "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "false",
+     292
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "false",
+     68
+    ],
+    [
+     "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "false",
+     308
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<SettingKey>.search",
+     "false",
+     1084
+    ],
+    [
+     "collections.ordering::LowerBound<string>.index",
+     "false",
+     440
+    ],
+    [
+     "collections.ordering::LowerBound<string>.search",
+     "false",
+     1204
+    ],
+    [
+     "collections.ordering::Ranked<int, SettingKey>.order",
+     "false",
+     324
+    ],
+    [
+     "config.key::SettingKey.new#1",
+     "false",
+     2480
+    ],
+    [
+     "config.key::SettingKey.order",
+     "false",
+     2112
+    ],
+    [
+     "config.source::SettingEntry.new#0",
+     "false",
+     2324
+    ],
+    [
+     "config.source::SettingIndexSlot.order",
+     "false",
+     184
+    ],
+    [
+     "config.source::SettingKeyIndex.new#0",
+     "false",
+     2640
+    ],
+    [
+     "config.source::SettingKeyIndex.valid",
+     "false",
+     2276
+    ],
+    [
+     "config.source::SettingOverlay.entries",
+     "false",
+     1308
+    ],
+    [
+     "config.source::SettingOverlay.replaced",
+     "false",
+     1488
+    ],
+    [
+     "config.source::SettingOverlayBalance.node",
+     "false",
+     4340
+    ],
+    [
+     "config.source::SettingOverlayNode.items",
+     "false",
+     2500
+    ],
+    [
+     "config.source::SettingOverlayNode.new#0",
+     "false",
+     916
+    ],
+    [
+     "config.source::SettingOverlayNode.position",
+     "false",
+     552
+    ],
+    [
+     "config.source::SettingOverlayNode.updated",
+     "false",
+     2824
+    ],
+    [
+     "config.source::SettingOverlaySlot.order",
+     "false",
+     260
+    ],
+    [
+     "config.source::Settings.index",
+     "false",
+     1188
+    ],
+    [
+     "config.source::Settings.new#0",
+     "false",
+     2276
+    ],
+    [
+     "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArrayCursor<Operand, Operand>.available",
+     "false",
+     144
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<@byte, @byte>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Flag, Flag>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.cursor",
+     "false",
+     196
+    ],
+    [
+     "core::ArraySequence<Operand, Operand>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<Option, Option>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<Option, Option>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<SettingKey, SettingKey>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ArraySequence<string, string>.item",
+     "false",
+     416
+    ],
+    [
+     "core::ArraySequence<string, string>.size",
+     "false",
+     84
+    ],
+    [
+     "core::ScalarOrder<string>.order",
+     "false",
+     456
+    ],
+    [
+     "encoding.utf::Utf8Encoded.bytes",
+     "false",
+     216
+    ],
+    [
+     "fs.file::File.close",
+     "false",
+     1476
+    ],
+    [
+     "fs.file::File.destroy",
+     "false",
+     172
+    ],
+    [
+     "fs.file::File.text",
+     "false",
+     1636
+    ],
+    [
+     "fs.file::FileEncoding.supported",
+     "false",
+     1412
+    ],
+    [
+     "fs.file::FileOpening.state",
+     "false",
+     1684
+    ],
+    [
+     "fs.file::FileText.content",
+     "false",
+     1480
+    ],
+    [
+     "fs.file::FileText.new#0",
+     "false",
+     1732
+    ],
+    [
+     "fs.file::NativeFileMode.code",
+     "false",
+     164
+    ],
+    [
+     "io.stdout::Stdout.write_bytes",
+     "false",
+     472
+    ],
+    [
+     "io.stdout::Stdout.writeln",
+     "false",
+     1600
+    ],
+    [
+     "json::Json.position",
+     "false",
+     1148
+    ],
+    [
+     "json::Json.text#1",
+     "false",
+     1784
+    ],
+    [
+     "json::ParsedJson.root",
+     "false",
+     1432
+    ],
+    [
+     "main",
+     "false",
+     11460
+    ]
+   ],
+   "per_unit": [
+    {
+     "symbol": "main",
+     "function": 0,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 2052,
+     "blocks": 500,
+     "block_parameters": 119,
+     "has_loop": true,
+     "emit": 7914141,
+     "codegen": 29437195
+    },
+    {
+     "symbol": "config.key::SettingKey.new#1",
+     "function": 45,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 469,
+     "blocks": 128,
+     "block_parameters": 46,
+     "has_loop": true,
+     "emit": 1362725,
+     "codegen": 6712013
+    },
+    {
+     "symbol": "cli.command::CliSpellings.names",
+     "function": 47,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 159,
+     "blocks": 40,
+     "block_parameters": 10,
+     "has_loop": false,
+     "emit": 422279,
+     "codegen": 2162288
+    },
+    {
+     "symbol": "cli.command::CliOptionName.new#0",
+     "function": 184,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 646,
+     "blocks": 187,
+     "block_parameters": 66,
+     "has_loop": true,
+     "emit": 1898045,
+     "codegen": 7034005
+    },
+    {
+     "symbol": "cli.command::CliCommand.new#0",
+     "function": 3,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1062,
+     "blocks": 266,
+     "block_parameters": 115,
+     "has_loop": true,
+     "emit": 3674437,
+     "codegen": 15121375
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.new#0",
+     "function": 69,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 763,
+     "blocks": 209,
+     "block_parameters": 77,
+     "has_loop": true,
+     "emit": 2535352,
+     "codegen": 10843329
+    },
+    {
+     "symbol": "core::ArraySequence<Option, Option>.size",
+     "function": 52,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 76462,
+     "codegen": 407351
+    },
+    {
+     "symbol": "core::ArraySequence<Flag, Flag>.size",
+     "function": 58,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 72924,
+     "codegen": 406881
+    },
+    {
+     "symbol": "core::ArraySequence<Operand, Operand>.size",
+     "function": 64,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 146128,
+     "codegen": 406455
+    },
+    {
+     "symbol": "core::ArraySequence<Option, Option>.item",
+     "function": 53,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 212099,
+     "codegen": 1142629
+    },
+    {
+     "symbol": "cli.command::CliAliasIndex.new#0",
+     "function": 289,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1273,
+     "blocks": 307,
+     "block_parameters": 138,
+     "has_loop": true,
+     "emit": 4226018,
+     "codegen": 18771995
+    },
+    {
+     "symbol": "collections.list::EmptyList<CliAliasSlot>.prefix",
+     "function": 372,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 36,
+     "blocks": 6,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 115378,
+     "codegen": 587909
+    },
+    {
+     "symbol": "collections.list::LinkedList<CliAliasSlot>.prefix",
+     "function": 421,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 62,
+     "blocks": 10,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 185688,
+     "codegen": 851648
+    },
+    {
+     "symbol": "collections.list::LinkedList<CliAliasSlot>.cursor",
+     "function": 417,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 36,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 113475,
+     "codegen": 595317
+    },
+    {
+     "symbol": "collections.iteration::CursorItems<CliAliasSlot>.cursor",
+     "function": 377,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 61555,
+     "codegen": 351576
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.available",
+     "function": 440,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 58004,
+     "codegen": 347304
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.item",
+     "function": 441,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 121563,
+     "codegen": 351473
+    },
+    {
+     "symbol": "collections.list::LinkedListCursor<CliAliasSlot>.successor",
+     "function": 442,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 54,
+     "blocks": 13,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 150621,
+     "codegen": 882389
+    },
+    {
+     "symbol": "collections.list::EmptyList<CliAliasSlot>.cursor",
+     "function": 368,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 28,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 98514,
+     "codegen": 546839
+    },
+    {
+     "symbol": "collections.list::EmptyListCursor<CliAliasSlot>.available",
+     "function": 412,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 58087,
+     "codegen": 346490
+    },
+    {
+     "symbol": "cli.command::CliAliasSlot.order",
+     "function": 367,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 190,
+     "blocks": 44,
+     "block_parameters": 11,
+     "has_loop": false,
+     "emit": 446190,
+     "codegen": 1850822
+    },
+    {
+     "symbol": "cli.command::CliSyntaxValidation.validate",
+     "function": 200,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 2907,
+     "blocks": 772,
+     "block_parameters": 297,
+     "has_loop": true,
+     "emit": 12370818,
+     "codegen": 43879253
+    },
+    {
+     "symbol": "collections.ordering::Ranked<int, SettingKey>.order",
+     "function": 291,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 61,
+     "blocks": 13,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 164743,
+     "codegen": 951200
+    },
+    {
+     "symbol": "config.key::SettingKey.order",
+     "function": 1,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 429,
+     "blocks": 119,
+     "block_parameters": 40,
+     "has_loop": true,
+     "emit": 1201921,
+     "codegen": 5884267
+    },
+    {
+     "symbol": "core::ArraySequence<string, string>.size",
+     "function": 13,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 142371,
+     "codegen": 407062
+    },
+    {
+     "symbol": "core::ArraySequence<string, string>.item",
+     "function": 14,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 80,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 209717,
+     "codegen": 1147314
+    },
+    {
+     "symbol": "config.source::SettingKeyIndex.new#0",
+     "function": 307,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 512,
+     "blocks": 124,
+     "block_parameters": 48,
+     "has_loop": true,
+     "emit": 1506197,
+     "codegen": 7119355
+    },
+    {
+     "symbol": "config.source::SettingIndexSlot.order",
+     "function": 383,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 9,
+     "block_parameters": 4,
+     "has_loop": false,
+     "emit": 107466,
+     "codegen": 622394
+    },
+    {
+     "symbol": "cli.command::CliTreeBudget.new#0",
+     "function": 79,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 393,
+     "blocks": 104,
+     "block_parameters": 32,
+     "has_loop": true,
+     "emit": 1119473,
+     "codegen": 5828513
+    },
+    {
+     "symbol": "core::ArraySequence<CliCommand, CliCommand>.cursor",
+     "function": 73,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 107457,
+     "codegen": 579192
+    },
+    {
+     "symbol": "core::ArrayCursor<CliCommand, CliCommand>.available",
+     "function": 202,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 34,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 108728,
+     "codegen": 580158
+    },
+    {
+     "symbol": "cli.arguments::ArgumentSnapshot.new#0",
+     "function": 112,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 444,
+     "blocks": 123,
+     "block_parameters": 42,
+     "has_loop": true,
+     "emit": 1359225,
+     "codegen": 6063375
+    },
+    {
+     "symbol": "core::ArraySequence<@byte, @byte>.size",
+     "function": 107,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 73232,
+     "codegen": 408017
+    },
+    {
+     "symbol": "core::ArraySequence<@byte, @byte>.item",
+     "function": 108,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 211608,
+     "codegen": 1148106
+    },
+    {
+     "symbol": "cli.arguments::ProcessArguments.strings",
+     "function": 11,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 448,
+     "blocks": 113,
+     "block_parameters": 33,
+     "has_loop": true,
+     "emit": 1385143,
+     "codegen": 5935979
+    },
+    {
+     "symbol": "cli.command::CliArgumentSnapshot.strings",
+     "function": 96,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 429,
+     "blocks": 113,
+     "block_parameters": 41,
+     "has_loop": true,
+     "emit": 1210641,
+     "codegen": 5978761
+    },
+    {
+     "symbol": "cli.command::CliParsing.new#0",
+     "function": 97,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 385,
+     "blocks": 51,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 863051,
+     "codegen": 3565087
+    },
+    {
+     "symbol": "cli.command::CliParsing.invocation",
+     "function": 98,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 616,
+     "blocks": 170,
+     "block_parameters": 56,
+     "has_loop": true,
+     "emit": 1939735,
+     "codegen": 8178053
+    },
+    {
+     "symbol": "cli.command::CliParsing.option",
+     "function": 228,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 3097,
+     "blocks": 783,
+     "block_parameters": 281,
+     "has_loop": true,
+     "emit": 9616933,
+     "codegen": 42283759
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.option_index",
+     "function": 390,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 382,
+     "blocks": 80,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 1029614,
+     "codegen": 3872477
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<string>.index",
+     "function": 445,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 85,
+     "blocks": 19,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 228262,
+     "codegen": 1203928
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<string>.search",
+     "function": 451,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 195,
+     "blocks": 50,
+     "block_parameters": 20,
+     "has_loop": true,
+     "emit": 647235,
+     "codegen": 2993312
+    },
+    {
+     "symbol": "core::ScalarOrder<string>.order",
+     "function": 452,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 98,
+     "blocks": 23,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 232026,
+     "codegen": 1189129
+    },
+    {
+     "symbol": "cli.command::CommandSyntax.flag_index",
+     "function": 391,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 370,
+     "blocks": 72,
+     "block_parameters": 20,
+     "has_loop": false,
+     "emit": 932772,
+     "codegen": 3766561
+    },
+    {
+     "symbol": "cli.command::CliParsing.value_option",
+     "function": 325,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 914,
+     "blocks": 239,
+     "block_parameters": 69,
+     "has_loop": true,
+     "emit": 2846969,
+     "codegen": 12583092
+    },
+    {
+     "symbol": "config.source::SettingEntry.new#0",
+     "function": 344,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 426,
+     "blocks": 116,
+     "block_parameters": 48,
+     "has_loop": true,
+     "emit": 1315113,
+     "codegen": 6082502
+    },
+    {
+     "symbol": "config.source::SettingOverlay.replaced",
+     "function": 343,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 353,
+     "blocks": 72,
+     "block_parameters": 19,
+     "has_loop": false,
+     "emit": 837261,
+     "codegen": 3817302
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.new#0",
+     "function": 403,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 270,
+     "blocks": 56,
+     "block_parameters": 18,
+     "has_loop": false,
+     "emit": 714605,
+     "codegen": 2692250
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.position",
+     "function": 317,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 127,
+     "blocks": 35,
+     "block_parameters": 12,
+     "has_loop": true,
+     "emit": 372240,
+     "codegen": 1665413
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.updated",
+     "function": 405,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 657,
+     "blocks": 130,
+     "block_parameters": 30,
+     "has_loop": false,
+     "emit": 1475068,
+     "codegen": 6912540
+    },
+    {
+     "symbol": "config.source::SettingOverlayBalance.node",
+     "function": 437,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 1053,
+     "blocks": 267,
+     "block_parameters": 66,
+     "has_loop": true,
+     "emit": 2797149,
+     "codegen": 12081097
+    },
+    {
+     "symbol": "cli.command::CliParsing.finish_operands",
+     "function": 231,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 933,
+     "blocks": 241,
+     "block_parameters": 105,
+     "has_loop": true,
+     "emit": 3138790,
+     "codegen": 13318529
+    },
+    {
+     "symbol": "core::ArraySequence<Operand, Operand>.cursor",
+     "function": 63,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 32,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 107509,
+     "codegen": 585351
+    },
+    {
+     "symbol": "core::ArrayCursor<Operand, Operand>.available",
+     "function": 195,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 34,
+     "blocks": 6,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 108293,
+     "codegen": 580371
+    },
+    {
+     "symbol": "config.source::SettingOverlay.entries",
+     "function": 234,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 241,
+     "blocks": 59,
+     "block_parameters": 18,
+     "has_loop": true,
+     "emit": 629842,
+     "codegen": 3233257
+    },
+    {
+     "symbol": "config.source::SettingOverlayNode.items",
+     "function": 346,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 532,
+     "blocks": 135,
+     "block_parameters": 52,
+     "has_loop": true,
+     "emit": 1627081,
+     "codegen": 7180389
+    },
+    {
+     "symbol": "config.source::SettingOverlaySlot.order",
+     "function": 217,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 80,
+     "blocks": 18,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 203533,
+     "codegen": 867206
+    },
+    {
+     "symbol": "config.source::Settings.new#0",
+     "function": 241,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 402,
+     "blocks": 110,
+     "block_parameters": 36,
+     "has_loop": true,
+     "emit": 1226088,
+     "codegen": 5700272
+    },
+    {
+     "symbol": "core::ArraySequence<SettingEntry, SettingEntry>.size",
+     "function": 236,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 74003,
+     "codegen": 408319
+    },
+    {
+     "symbol": "core::ArraySequence<SettingEntry, SettingEntry>.item",
+     "function": 237,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 212730,
+     "codegen": 1137592
+    },
+    {
+     "symbol": "config.source::SettingKeyIndex.valid",
+     "function": 354,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 470,
+     "blocks": 122,
+     "block_parameters": 41,
+     "has_loop": true,
+     "emit": 1374130,
+     "codegen": 6343998
+    },
+    {
+     "symbol": "cli.command::Invocation.option_key",
+     "function": 127,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 472,
+     "blocks": 118,
+     "block_parameters": 62,
+     "has_loop": true,
+     "emit": 1598609,
+     "codegen": 6793232
+    },
+    {
+     "symbol": "cli.command::Option::Spec.name",
+     "function": 263,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 11,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 60455,
+     "codegen": 356782
+    },
+    {
+     "symbol": "cli.command::Invocation.values",
+     "function": 126,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 431,
+     "blocks": 122,
+     "block_parameters": 33,
+     "has_loop": true,
+     "emit": 1151892,
+     "codegen": 5764106
+    },
+    {
+     "symbol": "config.source::Settings.index",
+     "function": 122,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 291,
+     "blocks": 60,
+     "block_parameters": 14,
+     "has_loop": false,
+     "emit": 688319,
+     "codegen": 3080060
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<SettingKey>.index",
+     "function": 358,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 85,
+     "blocks": 19,
+     "block_parameters": 5,
+     "has_loop": false,
+     "emit": 220718,
+     "codegen": 1210176
+    },
+    {
+     "symbol": "core::ArraySequence<SettingKey, SettingKey>.size",
+     "function": 257,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 19,
+     "blocks": 3,
+     "block_parameters": 2,
+     "has_loop": false,
+     "emit": 74096,
+     "codegen": 408131
+    },
+    {
+     "symbol": "collections.ordering::LowerBound<SettingKey>.search",
+     "function": 410,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 180,
+     "blocks": 47,
+     "block_parameters": 19,
+     "has_loop": true,
+     "emit": 598195,
+     "codegen": 2782043
+    },
+    {
+     "symbol": "core::ArraySequence<SettingKey, SettingKey>.item",
+     "function": 258,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 81,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 236318,
+     "codegen": 1132725
+    },
+    {
+     "symbol": "fs.file::FileOpening.state",
+     "function": 147,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 283,
+     "blocks": 76,
+     "block_parameters": 14,
+     "has_loop": true,
+     "emit": 734740,
+     "codegen": 3874038
+    },
+    {
+     "symbol": "fs.file::FileEncoding.supported",
+     "function": 274,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 285,
+     "blocks": 79,
+     "block_parameters": 23,
+     "has_loop": false,
+     "emit": 728405,
+     "codegen": 3569783
+    },
+    {
+     "symbol": "fs.file::NativeFileMode.code",
+     "function": 278,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 54,
+     "blocks": 23,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 176898,
+     "codegen": 735250
+    },
+    {
+     "symbol": "fs.file::File.text",
+     "function": 28,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 382,
+     "blocks": 67,
+     "block_parameters": 16,
+     "has_loop": false,
+     "emit": 853006,
+     "codegen": 4136973
+    },
+    {
+     "symbol": "fs.file::FileText.new#0",
+     "function": 148,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 518,
+     "blocks": 88,
+     "block_parameters": 24,
+     "has_loop": false,
+     "emit": 1278887,
+     "codegen": 4865318
+    },
+    {
+     "symbol": "fs.file::FileText.content",
+     "function": 30,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 316,
+     "blocks": 64,
+     "block_parameters": 15,
+     "has_loop": false,
+     "emit": 715561,
+     "codegen": 3594491
+    },
+    {
+     "symbol": "json::ParsedJson.root",
+     "function": 35,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 273,
+     "blocks": 50,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 594518,
+     "codegen": 3016300
+    },
+    {
+     "symbol": "json::Json.position",
+     "function": 175,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 216,
+     "blocks": 54,
+     "block_parameters": 12,
+     "has_loop": false,
+     "emit": 555705,
+     "codegen": 2720993
+    },
+    {
+     "symbol": "json::Json.text#1",
+     "function": 43,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 365,
+     "blocks": 79,
+     "block_parameters": 17,
+     "has_loop": false,
+     "emit": 883025,
+     "codegen": 4191625
+    },
+    {
+     "symbol": "io.stdout::Stdout.writeln",
+     "function": 40,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 266,
+     "blocks": 74,
+     "block_parameters": 28,
+     "has_loop": true,
+     "emit": 762533,
+     "codegen": 4240892
+    },
+    {
+     "symbol": "encoding.utf::Utf8Encoded.bytes",
+     "function": 49,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 33,
+     "blocks": 9,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 106203,
+     "codegen": 623223
+    },
+    {
+     "symbol": "io.stdout::Stdout.write_bytes",
+     "function": 172,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 92,
+     "blocks": 21,
+     "block_parameters": 6,
+     "has_loop": false,
+     "emit": 225309,
+     "codegen": 1194076
+    },
+    {
+     "symbol": "fs.file::File.close",
+     "function": 24,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 310,
+     "blocks": 64,
+     "block_parameters": 14,
+     "has_loop": false,
+     "emit": 705190,
+     "codegen": 3571310
+    },
+    {
+     "symbol": "fs.file::File.destroy",
+     "function": 22,
+     "closure": false,
+     "version": "ordinary",
+     "clif": 27,
+     "blocks": 9,
+     "block_parameters": 3,
+     "has_loop": false,
+     "emit": 93840,
+     "codegen": 573487
+    }
+   ],
+   "fit_emit": {
+    "a": -166814.10036828648,
+    "b": 3582.53675457002,
+    "r2": 0.9679508372225709,
+    "n": 83
+   },
+   "fit_codegen": {
+    "a": -244912.34532918036,
+    "b": 14129.60145302351,
+    "r2": 0.9897165123059165,
+    "n": 83
+   },
+   "fit_codegen_loop_True": {
+    "a": -275865.3655284811,
+    "b": 14332.66681352568,
+    "r2": 0.9926021496021804,
+    "n": 30
+   },
+   "fit_codegen_loop_False": {
+    "a": 278158.9836245498,
+    "b": 9839.540821986437,
+    "r2": 0.9873452282253874,
+    "n": 53
+   },
+   "passes": {
+    "Register allocation": {
+     "instructions": 184846346,
+     "share": 0.4681375842859317
+    },
+    "Egraph based optimizations": {
+     "instructions": 84141955,
+     "share": 0.21309597080591236
+    },
+    "VCode lowering": {
+     "instructions": 38679380,
+     "share": 0.09795850395050591
+    },
+    "Compilation passes": {
+     "instructions": 32919216,
+     "share": 0.08337044571509568
+    },
+    "VCode emission": {
+     "instructions": 28160538,
+     "share": 0.07131872778005675
+    },
+    "Dominator tree": {
+     "instructions": 7597299,
+     "share": 0.019240743882261675
+    },
+    "Control flow graph": {
+     "instructions": 7390811,
+     "share": 0.018717797145169923
+    },
+    "Remove constant phi-nodes": {
+     "instructions": 6756858,
+     "share": 0.01711226242731935
+    },
+    "Loop analysis": {
+     "instructions": 1764175,
+     "share": 0.004467908836875973
+    },
+    "VCode emission finalization": {
+     "instructions": 1419794,
+     "share": 0.0035957374745382315
+    },
+    "Remove unreachable blocks": {
+     "instructions": 1178372,
+     "share": 0.0029843176963324012
+    }
+   }
+  }
+ }
+}

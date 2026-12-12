@@ -48,6 +48,15 @@ fn every_runtime_helper_runs() {
     let (dev, _, _) = helpers_with("main", &[], &[("OKKAMA_DEV", "runtime"), ("OKKAMA_DEV_OUT", out.to_str().unwrap())]);
     let _ = std::fs::remove_dir_all(&out);
     seen.extend(dev);
+    // #1186: builders take their site's learned room by default (`builder_learned`); `builder_new` is the path
+    // with the hints off.
+    let (plain_builders, _, _) = helpers_with("main", &[], &[("SPARROW_CORE_BUILDER_HINTS", "0")]);
+    seen.extend(plain_builders);
+    // #1404: the per-call entry counter is emitted only for its own diagnostic run, OKKAMA_DEV=jit-calls.
+    let calls_out = std::env::temp_dir().join(format!("okkama-helpers-calls-{}", std::process::id()));
+    let (calls, _, _) = helpers_with("main", &[], &[("OKKAMA_DEV", "jit-calls"), ("OKKAMA_DEV_OUT", calls_out.to_str().unwrap())]);
+    let _ = std::fs::remove_dir_all(&calls_out);
+    seen.extend(calls);
     let missing: Vec<&str> = sparrow_core::jit::HELPERS
         .iter()
         .map(|(name, _)| *name)

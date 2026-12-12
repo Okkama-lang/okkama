@@ -203,6 +203,9 @@ pub struct ObjectInfo<'a> {
     pub params: Vec<ParamId>,
     pub fields: Vec<FieldInfo<'a>>,
     pub ctors: Vec<CtorInfo<'a>>,
+    /// A constructor was refused, or none was declared, with its own error: a construction no constructor fits
+    /// is that error's echo and is not reported again (#1463).
+    pub ctors_refused: bool,
     pub methods: Vec<MethodInfo<'a>>,
     /// Роли объекта с аргументами (в терминах параметров объекта).
     pub does: Vec<(RoleId, Vec<Ty>)>,
@@ -446,7 +449,6 @@ impl<'a> Registry<'a> {
         Self::build_mode(sources, roots, false)
     }
 
-    /// `test_mode` — тесты корня регистрируются, `Role.fake()` доступен.
     /// Where the `...` stub at `span` of `module` is (#1402): the file as diagnostics name it and the one-based
     /// line. Without the module's text (a caller that lowers a bare tree) the module path stands for the file and
     /// the line is 0.
@@ -467,6 +469,7 @@ impl<'a> Registry<'a> {
         found.into_iter().map(|(module, span)| self.unimplemented_site(module, span)).collect()
     }
 
+    /// `test_mode` — тесты корня регистрируются, `Role.fake()` доступен.
     pub fn build_mode(
         sources: Vec<SourceModule<'a>>,
         roots: usize,
@@ -612,26 +615,35 @@ impl<'a> Registry<'a> {
     }
 
     /// Why a key object's field or a key variant's payload of type `ty` cannot be part of a key (#289).
-    fn key_part_problem(&self, ty: &Ty, visiting: &mut Vec<ObjectId>) -> Option<String> {
+    /// `visiting` is the walk's path from the key type, carried across every object and variant hop (#1461).
+    fn key_part_problem(&self, ty: &Ty, visiting: &mut Vec<Ty>) -> Option<String> {
         if ty.is_map_key() || matches!(ty, Ty::Byte | Ty::Error) {
             return None;
         }
         match ty {
             Ty::Object(..) => self.object_key_problem(ty, visiting),
-            Ty::Variant(..) => self.variant_key_problem(ty, &mut Vec::new()),
+            Ty::Variant(..) => self.variant_key_problem(ty, visiting),
             other => Some(format!("{} is not a key type", self.type_name(other))),
         }
     }
 
+    /// Whether the key walk stops at `ty` without a verdict of its own (#1461): `ty` is on the path, so the
+    /// frame that met it first decides; or the path grew past what a declaration can reach. A walk only grows
+    /// that far through a recursive variant that grows its type arguments, which `check_variant_recursion`
+    /// refuses with its own message.
+    fn key_walk_ends(ty: &Ty, visiting: &[Ty]) -> bool {
+        visiting.contains(ty) || visiting.len() > 1024 || ty.depth_up_to(MAX_TYPE_DEPTH) > MAX_TYPE_DEPTH
+    }
+
     /// Why the variant `ty` cannot be a map key (#289): it can when every payload of every case is a key type.
-    /// A variant that holds itself is a key like any other: its values are finite trees, and `visiting` ends the
-    /// walk at a declaration already being checked with the same arguments. A payload that is a type parameter
-    /// is left to the parameter's own key check (#242).
+    /// A variant that holds itself is a key like any other, directly or through objects (#1461): its values are
+    /// finite trees, and the walk ends at a type already on its path. A payload that is a type parameter is left
+    /// to the parameter's own key check (#242).
     fn variant_key_problem(&self, ty: &Ty, visiting: &mut Vec<Ty>) -> Option<String> {
         let Ty::Variant(id, args) = ty else {
-            return self.key_part_problem(ty, &mut Vec::new());
+            return self.key_part_problem(ty, visiting);
         };
-        if visiting.contains(ty) {
+        if Self::key_walk_ends(ty, visiting) {
             return None;
         }
         visiting.push(ty.clone());
@@ -642,8 +654,7 @@ impl<'a> Registry<'a> {
                 let field_ty = field.subst(&env);
                 let inner = match &field_ty {
                     Ty::Param(_) => None,
-                    Ty::Variant(..) => self.variant_key_problem(&field_ty, visiting),
-                    other => self.key_part_problem(other, &mut Vec::new()),
+                    other => self.key_part_problem(other, visiting),
                 };
                 inner.map(|inner| format!("case \"{case}\" field \"{name}\" ({}): {inner}", self.type_name(&field_ty)))
             })
@@ -832,12 +843,22 @@ impl<'a> Registry<'a> {
         found
     }
 
-    fn object_key_problem(&self, ty: &Ty, visiting: &mut Vec<ObjectId>) -> Option<String> {
+    /// Why the value object `ty` cannot be a map key: its fields are not all keys. An object met again with only
+    /// objects on the path since — a field of its own type, directly or through other objects — has no finite
+    /// value ("contains itself"). Met again through a variant, it is a recursive variant's payload, and is a key
+    /// as that variant is (#1461).
+    fn object_key_problem(&self, ty: &Ty, visiting: &mut Vec<Ty>) -> Option<String> {
         let Ty::Object(id, args) = ty else {
             return Some(format!("{} is not a key type", self.type_name(ty)));
         };
-        if visiting.contains(id) {
+        let same = |seen: &Ty| matches!(seen, Ty::Object(seen_id, _) if seen_id == id);
+        if let Some(at) = visiting.iter().rposition(same)
+            && !visiting[at..].iter().any(|seen| matches!(seen, Ty::Variant(..)))
+        {
             return Some(format!("{} contains itself", self.type_name(ty)));
+        }
+        if Self::key_walk_ends(ty, visiting) {
+            return None;
         }
         let info = &self.objects[id.0];
         if info.destroy.is_some() {
@@ -850,7 +871,7 @@ impl<'a> Registry<'a> {
             return Some(format!("{} is held by the runtime and compares by identity", self.type_name(ty)));
         }
         let env: Vec<(ParamId, Ty)> = info.params.iter().copied().zip(args.iter().cloned()).collect();
-        visiting.push(*id);
+        visiting.push(ty.clone());
         let problem = info.fields.iter().find_map(|field| {
             let field_ty = field.ty.subst(&env);
             let fits = field_ty.is_map_key() || matches!(field_ty, Ty::Byte | Ty::Error);
@@ -858,11 +879,8 @@ impl<'a> Registry<'a> {
                 return None;
             }
             match &field_ty {
-                Ty::Object(..) => self
-                    .object_key_problem(&field_ty, visiting)
-                    .map(|inner| format!("field \"{}\" ({}): {inner}", field.name, self.type_name(&field_ty))),
-                Ty::Variant(..) => self
-                    .variant_key_problem(&field_ty, &mut Vec::new())
+                Ty::Object(..) | Ty::Variant(..) => self
+                    .key_part_problem(&field_ty, visiting)
                     .map(|inner| format!("field \"{}\" ({}): {inner}", field.name, self.type_name(&field_ty))),
                 other => Some(format!("field \"{}\" is {}", field.name, self.type_name(other))),
             }
@@ -1060,6 +1078,7 @@ impl<'a> Registry<'a> {
                 params: Vec::new(),
                 fields: Vec::new(),
                 ctors: Vec::new(),
+                ctors_refused: false,
                 methods: methods.into_iter().map(getter).collect(),
                 does: vec![(RoleId(0), Vec::new())],
                 destroy: None,
@@ -1169,6 +1188,7 @@ impl<'a> Registry<'a> {
                         params,
                         fields: Vec::new(),
                         ctors: Vec::new(),
+                        ctors_refused: false,
                         methods: Vec::new(),
                         does: Vec::new(),
                         destroy: None,
@@ -1887,14 +1907,8 @@ impl<'a> Registry<'a> {
             if arg.is_error() || matches!(arg, Ty::Param(_)) {
                 continue;
             }
-            if !self.assignable(arg, &required) {
-                let message = format!(
-                    "Generic parameter \"{}\" for object \"{}\" has type {}, which does not satisfy {}",
-                    self.params[param.0].name,
-                    self.objects[id.0].name,
-                    self.type_name(arg),
-                    self.type_name(&required)
-                );
+            if !self.satisfies_bound(arg, &required) {
+                let message = self.bound_refusal(self.current, *param, *id, arg, &required);
                 self.error(span, message);
             }
         }
@@ -2123,10 +2137,13 @@ impl<'a> Registry<'a> {
 
     /// Payload error enum — значения, которые `text()` умеет показать: строки,
     /// числа, `bool`, enum (в том числе другие ошибки) с такими же payload.
+    /// The error enum itself, met again in its payloads, is not judged here: a recursive error enum is refused
+    /// once, by `check_variant_recursion` (#1463).
     fn check_error_payloads(&mut self) {
-        fn shown(reg: &Registry<'_>, ty: &Ty, depth: usize) -> bool {
+        fn shown(reg: &Registry<'_>, ty: &Ty, depth: usize, this: EnumId) -> bool {
             match ty {
                 Ty::Str | Ty::Int | Ty::Byte | Ty::Float | Ty::Rat | Ty::Bool | Ty::Enum(_) => true,
+                Ty::Variant(id, _) if *id == this => true,
                 Ty::Variant(id, args) if depth < 64 => {
                     let decl = &reg.enums[id.0];
                     let env: Vec<(ParamId, Ty)> =
@@ -2134,7 +2151,7 @@ impl<'a> Registry<'a> {
                     decl.payloads
                         .iter()
                         .flatten()
-                        .all(|(_, field)| shown(reg, &field.subst(&env), depth + 1))
+                        .all(|(_, field)| shown(reg, &field.subst(&env), depth + 1, this))
                 }
                 Ty::Error => true,
                 _ => false,
@@ -2146,7 +2163,7 @@ impl<'a> Registry<'a> {
             }
             let decl = self.enums[index].clone();
             for (field, ty) in decl.payloads.iter().flatten() {
-                if !shown(self, ty, 0) {
+                if !shown(self, ty, 0, EnumId(index)) {
                     self.current = decl.module;
                     let message = format!(
                         "Payload \"{field}\" of error enum \"{}\" has type {}; error payloads are limited to string, int, byte, float, rat, bool and enums with such payloads",
@@ -2390,6 +2407,38 @@ impl<'a> Registry<'a> {
         }
     }
 
+    /// A native the runtime's table does not name is an extension's (#1463): its types are those of the
+    /// extension ABI 1, which has no `any`. Refused here, at the declaration; the binder's refusal at load stays
+    /// as the backstop for an SPB made elsewhere.
+    fn check_extension_any(&mut self, module: usize, decl: &ast::NativeActionDecl, params: &[(String, Ty)], result: Option<&Ty>) {
+        let symbol = format!(
+            "{}@{}::{}/{}",
+            self.modules[module].name,
+            self.modules[module].program.module.major(),
+            decl.name.text,
+            params.len()
+        );
+        if okkama_sparrow::abi::Native::resolve(&symbol).is_some() {
+            return;
+        }
+        let name = &decl.name.text;
+        for (param, (_, ty)) in decl.params.iter().zip(params) {
+            if mentions_any(ty) {
+                let message = format!(
+                    "Extension native \"{name}\": parameter \"{}\" is {}, and extension ABI 1 has no any",
+                    param.name.text,
+                    self.type_name(ty)
+                );
+                self.error(param.name.span, message);
+            }
+        }
+        if let Some(ty) = result.filter(|ty| mentions_any(ty)) {
+            let message =
+                format!("Extension native \"{name}\": the result is {}, and extension ABI 1 has no any", self.type_name(ty));
+            self.error(decl.result.span(), message);
+        }
+    }
+
     fn collect_signatures(&mut self, module: usize) {
         let program = self.modules[module].program;
         let root = self.is_root(module);
@@ -2435,6 +2484,7 @@ impl<'a> Registry<'a> {
                             ),
                         );
                     }
+                    self.check_extension_any(module, decl, &params, result.as_ref());
                     let native = &mut self.natives[index];
                     native.params = params;
                     native.variadic = variadic;
@@ -2755,6 +2805,7 @@ impl<'a> Registry<'a> {
                 decl.name.span,
                 format!("Object \"{name}\" must declare a constructor"),
             );
+            self.objects[id.0].ctors_refused = true;
         }
         let mut ctors: Vec<CtorInfo<'a>> = Vec::new();
         for ctor in &ctor_decls {
@@ -2772,6 +2823,7 @@ impl<'a> Registry<'a> {
                     ),
                 };
                 self.error(ctor.name.span, message);
+                self.objects[id.0].ctors_refused = true;
                 continue;
             }
             let shape = match &ctor.form {
@@ -2815,6 +2867,7 @@ impl<'a> Registry<'a> {
                         indices.push(index);
                     }
                     if !valid {
+                        self.objects[id.0].ctors_refused = true;
                         continue;
                     }
                     if body.is_none() {
@@ -2844,6 +2897,7 @@ impl<'a> Registry<'a> {
                                     ),
                                 ),
                             }
+                            self.objects[id.0].ctors_refused = true;
                             continue;
                         }
                     }
@@ -3342,6 +3396,7 @@ impl<'a> Registry<'a> {
                 params,
                 fields,
                 ctors: Vec::new(),
+                ctors_refused: false,
                 methods,
                 does,
                 destroy: None,
@@ -3533,6 +3588,33 @@ impl<'a> Registry<'a> {
             ),
             _ => false,
         }
+    }
+
+    /// A type argument meets its parameter's role bound (§6.5, #1456). A concrete type meets it by doing the
+    /// role, a parameter through its own bound. A role type meets it only by being that role: a role declares no
+    /// other roles, and that some object of the program does both roles says nothing about the object behind a
+    /// given value. Narrowing (§12.1) is a checked conversion of a value, never evidence for a bound.
+    pub fn satisfies_bound(&self, arg: &Ty, bound: &Ty) -> bool {
+        match arg {
+            Ty::Role(..) => arg == bound || bound.is_error(),
+            Ty::Successor(inner) => self.satisfies_bound(inner, bound),
+            _ => self.assignable(arg, bound),
+        }
+    }
+
+    /// The diagnostic of a type argument that does not meet its parameter's bound, in module `module`.
+    pub fn bound_refusal(&self, module: usize, param: ParamId, object: ObjectId, arg: &Ty, bound: &Ty) -> String {
+        let (name, owner) = (&self.params[param.0].name, &self.objects[object.0].name);
+        let role = matches!(arg, Ty::Role(..));
+        let (arg, bound) = (self.type_name_in(module, arg), self.type_name_in(module, bound));
+        let mut message =
+            format!("Generic parameter \"{name}\" for object \"{owner}\" has type {arg}, which does not satisfy {bound}");
+        if role {
+            message.push_str(&format!(
+                ": role {arg} is not {bound}; that some object does both roles does not make every {arg} a {bound}"
+            ));
+        }
+        message
     }
 
     /// Действия роли с подставленными аргументами.
@@ -3802,6 +3884,18 @@ fn overload_twin<'m, 'a>(methods: &'m [MethodInfo<'a>], method: &MethodInfo<'_>)
 
 /// Does a value of `ty` hold an action value anywhere: also under the type
 /// arguments of an enum or a cap and inside a Future (#987).
+/// Whether `ty` is `any` or is made of it (#1463).
+fn mentions_any(ty: &Ty) -> bool {
+    match ty {
+        Ty::Any => true,
+        Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => mentions_any(inner),
+        Ty::Future(Some(inner)) => mentions_any(inner),
+        Ty::Map(key, value) => mentions_any(key) || mentions_any(value),
+        Ty::Object(_, args) | Ty::Role(_, args) | Ty::Variant(_, args) | Ty::Cap(_, args, _) => args.iter().any(mentions_any),
+        _ => false,
+    }
+}
+
 fn contains_action(ty: &Ty) -> bool {
     match ty {
         Ty::Action(_) => true,

@@ -18,7 +18,23 @@ fn args(ty: &Type) -> syn::Result<(String, Vec<&Type>)> {
     };
     Ok((last.ident.to_string(), types))
 }
+/// #1300: the SDK's large-byte types (a retained view, a host-adopted block). Their names belong to the SDK since
+/// 0.1.1: a state may not take them, and a path to another type of the same name is refused.
+const SDK_BYTE_TYPES: [&str; 2] = ["HeldBytes", "HostBytes"];
+
+/// `ty`, if it is one of `SDK_BYTE_TYPES`, is written bare or as `okkama_ext::Name`; any other path ending in the name
+/// (`my_crate::HeldBytes`) is another type, which the macros would otherwise read as the SDK's.
+fn sdk_byte_type_path(ty: &Type) -> syn::Result<()> {
+    let Type::Path(p) = ty else { return Ok(()) };
+    let segments: Vec<String> = p.path.segments.iter().map(|s| s.ident.to_string()).collect();
+    let Some(last) = segments.last().filter(|last| SDK_BYTE_TYPES.contains(&last.as_str())) else { return Ok(()) };
+    let sdk = p.qself.is_none() && (segments.len() == 1 || (segments.len() == 2 && segments[0] == "okkama_ext"));
+    if sdk { Ok(()) } else {
+        Err(error(ty, &format!("`{last}` belongs to okkama_ext (since 0.1.1): write `{last}` or `okkama_ext::{last}`, or rename this type")))
+    }
+}
 fn signature(ty: &Type) -> syn::Result<String> {
+    sdk_byte_type_path(ty)?;
     match ty {
         Type::Reference(r) => signature(&r.elem),
         Type::Slice(s) if matches!(&*s.elem, Type::Path(p) if p.path.is_ident("u8")) => Ok("@byte".into()),
@@ -31,6 +47,8 @@ fn signature(ty: &Type) -> syn::Result<String> {
             Ok(match name.as_str() {
                 "i64" | "BigInt" => "int".into(), "f64" => "float".into(), "bool" => "bool".into(),
                 "u8" => "byte".into(), "char" => "char".into(), "str" | "String" => "string".into(),
+                // #1300: the SDK's large-byte types (a retained view, a host-adopted block).
+                "HeldBytes" | "HostBytes" => "@byte".into(),
                 "Vec" => format!("@{}", signature(types[0])?),
                 "BTreeMap" => format!("%{}:{}", signature(types[0])?, signature(types[1])?),
                 "Option" => {
@@ -59,7 +77,7 @@ fn state_types<'a>(ty: &'a Type, out: &mut Vec<&'a Type>) {
         Type::Path(_) => {
             let Ok((name, types)) = args(ty) else { return };
             match name.as_str() {
-                "i64" | "BigInt" | "f64" | "bool" | "u8" | "char" | "str" | "String" => {}
+                "i64" | "BigInt" | "f64" | "bool" | "u8" | "char" | "str" | "String" | "HeldBytes" | "HostBytes" => {}
                 "Vec" | "Option" | "Shared" | "BTreeMap" => types.iter().for_each(|inner| state_types(inner, out)),
                 "Result" => types.iter().take(1).for_each(|inner| state_types(inner, out)),
                 _ => out.push(ty),
@@ -397,6 +415,10 @@ fn expand_extension(Extension { module, functions, states }: Extension) -> proc_
     if !module.value().split('/').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
         return error(module, "invalid extension module path").into_compile_error();
     }
+    // #1300: a state may not take the name of an SDK type.
+    if let Some(state) = states.iter().find(|state| SDK_BYTE_TYPES.contains(&state.to_string().as_str())) {
+        return error(state, &format!("`{state}` belongs to okkama_ext (since 0.1.1) and cannot name a state; rename the state")).into_compile_error();
+    }
     // A raw name (`r#box`) is formatted without its `r#`, as `#[native]` names the macro.
     let exports: Vec<_> = functions.iter().map(|f| format_ident!("__okk_export_{}", f)).collect();
     let count = exports.len(); let state_count = states.len();
@@ -425,6 +447,15 @@ fn expand_extension(Extension { module, functions, states }: Extension) -> proc_
             name: ::core::concat!(#module, "\0").as_ptr().cast(), exports: __OKK_EXPORTS.as_ptr(), export_count: #count as u32,
             states: __OKK_STATES.as_ptr(), state_count: #state_count as u32,
         };
+        /// Receives the extras of an Okkama host that offers them (#1321): the host calls it once, before any other
+        /// callback of this library; an older host never does. Always `OKK_OK`. See `okkama_ext::extras`.
+        ///
+        /// # Safety
+        /// Only the host calls it, with its extras table (okkama_ext.h).
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn okkama_extension_attach(__okk_extras: *const ::okkama_ext::__private::abi::okk_extras) -> u32 {
+            unsafe { ::okkama_ext::__private::attach(__okk_extras) }
+        }
     }
 }
 
@@ -436,7 +467,8 @@ mod tests {
         for (rust, abi) in [("i64", "int"), ("BigInt", "int"), ("f64", "float"), ("bool", "bool"), ("u8", "byte"), ("char", "char"),
             ("&str", "string"), ("String", "string"), ("&[u8]", "@byte"), ("Vec<u8>", "@byte"), ("Vec<Vec<i64>>", "@@int"),
             ("BTreeMap<String, Option<i64>>", "%string:?int"), ("Option<String>", "?string"), ("()", "void"),
-            ("&mut Counter", "Counter"), ("Shared<Image>", "Image"), ("Result<Image, Failure>", "Image")] {
+            ("&mut Counter", "Counter"), ("Shared<Image>", "Image"), ("Result<Image, Failure>", "Image"),
+            ("HeldBytes", "@byte"), ("okkama_ext::HostBytes", "@byte"), ("Result<HostBytes, Failure>", "@byte"), ("Option<HeldBytes>", "?@byte")] {
             assert_eq!(signature(&syn::parse_str::<Type>(rust).unwrap()).unwrap(), abi);
         }
     }
@@ -462,6 +494,17 @@ mod extension_tests {
         let tokens = expand_extension(syn::parse_quote!("greet/native", [add], states: [])).to_string();
         let at = tokens.find("pub static okkama_extension").expect(&tokens);
         assert!(tokens[..at].contains("# [doc = r\" The descriptor of this native extension"), "{tokens}");
+    }
+    /// #1321: `extension!` exports `okkama_extension_attach` under that exact (unmangled) name, documented like the
+    /// descriptor, and hands the host's table to the SDK.
+    #[test]
+    fn the_attach_export_is_generated_and_documented() {
+        let tokens = expand_extension(syn::parse_quote!("greet/native", [add], states: [])).to_string();
+        let at = tokens.find("pub unsafe extern \"C\" fn okkama_extension_attach (__okk_extras : * const :: okkama_ext :: __private :: abi :: okk_extras) -> u32")
+            .expect(&tokens);
+        let before = &tokens[tokens.find("pub static okkama_extension").unwrap()..at];
+        assert!(before.contains("# [doc = r\" Receives the extras of an Okkama host") && before.contains("# [unsafe (no_mangle)]"), "{tokens}");
+        assert!(tokens[at..].contains("unsafe { :: okkama_ext :: __private :: attach (__okk_extras) }"), "{tokens}");
     }
 }
 
@@ -582,5 +625,31 @@ mod bytes_tests {
         for attr in [quote!(bytes), quote!(bytes = a, bytes = b), quote!(shared, shared), quote!(size = held), quote!(owned)] {
             assert_eq!(message(attr.clone()), expected, "{attr}");
         }
+    }
+}
+
+#[cfg(test)]
+mod byte_type_tests {
+    use super::*;
+    /// #1300 (owner's naming, Fable's guards): the SDK's byte types only bare or under `okkama_ext::`, never another
+    /// path ending in their names, and never a state's name.
+    #[test]
+    fn sdk_byte_types_are_the_sdks_only() {
+        for good in ["HeldBytes", "okkama_ext::HeldBytes", "HostBytes", "Result<okkama_ext::HostBytes, Failure>"] {
+            assert_eq!(signature(&syn::parse_str::<Type>(good).unwrap()).unwrap(), "@byte", "{good}");
+        }
+        for bad in ["bytes::HeldBytes", "my::okkama_ext::HostBytes", "::other::HostBytes", "Option<serde::HeldBytes>"] {
+            let message = signature(&syn::parse_str::<Type>(bad).unwrap()).unwrap_err().to_string();
+            assert!(message.contains("belongs to okkama_ext (since 0.1.1)"), "{bad}: {message}");
+        }
+        let blocking = expand_native(quote!(blocking), syn::parse_quote!(fn f(value: other::HeldBytes) -> i64 { 0 }));
+        assert!(blocking.unwrap_err().to_string().contains("belongs to okkama_ext"));
+        for state in ["HeldBytes", "HostBytes"] {
+            let name = syn::Ident::new(state, proc_macro2::Span::call_site());
+            let tokens = expand_extension(syn::parse_quote!("bytes/native", [], states: [#name])).to_string();
+            assert!(tokens.contains("compile_error") && tokens.contains("cannot name a state"), "{tokens}");
+        }
+        // Other names, `Bytes` among them, are the extension's own as before.
+        assert_eq!(signature(&syn::parse_str::<Type>("Bytes").unwrap()).unwrap(), "Bytes");
     }
 }

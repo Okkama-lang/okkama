@@ -8,7 +8,12 @@ import "net/tcp" take TcpListening;
 import "net/ip" take IpAddress, IpVersion;
 import "url/value" take ParsedUrl;
 import "time/clock" take Timing, SystemClock, Instant;
-import "web/routing" take WebRoutes, Get, Post, Scope, Fallback, WebSocket, Around;
+import "web/routing" take WebRoutes, Get, Post, Scope, Fallback, WebSocket, Around, Files;
+import "fs/root" take FileRoot;
+import "fs/temp" take TemporaryDirectory;
+import "fs/directory" take Directory;
+import "fs/file" take File, FileMode;
+import "fs/path" take Path;
 import "web/around" take Compression;
 import "web/internal/request_log" take RequestLog, LoggedExchange;
 import "web/testing" take WebTestClient;
@@ -78,26 +83,15 @@ object WebApplication does Handling {
     has clock is Timing;
     has logger is Logger;
 
-    // Serves routes with the default policy. logger logs completed requests at
+    // Serves routes with policy (the default unless given), timing requests
+    // on clock (the system's unless given). logger logs completed requests at
     // info, or unhandled errors at error with their cause; omitted, it is silent.
     // Lines are "GET /notes?limit=5 200 0.412 ms", with an address field.
     WebApplication(
         routes is WebRoutes,
-        logger is Logger = Logger(name: "web", destination: DiscardingLogs())
-    ) {
-        self.routes = routes;
-        policy = ServerPolicy();
-        clock = SystemClock();
-        self.logger = logger;
-    }
-
-    // Serves routes with policy, timing requests on clock. logger has the same
-    // line, levels and address field as above; omitted, it logs nothing.
-    WebApplication(
-        routes is WebRoutes,
-        policy is ServerPolicy,
-        clock is Timing,
-        logger is Logger = Logger(name: "web", destination: DiscardingLogs())
+        policy is ServerPolicy = ServerPolicy(),
+        logger is Logger = Logger(name: "web", destination: DiscardingLogs()),
+        clock is Timing = SystemClock()
     ) {
         self.routes = routes;
         self.policy = policy;
@@ -793,4 +787,44 @@ async test "a request log line carries the status the server answers (#1270)" {
         test.ok(record::Entry::level == LogLevel.error);
         test.ok(record.has_cause());
     }
+}
+
+// #1460: an application made without a policy still times its requests on the
+// clock it is given.
+async test "a web application times requests on the clock it is given" {
+    let kept = CollectedLogs();
+    let clock = ManualClock(start: Instant(origin: Duration(seconds: 0.rat())));
+    defer clock.close();
+    let probe = RequestLogProbe(clock);
+    let app = WebApplication(
+        routes: WebRoutes(Post(path: "/notes", endpoint: probe.created)),
+        logger: Logger(name: "test.web", destination: kept),
+        clock: clock
+    );
+    let client = WebTestClient(app);
+    test.is((await client.post("/notes", TextBody(text: "")))::Head::code, 201);
+    test.is(kept.records().item(0)::Entry::message, "POST /notes 201 0.412 ms");
+}
+
+// #1460: Files dates its answers on the clock it is given.
+async test "files routes date their answers on the clock they are given" {
+    let scratch = TemporaryDirectory(
+        parent: Directory(path: Path(".")),
+        prefix: "web-files-clock-"
+    );
+    let base = scratch.path();
+    let page = File(path: base.child("site.css"), mode: FileMode.writing);
+    page.text().write("body{}");
+    page.close();
+    let root = FileRoot(directory: Directory(path: base));
+    let clock = ManualClock(start: Instant(origin: Duration(seconds: 1000000000.rat())));
+    defer clock.close();
+    let client = WebTestClient(
+        WebApplication(WebRoutes(Files(path: "/assets", root: root, clock: clock)))
+    );
+    let answer = await client.get("/assets/site.css");
+    test.is(answer::Head::code, 200);
+    test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");
+    root.close();
+    scratch.close();
 }

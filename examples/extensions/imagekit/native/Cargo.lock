@@ -146,7 +146,7 @@ dependencies = [
 
 [[package]]
 name = "okkama-ext"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "num-bigint",
  "okkama-ext-abi",
@@ -155,11 +155,11 @@ dependencies = [
 
 [[package]]
 name = "okkama-ext-abi"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "okkama-ext-macros"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",

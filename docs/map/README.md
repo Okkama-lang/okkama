@@ -18,7 +18,7 @@ The Wave CI fails when the generated maps are stale (`tools/map/gen.py --check`)
 ## Before starting a task (5 minutes, every time)
 
 1. **Read** state.md and decisions.md. For the area you will touch, read its pipeline.md row and its rules.md row.
-2. **Is it already done?** Run `git log --oneline -30 origin/release/065`, `grep -n '#NNN' CHANGELOG.md` and
+2. **Is it already done?** Run `git log --oneline -30 origin/release/0710`, `grep -n '#NNN' CHANGELOG.md` and
    `gh issue view NNN`. Check the parked branches in state.md.
 3. **Reproduce on the current tree**, with a binary built from it, at a known commit. The reference for behaviour
    is Sparrow built from the same tree, never an installed binary (LLM-GUIDE, parity rule). Throw away dumps and

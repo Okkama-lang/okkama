@@ -124,6 +124,10 @@ fn code(kind: Kind) -> char {
 struct Check<'a> {
     loaded: &'a Loaded,
     program: &'a Program,
+    /// #1404: the runtime cells by descriptor (an Atomic's, from the program's `Atomic.new_value` intrinsics, or an
+    /// Event), found once; None: asked of `Loaded` per instruction (`SPARROW_CORE_CONTRACT_CELLS=scan`, the A/B
+    /// switch: each question walks every function).
+    cells: Option<Vec<bool>>,
 }
 
 impl Check<'_> {
@@ -533,7 +537,13 @@ impl Check<'_> {
     /// Cells are laid out by the runtime, not by their declared fields: the
     /// program never constructs or reads them as plain objects.
     fn cells(&self, function: &Function) -> Result<(), String> {
-        let cell = |object: usize| self.loaded.atomic_value(object).is_some() || self.loaded.is_event(object);
+        let cell = |object: usize| match &self.cells {
+            Some(cells) => cells.get(object).copied().unwrap_or(false),
+            None => self.loaded.atomic_value(object).is_some() || self.loaded.is_event(object),
+        };
+        if self.cells.as_ref().is_some_and(|cells| !cells.contains(&true)) {
+            return Ok(());
+        }
         let of = |register: &okkama_sparrow::Register| self.object(function.registers[register.0 as usize]);
         for (pc, instruction) in function.code.iter().enumerate() {
             let touched = match instruction {
@@ -551,6 +561,7 @@ impl Check<'_> {
 
 /// Check every intrinsic function and cell use of `loaded`.
 pub fn check(loaded: &Loaded) -> Result<(), Error> {
+    let _instructions = okkama_devtrace::instruction_span!("core contracts");
     // The cases of a variant are consecutive objects: the JIT reads a case
     // number as the difference of descriptors (#290).
     for variant in &loaded.program.variants {
@@ -559,7 +570,22 @@ pub fn check(loaded: &Loaded) -> Result<(), Error> {
             return Err(Error(format!("Sparrow: variant {} has cases that are not consecutive objects", variant.name)));
         }
     }
-    let check = Check { loaded, program: &loaded.program };
+    let program = &loaded.program;
+    let cells = (crate::env_switch::choice("SPARROW_CORE_CONTRACT_CELLS", &["scan"]).map_err(Error)?.is_none()).then(|| {
+        let mut cells: Vec<bool> = (0..program.objects.len()).map(|object| loaded.is_event(object)).collect();
+        for function in &program.functions {
+            if let Some(intrinsic) = &function.intrinsic
+                && intrinsic.name == "okkama.atomic.Atomic.new_value"
+                && !function.params.is_empty()
+                && let Some(object) = intrinsic.objects.first()
+                && let Some(cell) = cells.get_mut(object.0 as usize)
+            {
+                *cell = true;
+            }
+        }
+        cells
+    });
+    let check = Check { loaded, program, cells };
     check.channels().map_err(|message| Error(format!("Sparrow: intrinsic contract: {message}")))?;
     for function in &loaded.program.functions {
         check
@@ -574,4 +600,67 @@ pub fn check(loaded: &Loaded) -> Result<(), Error> {
             })?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod cells_tests {
+    /// An `Atomic<int>` cell (made by its `new_value` intrinsic) read as a plain object, and a plain object read:
+    /// the cell is refused, found once from the program's intrinsics (#1404) as by the per-use scan.
+    const CELL: &str = r#"
+sparrow 20
+module "cells" "1.0.0"
+type t0 int
+type t1 object obj0
+type t2 object obj1
+object obj0 "Atomic<int>" {
+ field "value" t0
+}
+object obj1 "Plain" {
+ field "value" t0
+}
+function f0 "new_value" intrinsic "okkama.atomic.Atomic.new_value" [obj0] [] {
+    registers [t0]
+    params [r0]
+    result t1
+}
+function f1 "read" {
+ registers [t2, t0]
+ params [r0]
+ result t0
+ 0: obj.get r1, r0, 0
+ 1: ret r1
+}
+"#;
+
+    fn check(text: &str) -> Result<(), String> {
+        let program = okkama_sparrow::assemble(text).unwrap_or_else(|e| panic!("{e:?}"));
+        super::check(&crate::program::Loaded::new(program)).map_err(|e| e.0)
+    }
+
+    /// #1462: exercise the real environment reader without changing a live process's environment.
+    #[cfg(unix)]
+    #[test]
+    fn contract_cells_refuses_non_unicode_values() {
+        const CHILD: &str = "OKKAMA_TEST_CONTRACT_CELLS_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let error = check(CELL).unwrap_err();
+            assert!(error.contains("SPARROW_CORE_CONTRACT_CELLS: expected one of scan"), "{error}");
+            return;
+        }
+        use std::os::unix::ffi::OsStringExt;
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "contracts::cells_tests::contract_cells_refuses_non_unicode_values", "--nocapture"])
+            .env(CHILD, "1")
+            .env("SPARROW_CORE_CONTRACT_CELLS", std::ffi::OsString::from_vec(vec![0xff]))
+            .output().unwrap();
+        assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    }
+
+    #[test]
+    fn a_runtime_cell_read_as_a_plain_object_is_refused() {
+        assert_eq!(check(CELL), Ok(()));
+        let refused = CELL.replace("registers [t2, t0]", "registers [t1, t0]");
+        let error = check(&refused).unwrap_err();
+        assert!(error.contains("@read") && error.contains("accesses a runtime cell as a plain object"), "{error}");
+    }
 }

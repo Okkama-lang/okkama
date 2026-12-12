@@ -47,6 +47,16 @@ struct Probe {
     prepare_status: u32,
     complete_status: u32,
     fault: u32,
+    /// #1289: execute registers with the host's `cancel_watch` and leaves when told.
+    watch: bool,
+    watching: AtomicBool,
+    notified: AtomicUsize,
+    notified_on: std::sync::Mutex<Option<std::thread::ThreadId>>,
+}
+unsafe extern "C" fn notified(data: *mut c_void) {
+    let probe = unsafe { &*data.cast::<Probe>() };
+    *probe.notified_on.lock().unwrap() = Some(std::thread::current().id());
+    probe.notified.fetch_add(1, Ordering::SeqCst);
 }
 thread_local! { static PROBE: std::cell::RefCell<Arc<Probe>> = std::cell::RefCell::new(Arc::new(Probe::default())); }
 fn probe() -> Arc<Probe> { PROBE.with(|p| p.borrow().clone()) }
@@ -187,11 +197,19 @@ unsafe extern "C" fn execute(p: *mut c_void, cancel: *const okk_cancel) {
     job.executed = true;
     job.probe.wrong_thread.fetch_or(job.vm == std::thread::current().id(), Ordering::SeqCst);
     job.probe.executed.fetch_add(1, Ordering::SeqCst);
+    let extras = crate::ext::extras();
+    if job.probe.watch {
+        let data = Arc::as_ptr(&job.probe).cast_mut().cast();
+        assert_eq!(unsafe { extras.cancel_watch.unwrap()(cancel, Some(notified), data) }, OKK_OK);
+        job.probe.watching.store(true, Ordering::SeqCst);
+    }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !job.probe.leave.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
-        if unsafe { ((*cancel).cancelled)(cancel) } == 1 { job.probe.cancelled.store(true, Ordering::SeqCst); }
+    while !job.probe.leave.load(Ordering::SeqCst) && std::time::Instant::now() < deadline
+        && !(job.probe.watch && job.probe.notified.load(Ordering::SeqCst) > 0) {
+        if !job.probe.watch && unsafe { ((*cancel).cancelled)(cancel) } == 1 { job.probe.cancelled.store(true, Ordering::SeqCst); }
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
+    if job.probe.watch { unsafe { extras.cancel_unwatch.unwrap()(cancel) }; }
     job.returned = true;
     job.probe.returned.store(true, Ordering::SeqCst);
 }
@@ -757,4 +775,62 @@ function f0 "nothing" async native "async_ext@0::nothing/0" {
     assert_eq!(r.run_function_with(0, &[], 1 << 24).unwrap(), crate::word::UNBOUND);
     drop(r);
     assert_eq!(NULL_DROPS.load(Ordering::SeqCst), 1);
+}
+
+/// #1289: an execute told through `cancel_watch` instead of polling. A task cancellation tells it at once, on the VM
+/// thread, inside `cancel`; teardown tells a call that still runs, on the dropping thread; a run interruption tells
+/// it from the host's ticker. Each time execute leaves by itself, without `leave`.
+#[test]
+fn ext_async_cancel_watch_is_told_by_cancellation_teardown_and_interruption() {
+    let watching = || install(Probe { watch: true, ..Default::default() });
+    // Task cancellation.
+    let p = watching();
+    let mut r = runtime();
+    let (key, id) = start_job(&mut r);
+    wait_for(|| p.watching.load(Ordering::SeqCst));
+    assert!(cancel(&mut r, id));
+    assert_eq!(p.notified.load(Ordering::SeqCst), 1, "told inside cancel");
+    assert_eq!(*p.notified_on.lock().unwrap(), Some(std::thread::current().id()));
+    let Start::Raise(failure) = finish(&mut r, key, id) else { panic!("cancel outcome"); };
+    assert!(matches!(r.failure(failure).unwrap().kind, crate::runtime::FailureKind::Cancelled));
+    drop(r);
+    assert_eq!(p.notified.load(Ordering::SeqCst), 1);
+    assert!(!p.leave.load(Ordering::SeqCst));
+    assert_clean(&p, 1, 0);
+    // Teardown with the call running.
+    let p = watching();
+    let mut r = runtime();
+    start_job(&mut r);
+    wait_for(|| p.watching.load(Ordering::SeqCst));
+    drop(r);
+    wait_for(|| p.dropped.load(Ordering::SeqCst) == 1);
+    assert_eq!(p.notified.load(Ordering::SeqCst), 1);
+    assert_eq!(*p.notified_on.lock().unwrap(), Some(std::thread::current().id()));
+    assert_clean(&p, 1, 0);
+    // A run interruption: the ticker.
+    let _serial = super::native_ext::TICKER_SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let p = watching();
+    let mut r = runtime();
+    r.limits.interrupt = Some(Arc::new(AtomicBool::new(false)));
+    let (key, id) = start_job(&mut r);
+    wait_for(|| p.watching.load(Ordering::SeqCst));
+    r.limits.option("--timeout", "0.01").unwrap();
+    wait_for(|| p.notified.load(Ordering::SeqCst) == 1);
+    assert_ne!(*p.notified_on.lock().unwrap(), Some(std::thread::current().id()));
+    assert!(cancel(&mut r, id));
+    assert!(matches!(finish(&mut r, key, id), Start::Raise(_)));
+    drop(r);
+    assert_eq!(p.notified.load(Ordering::SeqCst), 1);
+    assert_clean(&p, 1, 0);
+}
+
+/// `OKKAMA_EXT_CANCEL_WATCH` (default on) decides what the host offers; the table a test process sees has both
+/// entries unless the switch is off.
+#[test]
+fn ext_async_the_host_offers_cancel_watch_in_revision_1() {
+    let extras = crate::ext::extras();
+    assert!(extras.revision >= 1);
+    assert_eq!(extras.size as usize, std::mem::size_of::<okk_extras>());
+    let offered = crate::env_switch::enabled_or("OKKAMA_EXT_CANCEL_WATCH", true);
+    assert_eq!((extras.cancel_watch.is_some(), extras.cancel_unwatch.is_some()), (offered, offered));
 }

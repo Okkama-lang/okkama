@@ -4,8 +4,499 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## ext declare refuses `any`; the environment snapshot is UTF-8 only (#1467, 2026-12-12; settled by me)
+
+- `okkama ext declare` refuses an export that takes or returns `any` at any depth, with the compiler's #1463 reason
+  (`Extension native "opaque": parameter "value" is any, and extension ABI 1 has no any`), as it already refuses
+  invalid parameter names: the command never writes a module that does not check. Skipping with a warning was not
+  chosen, because a module missing an export would bind no symbol for it and say nothing at run time.
+- The host's environment snapshot (`okkama_runtime_core::host::Context::process`) reads `vars_os` and leaves out a
+  variable whose name or value is not UTF-8 (`std::env::vars` panicked). A program and its children see only text
+  variables (std/os/environment.ok, Bible 21.4.1). Switches read the process through `env_switch` (`var_os`), so an
+  unreadable switch value is still its #1205 error naming the switch.
+- The #1350 obligation place was already `file:line:col` on every reporting path since #1458 (check, run, build, ir,
+  stdin, a module the root imports); #1467 adds the test. A module analysed without a SourceFile (the library's
+  `lower_program`) names its module path alone, never a byte range.
+
+## REPL stubs and build sidecars (#1459, #1462, 2026-12-12; owner tickets)
+
+- Stub sites in an append-only session match occurrences of (file, line), retaining old cells and duplicate
+  locations of distinct stubs on one line. A successful REPL load warns about added declaration/import sites
+  and the current input's sites before user code runs; a rejected load emits no stub warnings.
+- Existing non-regular build destinations have no sidecar map. For ordinary outputs, write the map before any
+  SPB bytes so a map failure cannot publish or overwrite the artifact; retain compiler warnings on I/O errors.
+- Unreadable `SPARROW_CORE_CONTRACT_CELLS` values are errors under the shared choice-switch policy (#1205).
+  An unavailable profiling counter is missing evidence, never zero work.
+- Coverage snapshot freshness is independent of completeness: `ocs coverage --check` checks both generated
+  files without writing them and succeeds for a current snapshot even when coverage obligations have gaps.
+
+## Small diagnostics (#1455, #1458 F2/F4/F5, 2026-12-12; owner task)
+
+- An out-of-range main result is status 1 with `RuntimeError: `, whether it fits i64 or not.
+  The shared `main_outcome` formatter and Sparrow's large-integer entry path agree; source runs,
+  SPB execution, standalone Sparrow and the playground retain one report format on both engines.
+- Generic equality witnesses render the originating SourceFile's name and scalar-based line/column,
+  including when it differs from the logical module path. Without source text, retain only the module
+  identity rather than printing byte offsets as a human location.
+- Bible chapter 7 and appendix A remain the grammar: a Maybe fallback is a value expression, throw or
+  panic. Bare next/last/return receive a construct-specific message directing control flow to match/if;
+  calls with contextual keyword names and expressions containing blocks remain valid syntax.
+- A scalar's exhaustive missing-action hint names the compare import that adds order when Order is
+  not loaded. Existing near-name suggestions and the direct order call's import diagnostic remain.
+
+## Formatter placement by tokens; Blade edits apps' dependencies; option failures after a reset (#1464, #1466, #1465, 2026-12-12; settled by me)
+
+- #1464: `okkama fmt` places a `match` remainder's comments by its keyword token: the parser records
+  `MatchBody::else_keyword` (the `else` token, or `case` of `case _`), a layout hint like `else_case`, not in the
+  AST dump. No placement in the formatter searches the source text. A comment between the remainder's keyword and
+  `{` opens the block, as for a case.
+- #1466: `blade add NAME` moves the declaration where the manifest has it (`[dependencies]` and every app's own
+  table that declares NAME, so they stay alike); a name declared nowhere goes to `[dependencies]`. `blade remove`
+  drops NAME from every table. No `--app` option (a CLI addition, for the owner). `run --all` stops every app when
+  an app's status cannot be read, then returns the error. A missing entry names the program's section:
+  `[apps."NAME"] entry …` for an app (`Project::section`).
+- #1465: a failure to set keep-alive or no-delay on a stream just connected or accepted is `connection_reset` for
+  ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN and EINVAL (macOS/BSD after a reset): the values are always valid, so
+  only a gone connection fails them (`option_failure`). Other errors keep `host`'s codes.
+## Key types through object–variant cycles; diagnostics said once (#1461, #1463, 2026-12-12; owner tickets, settled by me)
+
+- #1461: a key type may close a cycle through objects and variants (`object Holder { has inner is Link; }`,
+  `enum Link = (end, via(holder is Holder))`): both are keys under #289 (a variant is a key when its payloads are,
+  recursively; a value object when its fields are). Values are finite trees (the recursion check makes some case
+  end the recursion), and the runtime builds keys and compares on explicit stacks (20000-deep keys pass on both
+  engines). The key walk (`registry::{key_part,variant_key,object_key}_problem`) carries one path (`Vec<Ty>`)
+  across every hop: a type already on the path ends that branch (the frame that met it first decides); an object
+  met again with only objects since is still "contains itself"; a walk deeper than MAX_TYPE_DEPTH or 1024 hops ends
+  silently, because only a cycle that grows its type arguments gets there and `check_variant_recursion` refuses
+  it. Bible 16.9 (EN/RU) states the cycle.
+- #1463: an extension native (its symbol `module@major::name/arity` not in the runtime's table) taking or returning
+  `any` at any depth is refused at the declaration in `collect_signatures`: `Extension native "opaque": parameter
+  "value" is any, and extension ABI 1 has no any` (result: `the result is T, …`). The binder's refusal in
+  `host/native_ext.rs` stays as the backstop. docs/extensions.md says so.
+- #1463: one message per error. A recursive error enum is refused by the recursion check alone (its own type among
+  its payloads is not a payload error; another non-shown payload still is). A construction that no constructor
+  fits is not reported when the object had a constructor refused at its declaration, or none declared
+  (`ObjectInfo::ctors_refused`): the call may mean the refused one. A #1350 equality obligation is reported once per
+  instance and module, at its first use in source order (an annotation and the constructor that takes its type
+  are one instance; a second statement with the same instance is not reported again).
+- #1463: a repeated variant key in a map literal is named `a Reading.value key` (enum and case, as the source
+  writes them; `testing::variant_name`), an object key by its display name, never a layout name (`$variant_…`).
+
+## A role argument meets a bound only by being it; equality specializes either bare constructor (#1456, #1457, 2026-12-12; owner tickets, settled by me)
+
+- #1456: a type argument meets its parameter's role bound (`registry::satisfies_bound`, both bound checks: written
+  types in the registry, inferred constructors in `check_specialization`). A concrete type does the role; a
+  parameter's own bound is the role; a role type only *is* the role (roles declare no other roles). Narrowing
+  (§12.1, `narrows`: "some object does both") stays a run-time checked conversion of a value and is never evidence
+  for a bound. Diagnostic: `… has type Counted, which does not satisfy Named: role Counted is not Named; that some
+  object does both roles does not make every Counted a Named`. To pass a `Counted` value, narrow it first
+  (`let n is Named = c;`), which makes `T = Named`.
+- #1457: in `==`/`!=`, a constructor of a generic variant written without type arguments on the left (grouping
+  allowed), facing anything but another such constructor on the right, is checked after the right operand and takes
+  the right's variant type as its expected type, as the right one does from the left. Only the checking order
+  changes; operands still run once, left to right. Two bare constructors still report "Cannot infer" (as before).
+## The rest of std takes its clock from the caller (#1460 part 2, 2026-12-12; coordinator's rule, settled by me)
+
+- Rule (Bible §22.6): (1) a public object that uses time ends with `clock is Timing = SystemClock()` and passes it
+  down; (2) a hidden object takes `clock is Timing` from its owner; (3) not a dependency: listed, not changed.
+- An overload family whose short forms made a `SystemClock()` folds into one constructor with defaults, same
+  parameter names and order (named arguments are order-free; positional callers keep working):
+  `TlsClientHandshake(origin, server, policy, clock:)`, `Http1Connecting(route, policy, limits:, clock:)`,
+  `Http2Connecting(route, policy, local:, limits:, clock:)`, `Http1Session(input, output, owner, limits:,
+  continue_wait:, clock:)`, `Http1TlsSession(connection, limits:, clock:)`, `WebApplication(routes, policy:,
+  logger:, clock:)`, `StaticFiles(root, media, policy, random:, parameter:, clock:)` (clock now last; the one
+  positional bench caller names its arguments).
+- New defaulted clocks: `Files(…, clock:)`, `FileReply(…, clock:)`, `PostgresTls(…, clock:)`,
+  `PostgresDatabase(url, clock:)` / `(url, password, clock:)`. Passed down (rule 2): Http1Connecting,
+  HttpProxyConnecting and HttpConversationAdopting into their `Http1Session`; SMTP into its TLS handshake;
+  Postgres through `PgUrl.transport(clock)`, `PgHostTransport`, `PgTlsStart`.
+- `JwtToken(claims, key)` made a `SystemClock()` it never read: its clock is `@Timing`, empty there (as
+  `TcpConnecting`'s single-address constructors).
+- Category 3, unchanged: std's tests and their hidden helpers; `SystemClock` itself; `Logger`'s records'
+  timestamps (informational; `NamedLogging(clock:)` takes one); `Sessions(store: MemorySessions())` (the clock goes
+  in one level up, with the store); `PostgresTcp` and `PgCancelTcp` (single-address connects, no time).
+
+## std objects take their clock from the caller: `Port`, `TcpConnecting` (#1460, 2026-12-12; settled by me)
+
+- The form is std's existing one: a public entry point takes `clock is Timing = SystemClock()` as its last named
+  parameter (as `HttpClient`, `HttpServer`, `MemoryCookieJar`, `JwtToken`, `Now`, `Today`); a hidden object takes
+  `clock is Timing` required. No body in std/os/port.ok or the racing path of std/net/tcp.ok makes a
+  `SystemClock()`; every deadline and its `Before` read the one clock, so a `ManualClock` drives them.
+- `Port(command:, instances:, frame_limit:, clock:)` hands its clock to `PortHelper`, `PortSession` and
+  `PortWaiter` (hello wait, write, answer, the 200 ms drain of stderr).
+- `TcpConnecting` takes `clock:` only in its `host:` constructor, the one that races addresses; the field is
+  `@Timing`, empty for the single-address constructors, which have nothing to stagger (no unused parameter on
+  them). `TcpEndpointRace(origins, clock:)` and `TcpRacing(origins, clock:)` gained the defaulted clock too;
+  SMTP passes its settings' clock to `TcpConnecting(host:)`. Postgres has no clock and keeps the default.
+
+## Start-up: speculation that is never used, and what stays off (#1404 Part B, 2026-12-12; Fable §11, settled by me)
+
+- Proof is native retired instructions of the CLI fixture, default config (worker on) and worker=0, each fix behind
+  its own switch on one binary; per-function code is compared by CLIF counts and by bytes against a fresh context
+  (machine-code sizes vary ±4 bytes between runs with embedded addresses, so sizes alone are no proof).
+- On by default (`=0` turns each off): `SPARROW_CORE_SKIP_STALE` (a unit whose never-inlined call reaches the
+  function being compiled or one emitted ahead is not emitted ahead; an emitted one whose lazy calls include one is
+  dropped; a queued unit leaves the pool when a callee it calls lazily is published), `SPARROW_CORE_SKIP_COLD`
+  (callees called only on the way to a throw/raise/panic/trap are not speculated), `SPARROW_CORE_HELD_CLOSURES`
+  (closure entries are requested when their unit is installed, F2). Contracts find runtime cells once
+  (`SPARROW_CORE_CONTRACT_CELLS=scan` is the old walk).
+- Off by default: `SPARROW_CORE_REUSE_CONTEXTS=1` (thread-owned Cranelift context on #1185's shape): the fit
+  `a + b × CLIF` has no fixed part (a < 0, b ≈ 14k host instructions per CLIF instruction for codegen, 3.6k for
+  emission, r² 0.99), so it saves only ~0.7% for +1.1–1.4 MiB footprint. `SPARROW_CORE_CHEAP_CODEGEN=<n>`
+  (loop-free units of ≥ n CLIF instructions: opt_level none + single-pass regalloc) changes compiled code: the owner
+  decides after the quiet-window A/B.
+- std/cli/command.ok: `CliParsing.option` → `long_option`/`short_option`; `CliSyntaxValidation.validate`'s flag
+  and operand checks are hidden methods called only when there are flags/operands. The outliers' cost per CLIF
+  instruction is at the fit (no emitter anomaly); their size was code a run does not execute. Public API unchanged.
+- The stale path stays reachable with the default switches (a unit a worker is compiling cannot leave the pool; a
+  callee may be published through a call no bytecode rule sees, and a parked rider is not in the pool): #1147's
+  invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults. A rider's
+  closure entries are requested at its publication, like any unit's at installation (Fable's review, 2026-12-12).
+- Mechanism tests of #1147/#457/#1442 that exercise a stale unit pin `skip_stale` off; `jit/startup_tests.rs`
+  covers the rules.
+## JIT block sealing: as the last predecessor is emitted (#1182, 2026-12-12; design Fable §10, CP0 verdict and additions)
+
+- `SPARROW_CORE_SEAL=early|late` (read once by the first JIT; default `late` until the quiet-window A/B). `early` in
+  synchronous functions; async bodies stay late (resume dispatch reaches every leader; explicit roots).
+- Schedule: an instruction's own blocks after it, topologically (`seal_order`; a cycle's outside entry last); a
+  leader on arrival when nothing at or after it jumps to it, else after its last jump (inner header first); open to
+  the end: shared failure exits, the shared `return 0`, the small-int restart, handler targets; `inline_call`: the
+  callee's exits, `fail`, `fail`'s body blocks, then `ok`.
+- Additions Fable accepted: on arrival at a loop header every stack-mapped register live into it (`live_sets`) is
+  looked up there (else a use after the loop enters through an inner join and the header keeps a trivial phi);
+  without liveness the plain schedule applies. An inlined callee's `fail` with no predecessor is not emitted.
+- The contract holds in release builds: a jump to a sealed leader is refused (trap + compile error), and before
+  `seal_all_blocks` a pass refuses any branch created after its destination was sealed. No vendored-frontend change.
+- Counters `clif block params`, `clif block params needing stack maps` (a parameter stored to a stack slot in its own
+  block: the store #1182 removes), `clif instructions` (OKKAMA_DEV=jit).
+
+## Toolchain preparation only (#1172, owner task / architecture §13, 2026-12-12)
+
+- This branch prepares Clippy compatibility and the source-stamp audit on Rust 1.100.1 while preserving
+  the four 1.97.1 pins and 1.97-compatible code. Adoption and the quiet-machine wall-time A/B belong to the
+  coordinator; no performance conclusion is drawn here.
+- Owner #1006 still pins Unicode per surface and requires version tests. Rust char tables are 17.0.0 on
+  1.97.1 and 18.0.0 on 1.100.1 (compiled probes). The complete direct-call inventory and additional str
+  conversions are in state.md §1172. Observable string/regex case-folding/IDNA/X.509 surfaces need D-1172;
+  this task grants no public Unicode behaviour change. #1220 regex property tables stay at their own 17.0.0.
+- Cargo 1.100 stores fingerprints/artifacts under `debug/build/<crate>/<hash>/{fingerprint,out}`.
+  Sealing and an unchanged second stamp already worked, but changing an existing nested fingerprint after
+  a seal was invisible to the two-level scanner (minimal reproduction in the preparation log).
+  `stamp_sources.py` now traverses build subtrees without following symlinks; other outputs are scanned three levels down to include target-triple profiles. Regression tests cover old layout update markers, nested fingerprint/artifact
+  changes, manifest exclusion and missing outputs; disabling build traversal makes the new-layout tests red.
+- `AtomicU64::fetch_update` keeps its old spelling with a statement-local deprecation allowance: 1.100
+  renamed it to try_update, which is unavailable on the retained 1.97 MSRV. No atomic/logging behaviour changes.
 
 
+## SQLite request/reply allocation audit (#1447, owner and implementer, 2026-12-12)
+
+- Owner approved this scoped follow-up to #7 in 0.7.10: retain worker-first; attribute request/reply allocation
+  and instruction costs, remove redundant owned packaging/copies without changing std/API or behaviour.
+- Experiments use independent cached process switches: SPARROW_CORE_SQLITE_COMPACT_JOBS,
+  SPARROW_CORE_SQLITE_INTEGER_WIDTH (both default ON: the owner took −4.26% allocations as the win, 2026-12-12; `=0` turns each off). The first embeds
+  the FnOnce + Send + 'static operation in the existing boxed job for typed cells/fetch/explicit cleanup;
+  the second counts i64 digits, retaining out-of-range BigInt formatting/error order. No borrowing of worker/VM
+  payloads is introduced. A reply-cell vector prototype was rejected and removed: std's flat DbPage readers do
+  not call the legacy sqlite_reply_cells native, so that candidate cannot save allocations on this query.
+- Keep oneshot, receiver Rc shared with cancellation, cancel hook, native future/output boxing, Rc<Reply>
+  and arena handle semantics. Reusing a slot or consuming a reply would require a separate aliasing/cancellation
+  design. Keep both awaits, PREFETCH_FIRST_PAGE=false, both 50 µs spins, close/settle barriers, exact errors
+  and autocommit publication.
+- Ordinary instructions use a preserved normal release binary with macos-count/RUSAGE_INFO_V4. Separate
+  sqlite-audit feature builds use the counting allocator plus synchronous, per-thread exclusive XNU THSC_CPI
+  scopes. Their instrumented instructions are diagnostic, not additive slices of the ordinary total; Rust
+  allocation counts exclude SQLite/C. No guard crosses an await; allocator GC/region scopes remain independent.
+- Counts, stage table and verification are recorded in docs/inline-first-7.md §5.1 and state.md. Defaults stay
+  conservative pending coordinator single-binary quiet-window measurements; no inline admission is approved.
+
+## Blocking native execution: research only (#7, owner D-7(a), 2026-12-12)
+
+- Release 0.7.10 schedules measurements and an approval plan; implementation remains HOLD. PostgreSQL and
+  server databases keep priority. The historical 2026-11-08/09 ownership, fairness and cancellation rules stand.
+- No migration of an active SQLite prepare/step/fetch, no transparent replay after interrupt. Keep the
+  connection-owned worker, 50 µs spin and PREFETCH_FIRST_PAGE=false. Counter instrumentation is the only
+  runtime change authorized by this investigation. A standalone scheduling probe is not a VM inline A/B.
+- Plan and the owner questions: `/Volumes/SamsungSSD/stuff/okkama-docs/docs/design/7-inline-first-plan.md`.
+  Static short-class admission, call-history prediction and worker-first improvements are alternatives for
+  approval, not adopted execution policies. A prefetch=true diagnostic also needs separate authorization
+  under D-7(a)'s narrower runtime-edit boundary.
+## macOS 12 is set per package, not workspace-wide (#1446, 2026-12-12; settled by me, within #1173)
+
+- The owner's #1173 contract stands: okkama, sparrow and blade ship with minos 12.0 and chained fixups.
+- `tools/cli-build.rs` sets `MACOSX_DEPLOYMENT_TARGET=12.0` with `cargo:rustc-env`, so only the three CLI
+  packages' rustc (their bins and tests) links for 12.0. No `[env]` deployment target in `.cargo/config.toml`:
+  it reached host proc-macro dylibs, which a 12.0 target links with chained fixups by default, and the CLT
+  linker's output then fails to `dlopen` (mis-aligned LINKEDIT string pool). Other crates, C dependencies built
+  by `cc` and proc-macros keep rustc's default target (11.0 arm64, 10.12 x86_64), as before #1173.
+- Rejected: `-no_fixup_chains` for proc-macros (no per-crate-type hook in cargo for third-party crates);
+  setting the variable only in release/package scripts (plain `cargo build` would ship 11.0 binaries); a
+  `-mmacosx-version-min` link-arg for bins (relies on the driver's last-flag-wins over rustc's own flag).
+## Int arrays as collector leaves; builder sizes learned per site (#1186, 2026-12-12; Fable §9 and its CP0 verdict)
+
+- `heap::SMALLS = 1 << 31`, the header's last free bit: a flat Int array (not SHARED, TRIE, BUFFER or PACKED)
+  whose elements are all tagged small ints. Sound because no element of such an array is written after a safepoint
+  can see it (the writer audit, okkama-docs `0710-1186-cp0.md`). One writer, `set_smalls`, which refuses an
+  ineligible array in every build; one contract: any even word (zero included) in a SMALLS array is a violation,
+  checked by the debug/stress re-scan in `mark_and_queue`.
+- Set lazily by marking, when a flat Int array is first marked in a collection (`mark_and_queue`'s ARRAY arms), so
+  before #1185's `long_elements` ever sees it: a tag AND over the elements, stopping at the first even word; clean
+  arrays are marked SMALLS and not queued, others are queued as before (a run past 256, else `trace_object`). Never
+  in `trace_object` (shared with `reachable`/`reached_bytes`). Deviation from the CP0 verdict's "at the pop": the
+  pop-time test cost every popped object a header test (08-roles +0.5%, 11-ownership +1.6% steady instructions,
+  heaps of objects); in the ARRAY arms only arrays pay. Same rule, same order relative to the runs. Set at birth from known-small
+  elements: copied slice, flat concat of SMALLS parts, the small-int sort (`sort_natural` now says when it took that
+  path), the canonical empty Int array, `removed`, `replaced` with a small item. No `builder_finish` scan (not
+  needed by the counts). `SPARROW_CORE_SMALLS=0` is the A/B switch.
+- Learned builder sizes: the JIT numbers each `builder.new` by `(function, pc)` (from 1; 0 = none, the interpreter
+  and the generic path); the site rides in the BUILDER header's payload (every payload reader tests the kind first).
+  The table lives in the JIT's boxed cold state, renamed `Cold` (was #457's `Batches`), so `Runtime` keeps its size.
+  A hint is the last length, used only when the last two lengths agreed within 2× (`HINT_AGREED`, the entry's top
+  bit): without it 10-app gave 1.7 M unused elements per 20 repetitions. The room is taken at the builder's **first
+  push** (the helper a builder without room calls), not at `builder.new`: a builder that stays empty allocates
+  nothing (with room at creation, 10-app allocated 246 000 more buffers and lost 2.7% steady instructions).
+  Results under 64 elements (`HINT_MIN`) are not learned and clear the entry: the table is not written for the
+  many short builders of real code (10-app +1.5% otherwise). `SPARROW_CORE_BUILDER_HINTS=0` is the A/B switch.
+- The two counters (elements traced, elements scanned) are kept only with statistics or devtrace on: reading every
+  popped header for them cost 08-roles and 11-ownership 0.5–1.6% of steady instructions.
+
+## One library, one extension: identity is the `dlopen` handle (#1443, 2026-12-12; settled by me)
+
+- `ext::load` caches by canonical path as before; behind it the loader keeps one answer per `dlopen` handle, so
+  every path to one file (repeated, symlink, hard link) yields the same `Extension` (same `exports` Arc) and
+  `same_descriptor` binds it once. The handle, not device+inode: it is what the OS itself treats as one library
+  and the identity #1321's attach already uses.
+- Two different files (a copy) are two extensions; a symbol both export still fails with
+  "duplicate extension symbol S in two extensions", text unchanged.
+
+## macOS startup: chained fixups only (#1173, owner, 2026-12-12)
+
+- The ~14.9M retired-instruction gap above empty Rust+mimalloc is mostly dyld work: ~11.2M extra binding and
+  ~3.0M extra rebasing, not eager initialization of a runtime subsystem. Returning before Rust's entry retains
+  almost all the cost. Initializers, std init/exit and CLI work are measured separately in state.md.
+- Direct component-library binding is an experiment, not an adopted macOS dependency contract: Sparrow
+  `--version` 31.875M → 19.830M, but it depends on the internal partition of `/usr/lib/system`.
+  The owner chose **chained fixups only**, with the minimum macOS raised from **11.0 to 12.0** on both
+  Apple Silicon and Intel. This supersedes #1146's deferral of chained fixups. Keep the normal libSystem
+  umbrella: depending directly on Apple's internal component partition is outside the accepted compatibility
+  contract. No direct `/usr/lib/system` binding is adopted.
+- Cargo defaults, Make/install, both PGO stages and release packaging must agree on chained fixups and
+  macOS 12.0. A shared CLI build script scopes the linker flag to macOS executable targets; it survives
+  Make/package/PGO `RUSTFLAGS` overrides and avoids forcing chains on host proc-macro dylibs (the current
+  CLT can emit an un-loadable LINKEDIT string pool). Packaging checks Mach-O even for `--no-build`.
+  Linux and wasm flags stay unchanged.
+- Counts use the exited child's `RUSAGE_INFO_V4.ri_instructions` when sandboxed time(1) cannot read
+  `kern.clockrate`. Store raw shuffled samples and executable hashes; never substitute wall time or convert
+  instruction savings to milliseconds on the shared machine. Final packaging-profile A/B and load-command
+  verification are recorded in state.md, separately from the earlier attribution prototypes.
+
+
+## Memory: the mark work list and compiled units' contexts (#1185, 2026-12-12; Fable's design §5, implementer)
+
+- Footprint is the figure of record; RSS only at memory-pressure level 1. Each kept lever has a process switch read
+  once (heap construction, the first JIT), so the quiet-window A/B runs one binary.
+- Marking takes a long array (more than 256 traced elements) or builder buffer 256 elements at a time, once the
+  work list is empty (`Marker::slices`). The list had held every element of every live array at once, and the heap
+  kept that capacity (08-roles 2 MB, 11-ownership 1 MB). What is marked is unchanged; only the order is.
+  `SPARROW_CORE_MARK_SLICES=0` traces arrays whole.
+- A compiled unit keeps its `CompiledCode` (`Unit::code`) and the names its relocations use. The rest of its
+  Cranelift context (CLIF, analyses, the register allocator's scratch) is dropped right after codegen, on the thread
+  that built it. Speculated units can wait the whole run, and their contexts were most of the compile worker's cost
+  (bench/startup cli.ok: 27.2 → 19.6 MB). `SPARROW_CORE_KEEP_UNIT_CONTEXT=1` keeps them.
+- Rejected with numbers (Fable's levers 1 and 2). An idle compile worker retiring after 50 ms (`IDLE_MS`) never
+  fires in a cold ladder run, and on 04-bigint it cost +3.7 MB of footprint: the thread's pages were abandoned and
+  the dropped units were compiled again on the VM thread. At 1 to 5 ms it saved up to 0.9 MB on some programs and
+  added up to 14% instructions on others. Keeping empty pages by the last cycle's page use (instead of a threshold)
+  changed nothing on the ladder, because the programs that keep empty pages use as many again.
+- Also measured and not taken: mimalloc options (purge delay, page retention, v2 instead of v3); `mi_collect` on the
+  worker or the VM thread after compiles; in-place growth of large builder buffers in reserved address space (the
+  moved buffers' memory is reused, so the peak did not change). `COLLECTION_FLOOR` stays at the owner's 4 MB (#920);
+  2 MB would give −1 to −2 MB.
+- On a plain build, 00-hello's RSS is mostly pages of the binary: RSS minus footprint is about 4 MB there, and about
+  1.3 MB on the PGO build. The ≤ 5 MB target therefore depends on which binary is measured (D-1185, owner).
+
+
+## Every may-reach-identity test through `interesting` (#1444, 2026-12-12; Fable's design §8a, implementer)
+
+- `fields_may_reach_identity` (`created_built`, and through it `packets::holds_members_of`), machine code's
+  `pointer_may_reach_identity(…, false)` (same commit), `message_identities` and the `lent.rs` stop walk ask
+  `heap::interesting` for their own kinds; no site widened its kinds. The unbound-reference rule stays.
+- Effects: an object whose fields are only inert containers gets no identity (an empty collection, the shared
+  empties); a held packet member with only inert fields no longer dissolves its packet; a message walk skips
+  inert containers and objects that are no identity (#905), where it descended into every object whose type can
+  reach a destroy.
+- Machine code's inline test is a pre-filter: the `created` helper decides in Rust, so the engines cannot
+  disagree on identities; the twin's test is shown by the helper calls it saves.
+- Check mode (`SPARROW_CORE_CHECK_INERT=1`, debug builds): a field skipped only for INERT is checked by a fresh
+  scan; `message_identities` runs the old filter too and compares; the stop walk checks each inert container it
+  skips.
+
+## The end's walk remembers what it proved, for one epoch (#1396, 2026-12-12; Fable's design §13d, implementer)
+
+- `of_the_end` keeps the frames a true verdict walked (`tasks::EndMemo`, boxed in the cold part of `Runtime`) and
+  stops a later walk at the first of them. Valid while `Runtime::end_epoch` and the end's `from` stay; a false
+  verdict is never kept (#1411). `publish`, `listen`, `settle` and `schedule`'s loop are not touched.
+- The epoch is bumped (`Runtime::end_changed`) in exactly these places: `remove_waiter`; `Runtime::abandon`, the one
+  way to set ABANDONED (forget_abandoned, abandon_spawned, await_root_destroy, the root closer's close of a running
+  Future in failures.rs); when an `INBOX` driver settles (`drivers::inbox_settles`, on the arms of the collections and
+  the stream completion, the only drivers that set INBOX: Fable placed it in `drive`'s loop; moved there because the
+  flag test cost the channel cell +0.6% instructions); every collection
+  (`collect_at_safepoint`, the only collection of a run); `Runtime::end_new`, the one way the runtime makes an `End`.
+  Adding a waiter bumps nothing: only the end's own frames run during the end.
+- The three direct `settle` calls in tasks.rs cannot settle a frame still listed as another frame's waiter:
+  `settled_new` settles a fresh Future; `complete_action` (and `finish_inputs`' publish) settles a body frame that is
+  running, so its await is over (woken by `publish`, which empties the awaited Future's list) or was left by
+  `deliver_cancel` (`remove_waiter`); `cancel` of a COLD Future settles one that never ran. No fourth bump.
+- The memo is also keyed by the end's `from`, so an `End` made by hand (the tests) cannot reuse another end's set.
+- `SPARROW_CORE_END_MEMO=0`: the walk of #1394 (the single-binary A/B). `SPARROW_CORE_CHECK_END` (default on in a
+  debug build): every memo hit is followed by the full walk, which must agree, or the runtime panics with the frame
+  and the epoch. The CLI's root-cleanup and REPL harnesses set it to 1, so the gate profile checks too.
+- `SPARROW_CORE_STATS` line `end walk steps` (`tasks::END_WALK_STEPS_STAT`): frames the end's walks examined, the
+  cross-check's not counted.
+## INERT: header bit 30 for empty structure indexes (#1183, 2026-12-12; Fable's design and CP0 verdict, implementer)
+
+- `heap::INERT` (1 << 30): the container reaches no identity and never will. `Heap::set_inert` is the bit's only
+  writer and refuses, in every build, all but reference arrays that are not buffers, closures, and finished map
+  and box payloads. A fresh header clears it (CP0: every allocation writes the whole word), so nothing forgets it.
+- One table-driven predicate `heap::interesting(header)` for the walk's leaf pre-check, `may_hold_identity`,
+  `may_reach_free` (with its owner test), `lone_free`/`lone_frame` and `inherit_summary`. `fields_may_reach_identity`
+  (and `packets`), `message_identities`, the `lent.rs` stop walk and machine code's `created` test keep their own
+  tests until #1444 (v0.7.11): identity creation and serials are unchanged, so destroy traces compare byte for byte.
+- Machine code reads INERT only in the region-add test (`SUMMARY | INERT`).
+- Set by a walk where it found an empty index, and at birth (`arr.slice`, `arr.concat`, `map.new`, `map.merge` of
+  parts that reach none; an empty inherited slice index; the shared empty array and map). `MapDiff`, `replaced`,
+  `removed`: only if counts ask for them.
+- A map builder is a `MapValue` with `building`: a walk pushes its values every time and never indexes,
+  summarizes or marks it, and the walk is not plain (no packet over what `mbuilder.put` still writes, as over a
+  buffer). This also closes the stale-index hole a builder had before.
+- A region, packet or lent holder (`Heap::region_shaped`) met by a walk through a field of region type (eager
+  regions: the interpreter, `SPARROW_CORE_PLAIN`) is walked every time and never indexed, summarized or inert
+  (fix of 2026-12-12, found by the region tripwire in the interpreter-only build).
+- `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
+  container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
+
+## Startup attribution and tier scope (#1404, 2026-12-12; owner D-1404(a), Fable §11/§17)
+
+- 0.7.10 delivers attribution, a release retrospective and cheap no-compromise fixes plus a tier design;
+  building the tier is a next-release epic. Phase A's table is reviewed before Part B.
+- Proof on the shared machine is native retired instructions and deterministic counters, not wall time.
+  Compile-worker-dependent attribution sets `SPARROW_CORE_COMPILE_THREADS=0`; separate call-count instrumentation
+  changes emitted code, so it runs apart from the phase samples. `jit compile` is emission; `jit codegen` is new
+  separate telemetry. Packaged builds retain the existing devtrace compiled-out contract.
+- Historical controls must exist in that release: v0.5.8/v0.6.0 lack a Sparrow interpreter and worker. An ignored
+  env switch is not an engine comparison; mark it missing. Match each runtime with its compiler and stdlib.
+- Research result: repeated native retired-instruction pairs v0.5.8 → v0.6.0 decrease 764.650M → 669.242M
+  (−12.47%; 5% material criterion). High whole-process CLI cost predates Tweed; no known-good v0.6.0 is invented
+  for a binary search. Current worker=0 is 540.393M JIT / 61.358M interpreter; measured first-call compilation
+  is 87.68% of the separately instrumented total. No Part B fix is claimed from historical improvements.
+- The tier document is a proposal, not approval of thresholds, defaults or an ABI change. #1147's once-called
+  long-loop objection remains: call-only promotion is insufficient; a complete design includes back-edge OSR.
+
+
+## Float groups: one finiteness test per group, exact replay (#1184, 2026-12-12; design Fable §7, CP0 and CP1 rulings)
+
+- A group: a straight run (no leader after its first instruction) of float.add/sub/mul/div, float.neg/abs, move,
+  const, float.cmp; 2..16 checked operations; it ends at its last checked operation. Off in functions with
+  handlers, async bodies, plain code. An inlined callee groups (no handlers; the caller's handler sees only the
+  caller's registers).
+- The sink rule (CP1): a checked result is tested exactly when no later checked operation of the group carries it
+  (+ − × operands and ÷ dividend carry, through neg/abs/move; a divisor and a comparison do not). It is the lemma
+  alone; no liveness analysis. `all` (every checked result) stays as a switch value.
+- The cold replay (CP1): the group's inputs are the cold block's parameters (opaque to the egraph), the operations are
+  recomputed in CLIF, and the first non-finite result goes to its operation's own slow path (rt_float, check(pc),
+  trap), which is terminal: no value lives across a call. The replay through rt_float calls is rejected (it kept the
+  inputs live across calls: spills in the hot loop). Every replay block is marked cold by hand.
+- `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `sinks`; the quiet window confirms the time through the switch.
+
+## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
+
+- W^X stays literal: no finalized page is written again, no RWX, no writable alias (owner's review on #457).
+  Packing by remapping (Fable's Stage C) is not for now.
+- A batch's membership and order depend only on the program and the order of demands: a rider is completed
+  (waited for, or compiled on the VM thread when still queued), never sampled from what the worker finished.
+- Riders commit no page: admitted only while `size + alignment` fits in the room the allocator reports for the
+  batch's last page (`code_memory::Meter`). At most 16 riders of at most 64 SPB instructions; each 64-byte aligned.
+- #933 now reads: every **demanded** function starts on a page of its own at the shift; riders follow it.
+- Riders are published at their first call, not with the batch: their stack maps and ranges are registered with
+  the batch; a rider stale at its call, or called after a budget or polling made background codegen unavailable,
+  is compiled again (anonymous FuncId), so published code is always what #1147 would publish.
+- A callee that fails to compile or define is left out of the batch and fails at its own first call.
+- `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) stays off by default until the coordinator's quiet-window
+  ladder A/B; `Jit`'s size is kept (state boxed) so the default-off merge needs no micro A/B.
+## Large `@byte` without a copy on the VM thread: `okk_extras` revision 2 (#1300, 2026-12-12; owner D-1300 a, design Fable's 0710 note §13c)
+
+- Five entries, signatures as §13c: `bytes_retain`/`bytes_release` (a retained view), `bytes_alloc`/`bytes_finish`/
+  `bytes_discard` (a block the host allocates and adopts). Large values only (more than 1016 bytes: no small cell);
+  no adoption of a foreign buffer. Checked mode answers UNSUPPORTED for `bytes_retain` (the copy path).
+- Heap (`heap.rs`): `pin_bytes` keeps `(address, Arc<BytePin>)` in `pins`, roots of every collection while held;
+  released pins leave the list at the next collection (the safepoint). `Heap::drop` moves a held pin's block out of
+  `large` into the pin, which frees it at release, so a detached execute never reads freed memory. `ByteBlock` is a
+  raw `Block` of the large-array layout from the global allocator; `adopt_bytes` writes the header, zeroes the
+  padding, shrinks the block (realloc, as `take_large_buffer`) and gives it to `adopt_large`; a small `used` is
+  copied. No `@byte` reader changed.
+- Memory: a pinned value stays live heap memory; a block counts when finished (`preflight` checks the budget there).
+  `--stats` reports `extension @byte bytes pinned`. `RANGE` past 4 GiB or on allocation failure in `bytes_alloc`.
+- `OKKAMA_EXT_BYTES_VIEW=0` (default on) offers the five entries null (the old-host path, one binary).
+  The extras table is now built once from both switches (`native_ext::extras`).
+- Counts: devtrace `extension byte copies on the VM thread` / `extension bytes copied on the VM thread`: host
+  copies, `bytes_new`, and views an async `prepare` reads (its job copies them).
+- Naming (owner, 2026-12-12): `HeldBytes` (the retained argument view) and `HostBytes` (the host-allocated result
+  block), names without collisions; the SDK stays compatible as 0.1.1. Fable's guards: `extension!` refuses a
+  state named `HeldBytes`/`HostBytes` ("belongs to okkama_ext since 0.1.1"); the macros accept the two only bare
+  or as `okkama_ext::Name` and refuse other paths ending in those names. `Bytes` is free again (the #1205 alias
+  test is back to `type Bytes`).
+- SDK: `HeldBytes` (argument; `Arc`-shared; releases on the last drop; `is_view`) and `HostBytes` (result; fixed capacity;
+  host block or `Vec`; discards on drop; `is_host_block`). Fable's review: `HostBytes` falls back to a `Vec` only on
+  `OKK_UNSUPPORTED` or without the entries; `OKK_RANGE` (no memory, past 4 GiB) is `try_with_capacity`'s
+  `HostBytesError` and `with_capacity`'s panic, which fails the call (`OKK_PANIC`), never a second allocation of the
+  same size (a Rust allocation failure aborts the process). `&[u8]` and `Vec<u8>` unchanged. The macros map both
+  names to `@byte` (guarded as above).
+- Tests' extras tables no longer list fields by hand (`..zeroed()`, offsets after `size_of::<okk_extras>()`), so a
+  new revision does not break them.
+
+## Cancellation notification: `okk_extras` revision 1 (#1289, 2026-12-12; owner D-1289 a, design Fable's 0710 note §13b)
+
+- Entries `cancel_watch(cancel, notify, data)` and `cancel_unwatch(cancel)`, signatures and comments as §13b, with a
+  typedef `okk_notify` (same C type). A null `notify` or `cancel` returns `OKK_RANGE`. Offsets asserted (8, 8+P).
+- Host (`host/native_ext/asynchronous.rs`): `Cancellation` gains `Mutex<Listener>`; `request()` (the cancel closure,
+  `Pending::drop`) sets the flag and fires; `notify` runs only under that lock, so `cancel_unwatch` cannot return while
+  it runs (stress test; the mutation "notify outside the lock" fails it). `Job::execute` drops any registration left
+  when execute returns. Run interruption: one process ticker thread (`sparrow-ext-cancel`, 2 ms), only for watched
+  calls of runs with an interrupt flag, sleeping on a condvar otherwise; devtrace `extension cancel ticker`. If the
+  thread cannot start, `cancel_watch` answers UNSUPPORTED.
+- Fable's review (2026-12-12): accepted with two contract additions, done. `notify` must not call `cancel_watch` or
+  `cancel_unwatch` (it runs under the registration's lock); the host refuses them from inside a `notify` (a
+  thread-local flag: `OKK_RANGE` and nothing) instead of hanging; `OKK_RANGE` is listed among `cancel_watch`'s
+  statuses. The null rule (`OKK_RANGE`) and the #1321 SDK header-size fix were accepted.
+- `OKKAMA_EXT_CANCEL_WATCH=0` (default on): the host offers revision 1 with both entries null (rule 1, "in a mode"),
+  so the old-host path runs on one binary (tests, the coordinator's A/B).
+- SDK (`watch.rs`): `Entry::sync` registers with the host when both entries are present and OK comes back, else with
+  the watcher thread; registration runs without the entry's state lock (the host may notify inside `cancel_watch`
+  and holds its lock while notifying; lock order: the entry's `via`, the host's, the entry's state). Public API
+  unchanged. The SDK reads the extras header through `u32` reads and accepts a table of 8 bytes or more aligned
+  for `u32`, never `size_of::<okk_extras>()` (that grew with revision 1).
+
+## Extension ABI evolution: optional `okkama_extension_attach` and `okk_extras` (#1321, 2026-12-12; owner option 1, contract Fable's 0710 architecture note §13a)
+
+- ABI 1 stays (descriptor, `okk_host`, callbacks, number 1). An extension may export
+  `uint32_t okkama_extension_attach(const okk_extras *)`; the table is `size`, `revision`, then function pointers,
+  appended only. Revision 0 (0.7.10) has no entries; #1289 and #1300 append the first ones, in that order.
+- Host (`sparrow-core/src/ext.rs`, loader `open`): after the descriptor is accepted, under the cache lock, `dlsym`
+  with `dlerror` cleared; missing symbol = plain ABI 1. Called once per process per library: keyed by the `dlopen`
+  handle, so a hard link (another canonical path, same handle) gets the first answer. Non-OK status refuses the
+  library with "okkama_extension_attach refused the host (status N)" under the library's name. The table is
+  `host::native_ext::EXTRAS`; `ext::extras()` is public for embeddings that register with `from_static` and call
+  their extension's attach themselves. Devtrace `runtime` event `extension attach`.
+- Rules 1–8 of §13a are in okkama_ext.h and docs/extensions.md. Presence = `offset + sizeof(pointer) <= size` and
+  non-null; the SDK ignores a table under 8 bytes and keeps the first usable one; its export always returns OK.
+- SDK API: public `okkama_ext::extras::{revision, size}` (`None` on a host without extras); the typed accessor
+  `extras::get::<E: Entry>()` is crate-internal, so okkama-ext's API still names no C type (#1238). Entries are
+  read through raw pointers at their offsets, never through the Rust struct (an older host's table is smaller).
+- Header: the extras section sits between `/* Extras (#1321) begin.` and `end. */`; `abi_1_is_the_released_abi_1`
+  hashes the header without it (constant unchanged, so ABI 1's declarations are byte-for-byte those of 0.6.8–0.7.9);
+  `extras_only_ever_append` pins the section's declarations and a per-revision entry list (each row a prefix of the
+  next).
+- Versions: okkama-ext 0.1.0 is on crates.io (2026-12-05); this change makes the tree differ from it, so the next
+  publication is 0.1.1 for all three crates (rule 8). Not bumped here (coordinator's call).
 
 ## Working protocol: local fast checks, batch CI, two workers, In Testing (owner, 2026-12-12)
 
@@ -14,9 +505,38 @@ the session's memory; older rulings live in the commits and tickets named.
   change on both engines. The test hook allows `-p` runs; workspace-wide runs, GC stress and the full-suite scripts
   stay in CI. This replaces the 2026-11-17 narrow-only rule.
 - CI runs batches: about 7–10 tickets in the pool branch, then one CI/Wave run. No per-ticket CI before merge.
-- Two workers at most: the coordinator and one helper.
+- Workers: two at most at first; from 0.7.10 the owner's agent trial — the coordinator leads, at least four agents work at all times (Codex included), Fable is the chief architect and reviewer. Agents get only tickets provable by tests and load-independent counts; quiet-machine timing comes last, run by the coordinator.
 - Board: a ticket done, verified locally and merged into the pool moves to In Testing; Done only after the batch
   run is green. Never close a ticket to tidy the board.
+
+## Literals: one heap value per program instruction per runtime (#1222, 2026-12-12; design Fable, 0710-fable-architecture.md)
+
+- A string or big-integer literal is one word per runtime, keyed by the `(function, pc)` of its `const` (or
+  `trap`) instruction: `sparrow-core/src/literals.rs`, field `Runtime::literals` (boxed, cold end). Every inline
+  site (the key inside `inline_call` is the callee's), closure entry and re-emitted background unit takes it; the
+  interpreter's `make_plan` uses the same table. The engine's own failure texts (`ARRAY_INDEX`, `INACTIVE_CASE`,
+  `UNREACHABLE`, a stub's field message) are shared by content (std keyed hash, #1103).
+- Roots unchanged: a word is pushed to `constants` once, when made; the table is a lookup, never scanned. Sharing is
+  safe because one word already served every run of a site (no write through a literal; strings and big integers
+  have no identity).
+- Not equal counts by design: the JIT still makes the literals of code it compiles but never runs (an inlined callee
+  on a cold branch, a closure entry compiled ahead) and its engine texts ahead; the interpreter only those of the
+  functions it calls. The bound is the number of distinct literals, not of sites.
+## #7 inline-first of blocking native work: HOLD, investigation before any code (owner, 2026-11-08 and 2026-12-12)
+
+- Stays in the backlog (2026-11-08): PostgreSQL and server databases come first. The 2026-11-09 review of the
+  proposal is the contract: a SQLite progress callback interrupts a running `sqlite3_step()`, it does not
+  suspend it, so no operation may be migrated to another thread mid-flight and no interrupted statement may
+  be replayed transparently (writes, transaction state, side effects and row iteration are not restored by a
+  restart). Cancellation, interrupt lifetime, statement/cursor lifetimes, exact error propagation, autocommit
+  reporting and cleanup after a cancelled success must all be preserved; `L11.sqlite.throughput-lifetime`
+  pins the fetch cancellation point.
+- Owner, 2026-12-12 (D-7 a): an investigation and a plan in 0.7.10; nothing is built without approval.
+  Preferred direction is cheaper dispatch (reply and publication inside the existing
+  per-connection thread), with fully inline execution as a diagnostic experiment only and connection
+  ownership migration at idle boundaries as research.
+- The code-side investigation and the measurement protocol are in `docs/inline-first-7.md`. No runtime, std
+  or conformance change has been made for #7.
 
 ## Migrating off role equality (#1351, 2026-12-12; owner contract #1348, choices settled by me)
 
@@ -451,6 +971,8 @@ Choices the owner's specification left open, settled in the implementation:
 - Known cost: the end's scheduler walks a resumed frame's chain at each resume, so unwinding a recursion d deep in a
   destroy of the end costs O(d²) hops in all (16 000 deep: 1.8 s against 0.8 s in `main`; 4 000: 0.37 s). No memo:
   a waiter can leave a running child (cancellation, `within`), which only a walk sees. Ticket #1396 (Hotfixes TBD).
+- 2026-12-12, #1396: the cost is gone: the walk keeps what it proved for one epoch, bumped where a verdict can turn
+  (see "The end's walk remembers what it proved", above); `publish` is untouched.
 
 ## A finished Future a close keeps takes what its result borrows of that close (#1357; 2026-12-10, owner's rule of 2026-12-06, Fable's design 2 §4)
 

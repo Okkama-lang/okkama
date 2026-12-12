@@ -348,7 +348,7 @@ fn the_end_resumes_its_own_work_by_state_not_by_birth() {
         let old_awaited = running_frame(&mut r, gate);
         let old_given_up = running_frame(&mut r, gate);
         let old_awaited_by_given_up = running_frame(&mut r, gate);
-        tasks::set(old_given_up, FLAGS, tasks::get(old_given_up, FLAGS) | ABANDONED);
+        r.abandon(old_given_up);
         r.listen(old_awaited_by_given_up, old_given_up);
         let end = End { from: r.serial_now(), awaited: true };
         let new = running_frame(&mut r, gate);
@@ -359,7 +359,7 @@ fn the_end_resumes_its_own_work_by_state_not_by_birth() {
         assert!(!r.of_the_end(old_given_up, &end), "given up");
         assert!(!r.of_the_end(old_awaited_by_given_up, &end), "only a given-up frame awaits it");
         let new_given_up = running_frame(&mut r, gate);
-        tasks::set(new_given_up, FLAGS, tasks::get(new_given_up, FLAGS) | ABANDONED);
+        r.abandon(new_given_up);
         assert!(!r.of_the_end(new_given_up, &end), "given up, though the end made it");
         Ok(())
     }).unwrap();
@@ -446,7 +446,7 @@ fn the_ends_drain_skips_a_task_it_gave_up() {
         let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
         r.roots.push((gate, Repr::Ref));
         let given_up = running_frame(&mut r, gate);
-        tasks::set(given_up, FLAGS, tasks::get(given_up, FLAGS) | ABANDONED);
+        r.abandon(given_up);
         r.spawned.push(given_up);
         let end = End { from: r.serial_now(), awaited: true };
         let mut ctx = context(&mut r);
@@ -508,7 +508,7 @@ fn a_task_of_the_end_that_cannot_settle_stalls_one_round_only() {
 /// #1391: a RUNNING frame the end gave up (a task the root's synchronous close spawned, say), rooted.
 fn given_up_frame(runtime: &mut Runtime, gate: Word) -> Word {
     let frame = running_frame(runtime, gate);
-    tasks::set(frame, FLAGS, tasks::get(frame, FLAGS) | ABANDONED);
+    runtime.abandon(frame);
     frame
 }
 
@@ -707,7 +707,7 @@ fn the_ends_walk_ends_on_a_tail_into_an_await_cycle() {
             let destroy = running_frame(&mut r, gate);
             r.listen(ring[cycle / 2], destroy);
             assert!(r.of_the_end(leaf, &end), "tail {tail}, cycle {cycle}: the end's work awaits the cycle");
-            tasks::set(destroy, FLAGS, tasks::get(destroy, FLAGS) | ABANDONED);
+            r.abandon(destroy);
             assert!(!r.of_the_end(leaf, &end), "tail {tail}, cycle {cycle}: that waiter given up");
         }
         Ok(())
@@ -751,12 +751,201 @@ fn the_ends_walk_counts_running_waiters_only_and_tries_every_path() {
         assert!(r.of_the_end(second, &end), "a frame from before that nobody awaits, then a frame of the end");
         tasks::set(task, FLAGS, tasks::get(task, FLAGS) | SPAWNED);
         assert!(r.of_the_end(task, &end), "a task nobody awaits");
+        // A given-up frame never runs, so in a program it never starts to await anything after the end proved the task
+        // its own; made by hand here, the end's memo is told (#1396).
         r.listen(task, given_up);
+        r.end_changed();
         assert!(!r.of_the_end(task, &end), "a task only a given-up frame awaits");
         tasks::set(two_waiters_task, FLAGS, tasks::get(two_waiters_task, FLAGS) | SPAWNED);
         r.listen(two_waiters_task, given_up);
         r.listen(two_waiters_task, given_up_too);
         assert!(!r.of_the_end(two_waiters_task, &end), "a task only two given-up frames await");
+        Ok(())
+    }).unwrap();
+}
+
+/// #1396: an await chain `depth` deep under a destroy of the end, unwound as the end's scheduler unwinds it: the frame
+/// at the bottom is woken, the end asks for it, it settles and wakes the frame above, which the end asks for next, up
+/// to the destroy. Every frame is the end's. The frames the end's walks examined (`END_WALK_STEPS_STAT`).
+fn unwind_steps(depth: usize, memo: bool) -> u64 {
+    let mut r = runtime(" 0: ret _");
+    r.end_memo.on = memo;
+    // The cross-check walks the rest of the chain at each memo hit (O(d²), not counted): on where that stays small.
+    r.end_memo.check = depth <= 4_000;
+    let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+    r.roots.push((gate, Repr::Ref));
+    let end = End { from: r.serial_now(), awaited: true };
+    let destroy = running_frame(&mut r, gate);
+    let mut frame = await_chain(&mut r, gate, depth, destroy);
+    r.end_memo.steps.set(0);
+    let mut resumed = 0;
+    loop {
+        assert!(r.of_the_end(frame, &end), "depth {depth}: frame {resumed} of the chain is the end's");
+        resumed += 1;
+        let value = r.heap.int(0);
+        r.settle(frame, DONE, value);
+        let Some(next) = r.ready.pop_front() else { break };
+        frame = next;
+    }
+    assert_eq!(resumed, depth + 1, "the chain and the destroy");
+    r.end_memo.steps.get()
+}
+
+/// #1396: unwinding a recursion `d` deep in a destroy of the end costs the end's walks O(d) steps: the first frame
+/// walks the chain, each frame above is found proven. Without the memo (`SPARROW_CORE_END_MEMO=0`, as before) it was
+/// O(d²): about d²/2 steps.
+#[test]
+fn unwinding_a_deep_chain_at_the_end_walks_linearly() {
+    crate::on_vm_thread(|| {
+        let mut steps = Vec::new();
+        for depth in [200, 4_000, 16_000] {
+            let walked = unwind_steps(depth, true);
+            assert!(walked <= 2 * depth as u64 + 2, "depth {depth}: {walked} steps");
+            steps.push(walked);
+        }
+        // 4 times the depth, at most 4.2 times the steps (it was 16 times).
+        assert!(steps[2] * 10 <= steps[1] * 42, "{steps:?}");
+        for depth in [200, 4_000] {
+            let walked = unwind_steps(depth, false);
+            let depth = depth as u64;
+            assert!(walked >= depth * depth / 2, "without the memo, depth {depth}: {walked} steps");
+        }
+        Ok(())
+    }).unwrap();
+}
+
+/// #1396, the first place that bumps the end's epoch: a waiter is cancelled while the child it awaits runs on (a task
+/// another frame awaits too: the cancellation leaves it, `remove_waiter`). The end proved the child its own through
+/// that waiter; now only a given-up frame awaits it, and the end must not resume it.
+#[test]
+fn a_waiter_cancelled_while_its_child_runs_makes_the_ends_memo_stale() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        r.end_memo.check = false;
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let end = End { from: r.serial_now(), awaited: true };
+        let child = running_frame(&mut r, gate);
+        tasks::set(child, FLAGS, tasks::get(child, FLAGS) | SPAWNED);
+        let given_up = given_up_frame(&mut r, gate);
+        let waiter = running_frame(&mut r, gate);
+        let destroy = running_frame(&mut r, gate);
+        for awaiting in [waiter, given_up] {
+            r.listen(child, awaiting);
+            tasks::set(awaiting, AWAITING, child);
+        }
+        r.listen(waiter, destroy);
+        assert!(r.of_the_end(child, &end), "awaited by the end's work");
+        let mut ctx = context(&mut r);
+        r.cancel(&mut ctx, waiter);
+        assert_eq!(tasks::get(child, STATE), RUNNING, "the child runs on");
+        assert_eq!(tasks::get(waiter, AWAITING), UNBOUND, "its waiter left it");
+        assert!(!r.of_the_end(child, &end), "only a given-up frame awaits the child now");
+        assert!(r.of_the_end(waiter, &end), "the cancelled waiter is still the end's");
+        Ok(())
+    }).unwrap();
+}
+
+/// #1396, the second place: a frame on the path is given up during the end (here a task the end lists from its mark on,
+/// `abandon_spawned`, as after a round that could not settle). What it awaits was proven the end's through it.
+#[test]
+fn a_frame_given_up_during_the_end_makes_the_ends_memo_stale() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        r.end_memo.check = false;
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let end = End { from: r.serial_now(), awaited: true };
+        let task = running_frame(&mut r, gate);
+        tasks::set(task, FLAGS, tasks::get(task, FLAGS) | SPAWNED);
+        r.spawned.push(task);
+        let leaf = await_chain(&mut r, gate, 50, task);
+        assert!(r.of_the_end(leaf, &end), "under a task of the end");
+        r.abandon_spawned(0);
+        assert!(!r.of_the_end(leaf, &end), "under a task the end gave up");
+        Ok(())
+    }).unwrap();
+}
+
+/// #1396, the third place: a collection. The end proved a frame its own through the frames that awaited it; they
+/// settle, are reclaimed, and a frame the end gave up awaits a new frame made in the same cell. The memo must not
+/// take the new frame for the old one.
+#[test]
+fn a_frame_cell_reused_after_a_collection_makes_the_ends_memo_stale() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        r.end_memo.check = false;
+        r.heap.set_stress(true);
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let end = End { from: r.serial_now(), awaited: true };
+        let given_up = given_up_frame(&mut r, gate);
+        // Not rooted: reclaimed by the collection below.
+        let old = r.future_new(4, &[gate]);
+        tasks::set(old, STATE, RUNNING);
+        let destroy = r.future_new(4, &[gate]);
+        tasks::set(destroy, STATE, RUNNING);
+        r.listen(old, destroy);
+        assert!(r.of_the_end(old, &end), "awaited by the end's work");
+        tasks::set(old, STATE, DONE);
+        tasks::set(destroy, STATE, DONE);
+        let ctx = context(&mut r);
+        r.safepoint(ctx.entry_frame, &ctx, &[]);
+        let mut made = Vec::new();
+        let reused = loop {
+            let frame = r.future_new(4, &[gate]);
+            r.roots.push((frame, Repr::Ref));
+            if frame == old {
+                break frame;
+            }
+            made.push(frame);
+            assert!(made.len() < 10_000, "the cell of the reclaimed frame was not reused");
+        };
+        tasks::set(reused, STATE, RUNNING);
+        r.listen(reused, given_up);
+        assert!(!r.of_the_end(reused, &end), "the new frame in the old cell: only a given-up frame awaits it");
+        Ok(())
+    }).unwrap();
+}
+
+/// #1396: a new end begins with an empty memo: what an earlier end of this runtime proved (a REPL's cell, an
+/// embedding) is not taken for its own.
+#[test]
+fn a_new_end_does_not_take_what_an_earlier_end_proved() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        r.end_memo.check = false;
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let first = r.end_new();
+        let frame = running_frame(&mut r, gate);
+        assert!(r.of_the_end(frame, &first), "made by the first end");
+        let second = r.end_new();
+        assert!(!r.of_the_end(frame, &second), "made before the second end, nobody awaits it");
+        Ok(())
+    }).unwrap();
+}
+
+/// #1396: the cross-check. A frame given up behind the end's back (no `abandon`, as the tests before #1396 did by
+/// hand) leaves the memo stale; with the check on, the memo hit is walked again and the runtime stops, naming it.
+#[test]
+fn the_ends_cross_check_catches_a_stale_memo() {
+    crate::on_vm_thread(|| {
+        let mut r = runtime(" 0: ret _");
+        r.end_memo.check = true;
+        let gate = r.run_function(2, crate::STACK_BYTES).unwrap();
+        r.roots.push((gate, Repr::Ref));
+        let end = End { from: r.serial_now(), awaited: true };
+        let destroy = running_frame(&mut r, gate);
+        let leaf = await_chain(&mut r, gate, 10, destroy);
+        assert!(r.of_the_end(leaf, &end));
+        tasks::set(destroy, FLAGS, tasks::get(destroy, FLAGS) | ABANDONED);
+        let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| r.of_the_end(leaf, &end)));
+        let message = caught.expect_err("the check stops the run");
+        let text = message.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(text.contains("#1396: the end's memo holds frame"), "{text}");
+        r.end_memo.check = false;
+        assert!(r.of_the_end(leaf, &end), "without the check the stale memo answers (what the check is for)");
         Ok(())
     }).unwrap();
 }

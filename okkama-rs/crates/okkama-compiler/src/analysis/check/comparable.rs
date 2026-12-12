@@ -215,9 +215,13 @@ impl Checker<'_, '_> {
             }
             if !changed { break; }
         }
+        // One message per instance and module, at its first use in the source (#1463): an annotation and the
+        // constructor that takes its type from it are one instance, and one error.
+        let mut uses = uses;
+        uses.sort_by_key(|(module, _, span)| (*module, span.start, span.end));
         let mut reported = std::collections::HashSet::new();
         for (module, ty, span) in uses {
-            if !reported.insert((module, ty.clone(), span)) { continue; }
+            if !reported.insert((module, ty.clone())) { continue; }
             let Some((params, args, kind, name)) = self.equality_instance(&ty) else { continue; };
             for (param, arg) in params.iter().zip(args) {
                 let Some(using) = self.reg.params[param.0].compared.clone() else { continue; };
@@ -225,10 +229,15 @@ impl Checker<'_, '_> {
                     refusal.path.splice(0..0, using.path.iter().cloned());
                     self.module = module;
                     self.reg.set_module(module);
+                    let origin = &self.reg.modules[using.module];
+                    let location = origin.source.map_or_else(
+                        || origin.path.clone(),
+                        |source| format!("{}:{}", source.name(), source.location(using.span.start)),
+                    );
                     let message = format!(
-                        "Generic parameter \"{}\" for {kind} \"{name}\" is compared ({}: {} at {}:{}): {}",
+                        "Generic parameter \"{}\" for {kind} \"{name}\" is compared ({}: {} at {}): {}",
                         self.reg.params[param.0].name,
-                        using.action, using.text, self.reg.modules[using.module].path, using.span,
+                        using.action, using.text, location,
                         self.comparison_error(arg, &refusal)
                     );
                     self.reg.error(span, message);
@@ -255,7 +264,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// Taking a bound CAS action must carry the same obligation: its eventual call can erase the receiver.
+    /// Calling or taking a bound CAS action requires comparable payloads; a bound action can erase the receiver.
     pub(super) fn check_atomic_comparison(&mut self, object: crate::analysis::ty::ObjectId, args: &[Ty], name: &str, span: Span) {
         let info = &self.reg.objects[object.0];
         if name == "compare_and_replace" && info.name == "Atomic"

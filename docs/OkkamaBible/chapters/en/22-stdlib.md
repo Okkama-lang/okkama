@@ -210,8 +210,9 @@ library this is a rule with four parts.
   reaches past its parameters for the real ones.
 
 The common case stays short through a default, not through an ambient
-source. Twenty signatures in std, across the HTTP client and server,
-JWT, logging, mail, web sessions and `Now` and `Today`, take a clock as
+source. More than thirty constructors in std, across the HTTP client and
+server, TLS, TCP, helper ports, PostgreSQL, JWT, logging, mail, web
+sessions, static files and `Now` and `Today`, take a clock as
 `clock is Timing = SystemClock()`: the JWT token checks its expiry with
 it, the mail message stamps its date, the HTTP client measures its
 timeouts. A program writes `HttpClient()` and gets the system's clock; a
@@ -221,10 +222,11 @@ the authority is still a value: it is just one the caller did not have to
 spell.
 
 The rule is the library's, not the language's (Section 21.4): a program
-can still construct a `SystemClock()` anywhere it likes, and so, in a few
-places, does the library: some HTTP and TLS constructors still make their
-own clock (Section 21.4). Those are the exceptions the rule is meant to
-remove; everywhere else the clock is the caller's value.
+can still construct a `SystemClock()` anywhere it likes. The library itself
+does so only in its own tests and in defaults its signatures show. The one
+clock a caller does not hand in is a `Logger`'s, for the timestamps of its
+records, which nothing compares; `NamedLogging(clock:)` takes one when a
+test wants fixed timestamps.
 
 ## 22.7 Failures and asynchrony
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
+//! Extension ABI 1 and its optional extras (#1321). Keep the layout and prototypes identical to
+//! `include/okkama_ext.h`.
 //!
 //! The C ABI between an Okkama host and a native extension, and nothing else: no dependencies, no compiler or VM
 //! types (#1238). Rust extensions use it through `okkama-ext`; C extensions include the header. `tests/header.rs`
@@ -151,6 +152,61 @@ pub struct okk_host {
     pub interrupted: unsafe extern "C" fn(*mut okk_call, *mut u32) -> u32,
 }
 
+// Extras (#1321): optional additions next to ABI 1, by name. Neither the descriptor nor the host table changes;
+// an extension without `okkama_extension_attach` is plain ABI 1. The rules are in the header, next to okk_extras.
+
+/// The newest extras revision these definitions describe: 0 has no entries, 1 adds the cancellation notification,
+/// 2 large `@byte` values without a copy on the VM thread.
+pub const OKK_EXTRAS_REVISION: u32 = 2;
+
+/// Revision 1's `cancel_watch` callback (#1289): told once that a call's cancellation was requested.
+pub type okk_notify = unsafe extern "C" fn(*mut c_void);
+
+#[repr(C)]
+#[derive(Debug)]
+/// The extras a host offers beyond ABI 1, as `okkama_extension_attach` receives them: a header, then function
+/// pointers only, appended only, never moved, never removed (a null entry is not offered). The table is the host's and
+/// lives as long as the process. An entry is present when its offset plus a pointer is within `size` and the
+/// pointer is not null: never copy the table or read it as this type, since an older host builds a smaller one.
+pub struct okk_extras {
+    /// Bytes of this table as this host built it.
+    pub size: u32,
+    /// The number of the last revision this host implements; 0: no entries.
+    pub revision: u32,
+    /// Revision 1 (#1289). Any thread, while `execute` of the call that got `cancel` runs. Ask to be told when the
+    /// cancellation is requested. `notify(data)` is called at most once: at once, inside this call, when it is
+    /// already requested; otherwise on the thread that requests it. It must be short, must not block and must not
+    /// call the host; it must not call `cancel_watch` or `cancel_unwatch` (it runs under the registration's lock, so
+    /// either would hang; the host refuses them there). OK: registered, or already told. UNSUPPORTED: this call
+    /// cannot notify; poll as before. RANGE: a null `cancel` or `notify`, or a call from inside a `notify`; nothing
+    /// registered. One registration per call; a second replaces the first.
+    pub cancel_watch: Option<unsafe extern "C" fn(*const okk_cancel, Option<okk_notify>, *mut c_void) -> u32>,
+    /// Revision 1 (#1289). Any thread. Ends the registration. When it returns, `notify` is not running and will not
+    /// run. The extension calls it before `execute` returns if it registered.
+    pub cancel_unwatch: Option<unsafe extern "C" fn(*const okk_cancel)>,
+    /// Revision 2 (#1300). VM thread, in `prepare` or a sync callback. Keep `value`, an immutable `@byte`, readable
+    /// after this callback returns: `data` and `len` stay valid until `bytes_release(pin)`. UNSUPPORTED when the value
+    /// is small or not flat bytes (or in checked mode): copy it as before. The value stays alive while pinned.
+    pub bytes_retain: Option<unsafe extern "C" fn(*mut okk_call, okk_slot, *mut *const u8, *mut usize, *mut *mut c_void) -> u32>,
+    /// Revision 2 (#1300). Any thread, exactly once per pin, also after the runtime ended. After it the bytes may
+    /// not be read.
+    pub bytes_release: Option<unsafe extern "C" fn(*mut c_void)>,
+    /// Revision 2 (#1300). Any thread. A writable block of `len` bytes (uninitialised) and its handle. UNSUPPORTED
+    /// for a small `len`: use `bytes_new`. RANGE past the length limit (4 GiB) or when no memory is left.
+    pub bytes_alloc: Option<unsafe extern "C" fn(usize, *mut *mut u8, *mut *mut c_void) -> u32>,
+    /// Revision 2 (#1300). VM thread, in `complete` or a sync callback. The first `used` bytes of the block become
+    /// the `@byte`, without a copy. The block is consumed whatever the status; RANGE when `used` exceeds its
+    /// length, STOPPED past the run's memory budget.
+    pub bytes_finish: Option<unsafe extern "C" fn(*mut okk_call, *mut c_void, usize, *mut okk_slot) -> u32>,
+    /// Revision 2 (#1300). Any thread. Give back a block that will not be finished.
+    pub bytes_discard: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+/// `okkama_extension_attach`, an extension's optional export: a host that knows it calls it once per process for
+/// the library, on the thread that loads it, after the descriptor is accepted and before any other callback of the
+/// library. It returns `OKK_OK`; any other status refuses the library.
+pub type okk_attach = unsafe extern "C" fn(*const okk_extras) -> u32;
+
 // ABI 1 is frozen (#1238): these layouts are what released hosts and extensions were built with, and every build
 // of this crate, on every target, checks them. Changing one is a new wire ABI: a new OKKAMA_EXT_ABI, never ABI 1.
 // `P` is the pointer size (8 on 64-bit, 4 on 32-bit targets); u64's alignment is the target's own.
@@ -190,4 +246,15 @@ const _: () = {
     assert!(offset_of!(okk_host, state_new) == 16 * P && offset_of!(okk_host, state_get) == 17 * P);
     assert!(offset_of!(okk_host, state_release) == 18 * P && offset_of!(okk_host, fail) == 19 * P);
     assert!(offset_of!(okk_host, interrupted) == 20 * P);
+    // The extras header (#1321) is the same under every revision; entries start at 8, one pointer each, and are
+    // only ever appended. Revision 0 has none; each later entry gets its offset asserted here.
+    assert!(OKK_EXTRAS_REVISION == 2);
+    assert!(offset_of!(okk_extras, size) == 0 && offset_of!(okk_extras, revision) == 4);
+    // Revision 1 (#1289).
+    assert!(offset_of!(okk_extras, cancel_watch) == 8 && offset_of!(okk_extras, cancel_unwatch) == 8 + P);
+    // Revision 2 (#1300).
+    assert!(offset_of!(okk_extras, bytes_retain) == 8 + 2 * P && offset_of!(okk_extras, bytes_release) == 8 + 3 * P);
+    assert!(offset_of!(okk_extras, bytes_alloc) == 8 + 4 * P && offset_of!(okk_extras, bytes_finish) == 8 + 5 * P);
+    assert!(offset_of!(okk_extras, bytes_discard) == 8 + 6 * P);
+    assert!(size_of::<okk_extras>() == 8 + 7 * P);
 };

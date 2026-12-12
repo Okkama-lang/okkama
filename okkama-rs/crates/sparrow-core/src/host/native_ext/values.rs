@@ -175,7 +175,7 @@ impl Call<'_> {
                 let source = self.host.map_entries(slot).map_err(|_| OKK_BAD_SHAPE)?;
                 let key_shape = self.host.shapes[*k].clone();
                 let value_shape = self.host.shapes[*v].clone();
-                let mut map = MapValue { key: repr(&key_shape), value: repr(&value_shape), entries: Default::default(), owned: Default::default() };
+                let mut map = MapValue { key: repr(&key_shape), value: repr(&value_shape), building: false, entries: Default::default(), owned: Default::default() };
                 for (key, value) in source {
                     let key = self.coerce(key, &key_shape, lift)?;
                     let value = self.coerce(value, &value_shape, lift)?;
@@ -344,6 +344,69 @@ host_fn!(bytes_reserve(c: *mut okk_call, len: usize, data: *mut *mut u8, out: *m
     Ok(())
 });
 
+// #1300, revision 2: large `@byte` values without a copy on the VM thread.
+
+host_fn!(bytes_retain(c: *mut okk_call, value: okk_slot, data: *mut *const u8, len: *mut usize, pin: *mut *mut c_void) {
+    output(data)?; output(len)?; output(pin)?;
+    let slot = c.byte_slot(value)?;
+    // Checked mode copies every view, so a checked run exercises the copy path.
+    if c.checked { return Err(OKK_UNSUPPORTED); }
+    let held = c.host.core_mut().pin_bytes(slot.bits).ok_or(OKK_UNSUPPORTED)?;
+    let bytes = c.host.core().bytes(slot.bits);
+    *data = bytes.as_ptr(); *len = bytes.len();
+    *pin = std::sync::Arc::into_raw(held).cast_mut().cast();
+    Ok(())
+});
+
+/// `okk_extras.bytes_release`: any thread, once per pin.
+pub(super) unsafe extern "C" fn bytes_release(pin: *mut c_void) {
+    if pin.is_null() { return; }
+    // SAFETY: a pin `bytes_retain` handed out, released once (the contract).
+    let pin = unsafe { std::sync::Arc::from_raw(pin.cast_const().cast::<crate::heap::BytePin>()) };
+    pin.release();
+}
+
+/// `okk_extras.bytes_alloc`: any thread, no call.
+pub(super) unsafe extern "C" fn bytes_alloc(len: usize, data: *mut *mut u8, block: *mut *mut c_void) -> u32 {
+    if output(data).and(output(block)).is_err() || len > u32::MAX as usize { return OKK_RANGE; }
+    if !crate::heap::ByteBlock::is_large(len) { return OKK_UNSUPPORTED; }
+    let Some(mut made) = crate::heap::ByteBlock::new(len) else { return OKK_RANGE };
+    okkama_devtrace::count!("runtime", "extension byte blocks", len);
+    unsafe {
+        *data = made.data();
+        *block = Box::into_raw(Box::new(made)).cast();
+    }
+    OKK_OK
+}
+
+/// `okk_extras.bytes_finish`: VM thread. The block is taken first, so it is consumed whatever the status, also when
+/// the call is already stopped or faulted.
+pub(super) unsafe extern "C" fn bytes_finish(call: *mut okk_call, block: *mut c_void, used: usize, out: *mut okk_slot) -> u32 {
+    if block.is_null() { return OKK_RANGE; }
+    // SAFETY: a block `bytes_alloc` handed out, finished or discarded once (the contract).
+    let block = *unsafe { Box::from_raw(block.cast::<crate::heap::ByteBlock>()) };
+    let mut block = Some(block);
+    unsafe { guarded(call, |c| {
+        let block = block.take().expect("finished once");
+        let result: Result<()> = (|| {
+            output(out)?;
+            if used > block.capacity() { return Err(OKK_RANGE); }
+            c.preflight(used, 1)?;
+            let word = c.host.core_mut().adopt_bytes(block, used);
+            *out = c.token(Slot { bits: word, tag: c.binding.bytes_tag }, OKK_ARRAY)?;
+            Ok(())
+        })();
+        match result { Ok(()) => OKK_OK, Err(s) => s }
+    }) }
+}
+
+/// `okk_extras.bytes_discard`: any thread.
+pub(super) unsafe extern "C" fn bytes_discard(block: *mut c_void) {
+    if block.is_null() { return; }
+    // SAFETY: as in `bytes_finish`.
+    drop(unsafe { Box::from_raw(block.cast::<crate::heap::ByteBlock>()) });
+}
+
 host_fn!(bigint_read(c: *mut okk_call, value: okk_slot, sign: *mut i32, data: *mut *const u8, len: *mut usize) {
     output(sign)?; output(data)?; output(len)?;
     let integer = c.integer(value)?;
@@ -448,7 +511,7 @@ host_fn!(map_new(c: *mut okk_call, keys: *const okk_slot, values: *const okk_slo
     output(out)?; c.preflight(len, 192)?;
     let (keys, key) = c.collection_slots(input(keys, len)?)?;
     let (values, value) = c.collection_slots(input(values, len)?)?;
-    let mut map = MapValue { key: repr(&key), value: repr(&value), entries: Default::default(), owned: Default::default() };
+    let mut map = MapValue { key: repr(&key), value: repr(&value), building: false, entries: Default::default(), owned: Default::default() };
     for (k, v) in keys.into_iter().zip(values) {
         let key = c.key(k)?;
         if map.entries.contains_key(&key) { return Err(OKK_RANGE); }

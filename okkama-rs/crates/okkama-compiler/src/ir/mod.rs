@@ -63,7 +63,7 @@ pub enum Type {
     /// Служебный: линейный сборщик массива (§12.2).
     Builder(Box<Type>),
     /// Immutable map (§12.3): keys may be `int`, `bool`, `byte`, `char`,
-    /// `float`, `rat`, `str`, enums or objects (see [`Type::is_map_key`]).
+    /// `float`, `rat`, `str`, enums, variants or value objects (see [`Type::is_map_key`]).
     /// `map<never,never>` is the untyped empty literal `[:]`.
     Map(Box<Type>, Box<Type>),
     /// Служебный: линейный сборщик словаря.
@@ -587,8 +587,8 @@ pub enum Attr {
     Extern(String),
     /// `hidden` (#365): вызов разрешён только функциям того же владельца.
     Hidden,
-    /// #1112: the body of this function was inlined here; the verifier grants its rights (`obj.new` of a
-    /// constructor, `obj.next` of a successor, `obj.get` of its object) to the instructions it brought.
+    /// #1112: this function's body was inlined here, recorded for listings. Since #1203 the verifier
+    /// checks each copied instruction's origin, rather than granting rights to the whole caller.
     Inlined(FuncId),
     /// Intrinsic (§14.2): тела нет, его даёт рантайм. `objects` — объекты
     /// модуля, которые рантайм создаёт (результаты, Error std); `helpers` —

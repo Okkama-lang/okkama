@@ -3,6 +3,8 @@ module app v1.0.0;
 // #1394: an async destroy at the program's end awaits a recursion of async calls 200 deep, a timer at the bottom
 // (`deep`; `deep_main_fails` with main failing; `shallow`, 3 deep). Before, a chain deeper than 61 calls was not
 // counted as the end's work: a false "the end of the program cannot complete" and exit 1.
+// #1396: `deep_4000` and `deep_16000` in the destroy at the end; `main_200`, `main_4000` and `main_16000`, the same
+// recursion in `main` (the destroy at the end 3 deep).
 
 import "io/stdout" take Stdout;
 import "async/event" take Event;
@@ -64,8 +66,21 @@ object Desk {
 async main() is int {
     let shape = Environment().text("SHAPE");
     let never = Event();
-    let depth = if shape == "shallow" { 3; } else { 200; };
-    await Desk().lend(never, depth);
+    let depth = if shape == "shallow" {
+        3;
+    } else if shape == "deep_4000" || shape == "main_4000" {
+        4000;
+    } else if shape == "deep_16000" || shape == "main_16000" {
+        16000;
+    } else {
+        200;
+    };
+    let in_main = shape == "main_200" || shape == "main_4000" || shape == "main_16000";
+    if in_main {
+        let got = await Diver().dive(depth);
+        Stdout().writeln("main dove " + got.string());
+    }
+    await Desk().lend(never, if in_main { 3; } else { depth; });
     Stdout().writeln("main ends");
     if shape == "deep_main_fails" {
         throw Refused.because("main gives up");

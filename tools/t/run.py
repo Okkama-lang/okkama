@@ -53,6 +53,20 @@ CONFIGS = {
     "sparrow-interp": ("sparrow", {"SPARROW_CORE_INTERPRET": "1"}, "okkama"),
     "sparrow-interp-gc-stress": ("sparrow", {"SPARROW_CORE_INTERPRET": "1", "SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
 }
+# The variables a configuration decides. Each one's own value replaces any inherited one, and one it does not set
+# is removed: a parent with SPARROW_CORE_INTERPRET=1 (the Wave's interpreter job) must not turn `sparrow` into a
+# second interpreter run, which would compare the interpreter's TAP with itself.
+OWNED = sorted({key for _, extra, _ in CONFIGS.values() for key in extra})
+
+
+def config_env(config, base):
+    """The environment of `config`'s runs: `base` without the configuration-owned variables, then the
+    configuration's own."""
+    env = {key: value for key, value in base.items() if key not in OWNED}
+    env.update(CONFIGS[config][1])
+    return env
+
+
 # Timeout multiples: the interpreter under GC stress took 105 s on a file the JIT runs in 31 s (#1123). On the
 # Wave's debug adapter t/gen/persistence/04 takes 121 s locally under it (the JIT under GC stress 57 s, either
 # engine without stress 16-19 s) and ran out of 240 s on CI at 520 of 618 checks; a slow runner adds up to x1.86
@@ -117,8 +131,8 @@ def run(job, args):
     if args.cage:
         command = [sys.executable, CAGE, "--cpu-seconds", str(timeout), "--timeout", str(timeout + 30),
                    "--memory-mb", "2048", "--writable", os.path.dirname(path), "--"] + command
-    env = dict(os.environ, OKKAMA_IMPORT_DIRS=SUPPORT, OKKAMA_STDLIB_DIR=os.path.join(ROOT, "std"),
-               OKKAMA_TRACE="off", **extra)
+    env = dict(config_env(config, os.environ), OKKAMA_IMPORT_DIRS=SUPPORT, OKKAMA_STDLIB_DIR=os.path.join(ROOT, "std"),
+               OKKAMA_TRACE="off")
     try:
         result = subprocess.run(command, cwd=os.path.dirname(path), env=env, capture_output=True, text=True,
                                 timeout=timeout + 60)

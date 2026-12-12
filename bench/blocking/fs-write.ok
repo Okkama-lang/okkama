@@ -1,0 +1,16 @@
+module bench/blocking v1.0.0;
+import "../micro/support/harness" take Measurement;
+import "fs/file" take File, FileMode;
+import "fs/path" take Path;
+main() is int {
+    let measure = Measurement();
+    let data = (0..1024).map() -> i { byte(i % 251); };
+    let start = measure.start();
+    for 0..((measure.n() + measure.warmup()) * 8) -> i {
+        let file = File(path: Path("/Volumes/SamsungSSD/stuff/okkama-work/t-0710-7/blocking/fs-data"), mode: FileMode.writing);
+        file.binary().write(data);
+        file.close();
+    }
+    measure.finish(start, data.size(), 0);
+    0;
+}

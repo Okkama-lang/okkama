@@ -339,7 +339,8 @@ fn disagree(lines: &[String]) -> String {
     )
 }
 
-/// `blade remove NAME`: drop the dependency from `blade.toml`, then install.
+/// `blade remove NAME`: drop the dependency from `blade.toml` (`[dependencies]` and every app's own table, #1466),
+/// then install.
 /// A failure leaves `blade.toml` as it was.
 pub fn remove(root: &Path, name: &str) -> Result<Report, String> {
     let _busy = Busy::take(root)?;
@@ -357,8 +358,9 @@ pub fn remove(root: &Path, name: &str) -> Result<Report, String> {
 /// MIN }` in the project's `[dependencies]`, then install it with every other
 /// package where it is. Without `MIN` the minimum is the newest `vX.Y.Z` tag
 /// of `GIT`, so a new dependency starts current and the manifest says so.
-/// Adding a name declared from the same URL moves its minimum, up or down;
-/// from another source it is an error. A failure leaves `blade.toml` as it
+/// Adding a name declared from the same URL moves its minimum, up or down,
+/// where it is declared (an app's own table included, #1466); from another
+/// source it is an error. A failure leaves `blade.toml` as it
 /// was.
 pub fn add(root: &Path, name: &str, git: &str, min: Option<&str>) -> Result<Report, String> {
     manifest::check_package_name(name)?;

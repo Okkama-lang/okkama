@@ -592,6 +592,11 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
     for threads in [0, 2] {
         let mut runtime = runtime(STALE, false);
         runtime.jit.compile_threads = threads;
+        // Units waiting for their calls, not placed with their caller (#457, `batch_tests`).
+        runtime.jit.cold.batching = Batching::Off;
+        // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
+        // it is emitted ahead.
+        runtime.jit.cold.startup.skip_stale = false;
         compile(&mut runtime, 2).unwrap();
         if threads > 0 {
             assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![0, 1], "g and f emitted ahead");
@@ -604,6 +609,22 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
     }
 }
 
+/// #1185: a compiled unit keeps its machine code and the names its relocations use, not its CLIF or Cranelift's
+/// scratch; it installs and runs as before.
+#[test]
+fn a_compiled_unit_keeps_its_code_and_drops_its_context() {
+    let mut runtime = runtime(STALE, false);
+    let Emitted::Unit(mut unit) = emit_unit(&mut runtime, 0, None, Version::Ordinary).unwrap() else { panic!("g is not compiled yet") };
+    let symbol = unit.symbol.clone();
+    assert!(unit.context.func.dfg.num_insts() > 0);
+    codegen(&runtime.jit, &mut unit, &symbol).unwrap();
+    assert!(unit.code.is_some(), "the code is taken out of the context");
+    assert_eq!(unit.context.func.dfg.num_insts(), 0, "the CLIF body is gone");
+    assert!(unit.context.compiled_code().is_none());
+    install(&mut runtime, unit).unwrap();
+    assert_eq!(runtime.run_function_with(2, &[word::small(9).unwrap()], 2 << 20).unwrap(), word::small(9).unwrap());
+}
+
 /// A runtime dropped while its compile workers still hold units stops them and frees everything.
 #[test]
 fn a_runtime_with_units_in_flight_drops_cleanly() {
@@ -612,5 +633,113 @@ fn a_runtime_with_units_in_flight_drops_cleanly() {
         runtime.jit.compile_threads = 2;
         compile(&mut runtime, 2).unwrap();
         drop(runtime);
+    }
+}
+
+/// #1442 under the default switches (#1404): the situation above no longer arises. `odd`, emitted ahead, would call
+/// `even` (being compiled) lazily, so it is dropped: no unit waits for `even` or `odd`, and `odd` is compiled at its
+/// call with a direct call of the published `even`.
+#[test]
+fn by_default_no_unit_is_emitted_ahead_for_the_function_being_compiled() {
+    const MUTUAL: &str = r#"
+sparrow 20
+module "mutual" "1.0.0"
+type t0 int
+type t1 bool
+function f0 "even" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 1
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f1, [r3]
+ 8: ret r3
+}
+function f1 "odd" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 0
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f0, [r3]
+ 8: ret r3
+}
+"#;
+    let mut runtime = runtime(MUTUAL, false);
+    runtime.jit.compile_threads = 1;
+    runtime.jit.cold.batching = Batching::Off;
+    assert!(runtime.jit.cold.startup.skip_stale, "the default switch");
+    compile(&mut runtime, 0).unwrap();
+    assert!(runtime.jit.pending.is_empty(), "nothing waits: neither even nor odd");
+    for (n, parity) in [(10, 1), (7, 0)] {
+        assert_eq!(runtime.run_function_with(0, &[word::small(n).unwrap()], 2 << 20).unwrap(), word::small(parity).unwrap());
+    }
+    assert_eq!(compiles(&runtime, 1), 0, "odd calls the published even directly");
+}
+
+/// #1442: `even` and `odd` call each other. Compiling `even` speculates `odd`, whose call of `even` is lazy, but never
+/// `even` itself: its code is being made by this compile. One unit waits, `odd`'s, and each function is emitted once.
+#[test]
+fn speculation_never_emits_the_function_being_compiled() {
+    const MUTUAL: &str = r#"
+sparrow 20
+module "mutual" "1.0.0"
+type t0 int
+type t1 bool
+function f0 "even" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 1
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f1, [r3]
+ 8: ret r3
+}
+function f1 "odd" {
+ registers [t0, t1, t0, t0]
+ params [r0]
+ result t0
+ 0: const r2, int 0
+ 1: int.cmp eq, r1, r0, r2
+ 2: br r1, @3, @5
+ 3: const r3, int 0
+ 4: ret r3
+ 5: const r3, int 1
+ 6: int.sub r3, r0, r3
+ 7: call r3, f0, [r3]
+ 8: ret r3
+}
+"#;
+    for threads in [1, 2] {
+        let mut runtime = runtime(MUTUAL, false);
+        runtime.jit.compile_threads = threads;
+        runtime.jit.cold.batching = Batching::Off;
+        // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
+        // it is emitted ahead.
+        runtime.jit.cold.startup.skip_stale = false;
+        compile(&mut runtime, 0).unwrap();
+        assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![1], "threads {threads}");
+        for (n, parity) in [(10, 1), (7, 0)] {
+            assert_eq!(runtime.run_function_with(0, &[word::small(n).unwrap()], 2 << 20).unwrap(), word::small(parity).unwrap());
+        }
+        assert!(runtime.jit.pending.is_empty(), "threads {threads}: a unit was never installed");
+        // `odd`'s unit left its call of `even` lazy and `even` was published before `odd`'s call: that unit was stale,
+        // and `odd` was compiled again with a direct call (#1147's rule, unchanged).
+        assert_eq!(compiles(&runtime, 1), 0);
     }
 }

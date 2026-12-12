@@ -149,19 +149,34 @@ impl Checker<'_, '_> {
             ast::ExprKind::Binary {
                 op, left, right, ..
             } => {
-                let lhs = self.value(left, None);
-                // An object, a role or a role-bounded type on the left: the
-                // operator role it declares (#215).
-                if Self::operator_operand(*op, &lhs) {
-                    return self.operator_call(*op, lhs, right, span);
-                }
-                let rhs = if matches!(lhs.ty, Some(Ty::Variant(..))) {
-                    let ty = Self::ty_of(&lhs).taken();
-                    self.value(right, Some(&ty))
+                let equality = matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual);
+                // #1457: a constructor of a generic variant written without type
+                // arguments on the left takes its type from the right operand, as
+                // the right one does from the left. Only the checking order changes:
+                // the operands still run left to right.
+                let (lhs, rhs) = if equality
+                    && self.generic_constructor(left)
+                    && !self.generic_constructor(right)
+                {
+                    let rhs = self.value(right, None);
+                    let expected = matches!(rhs.ty, Some(Ty::Variant(..))).then(|| Self::ty_of(&rhs).taken());
+                    (self.value(left, expected.as_ref()), rhs)
                 } else {
-                    self.value(right, None)
+                    let lhs = self.value(left, None);
+                    // An object, a role or a role-bounded type on the left: the
+                    // operator role it declares (#215).
+                    if Self::operator_operand(*op, &lhs) {
+                        return self.operator_call(*op, lhs, right, span);
+                    }
+                    let rhs = if matches!(lhs.ty, Some(Ty::Variant(..))) {
+                        let ty = Self::ty_of(&lhs).taken();
+                        self.value(right, Some(&ty))
+                    } else {
+                        self.value(right, None)
+                    };
+                    (lhs, rhs)
                 };
-                let selected = if matches!(op, ast::BinaryOp::Equal | ast::BinaryOp::NotEqual) {
+                let selected = if equality {
                     [self.explicit_variant_case(left, &lhs), self.explicit_variant_case(right, &rhs)]
                 } else {
                     [None; 2]

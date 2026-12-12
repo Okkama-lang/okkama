@@ -10,6 +10,9 @@ import "http/sse" take ServerEvent, EventBody, EventStreamHeaders;
 import "async/channel" take Channel, Receiving;
 import "http/static" take StaticFiles, StaticPolicy;
 import "fs/root" take FileRoot;
+import "time/clock" take Timing, SystemClock, Instant;
+import "time/duration" take Duration;
+import "testing/time" take ManualClock;
 import "mime/types" take StandardMediaTypes;
 import "web/request" take WebRequest;
 import "http/target" take OriginTarget;
@@ -290,23 +293,32 @@ object FileReply does Responding {
     has root is FileRoot;
     has path is string;
     has given is Headers;
+    has clock is Timing;
 
-    // The file at path below root, for request.
+    // The file at path below root, for request, dated on clock (the system's
+    // unless given).
     FileReply(
         request is WebRequest,
         root is FileRoot,
         path is string,
-        headers is Headers = Headers()
+        headers is Headers = Headers(),
+        clock is Timing = SystemClock()
     ) {
         self.request = request;
         self.root = root;
         self.path = path;
         given = headers;
+        self.clock = clock;
     }
 
     // The response it makes.
     response() is Response {
-        let files = StaticFiles(root: root, media: StandardMediaTypes(), policy: StaticPolicy());
+        let files = StaticFiles(
+            root: root,
+            media: StandardMediaTypes(),
+            policy: StaticPolicy(),
+            clock: clock
+        );
         let answer = files.file_response(request.request(), path);
         let extra = given.entries();
         let fields = (0..extra.size()).reduce(answer::Head::headers) -> kept, index {
@@ -444,6 +456,37 @@ test "a file reply answers with the file and keeps the given fields" {
             headers: Headers(Header(name: "Content-Type", value: "text/html"))
         ).response();
     };
+    root.close();
+    scratch.close();
+}
+
+// #1460: a file reply is dated on the clock it is given.
+test "a file reply dates its answer on the clock it is given" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "web-file-clock-");
+    let base = scratch.path();
+    let report = File(path: base.child("q4.txt"), mode: FileMode.writing);
+    report.text().write("loss");
+    report.close();
+    let root = FileRoot(directory: Directory(path: base));
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
+        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+    );
+    let request = WebRequest(
+        request: Request(target: OriginTarget(path: "/report", query: Maybe<string>.none)),
+        context: HttpRequestContext(
+            details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+            cancellation: Cancellation().cancelling()
+        )
+    );
+    let answer = FileReply(
+        request: request,
+        root: root,
+        path: "q4.txt",
+        clock: ManualClock(Instant(Duration(seconds: 1000000000.rat())))
+    ).response();
+    test.is(answer::Head::status, Status.ok);
+    test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");
     root.close();
     scratch.close();
 }
