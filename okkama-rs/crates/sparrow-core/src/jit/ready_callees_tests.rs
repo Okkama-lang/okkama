@@ -592,6 +592,8 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
     for threads in [0, 2] {
         let mut runtime = runtime(STALE, false);
         runtime.jit.compile_threads = threads;
+        // Units waiting for their calls, not placed with their caller (#457, `batch_tests`).
+        runtime.jit.batches.batching = Batching::Off;
         compile(&mut runtime, 2).unwrap();
         if threads > 0 {
             assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![0, 1], "g and f emitted ahead");

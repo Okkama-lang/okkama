@@ -7,6 +7,22 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
+
+- W^X stays literal: no finalized page is written again, no RWX, no writable alias (owner's review on #457).
+  Packing by remapping (Fable's Stage C) is not for now.
+- A batch's membership and order depend only on the program and the order of demands: a rider is completed
+  (waited for, or compiled on the VM thread when still queued), never sampled from what the worker finished.
+- Riders commit no page: admitted only while `size + alignment` fits in the room the allocator reports for the
+  batch's last page (`code_memory::Meter`). At most 16 riders of at most 64 SPB instructions; each 64-byte aligned.
+- #933 now reads: every **demanded** function starts on a page of its own at the shift; riders follow it.
+- Riders are published at their first call, not with the batch: their stack maps and ranges are registered with
+  the batch; a rider stale at its call, or called after a budget or polling made background codegen unavailable,
+  is compiled again (anonymous FuncId), so published code is always what #1147 would publish.
+- A callee that fails to compile or define is left out of the batch and fails at its own first call.
+- `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) stays off by default until the coordinator's quiet-window
+  ladder A/B; `Jit`'s size is kept (state boxed) so the default-off merge needs no micro A/B.
+
 ## Working protocol: local fast checks, batch CI, two workers, In Testing (owner, 2026-12-12)
 
 - Whatever runs faster locally than in CI runs locally and is mandatory before a change goes into the pool

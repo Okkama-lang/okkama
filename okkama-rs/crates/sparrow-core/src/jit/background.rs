@@ -66,6 +66,14 @@ impl Pool {
         self.shared.changed.notify_one();
     }
 
+    /// #457: a unit compiled on the VM thread for a batch that did not place it waits here, done, for its
+    /// function's first call.
+    pub(super) fn give_back(&self, function: usize, unit: Unit) {
+        let mut state = self.shared.state.lock().expect("compile pool");
+        state.done.insert(function, Ok(unit));
+        self.shared.changed.notify_all();
+    }
+
     /// The unit of `function`, back from the pool: still queued (taken out), or done (waited for while a worker
     /// runs it). None when the pool does not hold it.
     pub(super) fn take(&self, function: usize) -> Option<Taken> {
