@@ -312,14 +312,17 @@ fn type_text(program: &Program, ty: TypeRef) -> String {
 
 #[cfg(test)]
 mod extras_tests {
-    /// #1321, #1289: this host offers revision 1 of the extras (the cancellation notification), from one table for
-    /// the process.
+    /// #1321, #1289, #1300: this host offers revision 2 of the extras (the cancellation notification, the large
+    /// `@byte` entries), from one table for the process.
     #[test]
-    fn the_host_offers_extras_revision_1() {
+    fn the_host_offers_extras_revision_2() {
         use okkama_runtime_abi::ext::{OKK_EXTRAS_REVISION, okk_extras};
         let extras = super::extras();
         assert_eq!((extras.size as usize, extras.revision), (size_of::<okk_extras>(), OKK_EXTRAS_REVISION));
-        assert_eq!((extras.size as usize, extras.revision), (8 + 2 * size_of::<usize>(), 1));
+        assert_eq!((extras.size as usize, extras.revision), (8 + 7 * size_of::<usize>(), 2));
+        let offered = crate::env_switch::enabled_or("OKKAMA_EXT_BYTES_VIEW", true);
+        assert_eq!([extras.bytes_retain.is_some(), extras.bytes_release.is_some(), extras.bytes_alloc.is_some(),
+            extras.bytes_finish.is_some(), extras.bytes_discard.is_some()], [offered; 5]);
         assert!(std::ptr::eq(extras, super::extras()));
     }
 }

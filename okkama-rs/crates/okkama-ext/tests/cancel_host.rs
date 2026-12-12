@@ -46,6 +46,8 @@ unsafe extern "C" fn unwatch(raw: *const okk_cancel) {
 }
 static TABLE: okk_extras = okk_extras {
     size: size_of::<okk_extras>() as u32, revision: OKK_EXTRAS_REVISION, cancel_watch: Some(watch), cancel_unwatch: Some(unwatch),
+    // Later entries: null, not offered.
+    ..unsafe { std::mem::zeroed() }
 };
 
 struct Unpark(thread::Thread, AtomicBool);

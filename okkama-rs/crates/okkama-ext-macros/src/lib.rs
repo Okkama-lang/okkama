@@ -31,6 +31,8 @@ fn signature(ty: &Type) -> syn::Result<String> {
             Ok(match name.as_str() {
                 "i64" | "BigInt" => "int".into(), "f64" => "float".into(), "bool" => "bool".into(),
                 "u8" => "byte".into(), "char" => "char".into(), "str" | "String" => "string".into(),
+                // #1300: the SDK's large-byte types (a retained view, a host-adopted block); reserved names.
+                "Bytes" | "ByteBuf" => "@byte".into(),
                 "Vec" => format!("@{}", signature(types[0])?),
                 "BTreeMap" => format!("%{}:{}", signature(types[0])?, signature(types[1])?),
                 "Option" => {
@@ -59,7 +61,7 @@ fn state_types<'a>(ty: &'a Type, out: &mut Vec<&'a Type>) {
         Type::Path(_) => {
             let Ok((name, types)) = args(ty) else { return };
             match name.as_str() {
-                "i64" | "BigInt" | "f64" | "bool" | "u8" | "char" | "str" | "String" => {}
+                "i64" | "BigInt" | "f64" | "bool" | "u8" | "char" | "str" | "String" | "Bytes" | "ByteBuf" => {}
                 "Vec" | "Option" | "Shared" | "BTreeMap" => types.iter().for_each(|inner| state_types(inner, out)),
                 "Result" => types.iter().take(1).for_each(|inner| state_types(inner, out)),
                 _ => out.push(ty),
@@ -445,7 +447,8 @@ mod tests {
         for (rust, abi) in [("i64", "int"), ("BigInt", "int"), ("f64", "float"), ("bool", "bool"), ("u8", "byte"), ("char", "char"),
             ("&str", "string"), ("String", "string"), ("&[u8]", "@byte"), ("Vec<u8>", "@byte"), ("Vec<Vec<i64>>", "@@int"),
             ("BTreeMap<String, Option<i64>>", "%string:?int"), ("Option<String>", "?string"), ("()", "void"),
-            ("&mut Counter", "Counter"), ("Shared<Image>", "Image"), ("Result<Image, Failure>", "Image")] {
+            ("&mut Counter", "Counter"), ("Shared<Image>", "Image"), ("Result<Image, Failure>", "Image"),
+            ("Bytes", "@byte"), ("okkama_ext::ByteBuf", "@byte"), ("Result<ByteBuf, Failure>", "@byte"), ("Option<Bytes>", "?@byte")] {
             assert_eq!(signature(&syn::parse_str::<Type>(rust).unwrap()).unwrap(), abi);
         }
     }

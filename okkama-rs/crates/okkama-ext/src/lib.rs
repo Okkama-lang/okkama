@@ -18,6 +18,8 @@
 //! later), otherwise through one watcher thread per extension.
 //! A function that takes a value from a source returns `Taken<T>`: the value goes back if it is not delivered.
 //! [`extras::revision`] tells what a newer host offers beyond ABI 1 (#1321), and `None` on an older one.
+//! A large `@byte` crosses without a copy on the VM thread as a [`Bytes`] argument and a [`ByteBuf`] result (#1300),
+//! on a host that offers it; `&[u8]` and `Vec<u8>` copy as before.
 //!
 //! A state declares the native memory it owns with `#[state(bytes = method)]` (also with `shared`), a method
 //! `fn(&self) -> usize`; the host counts it, with the payload's box, as the state's `bytes` while the state is
@@ -149,6 +151,8 @@ impl<T: std::fmt::Debug> std::fmt::Debug for Taken<T> {
 }
 
 pub mod extras;
+mod bytes;
+pub use bytes::{ByteBuf, Bytes};
 
 mod watch;
 #[cfg(unix)]

@@ -117,10 +117,10 @@ smaller one. `okkama_ext.h` holds the same rules next to `okk_extras`.
 | Revision | Okkama | Entries |
 |---|---|---|
 | 0 | (0.7.10 work, never released alone) | none: the table only tells the extension that its host has extras |
-| 1 | 0.7.10 | `cancel_watch`, `cancel_unwatch`: the cancellation notification (#1289), below |
+| 1 | (0.7.10 work) | `cancel_watch`, `cancel_unwatch`: the cancellation notification (#1289), below |
+| 2 | 0.7.10 | `bytes_retain`, `bytes_release`, `bytes_alloc`, `bytes_finish`, `bytes_discard`: large `@byte` values without a copy on the VM thread (#1300), below |
 
-Further entries come as their own work (#1300's retained `@byte` view is the
-candidate); this table lists each when a release has it.
+This table lists each further entry when a release has it.
 
 **Revision 1: the cancellation notification** (#1289). Two entries, so a call
 is *told* instead of polling `okk_cancel`:
@@ -243,9 +243,48 @@ runs on the VM thread. For large data:
   object), so that other tasks run between the calls; on Linux keep chunks well
   under 32 MiB, where each call maps fresh memory.
 
-The ABI 1 host table has no such entry and stays as it is. A byte view kept
-for a job would be an entry of the [extras](#extras-what-a-newer-host-adds-to-abi-1-1321)
-(#1300); no host offers one yet.
+**Without the copies: revision 2 of the extras** (#1300). A host with the
+[extras](#extras-what-a-newer-host-adds-to-abi-1-1321)' revision 2 (Okkama
+0.7.10 and later) lets a *large* `@byte` cross without a copy on the VM thread:
+
+```c
+uint32_t (*bytes_retain)(okk_call *call, okk_slot value, const uint8_t **data, size_t *len, void **pin);
+void (*bytes_release)(void *pin);
+uint32_t (*bytes_alloc)(size_t len, uint8_t **data, void **block);
+uint32_t (*bytes_finish)(okk_call *call, void *block, size_t used, okk_slot *result);
+void (*bytes_discard)(void *block);
+```
+
+- **Arguments: a retained view.** `bytes_retain` (VM thread, in `prepare` or a
+  sync callback) keeps the value readable after the callback returns, until
+  `bytes_release(pin)` (any thread, exactly once, also after the runtime has
+  ended). The host keeps the value alive while it is pinned, so a job that holds
+  a view also holds the value's memory: release it when done. `OKK_UNSUPPORTED`
+  for a small value, one that is not flat bytes, and always in checked mode:
+  copy it as before.
+- **Results: a block the host adopts.** `bytes_alloc` (any thread, `execute`
+  too) gives a writable block of `len` bytes; `bytes_finish` (VM thread, in
+  `complete` or a sync callback) turns its first `used` bytes into the `@byte`
+  without a copy and consumes the block whatever the status; `bytes_discard`
+  gives back a block that will not be finished. `OKK_UNSUPPORTED` for a small
+  `len`: use `bytes_new`. The bytes count toward the run's memory when they are
+  finished, which checks the budget (`OKK_STOPPED` past it). There is no way to
+  adopt a buffer the extension allocated itself: a foreign pointer with a
+  foreign `free` would be a second representation of `@byte`.
+- "Large" is more than 1016 bytes (past the heap's largest small cell); below it
+  a copy is cheap. In the Rust SDK, `Bytes` and `ByteBuf` use the entries
+  (below); `&[u8]` and `Vec<u8>` keep copying.
+- `OKKAMA_EXT_BYTES_VIEW=0` makes this host offer the five entries null, as an
+  older host behaves, so both paths run on one binary. `--stats` reports the
+  bytes still pinned at the end of a run (`extension @byte bytes pinned`), and
+  the devtrace counters `extension byte copies on the VM thread` and
+  `extension bytes copied on the VM thread` (`OKKAMA_DEV=runtime`) count what
+  the host and the jobs copied there.
+
+Checked (`OKKAMA_DEV=runtime`, macOS arm64), okkama-image style: a 68 MiB
+result returned and passed back as an argument cross with no copy on the VM
+thread with `ByteBuf` and `Bytes`, against two copies (68 MiB each) with
+`Vec<u8>` and `&[u8]`, on both engines.
 
 Sync, prepare, complete and state-drop callbacks have at least 768 KiB stack
 headroom (`OKKAMA_EXT_STACK`). `OKKAMA_DEV=runtime` reports sync calls over 1 ms.
@@ -750,16 +789,41 @@ before 0.7.4 count it only until the next collection (#1324).
   the run. Release states explicitly (`destroy { release(state); }`).
 
 The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
-`&[u8]`/`Vec<u8>`, `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
+`&[u8]`/`Vec<u8>`, `Bytes`/`ByteBuf` (#1300), `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
 Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken from a source. An Okkama int outside i64 is
 `out_of_range` when read as i64; use BigInt when arbitrary precision is needed.
 `Vec<u8>` arguments, every argument of a `#[native(blocking)]` function and all
 `@byte` results are copied, on the VM thread; a sync `&[u8]` parameter is a view
 (see [Async and threads](#async-and-threads) for the cost and the alternatives).
+For large values use the two types of #1300 instead:
+
+- `Bytes`, an argument: the host's retained view, readable in `execute`
+  (`Deref<Target = [u8]>`, cheap to clone, released when the last clone drops).
+  `is_view()` tells whether the host kept it or it is a copy.
+- `ByteBuf`, a result: a buffer of fixed capacity, written in `execute`
+  (`with_capacity`, `zeroed`, `extend_from_slice`, `push`, `resize`,
+  `spare_capacity_mut` with `set_len`, `io::Write`, `&mut [u8]`), adopted by the
+  host without a copy. Writing past the capacity panics (`io::Write` reports
+  `WriteZero`); dropping it unreturned gives the block back.
+
+Each falls back to a copy, with the same values, for a small value, on a host
+without revision 2 (Okkama 0.7.9 and older, or `OKKAMA_EXT_BYTES_VIEW=0`) and
+in checked mode.
+
+```rust
+#[native(blocking)]
+fn info(file: Bytes) -> Result<i64, Failure> { header_width(&file) }   // no copy of a 48 MiB file
+#[native(blocking)]
+fn pixels(file: Bytes) -> Result<ByteBuf, Failure> {
+    let mut out = ByteBuf::zeroed(decoded_size(&file)?);
+    decode_into(&file, &mut out)?;                                     // written off the VM thread
+    Ok(out)                                                            // adopted, not copied
+}
+```
 
 The macros read types by the last segment of their path, so these names are
 the SDK's own in a native's signature: `Cancel`, `Shared`, `Failure`, `BigInt`,
-`Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
+`Bytes`, `ByteBuf`, `Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
 with one of these names is read as the SDK's. Other limits of the macros: the
 dependency must be named `okkama-ext` (the output names `::okkama_ext`), the
 natives must be in the module of `extension!` and textually above it, a crate

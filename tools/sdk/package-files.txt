@@ -22,11 +22,13 @@ okkama-ext: LICENSE-APACHE
 okkama-ext: LICENSE-MIT
 okkama-ext: README.md
 okkama-ext: src/__private.rs
+okkama-ext: src/bytes.rs
 okkama-ext: src/extras.rs
 okkama-ext: src/lib.rs
 okkama-ext: src/tests.rs
 okkama-ext: src/watch.rs
 okkama-ext: tests/blocking_cancel.rs
+okkama-ext: tests/bytes_host.rs
 okkama-ext: tests/cancel_host.rs
 okkama-ext: tests/cancel_watch.rs
 okkama-ext: tests/extras.rs

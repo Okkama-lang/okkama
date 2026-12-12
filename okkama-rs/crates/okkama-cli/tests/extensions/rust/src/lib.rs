@@ -80,7 +80,20 @@ fn extras_text() -> String {
 #[native] fn watcher_threads() -> i64 { okkama_ext::__private::watcher_threads() as i64 }
 #[native] fn host_watches() -> i64 { okkama_ext::__private::host_watches() as i64 }
 
+// #1300, okkama-image style: a header probe of a large argument and a large decoded result, with the new types
+// (a retained view, a host block) and with the old ones (copies on the VM thread).
+#[native(blocking)] fn probe_view(value: okkama_ext::Bytes) -> i64 { i64::from(value.first().copied().unwrap_or(0)) + if value.is_view() { 1000 } else { 0 } }
+#[native(blocking)] fn probe_copy(value: &[u8]) -> i64 { i64::from(value.first().copied().unwrap_or(0)) }
+#[native(blocking)] fn pixels_block(len: i64) -> okkama_ext::ByteBuf {
+    let mut out = okkama_ext::ByteBuf::zeroed(len as usize);
+    for (i, byte) in out.iter_mut().enumerate() { *byte = (i % 251) as u8; }
+    out
+}
+#[native(blocking)] fn pixels_vec(len: i64) -> Vec<u8> { (0..len as usize).map(|i| (i % 251) as u8).collect() }
+#[native] fn pixels_check(value: &[u8]) -> bool { value.iter().enumerate().all(|(i, &b)| b == (i % 251) as u8) }
+
 extension!("rust_sample", [add, negate, floating, byte_copy, character, text_copy, bytes_copy, integers, bytes_owned,
     dictionary, nested, maybe, big, failure, panic_sync, not_finite, create, read, increment, release, drops, alias,
     image, close, image_drops, finish_job, held_image, borrowed, uppercase, shared, panic_async, fail_async, host_extras,
-    host_extras_blocking, frozen, watcher_threads, host_watches], states: [Counter, Image]);
+    host_extras_blocking, frozen, watcher_threads, host_watches, probe_view, probe_copy, pixels_block,
+    pixels_vec, pixels_check], states: [Counter, Image]);

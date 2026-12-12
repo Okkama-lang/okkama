@@ -1118,3 +1118,5 @@ mod ext_states_tests;
 
 #[cfg(all(test, feature = "host"))]
 mod ext_async_tests;
+#[cfg(all(test, feature = "host"))]
+mod ext_bytes_tests;

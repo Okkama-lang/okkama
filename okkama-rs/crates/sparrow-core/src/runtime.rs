@@ -687,6 +687,8 @@ impl Runtime {
             // #1324: with the bytes live extension states declared.
             ("owned Rust and declared native bytes live after the last collection, estimate".to_string(), heap.external_live_bytes as u64),
             ("collections triggered by owned Rust memory".to_string(), heap.external_collections as u64),
+            // #1300: large @byte values extensions hold pinned for their jobs at the end of the run.
+            ("extension @byte bytes pinned".to_string(), heap.pinned_bytes as u64),
         ];
         #[cfg(feature = "jit")]
         let helpers = self.jit.helper_calls();

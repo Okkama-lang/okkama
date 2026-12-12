@@ -1,5 +1,17 @@
 # State (update at the end of every task)
 
+## #1300 large `@byte` without a copy — feature/1300 from feature/1289 (2026-12-12)
+
+Worktree p-0710-1300, target t-0710-1300. Revision 2 of `okk_extras` (§13c): retained view + adopted block.
+
+- Heap pins (roots, released at the next collection, handed to the pin at `Heap::drop`), `ByteBlock`/`adopt_bytes`;
+  host entries in `native_ext/values.rs`; SDK `Bytes`/`ByteBuf`; switch `OKKAMA_EXT_BYTES_VIEW=0`.
+- Proof (counts, okkama-cli `rust_large_bytes_cross_without_a_copy_with_the_new_types`, both engines): 68 MiB
+  result + the same value as an argument: new types 0 copies / 0 bytes on the VM thread; old types 2 / 136 MiB;
+  switch off 2 / 136 MiB; checked mode 3 / 204 MiB (every view copied), same values.
+- Host tests: pin survives collections (mutation "no root" fails), released pin unrooted, runtime dropped while
+  execute reads a pin (mutation "no hand-over" fails/crashes), adopted block = `allocate_bytes` for every padding.
+
 ## #1289 cancellation notification — feature/1289 from feature/1321 (2026-12-12)
 
 Worktree p-0710-1289, target t-0710-1289. Revision 1 of `okk_extras`: `cancel_watch`/`cancel_unwatch` (§13b).

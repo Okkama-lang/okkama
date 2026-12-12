@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (126)
+## Tags in one layer (127)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
@@ -53,6 +53,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_DEV — devtrace: `lib.rs`
 - OKKAMA_DEV_OUT — devtrace: `lib.rs`
 - OKKAMA_DUMP_INVALID_IR — lower: `lowering/mod.rs`
+- OKKAMA_EXT_BYTES_VIEW — sparrow: `ext.rs`, `host/native_ext.rs`
 - OKKAMA_EXT_CANCEL_WATCH — sparrow: `host/native_ext.rs`
 - OKKAMA_EXT_CHECK — sparrow: `host/native_ext.rs`
 - OKKAMA_ICU_LIBDIR — cli: `main.rs`, `repl.rs`

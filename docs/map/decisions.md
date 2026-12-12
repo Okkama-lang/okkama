@@ -7,6 +7,30 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Large `@byte` without a copy on the VM thread: `okk_extras` revision 2 (#1300, 2026-12-12; owner D-1300 a, design Fable's 0710 note §13c)
+
+- Five entries, signatures as §13c: `bytes_retain`/`bytes_release` (a retained view), `bytes_alloc`/`bytes_finish`/
+  `bytes_discard` (a block the host allocates and adopts). Large values only (more than 1016 bytes: no small cell);
+  no adoption of a foreign buffer. Checked mode answers UNSUPPORTED for `bytes_retain` (the copy path).
+- Heap (`heap.rs`): `pin_bytes` keeps `(address, Arc<BytePin>)` in `pins`, roots of every collection while held;
+  released pins leave the list at the next collection (the safepoint). `Heap::drop` moves a held pin's block out of
+  `large` into the pin, which frees it at release, so a detached execute never reads freed memory. `ByteBlock` is a
+  raw `Block` of the large-array layout from the global allocator; `adopt_bytes` writes the header, zeroes the
+  padding, shrinks the block (realloc, as `take_large_buffer`) and gives it to `adopt_large`; a small `used` is
+  copied. No `@byte` reader changed.
+- Memory: a pinned value stays live heap memory; a block counts when finished (`preflight` checks the budget there).
+  `--stats` reports `extension @byte bytes pinned`. `RANGE` past 4 GiB or on allocation failure in `bytes_alloc`.
+- `OKKAMA_EXT_BYTES_VIEW=0` (default on) offers the five entries null (the old-host path, one binary).
+  The extras table is now built once from both switches (`native_ext::extras`).
+- Counts: devtrace `extension byte copies on the VM thread` / `extension bytes copied on the VM thread`: host
+  copies, `bytes_new`, and views an async `prepare` reads (its job copies them).
+- SDK: `Bytes` (argument; `Arc`-shared; releases on the last drop; `is_view`) and `ByteBuf` (result; fixed capacity;
+  host block or `Vec`; discards on drop; `is_host_block`). `&[u8]` and `Vec<u8>` unchanged. The macros map both
+  names to `@byte`: they are now reserved type names in a native's signature (a state named `Bytes`/`ByteBuf`
+  would change meaning; none in the org's packages).
+- Tests' extras tables no longer list fields by hand (`..zeroed()`, offsets after `size_of::<okk_extras>()`), so a
+  new revision does not break them.
+
 ## Cancellation notification: `okk_extras` revision 1 (#1289, 2026-12-12; owner D-1289 a, design Fable's 0710 note §13b)
 
 - Entries `cancel_watch(cancel, notify, data)` and `cancel_unwatch(cancel)`, signatures and comments as §13b, with a
