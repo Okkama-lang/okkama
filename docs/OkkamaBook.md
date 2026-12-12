@@ -951,8 +951,8 @@ first boundary establishes its type.
   private ones; the value a `once let` keeps is not a field and does not take
   part;
 - variants compare by case and payload. Against an explicit enum constructor
-  the comparison is directed by it: `x == Payment.pending` or
-  `m == Maybe.none` compares the case only, and `x == Shape.circle(1.0)`
+  the comparison is directed by it, on either side: `x == Payment.pending`,
+  `m == Maybe.none` or `Maybe.none == m` compares the case only, and `x == Shape.circle(1.0)`
   compares the case and then that case's fields, so the payloads of other
   cases need not be comparable. A binding, a constant or a call is not a
   constructor;
@@ -1009,8 +1009,8 @@ The rules:
 - Any ordinary concrete value may cross into a declared `any` boundary; it is
   stored as an **opaque immutable box** that remembers its concrete category.
 - `any` is *never* implicitly assignable back to a concrete type, even when
-  the hidden value has exactly that type. (Explicit narrowing syntax is a
-  future feature.)
+  the hidden value has exactly that type. There is no narrowing syntax;
+  Section 31.2 discusses one.
 - Okkama code may **pass, store, return, unpack, and iterate** boxed
   values — but may not *inspect* them: arithmetic, comparison, boolean logic,
   ranges, member access, calls, indexing, use as a map key, and `match` on an
@@ -1042,7 +1042,7 @@ with a small portable set of immutable behaviors. This is language semantics
 (a fixed table in the compiler), not host method lookup and not a native
 provider.
 
-Runtime-supported today:
+Supported:
 
 <!-- check: body pre="let prices is %string:int = [\"apple\": 120];" -->
 ```okkama
@@ -3483,7 +3483,8 @@ order. The seed orders tests only: a property's generator keeps its own seed.
 The tests run in this process. The exit status is 0 when no test failed, 1 when
 one did (and, as before, when a filter selects none), 2 for a wrong command
 line, and 4 when the run reached no verdict: a source error, no test to run, or
-an engine error. TAP is not a report format yet.
+an engine error. TAP is not one of the command line's report formats; the
+library's `testing/report` writes it.
 
 `--workers N` runs each selected test in a process of its own instead, at most
 N at a time. What a test prints is captured, each stream up to 64 KiB (more is
@@ -3819,9 +3820,11 @@ specialization**.
   `object Heap<T: Comparing<T>>`. After exact constructor inference, the
   inferred type must implement the substituted role before the constructor
   body runs. Bounds never widen values or supply missing inference evidence.
-  A role argument satisfies a role bound when it narrows to it:
-  `Audit<T: Identified>` accepts `T = Authorized` if `Authorized` exposes
-  every `Identified` action, and callers get `T` back as `Authorized`.
+  A role argument satisfies a role bound only through what its own role
+  declares: `Audit<T: Identified>` accepts an `Identified` value, and refuses
+  an `Authorized` one at compile time even when `Authorized` offers every
+  `Identified` action and some object does both roles. A program that
+  compiles never fails a bound at run time.
   Role parameters, category bounds such as `T: number`, multiple bounds,
   variance, wildcards, defaults, and higher-kinded types are not supported.
   A parameter is a concrete type, so `T<int>` is invalid.
@@ -4956,7 +4959,7 @@ Sparrow when they happen, with the source line and the call stack
 (`OKKAMA_TRACE=off` prints the failure alone):
 
 ```text
-main() must return an int in 0..255, got 256
+RuntimeError: main() must return an int in 0..255, got 256
 RuntimeError: Object "Cash" field "cents" was not initialized
 RuntimeError: Division by zero
 ```

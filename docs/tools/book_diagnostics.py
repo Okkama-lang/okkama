@@ -3,7 +3,8 @@
 
 Each case is a small program and the text the Book quotes for it; the case passes when compiling or running
 the program fails and its output contains that text. The section is where the Book quotes it (EN and RU quote
-the same English diagnostics). Usage: book_diagnostics.py [--okkama PATH] [--std DIR]
+the same English diagnostics). A text in PENDING is the intended diagnostic of a rule whose fix has not landed
+(the owner's rule of 2026-12-12: the Book states the intended behaviour); it is skipped and its issue named. Usage: book_diagnostics.py [--okkama PATH] [--std DIR]
 """
 
 import argparse
@@ -130,7 +131,7 @@ CASES = [
      "Cannot compare int and string"),
     ("31.9", M + "object A { A(); value(c is bool) is int { if c { 1; } } }\nmain() is int { 0; }",
      "Action \"value\" must produce a return value of type int."),
-    ("2.1 / 28.2", M + "main() is int { 256; }", "main() must return an int in 0..255, got 256"),
+    ("2.1 / 28.2", M + "main() is int { 256; }", "RuntimeError: main() must return an int in 0..255, got 256"),
     ("28.2", M + "main() is int { let a = 1; let b = 0; let c = a / b; 0; }", "RuntimeError: Division by zero"),
     ("10", M + "enum S = (a);\nmain() is int { let x = S.a.size(); 0; }", ""),
     ("2.1", "module lib;\nobject A { A(); }", "Program requires main() declaration"),
@@ -139,6 +140,11 @@ CASES = [
      "never run"),
     ("18.7", M + "object A { A(); f() is int { ... } }\nmain() is int { A().f(); }", "unimplemented at \"main.ok\" line 2"),
 ]
+
+# Intended diagnostic -> the issue whose fix makes the toolchain print it.
+PENDING = {
+    "RuntimeError: main() must return an int in 0..255, got 256": "#1455",
+}
 
 
 def main():
@@ -149,6 +155,9 @@ def main():
     env = {**os.environ, "OKKAMA_STDLIB_DIR": args.std, "OKKAMA_TRACE": "off", "NO_COLOR": "1"}
     failures = 0
     for section, source, expected in CASES:
+        if expected in PENDING:
+            print(f"skip {section:12} pending {PENDING[expected]}: {expected[:160]}")
+            continue
         with tempfile.TemporaryDirectory() as tmp:
             open(os.path.join(tmp, "main.ok"), "w", encoding="utf-8").write(source + "\n")
             p = subprocess.run([args.okkama, "run", "main.ok"], cwd=tmp, capture_output=True, text=True,

@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Documents state the intended rule, never a defect (owner, 2026-12-12; applied in docs/INTENT-AUDIT-0.8.0.md)
+
+- The Bible, the Book and every document describe how Okkama is meant to work. No "known gap", no defect's output,
+  no workaround for a defect; a disagreement is a ticket and a fix, and the document states the intended rule.
+- An example whose intended output waits on a fix is marked: `docs/OkkamaBible/examples/NAME.pending` (the issue;
+  `build.py --check` skips it) or the `PENDING` table of `docs/tools/book_diagnostics.py`. The fix's change removes
+  the marker.
+
 ## Start-up: speculation that is never used, and what stays off (#1404 Part B, 2026-12-12; Fable §11, settled by me)
 
 - Proof is native retired instructions of the CLI fixture, default config (worker on) and worker=0, each fix behind

@@ -19,7 +19,7 @@ The contract is [okkama_ext.h](../okkama-rs/crates/okkama-ext-abi/include/okkama
 Include it and export the data symbol `const okk_extension okkama_extension`.
 The descriptor names exports, signatures, parameter names and state types; its
 `abi` is `OKKAMA_EXT_ABI` (1), its `size` is `sizeof(okk_extension)`. ABI and size
-must match exactly. ABI 1 currently loads on Unix with the host feature.
+must match exactly. ABI 1 loads on Unix hosts built with the host feature.
 
 Each `okk_slot` has `bits` and `kind`. INT (signed i64), FLOAT (binary64), BOOL,
 BYTE and CHAR hold values directly. BIGINT, RAT, STRING, ARRAY, MAP and STATE
@@ -61,7 +61,7 @@ what the runtime holds and in the collection threshold (#1324), so a runtime's
 own memory budget (`MemoryScope::Runtime`) sees it; the CLIs' `--max-memory`
 reads the process allocator and checks `bytes` only when the state is created.
 It is fixed at creation: ABI 1 has
-no call to report growth (the extras below have none yet), and it is at most `u32::MAX`. The state's drop callback runs once on
+no call to report growth (nor do the extras below), and it is at most `u32::MAX`. The state's drop callback runs once on
 the VM thread, at explicit release, dead-cell collection, or runtime teardown.
 `state_get` and `state_release` after release fail with `already_closed`.
 The `native object` carries no language ownership token. Put it in an ordinary
@@ -738,9 +738,8 @@ of a collection. Two limits:
 
 The hook covers what the host discards. It cannot see what the program does
 after the value was published. A settled await is not undone (Bible 20.5): the
-awaiter gets the value even if it is cancelled afterwards. (#1302: on 0.7.2 a
-`Within` or a task cancel that races with publication can still drop a
-published value.) Whether the program has *processed* a value is a protocol
+awaiter gets the value even if it is cancelled afterwards, also when a
+`Within` or a task cancel races with publication (#1302). Whether the program has *processed* a value is a protocol
 matter. AMQP settles each delivery explicitly. A pull export can take a `seen`
 argument, the sequence number of the last value the Okkama wrapper received,
 and keep each value until a later call confirms it. Use that when the program
@@ -764,8 +763,7 @@ allocator, which does not see an extension's memory, and checks `bytes` only
 when the state is created. A state cannot declare
 more than 4 GiB: the SDK cuts the sum to `u32::MAX`, the limit of every ABI 1
 host. It is read once, at creation: ABI 1 has no
-call to report growth (#1321), so report the size the state will keep. Hosts
-before 0.7.4 count it only until the next collection (#1324).
+call to report growth (#1321), so report the size the state will keep.
 
 - The method runs on the VM thread when the state is created: in a
   `#[native(blocking)]` function, in `complete`. Keep it cheap, and do not block
@@ -934,7 +932,7 @@ The frozen ABI 1 host table has no callbacks into Okkama, actions/closures,
 `any`, ordinary object layouts, or persistent VM references. Revision 2 extras
 add only the retained byte views and result blocks described above, not
 arbitrary persistent value handles. Nested Maybe is not representable. The C
-ABI supports `rat`, but the Rust SDK has no rational type mapping yet. Use a
+ABI supports `rat`; the Rust SDK maps no rational type. Use a
 byte payload such as CBOR for deep application structures.
 
 Native work consumes no VM steps. Host allocations obey the configured memory
