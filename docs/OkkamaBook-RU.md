@@ -2247,8 +2247,9 @@ object Member {
 let member = Member(name: "Alice", id: 7);
 ```
 
-- Каждый `:field` называет явно типизированное поле `has` того же объекта
-  (объявленное до *или* после конструктора — валидация происходит после
+- Каждый `:field` называет типизированное поле `has` того же объекта
+  (тип написан или выведен из инициализатора, 16.2;
+  объявленное до *или* после конструктора — валидация происходит после
   сбора всего тела).
 - Список — закрытый: поля вне списка вызывающий предоставить не может. Поля
   из списка без значений по умолчанию обязательны; со значениями —
@@ -3150,8 +3151,9 @@ main() is int {
   преемника.
 - Уничтожение детерминировано и привязано к лексической области — а **не**
   к сборщику мусора хоста.
-- Если блок destroy падает, рантайм сообщает об этом как об ошибке времени
-  выполнения; отказ тела, вызвавший раскрутку, имеет приоритет над отказами
+- Если блок destroy падает, его отказ покидает область как любой другой:
+  типизированная ошибка остаётся перехватываемой, а неперехваченная
+  сообщается со своим типом; отказ тела, вызвавший раскрутку, имеет приоритет над отказами
   очистки.
 
 ### 20.1.1 `async destroy`
@@ -5057,11 +5059,11 @@ catch failure is NativeFailure {
 | Модуль | Предоставляет |
 |---|---|
 | `runtime/time` | `wall_clock()` (нс от эпохи Unix), `monotonic_clock()` (нс только для упорядочивания), `clock_domain`, асинхронный `sleep_nanoseconds(text)` |
-| `runtime/fs` | лексические помощники путей; пути `@byte` с fallible `path_encode`/`path_decode`; двоичные `open/read/write/seek/flush/truncate/sync/close` и advisory shared/exclusive locks над `FileHandle`; metadata-, directory- и watch-операции |
+| `runtime/fs` | лексические помощники путей; пути `@byte` с fallible `path_encode`/`path_decode`; двоичные `open/write/flush/sync/close` над `FileHandle` и читаемое, позиционируемое `FileState` (`file_state_read`, `_seek`, `_truncate`) с advisory shared/exclusive locks (`FileLockState`); metadata-, directory- и watch-операции |
 | `runtime/process` | `ProcessState` и `PipelineState`: явный запуск, асинхронные exit и capture, потоковый ввод-вывод, сигналы и close; аргументы и id процесса |
 | `runtime/network` | неблокирующие сокеты, асинхронный ввод-вывод TCP/UDP, listeners и асинхронный DNS; готовностью управляет рантайм |
 | `runtime/net` | `ip_parse`, `ip_format` |
-| `runtime/environment` | снимки окружения (`environment_snapshot`, add, diff) и сырые get/set/remove/all |
+| `runtime/environment` | снимки окружения (`environment_snapshot`, `environment_add`, `environment_diff`), нормализация имён, домашний каталог и разделитель путей |
 | `runtime/system` | платформа, архитектура, порядок байтов, имя хоста, число CPU; `secure_random` и родственные из CSPRNG ОС без PRNG-фолбэка |
 | `runtime/debug` | `data_dump(any) is string` и `data_kind`, `data_type`, `data_size`, `data_leaf`, `data_names`, `data_keys`, `data_items`, стоящие за `debug/dumper.Dumper` |
 | `runtime/regex` | хранимые состояния шаблона, запроса, совпадения, замены и подстановки |

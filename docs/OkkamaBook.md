@@ -2167,8 +2167,8 @@ object Member {
 let member = Member(name: "Alice", id: 7);
 ```
 
-- Each `:field` names an explicitly typed `has` field of the same object
-  (declared before *or* after the constructor — validation happens after the
+- Each `:field` names a typed `has` field of the same object (its type
+  written or inferred from its initializer, 16.2; declared before *or* after the constructor — validation happens after the
   whole body is collected).
 - The list is a closed allow-list: unlisted fields cannot be supplied by the
   caller. Listed fields without defaults are required; with defaults,
@@ -3037,7 +3037,8 @@ main() is int {
 - It may read `self` and fields; it must not use successor assignment.
 - Destruction is deterministic and tied to lexical scope — **not** to the
   host garbage collector.
-- If a destroy block fails, the runtime reports it as a runtime error; a body
+- If a destroy block fails, its failure leaves the scope like any other one: a
+  typed error stays catchable, and uncaught it is reported with its type; a body
   failure that triggered the unwind takes precedence over cleanup failures.
 
 ### 20.1.1 `async destroy`
@@ -4862,11 +4863,11 @@ exceptional exit.
 | Module | Provides |
 |---|---|
 | `runtime/time` | `wall_clock()` (Unix-epoch ns), `monotonic_clock()` (ordering-only ns), `clock_domain`, async `sleep_nanoseconds(text)` |
-| `runtime/fs` | lexical path helpers; `@byte` paths with fallible `path_encode`/`path_decode`; binary `open/read/write/seek/flush/truncate/sync/close` and advisory shared/exclusive locks over `FileHandle`; metadata, directory and watch operations |
+| `runtime/fs` | lexical path helpers; `@byte` paths with fallible `path_encode`/`path_decode`; binary `open/write/flush/sync/close` over `FileHandle`, and the readable, seekable `FileState` (`file_state_read`, `_seek`, `_truncate`) with advisory shared/exclusive locks (`FileLockState`); metadata, directory and watch operations |
 | `runtime/process` | `ProcessState` and `PipelineState`: explicit start, async exit and capture, stream I/O, signals and close; process arguments and id |
 | `runtime/network` | nonblocking socket state, async TCP/UDP I/O, listeners and async DNS; readiness is handled inside the runtime |
 | `runtime/net` | `ip_parse`, `ip_format` |
-| `runtime/environment` | environment snapshots (`environment_snapshot`, add, diff) and raw get/set/remove/all |
+| `runtime/environment` | environment snapshots (`environment_snapshot`, `environment_add`, `environment_diff`), name normalization, the home directory and the path separator |
 | `runtime/system` | platform, architecture, byte order, host name, CPU count; `secure_random` and friends from the OS CSPRNG with no PRNG fallback |
 | `runtime/debug` | `data_dump(any) is string` and `data_kind`, `data_type`, `data_size`, `data_leaf`, `data_names`, `data_keys`, `data_items`, backing `debug/dumper.Dumper` |
 | `runtime/regex` | retained pattern, query, match, replacement and substitution states |
