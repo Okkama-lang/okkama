@@ -482,10 +482,15 @@ methods. Both are left out on purpose, for the reasons in §16.1.
   `[Expr.add(Expr.num(1), Expr.num(2)): 3]` are maps (#289). The recursion
   may pass through an object: in `object Stop { has leg is Leg; … }` with
   `enum Leg = (end, onward(stop is Stop))`, both `Stop` and `Leg` are keys,
-  since `Leg.end` ends every value (#1461). Keys order by
-  case declaration, then by payloads. A payload that is an array, a map, a
-  role, `any` or an action keeps the variant out: `Map key type Holder cannot
-  be a key: case "some" field "v" (@int): @int is not a key type`.
+  since `Leg.end` ends every value built from finished parts (#1461). One
+  value is not such a tree: a constructor that stores `self` in a field
+  (12.10) makes an object that holds itself. It is no key. Putting it in a map
+  fails at run time (`map key must be a finite value: this object holds
+  itself …`), and looking it up finds nothing, because every key a map holds
+  is finite (#1476). Keys order by case declaration, then by payloads. A
+  payload that is an array, a map, a role, `any` or an action keeps the
+  variant out: `Map key type Holder cannot be a key: case "some" field "v"
+  (@int): @int is not a key type`.
 
 ## 16.10 What this design costs
 

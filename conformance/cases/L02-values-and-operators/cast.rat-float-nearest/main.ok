@@ -1,0 +1,23 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let p53 = (2).pow(53);
+    // Just above the midpoint between 1 and 1 + 2^-52: the nearest is above.
+    out.writeln((rat(p53 + 1, p53) + rat(1, (10).pow(40))).float().string());
+    // Midpoints keep the even neighbour, below and above.
+    out.writeln(rat(p53 + 1, p53).float().string());
+    out.writeln(rat(p53 + 3, p53).float().string());
+    out.writeln(rat(-p53 - 1, p53).float().string());
+    // The smallest subnormal, and half of it (a tie with zero).
+    out.writeln(rat(1, (2).pow(1074)).float().string());
+    out.writeln(rat(3, (2).pow(1076)).float().string());
+    out.writeln(rat(1, (2).pow(1075)).float().string());
+    // The largest float exactly, and just below the overflow midpoint.
+    let max = (2).pow(1024) - (2).pow(971);
+    out.writeln(rat(max, 1).float().string());
+    out.writeln(rat(max * 1024 + (2).pow(980) - 1, 1024).float().string());
+    0;
+}

@@ -199,7 +199,7 @@ Every conversion between categories is written. The table lists them.
 | `float` → `int` | `int(x)` or `x.int()` | truncation toward zero |
 | `int` → `rat` | `x.rat()` | exact |
 | `rat` → `int` | `int(x)` or `x.int()` | truncation toward zero |
-| `rat` → `float` | `x.float()` | nearest binary64 |
+| `rat` → `float` | `x.float()` | the nearest binary64 to the exact fraction, rounded once, ties to even; past the largest float it fails |
 | `float` → `rat` | `x.rat()` | the float's shortest decimal value, as a fraction (`0.125.rat()` is `1/8`) |
 | any → `byte` | `byte(x)` | truncation, then a check of `0..255` |
 | number → text | `x.string()` | canonical text: `1/3`, `0.30000000000000004`, `42` |

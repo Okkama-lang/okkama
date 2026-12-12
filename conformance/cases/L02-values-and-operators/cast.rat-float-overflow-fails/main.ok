@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let max = (2).pow(1024) - (2).pow(971);
+    out.writeln("before");
+    // f64::MAX plus half its ulp is a tie whose even neighbour is 2^1024.
+    out.writeln(rat(max + (2).pow(970), 1).float().string());
+    out.writeln("after");
+    0;
+}

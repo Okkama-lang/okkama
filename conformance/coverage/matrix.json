@@ -2431,6 +2431,7 @@
     "invalid": {
      "cases": [
       "L05.collections.operator-array-map-rejected",
+      "L05.map.key-holds-itself-fails",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-duplicate-int-keys",
       "L05.map.literal-duplicate-string-keys",
@@ -2446,6 +2447,7 @@
      ],
      "mandatory_cases": [
       "L05.collections.operator-array-map-rejected",
+      "L05.map.key-holds-itself-fails",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-duplicate-int-keys",
       "L05.map.literal-duplicate-string-keys",
@@ -31003,11 +31005,13 @@
     "boundary": {
      "cases": [
       "L02.cast.int-arbitrary-precision",
-      "L02.cast.methods"
+      "L02.cast.methods",
+      "L02.cast.rat-float-nearest"
      ],
      "mandatory_cases": [
       "L02.cast.int-arbitrary-precision",
-      "L02.cast.methods"
+      "L02.cast.methods",
+      "L02.cast.rat-float-nearest"
      ],
      "requirement": "required"
     },
@@ -31018,10 +31022,12 @@
     },
     "invalid": {
      "cases": [
-      "L02.cast.method-byte-range"
+      "L02.cast.method-byte-range",
+      "L02.cast.rat-float-overflow-fails"
      ],
      "mandatory_cases": [
-      "L02.cast.method-byte-range"
+      "L02.cast.method-byte-range",
+      "L02.cast.rat-float-overflow-fails"
      ],
      "requirement": "required"
     },
@@ -35249,5 +35255,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b5b8c75f1a2cdb634068508707aea4985636f3c9d1a9c7129aab3af38001d50d"
+ "suite_tree_sha256": "6c5df493b77e8f0710f3a5b94ac2cac43c0fc3ed8d78fec5fafd457931a0dfba"
 }
