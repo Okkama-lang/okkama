@@ -18,6 +18,22 @@ the session's memory; older rulings live in the commits and tickets named.
 - Board: a ticket done, verified locally and merged into the pool moves to In Testing; Done only after the batch
   run is green. Never close a ticket to tidy the board.
 
+## #7 inline-first of blocking native work: HOLD, investigation before any code (owner, 2026-11-08 and 2026-12-12)
+
+- Stays in the backlog (2026-11-08): PostgreSQL and server databases come first. The 2026-11-09 review of the
+  proposal is the contract: a SQLite progress callback interrupts a running `sqlite3_step()`, it does not
+  suspend it, so no operation may be migrated to another thread mid-flight and no interrupted statement may
+  be replayed transparently (writes, transaction state, side effects and row iteration are not restored by a
+  restart). Cancellation, interrupt lifetime, statement/cursor lifetimes, exact error propagation, autocommit
+  reporting and cleanup after a cancelled success must all be preserved; `L11.sqlite.throughput-lifetime`
+  pins the fetch cancellation point.
+- Owner, 2026-12-12 (D-7 a): an investigation and a plan in 0.7.10; nothing is built without approval.
+  Preferred direction is cheaper dispatch (reply and publication inside the existing
+  per-connection thread), with fully inline execution as a diagnostic experiment only and connection
+  ownership migration at idle boundaries as research.
+- The code-side investigation and the measurement protocol are in `docs/inline-first-7.md`. No runtime, std
+  or conformance change has been made for #7.
+
 ## Migrating off role equality (#1351, 2026-12-12; owner contract #1348, choices settled by me)
 
 - A private role behind a public value with a documented `==` gets a hidden closed form in
