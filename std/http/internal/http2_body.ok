@@ -22,6 +22,8 @@ import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "io/stream" take InvalidReadLimit;
 import "error" take InvalidState;
+import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader;
+import "encoding/utf" take Utf8Encoded;
 
 // Owner charges connection DATA before calling data(), and queues returned
 // credit synchronously. Buffer owns only this stream's storage/read lifetime.
@@ -533,4 +535,171 @@ object Http2Trailers {
     headers() is Headers {
         headers;
     }
+}
+
+// Records the credit and discards the buffer reports.
+hidden object BodyTestEvents does Http2BodyEvents {
+    has credited, discarded is Atomic<int>;
+    has reset is Atomic<bool>;
+
+    BodyTestEvents() {
+        credited = Atomic(0);
+        discarded = Atomic(0);
+        reset = Atomic(false);
+    }
+
+    credit(stream is int, amount is int, stream_update is bool) is void {
+        credited.replace(credited.value() + amount);
+    }
+
+    discard(stream is int, amount is int, cancel is bool) is void {
+        discarded.replace(discarded.value() + amount);
+        reset.replace(cancel);
+    }
+
+    credited() is int {
+        credited.value();
+    }
+
+    discarded() is int {
+        discarded.value();
+    }
+
+    reset() is bool {
+        reset.value();
+    }
+}
+
+hidden object BodyTesting {
+    BodyTesting();
+
+    data(bytes is @byte, ending is bool) is Http2DataPayload {
+        let flags = if ending {
+            1;
+        }
+        else {
+            0;
+        };
+        Http2DataPayload(
+            Http2Frame(
+                header: Http2FrameHeader(0.byte(), flags.byte(), 1, bytes.size()),
+                payload: bytes
+            )
+        );
+    }
+
+    body(events is Http2BodyEvents, maximum is int, expected is @int) is Http2BodyBuffer {
+        Http2BodyBuffer(
+            stream: 1,
+            initial: 65535,
+            maximum: maximum,
+            events: events,
+            expected: expected,
+            empty: false
+        );
+    }
+}
+
+async test "a stream body hands out the DATA it was given, returns the credit and ends empty" {
+    let testing = BodyTesting();
+    let events = BodyTestEvents();
+    let body = testing.body(events, 100, [5]);
+    body.data(testing.data(Utf8Encoded("he").bytes(), false));
+    body.data(testing.data(Utf8Encoded("llo").bytes(), true));
+    test.is(body.remaining() <= 65535, true);
+    test.is(await body.bytes(3), Utf8Encoded("hel").bytes());
+    test.is(await body.bytes(8), Utf8Encoded("lo").bytes());
+    test.is(await body.bytes(8), []);
+    test.is(events.credited(), 5);
+    test.ok(body.wire_ended());
+    test.throws(InvalidReadLimit) {
+        await body.bytes(0);
+    };
+    test.is(body.trailers().entries().size(), 0);
+}
+
+async test "a stream body refuses more than it may take, DATA after the end and a length that differs" {
+    let testing = BodyTesting();
+    let small = testing.body(BodyTestEvents(), 3, []);
+    test.throws(Http2Fault) {
+        small.data(testing.data(Utf8Encoded("four").bytes(), false));
+    };
+    let declared = testing.body(BodyTestEvents(), 100, [4]);
+    test.throws(Http2Fault) {
+        declared.data(testing.data(Utf8Encoded("abc").bytes(), true));
+    };
+    let ended = testing.body(BodyTestEvents(), 100, []);
+    ended.data(testing.data([], true));
+    test.throws(Http2Fault) {
+        ended.data(testing.data([1.byte()], false));
+    };
+    test.throws(Http2Fault) {
+        Http2BodyBuffer(
+            stream: 0,
+            initial: 0,
+            maximum: 1,
+            events: BodyTestEvents(),
+            expected: [],
+            empty: false
+        );
+    };
+}
+
+async test "closing a stream body before its end drops what is buffered and resets the stream" {
+    let testing = BodyTesting();
+    let events = BodyTestEvents();
+    let body = testing.body(events, 100, []);
+    body.data(testing.data(Utf8Encoded("abc").bytes(), false));
+    body.close();
+    test.ok(body.closed());
+    test.is(events.discarded(), 3);
+    test.ok(events.reset());
+    test.throws(BodyClosed) {
+        await body.bytes(1);
+    };
+}
+
+test "an incoming body opens once and tells its declared length" {
+    let testing = BodyTesting();
+    let known = Http2IncomingBody(testing.body(BodyTestEvents(), 100, [4]), [4]);
+    test.is(known.length(), 4);
+    test.ok(!known.replayable());
+    test.is(known.contained(), Maybe<@byte>.none);
+    known.reading();
+    test.throws(BodyAlreadyOpened) {
+        known.reading();
+    };
+    let unknown = Http2IncomingBody(testing.body(BodyTestEvents(), 100, []), []);
+    test.throws(UnknownBodyLength) {
+        unknown.length();
+    };
+}
+
+test "a Content-Length is read from the head, equal repeats count once and a bad one is refused" {
+    let fields = (value is string) is Headers {
+        Headers(Header(name: HeaderName("content-length"), value: value));
+    };
+    test.is(Http2BodyLength(fields("12"), 1).known(), [12]);
+    test.is(Http2BodyLength(fields("7, 7"), 1).known(), [7]);
+    test.is(Http2BodyLength(Headers(), 1).known(), []);
+    test.throws(Http2Fault) {
+        Http2BodyLength(fields("7, 8"), 1).known();
+    };
+    test.throws(Http2Fault) {
+        Http2BodyLength(fields("+7"), 1).known();
+    };
+    test.throws(Http2Fault) {
+        Http2BodyLength(fields("7"), 0);
+    };
+}
+
+test "trailers keep their fields and refuse pseudo-fields and fields that may not trail" {
+    let kept = Http2Trailers([HpackField("x-checksum", "abc")], 1).headers();
+    test.is(kept.first(HeaderName("x-checksum")), "abc");
+    test.throws(Http2Fault) {
+        Http2Trailers([HpackField(":status", "200")], 1);
+    };
+    test.throws(Http2Fault) {
+        Http2Trailers([HpackField("content-length", "3")], 1);
+    };
 }
