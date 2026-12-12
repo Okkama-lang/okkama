@@ -1,0 +1,59 @@
+module job_lifecycle v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Queued {
+    status() is string;
+    start() is ^Running;
+}
+
+role Running {
+    status() is string;
+    complete() is ^Completed;
+}
+
+role Completed {
+    status() is string;
+}
+
+hidden enum Stage = (queued, running, completed);
+enum JobError is Error = (invalid_transition);
+
+hidden object Job does Queued, Running, Completed {
+    has stage is Stage = Stage.queued;
+    Job();
+
+    status() is string {
+        match stage {
+            case Stage.queued { "queued"; }
+            case Stage.running { "running"; }
+            case Stage.completed { "completed"; }
+        }
+    }
+
+    start() is ^Job {
+        confirm stage == Stage.queued else throw JobError.invalid_transition;
+        ^stage = Stage.running;
+    }
+
+    complete() is ^Job {
+        confirm stage == Stage.running else throw JobError.invalid_transition;
+        ^stage = Stage.completed;
+    }
+}
+
+object Jobs {
+    Jobs();
+    enqueue() is Queued { Job(); }
+}
+
+main() is int {
+    let queued = Jobs().enqueue();
+    let running = queued.start();
+    let completed = running.complete();
+    let out = Stdout();
+    out.writeln(queued.status());
+    out.writeln(running.status());
+    out.writeln(completed.status());
+    0;
+}
