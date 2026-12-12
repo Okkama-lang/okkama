@@ -124,7 +124,7 @@ the most common ones are now builtins (issue #210).
 | `replace_first(target, replacement)` | `string` | the first occurrence |
 | `trim()` | `string` | removes leading and trailing whitespace |
 | `trim_start()`, `trim_end()` | `string` | removes it from one edge |
-| `chomp()` | `string` | removes one trailing line ending |
+| `chomp()` | `string` | removes one trailing CRLF or LF; a lone CR stays |
 | `contains(part)` | `bool` | literal search |
 | `starts_with(part)`, `ends_with(part)` | `bool` | literal prefix and suffix |
 | `find(part)`, `find_last(part)` | `Maybe<int>` | code point index of the first or last occurrence; `""` is found at the start, respectively the end |
@@ -138,7 +138,7 @@ the most common ones are now builtins (issue #210).
 Two design decisions recur in this table. Operations are *literal*: `split`,
 `replace` and `contains` never interpret their argument as a regular
 expression, so `"a.b".split(".")` splits on dots; patterns go through the
-`regex` module, explicitly. And operations do not guess: a `slice` past the
+`regex/pattern` module, explicitly. And operations do not guess: a `slice` past the
 end fails rather than returning a shorter string, because a caller who asked
 for ten characters and silently got seven has a bug that will surface far
 away; a search that finds nothing says so with `Maybe.none`, not with `-1`.
@@ -282,7 +282,7 @@ step is a decision that the program states.
 - **Case first.** `lower()` applies the Unicode default case mapping
   (Section 6.4). It needs no locale and gives the same result everywhere.
 - **Spelling rules are explicit.** The German sharp s has no decomposition,
-  so no Unicode algorithm turns `ß` into `ss`. The slug does it with a
+  so no Unicode normalisation form turns `ß` into `ss` (case folding can). The slug does it with a
   literal `replace`, and the comment says why. German readers would also
   expect `ä` to become `ae`; this slug does not do that, and a program for
   German titles would add one more `replace` in the same place.
@@ -309,7 +309,7 @@ missing from the program text, where a reader can find it and add it.
 ## 6.11 Patterns without catastrophe
 
 Section 6.4 kept patterns out of the string type: `split(".")` splits on
-dots. Patterns live in the `regex` module, and a program asks for one by
+dots. Patterns live in the `regex/pattern` module, and a program asks for one by
 name.
 
 {{example:06-patterns}}
@@ -363,7 +363,7 @@ Okkama's dialect makes the same choice those engines made. It has
 literals, classes, groups, alternation and the usual quantifiers, but no
 backreferences, lookaround, conditionals or recursion, so a bounded
 Thompson automaton can run every pattern in linear time. Its classes know
-Unicode: `\p{L}+` is a word in any script, `\p{Script=Greek}` a Greek
+Unicode: `\p{L}+` matches a run of letters from any script, `\p{Script=Greek}` a Greek
 letter, and `\P{…}` the opposite. Its limits are explicit, typed failures:
 4,096 code points of expression, 256 nested groups, 1,024 captures and
 16,384 states. Its Unicode data is pinned to

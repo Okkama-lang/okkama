@@ -1,6 +1,6 @@
 # Chapter 12. Objects, fields and constructors
 
-Part IV is about objects, and Okkama has nothing else to put behaviour in.
+Part IV is about objects: their fields, construction and named actions.
 There are no free functions, no static methods, no classes with class-level
 state and no inheritance. A program is objects calling objects, and a
 `main` that creates the first of them. Chapter 2 told the history that
@@ -32,8 +32,9 @@ object Cash {
 }
 ```
 
-An object declaration has a name and a body, and nothing else: the header
-takes no parameters, because state is declared only by `has`. The name is a
+An object declaration has a name and a body. Its header may declare type
+parameters and roles with `does`, but takes no constructor arguments:
+state is declared by `has`. The name is a
 type name and starts with an upper-case letter. Two objects of one module
 cannot share a name. The body may hold:
 
@@ -129,7 +130,8 @@ caller's code, and adding a field would silently change how the object is
 made.
 
 A **full constructor** has parameters and a body. The body binds fields, with
-`field = value;` or `self.field = value;`, and may run any other statement:
+`field = value;` or `self.field = value;`, and may use local bindings,
+control flow and validation. A direct `return` and `once let` are forbidden:
 
 ```okkama
 Cash(digit is int, cents is int) {
@@ -145,8 +147,9 @@ Cash(digit is int, cents is int) {
   changes. Outside constructors the only `name = value;` is the rebinding of
   a local to its successor (Section 13.7).
 - Every field must be bound or defaulted by the end of the constructor.
-  Otherwise the compiler reports `Object "Cash" field "cents" was not
-  initialized`.
+  A field that no path binds is a compile-time error; a field missing only
+  on some paths is checked at run time (§12.11). Both checks report
+  `Object "Cash" field "cents" was not initialized`.
 - Parameters may have defaults, as an action's may (Section 13.2):
   `Cash(digit is int, cents is int = 0)` is called as `Cash(3)`.
 - The call uses positional or named arguments, never a mix:
@@ -205,7 +208,8 @@ variadic one.
 There is no constructor chaining, no `this(...)` call from one constructor to
 another. Each constructor binds and checks on its own, and checks are not
 inherited between overloads. When two constructors share logic, the shared
-part is an object of its own, or a hidden action both call.
+part is an object of its own. The constructors cannot call their own
+object's actions, including hidden ones (§12.10).
 
 ## 12.6 Validation belongs in the constructor
 
@@ -217,9 +221,10 @@ confirm digit * 100 + cents >= 0 else throw InvalidCash.negative(digit * 100 + c
 ```
 
 The last line of the opening example shows the result:
-`Cash(-1, 50)` throws `InvalidCash.negative(-50)` and no `Cash` is ever made.
-Everything after the constructor can rely on the invariant without checking
-it again. This is the Elegant Objects advice "fail fast in constructors" and
+`Cash(-1, 50)` throws `InvalidCash.negative(-50)` and returns no completed `Cash`.
+Actions on a completed object can rely on the constructor's invariant.
+Successors must preserve it when they stage new fields (Chapter 13).
+This is the Elegant Objects advice "fail fast in constructors" and
 Meyer's class invariant from Design by Contract, the condition every
 instance satisfies between public calls [@meyer1997]. Since Okkama objects
 never change after construction, the invariant only has to be established
@@ -247,8 +252,8 @@ treatment, with overloading, default arguments and successors, is Chapter
 
 - **Calls to the object's own actions go through `self`.** Inside `Cash`,
   `self.in_cents(digit)` calls the helper. A bare `in_cents(digit)` is
-  `Undefined action "in_cents"`. Okkama has no free functions, so a bare
-  call would have nothing to refer to.
+  `Undefined action "in_cents"`. A bare call does not implicitly select
+  `self`; it needs a declared callable, such as an action-valued local or a native.
 - **`hidden` keeps an action out of the contract.** `hidden in_cents(...)` is
   callable only by the object itself, through `self`. Each action is marked
   on its own; constructors cannot be hidden, since they are how the object is
@@ -349,8 +354,8 @@ A cap is also bound to the version it was taken from. A successor
 ### What a cap is not
 
 A cap's type is exact. Locals, parameters, results, fields, collections,
-generics, closures and Futures keep `Customer::BusinessCard` as it is. Inside
-`any` it is opaque. Nothing turns a cap back into its owner: there is no
+generics, closures and Futures keep `Customer::BusinessCard` as it is.
+A cap cannot be boxed as `any`. Nothing turns a cap back into its owner: there is no
 conversion, and no pattern or reflection reaches the owner through it.
 
 A cap has no equality, no ordering and no hashing, so it cannot be a map
@@ -416,9 +421,11 @@ grants no actions.
 
 Two `Cash` objects with the same fields are equal: `Cash(1, 0) == Cash(1, 0)`
 is `true` in the opening example. Okkama compares objects structurally, field
-by field, without calling any of their actions. An object has an identity
+by field, without calling any of their actions or comparing `once let` caches.
+Runtime-backed state containers such as `Cell` and `Atomic` instead compare
+by identity. An object has an identity
 too: it decides who owns a resource (Chapter 11), and a successor gets a
-new one (Chapter 13). But identity is not what `==` compares. There is no
+new one (Chapter 13). For ordinary value objects, identity is not what `==` compares. There is no
 `equals` to override and no `hashCode` to keep consistent with it. A field
 whose type is a role puts the object out of comparison altogether: the role
 promises actions, not fields, so there is nothing structural to compare
@@ -483,7 +490,7 @@ for the indirect cases.
 
 ## 12.11 When construction fails
 
-Section 12.6 made the constructor the gate: an object that exists is valid.
+Section 12.6 made successful construction the gate to an object's invariant.
 This section covers the other side of the gate, the work a constructor did
 before it refused, and the fields it never got to. Three rules decide both.
 
@@ -531,12 +538,12 @@ constructor binds fields inside blocks:
   bound in a branch of the `if`, and it outlives the branch. That is what
   makes it a field. When the `confirm` fails, `lock` is released with the
   construction, not with the branch.
-- **Fields go in reverse order of binding.** `lock` closes before `staging`,
-  as locals do in a scope (Section 11.4).
+- **Resources go in reverse order of creation.** `lock` was created after
+  `staging`, so it closes first, as locals do in a scope (Section 11.4).
 - **The error reaches the caller unchanged.** The `catch` sees
   `Refused.tooLarge(5000)` after all the cleanup, so it runs with nothing
   half-open.
-- **The object never existed, so its `destroy` does not run.** `upload of
+- **The object never completed, so its `destroy` does not run.** `upload of
   ... done` prints only for the second upload. A `destroy` may rely on
   everything the constructor establishes, the same argument Section 12.10
   made for actions, and running it on a half-built object would break that.
@@ -565,7 +572,7 @@ Other languages split the same three questions differently:
   constructor (JLS Chapter 16, [@gosling2023]). A constructor that throws
   leaves a partly initialized object behind, and a subclass's finalizer can
   catch and use it. SEI CERT rule OBJ11-J, "Be wary of letting constructors
-  throw exceptions", describes the attack [@certobj11]. Nothing is closed.
+  throw exceptions", describes the attack [@certobj11]. Nothing is closed automatically.
 - **Kotlin moves the check to the first read.** A `lateinit` property may
   stay unset after construction, and reading it before it is set throws
   `UninitializedPropertyAccessException` [@kotlinproperties]. The failure
@@ -573,7 +580,7 @@ Other languages split the same three questions differently:
 - **Swift checks statically.** Every stored property must have a value
   before the initializer finishes, and `self` cannot be used before then.
   A failable `init?` returns `nil` instead of an object [@swiftbook].
-- **Rust has no constructors.** A struct literal must name every field, so
+- **Rust has no constructors.** A struct literal must supply every field, explicitly or through struct update, so
   a half-built struct cannot be written. Values made before a failure are
   ordinary locals and are dropped as the function unwinds.
 
@@ -596,7 +603,7 @@ one currency.
   for display.
 - **The constructor is the gate.** A negative amount and a zero quantity are
   refused where the object would be born, with a typed error that names the
-  bad value (§12.6). An object that exists is valid, so `total()` never
+  bad value (§12.6). Successful construction establishes the invariant, so `total()` never
   checks its own fields again.
 - **Exact arithmetic is the default.** The amounts are `rat`, so three teas
   at 7/2 and two cups at 12 make exactly `69/2`, with no rounding to explain
@@ -620,7 +627,7 @@ leave out.
 | Fields readable from outside | never | via generated accessors | yes (properties) | within the module, or if `pub` |
 | Constructor | written by hand; shorthand `(:x)` | generated canonical, may be compact | primary constructor | none; a `new` function by convention |
 | Validation | `confirm` in each constructor | in the compact constructor | `init` block | in the `new` function |
-| Equality | structural, always | generated from components | generated from the primary constructor | `#[derive(PartialEq)]` |
+| Equality | structural when permitted; runtime-backed state by identity | generated from components | generated from the primary constructor | `#[derive(PartialEq)]` |
 | Mutation | none | none (fields `final`) | `var` allowed | `mut` binding |
 | Copy with changes | successor actions (Chapter 13) | none built in | `copy(x = …)` | struct update `..old` |
 
@@ -660,7 +667,7 @@ discipline here: the language allows nothing else [@bloch2018].
 
 In return:
 
-- every object is valid from the moment it exists;
-- it can be shared freely and compared by value;
+- successful construction establishes the written invariants;
+- comparable ordinary objects compare by value; sharing follows the ownership rules;
 - its fields can change their representation without touching a single
   caller.

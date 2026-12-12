@@ -21,8 +21,9 @@ silently.
 | `float` | an IEEE 754 binary64 number, always finite | `3.14` | no |
 | `byte` | an octet, `0..255` | `byte(255)` | yes |
 
-Arithmetic takes two operands of the same category, with one exception that
-never loses information: `/` on two integers gives a `rat`. So `+`, `-`, `*`
+Arithmetic takes two operands of the same category. The result may have a
+different category: division of two `int`s or two `byte`s gives a `rat`, and
+other byte arithmetic gives an `int`. So `+`, `-`, `*`
 and `%` on two `int`s give an `int`, on two `rat`s a `rat`, on two `float`s a
 `float`, and two `byte`s add up to an `int`. Mixing categories is an error —
 `1 == 1.0`, `1.5 + 1`, even `1 + 1 / 2` — and the program converts
@@ -32,9 +33,11 @@ records the decision).
 
 {{example:05-exact}}
 
-Every line of this output differs from at least one mainstream language. In C,
-Java and Go, `9223372036854775807 + 1` wraps to a negative number; in Okkama
-it is the next integer. `30!` needs more than 64 bits and is exact. `1/3 +
+Every line of this output differs from at least one mainstream language.
+Adding one to a signed 64-bit maximum wraps to a negative number in Java
+and Go when operating on values of that type; in C signed overflow is
+undefined behaviour. In Okkama it is the next integer. `30!` needs more than
+64 bits and is exact. `1/3 +
 2/3` is exactly `1`, and `1/10 + 2/10` is exactly `3/10`, while the same sum in
 `float` shows the binary rounding every programmer meets eventually. `-7 % 3`
 is `-1`: the remainder has the sign of the dividend, as in C and Java (Python
@@ -177,16 +180,17 @@ exist.
 **Literals.** A float literal has a fraction, an exponent or both: `3.14`,
 `6.022e23`, `1.6e-19`, `2E+10`. An exponent always makes a `float` — the
 exact categories have no scientific notation, because `1e3` as an `int` would
-hide the difference between a count and a measurement. The literal obeys the
-same rule as arithmetic: `1e400` is a compile error rather than an infinity,
-and so is `1e-400`, a nonzero number that would silently become `0.0`.
+hide the difference between a count and a measurement. Literal checking rejects `1e400` rather than admitting an infinity,
+and also rejects `1e-400`, a nonzero literal that would become `0.0`.
+Arithmetic underflow may still produce a finite zero.
 
 ## 5.6 Bytes
 
 `byte` is an octet, `0..255`: the unit of binary data — file contents,
 network packets, encoded text. It is a separate category, not a small `int`:
 `byte(256)` fails rather than wrapping, `byte(255.9)` is 255 (truncation, then
-the range check), and arithmetic on bytes produces `int`. Binary data is
+the range check), and `+`, `-`, `*` and `%` on bytes produce `int`, while `/`
+produces `rat`. Binary data is
 `@byte`, an immutable array of octets; Chapter 6 shows how text and bytes meet.
 
 ## 5.7 Conversions
@@ -196,12 +200,12 @@ Every conversion between categories is written. The table lists them.
 | From → to | Spelling | Meaning |
 |---|---|---|
 | `int` → `float` | `x.float()` or `float(x)` | nearest binary64; may lose precision above 2⁵³ |
-| `float` → `int` | `int(x)` or `x.int()` | truncation toward zero |
+| `float` → `int` | `int(x)` or `x.int()` | truncation toward zero; the result must fit signed 64 bits |
 | `int` → `rat` | `x.rat()` | exact |
 | `rat` → `int` | `int(x)` or `x.int()` | truncation toward zero |
 | `rat` → `float` | `x.float()` | nearest binary64 |
 | `float` → `rat` | `x.rat()` | the float's shortest decimal value, as a fraction (`0.125.rat()` is `1/8`) |
-| any → `byte` | `byte(x)` | truncation, then a check of `0..255` |
+| number → `byte` | `byte(x)` | truncation, then a check of `0..255` |
 | number → text | `x.string()` | canonical text: `1/3`, `0.30000000000000004`, `42` |
 
 Two choices in the table deserve a word. `float.rat()` converts the float's

@@ -156,7 +156,7 @@ object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type }
 object_body   = "{" { object_member } "}" ;
 object_member = has_decl | constructor | action_decl | "hidden" action_decl
               | cap_decl | destroy_decl | test_decl ;
-has_decl      = "has" LOWER_NAME { "," LOWER_NAME } ( "is" type [ "=" expression ] | "=" expression ) ";" ;
+has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
 ```
 
@@ -323,8 +323,10 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
 - Patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
-  cases or variant patterns, up to the parser's nesting limit (#1241). A
-  float literal, a constant's name and ranges are rejected.
+  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal or range is rejected, and
+  a constant's name cannot be rebound. At the top level, floats, constants
+  and ranges may be value patterns: they compare with `==`, and a range never
+  tests membership (Section 9.4).
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
@@ -338,7 +340,8 @@ last_stmt   = "last" [ expression ] [ "if" expression ] ";" ;
   functional call used as the source needs parentheses.
 - A `for` without a source is an error: use `loop`.
 - A binding is one name. `x[64]` is a syntax error: batching belongs to the
-  source (a source that does `Batching<T>` binds one `@T` per step).
+  source (a source that does `Batching<T>` returns `@T` batches; `for` binds
+  one element of type `T` per iteration).
 
 ```text
 return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
@@ -445,7 +448,7 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 ```text
 if_expr    = "if" expression block "else" ( if_expr | block ) | compact_if ;
-match_expr = "match" expression "{" { match_arm } "}" ;
+match_expr = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 loop_expr  = "loop" block ;                       (* value from "last value;" *)
 try_expr   = "try" block catch_clause { catch_clause }
            | ( "try?" | "try!" ) binary ;         (* no space before ? or ! *)

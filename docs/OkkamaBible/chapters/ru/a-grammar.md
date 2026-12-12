@@ -158,7 +158,7 @@ object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type }
 object_body   = "{" { object_member } "}" ;
 object_member = has_decl | constructor | action_decl | "hidden" action_decl
               | cap_decl | destroy_decl | test_decl ;
-has_decl      = "has" LOWER_NAME { "," LOWER_NAME } ( "is" type [ "=" expression ] | "=" expression ) ";" ;
+has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
 ```
 
@@ -327,8 +327,10 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
 - Образцы разбираются как выражения; проверка принимает значения, `_` и
   образцы вариантов, поля которых — имена, `_`, литералы (целые, в том числе
   отрицательные и `0x`/`0b`, строки, символы и `bool`), варианты без данных
-  или образцы вариантов, до предела вложенности парсера (#1241). Литерал
-  `float`, имя константы и диапазоны отвергаются.
+  или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` или диапазон отвергается, а имя
+  константы нельзя связать заново. На верхнем уровне `float`, константа и
+  диапазон могут быть образцами-значениями: они сравниваются через `==`, и
+  диапазон никогда не проверяет принадлежность (раздел 9.4).
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
@@ -342,8 +344,8 @@ last_stmt   = "last" [ expression ] [ "if" expression ] ";" ;
   функциональный вызов в роли источника берётся в скобки.
 - `for` без источника — ошибка: пишите `loop`.
 - Привязка — одно имя. `x[64]` — синтаксическая ошибка: пакеты — дело
-  источника (источник, который `does Batching<T>`, привязывает по одному `@T`
-  за шаг).
+  источника (источник, который `does Batching<T>`, возвращает пачки `@T`;
+  `for` привязывает один элемент типа `T` за итерацию).
 
 ```text
 return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
@@ -450,7 +452,7 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 ```text
 if_expr    = "if" expression block "else" ( if_expr | block ) | compact_if ;
-match_expr = "match" expression "{" { match_arm } "}" ;
+match_expr = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 loop_expr  = "loop" block ;                       (* value from "last value;" *)
 try_expr   = "try" block catch_clause { catch_clause }
            | ( "try?" | "try!" ) binary ;         (* no space before ? or ! *)
