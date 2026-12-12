@@ -22,6 +22,32 @@ Counts (`OKKAMA_DEV=jit`, functions compiled / background units emitted, before 
 pending from an earlier speculation. A fixture where it is not (main → a → b → even ⇄ odd, object methods,
 `SPARROW_CORE_NO_INLINE='*'`): 11/6 → 10/5. Output identical on JIT and interpreter, before and after.
 
+## #1396 The end's walk without O(d²) — feature/1396 (2026-12-12)
+
+Worktree p-0710-1396, target t-0710-1396, branch feature/1396 from release/0710. Design: Fable, 0.7.10 architecture
+note §13d (memo of proven frames for one epoch; `publish` untouched). Decisions: decisions.md, "The end's walk
+remembers what it proved".
+
+- `tasks::EndMemo` + `Runtime::end_epoch` (cold; Runtime 6272 → 6288 bytes). Bumps: `remove_waiter`,
+  `Runtime::abandon` (all four ABANDONED sites), `drivers::inbox_settles` (collections, stream completion),
+  `collect_at_safepoint`, `Runtime::end_new`. Switches: `SPARROW_CORE_END_MEMO=0` (old walk),
+  `SPARROW_CORE_CHECK_END` (cross-check; default on in debug, set by the CLI root-cleanup and REPL harnesses).
+- Stat line `end walk steps`. deep_chain.ok in a destroy at the end, both engines: 408 / 8 008 / 32 008 steps at
+  200 / 4 000 / 16 000 deep (memo off: 21 114 / 8.0 M / 128.1 M). In main: 14.
+- Instructions retired (release, same flags, median of 5, first run dropped, spread < 0.1%): deep_16000 at the end
+  6 316 M → 1 702 M (= main_16000, 1 693 M); deep_4000 634 → 347 M; 200 deep unchanged (251 M).
+- Ladder steady instructions (N=12 − N=4)/8, base vs change: every program within ±0.35% (03-float +0.33%,
+  07-objects −0.35%; spread up to 0.6 M/it).
+- Tests: unit (linear count; one per bump site with its mutation; cross-check), CLI deep_chain 200/4 000/16 000
+  at the end and in main with step counts, leave_child.ok (cancel / Within / race leave a running child halfway up a
+  300-deep unwind; end and scope; memo on and off).
+
+- Micro cells, instructions per iteration ((N=120k − N=40k)/80k, median of 7): cancel −0.06%,
+  cancel-async-cleanup +0.03%, async-await +0.06%, spawn −0.04%, event-wake +0.28%; channel is bimodal on its own
+  (base 1 704–1 814 across three batches, change 1 795–1 803). The INBOX bump first sat in `drive`'s loop (channel
+  +0.6% in a quiet batch) and was moved to the collection and stream arms.
+
+Open: the coordinator's quiet-window micro A/B of the async cells (cancel, cancel-async-cleanup, channel, event-wake).
 
 ## #457 JIT code pages — feature/457 (2026-12-12)
 

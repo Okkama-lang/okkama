@@ -6,8 +6,10 @@ use std::process::{Command, Stdio};
 
 /// Run `okkama repl` on `lines`; (stdout, stderr).
 fn repl(lines: &[&str]) -> (String, String) {
+    // #1396: every memo hit of a cell's end is checked by its full walk (on in a debug build only).
     let mut child = tree::okkama()
         .arg("repl")
+        .env("SPARROW_CORE_CHECK_END", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -37,6 +37,29 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## The end's walk remembers what it proved, for one epoch (#1396, 2026-12-12; Fable's design §13d, implementer)
+
+- `of_the_end` keeps the frames a true verdict walked (`tasks::EndMemo`, boxed in the cold part of `Runtime`) and
+  stops a later walk at the first of them. Valid while `Runtime::end_epoch` and the end's `from` stay; a false
+  verdict is never kept (#1411). `publish`, `listen`, `settle` and `schedule`'s loop are not touched.
+- The epoch is bumped (`Runtime::end_changed`) in exactly these places: `remove_waiter`; `Runtime::abandon`, the one
+  way to set ABANDONED (forget_abandoned, abandon_spawned, await_root_destroy, the root closer's close of a running
+  Future in failures.rs); when an `INBOX` driver settles (`drivers::inbox_settles`, on the arms of the collections and
+  the stream completion, the only drivers that set INBOX: Fable placed it in `drive`'s loop; moved there because the
+  flag test cost the channel cell +0.6% instructions); every collection
+  (`collect_at_safepoint`, the only collection of a run); `Runtime::end_new`, the one way the runtime makes an `End`.
+  Adding a waiter bumps nothing: only the end's own frames run during the end.
+- The three direct `settle` calls in tasks.rs cannot settle a frame still listed as another frame's waiter:
+  `settled_new` settles a fresh Future; `complete_action` (and `finish_inputs`' publish) settles a body frame that is
+  running, so its await is over (woken by `publish`, which empties the awaited Future's list) or was left by
+  `deliver_cancel` (`remove_waiter`); `cancel` of a COLD Future settles one that never ran. No fourth bump.
+- The memo is also keyed by the end's `from`, so an `End` made by hand (the tests) cannot reuse another end's set.
+- `SPARROW_CORE_END_MEMO=0`: the walk of #1394 (the single-binary A/B). `SPARROW_CORE_CHECK_END` (default on in a
+  debug build): every memo hit is followed by the full walk, which must agree, or the runtime panics with the frame
+  and the epoch. The CLI's root-cleanup and REPL harnesses set it to 1, so the gate profile checks too.
+- `SPARROW_CORE_STATS` line `end walk steps` (`tasks::END_WALK_STEPS_STAT`): frames the end's walks examined, the
+  cross-check's not counted.
+
 ## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
 
 - W^X stays literal: no finalized page is written again, no RWX, no writable alias (owner's review on #457).
@@ -555,6 +578,8 @@ Choices the owner's specification left open, settled in the implementation:
 - Known cost: the end's scheduler walks a resumed frame's chain at each resume, so unwinding a recursion d deep in a
   destroy of the end costs O(d²) hops in all (16 000 deep: 1.8 s against 0.8 s in `main`; 4 000: 0.37 s). No memo:
   a waiter can leave a running child (cancellation, `within`), which only a walk sees. Ticket #1396 (Hotfixes TBD).
+- 2026-12-12, #1396: the cost is gone: the walk keeps what it proved for one epoch, bumped where a verdict can turn
+  (see "The end's walk remembers what it proved", above); `publish` is untouched.
 
 ## A finished Future a close keeps takes what its result borrows of that close (#1357; 2026-12-10, owner's rule of 2026-12-06, Fable's design 2 §4)
 
