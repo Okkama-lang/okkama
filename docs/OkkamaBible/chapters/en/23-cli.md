@@ -99,7 +99,8 @@ three places:
 Values come out typed and with absence spelled out. `call.text("name")` is a
 `Maybe<string>`, so the default is written where the value is used,
 `call.int("top") else 3`, and a value that is present but malformed, such as
-`--top many`, is a `CliFailure` naming the argument's index. Flags are
+`--top many`, is a `CliFailure` whose message names the option,
+`--top: expected an integer`. Flags are
 `bool`. Repeated options come back as an array. Asking for a name that no
 command declares, `call.flag("verbos")`, throws `UndeclaredCliName`: that is
 a mistake in the program, not in the user's arguments, and the module keeps
@@ -208,7 +209,8 @@ name is as close, so `--colour` is just an `unknown option`. The suggestion
 never changes what is accepted: `-top` is still refused.
 
 **A failure of the work**, here a file that does not exist or cannot be
-read, is answered with the file system's own description and exit status 1.
+read, is answered with the `FileError` case, which names the path
+(`tally: FileError.not_found("nowhere")`), and exit status 1.
 `fs/file` has already turned the host's error into a case of `FileError`
 (Section 10.11), so the tool never sees an operating-system code and behaves
 the same on every platform.
@@ -447,7 +449,7 @@ tally.ok -o tally.spb` compiles it into a bytecode file that
 and their versions). The program is the same either way. Its behaviour does
 not depend on how it was started. Next to `tally.spb` the build writes
 `tally.spb.map`, the places of the program's code in its source files (named
-relative to the project, with no source text). With the map beside the file,
+relative to the directory the build ran in, with no source text). With the map beside the file,
 `okkama exec` reports a failure with its source line and call stack, as
 `okkama run` does; without it, the stack names the functions only.
 
@@ -470,7 +472,6 @@ difference is in what the extra lines buy:
 
 Two costs remain. Reading whole files holds the text in memory, which is the
 right trade for a counter and the wrong one for a filter (Section 23.7). And
-the successor style rebuilds a `Tally` for every line. For text in the
-megabytes this is fast enough. For gigabytes, a tool would count in larger
-steps or stream and keep only the counts, still without mutating anything it
-shares.
+the successor style rebuilds a `Tally` for every line. A tool meant for very
+large inputs would count in larger steps or stream and keep only the counts,
+still without mutating anything it shares.

@@ -130,8 +130,8 @@ object Tool {
                 Outcome(out: [tally.summary()] + tally.top(top));
             }
         }
-        catch e is CliFailure {
-            Outcome(err: ["tally: " + e.text(), "Try 'tally --help'."], code: 2);
+        catch CliFailure.detailed(_index, token, message) {
+            Outcome(err: ["tally: " + token + ": " + message, "Try 'tally --help'."], code: 2);
         }
         catch e is TallyError {
             Outcome(err: ["tally: " + e.text(), "Try 'tally --help'."], code: 2);

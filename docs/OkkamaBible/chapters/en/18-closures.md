@@ -213,7 +213,7 @@ object that holds an action in a field compares that field by identity too:
 two objects holding the same closure are equal, two holding different but
 identical-looking closures are not.
 
-Futures follow the same identity rule. Whether two functions return the same result for every argument is undecidable in general [@rice1953]. Action values are not map keys: keys are scalars and value objects (Chapter 8).
+Futures follow the same identity rule. Whether two functions return the same result for every argument is undecidable in general [@rice1953]. Action values are not map keys: keys are scalars, enums, value objects and variants of key types (Chapter 8), and a map refuses an action type as its key type.
 
 ## 18.4 Action values as data
 

@@ -93,7 +93,13 @@ FLOAT     = DIGITS "." DIGITS [ EXPONENT ]
           | DIGITS EXPONENT ;                            (* 1e5, 1.5E-3, 2e+10; no ".5", no "1." *)
 EXPONENT  = ( "e" | "E" ) [ "+" | "-" ] DIGITS ;
 STRING    = '"' { char | ESCAPE } '"'                    (* may span lines; newlines kept *)
-          | "```
+          | "```" { any character } "```"                (* raw: no escapes, CR kept; first ``` closes *)
+          | "endl" ;                                     (* exactly "\n" *)
+CHAR      = "'" ( char | ESCAPE ) "'" ;                  (* exactly one character, no newline *)
+ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
+          | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
+BOOL      = "true" | "false" ;
+```
 
 Восьмеричных литералов нет (`0o17` — лексическая ошибка «octal literals are not supported», #968), как
 нет и экранирования `\0`. После `1.` точка остаётся для доступа к члену,
@@ -139,7 +145,10 @@ main_decl   = [ "async" ] "main" "(" ")" "is" result block ;
 
 На уровне модуля разрешено только действие `main`, и оно не принимает
 параметров: «Only main() may be declared at module scope.», «main() cannot
-declare parameters.» (проверка отвергает результат, отличный от `int`).
+declare parameters.» (проверка отвергает результат, отличный от `int`: «The
+module entry point must be declared `main() is int`.»). Модуль без `main`
+проверяется как библиотека, а `okkama run` отвергает его до запуска чего-либо:
+«Program requires main() declaration» (#1436).
 
 ### Объекты
 
@@ -298,20 +307,27 @@ compact_if  = "if" expression ":" expression "else" ":" expression ;
 внутри ветки берётся в скобки: `if c: (x else y) else: z`.
 
 ```text
-match_stmt = "match" expression "{" { match_arm } "}" ;
-match_arm  = "case" "_" case_body
-           | "case" pattern { "," pattern } case_body
-           | "else" block ;
+match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
+match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, Enum.case, or Enum.case(binding | "_", …) *)
+pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …) *)
 ```
 
-- `case _` и `else` оба означают остаток, и у `match` не больше одного из них.
+- `case _` и `else` оба означают остаток. У `match` не больше одного из них,
+  и он стоит после всех случаев: «Match else branch must come after every
+  case.»
 - `else` всегда принимает блок; `else:` — синтаксическая ошибка.
-- Образцы разбираются как выражения; проверка принимает значения и образцы
-  вариантов, поля которых — имена, `_` или образцы вариантов, до предела
-  вложенности парсера. Литералы внутри образца варианта, охранные условия и диапазоны
-  отвергаются.
+- `if` после образцов — охранное условие (§16.3, #1242): случай выбирается,
+  только когда оно истинно. Одно условие покрывает все образцы своего
+  случая, не может делать `await`, а случай с условием никогда не
+  засчитывается в исчерпывающую проверку. `case _ if c` — случай с условием,
+  а не остаток.
+- Образцы разбираются как выражения; проверка принимает значения, `_` и
+  образцы вариантов, поля которых — имена, `_`, литералы (целые, в том числе
+  отрицательные и `0x`/`0b`, строки, символы и `bool`), варианты без данных
+  или образцы вариантов, до предела вложенности парсера (#1241). Литерал
+  `float`, имя константы и диапазоны отвергаются.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
@@ -352,6 +368,8 @@ catch_clause = "catch" BINDING "is" type { "," type } block
 
 Одиночное имя в нижнем регистре без `is` — ошибка («Expect "is" after catch
 error name.»); формы «поймать всё» нет, `finally` не поддерживается.
+Образец `catch` не принимает охранного условия: «Catch patterns take no
+guard; test the error inside the catch.»
 
 ## A.4 Выражения
 

@@ -224,7 +224,7 @@ chapter that argues the case.
 | Public fields, getters and setters | private `has` fields; objects expose behaviour | 12 |
 | Mutation after construction | successor actions `is ^T` return a new object | 13 |
 | Inheritance, `super`, `abstract`, `protected` | roles (nominal contracts) and composition | 14 |
-| Mocking frameworks | `fake` blocks shipped with every role | 15 |
+| Mocking frameworks | `fake` blocks shipped with roles | 15 |
 | Catch-all handlers and `finally` | typed `catch`, `defer`, failure causes | 10 |
 | Finalizers and "close in finally" | `destroy` blocks run when the owner leaves scope | 11 |
 | Global functions and static state | behaviour lives on objects; modules export declarations | 12, 19 |
@@ -286,7 +286,9 @@ the main ones; later chapters return to each.
   filed more than a hundred issues where the language or library lacks an
   operation that a smaller design needs — string searching, hashing for
   object keys, default parameters (issues #145–#155, #210–#216). The razor is
-  not an excuse for those gaps; Chapter 27 lists them openly.
+  not an excuse for those gaps. Most of them have since been closed by adding
+  the operation, a few requests were declined, and Chapter 27 lists both
+  openly, with what is still missing.
 
 ## 1.9 The razor at work: three decisions
 

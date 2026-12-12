@@ -191,7 +191,8 @@ taking `(int, string)`, and each call picks the one that fits. Parameter
 names and the choice between the full form and a shorthand do not tell
 constructors apart: a second constructor with the same types is an error at
 its declaration, `Constructor of object "Cash" has conflicting overloads with
-signature Cash(int, int)`, and the first one is pointed at. Two candidates
+signature Cash(int, int); parameter names and the shorthand form do not
+distinguish constructors`, and the first one is pointed at. Two candidates
 that fit a call equally well are an ambiguity error. Declaration order never
 breaks a tie.
 
@@ -353,7 +354,10 @@ generics, closures and Futures keep `Customer::BusinessCard` as it is. Inside
 conversion, and no pattern or reflection reaches the owner through it.
 
 A cap has no equality, no ordering and no hashing, so it cannot be a map
-key. It is not formatted or serialized automatically:
+key. Neither can anything that holds one: comparing an object with a cap
+field, or an array of such objects, is refused too, and the message walks
+the path to the cap, `Cannot compare @Holder and @Holder: @Holder → Holder.v
+→ Owner::View is a cap`. A cap is not formatted or serialized automatically:
 
 {{example:12-cap-compare-rejected}}
 
@@ -418,7 +422,11 @@ new one (Chapter 13). But identity is not what `==` compares. There is no
 `equals` to override and no `hashCode` to keep consistent with it. A field
 whose type is a role puts the object out of comparison altogether: the role
 promises actions, not fields, so there is nothing structural to compare
-behind it (Section 4.7).
+behind it (Section 4.7). The rule reaches through every level: an object
+that holds an `Order` with a role field is not comparable either, and the
+compiler names the path, `Cannot compare Basket and Basket: Basket.order →
+Order.pricing → Pricing is a role`. A field of type `any` does the same
+(`Box.v → any is opaque`), and so does a cap (§12.8).
 
 That matches how immutable objects are used. A value that cannot change is
 characterised by what it holds. Two copies of the same amount of money are

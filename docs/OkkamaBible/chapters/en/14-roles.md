@@ -119,6 +119,10 @@ There is no way back to the concrete type:
 
 {{example:14-downcast-rejected}}
 
+A `match` is no way back either: a variant pattern on a role value is
+refused, `Variant pattern Kind.sq(s) cannot take apart a value of role type
+Shape; match on a value of the enum type Kind` (Section 16.5).
+
 The restriction holds through everything a reference can pass through:
 
 - aliases, parameters, fields, results and collections;

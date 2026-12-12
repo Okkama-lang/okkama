@@ -73,7 +73,10 @@ defer log.line("defer 1, sees " + a.label());
 {{figure:scope-exit|Figure 11.1. What runs when a block ends: defers first, then the objects the block owns, newest first.}}
 
 A reached `defer` registers its expression and runs it exactly once when
-the block that contains it ends.
+the block that contains it ends. It takes one expression, usually a call,
+and the expression may be an `if`, a `match` or a `loop`; a bare block,
+`defer { … }`, is not an expression and is a syntax error, so cleanup of
+several steps is an action the `defer` calls.
 
 - **The expression is evaluated at exit, not at registration.** The receiver
   and the arguments are read when the block ends. In the opening example
@@ -99,7 +102,10 @@ the block that contains it ends.
   `defer` for a loop outside it is refused the same way (`` `next` cannot
   leave a `defer` for a loop outside it ``).
 - **A `defer` may await.** In an async action, `defer await audit.flush();`
-  suspends the scope's exit until the work is done, cancellation included.
+  suspends the scope's exit until the work is done. It is ordinary code of
+  the task, not shielded: a cancellation that arrives while it waits stops it
+  at that `await` (Section 20.9). Cleanup that must finish whatever happens
+  belongs in an `async destroy`.
 - **The discard rules still apply.** A `defer` cannot silently drop a value
   that must be used, such as the result of a successor action.
 
@@ -340,8 +346,7 @@ objects that existed only to await one child in cleanup, because a
 structured `await` already waits for it
 ([#264](https://github.com/Okkama-lang/okkama/issues/264)). In 0.6.2 nine of
 its remaining cleanup guards, in the HTTP client and server and in TCP,
-moved from `defer await` onto `async destroy`, which costs no more than the
-deferred close it replaces
+moved from `defer await` onto `async destroy`
 ([#329](https://github.com/Okkama-lang/okkama/issues/329)).
 
 ## 11.9 Resources and tasks

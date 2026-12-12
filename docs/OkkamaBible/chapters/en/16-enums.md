@@ -107,6 +107,15 @@ exactly one of four things, and the case decides which fields exist:
   exist, because on a `draft` there would be nothing to return. The only way to
   read a field is a pattern that has first established the case.
 - Equality compares the enum, the case and the payload, field by field.
+  Against an explicit constructor (since 0.7.9) `==` and `!=` follow it:
+  `stage == Stage.draft` compares the case only, and `stage ==
+  Stage.paid(4250)` compares the case and then that case's fields. So a
+  payload that does not compare, such as a role, stops only a comparison
+  that would reach it: with `accepted(payment is Pricing)` among the cases,
+  `x == Payment.pending` is legal, and `x == y` between two `Payment`
+  values is refused, `Cannot compare Payment and Payment:
+  Payment.accepted(payment) → Pricing is a role`. A binding, a constant or
+  a call is not a constructor.
 
 A variant may be generic:
 
@@ -185,9 +194,9 @@ A case may end with a **guard**, `if` and a `bool` (since 0.7.9, #1242):
 
 ```okkama
 match order {
-    case Order.paid(amount) if amount > 1000 { review(order); }
-    case Order.paid(amount) { ship(order); }
-    case Order.draft { hold(order); }
+    case Order.paid(amount) if amount > 1000 { desk.review(order); }
+    case Order.paid(amount) { desk.ship(order); }
+    case Order.draft { desk.hold(order); }
 }
 ```
 
@@ -310,13 +319,13 @@ A case that only computes a value fits on one line: `case pattern: value;`.
 With it, a whole `match` is one expression:
 
 ```okkama
-let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; };
+let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; case Unit.fahrenheit: " F"; };
 let flag = match priority { case Priority.urgent: "!"; case _: " "; };
 let label = match reading { case Reading.single(value): value.string(); case _: "no single value"; };
 ```
 
 - A compact case is a pattern, a colon, the value and a semicolon. The value
-  may also be a `throw`: `case Reading.none: throw Missing.reading;`. Block
+  may also be a `throw`: `case Reading.missing: throw Missing.reading;`. Block
   cases and compact cases mix in one `match`.
 - `case _` covers the cases not named; it is another spelling of `else`, and
   it takes either form, while `else` always takes a block.
@@ -361,7 +370,9 @@ from outside. A stage of an order belongs to the order's definition. A new
 stage is a change to the business, and every place that handles stages should
 be reviewed. A storage backend does not belong to the service that uses it,
 and a fake in a test is one more backend (Chapter 15). A role cannot be
-matched on, because there is no downcast (Chapter 14). An enum cannot be
+matched on, because there is no downcast (Chapter 14): a variant pattern on a
+role value is refused, `Variant pattern Kind.sq(s) cannot take apart a value
+of role type Shape; match on a value of the enum type Kind`. An enum cannot be
 extended, because its declaration is the complete list. Each property is what
 makes the other choice worse.
 
@@ -494,4 +505,4 @@ In return:
 
 - a forgotten case is a compile error, not a run-time surprise;
 - a value cannot be read through the wrong case;
-- equality is exact, and two enums can never be compared by accident;
+- equality is exact, and two enums can never be compared by accident.

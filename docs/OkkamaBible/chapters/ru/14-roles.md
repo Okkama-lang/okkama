@@ -119,6 +119,10 @@ Rust номинальны: класс `implements` интерфейс, у тип
 
 {{example:14-downcast-rejected}}
 
+`match` тоже не обратный путь: образец варианта на значении роли
+отвергается, `Variant pattern Kind.sq(s) cannot take apart a value of role
+type Shape; match on a value of the enum type Kind` (раздел 16.5).
+
 Ограничение сохраняется на всём, через что проходит ссылка:
 
 - псевдонимы, параметры, поля, результаты и коллекции;

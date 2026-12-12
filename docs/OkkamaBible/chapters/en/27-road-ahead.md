@@ -12,9 +12,9 @@ them by kind, because the kinds call for different answers:
 - costs accepted on purpose, which are not on any road to change.
 
 Each item appears in one group only. Items with an issue are cited by its
-number, so a reader can check the state after November 2026, when this
-chapter was written; items without one point to the section that argues
-them.
+number, so a reader can check the state after December 2026, when this
+chapter was last checked against release 0.8.0; items without one point to
+the section that argues them.
 
 ## 27.1 Closed while this book was written
 
@@ -85,13 +85,16 @@ guards (#1242) followed in 0.7.9.
 
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
-directly (Section 16.3).
+directly (Section 16.3). With them, no language feature that the design
+intends is missing in 0.8.0; what remains open about the language are the
+questions of Section 27.4.
 
 ## 27.3 The library and the tools
 
 The standard library was written quickly, before several builtins existed,
-and it is to be rewritten in the style Chapter 22 describes. Most of its
-open items wait for that rewrite.
+and was then reviewed module by module against the principles Chapter 22
+describes (#352). The items below are what that review and the releases
+after it left open.
 
 - **Closed in 0.6.2.** Five items this section used to list are done: the
   library calls the string builtins instead of its old workarounds (#260),
@@ -196,7 +199,8 @@ language is, argued where they appear:
 - no catch-all except `catch e is Error`, and errors that cannot carry
   objects (Section 10.19);
 - a fake to write for every role a test replaces (Section 15.12);
-- no list of an enum's cases and no order between them (Section 16.10);
+- no list of an enum's cases, and no order between them except the
+  declaration order that map keys follow (Sections 16.1, 16.10);
 - no module-level state, only compile-time constants (Section 19.6);
 - a fixed cleanup order: newest first, owner before fields (Section 11.16);
 - a field that only some paths of a constructor bind is found when such a
@@ -212,11 +216,10 @@ not after the thousandth.
 ## 27.6 The road ahead
 
 This book does not predict versions. The road is the list above: the
-issues in Sections 27.2 and 27.3, each to be closed or declined with a
-reason, and the questions in Section 27.4, each to be answered by the
-procedure Section 1.9 showed. Underneath the language its implementation is
-being rebuilt, and that work changes how fast programs run, not what they
-mean; it belongs to another book.
+items in Section 27.3, each to be closed or declined with a reason, and the
+questions in Section 27.4, each to be answered by the procedure Section 1.9
+showed. Changes to the implementation underneath the language change how
+programs run, not what they mean; they belong to another book.
 
 The measure of progress is the one this book has used throughout. A rule
 counts when the compiler or the runtime enforces it, a claim counts when an

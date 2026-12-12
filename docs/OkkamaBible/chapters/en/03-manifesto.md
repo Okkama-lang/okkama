@@ -98,7 +98,7 @@ lists, trees and maps share most of their structure between versions, so a
 ## 3.4 Rule four: there is no null
 
 No value stands for "nothing". `null`, `nil` and `none` are not values; the
-words `null` and `nil` do not even parse.
+words `null`, `nil` and a bare `none` do not even parse.
 
 {{example:03-null-rejected}}
 
@@ -212,8 +212,9 @@ an unknown state should stop, and a supervisor should decide what to do
 program to continue in a state nobody understands.
 
 **Cost.** Programs must name what they catch, and wrapping errors from one
-layer into another's vocabulary is explicit — sometimes repetitively so
-(issue #148 proposes a construct for it).
+layer into another's vocabulary is explicit — sometimes repetitively so.
+Named handlers shared by several `try` blocks were proposed for it and
+declined (issue #148, Chapter 10).
 
 ## 3.9 Rule nine: resources are released deterministically
 
@@ -236,8 +237,9 @@ practice.
 Code reaches the outside world — files, network, processes, environment,
 clock, randomness, terminal — only through natives, and natives are grouped
 by the authority they need. An embedding program can run Okkama code with
-only some groups allowed and with budgets on steps, memory, output and time;
-a native outside the allowed groups fails the program.
+only some groups allowed, with budgets on steps, memory and output, and can
+interrupt it at any moment; a native outside the allowed groups fails the
+program.
 
 **Why.** Saltzer and Schroeder's principle of least privilege says every
 part of a system should run with the smallest authority it needs

@@ -630,7 +630,7 @@ chapter that argues the case.
 | Public fields, getters and setters | private `has` fields; objects expose behaviour | 12 |
 | Mutation after construction | successor actions `is ^T` return a new object | 13 |
 | Inheritance, `super`, `abstract`, `protected` | roles (nominal contracts) and composition | 14 |
-| Mocking frameworks | `fake` blocks shipped with every role | 15 |
+| Mocking frameworks | `fake` blocks shipped with roles | 15 |
 | Catch-all handlers and `finally` | typed `catch`, `defer`, failure causes | 10 |
 | Finalizers and "close in finally" | `destroy` blocks run when the owner leaves scope | 11 |
 | Global functions and static state | behaviour lives on objects; modules export declarations | 12, 19 |
@@ -728,7 +728,9 @@ the main ones; later chapters return to each.
   filed more than a hundred issues where the language or library lacks an
   operation that a smaller design needs — string searching, hashing for
   object keys, default parameters (issues #145–#155, #210–#216). The razor is
-  not an excuse for those gaps; Chapter 27 lists them openly.
+  not an excuse for those gaps. Most of them have since been closed by adding
+  the operation, a few requests were declined, and Chapter 27 lists both
+  openly, with what is still missing.
 
 ## 1.9 The razor at work: three decisions
 
@@ -1442,7 +1444,7 @@ lists, trees and maps share most of their structure between versions, so a
 ## 3.4 Rule four: there is no null
 
 No value stands for "nothing". `null`, `nil` and `none` are not values; the
-words `null` and `nil` do not even parse.
+words `null`, `nil` and a bare `none` do not even parse.
 
 ```okkama
 module bible/rules v1.0.0;
@@ -1635,8 +1637,9 @@ an unknown state should stop, and a supervisor should decide what to do
 program to continue in a state nobody understands.
 
 **Cost.** Programs must name what they catch, and wrapping errors from one
-layer into another's vocabulary is explicit — sometimes repetitively so
-(issue #148 proposes a construct for it).
+layer into another's vocabulary is explicit — sometimes repetitively so.
+Named handlers shared by several `try` blocks were proposed for it and
+declined (issue #148, Chapter 10).
 
 ## 3.9 Rule nine: resources are released deterministically
 
@@ -1659,8 +1662,9 @@ practice.
 Code reaches the outside world — files, network, processes, environment,
 clock, randomness, terminal — only through natives, and natives are grouped
 by the authority they need. An embedding program can run Okkama code with
-only some groups allowed and with budgets on steps, memory, output and time;
-a native outside the allowed groups fails the program.
+only some groups allowed, with budgets on steps, memory and output, and can
+interrupt it at any moment; a native outside the allowed groups fails the
+program.
 
 **Why.** Saltzer and Schroeder's principle of least privilege says every
 part of a system should run with the smallest authority it needs
@@ -2051,8 +2055,11 @@ reader is not looking at. Okkama annotates every declaration — parameters,
 results, fields — and infers inside bodies, so that a type is always found
 within a few lines of where it is used.
 
-Inference has one known rough edge: an empty literal needs a declared type,
-because it contains no evidence. Until 0.4.1 anonymous actions had a second
+Inference has one known rough edge: an empty literal contains no evidence of
+what it will hold. It takes the type of the first boundary or neighbour that
+gives one (`let names is @string = [];`, `[[1], []]`), and where nothing
+does, as for a generic constructor's argument, it needs a declared type
+(Section 8.1, Chapter 17). Until 0.4.1 anonymous actions had a second
 one: they could not declare their result type, so some generic calls needed
 an annotation on the binding that received them. Since issue #214 an
 anonymous action may state it, `(n is int) is int { n * 2; }`.
@@ -2157,7 +2164,18 @@ true true true
   is a compile-time error, and so is comparing an array, a map, an object or
   an enum payload that holds a role. The program compares what the role
   answers, `first.area() == second.area()`, or a value it chooses for the
-  purpose (Chapter 14).
+  purpose (Chapter 14). The same holds for an `any` and for a cap (Section
+  12.8): they are opaque, and the compiler refuses a comparison that
+  reaches one at any depth, naming the path to it ("Cannot compare Order
+  and Order: Order.shape → Shape is a role"). Every operation that compares follows
+  this rule — `contains`, `index_of`, array `-`, value patterns — and a
+  generic object whose body compares a type parameter accepts only
+  comparable type arguments.
+- **An enum constructor directs the comparison.** Against an explicitly
+  written case, `==` compares the case, and then only that case's payload:
+  `m == Maybe.none` asks whether `m` is absent, and `p == Payment.pending`
+  whether `p` is pending, even when another case of the enum holds a role
+  (Chapter 16). A binding, a constant or a call is not a constructor.
 - **Numbers.** `int`, `byte` and `rat` are exact, so `1 / 2 == 2 / 4` is
   true: both are the rational one half. A `float` is equal only to the same
   binary64 value, so `0.1 + 0.2 == 0.3` is false (Chapter 5).
@@ -2484,8 +2502,9 @@ Three rows place Okkama.
   between types is expressed by a role or by an enum with cases.
 - **No type-level computation.** Generics take types as parameters, but there
   are no type functions, associated types or dependent types (Chapter 17).
-- **Annotation of empty collections.** An empty literal needs a declared
-  type, because it carries no evidence of what it will hold.
+- **Annotation of empty collections.** An empty literal carries no evidence
+  of what it will hold, so where no boundary or neighbour gives its type, it
+  needs a declared one.
 - **No explicit narrowing of `any` yet.** Opaque values can only be passed
   on (Chapter 27).
 
@@ -2675,8 +2694,8 @@ other, in every base: `0x8000_0000_0000_0000` is 2⁶³, exact, so
 
 **Comparisons.** `==`, `!=`, `<`, `<=`, `>` and `>=` compare two values of one
 category, and so do the methods `less`, `greater`, `less_or_equal` and
-`greater_or_equal`. `min`, `max` and `clamp` give one of their operands back:
-`7.min(3)` is 3 and `7.clamp(0, 5)` is 5. Comparing an `int` with a `float` or
+`greater_or_equal`. On `int` and `float`, `min`, `max` and `clamp` give one
+of their operands back: `7.min(3)` is 3 and `7.clamp(0, 5)` is 5. Comparing an `int` with a `float` or
 a `byte` is a compile-time error, like adding them. The program converts one
 side, and that conversion says which comparison was meant (Section 5.7).
 
@@ -3622,7 +3641,11 @@ things — one is a number with a name, the other a sequence.
 
 ## 6.8 What text costs
 
-Code-point indexing has a cost: code points have different byte lengths in UTF-8, so an arbitrary position can require a walk. ASCII positions are constant-time. A sequential scan of non-ASCII text is linear; arbitrary indexing can cost up to a linear walk.
+Code-point indexing has a cost: code points have different byte lengths in
+UTF-8, so a position counted in code points is not a byte offset, and
+reaching an arbitrary one may need a walk through the text before it. One
+pass over a string is linear; a loop that indexes from the start at every
+step walks the same text again each time.
 
 `characters()` walks a string once and returns its code points. Use it when a loop needs characters rather than positions.
 
@@ -3860,7 +3883,9 @@ InvalidRegex.located(13, "invalid regex expression")
   `)` is reported at offset 13, the end of the expression, counted in code
   points like everything else in this chapter. The pattern compiles once,
   at its first use, and remembers either the program or the error.
-- **`(a+)+$` answers at once.** That line is the reason for the dialect.
+- **`(a+)+$` is an ordinary pattern here.** It is matched in time linear in
+  the text, like every other pattern of the dialect. That line is the reason
+  for the dialect.
 
 Regular expressions began as mathematics. Kleene described the "regular
 events" a finite automaton can recognise [[Kleene 1956](#ref-kleene1956)]. Thompson turned the
@@ -3874,11 +3899,12 @@ lookaround easy. It also makes some patterns take exponential time. Russ
 Cox measured a 29-character input that took Perl over sixty seconds and a
 Thompson automaton about twenty microseconds [[Cox 2007](#ref-cox2007)].
 
-The pattern in the example is the textbook case. On this machine,
-Python 3.9's `re` takes 0.6 seconds for twenty-two `a`s and a `b`, and
-every further `a` doubles the time. The example's forty would take about
-two days. The failure has a CWE number, CWE-1333, Inefficient Regular
-Expression Complexity [[MITRE CWE](#ref-cwe)], and a history of outages.
+The pattern in the example is the textbook case. A backtracking matcher
+tries every way of dividing the `a`s between the inner and the outer `+`
+before it gives up at the `b`, so each further `a` doubles its work, and
+the example's forty are out of its reach. The failure has a CWE number,
+CWE-1333, Inefficient Regular Expression Complexity [[MITRE CWE](#ref-cwe)], and a history
+of outages.
 
 - **Stack Overflow, July 2016.** A post with about 20,000 whitespace
   characters in a row met a pattern that trimmed trailing whitespace. Its
@@ -3946,7 +3972,8 @@ common way those operations fail.
 Okkama has no null. The words `null`, `nil` and a bare `none` do not parse;
 the compiler stops with "Null/none/nil values are not part of Okkama v1.0
 syntax", even where `none` would only have been a variable name (Chapter 3).
-`none` exists only as a case, written `Maybe.none` or `.none` in a choice. Instead, each of the five situations has its own construct.
+`none` exists only as a case named after its enum, `Maybe.none` or
+`Presence.none`. Instead, each of the five situations has its own construct.
 
 | Situation | Okkama construct | Chapter |
 |---|---|---|
@@ -4190,15 +4217,18 @@ applies to it.
 
 - **Equality is structural.** `Maybe.some(3) == Maybe.some(3)` is true, and so
   is `Maybe<int>.none == Maybe<int>.none`. An array of `Maybe` values answers
-  `contains` and `index_of` by the same equality.
+  `contains` and `index_of` by the same equality. Against the written case,
+  `m == Maybe.none` asks only whether `m` is absent, whatever it would hold
+  (Section 4.7).
 - **It can be a field.** An object may hold `has note is Maybe<string>;` for
   data that is genuinely optional, and give it a meaning in one place:
   `shown() is string { note else "(no note)"; }`. Callers ask the object, not
   the field.
-- **It is not a map key.** Map keys must be scalars or key objects (Chapter
-  8); a field `has index is %Maybe<int>:string;` is rejected with "Map key
-  type Maybe<int> is not a scalar key type". A map that needs "no key" as a key is usually two
-  structures: the map and the value for the missing case.
+- **It can be a map key.** A variant is a key when every payload of every
+  case is a key type (Section 8.3), so `%Maybe<int>:string` is a map whose
+  keys are `Maybe.some(1)`, `Maybe.some(2)` and `Maybe<int>.none`, in that
+  order: by case, in the order `Maybe` declares them, then by payload. A
+  `Maybe<@int>` is not a key, because an array is not one.
 - **It owns what it holds.** A `Maybe` that holds an object with a `destroy`
   is that object's owner: the object is destroyed when the `Maybe` goes out of
   scope, like any other owner (Chapter 11).
@@ -4567,9 +4597,8 @@ characters and large in culture: the shortest way to get a value out of a
   in the language today; chained optional computations are written with
   `match`, often in its compact form. Whether to add them is an open question:
   each is convenient, and each is another way to say what `match` already says.
-- A `Maybe` cannot be a map key, and a fallback cannot carry control flow:
-  `else return` and `else next` do not exist. Both are deliberate, and both
-  occasionally cost a few lines.
+- A fallback cannot carry control flow: `else return` and `else next` do
+  not exist. This is deliberate, and it occasionally costs a few lines.
 - Standard-library APIs are not yet uniform: some modules return `Maybe`,
   some throw a typed error for a missing value, some take an explicit
   fallback. The json module's style is the reference the library is being
@@ -4707,7 +4736,9 @@ Arrays compare deeply: two arrays are equal when they have the same length
 and equal elements in the same order. Maps compare by keys and values,
 ranges by their bounds and kind, objects by type and *all* fields. Comparing
 values of different categories is an error, not `false` — the same rule as
-`1 == 1.0` in Chapter 5.
+`1 == 1.0` in Chapter 5. Values of a role type do not compare, and neither
+does a collection that holds them; `contains`, `index_of` and array `-`
+follow the same rule (Section 4.7).
 
 ## 8.2 Functional operations
 
@@ -4747,13 +4778,18 @@ string `"apple"`; `[apple: 5]` would use the value of a variable named
 turn a variable into a string or the other way round.
 
 Keys are scalar values — integers, strings, booleans and the other scalar
-categories, except `byte` and `any` — or value objects. A `rat` key is its
-exact value: `rat(1, 2)` and `2 / 4` are one key (since 0.4.2). Value objects
-are objects whose fields are all scalars, enums or such objects, with no
-`destroy`. Because objects are
+categories, except `byte` and `any` — enums, variants and value objects. A
+`rat` key is its exact value: `rat(1, 2)` and `2 / 4` are one key (since
+0.4.2). A variant is a key when every payload of every case is a key type,
+recursively: `[Reading.value(1): "one"]` and `%Maybe<int>:string` are maps,
+and a variant with an array in any case's payload cannot key one, not even
+through a case without a payload (issue #289, since 0.7.9). Value objects
+are objects whose fields are all scalars (`byte` included), enums, such
+variants or such objects, with no `destroy` and no caps. Because objects are
 immutable, an object key is its fields: two equal cards are one key, exactly
 as `==` says. The map keeps its keys **in sorted order** — objects field by
-field in declaration order. `keys()` and
+field in declaration order, variants by case in declaration order and then by
+payload. `keys()` and
 `values()` return arrays in that order, and every functional operation visits
 entries in it. Iteration order therefore never depends on hashing, insertion
 history or the memory layout of a run: the same program prints the same output
@@ -4774,8 +4810,11 @@ Okkama treats a repeated key in a literal as the mistake it nearly always is
 95]`.
 
 A lookup of a missing key is a runtime failure unless it has a fallback:
-`stock["kiwi"] else 0`. `has(key)` asks without looking up, and a `Maybe` is
-one `if` away when an action wants to return absence (Chapter 7).
+`stock["kiwi"] else 0`. The fallback may also fail in the program's own
+terms, `stock[name] else throw Shop.unknown(name)`, and an index takes the
+same forms (issue #1267, Section 10.6). `has(key)` asks without looking up,
+and a `Maybe` is one `if` away when an action wants to return absence
+(Chapter 7).
 
 A generic object can key a map by its own type parameter:
 `object Index<T> { has entries is %T:int; … }`. Such a `T` is a *key
@@ -4823,9 +4862,17 @@ The language's answer today has three parts.
    explicit mutable container, which the compiler keeps out of async actions
    and object fields (issue #152).
 
-Use `+` and `-` to append array elements or set and remove map entries: `items + [item]`, `a + b + c`, `prices + ["fig": 90]`, `prices - ["pear": 0]`. A concatenation chain costs the size of its result. Inside `reduce`, a block that returns only `acc` or `acc + [item]` appends in amortized constant time; earlier observable values remain unchanged.
+Use `+` and `-` to append array elements or set and remove map entries:
+`items + [item]`, `a + b + c`, `prices + ["fig": 90]`, `prices - ["pear":
+0]`. Array `a - b` keeps the elements of `a` that equal no element of `b`, in
+their order, so `[3, 1, 2, 1] - [1]` is `[3, 2]`; map `m - n` removes the
+keys of `n`, whatever their values, and a key `m` does not have changes
+nothing. The operands keep their elements, as everywhere. Both work in a
+module constant too, `const REST = [1, 2] - [2];` (issue #1437, Chapter 19).
 
-One idiom still copies: it builds a new array with `map` at each step. Repeating it to grow a collection gives quadratic total work:
+One idiom rebuilds the whole array: it makes a new array with `map` at each
+step, and each step visits every element, so growing a collection this way
+does quadratic total work:
 
 ```okkama
 let following = (0..old.size() + 1).map() -> index {
@@ -5376,8 +5423,9 @@ mutable collection beside them to fall back on.
 
 ## 8.13 Limits
 
-- **What still copies.** The `map()` idiom and `a + b` of two large arrays cost the full result.
-- **A large map’s first update costs a copy.** Subsequent updates can be cheaper; do not assume every update has the same cost.
+- **Growing with `map` is quadratic.** The `map()` idiom of Section 8.5
+  visits every element at each step; grow with `+`, `reduce` or a library
+  collection instead.
 - **`ordering()` needs `import "compare" take Comparing;`**, even for
   numbers and strings; the compiler names the missing import (issue #233).
 
@@ -5691,10 +5739,14 @@ several values, and `else` takes the rest. There is no fall-through and no
 values in one `case`, as `case "A", "B"` does above.
 
 A case value is compared, not tested. `case 1..5` compares an `int` with a
-range and is rejected as such; a condition on a value belongs in `if`. A
-`match` that produces a value needs an `else`, unless its cases cover every
-possibility, which only enums can do (Chapter 16). All its branches must have
-one type.
+range and is rejected as such. A condition on a value is a *guard*, written
+after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
+value matches and its guard is `true`; otherwise the next case is tried. A
+guard is a `bool`, it cannot `await`, and a guarded case never counts toward
+covering every possibility. A `match` that produces a value needs an `else`,
+unless its cases cover every possibility, which enums and `bool` can do:
+`case true` and `case false` need no `else` (issue #1241, Chapter 16). All
+its branches must have one type.
 
 ### Compact cases
 
@@ -5879,6 +5931,16 @@ object Trace {
         value;
     }
     sum(a is int, b is int, c is int) is int { a + b + c; }
+    span(low is int, high is int, step is int = Defaults().step()) is int { (high - low) * step; }
+}
+
+// A default that says when it was evaluated.
+object Defaults {
+    Defaults();
+    step() is int {
+        Stdout().writeln("  default step");
+        1;
+    }
 }
 
 main() is int {
@@ -5887,6 +5949,9 @@ main() is int {
 
     out.writeln("arguments, left to right:");
     let total = t.sum(t.number("a", 1), t.number("b", 2), t.number("c", 3));
+
+    out.writeln("named arguments as written, then defaults:");
+    let width = t.span(high: t.number("high", 9), low: t.number("low", 2));
 
     out.writeln("operands, left to right:");
     let product = t.number("x", 6) * t.number("y", 7);
@@ -5900,7 +5965,7 @@ main() is int {
     out.writeln("if evaluates one branch:");
     let chosen = if t.flag("condition", true) { t.number("then", 1); } else { t.number("otherwise", 2); };
 
-    out.writeln(total.string() + " " + product.string() + " "
+    out.writeln(total.string() + " " + width.string() + " " + product.string() + " "
         + (if both { "true"; } else { "false"; }) + " " + (if either { "true"; } else { "false"; }) + " " + chosen.string());
     0;
 }
@@ -5913,6 +5978,10 @@ arguments, left to right:
   a
   b
   c
+named arguments as written, then defaults:
+  high
+  low
+  default step
 operands, left to right:
   x
   y
@@ -5923,7 +5992,7 @@ operands, left to right:
 if evaluates one branch:
   condition
   then
-6 42 false true 1
+6 7 42 false true 1
 ```
 
 An expression is evaluated by these rules:
@@ -6812,6 +6881,20 @@ The `try` yields an `int`. The `catch` body never yields, because it throws.
 how most errors are raised in practice: a check, and the failure if the
 check does not hold.
 
+`throw` may also be the fallback of a lookup. After a `Maybe`, an index or a
+key, `else throw` fails with the program's own error where the value is
+missing, and gives the value where it is there:
+
+```okkama
+let price = prices[name] else throw Shop.unknown(name);
+let first = lines[0] else throw LineError.blank(1);
+```
+
+The fallback is evaluated only when the value is missing, as every `else`
+is (§9.7). `else panic "…"` is the same form for a value whose absence is a
+bug. Before 0.7.3 an index or a key rejected `else throw` as a syntax error
+(issue #1267).
+
 ## 10.7 try and catch
 
 `try` evaluates a block and, if the block throws, selects a `catch` clause
@@ -6842,10 +6925,13 @@ The rules:
   their payloads bound positionally, `_` for an ignored field:
   `catch LedgerError.overdraft(account, short) { … }`. A case of the right
   enum that does not match the pattern goes on to the next clause of the
-  same `try`. Patterns are one level deep. `catch LedgerError.line(LineError.shape(line, text))`
-  is rejected with `Expected a binding or _ in variant pattern`, so a nested
-  cause is taken apart with a `match` in the clause body, as `report` does in
-  the opening example.
+  same `try`. A clause's pattern is one level deep, names and `_` only:
+  `catch LedgerError.line(LineError.shape(line, text))` and
+  `catch Http.status(404)` are rejected with `Expected a binding or _ in
+  variant pattern`, so a nested cause or a payload value is taken apart with
+  a `match` in the clause body, as `report` does in the opening example. A
+  `match` case can nest and take literals (Chapter 16); a `catch` clause
+  cannot.
 - **Source order.** Clauses are tried top to bottom, and the first that fits
   wins. A failure no clause fits leaves the `try` unchanged, with its type,
   value and origin.
@@ -6893,8 +6979,9 @@ spelling of the same idea, and it would run in a different scope from the
 code it cleans up after.
 
 **No guards.** A clause cannot add a condition (`catch e is DbError if
-e.retryable()`). The condition belongs in a case of the error enum, where
-the thrower decides it once, not in each handler.
+e.retryable()` is a syntax error), though a `match` case can (Section 9.4).
+The condition belongs in a case of the error enum, where the thrower decides
+it once, not in each handler.
 
 ## 10.8 Causes
 
@@ -6974,13 +7061,14 @@ handling another one keeps the handled error as its *cause*, with its value,
 origin and stack. This happens whether or not the new error mentions the old
 one, so a `catch` that throws a less detailed error does not lose the
 evidence. It also holds after an `await`. The link is diagnostic: the
-program cannot read it, but the report of an uncaught failure prints it:
+program cannot read it, but the report of an uncaught failure prints it,
+after the failure's own location and stack, with the place where the cause
+was raised (the whole report is in §10.15):
 
 ```text
-OrderError: OrderError.failed(7)
 Caused by:
   StoreError: StoreError.closed
-  --> uncaught.ok:10:56
+   --> uncaught.ok:8:31
 ```
 
 A `catch` body that completes normally leaves no link behind, so a later,
@@ -7099,7 +7187,7 @@ provider reports a failure as a `NativeFailure` with a stable `domain`
 `operation` that failed and a diagnostic `message`:
 
 ```okkama
-try { open(path, 1, 0); }
+try { stat(path_encode(path)); }   // natives of std's runtime/fs
 catch failure is NativeFailure {
     failure.domain();     // "core.fs"
     failure.code();       // "not_found"
@@ -7306,25 +7394,33 @@ process, supervised from outside (Chapter 21).
 An error that no `catch` handles unwinds the whole run like a panic: cleanup
 runs scope by scope, and the process exits with status 1. The report
 starts with the error's type and `text()`, then gives the location of the
-`throw`, the cause chain and the call stack:
+`throw` and the call stack, and then the cause chain, each cause with its
+own location and stack:
 
 ```text
 OrderError: OrderError.failed(7)
-Caused by:
-  StoreError: StoreError.closed
   --> uncaught.ok:10:56
    |
 10 |         try { self.save(id); } catch e is StoreError { throw OrderError.failed(id); }
    |                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 Stack trace (most recent call first):
   at Orders.place (uncaught.ok:10:56)
-  at main (uncaught.ok:14:17)
+  at main (uncaught.ok:15:5)
+Caused by:
+  StoreError: StoreError.closed
+   --> uncaught.ok:8:31
+    |
+  8 |     save(id is int) is void { throw StoreError.closed; }
+    |                               ^^^^^^^^^^^^^^^^^^^^^^^^
+  Stack trace (most recent call first):
+    at Orders.save (uncaught.ok:8:31)
+    at Orders.place (uncaught.ok:10:15)
 ```
 
 `main` returns the exit status of a successful run, and it must be in
-0–255. A larger value is reported as `RuntimeError: main() must return an
-int in 0..255, got N`, so the success channel and the failure channel stay
-apart here too.
+0–255. Any other value ends the run with status 1 and the report `main()
+must return an int in 0..255, got N`, so the success channel and the failure
+channel stay apart here too.
 
 ## 10.16 Designing an error vocabulary
 
@@ -7419,8 +7515,8 @@ The two channels are a strong opinion, and opinions cost something.
   fill.
 - **Errors cannot carry objects.** An error that would naturally hold the
   request that failed must hold the request's identifying values instead.
-- **Patterns are one level deep.** A nested cause is taken apart with a
-  `match` in the clause body.
+- **`catch` patterns are one level deep.** A nested cause is taken apart
+  with a `match` in the clause body.
 - **The runtime cause chain is for reports only.** A program cannot walk
   it. A cause the program must inspect has to be a payload.
 - **No named handlers yet.** A handler shared by several `try` blocks has to
@@ -7587,7 +7683,10 @@ defer log.line("defer 1, sees " + a.label());
 *Figure 11.1. What runs when a block ends: defers first, then the objects the block owns, newest first.*
 
 A reached `defer` registers its expression and runs it exactly once when
-the block that contains it ends.
+the block that contains it ends. It takes one expression, usually a call,
+and the expression may be an `if`, a `match` or a `loop`; a bare block,
+`defer { … }`, is not an expression and is a syntax error, so cleanup of
+several steps is an action the `defer` calls.
 
 - **The expression is evaluated at exit, not at registration.** The receiver
   and the arguments are read when the block ends. In the opening example
@@ -7613,7 +7712,10 @@ the block that contains it ends.
   `defer` for a loop outside it is refused the same way (`` `next` cannot
   leave a `defer` for a loop outside it ``).
 - **A `defer` may await.** In an async action, `defer await audit.flush();`
-  suspends the scope's exit until the work is done, cancellation included.
+  suspends the scope's exit until the work is done. It is ordinary code of
+  the task, not shielded: a cancellation that arrives while it waits stops it
+  at that `await` (Section 20.9). Cleanup that must finish whatever happens
+  belongs in an `async destroy`.
 - **The discard rules still apply.** A `defer` cannot silently drop a value
   that must be used, such as the result of a successor action.
 
@@ -8250,8 +8352,7 @@ objects that existed only to await one child in cleanup, because a
 structured `await` already waits for it
 ([#264](https://github.com/Okkama-lang/okkama/issues/264)). In 0.6.2 nine of
 its remaining cleanup guards, in the HTTP client and server and in TCP,
-moved from `defer await` onto `async destroy`, which costs no more than the
-deferred close it replaces
+moved from `defer await` onto `async destroy`
 ([#329](https://github.com/Okkama-lang/okkama/issues/329)).
 
 ## 11.9 Resources and tasks
@@ -9133,7 +9234,8 @@ taking `(int, string)`, and each call picks the one that fits. Parameter
 names and the choice between the full form and a shorthand do not tell
 constructors apart: a second constructor with the same types is an error at
 its declaration, `Constructor of object "Cash" has conflicting overloads with
-signature Cash(int, int)`, and the first one is pointed at. Two candidates
+signature Cash(int, int); parameter names and the shorthand form do not
+distinguish constructors`, and the first one is pointed at. Two candidates
 that fit a call equally well are an ambiguity error. Declaration order never
 breaks a tie.
 
@@ -9517,7 +9619,10 @@ generics, closures and Futures keep `Customer::BusinessCard` as it is. Inside
 conversion, and no pattern or reflection reaches the owner through it.
 
 A cap has no equality, no ordering and no hashing, so it cannot be a map
-key. It is not formatted or serialized automatically:
+key. Neither can anything that holds one: comparing an object with a cap
+field, or an array of such objects, is refused too, and the message walks
+the path to the cap, `Cannot compare @Holder and @Holder: @Holder → Holder.v
+→ Owner::View is a cap`. A cap is not formatted or serialized automatically:
 
 ```okkama
 module bible/cap_compare v1.0.0;
@@ -9602,7 +9707,11 @@ new one (Chapter 13). But identity is not what `==` compares. There is no
 `equals` to override and no `hashCode` to keep consistent with it. A field
 whose type is a role puts the object out of comparison altogether: the role
 promises actions, not fields, so there is nothing structural to compare
-behind it (Section 4.7).
+behind it (Section 4.7). The rule reaches through every level: an object
+that holds an `Order` with a role field is not comparable either, and the
+compiler names the path, `Cannot compare Basket and Basket: Basket.order →
+Order.pricing → Pricing is a role`. A field of type `any` does the same
+(`Box.v → any is opaque`), and so does a cap (§12.8).
 
 That matches how immutable objects are used. A value that cannot change is
 characterised by what it holds. Two copies of the same amount of money are
@@ -11472,6 +11581,10 @@ The compiler answers:
 14-downcast-rejected.ok:14:32: semantic error: Cannot initialize variable "customer" of type Customer with Presentation
 ```
 
+A `match` is no way back either: a variant pattern on a role value is
+refused, `Variant pattern Kind.sq(s) cannot take apart a value of role type
+Shape; match on a value of the enum type Kind` (Section 16.5).
+
 The restriction holds through everything a reference can pass through:
 
 - aliases, parameters, fields, results and collections;
@@ -12502,7 +12615,9 @@ not imported and does not exist outside a test:
 
 - `test.ok(condition)` requires an exact `bool`;
 - `test.is(actual, expected)` and `test.isnt(actual, expected)` use the
-  language's structural equality, deep through collections and objects;
+  language's structural equality, deep through collections and objects,
+  with its limits: a value that holds a role, a cap or `any` is refused at
+  compile time, as `==` refuses it (Section 4.7);
 - `test.close(actual, expected, tolerance)` compares two floats: they pass
   when equal or no further apart than the tolerance, and a NaN is never
   close;
@@ -12638,6 +12753,11 @@ implementation.
   are evaluated for each `Role.fake()`.
 - It may stage successors with `^field`, like an object's successor
   (§15.5).
+- An action of a fake, like a test body, may be a stub `...` (Section
+  10.4) while it is not written yet. `okkama run -t` lists its line among
+  the `unimplemented at` warnings before the tests start, and a test that
+  reaches it fails with the panic while the other tests still run. A normal
+  run skips fakes and tests, so their stubs do not warn there.
 
 `Role.fake()` works only in test mode. Anywhere else the compiler rejects
 it:
@@ -13082,9 +13202,10 @@ running test:
 - **`testing/generation`**: generators for booleans, integers, finite
   floats, choices from a list, filtered values and sequences, each with
   its own shrinking.
-- **`testing/snapshot`**: compares text with a stored file. Checking and
-  updating snapshots are separate commands, so a test run never rewrites
-  its own expectations.
+- **`testing/snapshot`**: compares text with a stored file. Checking
+  (`Snapshot(…).check()`) and updating (`SnapshotUpdate(…).update()`) are
+  separate objects, and a missing snapshot fails the check, so a test run
+  never rewrites its own expectations.
 
 Async code is tested with `async test "…" { … }`. The runner waits for the
 body and its cleanup before it records the result. Tasks still pending at
@@ -13217,9 +13338,10 @@ production, by passing a different object that does the role.
 
 ## 15.11 What does not work yet
 
-- TAP is not a report format, and a per-test deadline needs `--workers`:
-  a test running in the runner's own process cannot be stopped from outside
-  (#339, #938).
+- TAP is not a report format of the command line, only of `testing/report`,
+  and a per-test deadline needs `--workers`: a test running in the runner's
+  own process cannot be stopped from outside. The runner of #339 and #938
+  was built with these limits, and no open issue plans to lift them.
 
 Until 0.4.1, a successor passed to `test.is` crashed the compiler and did
 not count as used (#275). It is now an ordinary argument:
@@ -13424,6 +13546,15 @@ exactly one of four things, and the case decides which fields exist:
   exist, because on a `draft` there would be nothing to return. The only way to
   read a field is a pattern that has first established the case.
 - Equality compares the enum, the case and the payload, field by field.
+  Against an explicit constructor (since 0.7.9) `==` and `!=` follow it:
+  `stage == Stage.draft` compares the case only, and `stage ==
+  Stage.paid(4250)` compares the case and then that case's fields. So a
+  payload that does not compare, such as a role, stops only a comparison
+  that would reach it: with `accepted(payment is Pricing)` among the cases,
+  `x == Payment.pending` is legal, and `x == y` between two `Payment`
+  values is refused, `Cannot compare Payment and Payment:
+  Payment.accepted(payment) → Pricing is a role`. A binding, a constant or
+  a call is not a constructor.
 
 A variant may be generic:
 
@@ -13556,9 +13687,9 @@ A case may end with a **guard**, `if` and a `bool` (since 0.7.9, #1242):
 
 ```okkama
 match order {
-    case Order.paid(amount) if amount > 1000 { review(order); }
-    case Order.paid(amount) { ship(order); }
-    case Order.draft { hold(order); }
+    case Order.paid(amount) if amount > 1000 { desk.review(order); }
+    case Order.paid(amount) { desk.ship(order); }
+    case Order.draft { desk.hold(order); }
 }
 ```
 
@@ -13882,13 +14013,13 @@ A case that only computes a value fits on one line: `case pattern: value;`.
 With it, a whole `match` is one expression:
 
 ```okkama
-let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; };
+let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; case Unit.fahrenheit: " F"; };
 let flag = match priority { case Priority.urgent: "!"; case _: " "; };
 let label = match reading { case Reading.single(value): value.string(); case _: "no single value"; };
 ```
 
 - A compact case is a pattern, a colon, the value and a semicolon. The value
-  may also be a `throw`: `case Reading.none: throw Missing.reading;`. Block
+  may also be a `throw`: `case Reading.missing: throw Missing.reading;`. Block
   cases and compact cases mix in one `match`.
 - `case _` covers the cases not named; it is another spelling of `else`, and
   it takes either form, while `else` always takes a block.
@@ -13933,7 +14064,9 @@ from outside. A stage of an order belongs to the order's definition. A new
 stage is a change to the business, and every place that handles stages should
 be reviewed. A storage backend does not belong to the service that uses it,
 and a fake in a test is one more backend (Chapter 15). A role cannot be
-matched on, because there is no downcast (Chapter 14). An enum cannot be
+matched on, because there is no downcast (Chapter 14): a variant pattern on a
+role value is refused, `Variant pattern Kind.sq(s) cannot take apart a value
+of role type Shape; match on a value of the enum type Kind`. An enum cannot be
 extended, because its declaration is the complete list. Each property is what
 makes the other choice worse.
 
@@ -14199,7 +14332,7 @@ In return:
 
 - a forgotten case is a compile error, not a run-time surprise;
 - a value cannot be read through the wrong case;
-- equality is exact, and two enums can never be compared by accident;
+- equality is exact, and two enums can never be compared by accident.
 
 # Chapter 17. Generics
 
@@ -14299,8 +14432,11 @@ names, so they are capitalised, and they must be unique and differ from the
 declaration's own name. A parameter is visible everywhere inside its
 declaration: in fields, constructors (full and shorthand), actions, successor
 actions and `destroy` of an object, in the signatures and the `fake` block of a
-role, in the payloads of an enum. Outside it the parameter does not exist; a
-caller sees `Box<int>`, never `T`.
+role, in the payloads of an enum. That includes default values of parameters:
+`pick(c is Maybe<T> = Maybe<T>.none)` is checked at each call that leaves `c`
+out, with `T` standing for that call's type argument (#1294, since 0.7.3).
+Outside the declaration the parameter does not exist; a caller sees
+`Box<int>`, never `T`.
 
 A use of a generic type gives exactly as many arguments as the declaration has
 parameters, and a type without parameters takes none:
@@ -14465,7 +14601,7 @@ The expected type reaches into nested constructions, but only through
 parameters it already fixes:
 
 ```okkama
-let x is Box<Empty<int>> = Box(item: Empty());
+let x is Box<Empty<int>> = Box(value: Empty());
 ```
 
 The target gives the outer `T = Empty<int>`. The inner `Empty()` stands where an
@@ -14748,12 +14884,18 @@ does not tell the compiler what `T` is, and an object whose `T` cannot be
 inferred is not rescued by its bound. Nor does a bound convert anything. A
 `T` either implements the role or the program is rejected.
 
-A role-typed argument satisfies a bound when the role *narrows* to it, that
-is, when it offers every action of the bound (Chapter 14). Given
-`object Tagged<T: Named>`, a value of a role `Counted` that has `name()` and
-`count()` satisfies `T: Named`. The specialization is then `Tagged<Counted>`,
-so `get()` hands back a `Counted` with `count()` still available, not a
-`Named`.
+A role-typed argument satisfies a bound when the role *narrows* to it
+(Section 14.4): it offers every action of the bound, and the object behind it
+nominally does the bound's role as well. Given `object Tagged<T: Named>` and
+objects that do both `Counted` (with `name()` and `count()`) and `Named`, a
+`Counted` value satisfies `T: Named`. The specialization is then
+`Tagged<Counted>`, so `get()` hands back a `Counted` with `count()` still
+available, not a `Named`. When no object of the program does both roles, the
+bound is refused, however well the actions match (`… has type Counted, which
+does not satisfy Named`). The compiler can check only that such objects exist.
+That the object behind a particular `Counted` does `Named` is checked where the
+body uses the value as a `Named`, and one that does not fails there at run time
+(`Value must be Named, got Counted`); this is a known gap.
 
 What bounds cannot do is as deliberate as what they can:
 
@@ -14770,8 +14912,8 @@ What bounds cannot do is as deliberate as what they can:
 
 ## 17.5 Parameters used as map keys
 
-A map key must be a scalar, an enum without payloads, a string or a value
-object (Chapter 8).
+A map key must be a scalar, a string, an enum, a value object, or (since
+0.7.9, #289) a variant whose every payload is itself a key type (Chapter 8).
 When a generic object uses its parameter as a key, as `%T:V` in a field, a
 signature or a body, or as the key of a map literal, every specialization has
 to respect that:
@@ -14811,8 +14953,8 @@ The compiler answers:
 holds for fields, parameters, results, variadic tails, successors, typed
 bindings, `catch` clauses and imports. Role conformance is substituted too:
 `Same<T> does Echo<T>` makes `Same<int>` an `Echo<int>` and nothing else, so
-assigning it to an `Echo<string>` is rejected
-(`Generic parameter "T" for object "Same" cannot be both string and int`).
+assigning one to an `Echo<string>` is rejected
+(`Cannot initialize variable "e" of type Echo<string> with Same<int>`).
 
 There is also no variance. `Square` implements `Shape`, but a `Box<Square>` is
 not a `Box<Shape>`:
@@ -14826,6 +14968,61 @@ Okkama does not ask the programmer to say which direction a parameter is used
 in. The common case still works because inference reads the target first:
 `let direct is Box<Shape> = Box(value: Square(side: 3));` builds a
 `Box<Shape>` from the start, wrapping the square as a `Shape`.
+
+### A parameter that a body compares
+
+Equality is a static rule (Section 4.7): values of a role type, `any`, caps
+and opaque handles do not compare, at any depth. A generic body does not know
+its `T`, so the rule is checked where `T` is known, at the specialization.
+When a declaration compares values whose type contains a parameter (with
+`==` or `!=`, `contains`, `index_of`, array `-`, `test.is`, a value pattern),
+every specialization must give that parameter a type that compares. The
+obligation goes with the parameter into the generic objects it is passed on
+to (#1350, since 0.7.9):
+
+```okkama
+module bible/compared v1.0.0;
+
+role Priced {
+    price() is int;
+}
+
+object Book does Priced {
+    has cents is int;
+    Book(:cents);
+    price() is int { cents; }
+}
+
+// The body compares two values of T, so every T must be comparable.
+object Latest<T> {
+    has value is T;
+    Latest(:value);
+    changed(other is T) is bool { value != other; }
+}
+
+main() is int {
+    let count = Latest(value: 3);
+    let item is Latest<Priced> = Latest(value: Book(cents: 1250));
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+17-compare-rejected.ok:22:17: semantic error: Generic parameter "T" for object "Latest" is compared (Latest.changed: comparison of T at bible/compared:329..343): Cannot compare Priced and Priced: Priced is a role
+```
+
+`Latest<int>` is valid. `Latest<Priced>` is rejected where it is named,
+although nothing calls `changed`: the declaration compares `T`, so the type
+cannot exist with a role in that place. The message names the comparison that
+put the obligation on `T` and the path to the part that does not compare. A
+`Wrap<U> { has inner is Latest<U>; }` hands the obligation on to `U`. The fix
+is the one Section 4.7 gives for roles: compare what the role declares
+(`a.price() == b.price()`), or use a concrete type. `Atomic<T>` (Section 20.8)
+is narrower: it compares only in `compare_and_replace`, so an
+`Atomic<Priced>` is legal, and the call, or taking it as a bound action, is
+what requires a `T` that compares.
 
 ### Generic fakes
 
@@ -14850,7 +15047,8 @@ Every generic error comes from one of a few checks, and its message says which:
 | `Generic parameter "T" for object "X" cannot be both A and B` | two equations disagree, or a target contradicts an argument | convert one value explicitly, or correct the declared type |
 | `Cannot infer generic parameter "T" for object "X"` | no argument gives evidence (empty collections, no arguments) and no target is declared | declare the type of the binding, field or parameter |
 | `… has type A, which does not satisfy R<A>` | the inferred type does not implement the bound | implement the role, or wrap the value in an object that does |
-| `Generic parameter "T" for object "X" is a map key: …` | a key parameter got a type that cannot be a key | use a scalar, an enum, a string or a value object |
+| `Generic parameter "T" for object "X" is a map key: …` | a key parameter got a type that cannot be a key | use a scalar, a string, an enum, a value object or a variant of key types |
+| `Generic parameter "T" for object "X" is compared (…): Cannot compare …` | a parameter that the declaration compares got a type that does not compare (a role, `any`, a cap, or something holding one) | compare what the role declares, or use a concrete type |
 | `Ambiguous construction of "X": constructors infer different generic arguments` | two constructors fit with different specializations | declare the target type |
 | `Generic type "X" expects N type argument(s), got M` | a written type has the wrong arity | write every argument |
 | `A type is not a value` | an attempt to specialize at the call, `Box<int>(…)` | move the type to the binding |
@@ -14981,7 +15179,7 @@ each other".
 
 ## 17.9 Generics in the standard library
 
-The standard library is the largest user of generics: 185 generic object
+The standard library is the largest user of generics: 189 generic object
 declarations and 18 generic roles. Most of them fall into four groups.
 
 - **Collection views and cursors.** `Taken<T>`, `Sliced<T>`, `Zipped<A, B>`,
@@ -15556,7 +15754,7 @@ object that holds an action in a field compares that field by identity too:
 two objects holding the same closure are equal, two holding different but
 identical-looking closures are not.
 
-Futures follow the same identity rule. Whether two functions return the same result for every argument is undecidable in general [[Rice 1953](#ref-rice1953)]. Action values are not map keys: keys are scalars and value objects (Chapter 8).
+Futures follow the same identity rule. Whether two functions return the same result for every argument is undecidable in general [[Rice 1953](#ref-rice1953)]. Action values are not map keys: keys are scalars, enums, value objects and variants of key types (Chapter 8), and a map refuses an action type as its key type.
 
 ## 18.4 Action values as data
 
@@ -16651,10 +16849,10 @@ can join without touching `orders`. The cycle was a symptom: two modules
 that knew each other's objects instead of each other's contracts.
 
 The standard library is layered the same way at its bottom.
-- `compare` declares `Order` and `Comparing`, imports nothing, and 83 of the
+- `compare` declares `Order` and `Comparing`, imports nothing, and 84 of the
   library's modules import it.
 - `collections/iteration` declares `Cursor` and `Iterating`, also imports
-  nothing, and 41 modules import it.
+  nothing, and 42 modules import it.
 
 ![Figure 19.1. The layers of the standard library: two contract modules at the bottom import nothing.](figures/std-layers.svg)
 
@@ -16806,7 +17004,8 @@ Hiding is enforced at the boundary, not only at the import line. The rules:
   public actions, constructor parameters, role signatures, enum payloads,
   generic arguments and bounds, cap fields and the types of public constants
   are all public. Any of them that names or holds a hidden type is an error
-  at the declaration: `const DEFAULT = [Secret.a];` must be `hidden const`. Hidden actions,
+  at the declaration: `const DEFAULT = [Secret.a];` must be `hidden const`
+  (`Public constant "DEFAULT" exposes hidden type "Secret"`, #1435). Hidden actions,
   fields and bodies may use hidden types freely.
 - **A public object cannot do a hidden role.** Its `does` list is part of its
   public contract. A hidden object may do public and hidden roles, which is
@@ -16982,7 +17181,7 @@ The compiler answers:
 19-const-call-rejected.ok:5:15: semantic error: Constant "WIDTH" cannot be computed by the compiler: it calls an action or a constructor; a constant is made of literals, operators and other constants
 ```
 
-A constant is public like an object: `take LANG` or `settings.LANG` reaches it, and `hidden const` keeps it in its module. Repeated uses of an array or map constant do not copy the whole collection.
+A constant is public like an object: `take LANG` or `settings.LANG` reaches it, and `hidden const` keeps it in its module.
 
 Constants are not a way to share objects. There is no module-level `let`,
 no static field and no singleton: an expensive object such as a compiled
@@ -17086,9 +17285,10 @@ building, and an edit rebuilds the apps that read the file and no others.
 `blade build --all` builds every app, each on its own. `blade run --all`
 builds every app first, starts none if one fails to build, then runs them
 together: their output lines are marked `[cmd/web]`, an app that ends with
-status 0 ends alone, and one that fails stops the others, whose status
-Blade returns. Ctrl-C stops and waits for all of them. Arguments after `--`
-go to one app only. An app's own dependencies join the project's:
+status 0 ends alone, and one that fails stops the others, and its status is
+the one Blade returns. Ctrl-C stops and waits for all of them. Arguments after `--`
+go to one app only; with `--all` they are refused, and each app takes its own
+from `args` in its `[apps."NAME"]`. An app's own dependencies join the project's:
 one `pkg/` and one version of each package for the whole project, so a
 package declared in two places must be declared alike.
 
@@ -18024,6 +18224,11 @@ The rest of a channel's contract is short:
   and then `item()` throws `ChannelClosed` too;
 - dropping an endpoint does not close the channel, and neither does the
   failure of a task that used it. The owner closes it, usually in a `defer`;
+- a value nobody received is destroyed once, with the channel, when nothing
+  outside the channel's messages can reach it any more: usually when the
+  scope that made the channel closes. An endpoint that a child outliving that
+  scope holds keeps the unread values until the child's group closes, or, for
+  a spawned task, until the end of the program (Section 20.9);
 - cancelling a task blocked in `send` or `item()` ends its wait,
   and the next value goes to the next waiter. A hand-off that the other side
   has already committed is finished and not undone: the cancelled task's
@@ -18200,7 +18405,7 @@ eta: -1
   waits for what the courier actually does. Here the cancellation stops it:
   its cleanup runs (`courier: request withdrawn`), and then `TimedOut` is
   thrown. `TimedOut` means that the deadline's cancellation stopped the
-  courier, with the one exception named below. A courier that settled before `Within` saw its timer, one that
+  courier, with the two exceptions named below. A courier that settled before `Within` saw its timer, one that
   finishes anyway because its last `await` had already finished when it was
   cancelled (Section 20.5), and one that catches the `Cancelled` and returns
   a fallback or throws keep their outcome: `Within` returns the value or
@@ -18605,9 +18810,12 @@ carrying anything:
 - `Barrier` (`async/barrier`) releases a group of tasks together, once the
   last of them has arrived.
 - `Atomic<T>` (`async/atomic`) is a cell with `value()`, `replace()` and
-  `compare_and_replace()`. It is the one place in the standard library where a
-  value can be changed in place, and it exists for coordination, not for
-  application state: a counter of active tasks, a flag that a loop polls.
+  `compare_and_replace()`. It is the one value that several tasks can share
+  and change in place (a `Cell` changes in place too, but never leaves its
+  frame, Section 18.6), and it exists for coordination, not for application
+  state: a counter of active tasks, a flag that a loop polls.
+  `compare_and_replace()` compares, so calling it needs a `T` that compares
+  (Section 17.6).
 - `Cancellation` (`async/cancellation`) is a token that long synchronous
   loops check between steps, because cancellation reaches a task only at a
   suspension point and a loop that never suspends would never see it.
@@ -18926,6 +19134,14 @@ main: job -1
   future settles only after the lease has been returned, so `await job`
   throws `Cancelled` after `lease: returned to the pool`, never before.
 
+Shielding belongs to `async destroy`. A `defer await` (Section 11.3) is
+ordinary code of the task: a cancellation that arrives while it waits is
+delivered at that `await`, the deferred work stops there, and the task ends
+`Cancelled`. Cleanup that must finish whatever happens belongs in an `async
+destroy`. And a cancellation that arrives after the body has produced its
+value, while only its scope's `async destroy` still runs, changes nothing: the
+destroy finishes and the task keeps its value.
+
 An `async destroy` can only belong to an object owned by an async scope. A
 synchronous action cannot await, so it cannot own an object whose cleanup
 suspends: `Lease has an async destroy; own it in an async action`. The rule
@@ -19155,8 +19371,8 @@ the same way.
 
 ### What in the standard library is async
 
-About a hundred std modules have async actions, and they are where a program
-waits for the world:
+More than a hundred std modules have async actions, and they are where a
+program waits for the world:
 
 - **networks**: `net/tcp`, `net/udp`, `net/unix`, `net/tls`, `net/dns`, and
   `net/tcp_racing`, which races connection attempts to several addresses;
@@ -19170,9 +19386,9 @@ waits for the world:
 
 Reading and writing ordinary files, JSON, text and everything that only
 computes are synchronous: they do not wait for anything another task could
-use the time for. The standard library is due to be rewritten (planned for
-0.7.0), and which of its operations suspend is one of the things the rewrite
-will decide again; the language rules of this chapter do not depend on it.
+use the time for. Which operations of the library suspend is the library's
+decision and may change between releases; the language rules of this chapter
+do not depend on it.
 
 ## 20.11 Async in roles, generics and tests
 
@@ -19849,9 +20065,8 @@ only way to use two cores is a worker process, which copies its arguments and
 its result and cannot share objects. Structured await costs a waiting caller
 the time the child takes to clean up when it is cancelled.
 
-A suspended task holds a few hundred bytes; ten thousand waiting tasks are
-cheap. The values those tasks retain still count: a task holding a large
-collection keeps that collection alive while it waits.
+A suspended task keeps what it holds: a task holding a large collection
+keeps that collection alive while it waits.
 
 What they buy is a program in which every point where other code can run is
 written down as `await`, in which no child that a task waits for outlives it,
@@ -20011,7 +20226,7 @@ write after close: already_closed
   crash: it fails with a `NativeFailure` whose code is `already_closed`,
   which an ordinary `catch` takes.
 - If the program forgot `close`, the runtime would close every remaining
-  handle when the run ends, however it ends, at the end of the run.
+  handle when the run ends, however it ends.
 
 Programs rarely hold handles directly. std wraps each in an object with a `destroy` (Chapter 11), so files and connections close when their owner’s scope ends; the handle is a private field.
 
@@ -20187,14 +20402,18 @@ nothing: a reading of the manual clock and a reading of the system clock
 are not on one line, and std will not pretend they are. An instant made
 directly, as `FixedClock` makes its own, belongs to the `explicit` domain.
 
-As with directories, this is the library's discipline, and std does not yet
-keep it everywhere. `Environment()` and `SystemClock()` can be constructed
-anywhere, and some of std's own modules still do so where they should ask:
-the HTTP client and its sessions, TLS, `async/timeout` and the cookie jar
-make their own `SystemClock()`, and `os/command` reads `Environment()` to
-pass it on. A test of such code cannot hand it a manual clock. Making every
-module take its clock and its environment as values is one of the
-principles of the standard library's review after 0.5.3 (issue #352).
+As with directories, this is the library's discipline, not the language's.
+`Environment()` and `SystemClock()` can be constructed anywhere. In std, the
+objects that read the time take a clock: as a parameter with a default,
+`clock is Timing = SystemClock()` (Section 22.6), as the HTTP client, the
+cookie jar and the web sessions do, or as an argument of a second
+constructor, as `TlsClientHandshake` and `WebApplication` have, while
+`async/timeout`'s `Within` takes no default at all. A few places still make
+their own system clock: `TcpConnecting` by host name times its race between
+addresses with it, and `Port` its call timeouts (Section 21.5.3).
+`InheritedCommand` and `Run` read `Environment()` because inheriting it is
+what they are for. Making every module take its clock and its environment as
+values is a principle of the standard library's review (issue #352).
 
 ## 21.5 Running other programs
 
@@ -20276,8 +20495,9 @@ the parent and decoded in the child: `int`, `float`, `string`, `char`,
 `byte`, `bool`, and arrays and maps of them. An object cannot cross, because
 an object is an identity (Chapter 12), and an identity does not survive a
 copy into another address space; a future, a closure or a native handle is
-the same kind of thing, and a `spawn` given one fails at once with
-`spawn cannot transfer …`, before any process starts. A worker that
+the same kind of thing, and the compiler refuses a `spawn` given one, or
+given an `any` that might hold one: `spawn cannot transfer value of type
+P`. A worker that
 needs a file gets the path, not the open `File`. It opens the file itself,
 with the authority it was started with.
 
@@ -20377,11 +20597,14 @@ catch failure is PortFailure {
   helpers, and each call goes to the one with fewer calls in flight.
 - **Every failure has a type.** Every failure of a call is a
   `PortFailure`. `refused` is the helper's own answer, with its code and
-  message, and the helper keeps serving. `crashed` carries the exit status
-  and the last of the helper's standard error. `malformed` is a helper that
+  message, and the helper keeps serving. `crashed` says how the helper ended
+  and what it last wrote on its standard error. `malformed` is a helper that
   broke the protocol. `timed_out` is a call that took longer than its
   timeout, 30 seconds unless the call says otherwise. `unavailable` is a
   helper that could not be started, and `closed` is a port that was closed.
+  `incompatible`, `unsupported` and `wrong_codec` are a helper that speaks
+  another protocol version, does not accept the codec, or answered in the
+  other one.
 - **A failed helper is replaced.** A helper that crashed, broke the protocol
   or did not answer in time is stopped. A hung helper would hold up every
   call after it, so a timeout stops the helper too. The calls in flight on
@@ -20412,19 +20635,19 @@ Python. A helper in Rust is a few lines with the crate `okkama-port`:
 `okkama_port::serve(|call| …)` hands every call to one function, reads the
 payload into a serde type and sends a reply or a failure back.
 
-**The price.** A call costs a few tens of microseconds: two writes to a pipe
-and the encoding. Data is copied both ways. That is nothing next to
-resizing an image or asking a model, and too much for an inner loop over
-numbers. The playground cannot start processes, so it has no helpers
-either. For code that must share the program's memory and calls, the
-answer is a native extension (issue #1083). A native extension is faster,
-but the program has to trust it completely.
+**The price.** Every call is encoded, written to a pipe and answered the
+same way, and data is copied both ways. That suits work such as resizing an
+image or asking a model, not an inner loop over numbers. The playground
+cannot start processes, so it has no helpers either. For code that must
+share the program's memory and calls, the answer is a native extension
+(issue #1083). A native extension needs no process boundary, but the
+program has to trust it completely.
 
 ### 21.5.4 Native extensions
 
-Sometimes std has no operation a program needs, and a helper process is too
-slow for frequent small calls or too coarse for a typed interface to a
-library. A **native extension** (issue #1083) supplies that interface inside
+Sometimes std has no operation a program needs, and a helper process, with
+a round trip through a pipe for every call, does not suit frequent small
+calls or a typed interface to a library. A **native extension** (issue #1083) supplies that interface inside
 the program's process. The package declares its natives in its own module;
 it does not add declarations to std. Here is part of imagekit's
 `src/native.ok`:
@@ -20507,9 +20730,9 @@ paths to Okkama. `blade run --no-native` skips both native builds and
 loading. Adding a dependency alone grants no permission to load its code.
 
 **An extension from scratch.** The Rust SDK, `okkama-ext`, turns ordinary
-Rust functions into natives. It is not on crates.io yet: a crate depends on
-it by path, in a checkout of the Okkama repository at the release tag (here
-`v0.6.8`). A minimal library is one `cdylib` crate:
+Rust functions into natives. It is published on crates.io, so a crate names
+it as `okkama-ext = "0.1.0"`; a checkout of the Okkama repository at a
+release tag works too, by path. A minimal library is one `cdylib` crate:
 
 ```toml
 # native/Cargo.toml
@@ -20522,7 +20745,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }
+okkama-ext = "0.1.0"
 ```
 
 ```rust
@@ -20553,8 +20776,8 @@ state types (none here) and writes the descriptor the host reads.
 `cargo build --release` in `native/` leaves the library in
 `target/release/`: `libgreet.dylib` on macOS, `libgreet.so` on Linux.
 
-`okkama ext declare` reads that descriptor, calling nothing, and prints a
-module to start from:
+`okkama ext declare` loads the library, reads that descriptor without calling
+any of its natives, and prints a module to start from:
 
 ```sh
 $ okkama ext declare native/target/release/libgreet.dylib > greet.ok
@@ -20629,9 +20852,9 @@ cancellation requires its cooperation. The playground and restricted runs
 refuse extensions. For code that may crash or needs isolation, use a port
 (Section 21.5.3) and operating-system isolation.
 
-**The price.** A call costs about as much as a std native call, plus the
-work the library does. Strings, byte arrays and other data still incur
-copies at the boundary; this is not a promise of free bulk transfer.
+**The price.** A call crosses the same boundary as a std native call: the
+library receives values for the length of the call and gives values back,
+and holds nothing of the program's once the call has returned.
 Ports pay for communication between processes and keep failures separate;
 extensions save that communication and give up that separation. For
 writing an extension in C or Rust, its interface and packaging, see
@@ -20646,7 +20869,7 @@ A program run by `okkama run` may use every native. A host running plug-ins or u
 | `Fs` | files, directories, file snapshots, SQLite databases |
 | `Net` | sockets, TLS, PostgreSQL |
 | `Process` | child processes, and the process workers of Chapter 20 |
-| `Env` | environment variables, users and groups, host facts, the local time zone |
+| `Env` | environment variables, users and groups, host facts, the preferred languages, the system's certificates |
 | `Clock` | wall and monotonic clocks, sleeping |
 | `Random` | secure random bytes |
 | `Terminal` | the controlling terminal and standard input |
@@ -20706,7 +20929,7 @@ and each native must respect the host’s policy.
 
 ## 21.9 What this design costs
 
-The narrow native boundary costs copies when large strings or byte arrays cross by value. Explicit authority costs parameters: code reading a file takes an object that names where it may read. The command line’s full authority leaves isolation to the host.
+The narrow native boundary can cost copies when large strings or byte arrays cross by value. Explicit authority costs parameters: code reading a file takes an object that names where it may read. The command line’s full authority leaves isolation to the host.
 
 The design gives a short answer to “what can this program do”: the natives its imports reach, filtered by the groups its host allows.
 
@@ -20973,8 +21196,9 @@ library this is a rule with four parts.
   reaches past its parameters for the real ones.
 
 The common case stays short through a default, not through an ambient
-source. Twenty signatures in std, across the HTTP client and server,
-JWT, logging, mail, web sessions and `Now` and `Today`, take a clock as
+source. Twenty signatures in std, across the HTTP client and server, the
+cookie jar, the WebSocket client, JWT, logging and the access log, mail, web
+sessions and `Now` and `Today`, take a clock as
 `clock is Timing = SystemClock()`: the JWT token checks its expiry with
 it, the mail message stamps its date, the HTTP client measures its
 timeouts. A program writes `HttpClient()` and gets the system's clock; a
@@ -20985,7 +21209,7 @@ spell.
 
 The rule is the library's, not the language's (Section 21.4): a program
 can still construct a `SystemClock()` anywhere it likes, and so, in a few
-places, does the library: some HTTP and TLS constructors still make their
+places, does the library: `TcpConnecting` by host name and `Port` make their
 own clock (Section 21.4). Those are the exceptions the rule is meant to
 remove; everywhere else the clock is the caller's value.
 
@@ -21047,9 +21271,9 @@ The modules fall into two layers.
 - **The foundation** is what everything stands on: `encoding`, `io`,
   `collections`, `compare`, `error`, `async`, `numbers`, `strings`, `time`,
   `fs`, `os`, `cli`, `url`, `json` and `regex`. It is imported most: in
-  the release this book describes, `encoding/utf` is imported by 150 of
-  std's 499 modules and `collections/sequence` by 115. A mistake here is
-  everyone's mistake, so the foundation was reviewed first.
+  the release this book describes, `encoding/utf` is imported by 149 of
+  std's 506 modules and `collections/sequence` by 116. A mistake here is everyone's mistake,
+  so the foundation was reviewed first.
 - **The domains** are the large areas built on it: `http`, `mail`, `mime`,
   `i18n`, `cli`, `testing`, `db` and the rest. Before the review they were
   in the worst shape: `http` alone had 102 modules and 543 accessors, `mail`
@@ -21153,9 +21377,8 @@ VERSION
     v1.0.0
 
 SYNOPSIS
-    import "io/stdout" take Stdout;
-    let order = ParsedJson("{\"id\":4711}").root();
-    Stdout().writeln(order.int("id").string());
+    let order = ParsedJson(text).root();
+    order.int("id");                                // 4711
     …
 ```
 
@@ -21247,7 +21470,7 @@ they should be named.
 None of these costs is large next to the alternative, a library that every
 programmer has to learn one module at a time. But they are the reason the
 principles are written down: a style that is only remembered drifts, and a
-library of 499 modules drifts fast.
+library of five hundred modules drifts fast.
 
 ## 22.15 Codecs: one object per direction
 
@@ -21267,17 +21490,16 @@ scalars for text inputs and bytes for byte inputs, so they point at what a
 person sees in the input. There is no "lenient" mode that repairs, skips or
 replaces: a decoder that guesses produces data nobody asked for.
 
-The objects are thin; the work is done by natives, and how well it is done
-is not part of the API. 0.5.8 rewrote most of them without changing a
-single result: base64 and base32 decode through a lookup table in one pass
-instead of a linear search of the alphabet per character (64 base64
-characters: 4.2 → 0.37 µs), base85 likewise (64 KiB: 3.4 → 0.29 ms),
-quoted-printable encodes in one pass instead of moving every token of a
-line (one 64 KiB line: 1.18 s → 0.3 ms), and the validity checks no longer
-decode into a buffer they throw away. Each rewrite was first pinned by
-tests that pass on the old code — the published behaviour, byte for byte,
-was the specification — and then measured. That is the library's
-efficiency principle at work: the surface stays put while the cost moves.
+The objects are thin; the work is done by natives, and how it is done is
+not part of the API. 0.5.8 rewrote most of them without changing a single
+result: base64, base32 and base85 decode through a lookup table in one pass
+instead of searching the alphabet for every character, quoted-printable
+encodes a line in one pass instead of moving every token of it, and the
+validity checks no longer decode into a buffer they throw away. Each rewrite
+was first pinned by tests that pass on the old code: the published
+behaviour, byte for byte, was the specification. That is the library's
+efficiency principle at work: the surface stays put while the
+implementation underneath it changes.
 
 ## 22.16 A worked example: time zones without the host
 
@@ -22016,7 +22238,7 @@ it wraps, so a password passed in by mistake never reaches the log. The
 example's own destination leaves out the time and the process id, so its
 output is the same on every run.
 
-`Logger("shop")` now defaults to `StderrLogs()`: it formats the same text
+`Logger("shop")` defaults to `StderrLogs()`: it formats the same text
 lines, then gives their UTF-8 bytes to a bounded host buffer whose writer
 runs off the task scheduler. Servers and async code can use it directly;
 `StderrLogs(json: true)` selects JSON. After the tasks that log have settled,
@@ -22195,7 +22417,8 @@ three places:
 Values come out typed and with absence spelled out. `call.text("name")` is a
 `Maybe<string>`, so the default is written where the value is used,
 `call.int("top") else 3`, and a value that is present but malformed, such as
-`--top many`, is a `CliFailure` naming the argument's index. Flags are
+`--top many`, is a `CliFailure` whose message names the option,
+`--top: expected an integer`. Flags are
 `bool`. Repeated options come back as an array. Asking for a name that no
 command declares, `call.flag("verbos")`, throws `UndeclaredCliName`: that is
 a mistake in the program, not in the user's arguments, and the module keeps
@@ -22346,8 +22569,8 @@ object Tool {
                 Outcome(out: [tally.summary()] + tally.top(top));
             }
         }
-        catch e is CliFailure {
-            Outcome(err: ["tally: " + e.text(), "Try 'tally --help'."], code: 2);
+        catch CliFailure.detailed(_index, token, message) {
+            Outcome(err: ["tally: " + token + ": " + message, "Try 'tally --help'."], code: 2);
         }
         catch e is TallyError {
             Outcome(err: ["tally: " + e.text(), "Try 'tally --help'."], code: 2);
@@ -22487,7 +22710,8 @@ name is as close, so `--colour` is just an `unknown option`. The suggestion
 never changes what is accepted: `-top` is still refused.
 
 **A failure of the work**, here a file that does not exist or cannot be
-read, is answered with the file system's own description and exit status 1.
+read, is answered with the `FileError` case, which names the path
+(`tally: FileError.not_found("nowhere")`), and exit status 1.
 `fs/file` has already turned the host's error into a case of `FileError`
 (Section 10.11), so the tool never sees an operating-system code and behaves
 the same on every platform.
@@ -22555,7 +22779,13 @@ test "a missing file is an error with status 1" {
 test "a bad argument is a usage error with status 2" {
     let outcome = Tool().outcome(["--top", "many"], Given(files: [:], typed: []));
     test.is(outcome.code(), 2);
-    test.is(outcome.err().size(), 2);
+    test.is(outcome.err(), ["tally: many: --top: expected an integer", "Try 'tally --help'."]);
+}
+
+test "a mistyped option is refused with the spelling it meant" {
+    let outcome = Tool().outcome(["-top", "5"], Given(files: [:], typed: []));
+    test.is(outcome.code(), 2);
+    test.is(outcome.err(), ["tally: -top: unknown short option; did you mean --top?", "Try 'tally --help'."]);
 }
 
 test "help goes to the standard output with status 0" {
@@ -22576,6 +22806,8 @@ Output:
 --- PASS: a missing file is an error with status 1
 === RUN   a bad argument is a usage error with status 2
 --- PASS: a bad argument is a usage error with status 2
+=== RUN   a mistyped option is refused with the spelling it meant
+--- PASS: a mistyped option is refused with the spelling it meant
 === RUN   help goes to the standard output with status 0
 --- PASS: help goes to the standard output with status 0
 PASS
@@ -23127,7 +23359,7 @@ tally.ok -o tally.spb` compiles it into a bytecode file that
 and their versions). The program is the same either way. Its behaviour does
 not depend on how it was started. Next to `tally.spb` the build writes
 `tally.spb.map`, the places of the program's code in its source files (named
-relative to the project, with no source text). With the map beside the file,
+relative to the directory the build ran in, with no source text). With the map beside the file,
 `okkama exec` reports a failure with its source line and call stack, as
 `okkama run` does; without it, the stack names the functions only.
 
@@ -23150,10 +23382,9 @@ difference is in what the extra lines buy:
 
 Two costs remain. Reading whole files holds the text in memory, which is the
 right trade for a counter and the wrong one for a filter (Section 23.7). And
-the successor style rebuilds a `Tally` for every line. For text in the
-megabytes this is fast enough. For gigabytes, a tool would count in larger
-steps or stream and keep only the counts, still without mutating anything it
-shares.
+the successor style rebuilds a `Tally` for every line. A tool meant for very
+large inputs would count in larger steps or stream and keep only the counts,
+still without mutating anything it shares.
 
 # Chapter 24. Building a web service
 
@@ -23444,11 +23675,12 @@ for "items 40 to 59": `?offset=40&limit=20`. It is easy to write and has two
 faults. A note created or deleted before position 40 while the client reads
 shifts every later item by one, so the client sees one note twice or misses
 one. And a database answers an offset by reading and throwing away the first
-forty rows, so the fortieth page costs forty times the first. A *keyset* page,
+forty rows, so every page reads all the pages before it. A *keyset* page,
 also called a cursor page, asks for "items after the last one I saw":
 `?after=40&limit=20`, where 40 is the identifier of the previous page's last
 note. Creations and deletions elsewhere in the list do not move it, and a
-database answers it from the index on the key, so every page costs the same.
+database answers it from the index on the key, reading only the page's own
+rows.
 
 `NotesApi.list` is a keyset page:
 
@@ -23877,8 +24109,8 @@ object PostgresStore does NoteStore {
   between two servers: the constraint is checked where the data lives.
 - **Pages come from the index.** `WHERE id > $1 ORDER BY id LIMIT $2` is the
   keyset page of Section 24.4 in SQL. With the primary key's index, the
-  thousandth page costs what the first does. `.all(count)` reads at most the
-  rows it asked for.
+  thousandth page reads only its own rows, as the first does. `.all(count)`
+  reads at most the rows it asked for.
 - **Each read takes only what it needs.** `.maybe()` is at most one row,
   `.one()` exactly one, `.all(max_rows)` a bounded list (`db/row`). `removed`
   asks for the deleted row back, `RETURNING id`, so "was there a note" is the
@@ -23888,7 +24120,7 @@ What did not change is the point. `NotesApi`, `StoreRefusals`, the route
 table and every test of Section 24.10 are the same code. The duplicate title
 is still a 409, because `StoreRefusals` translates the role's refusal,
 whichever doer raised it. The role's actions became `async` once, when the
-role was written, and the memory store pays little for it: an action that
+role was written, and the memory store behaves as before: an action that
 never awaits runs its body to the end the first time it is awaited
 (Section 20.3).
 
@@ -24145,12 +24377,11 @@ with a mutable dictionary and a handler per URL. What the extra length buys:
 - **The service is tested as its clients see it,** without a network and
   without a running server.
 
-The memory store pays for it with a copy of the shelf on every change, and
-with a scan of every title on every creation. For a store of a few thousand
-notes both are invisible; for millions, the store belongs in a database
-behind the same role, where the index does the scan and there is no copy.
-The `async` endpoints and the `async` role cost a little per request compared
-to synchronous ones; Chapter 20 explains what that buys.
+The memory store pays for it with a new shelf on every change, and with a
+scan of every title on every creation. A large store belongs in a database
+behind the same role, where the index does the scan and there is no shelf
+to rebuild. The endpoints and the role are `async`, so every call is a
+future that is awaited; Chapter 20 explains what that buys.
 
 # Chapter 25. Patterns and anti-patterns
 
@@ -24921,8 +25152,8 @@ Output:
 ```
 
 The teller turns refusals into a reply because replying is its job. A
-`Program` failure such as a broken invariant, or a refusal from some other
-module, passes through the `catch` untouched, because the clause names
+panic such as a broken invariant, or a refusal from some other module,
+passes through the `catch` untouched, because the clause names
 `Refusal` and nothing else. A `catch` can also name a single case and bind
 its payload, `catch Refusal.insufficient(balance, amount) { … }`, which is
 how a caller answers one refusal and leaves the rest to someone else.
@@ -24930,7 +25161,7 @@ how a caller answers one refusal and leaves the rest to someone else.
 Two antipatterns are on the other side of this rule. One is the catch-all:
 catching every failure to keep a loop running, which also catches the
 failures that mean the program is broken. Okkama makes it hard: a typed
-`catch` names a type, and panics and program failures are not typed throws
+`catch` names a type, and panics and runtime errors are not typed throws
 at all, so they cannot be caught as one (Chapter 10). The other is the
 refusal that is not a refusal: an action that returns a default when it
 cannot do its work. When absence is a legitimate answer, the language has a
@@ -25710,7 +25941,7 @@ program worse, and the reasons Okkama code avoids them.
   value, `Report(Section(Table(Rows(Source(...)))))`, where each layer adds
   no behaviour. The standard library's review rejected exactly this shape
   (Chapter 22): one object that knows how to answer, with its parts as named
-  arguments, reads better and runs faster.
+  arguments, reads better.
 - **The god object.** One object that holds every dependency of a program
   and offers an action for every operation. Composition through roles
   splits it naturally: an object for each responsibility, wired together
@@ -26037,8 +26268,8 @@ line, through ML: enums with payloads and `match` (Chapter 16), `Maybe`,
 roles that resemble type classes with declared instances (Section 14.10).
 
 Two differences matter. Haskell infers types across a whole program, while
-Okkama infers only inside bodies and asks for every declaration to be
-annotated (Section 4.5). And Haskell is lazy by default: an expression is
+Okkama infers only inside bodies and asks for the parameters and the result
+of every action to be annotated (Section 4.5). And Haskell is lazy by default: an expression is
 evaluated when its value is needed, which makes some programs elegant and
 the cost and the order of evaluation harder to see. Okkama is strict, and
 its order of evaluation is fixed and written down (Section 9.7). Haskell's
@@ -26060,8 +26291,8 @@ program wants them. Its integers have a fixed width and wrap on overflow
 OCaml shows that an expression-oriented, immutable-by-default language with
 algebraic data types can be fast and practical. It keeps the escape
 hatches, mutable fields and classes, that Okkama removed. Its recursive
-variants and nested patterns came to Okkama in 0.7.1; its literal patterns
-and guards have not (Section 27.2).
+variants and nested patterns came to Okkama in 0.7.1, and its literal
+patterns and guards in 0.7.9 (Sections 16.3, 27.2).
 
 ## 26.8 Python
 
@@ -26390,8 +26621,8 @@ Three things stand out.
   shows.
 - **Maturity is the largest difference.** Every language in the table has
   libraries, tools, books and production systems built over years or
-  decades. Okkama has a conformance suite, a standard library being
-  rewritten, and this book. A comparison of designs is only half of a
+  decades. Okkama has a conformance suite, a standard library reviewed
+  once, module by module (Chapter 22), and this book. A comparison of designs is only half of a
   comparison of languages.
 
 # Chapter 27. Weaknesses, Open Problems and the Road Ahead
@@ -26408,9 +26639,9 @@ them by kind, because the kinds call for different answers:
 - costs accepted on purpose, which are not on any road to change.
 
 Each item appears in one group only. Items with an issue are cited by its
-number, so a reader can check the state after November 2026, when this
-chapter was written; items without one point to the section that argues
-them.
+number, so a reader can check the state after December 2026, when this
+chapter was last checked against release 0.8.0; items without one point to
+the section that argues them.
 
 ## 27.1 Closed while this book was written
 
@@ -26481,13 +26712,16 @@ guards (#1242) followed in 0.7.9.
 
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
-directly (Section 16.3).
+directly (Section 16.3). With them, no language feature that the design
+intends is missing in 0.8.0; what remains open about the language are the
+questions of Section 27.4.
 
 ## 27.3 The library and the tools
 
 The standard library was written quickly, before several builtins existed,
-and it is to be rewritten in the style Chapter 22 describes. Most of its
-open items wait for that rewrite.
+and was then reviewed module by module against the principles Chapter 22
+describes (#352). The items below are what that review and the releases
+after it left open.
 
 - **Closed in 0.6.2.** Five items this section used to list are done: the
   library calls the string builtins instead of its old workarounds (#260),
@@ -26592,7 +26826,8 @@ language is, argued where they appear:
 - no catch-all except `catch e is Error`, and errors that cannot carry
   objects (Section 10.19);
 - a fake to write for every role a test replaces (Section 15.12);
-- no list of an enum's cases and no order between them (Section 16.10);
+- no list of an enum's cases, and no order between them except the
+  declaration order that map keys follow (Sections 16.1, 16.10);
 - no module-level state, only compile-time constants (Section 19.6);
 - a fixed cleanup order: newest first, owner before fields (Section 11.16);
 - a field that only some paths of a constructor bind is found when such a
@@ -26608,11 +26843,10 @@ not after the thousandth.
 ## 27.6 The road ahead
 
 This book does not predict versions. The road is the list above: the
-issues in Sections 27.2 and 27.3, each to be closed or declined with a
-reason, and the questions in Section 27.4, each to be answered by the
-procedure Section 1.9 showed. Underneath the language its implementation is
-being rebuilt, and that work changes how fast programs run, not what they
-mean; it belongs to another book.
+items in Section 27.3, each to be closed or declined with a reason, and the
+questions in Section 27.4, each to be answered by the procedure Section 1.9
+showed. Changes to the implementation underneath the language change how
+programs run, not what they mean; they belong to another book.
 
 The measure of progress is the one this book has used throughout. A rule
 counts when the compiler or the runtime enforces it, a claim counts when an
@@ -26763,7 +26997,10 @@ main_decl   = [ "async" ] "main" "(" ")" "is" result block ;
 
 The only action allowed at module scope is `main`, and it takes no parameters:
 "Only main() may be declared at module scope.", "main() cannot declare
-parameters." (rejected by the checker: a result other than `int`).
+parameters." (rejected by the checker: a result other than `int`, "The module
+entry point must be declared `main() is int`."). A module without `main`
+checks as a library, and `okkama run` refuses it before anything runs:
+"Program requires main() declaration" (#1436).
 
 ### Objects
 
@@ -26921,20 +27158,26 @@ errors. A compact branch is one expression, never a block. A fallback inside a
 branch needs parentheses: `if c: (x else y) else: z`.
 
 ```text
-match_stmt = "match" expression "{" { match_arm } "}" ;
-match_arm  = "case" "_" case_body
-           | "case" pattern { "," pattern } case_body
-           | "else" block ;
+match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
+match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, Enum.case, or Enum.case(binding | "_", …) *)
+pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …) *)
 ```
 
-- `case _` and `else` both name the remainder, and a match has at most one of
-  them.
+- `case _` and `else` both name the remainder. A match has at most one of
+  them, and it comes after every case: "Match else branch must come after
+  every case."
 - `else` always takes a block; `else:` is a syntax error.
-- Patterns are parsed as expressions. The checker accepts values and variant
-  patterns whose fields are names, `_` or variant patterns, up to the parser's nesting limit.
-  Literals inside a variant pattern, guards and ranges are rejected.
+- `if` after the patterns is a guard (§16.3, #1242): the case is taken only
+  when it holds. One guard covers every pattern of its case, it cannot
+  `await`, and a guarded case never counts toward exhaustiveness.
+  `case _ if c` is a guarded case, not the remainder.
+- Patterns are parsed as expressions. The checker accepts values, `_`, and
+  variant patterns whose fields are names, `_`, literals (integers, also
+  negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
+  cases or variant patterns, up to the parser's nesting limit (#1241). A
+  float literal, a constant's name and ranges are rejected.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
@@ -26974,6 +27217,8 @@ catch_clause = "catch" BINDING "is" type { "," type } block
 
 A lone lower-case name without `is` is an error ("Expect "is" after catch
 error name."); there is no catch-all form, and `finally` is not supported.
+A catch pattern takes no guard: "Catch patterns take no guard; test the
+error inside the catch."
 
 ## A.4 Expressions
 
@@ -27230,6 +27475,11 @@ an array literal: `[0, 2..=4]`. An array cast converts every element:
 positional values and spreads, and fail on the first element that does not
 convert.
 
+`contains`, `index_of` and `-` compare with `==`, so they take only elements
+that compare: on an array of a role, or of anything that holds a role, `any`
+or a cap, they are refused at compile time, as `==` is (`Cannot compare R
+and R: R is a role`, Section 4.7).
+
 ## B.5 Maps `%K:V`
 
 | Action | Result | Meaning |
@@ -27266,11 +27516,11 @@ error, and `x.rat()` converts one value.
 
 # Appendix C. Standard Library Index
 
-The public modules of the standard library of version 0.6.2, by area, with
+The 464 public modules of the standard library of release 0.8.0, by area, with
 the one-line summary each module's own documentation gives. The list is
 generated from `okkama man` (Section 22.12), which reads the same comments,
 so `okkama man MODULE` prints the full page of any module named here. The
-38 modules under an `internal` path are implementation detail and are left
+42 modules under an `internal` path are implementation detail and are left
 out. The summaries are the library's own, in English, as the library is
 documented.
 
@@ -27372,7 +27622,7 @@ documented.
 | `crypto/jwt` | JSON Web Tokens (RFC 7519) signed as JWS compact serialization (RFC 7515): HS256/384/512, RS256/384/512, ES256/384 and EdDSA (Ed25519, RFC 8037). |
 | `crypto/kdf` | Key derivation. |
 | `crypto/key` | The roles keys play across crypto: PublicKey, VerifyingKey and SigningKey. |
-| `crypto/key_format` | Keys in PEM files: PKCS#8 `PRIVATE KEY` and SubjectPublicKeyInfo `PUBLIC KEY`. |
+| `crypto/key_format` | Keys in PEM files: PKCS#8 `PRIVATE KEY`, PKCS#1 `RSA PRIVATE KEY` (the form GitHub and older OpenSSL give RSA keys in, read as its PKCS#8 equivalent) and SubjectPublicKeyInfo `PUBLIC KEY`. |
 | `crypto/nonce` | Entropy is the explicit randomness capability of crypto/*: keys, salts, nonces and randomized signatures draw from the Entropy they are given and never from ambient state. |
 | `crypto/password` | Password storage with Argon2id (RFC 9106) in PHC string format. |
 | `crypto/rsa` | RSA (RFC 8017) over the host provider (aws-lc: constant-time, blinded private operations). |
@@ -27985,7 +28235,8 @@ it (§11.5).
 and cannot be async (§18.1).
 
 **any** — The top type. A value put into `any` becomes an opaque box: it can
-be stored and passed on, but not narrowed back to what it was (§4.6).
+be stored and passed on, but not narrowed back to what it was, and it does
+not compare with `==` (§4.6, §4.7).
 
 **async action** — An action declared `async`. Calling it returns a
 `Future<T>`, and only an async action can `await` (§20.1).
@@ -28092,6 +28343,10 @@ most once and keeps its outcome. Its value is reached only through `await`
 **generic parameter** — A type parameter of an object, role or enum, such as
 the `T` of `Box<T>`, inferred at construction (§17.1).
 
+**guard** — `if` and a condition after the patterns of a `match` case,
+`case Shape.circle(r) if r > 10`: the case is taken only when the condition
+holds, and a guarded case never counts toward exhaustiveness (§16.3).
+
 **has** — The keyword that declares fields: `has given, family is string;`
 (§12.2).
 
@@ -28166,7 +28421,8 @@ its object. It is allowed only for types with successor actions (§13.7).
 bodies, that objects implement with `does` (§14.1).
 
 **role reference** — A value typed by a role. Only the role's actions are
-reachable through it, and nothing casts it back to the object (§14.3).
+reachable through it, nothing casts it back to the object, and it does not
+compare with `==` (§14.3, §4.7).
 
 **runtime error** — A defect found while the program runs, such as an index
 out of range or an unbound field. It cannot be caught, and it ends the run
@@ -28189,6 +28445,10 @@ import, such as `std.io.stdout.Stdout()` (§19.2).
 
 **structured await** — The rule that cancelling a task cancels the future it
 is awaiting, if it started it, and waits for that future's cleanup (§20.5).
+
+**stub** — The statement `...`, standing for code not written yet. The rest
+of the program is checked as usual, every launch first warns of each stub on
+standard error, and reaching one is a panic (§10.4).
 
 **successor** — An action declared `is ^T` that returns a new object: fields
 staged with `^field = value` are replaced, and the rest are copied from the

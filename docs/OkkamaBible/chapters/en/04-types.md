@@ -126,8 +126,11 @@ reader is not looking at. Okkama annotates every declaration — parameters,
 results, fields — and infers inside bodies, so that a type is always found
 within a few lines of where it is used.
 
-Inference has one known rough edge: an empty literal needs a declared type,
-because it contains no evidence. Until 0.4.1 anonymous actions had a second
+Inference has one known rough edge: an empty literal contains no evidence of
+what it will hold. It takes the type of the first boundary or neighbour that
+gives one (`let names is @string = [];`, `[[1], []]`), and where nothing
+does, as for a generic constructor's argument, it needs a declared type
+(Section 8.1, Chapter 17). Until 0.4.1 anonymous actions had a second
 one: they could not declare their result type, so some generic calls needed
 an annotation on the binding that received them. Since issue #214 an
 anonymous action may state it, `(n is int) is int { n * 2; }`.
@@ -171,7 +174,18 @@ fields are interchangeable everywhere a program can observe them.
   is a compile-time error, and so is comparing an array, a map, an object or
   an enum payload that holds a role. The program compares what the role
   answers, `first.area() == second.area()`, or a value it chooses for the
-  purpose (Chapter 14).
+  purpose (Chapter 14). The same holds for an `any` and for a cap (Section
+  12.8): they are opaque, and the compiler refuses a comparison that
+  reaches one at any depth, naming the path to it ("Cannot compare Order
+  and Order: Order.shape → Shape is a role"). Every operation that compares follows
+  this rule — `contains`, `index_of`, array `-`, value patterns — and a
+  generic object whose body compares a type parameter accepts only
+  comparable type arguments.
+- **An enum constructor directs the comparison.** Against an explicitly
+  written case, `==` compares the case, and then only that case's payload:
+  `m == Maybe.none` asks whether `m` is absent, and `p == Payment.pending`
+  whether `p` is pending, even when another case of the enum holds a role
+  (Chapter 16). A binding, a constant or a call is not a constructor.
 - **Numbers.** `int`, `byte` and `rat` are exact, so `1 / 2 == 2 / 4` is
   true: both are the rational one half. A `float` is equal only to the same
   binary64 value, so `0.1 + 0.2 == 0.3` is false (Chapter 5).
@@ -348,8 +362,9 @@ Three rows place Okkama.
   between types is expressed by a role or by an enum with cases.
 - **No type-level computation.** Generics take types as parameters, but there
   are no type functions, associated types or dependent types (Chapter 17).
-- **Annotation of empty collections.** An empty literal needs a declared
-  type, because it carries no evidence of what it will hold.
+- **Annotation of empty collections.** An empty literal carries no evidence
+  of what it will hold, so where no boundary or neighbour gives its type, it
+  needs a declared one.
 - **No explicit narrowing of `any` yet.** Opaque values can only be passed
   on (Chapter 27).
 
