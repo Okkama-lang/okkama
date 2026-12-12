@@ -21,3 +21,6 @@ syn = { version = "2.0.119", features = ["full"] }
 # Lower bounds are syn 2.0.119's own (checked with `cargo +nightly update -Z direct-minimal-versions`, #1238).
 quote = "1.0.35"
 proc-macro2 = "1.0.91"
+
+# Keep the published SDK's lint policy independent of the toolchain workspace.
+[lints]

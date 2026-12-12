@@ -21,7 +21,7 @@ fn stderr_lines_match_synchronous_streams_byte_for_byte() {
         let output = inline("logging/stream.ok", filter);
         let lines: Vec<_> = output.stderr.split_inclusive(|byte| *byte == b'\n').collect();
         assert_eq!(lines.len(), groups * 12, "{filter}");
-        for group in lines.chunks_exact(12) {
+        for group in lines.as_chunks::<12>().0 {
             assert_eq!(&group[..6], &group[6..], "{filter}");
         }
     }

@@ -85,7 +85,7 @@ fn every_spelling_of_the_contract_names_its_property() {
         // `\pL` takes one letter: `\pLu` is a letter class and a `u`.
         ("\\pLu", letter.clone()),
     ] {
-        assert_eq!(outcome(pattern), format!("{expected}"), "{pattern}");
+        assert_eq!(outcome(pattern), expected.to_string(), "{pattern}");
     }
     assert_eq!(outcome("\\P{L}"), format!("!{letter}"));
     assert_eq!(outcome("\\PL"), format!("!{letter}"));
