@@ -2113,7 +2113,8 @@ impl Emitter<'_, '_> {
         }
         let leaders = leaders(source);
         self.blocks = leaders.iter().map(|&leader| leader.then(|| self.builder.create_block())).collect();
-        self.seal_plan = self.plan_leaders(source, &leaders);
+        // A callee that is inlined has no loop, so no header to look up.
+        self.seal_plan = self.plan_leaders(source, &leaders, &[]);
         let first = self.block(0);
         self.builder.ins().jump(first, &[]);
         let emitted = self.emit_code();
@@ -2457,6 +2458,8 @@ impl Emitter<'_, '_> {
         self.ctx = Some(self.builder.block_params(entry)[0]);
         let explicit = self.root_live.is_some();
         let mut words = Vec::with_capacity(self.kinds.len());
+        // #1182: the registers with frontend stack maps, the ones a loop header is looked up for.
+        let mut mapped = Vec::with_capacity(self.kinds.len());
         let mut next = 0u32;
         for (register, kind) in self.kinds.iter().enumerate() {
             let var = self.builder.declare_var(if *kind == Kind::Float { types::F64 } else { types::I64 });
@@ -2464,6 +2467,7 @@ impl Emitter<'_, '_> {
             let traced = kind.traced()
                 && !self.loaded.functions[self.function].pointer_free[register]
                 && !(self.small.is_some() && *kind == Kind::Int);
+            mapped.push(traced && !explicit);
             if traced && explicit {
                 words.push(Some(next));
                 next += 1;
@@ -2589,7 +2593,7 @@ impl Emitter<'_, '_> {
         }
         let leaders = leaders(source);
         self.blocks = leaders.iter().map(|&leader| leader.then(|| self.builder.create_block())).collect();
-        self.seal_plan = self.plan_leaders(source, &leaders);
+        self.seal_plan = self.plan_leaders(source, &leaders, &mapped);
         // R2: stack exhaustion is a typed failure.
         let ctx = self.ctx();
         let sp = self.builder.ins().get_stack_pointer(types::I64);

@@ -4,6 +4,22 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## JIT block sealing: as the last predecessor is emitted (#1182, 2026-12-12; design Fable §10, CP0 verdict and additions)
+
+- `SPARROW_CORE_SEAL=early|late` (read once by the first JIT; default `late` until the quiet-window A/B). `early` in
+  synchronous functions; async bodies stay late (resume dispatch reaches every leader; explicit roots).
+- Schedule: an instruction's own blocks after it, topologically (`seal_order`; a cycle's outside entry last); a
+  leader on arrival when nothing at or after it jumps to it, else after its last jump (inner header first); open to
+  the end: shared failure exits, the shared `return 0`, the small-int restart, handler targets; `inline_call`: the
+  callee's exits, `fail`, `fail`'s body blocks, then `ok`.
+- Additions Fable accepted: on arrival at a loop header every stack-mapped register live into it (`live_sets`) is
+  looked up there (else a use after the loop enters through an inner join and the header keeps a trivial phi);
+  without liveness the plain schedule applies. An inlined callee's `fail` with no predecessor is not emitted.
+- The contract holds in release builds: a jump to a sealed leader is refused (trap + compile error), and before
+  `seal_all_blocks` a pass refuses any branch created after its destination was sealed. No vendored-frontend change.
+- Counters `clif block params`, `clif block params needing stack maps` (a parameter stored to a stack slot in its own
+  block: the store #1182 removes), `clif instructions` (OKKAMA_DEV=jit).
+
 ## SQLite request/reply allocation audit (#1447, owner and implementer, 2026-12-12)
 
 - Owner approved this scoped follow-up to #7 in 0.7.10: retain worker-first; attribute request/reply allocation

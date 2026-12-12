@@ -227,12 +227,12 @@ fn an_unreachable_inline_fail_is_not_emitted() {
 fn the_plan_holds_handler_targets_and_waits_for_back_edges() {
     let program = okkama_sparrow::assemble(&program()).expect("verifies");
     let source = &program.functions[index("handler")];
-    let plan = SealPlan::new(source, &leaders(source));
+    let plan = SealPlan::new(source, &leaders(source), &[]);
     assert!(plan.held(10), "the handler target");
     assert!(!plan.on_arrival(3), "the loop header waits for @7");
     assert!(plan.on_arrival(8), "the loop exit");
     let source = &program.functions[index("nested")];
-    let plan = SealPlan::new(source, &leaders(source));
+    let plan = SealPlan::new(source, &leaders(source), &[]);
     assert_eq!(plan.headers_after(8), [4], "the inner header after the inner latch");
     assert_eq!(plan.headers_after(11), [3], "the outer header after the outer latch");
 }

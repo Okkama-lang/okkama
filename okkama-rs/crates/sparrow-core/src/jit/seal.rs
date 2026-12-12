@@ -60,7 +60,9 @@ pub(super) struct SealPlan {
 }
 
 impl SealPlan {
-    pub(super) fn new(source: &okkama_sparrow::Function, leaders: &[bool]) -> Self {
+    /// `mapped`: the registers with stack maps, the only ones looked up at loop headers (any other parameter the
+    /// frontend keeps is no store, and codegen's constant-phi pass removes a trivial one).
+    pub(super) fn new(source: &okkama_sparrow::Function, leaders: &[bool], mapped: &[bool]) -> Self {
         let mut last_jump = vec![None; source.code.len()];
         for (pc, instruction) in source.code.iter().enumerate() {
             instruction.visit(&mut |access| {
@@ -88,7 +90,7 @@ impl SealPlan {
             }
         }
         let headers: Vec<usize> = after.iter().flatten().copied().collect();
-        let live_in = match headers.is_empty() {
+        let live_in = match headers.is_empty() || !mapped.contains(&true) {
             true => Vec::new(),
             // Without liveness (`live_sets` refuses a function too large for its slab) no header is looked up on
             // arrival: the plain schedule applies, still correct, keeping more parameters. The pass is an emission
@@ -99,6 +101,7 @@ impl SealPlan {
                     .map(|pc| {
                         let words = &live[pc];
                         let registers = (0..source.registers.len() as u32)
+                            .filter(|&r| mapped.get(r as usize).copied().unwrap_or(false))
                             .filter(|&r| words[r as usize / 64] >> (r % 64) & 1 != 0)
                             .collect();
                         (pc, registers)
@@ -200,14 +203,14 @@ impl Emitter<'_, '_> {
 
     /// The leaders of the function being emitted (the compiled one or an inlined callee) were made: they stay open
     /// until the schedule seals them.
-    pub(super) fn plan_leaders(&mut self, source: &okkama_sparrow::Function, leaders: &[bool]) -> SealPlan {
+    pub(super) fn plan_leaders(&mut self, source: &okkama_sparrow::Function, leaders: &[bool], mapped: &[bool]) -> SealPlan {
         if !self.seal_early {
             return SealPlan::default();
         }
         for block in self.blocks.iter().flatten().copied().collect::<Vec<_>>() {
             self.open.insert(block);
         }
-        SealPlan::new(source, leaders)
+        SealPlan::new(source, leaders, mapped)
     }
 
     /// Emission arrived at the leader at `pc`, after the fall-through jump into it.
@@ -290,20 +293,34 @@ impl Emitter<'_, '_> {
         }
         // `fresh` ascends by block number.
         let slot = |block: Block| fresh.binary_search(&block).ok();
-        // Edges among the fresh blocks, and every edge into them from the blocks this instruction emitted into.
-        let mut successors: Vec<Vec<usize>> = vec![Vec::new(); fresh.len()];
+        // Edges among the fresh blocks. Most instructions have none (each block entered from the start block only):
+        // creation order then is as good as any.
+        let mut edges: Vec<(usize, usize)> = Vec::new();
+        for source in (from..to).map(|index| Block::from_u32(index as u32)) {
+            if let Some(at) = slot(source) {
+                edges.extend(branch_destinations(self.builder.func, source).filter_map(|to| slot(to).map(|to| (at, to))));
+            }
+        }
+        if edges.is_empty() {
+            for block in fresh {
+                self.seal(block);
+            }
+            return;
+        }
+        // Every edge into them, also from the blocks this instruction emitted into before them.
         let mut entered = vec![0usize; fresh.len()];
         let sources = start.into_iter().chain((from..to).map(|index| Block::from_u32(index as u32)));
-        for source in sources {
-            let from_fresh = slot(source);
-            for destination in branch_destinations(self.builder.func, source) {
-                if let Some(to) = slot(destination) {
-                    entered[to] += 1;
-                    if let Some(at) = from_fresh {
-                        successors[at].push(to);
-                    }
-                }
+        for source in sources.filter(|&source| slot(source).is_none()) {
+            for to in branch_destinations(self.builder.func, source).filter_map(slot) {
+                entered[to] += 1;
             }
+        }
+        for &(_, to) in &edges {
+            entered[to] += 1;
+        }
+        let mut successors: Vec<Vec<usize>> = vec![Vec::new(); fresh.len()];
+        for (at, to) in edges {
+            successors[at].push(to);
         }
         for next in seal_order(&successors, &entered) {
             self.seal(fresh[next]);
@@ -370,16 +387,12 @@ pub(super) fn seal_order(successors: &[Vec<usize>], entered: &[usize]) -> Vec<us
 const SEALED_JUMP: u8 = 3;
 
 /// The blocks `block`'s terminator branches to (none while it is open or not in the layout).
-fn branch_destinations(func: &Function, block: Block) -> Vec<Block> {
-    let Some(last) = func.layout.is_block_inserted(block).then(|| func.layout.last_inst(block)).flatten() else {
-        return Vec::new();
-    };
+fn branch_destinations(func: &Function, block: Block) -> impl Iterator<Item = Block> + '_ {
+    let last = func.layout.is_block_inserted(block).then(|| func.layout.last_inst(block)).flatten();
     let dfg = &func.dfg;
-    dfg.insts[last]
-        .branch_destination(&dfg.jump_tables, &dfg.exception_tables)
-        .iter()
-        .map(|call| call.block(&dfg.value_lists))
-        .collect()
+    last.into_iter()
+        .flat_map(move |last| dfg.insts[last].branch_destination(&dfg.jump_tables, &dfg.exception_tables))
+        .map(move |call| call.block(&dfg.value_lists))
 }
 
 /// The end-of-emission check: no branch was made into a block after that block was sealed.
