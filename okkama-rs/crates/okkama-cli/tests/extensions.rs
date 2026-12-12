@@ -87,8 +87,8 @@ fn a_library_with_attach_receives_the_extras_once() {
 }
 
 /// #1321: a hard link is another canonical path to the same loaded library (the loader opens it twice and gets
-/// one handle): the library is still attached once. The devtrace event `extension attach` counts the calls; the
-/// run itself is not the point here.
+/// one handle): the library is still attached once. The devtrace event `extension attach` counts the calls.
+/// #1443: and it is one extension, so the run binds it once and succeeds.
 #[test]
 fn a_hard_link_to_an_attached_library_is_not_attached_again() {
     let Some(library) = attach_library() else { return };
@@ -97,8 +97,10 @@ fn a_hard_link_to_an_attached_library_is_not_attached_again() {
     std::fs::hard_link(library, &hard).unwrap();
     let out = library.with_file_name(format!("attach-dev-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
-    tree::okkama().args(["run", "--ext"]).arg(&hard).arg("--ext").arg(library).arg(sample("attached.ok"))
+    let output = tree::okkama().args(["run", "--ext"]).arg(&hard).arg("--ext").arg(library).arg(sample("attached.ok"))
         .env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "attach calls 1 size 8 revision 0\n");
     let events = std::fs::read_to_string(out.join("events.jsonl")).unwrap();
     assert_eq!(events.matches("\"extension attach\"").count(), 1, "{events}");
     assert!(events.contains("\"revision\":\"0\"") && events.contains("attach-hard.so"), "{events}");
@@ -162,16 +164,33 @@ fn binding_refuses_both_signatures_before_any_callback() {
     assert!(!message.contains("sample state dropped"));
 }
 
+/// A repeated path, a symlink and (#1443) a hard link all reach one library: one extension, bound once, its state
+/// dropped once, on both engines. A copy is another library: its symbols clash, and the error names the symbol.
 #[test]
 fn repeated_and_canonical_paths_share_one_descriptor() {
     let Some((library, _)) = libraries() else { return };
     let alias = library.with_file_name("sample-alias.so");
     let _ = std::fs::remove_file(&alias);
     std::os::unix::fs::symlink(library, &alias).unwrap();
-    let output = tree::okkama().args(["run", "--ext"]).arg(library).arg("--ext").arg(&alias)
-        .arg(sample("prog.ok")).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8_lossy(&output.stderr).matches("sample state dropped").count(), 1);
+    let hard = library.with_file_name("sample-hard.so");
+    let _ = std::fs::remove_file(&hard);
+    std::fs::hard_link(library, &hard).unwrap();
+    let copy = library.with_file_name("sample-copy.so");
+    std::fs::copy(library, &copy).unwrap();
+    for interpret in ["0", "1"] {
+        for names in [vec![library, library], vec![library, &alias], vec![library, &hard], vec![&hard, &alias, library]] {
+            let mut command = tree::okkama();
+            command.arg("run").env("SPARROW_CORE_INTERPRET", interpret);
+            for name in &names { command.arg("--ext").arg(name); }
+            let output = command.arg(sample("prog.ok")).output().unwrap();
+            assert!(output.status.success(), "{names:?}: {}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(String::from_utf8(output.stdout).unwrap(), "46\ntrue\nhello 🐦\n42\nASYNC BIRD\n", "{names:?}");
+            assert_eq!(String::from_utf8_lossy(&output.stderr).matches("sample state dropped").count(), 1, "{names:?}");
+        }
+        let message = error(tree::okkama().arg("run").env("SPARROW_CORE_INTERPRET", interpret)
+            .arg("--ext").arg(library).arg("--ext").arg(&copy).arg(sample("prog.ok")).output().unwrap());
+        assert!(message.contains("duplicate extension symbol sample@0::add/2 in two extensions"), "{message}");
+    }
 }
 
 #[test]

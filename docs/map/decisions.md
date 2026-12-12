@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## One library, one extension: identity is the `dlopen` handle (#1443, 2026-12-12; settled by me)
+
+- `ext::load` caches by canonical path as before; behind it the loader keeps one answer per `dlopen` handle, so
+  every path to one file (repeated, symlink, hard link) yields the same `Extension` (same `exports` Arc) and
+  `same_descriptor` binds it once. The handle, not device+inode: it is what the OS itself treats as one library
+  and the identity #1321's attach already uses.
+- Two different files (a copy) are two extensions; a symbol both export still fails with
+  "duplicate extension symbol S in two extensions", text unchanged.
+
 ## macOS startup: chained fixups only (#1173, owner, 2026-12-12)
 
 - The ~14.9M retired-instruction gap above empty Rust+mimalloc is mostly dyld work: ~11.2M extra binding and

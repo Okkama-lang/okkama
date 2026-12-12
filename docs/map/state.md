@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## #1443 a hard link to an extension is the same extension — feature/1443 (2026-12-12)
+
+Worktree p-0710-1443, target t-0710-1443. `sparrow-core/src/ext.rs` loader: after `dlopen`, a per-handle map
+(`LIBRARIES`) returns the first path's result (`describe`: descriptor + attach), so a hard link no longer fails
+with "duplicate extension symbol … in two extensions". Tests (okkama-cli `tests/extensions.rs`, both engines):
+`repeated_and_canonical_paths_share_one_descriptor` (repeat, symlink, hard link, all three; a copy keeps the
+error text), `a_hard_link_to_an_attached_library_is_not_attached_again` now asserts the run succeeds. Mutation
+(no handle map): both red.
+
 ## #1442 speculation never emits the function being compiled — feature/1442 on feature/457 (2026-12-12)
 
 Worktree p-0710-1442, target t-0710-1442. `speculate` takes the function whose compile speculates and skips it: a

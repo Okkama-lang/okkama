@@ -224,6 +224,16 @@ mod loader {
             let library = libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
             if library.is_null() { return Err(dlerror()); }
             // Never dlclose, including refused descriptors: constructors may have retained pointers.
+            // #1443: the handle is the library's identity. Two canonical paths to one file (hard links) get the
+            // same handle and so the first path's answer: one descriptor, which runtimes bind once, as a symlink.
+            static LIBRARIES: OnceLock<Mutex<HashMap<usize, Result<Extension, String>>>> = OnceLock::new();
+            let mut libraries = LIBRARIES.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
+            libraries.entry(library as usize).or_insert_with(|| describe(library, &path)).clone()
+        }
+    }
+
+    unsafe fn describe(library: *mut core::ffi::c_void, path: &CStr) -> Result<Extension, String> {
+        unsafe {
             libc::dlerror();
             let descriptor = libc::dlsym(library, c"okkama_extension".as_ptr());
             let failure = libc::dlerror();
@@ -237,7 +247,7 @@ mod loader {
                 return Err("extension ABI or descriptor size does not match".into());
             }
             let extension = Extension::from_static(&*descriptor).map_err(|e| e.0)?;
-            attach(library, &path)?;
+            attach(library, path)?;
             Ok(extension)
         }
     }
