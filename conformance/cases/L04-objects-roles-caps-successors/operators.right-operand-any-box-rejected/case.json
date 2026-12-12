@@ -1,0 +1,56 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.operators.right-operand-any-box-rejected",
+  "title": "the right operand of an operator is not boxed into any",
+  "purpose": "The construct is invalid and must not complete.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.OPERATOR-ROLES",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 12
+      }
+    },
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1477 from the cited ruling",
+    "expected_basis": "#215 (owner, 2026-11-08): an exactly matching right operand type and no implicit conversion; boxing into any is a conversion of the operand (#1477)."
+  },
+  "status": "mandatory",
+  "control_of": "L04.operators.right-operand-any-box-rejected.control"
+}

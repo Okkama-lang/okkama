@@ -193,7 +193,7 @@ impl Parser<'_> {
     /// `^ name = expr ;`
     fn successor_assignment(&mut self) -> PResult<StmtKind> {
         self.advance();
-        let name = self.consume_identifier("Expect successor field name after \"^\".")?;
+        let name = self.consume_member_identifier("Expect successor field name after \"^\".")?;
         self.consume(TokenKind::Equal, "Expect \"=\" after successor field name.")?;
         let value = self.expression()?;
         self.consume(
@@ -234,7 +234,7 @@ impl Parser<'_> {
         }
         let receiver = self.advance().span;
         self.consume(TokenKind::Dot, "Expect \".\" after \"self\".")?;
-        let name = self.consume_identifier("Expect field name after \"self.\".")?;
+        let name = self.consume_member_identifier("Expect field name after \"self.\".")?;
         self.consume(TokenKind::Equal, "Expect \"=\" after receiver field.")?;
         let value = self.expression()?;
         self.consume(
@@ -248,9 +248,11 @@ impl Parser<'_> {
         })
     }
 
-    /// `name = expr ;` — a constructor field bind or a local rebinding.
+    /// `name = expr ;` — a constructor field bind or a local rebinding. The
+    /// name follows the binding rule (`let`, `for`, `catch`): any case, so a
+    /// local bound as `let Value` can be rebound (#1471).
     fn field_bind(&mut self) -> PResult<StmtKind> {
-        let name = self.consume_identifier("Expect field name.")?;
+        let name = self.consume_binding_name("Expect field name.")?;
         self.consume(TokenKind::Equal, "Expect \"=\" after field name.")?;
         let value = self.expression()?;
         self.consume(TokenKind::Semicolon, "Expect \";\" after field bind.")?;
@@ -278,15 +280,17 @@ impl Parser<'_> {
 
     /// `receiver "." name "="` where the receiver is `self` or any name.
     /// Only `self.field = ...` is valid; other receivers get an explicit
-    /// error instead of being parsed as an expression.
+    /// error instead of being parsed as an expression. The field may be a
+    /// member named `none` (#1472).
     fn is_member_field_bind(&self) -> bool {
         if self.pos + 3 >= self.tokens.len() {
             return false;
         }
         let receiver = &self.tokens[self.pos];
+        let field = &self.tokens[self.pos + 2];
         (receiver.kind == TokenKind::SelfKw || self.is_name_token(receiver))
             && self.tokens[self.pos + 1].kind == TokenKind::Dot
-            && self.is_name_token(&self.tokens[self.pos + 2])
+            && (self.is_name_token(field) || field.kind == TokenKind::None)
             && self.tokens[self.pos + 3].kind == TokenKind::Equal
     }
 
@@ -352,6 +356,9 @@ impl Parser<'_> {
             (Some(name), types, Vec::new())
         } else {
             if !self.check_name() {
+                // `catch none is ...`: the reserved-word message, as for `let none` (#1471).
+                let token = self.peek().clone();
+                self.reject_reserved(&token)?;
                 return Err(self.error_here(
                     "Expect an error name or an error pattern after \"catch\".",
                 ));

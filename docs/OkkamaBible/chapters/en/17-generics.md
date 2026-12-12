@@ -45,8 +45,11 @@ names, so they are capitalised, and they must be unique and differ from the
 declaration's own name. A parameter is visible everywhere inside its
 declaration: in fields, constructors (full and shorthand), actions, successor
 actions and `destroy` of an object, in the signatures and the `fake` block of a
-role, in the payloads of an enum. Outside it the parameter does not exist; a
-caller sees `Box<int>`, never `T`.
+role, in the payloads of an enum. That includes default values of parameters:
+`pick(c is Maybe<T> = Maybe<T>.none)` is checked at each call that leaves `c`
+out, with `T` standing for that call's type argument (#1294, since 0.7.3).
+Outside the declaration the parameter does not exist; a caller sees
+`Box<int>`, never `T`.
 
 A use of a generic type gives exactly as many arguments as the declaration has
 parameters, and a type without parameters takes none:
@@ -169,13 +172,14 @@ The expected type reaches into nested constructions, but only through
 parameters it already fixes:
 
 ```okkama
-let x is Box<Empty<int>> = Box(item: Empty());
+let x is Box<Empty<int>> = Box(value: Empty());
 ```
 
 The target gives the outer `T = Empty<int>`. The inner `Empty()` stands where an
 `Empty<int>` is expected, so it gets its `int` from there. The compiler does
-not look ahead to later statements, does not try overloads to see which one
-type-checks, and does not search for a type that would make a program compile.
+not look ahead to later statements. It considers constructors that fit the
+call, as described below, but does not search the rest of the program for
+missing type evidence.
 Inference uses only what is visible at the call.
 
 ### Roles as evidence
@@ -308,30 +312,33 @@ does not tell the compiler what `T` is, and an object whose `T` cannot be
 inferred is not rescued by its bound. Nor does a bound convert anything. A
 `T` either implements the role or the program is rejected.
 
-A role-typed argument satisfies a bound when the role *narrows* to it, that
-is, when it offers every action of the bound (Chapter 14). Given
-`object Tagged<T: Named>`, a value of a role `Counted` that has `name()` and
-`count()` satisfies `T: Named`. The specialization is then `Tagged<Counted>`,
-so `get()` hands back a `Counted` with `count()` still available, not a
-`Named`.
+A role-typed argument satisfies a bound only through what its role itself
+declares. A `Named` value satisfies `T: Named`. Given `object Tagged<T: Named>`
+and a role `Counted` with `name()` and `count()`, a `Counted` value does not
+satisfy `T: Named`, even when some objects of the program do both roles and
+the actions match: the role `Counted` promises nothing about `Named`, so the
+object behind a particular `Counted` need not do it. The bound is refused when
+the program is compiled (`… has type Counted, which does not satisfy Named`),
+and a program that compiles never fails a bound at run time. A value that
+should pass is wrapped in an object that does `Named` and forwards to it.
 
 What bounds cannot do is as deliberate as what they can:
 
 - **One bound per parameter.** There is no `T: Comparing<T> & Hashing`. A
   parameter that needs two capabilities is better served by a role that
-  composes them.
+  declares both sets of actions.
 - **No category bounds.** There is no `T: number`. Numbers in Okkama do not
   share a supertype, and arithmetic between categories needs explicit
   conversion. Generic arithmetic is written with the operator roles of
   Section 14.7, `Adding<T, R>` and its siblings, which an object implements per
   operand type.
-- **No bounds on role parameters** yet, no default type arguments, no variance
+- **No bounds on role parameters**, no default type arguments, no variance
   annotations.
 
 ## 17.5 Parameters used as map keys
 
-A map key must be a scalar, an enum without payloads, a string or a value
-object (Chapter 8).
+A map key must be a scalar, a string, an enum, a value object, or (since
+0.7.9, #289) a variant whose every payload is itself a key type (Chapter 8).
 When a generic object uses its parameter as a key, as `%T:V` in a field, a
 signature or a body, or as the key of a map literal, every specialization has
 to respect that:
@@ -347,8 +354,8 @@ to respect that:
 holds for fields, parameters, results, variadic tails, successors, typed
 bindings, `catch` clauses and imports. Role conformance is substituted too:
 `Same<T> does Echo<T>` makes `Same<int>` an `Echo<int>` and nothing else, so
-assigning it to an `Echo<string>` is rejected
-(`Generic parameter "T" for object "Same" cannot be both string and int`).
+assigning one to an `Echo<string>` is rejected
+(`Cannot initialize variable "e" of type Echo<string> with Same<int>`).
 
 There is also no variance. `Square` implements `Shape`, but a `Box<Square>` is
 not a `Box<Shape>`:
@@ -362,6 +369,30 @@ Okkama does not ask the programmer to say which direction a parameter is used
 in. The common case still works because inference reads the target first:
 `let direct is Box<Shape> = Box(value: Square(side: 3));` builds a
 `Box<Shape>` from the start, wrapping the square as a `Shape`.
+
+### A parameter that a body compares
+
+Equality is a static rule (Section 4.7): values of a role type, `any`, caps
+and opaque handles do not compare, at any depth. A generic body does not know
+its `T`, so the rule is checked where `T` is known, at the specialization.
+When a declaration compares values whose type contains a parameter (with
+`==` or `!=`, `contains`, `index_of`, array `-`, `test.is`, a value pattern),
+every specialization must give that parameter a type that compares. The
+obligation goes with the parameter into the generic objects it is passed on
+to (#1350, since 0.7.9):
+
+{{example:17-compare-rejected}}
+
+`Latest<int>` is valid. `Latest<Priced>` is rejected where it is named,
+although nothing calls `changed`: the declaration compares `T`, so the type
+cannot exist with a role in that place. The message names the comparison that
+put the obligation on `T` and the path to the part that does not compare. A
+`Wrap<U> { has inner is Latest<U>; }` hands the obligation on to `U`. The fix
+is the one Section 4.7 gives for roles: compare what the role declares
+(`a.price() == b.price()`), or use a concrete type. `Atomic<T>` (Section 20.8)
+is narrower: it compares only in `compare_and_replace`, so an
+`Atomic<Priced>` is legal, and the call, or taking it as a bound action, is
+what requires a `T` that compares.
 
 ### Generic fakes
 
@@ -386,7 +417,8 @@ Every generic error comes from one of a few checks, and its message says which:
 | `Generic parameter "T" for object "X" cannot be both A and B` | two equations disagree, or a target contradicts an argument | convert one value explicitly, or correct the declared type |
 | `Cannot infer generic parameter "T" for object "X"` | no argument gives evidence (empty collections, no arguments) and no target is declared | declare the type of the binding, field or parameter |
 | `… has type A, which does not satisfy R<A>` | the inferred type does not implement the bound | implement the role, or wrap the value in an object that does |
-| `Generic parameter "T" for object "X" is a map key: …` | a key parameter got a type that cannot be a key | use a scalar, an enum, a string or a value object |
+| `Generic parameter "T" for object "X" is a map key: …` | a key parameter got a type that cannot be a key | use a scalar, a string, an enum, a value object or a variant of key types |
+| `Generic parameter "T" for object "X" is compared (…): Cannot compare …` | a parameter that the declaration compares got a type that does not compare (a role, `any`, a cap, or something holding one) | compare what the role declares, or use a concrete type |
 | `Ambiguous construction of "X": constructors infer different generic arguments` | two constructors fit with different specializations | declare the target type |
 | `Generic type "X" expects N type argument(s), got M` | a written type has the wrong arity | write every argument |
 | `A type is not a value` | an attempt to specialize at the call, `Box<int>(…)` | move the type to the binding |
@@ -461,13 +493,15 @@ each other".
 
 ## 17.9 Generics in the standard library
 
-The standard library is the largest user of generics: 185 generic object
+The standard library is the largest user of generics: 189 generic object
 declarations and 18 generic roles. Most of them fall into four groups.
 
 - **Collection views and cursors.** `Taken<T>`, `Sliced<T>`, `Zipped<A, B>`,
-  `Sorted<T: Comparing<T>>`, `SortedBy<T, K: Comparing<K>>` and their cursors
-  implement `Iterating<T>` and `Sequencing<T>`, so they chain with each other
-  and with plain arrays.
+  `Sorted<T: Comparing<T>>` and `SortedBy<T, K: Comparing<K>>`
+  provide iterable views: `Sorted` and `SortedBy` also implement
+  `Sequencing<T>`, while cursors implement `Cursor` of their element type
+  (`Cursor<Pair<A, B>>` for `Zipped`). They compose
+  through the corresponding collection roles and with plain arrays.
 - **Containers with behaviour.** `Cell<T>` (Chapter 13), `Atomic<T>` and
   `Channel<T>` (Chapter 20).
 - **Contracts.** `Comparing<T>`, the operator roles `Adding<T, R>` and its
@@ -480,9 +514,9 @@ declarations and 18 generic roles. Most of them fall into four groups.
 The example uses two of them. `Sorted` is specialized twice, for `int` and for
 `string`, and each specialization gets its `T` from the array it receives.
 `SortedBy` gets `T = Job` from the array and `K = int` from the key's declared
-result. Every element type `T` has to implement `Comparing<T>`, and every key
-type `K` has to implement `Comparing<K>`, and the compiler checks both at the
-call.
+result. `Sorted` requires `T` to implement `Comparing<T>`; `SortedBy` requires
+only its key type `K` to implement `Comparing<K>`. Its element type `T` need
+not be ordered. The compiler checks the relevant bound at the call.
 
 ## 17.10 Okkama among other languages
 
@@ -523,6 +557,6 @@ that disagree.
 
 ## 17.12 What this design costs
 
-Exact identity makes some programs longer. Mixed numbers need explicit conversions, empty collections need a declared type, and an algorithm over `T` becomes an object with a constructor. Polymorphic recursion that requires an unbounded succession of distinct specializations is rejected.
+Exact identity makes some programs longer. Mixed numbers need explicit conversions, empty collections need type evidence from a boundary or neighbour, and an algorithm over `T` becomes an object with a constructor. Polymorphic recursion that requires an unbounded succession of distinct specializations is rejected.
 
 Generic code follows the ordinary object rules: `Least<int>` works with `int`, and a parameter preserves its exact type. Inference has one rule a reader can apply, and a failed inference names the types that disagree.

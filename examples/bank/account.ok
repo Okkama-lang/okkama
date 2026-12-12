@@ -1,0 +1,43 @@
+module bank v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Refused is Error = (no_owner, overdrawn(balance is int, wanted is int));
+
+// What an audit may do with an account: read the balance, and nothing else.
+role Audited { balance() is int; }
+
+object Account does Audited {
+    has owner is string;
+    has cents is int = 0;
+
+    // Valid by construction: an account without an owner never exists.
+    Account(:owner) { confirm owner != "" else throw Refused.no_owner; }
+
+    // Successors say what happened to the account. The old value stays as it was.
+    deposited(amount is int) is ^Account { ^cents = cents + amount; }
+    withdrawn(amount is int) is ^Account {
+        confirm amount <= cents else throw Refused.overdrawn(cents, amount);
+        ^cents = cents - amount;
+    }
+
+    balance() is int { cents; }
+
+    // What a statement may show: a named view, not the account's fields.
+    cap Statement { holder is string { owner; } }
+}
+
+object Audit {
+    Audit();
+    passes(account is Audited) is bool { account.balance() >= 0; }
+}
+
+main() is int {
+    let opened = Account(owner: "Ada");
+    let account = opened.deposited(500).withdrawn(200);
+    Stdout().writeln(account.balance().string());          // 300
+    Stdout().writeln(opened.balance().string());           // 0
+    Stdout().writeln(Audit().passes(account).string());    // true
+    Stdout().writeln(account::Statement::holder);          // Ada
+    0;
+}

@@ -481,3 +481,16 @@ test "variables read like json values" {
         expected == "true or false";
     });
 }
+
+test "a maybe-value answers none for a missing variable and the value for a set one" {
+    let env = Environment(values: ["PORT": "8080", "NAME": "x"]);
+    let port is EnvironmentMaybeValue = env.maybe("PORT");
+    test.is(port.text(), Maybe.some("8080"));
+    test.is(port.int(), Maybe.some(8080));
+    let missing is EnvironmentMaybeValue = env.maybe("ABSENT");
+    test.is(missing.text(), Maybe<string>.none);
+    test.is(missing.int(), Maybe<int>.none);
+    test.throws(InvalidEnvironmentValue) {
+        env.maybe("NAME").int();
+    };
+}

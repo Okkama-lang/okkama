@@ -218,3 +218,19 @@ async test "a rooted piece is read off the program's thread" {
     root.close();
     scratch.close();
 }
+
+test "a rooted entry reports its stat and reads bytes at an offset" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-root-test-");
+    let written = File(path: scratch.path().child("a.txt"), mode: FileMode.writing);
+    written.text().write("0123456789");
+    written.close();
+    let root = FileRoot(directory: Directory(path: scratch.path()));
+    let entry is RootedEntry = root.entry(["a.txt"]);
+    test.is(entry.stat()::Shape::size, 10);
+    test.is(Utf8Decoded(entry.bytes_at(2, 3)).string(), "234");
+    test.ok(!entry.closed());
+    entry.close();
+    test.ok(entry.closed());
+    root.close();
+    scratch.close();
+}

@@ -1839,6 +1839,29 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             .collect()
     }
 
+    /// A call through a role (`action` named) or of an action value (`None`)
+    /// on an unfinished receiver fails here, before its arguments (#1475):
+    /// the runtime reads the receiver's `$pending`; for an action value, only
+    /// a bound action's (the helpers of `okkama.closure.ready`, filled when
+    /// every body is lowered).
+    pub(super) fn check_ready(&mut self, value: ir::ValueId, ty: Type, action: Option<String>, span: Span) {
+        match action {
+            Some(action) => {
+                let name = self.constant(Constant::Str(action), span);
+                let func = self.ctx.runtime_intrinsic(
+                    crate::lowering::ctx::OBJECT_READY,
+                    vec![ty, Type::Str],
+                    ResultType::Void,
+                );
+                self.b.emit_void(InstKind::Call { func, args: vec![value, name.value] }, span);
+            }
+            None => {
+                let func = self.ctx.runtime_intrinsic(crate::lowering::ctx::CLOSURE_READY, vec![ty], ResultType::Void);
+                self.b.emit_void(InstKind::Call { func, args: vec![value] }, span);
+            }
+        }
+    }
+
     /// Ловушка вызова `action` у объекта, создание которого не завершено
     /// (§11.4, #271). Только у объектов, чей конструктор отдаёт `self`.
     pub(super) fn check_constructed(&mut self, receiver: ValueId, object: ObjectId, action: &str, span: Span) {
@@ -2652,6 +2675,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     return Ok(Out::Diverged);
                 };
                 let target = self.take(target, callee.span);
+                // A bound action's receiver is checked before the arguments,
+                // as a direct call's (Bible 12.10, #1475).
+                if self.ctx.pending_bound {
+                    self.check_ready(target.value, target.ty.clone(), None, span);
+                }
                 let Some(values) = self.arguments(args, span)? else {
                     return Ok(Out::Diverged);
                 };
@@ -2833,6 +2861,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             )));
         }
         let func = self.ctx.method_func(object, method, span)?;
+        if self.ctx.objects[object.0].pending.is_some() && !self.ctx.ready_closures.contains(&func) {
+            self.ctx.ready_closures.push(func);
+        }
         Ok(Out::Value(self.emit(
             InstKind::FnClosure {
                 func,
@@ -2993,6 +3024,9 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             ));
         }
         let func = self.ctx.member_thunk(target.ty.clone(), &name, arity, None, true);
+        if self.ctx.pending_roles.contains(&role) && !self.ctx.ready_closures.contains(&func) {
+            self.ctx.ready_closures.push(func);
+        }
         let ty = self.expr_type(expr)?;
         Ok(Out::Value(self.emit(
             InstKind::FnClosure {

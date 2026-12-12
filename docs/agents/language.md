@@ -442,7 +442,8 @@ main() is int {
 (`divided`), `Remaindering` (`remainder`), `Negating<R>` (`negated`, unary
 `-`). Ordering comes from `compare`'s `Comparing<T>` (`order(other) is
 Order`). An object has no operator it does not declare; `==` is always
-structural.
+structural. The right operand has exactly the operand type of a declared
+role instance: it is not wrapped into a role or boxed into `any`.
 
 ```okkama,run
 module money;
@@ -1633,7 +1634,7 @@ rules of the sections above.
 program     = "module" path [ "v" INT "." INT "." INT ] ";" { import } { item } ;
 import      = "import" STRING [ "as" name ] [ "take" NAME { "," NAME } ] ";" ;
 item        = [ "hidden" ] ( object | role | enum | const ) | test | main | native
-            | "cap" Name "::" Name "{" { NAME "is" type block } "}" ;
+            | "cap" Name "::" NAME "{" { NAME "is" type block } "}" ;
 native      = "native" "object" Name ";" | "native" [ "async" ] name params "is" result ";" ;
 main        = [ "async" ] "main" "(" ")" "is" "int" block ;
 const       = "const" NAME [ "is" type ] "=" expression ";" ;
@@ -1641,7 +1642,7 @@ const       = "const" NAME [ "is" type ] "=" expression ";" ;
 object      = "object" Name [ generics ] [ "does" type { "," type } ] "{" { member } "}" ;
 member      = "has" name { "," name } ( "is" type [ "=" expression ] | "=" expression ) ";"
             | constructor | [ "hidden" ] action | [ "async" ] "destroy" block
-            | "cap" Name "{" { NAME "is" type block } "}" | test ;
+            | "cap" NAME "{" { NAME "is" type block } "}" | test ;
 constructor = Name params block | Name "(" ")" ";"
             | Name "(" ":" name { "," ":" name } ")" ( ";" | block ) ;
 action      = [ "async" ] name params "is" result block ;

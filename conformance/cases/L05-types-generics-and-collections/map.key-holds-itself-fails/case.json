@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.map.key-holds-itself-fails",
+  "title": "An object whose constructor stored self in a field is refused as a map key at run time",
+  "purpose": "Node -> Link.via(Node) is a key type, but a Node built with link = Link.via(self) holds itself: its key walk has no end. Putting it in a map fails at run time after the earlier output instead of running forever.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.MAP",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.9",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.10",
+    "#1476"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1476 (the key walk never ended on such a value)",
+    "expected_basis": "Bible 16.9: a key is a finite value; an object that holds itself is no key, and putting it in a map fails at run time (map key must be a finite value)."
+  },
+  "status": "mandatory"
+}

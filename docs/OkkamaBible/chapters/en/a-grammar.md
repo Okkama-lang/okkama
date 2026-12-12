@@ -26,8 +26,8 @@ case by position, with three classes.
 ```text
 WORD       = ( letter | "_" ) { letter | digit | "_" } ;   (* ASCII only *)
 LOWER_NAME = ( "a"…"z" | "_" ) { letter | digit | "_" } ;  (* fields, parameters, actions, enum cases, aliases, module segments *)
-TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, caps, type parameters, constructors *)
-BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const and cap-field names: any case *)
+TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, enums, type parameters, constructors *)
+BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
 - A member name after `.` and an action name may be a keyword: `test.ok()`,
@@ -80,7 +80,8 @@ the parser rejects every one of them with a message:
 | `?.` | Optional chaining is not part of Okkama v1.0 syntax. |
 | `**` | Exponent operator is not part of Okkama v1.0 syntax. |
 
-`none` is still accepted as a member name, so `Maybe.none` works.
+`none` is still accepted as a member name (an enum case or a field), so `Maybe.none` works. In a binding
+position (a parameter, `let`, `for`, `catch`, a closure binding, a rebind) it is refused with the message above.
 
 **Literals.**
 
@@ -143,7 +144,10 @@ main_decl   = [ "async" ] "main" "(" ")" "is" result block ;
 
 The only action allowed at module scope is `main`, and it takes no parameters:
 "Only main() may be declared at module scope.", "main() cannot declare
-parameters." (rejected by the checker: a result other than `int`).
+parameters." (rejected by the checker: a result other than `int`, "The module
+entry point must be declared `main() is int`."). A module without `main`
+checks as a library, and `okkama run` refuses it before anything runs:
+"Program requires main() declaration" (#1436).
 
 ### Objects
 
@@ -152,7 +156,7 @@ object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type }
 object_body   = "{" { object_member } "}" ;
 object_member = has_decl | constructor | action_decl | "hidden" action_decl
               | cap_decl | destroy_decl | test_decl ;
-has_decl      = "has" LOWER_NAME { "," LOWER_NAME } ( "is" type [ "=" expression ] | "=" expression ) ";" ;
+has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
 ```
 
@@ -207,8 +211,8 @@ parameter      = LOWER_NAME "is" [ "..." ] type [ "=" expression ] ;
 ### Caps
 
 ```text
-cap_decl     = "cap" TYPE_NAME "{" { cap_field } "}" ;             (* inside an object *)
-external_cap = "cap" name "::" TYPE_NAME "{" { cap_field } "}" ;   (* at module scope *)
+cap_decl     = "cap" BINDING "{" { cap_field } "}" ;               (* inside an object *)
+external_cap = "cap" name "::" BINDING "{" { cap_field } "}" ;     (* at module scope *)
 cap_field    = BINDING "is" type block ;                           (* no "^", no parameters *)
 ```
 
@@ -282,7 +286,7 @@ one optional `;`.
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = LOWER_NAME "=" expression ";" ;    (* constructor field bind, or local rebind *)
+rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
 successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
 ```
@@ -301,20 +305,28 @@ errors. A compact branch is one expression, never a block. A fallback inside a
 branch needs parentheses: `if c: (x else y) else: z`.
 
 ```text
-match_stmt = "match" expression "{" { match_arm } "}" ;
-match_arm  = "case" "_" case_body
-           | "case" pattern { "," pattern } case_body
-           | "else" block ;
+match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
+match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, Enum.case, or Enum.case(binding | "_", …) *)
+pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …) *)
 ```
 
-- `case _` and `else` both name the remainder, and a match has at most one of
-  them.
+- `case _` and `else` both name the remainder. A match has at most one of
+  them, and it comes after every case: "Match else branch must come after
+  every case."
 - `else` always takes a block; `else:` is a syntax error.
-- Patterns are parsed as expressions. The checker accepts values and variant
-  patterns whose fields are names, `_` or variant patterns, up to the parser's nesting limit.
-  Literals inside a variant pattern, guards and ranges are rejected.
+- `if` after the patterns is a guard (§16.3, #1242): the case is taken only
+  when it holds. One guard covers every pattern of its case, it cannot
+  `await`, and a guarded case never counts toward exhaustiveness.
+  `case _ if c` is a guarded case, not the remainder.
+- Patterns are parsed as expressions. The checker accepts values, `_`, and
+  variant patterns whose fields are names, `_`, literals (integers, also
+  negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
+  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal or range is rejected, and
+  a constant's name cannot be rebound. At the top level, floats, constants
+  and ranges may be value patterns: they compare with `==`, and a range never
+  tests membership (Section 9.4).
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
@@ -328,7 +340,8 @@ last_stmt   = "last" [ expression ] [ "if" expression ] ";" ;
   functional call used as the source needs parentheses.
 - A `for` without a source is an error: use `loop`.
 - A binding is one name. `x[64]` is a syntax error: batching belongs to the
-  source (a source that does `Batching<T>` binds one `@T` per step).
+  source (a source that does `Batching<T>` returns `@T` batches; `for` binds
+  one element of type `T` per iteration).
 
 ```text
 return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
@@ -354,6 +367,8 @@ catch_clause = "catch" BINDING "is" type { "," type } block
 
 A lone lower-case name without `is` is an error ("Expect "is" after catch
 error name."); there is no catch-all form, and `finally` is not supported.
+A catch pattern takes no guard: "Catch patterns take no guard; test the
+error inside the catch."
 
 ## A.4 Expressions
 
@@ -433,7 +448,7 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 ```text
 if_expr    = "if" expression block "else" ( if_expr | block ) | compact_if ;
-match_expr = "match" expression "{" { match_arm } "}" ;
+match_expr = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 loop_expr  = "loop" block ;                       (* value from "last value;" *)
 try_expr   = "try" block catch_clause { catch_clause }
            | ( "try?" | "try!" ) binary ;         (* no space before ? or ! *)

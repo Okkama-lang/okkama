@@ -1,0 +1,24 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Counter {
+    has value is int;
+    Counter(:value);
+    next() is ^Counter { ^value = value + 1; }
+    value() is int { value; }
+}
+
+main() is int {
+    let out = Stdout();
+    let Value = Counter(value: 0);
+    Value = Value.next();
+    Value = Value.next();
+    out.writeln(Value.value().string());
+    let COUNTER is Counter = Counter(value: 10);
+    for 1..=3 -> n {
+        COUNTER = COUNTER.next();
+    }
+    out.writeln(COUNTER.value().string());
+    0;
+}

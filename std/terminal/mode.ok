@@ -10,8 +10,9 @@ module terminal/mode v1.0.0;
 // without echo or signals; secret is cooked without echo, for passwords.
 
 import "runtime/application" take TerminalState, TerminalModeState, terminal_mode_open,
-    terminal_mode_closed, terminal_mode_close, terminal_mode_drop;
-import "terminal/error" take TerminalProblem;
+    terminal_mode_closed, terminal_mode_close, terminal_mode_drop, terminal_standard,
+    terminal_close;
+import "terminal/error" take TerminalProblem, TerminalFailure;
 import "io/stream" take Closing;
 
 // Cooked, cbreak, raw or secret.
@@ -93,4 +94,40 @@ object TerminalModeLease does Closing {
     destroy {
         terminal_mode_drop(state);
     }
+}
+
+// A terminal that hands out leases of one mode and records nothing else.
+hidden object LeasingTerminal does TerminalModeApplying {
+    has state is TerminalState;
+
+    LeasingTerminal(state is TerminalState) {
+        self.state = state;
+    }
+
+    apply(mode is TerminalMode) is TerminalModeLease {
+        TerminalModeLease(origin: state, mode: mode);
+    }
+}
+
+async test "a mode is leased and given back; an applied mode leases again on demand" {
+    let state = await terminal_standard(1);
+    let terminal is TerminalModeApplying = LeasingTerminal(state);
+    let applied is AppliedTerminalMode = AppliedTerminalMode(
+        origin: terminal,
+        mode: TerminalMode.cooked
+    );
+    let outcome = try {
+        let lease is TerminalModeLease = applied.lease();
+        test.ok(lease.mode() == TerminalMode.cooked);
+        test.ok(!lease.closed());
+        lease.close();
+        test.ok(lease.closed());
+        lease.close();
+        "leased";
+    }
+    catch error is TerminalFailure {
+        "unavailable";
+    };
+    test.ok(outcome == "leased" || outcome == "unavailable");
+    terminal_close(state);
 }

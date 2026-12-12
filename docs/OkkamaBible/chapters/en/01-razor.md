@@ -217,14 +217,14 @@ chapter that argues the case.
 
 | Removed entity | What does the work instead | Chapter |
 |---|---|---|
-| `null`, `nil`, implicit optionals, `?.` | `Maybe<T>` and `Presence<T>` opened with `else` or `match` | 7 |
+| `null`, `nil`, implicit optionals, `?.` | `Maybe<T>` opened with `else` or `match`; `Presence<T>` with `match` | 7 |
 | Truthiness (`if 1`, `if ""`) | conditions are exactly `bool` | 9 |
 | Implicit numeric conversion (`1 == 1.0`) | exact categories `int`, `byte`, `rat`, `float`; explicit casts | 5 |
 | Integer overflow | `int` arithmetic is exact and promotes to big integers | 5 |
 | Public fields, getters and setters | private `has` fields; objects expose behaviour | 12 |
 | Mutation after construction | successor actions `is ^T` return a new object | 13 |
 | Inheritance, `super`, `abstract`, `protected` | roles (nominal contracts) and composition | 14 |
-| Mocking frameworks | `fake` blocks shipped with every role | 15 |
+| Mocking frameworks | `fake` blocks shipped with roles | 15 |
 | Catch-all handlers and `finally` | typed `catch`, `defer`, failure causes | 10 |
 | Finalizers and "close in finally" | `destroy` blocks run when the owner leaves scope | 11 |
 | Global functions and static state | behaviour lives on objects; modules export declarations | 12, 19 |
@@ -286,7 +286,9 @@ the main ones; later chapters return to each.
   filed more than a hundred issues where the language or library lacks an
   operation that a smaller design needs — string searching, hashing for
   object keys, default parameters (issues #145–#155, #210–#216). The razor is
-  not an excuse for those gaps; Chapter 27 lists them openly.
+  not an excuse for those gaps. Most of them have since been closed by adding
+  the operation, a few requests were declined, and Chapter 27 lists both
+  openly, with what is still missing.
 
 ## 1.9 The razor at work: three decisions
 
@@ -312,7 +314,7 @@ constructor, which would make constructors do work instead of binding and
 checking their input; keep a cache in a mutable field, which the language
 forbids; or compute again on every call. `once let x = expr;` does work
 nothing else could do, and it was admitted in its narrowest form: it reads
-only fields and constants, has no effects, holds no resource and takes no
+only fields, `self`, constants and earlier `once let` values, has no effects, holds no resource and takes no
 part in equality (Section 13.13).
 
 **Module constants: accepted, half of it (issue #153).** A module needs
@@ -332,7 +334,7 @@ an argument; it is weighed, not granted.
 
 The book has six parts. Part I gives the philosophy and history of Okkama. Parts II–V teach the language from values to whole programs, with runnable examples, sources and limits. Part VI covers practice and judgement: real programs, comparisons with other languages and open problems.
 
-Every program in the book lives in `docs/OkkamaBible/examples`, with expected output checked by `build.py --check`. Tables of builtin behaviour and the standard library are generated from code. A disagreement between the book and verified language behaviour is a book bug; please report it.
+Every program in the book lives in `docs/OkkamaBible/examples`, with expected output checked by `build.py --check`. Tables of builtin behaviour and the standard library are generated from code. A disagreement between the book and verified language behaviour needs investigation: the text may misstate the intended rule, or the implementation may violate it. Please report it.
 
 If you write Okkama through an AI agent, the toolchain carries a shorter companion for it: `okkama agents` prints the language reference, the style guide, the map of std and the workflow an agent needs, and `okkama agents init` writes a project's AGENTS.md. Those texts are checked against the compiler in the same way; this book stays the full account.
 

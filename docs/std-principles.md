@@ -204,7 +204,9 @@ As in Chapter 21 of the Bible:
 - **Characterization tests first.** Before changing a module, add tests that
   pin its current behaviour.
 - **Every public object** has at least one inline `test`; 180 code modules
-  have none today.
+  have none today. `tools/std/uncovered.py --check` (in `tools/test-python.sh`)
+  fails on a public object no inline test of its module names.
+  `std/runtime/*` is exempt; its contract is tested through the public module that wraps it.
 - **Gate.** The std tests run in the gate on Sparrow
   (`tools/gate/known-failures.txt` lists the known failures).
 - **Network and async tests talk to loopback** inside the test: a

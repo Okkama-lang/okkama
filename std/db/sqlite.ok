@@ -2211,3 +2211,30 @@ async test "a refusal carries SQLite's message and the kind of what failed" {
     };
     test.is(duplicate, "SQLITE_2067 UNIQUE constraint failed: t.x");
 }
+
+async test "the opening, acquiring and transaction objects of a memory database" {
+    let opening is SqliteOpening = SqliteOpening(path: [], memory: true, options: SqliteOptions());
+    let connection is SqliteConnection = await opening.connection();
+    defer await connection.settled();
+    defer connection.close();
+    await connection.execution("CREATE TABLE t(id INTEGER PRIMARY KEY, name TEXT)");
+    let transactions is SqliteTransactions = SqliteTransactions(
+        connection,
+        SqliteTransactionMode.immediate
+    );
+    let change is SqliteTransaction = await transactions.transaction(TransactionOptions());
+    await change.execution("INSERT INTO t(name) VALUES (?)", DbText("a"));
+    test.ok(change.active());
+    await change.commit();
+    test.ok(!change.active());
+    test.is((await connection.query("SELECT count(*) AS n FROM t").one()).int("n"), 1);
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "db-sqlite-test-");
+    let acquiring is SqliteAcquiring = SqliteAcquiring(
+        SqliteDatabase(path: scratch.path().child("a.db"), options: SqliteOptions())
+    );
+    let acquired = await acquiring.acquisition();
+    test.is((await acquired.connection().query("SELECT 1 AS one").one()).int("one"), 1);
+    acquired.connection().close();
+    await acquired.connection().settled();
+    scratch.close();
+}

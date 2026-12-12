@@ -230,8 +230,9 @@ protection of state-process" made into a model of concurrency, and Erlang
 built telephone switches on it, with processes that share nothing and are
 restarted when they fail [@armstrong2003].
 
-Okkama reaches the same place from the other side. Its objects share nothing
-that can change, because nothing in them changes. A task that owns a changing
+Okkama reaches the same place from the other side. Its ordinary fields never
+change. Shared mutable state is explicit, through `Atomic` (or a local `Cell`
+in synchronous code). A task that owns a changing
 state keeps it in a local, moves it forward by rebinding the local to
 successors, and is reached by others through a channel (Section 20.6). An
 actor is therefore a pattern in Okkama, not a kind of object: most objects
@@ -314,9 +315,11 @@ at once.
   [@jep395]; C# 9 added records with equality by value and non-destructive
   change through `with` [@csrecords].
 
-What these share with Okkama is the value itself: equality by contents, no
-mutation, a new value for every change (successors, Section 13.5; objects
-as values, Section 12.9). Okkama parts from them on the other side of
+These features support modelling values through equality by contents and
+copying, which Okkama also provides (successors, Section 13.5; objects
+as values, Section 12.9). They do not by themselves guarantee deep
+immutability: Kotlin data classes may have `var` properties, and Java records
+may refer to mutable objects. Okkama parts from them on the other side of
 Evans's distinction. A record is defined by its fields and hands them out,
 while Okkama keeps the manifesto's first rule even for values: an object
 answers questions and keeps its fields (Section 3.1), and a shorthand for

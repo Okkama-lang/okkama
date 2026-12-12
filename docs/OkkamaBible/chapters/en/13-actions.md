@@ -49,7 +49,7 @@ first_negative(values is @int) is int {
 - A functional iteration block (`map`, `reduce` and the like, with `->`)
   is not a boundary either. A `return` inside it returns from the
   enclosing action, not from the block.
-- `return` takes exactly one expression. To return two values, return an
+- A value-returning `return` takes one expression; bare `return;` is allowed in void and successor actions. To return two values, return an
   array or an object.
 - The value is computed before cleanup. Then the `defer`s that were reached
   run, and the owned objects are destroyed (Chapter 11). The returned object
@@ -67,8 +67,8 @@ as `void` (Section 17.3), which is how `Within` and `Before` bound a void
 action (Section 20.7). `void` is never written as a type argument.
 
 An action that returns its own receiver says so: `touch() is Cash { self; }`.
-That is the only way to return `self`, and it needs both the explicit
-result and the explicit `self`.
+It needs an explicit result and an explicit `self`; the declared result
+may also be a compatible role or `any`, rather than the concrete `Cash` type.
 
 ### Recursion
 
@@ -80,8 +80,8 @@ than the memory of the run (`--max-memory` bounds it, Section 10.13).
 
 - **Direct and mutual recursion are ordinary calls.** `factorial` calls
   itself, and `even` and `odd` call each other.
-- **A self tail call runs in constant stack.** When the call is the last
-  thing an action does, as in `counted`, nothing is kept for the return, and
+- **An eligible self tail call runs in constant stack.** When the call is the last
+  thing an action does, with no pending cleanup or unwind work, as in `counted`, nothing is kept for the return, and
   a million levels need no more stack than one.
 - **Recursion that cannot end is a compile error.** An action whose every
   path calls itself before it can finish never returns, and the compiler
@@ -144,6 +144,8 @@ The rules are short, and they never guess:
    parameter of each name a named call gives. Then argument types are
    checked against declared types.
 2. If a fixed candidate fits, variadic candidates are not considered.
+   Among the remaining candidates, one needing no omitted defaults wins
+   over one that needs them.
 3. Exact concrete types beat role-compatible types, and both beat `any`.
 4. A candidate wins only if it is no less specific in *every* position and
    more specific in at least one.
@@ -270,7 +272,7 @@ before the use. The one exception is awaiting a successor's Future
 counts it when nothing that can fail runs before the `await` (#1215). That is why the example
 calls `done.summary()` once before the `try`. Without that line, the
 compiler reports that `done` "can leave scope without consumption", at the
-binding (before 0.5.0 it pointed at the first line of `main`, #272).
+binding.
 
 The check is not linear typing. A consumed successor can be used again.
 Aliases share one obligation, and consuming any of them is enough. The rule
@@ -301,6 +303,9 @@ along a path of states the author designed. `n = n + 1` has no such path:
 `int` is a value, not a state machine.
 
 - The new value must satisfy the declared type of the binding.
+- The right side must be a successor-call chain starting from this same
+  local name, possibly under `await`. A fresh object, a chain rooted in
+  another local, or a previously stored successor is refused even when its type fits.
 - A rebind in a nested scope updates the scope that declared the name. That
   is what makes the loop above work: each iteration is its own scope.
 - A rebind also takes ownership of what the new value holds from the nested
@@ -328,6 +333,8 @@ rolled back, because nothing was changed. In a language with mutable
 fields, a method that fails after updating two of three fields leaves the
 object half-changed. The usual remedy is copying the state first and
 swapping at the end. A successor does that copy-and-swap by construction.
+This guarantee covers the receiver's fields: I/O and changes to a held
+`Atomic`, for example, are not rolled back if the successor later fails.
 
 ## 13.9 Naming a transition
 
@@ -393,7 +400,7 @@ implement a role's action.
 
 Some state really is a variable: a running total, a parser's position,
 headers gathered while reading. `reduce` covers most accumulations. Where
-it reads badly, the standard library has one explicit mutable container,
+it reads badly, the standard library has an explicit mutable container for synchronous locals,
 `Cell` from the module `cell`:
 
 ```okkama
@@ -457,16 +464,15 @@ hidden values() is @int {
 
 The first successful evaluation is remembered for that object; later calls reuse it (#491). Several actions can share a result by calling one hidden action. The following restrictions apply:
 
-- A `once let` stands only in an object's action, as a statement of the action's body itself, not inside a nested block or branch: there is one remembered value per action and object, and a branch would make it depend on which way the first call went.
+- A `once let` stands only in an object's action, as a statement of the action's body itself, not inside a nested block or branch: there is one remembered value per declaration and object, and a branch would make it depend on which way the first call went.
 - A `once let` reads fields, `self`, constants and earlier `once let`s, never a call parameter.
 - It must be free of effects: no clock, file, network, process, randomness, `Cell`, async object, `await` or `spawn`. Calls through roles rely on their contracts.
 - Its value must not retain a resource. A closure or role value is allowed only when it cannot retain a resource in this program (issue #520).
 
 The remembered result does not participate in `==`, map keys or `Dumper`. A successor computes its own result on first use. If evaluation throws, the next call tries again.
 
-`once let` is the reason a constructor in the standard library never does
-work: an object binds its input when it is made, and computes from it on
-the first question.
+`once let` supports the library style of binding input in a constructor
+and deferring expensive derived work until the first question.
 
 ## 13.14 Async successors
 
@@ -490,8 +496,8 @@ A successor that has to wait before it can build the new state is declared
   other action is refused only where a statement drops it, since its body
   would never run (Section 20.1); bound to a name and left alone, it is not.
 - **Cancelling is a decision.** `f.cancel()` discharges the obligation.
-  The program says in its text that the transition will not happen, so
-  there is nothing left to lose, and no `await` is needed just to observe
+  The program explicitly requests cancellation; the transition may already
+  have completed. No `await` is needed just to observe
   `Cancelled`. Forgetting the Future silently is still an error. This was
   the language owner's choice when the check was made complete (#754).
 
@@ -562,6 +568,6 @@ reachable only what its author named.
 In return:
 
 - an object never changes under the code that holds it;
-- a failed transition leaves nothing to roll back;
+- a failed transition leaves the receiver's fields unchanged;
 - a forgotten state change is a compile error;
 - every legal state change has a name the author chose.

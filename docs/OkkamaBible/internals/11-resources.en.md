@@ -195,3 +195,9 @@ memory, and the collector, which is not short of anything, does nothing.
 described 0.5.x
 
 ## 11.13 What is not promised
+
+## 11.8 async destroy
+
+described 0.7.10
+
+Taken out of the Bible in the 0.8.0 audit (a cost claim): the nine cleanup guards of #329 moved from `defer await` onto `async destroy`, "which costs no more than the deferred close it replaces".

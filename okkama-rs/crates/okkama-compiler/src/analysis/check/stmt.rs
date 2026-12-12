@@ -274,17 +274,18 @@ impl Checker<'_, '_> {
                 Flow::diverged(),
             );
         }
-        let ty = match &checked.ty {
+        let mut ty = match &checked.ty {
             Some(ty) => ty.clone(),
             None => {
                 self.error(value.span, "Expression does not produce a value");
                 Ty::Error
             }
         };
-        let local = self.declare(name, ty.clone(), false);
-        if declared.is_none() && matches!(checked.kind, ExprKind::BoundAction { .. }) {
-            self.unbounded.push(local);
+        // A written type is the boundary a bound action needs (§18.5, #1473).
+        if declared.is_some() {
+            ty.write_actions();
         }
+        let local = self.declare(name, ty.clone(), false);
         if once {
             self.check_once(&checked, name.span, mark);
             self.once_locals.push(local);

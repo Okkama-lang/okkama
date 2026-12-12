@@ -3052,3 +3052,52 @@ async test "a database by URL checks the certificate's dates on the clock it is 
     // Under TLS 1.3 the server may finish before the client refuses.
     test.ok(served == "8" || served == "refused");
 }
+
+test "credentials hold a user and, when given, a password that is asked for only once needed" {
+    let bare is PostgresCredentials = PostgresCredentials("app");
+    test.ok(!bare.has_password());
+    test.throws(DbFailure) {
+        bare.password();
+    };
+    let full = PostgresCredentials("app", SecretBytes(Utf8Encoded("secret").bytes()));
+    test.ok(full.has_password());
+    test.throws(InvalidPostgresOptions) {
+        PostgresCredentials("");
+    };
+}
+
+hidden object PgPlainTestServer {
+    has listener is TcpListener;
+
+    PgPlainTestServer(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is int {
+        let accepted = await listener.connection();
+        defer accepted.close();
+        let heard = await accepted.input().bytes(16);
+        await accepted.output().write(heard);
+        heard.size();
+    }
+}
+
+async test "a TCP transport joins the server's two directions and carries a cancel route" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = PgPlainTestServer(listener);
+    let serve is async () is int = server.serve;
+    let serving = spawn serve();
+    let transporting is PostgresTransporting = PostgresTcp(
+        IpEndpoint(address: IpAddress("127.0.0.1"), port: listener::Local::port)
+    );
+    let transport is PgTransport = await transporting.transport();
+    let route is PgCancelRoute = transport.cancel_route();
+    test.ok(route.routed());
+    await transport.output().write([1.byte(), 2.byte(), 3.byte()]);
+    test.is(await transport.input().bytes(16), [1.byte(), 2.byte(), 3.byte()]);
+    test.is(await serving, 3);
+    test.ok(!transport.closed());
+    transport.close();
+    test.ok(transport.closed());
+}

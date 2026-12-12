@@ -1698,6 +1698,7 @@ impl<'a> Registry<'a> {
                     is_async: *is_async,
                     params: resolved,
                     result,
+                    written: true,
                 }))
             }
             ast::TypeKind::Nested { owner, name } => {

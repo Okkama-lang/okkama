@@ -1,5 +1,9 @@
 module io/stream v1.0.0;
 
+import "runtime/buffer" take BufferState, buffer_state_create, buffer_state_read,
+    buffer_state_append, buffer_state_bytes, buffer_state_closed, buffer_state_close,
+    TextBufferState, text_buffer_create, text_buffer_append, text_buffer_text;
+
 // The roles every byte and text stream of std plays: Reading and Writing for
 // bytes, AsyncReading and AsyncWriting for streams that wait, ReadingText and
 // WritingText for text, ByteSource for something that has bytes, and Closing.
@@ -102,3 +106,144 @@ enum IncompleteWrite is Error = (after(written is int));
 
 // A read limit below one.
 enum InvalidReadLimit is Error = (limit(value is int));
+
+// A store that plays the synchronous roles of this module, for the tests below.
+hidden object StreamProbe does ByteSource, Writing, Reading, Closing, WritingText, ReadingText {
+    has held is BufferState;
+    has text is TextBufferState;
+
+    StreamProbe() {
+        held = buffer_state_create([]);
+        text = text_buffer_create();
+    }
+
+    bytes() is @byte {
+        buffer_state_bytes(held);
+    }
+
+    write(source is ByteSource) is void {
+        self.write(source.bytes());
+    }
+
+    write(bytes is @byte) is void {
+        buffer_state_append(held, bytes);
+    }
+
+    flush() is void {
+        buffer_state_append(held, [byte(255)]);
+    }
+
+    bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        buffer_state_read(held, limit);
+    }
+
+    write(values is ...string) is void {
+        for values... -> part {
+            text_buffer_append(text, part);
+        }
+    }
+
+    writeln(values is ...string) is void {
+        for values... -> part {
+            text_buffer_append(text, part);
+        }
+        text_buffer_append(text, "\n");
+    }
+
+    line() is string {
+        text_buffer_text(text);
+    }
+
+    content() is string {
+        text_buffer_text(text);
+    }
+
+    closed() is bool {
+        buffer_state_closed(held);
+    }
+
+    close() is void {
+        buffer_state_close(held);
+    }
+}
+
+// A store that plays the asynchronous roles.
+hidden object AsyncProbe does AsyncReading, AsyncWriting {
+    has held is BufferState;
+
+    AsyncProbe() {
+        held = buffer_state_create([]);
+    }
+
+    async bytes(limit is int) is @byte {
+        buffer_state_read(held, limit);
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        buffer_state_append(held, bytes);
+        self;
+    }
+}
+
+test "the byte roles move bytes between a source, a writing and a reading" {
+    let store = StreamProbe();
+    let writing is Writing = store;
+    writing.write([byte(1), byte(2), byte(3)]);
+    let copy = StreamProbe();
+    let copying is Writing = copy;
+    let source is ByteSource = store;
+    copying.write(source);
+    copying.flush();
+    test.is(copy.bytes(), [byte(1), byte(2), byte(3), byte(255)]);
+    let reading is Reading = store;
+    test.is(reading.bytes(2), [byte(1), byte(2)]);
+    test.is(reading.bytes(5), [byte(3)]);
+    test.is(
+        try {
+            reading.bytes(0).size();
+        }
+        catch InvalidReadLimit.limit(value) {
+            value - 1;
+        },
+        -1
+    );
+    test.is(
+        try {
+            throw IncompleteWrite.after(2);
+        }
+        catch IncompleteWrite.after(written) {
+            written;
+        },
+        2
+    );
+}
+
+async test "the async roles read and write like the sync ones and chain" {
+    let store = AsyncProbe();
+    let writing is AsyncWriting = store;
+    let chained = await writing.write([byte(4), byte(5)]);
+    await chained.write([byte(6)]);
+    let reading is AsyncReading = store;
+    test.is(await reading.bytes(2), [byte(4), byte(5)]);
+    test.is(await reading.bytes(9), [byte(6)]);
+}
+
+test "a Closing closes once and reports it; text roles write and read strings" {
+    let probe = StreamProbe();
+    let closing is Closing = probe;
+    test.ok(!closing.closed());
+    closing.close();
+    closing.close();
+    test.ok(closing.closed());
+    let text = StreamProbe();
+    let writing is WritingText = text;
+    writing.write("ab", "c");
+    writing.writeln("d");
+    let reading is ReadingText = text;
+    test.is(reading.content(), "abcd\n");
+}

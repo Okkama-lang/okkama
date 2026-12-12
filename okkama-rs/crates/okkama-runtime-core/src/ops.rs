@@ -557,7 +557,10 @@ pub fn array_lookup(array: &Value, index: &IntValue) -> Result<Option<Value>> {
 }
 
 pub fn array_get(array: &Value, index: &IntValue) -> Result<Value> {
-    array_lookup(array, index)?.ok_or_else(|| trap("Array index out of bounds"))
+    match array_lookup(array, index)? {
+        Some(value) => Ok(value),
+        None => Err(trap(crate::failure::array_index_message(index, ArrayHeap.array(array)?.len()))),
+    }
 }
 
 pub fn builder_range(builder: &Value, start: &IntValue, end: &IntValue, inclusive: bool) -> Result<Value> {

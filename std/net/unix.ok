@@ -10,6 +10,8 @@ module net/unix v1.0.0;
 //     address.string(); // "run/service.sock"
 
 import "fs/path" take Path;
+import "fs/temp" take TemporaryDirectory;
+import "fs/directory" take Directory;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "io/stream" take AsyncReading, AsyncWriting, ByteSource, InvalidReadLimit;
 import "net/stream" take ConnectionEndpoints;
@@ -436,4 +438,84 @@ object UnixListener {
 
 test "Unix unsupported diagnostic is stable" {
     test.is(UnixSocketsUnsupported.unsupported.text(), "UnixSocketsUnsupported.unsupported");
+}
+
+async test "a connected pair carries bytes both ways and closes once" {
+    let pair is UnixPair = await UnixPaired().result();
+    let left is UnixConnection = pair.first();
+    let right = pair.second();
+    test.ok(!left.endpoints().local_endpoint().named());
+    let writing is UnixWriting = UnixWriting(left);
+    await writing.write([byte(1), byte(2)]);
+    let reading is UnixReading = UnixReading(right);
+    test.is(await reading.bytes(8), [byte(1), byte(2)]);
+    await right.output().write([byte(3)]);
+    test.is(await left.input().bytes(8), [byte(3)]);
+    test.throws(InvalidReadLimit) {
+        await reading.bytes(0);
+    };
+    left.close();
+    left.close();
+    test.ok(left.closed());
+    test.throws(NetworkClosed) {
+        await writing.write([byte(4)]);
+    };
+    right.close();
+}
+
+async test "a listener on a path accepts the connection a client makes" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "net-unix-test-");
+    let address = UnixAddress(scratch.path().child("s.sock"));
+    test.is(address.string(), address.path().string());
+    let listening is UnixListening = UnixListening(local: address, backlog: 4);
+    let listener is UnixListener = await listening.listener();
+    test.ok(listener.local_address().string().ends_with("/s.sock"));
+    let accepted = listener.connection();
+    let connecting is UnixConnecting = UnixConnecting(address);
+    let client = await connecting.connection();
+    let server = await accepted;
+    test.ok(client.endpoints().remote_endpoint().named());
+    test.ok(client.endpoints().remote_endpoint().address().string().ends_with("/s.sock"));
+    await client.output().write([byte(9)]);
+    test.is(await server.input().bytes(4), [byte(9)]);
+    client.close();
+    server.close();
+    listener.close();
+    test.ok(listener.closed());
+    scratch.close();
+}
+
+async test "connecting where nothing listens is a failure; an unnamed endpoint has no address" {
+    let missing = UnixConnecting(UnixAddress(Path("/okkama/no/such/socket")));
+    test.ok(try {
+        await missing.connection();
+        false;
+    }
+    catch error is Error {
+        true;
+    });
+    let unnamed is UnixEndpoint = UnixEndpoint();
+    test.ok(!unnamed.named());
+    test.throws(InvalidArgument) {
+        unnamed.address();
+    };
+    test.ok(UnixEndpoint(UnixAddress(Path("/a/b"))).named());
+    test.throws(InvalidArgument) {
+        UnixAddress(Path("/" + "a".repeat(300)));
+    };
+    let failure = try {
+        await network.unix_connect(Utf8Encoded("/okkama/no/such/socket").bytes());
+        panic "nothing listens there";
+    }
+    catch caught is NativeFailure {
+        caught;
+    };
+    let wrapped is UnixError = UnixError(operation: NetworkOperation.connecting, failure: failure);
+    test.ok(wrapped.applicable());
+    test.ok(try {
+        throw wrapped.error();
+    }
+    catch error is Error {
+        true;
+    });
 }

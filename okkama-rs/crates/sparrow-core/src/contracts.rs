@@ -89,6 +89,9 @@ fn contract(intrinsic: Intrinsic) -> Contract {
         IntMin | IntMax => (false, "II", 'I'),
         IntClamp => (false, "III", 'I'),
         TestText | TestBytes => (false, "PP", '-'),
+        // #1475: a role reference and the action's name; an action value.
+        ObjectReady => (false, "PP", '-'),
+        ClosureReady => (false, "P", '-'),
     };
     Contract { asynchronous, params, result }
 }

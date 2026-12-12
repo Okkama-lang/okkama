@@ -975,3 +975,23 @@ async test "a host's addresses are staggered on the clock the caller gives" {
     test.is(clock.waits().size(), 1);
     test.is(clock.waits()[0] == Duration(seconds: rat(250, 1000)), true);
 }
+
+async test "a race connects to the first address that answers" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let port = listener::Local::port;
+    let accepting is async () is TcpConnection = listener.connection;
+    let served = spawn accepting();
+    let live = IpEndpoint(address: IpAddress("127.0.0.1"), port: port);
+    let race is TcpEndpointRace = TcpEndpointRace(
+        origins: [live],
+        options: TcpOptions(),
+        delay: Duration(seconds: rat(250, 1000)),
+        clock: SystemClock()
+    );
+    let connection = await race.connection();
+    defer connection.close();
+    let peer = await served;
+    defer peer.close();
+    test.is(connection.endpoints().remote_endpoint()::Parts::port, port);
+}

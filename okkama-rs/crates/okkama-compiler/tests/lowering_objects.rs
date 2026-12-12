@@ -431,6 +431,65 @@ fn an_escaping_self_is_pending_until_its_constructor_returns() {
     }
 }
 
+/// #1475 (Bible 12.10): through a role or a bound action, an unfinished receiver is refused before the
+/// arguments, as at a direct call: the role call asks `okkama.object.ready` (its action's name), the call of an
+/// action value `okkama.closure.ready`, whose helpers are the functions of the bound actions it checks.
+#[test]
+fn a_call_through_a_role_or_an_action_value_checks_the_receiver_before_its_arguments() {
+    let text = "
+module app v1.0.0;
+role R { read(value is int) is int; }
+object Echo { Echo(); value() is int { 1; } }
+object Node does R {
+    has child is Child;
+    Node() { child = Child(self); }
+    read(value is int) is int { value; }
+}
+object Child {
+    Child(n is Node) {
+        let r is R = n;
+        r.read(Echo().value());
+        let action is (int) is int = n.read;
+        action(Echo().value());
+    }
+}
+main() is int { Node(); 0; }
+";
+    let module = lower(text).unwrap_or_else(|error| panic!("{error}"));
+    ir::verify(&module).expect("lowering output verifies");
+    let child = function(&module, "Child.new#0");
+    let at = |needle: &str, from: usize| from + child[from..].find(needle).unwrap_or_else(|| panic!("{needle} in {child}"));
+    let role_ready = at("okkama.object.ready", 0);
+    let first_argument = at("@Echo.value", 0);
+    let role_call = at("call.role", 0);
+    assert!(role_ready < first_argument && first_argument < role_call, "{child}");
+    let closure_ready = at("okkama.closure.ready", role_call);
+    let second_argument = at("@Echo.value", role_call);
+    let value_call = at("call.fn", role_call);
+    assert!(closure_ready < second_argument && second_argument < value_call, "{child}");
+    assert!(child.contains("\"read\""), "{child}");
+    // The closure check knows `Node.read` as a bound action.
+    let ready = module.functions.iter().find(|function| {
+        function.attrs.iter().any(|attr| matches!(attr, ir::Attr::Intrinsic { name, .. } if name == "okkama.closure.ready"))
+    }).expect("okkama.closure.ready");
+    let helpers: Vec<&str> = ready.intrinsic_helpers().iter().map(|func| module.functions[func.0].symbol.as_str()).collect();
+    assert_eq!(helpers, ["Node.read"]);
+    // Where no unfinished object can be reached, nothing is checked: without a constructor that hands out
+    // `self`, and with one whose object does not do the role and has no bound action taken.
+    for (escaping, made) in [("", ""), ("object Up { has down is Down; Up() { down = Down(up: self); } } object Down { has up is Up; Down(:up); }", "Up();")] {
+        let plain = lower(&format!("
+module app v1.0.0;
+role R {{ read(value is int) is int; }}
+object Node does R {{ Node(); read(value is int) is int {{ value; }} }}
+{escaping}
+main() is int {{ {made} let r is R = Node(); let action is (int) is int = Node().read; r.read(1) + action(2); }}
+")).unwrap_or_else(|error| panic!("{error}"));
+        ir::verify(&plain).expect("lowering output verifies");
+        let listing = function(&plain, "main");
+        assert!(!listing.contains(".ready"), "{listing}");
+    }
+}
+
 /// #970: a spread is not converted, so it fits a `...string` tail only as an
 /// `@string`. A sole constructor of the right shape used to take a `...any` or
 /// `...int` spread anyway and lowering built invalid IR; now the checker

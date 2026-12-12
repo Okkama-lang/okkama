@@ -1,0 +1,22 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Link = (end, via(node is Node));
+
+object Node {
+    has link is Link;
+
+    Node() {
+        link = Link.via(self);
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let looped = Node();
+    out.writeln("before");
+    let m = [looped: 1];
+    out.writeln(m.size().string());
+    0;
+}

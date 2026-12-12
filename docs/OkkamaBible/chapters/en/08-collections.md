@@ -4,7 +4,7 @@ Okkama has three built-in collections — arrays, maps and ranges — and the
 standard library adds lists, sets, deques, heaps and lazy views on top of
 them. All of them are immutable. That single fact decides most of this
 chapter: how collections are built, how they are changed, what they cost and
-what is still missing.
+what they leave out.
 
 ## 8.1 Arrays
 
@@ -68,9 +68,11 @@ annotation (Chapter 4).
 
 Arrays compare deeply: two arrays are equal when they have the same length
 and equal elements in the same order. Maps compare by keys and values,
-ranges by their bounds and kind, objects by type and *all* fields. Comparing
+ranges by their bounds and kind, objects by type and ordinary fields (excluding `once let` caches). Comparing
 values of different categories is an error, not `false` — the same rule as
-`1 == 1.0` in Chapter 5.
+`1 == 1.0` in Chapter 5. Values of a role type do not compare, and neither
+does a collection that holds them; `contains`, `index_of` and array `-`
+follow the same rule (Section 4.7).
 
 ## 8.2 Functional operations
 
@@ -86,8 +88,9 @@ let total = squares.reduce(0) -> sum, n { sum + n; };
 
 The block after `->` names its bindings and computes one value. For a map,
 `map` and `filter` bind `key, value`, and `reduce` binds `accumulator, key,
-value`. The operations are **eager**: each produces a complete array (or, for
-`filter` on a map, a map). They visit elements in order — maps in sorted key
+value`. The operations are **eager**: `map` produces a complete array, `filter` an
+array (or a map when its source is a map), and `reduce` the final accumulator.
+They visit elements in order — maps in sorted key
 order — exactly once, and the first failure inside a block stops the
 operation.
 
@@ -110,13 +113,18 @@ string `"apple"`; `[apple: 5]` would use the value of a variable named
 turn a variable into a string or the other way round.
 
 Keys are scalar values — integers, strings, booleans and the other scalar
-categories, except `byte` and `any` — or value objects. A `rat` key is its
-exact value: `rat(1, 2)` and `2 / 4` are one key (since 0.4.2). Value objects
-are objects whose fields are all scalars, enums or such objects, with no
-`destroy`. Because objects are
+categories, except `byte` and `any` — enums, variants and value objects. A
+`rat` key is its exact value: `rat(1, 2)` and `2 / 4` are one key (since
+0.4.2). A variant is a key when every payload of every case is a valid key component (`byte` included),
+recursively: `[Reading.value(1): "one"]` and `%Maybe<int>:string` are maps,
+and a variant with an array in any case's payload cannot key one, not even
+through a case without a payload (issue #289, since 0.7.9). Value objects
+are objects whose fields are all scalars (`byte` included), enums, such
+variants or such objects, with no `destroy` and no caps. Because objects are
 immutable, an object key is its fields: two equal cards are one key, exactly
 as `==` says. The map keeps its keys **in sorted order** — objects field by
-field in declaration order. `keys()` and
+field in declaration order, variants by case in declaration order and then by
+payload. `keys()` and
 `values()` return arrays in that order, and every functional operation visits
 entries in it. Iteration order therefore never depends on hashing, insertion
 history or the memory layout of a run: the same program prints the same output
@@ -137,8 +145,11 @@ Okkama treats a repeated key in a literal as the mistake it nearly always is
 95]`.
 
 A lookup of a missing key is a runtime failure unless it has a fallback:
-`stock["kiwi"] else 0`. `has(key)` asks without looking up, and a `Maybe` is
-one `if` away when an action wants to return absence (Chapter 7).
+`stock["kiwi"] else 0`. The fallback may also fail in the program's own
+terms, `stock[name] else throw Shop.unknown(name)`, and an index takes the
+same forms (issue #1267, Section 10.6). `has(key)` asks without looking up,
+and a `Maybe` is one `if` away when an action wants to return absence
+(Chapter 7).
 
 A generic object can key a map by its own type parameter:
 `object Index<T> { has entries is %T:int; … }`. Such a `T` is a *key
@@ -166,7 +177,7 @@ element by element, or change one entry of a map?
 
 {{figure:persistent|Figure 8.1. A persistent list: a new version shares every node of the old one and adds one.}}
 
-The language's answer today has three parts.
+The language's answer has three parts.
 
 1. **Build in one step when possible.** `map`, `filter` and range expansion
    build complete arrays in one pass. Most collections in real programs are
@@ -180,13 +191,21 @@ The language's answer today has three parts.
    with successor actions; `let n = 1; n = 2;` is rejected. Scalar and
    collection locals cannot be rebound at all, which is why accumulation goes
    through `reduce` — or, in synchronous code, through a `Cell` from the std
-   module `cell`, the one
-   explicit mutable container, which the compiler keeps out of async actions
+   module `cell`, an
+   explicit mutable container for synchronous locals, which the compiler keeps out of async actions
    and object fields (issue #152).
 
-Use `+` and `-` to append array elements or set and remove map entries: `items + [item]`, `a + b + c`, `prices + ["fig": 90]`, `prices - ["pear": 0]`. A concatenation chain costs the size of its result. Inside `reduce`, a block that returns only `acc` or `acc + [item]` appends in amortized constant time; earlier observable values remain unchanged.
+Use `+` and `-` to append array elements or set and remove map entries:
+`items + [item]`, `a + b + c`, `prices + ["fig": 90]`, `prices - ["pear":
+0]`. Array `a - b` keeps the elements of `a` that equal no element of `b`, in
+their order, so `[3, 1, 2, 1] - [1]` is `[3, 2]`; map `m - n` removes the
+keys of `n`, whatever their values, and a key `m` does not have changes
+nothing. The operands keep their elements, as everywhere. Both work in a
+module constant too, `const REST = [1, 2] - [2];` (issue #1437, Chapter 19).
 
-One idiom still copies: it builds a new array with `map` at each step. Repeating it to grow a collection gives quadratic total work:
+One idiom rebuilds the whole array: it makes a new array with `map` at each
+step, and each step visits every element, so growing a collection this way
+does quadratic total work:
 
 ```okkama
 let following = (0..old.size() + 1).map() -> index {
@@ -271,7 +290,8 @@ order, so sorting by one key after another composes. Strings sort by code
 point, as `order()` compares them (Chapter 6), which puts `"B"` before
 `"a"`.
 
-There is no descending variant and no sort by a key function. Descending
+The builtin has no descending variant or key-function parameter. The library
+provides `SortedBy` in `collections/ordering` for a key function. With the builtin, descending
 order is `xs.ordering().reversed()`, and sorting by a key is an object that
 performs `Comparing` on that key — a small object with a name, in place of
 an anonymous comparator. This is the razor's trade again: one operation and
@@ -358,8 +378,9 @@ collection.
 {{example:08-library}}
 
 - **A `Deque` is the queue of a breadth-first search.** `first()` reads the
-  front, `tail()` drops it, and `suffix(n)` adds at the back. Each returns a
-  new deque, and adding at either end costs O(1) amortized. The search moves
+  front, `tail()` drops it, and `suffix(n)` adds at the back. `tail()` and `suffix(n)` return
+  new deques; `first()` returns an element. Adding at either end costs O(1)
+  amortized along a linear chain of returned versions. The search moves
   forward by rebinding `search` to its successor (Section 13.5), and nothing
   else in it changes.
 - **An `OrderedSet` remembers what was reached.** `membership` answers in
@@ -382,14 +403,12 @@ combinatorial cursors. Each is an object that does some of `Iterating`,
 `Sizing` and `Sequencing`, so `for`, `reduce` and the other operations of
 Section 8.2 accept it as they accept an array.
 
-One wart shows in the example. `addition` on a set returns the role
-`Set<T>`, and the role cannot also promise `Iterating<T>`, because roles do
-not compose yet. A set that has gone through `addition` can answer
-`membership` and `size`, but `for` cannot walk it without a cast that the
-language does not have. The example keeps the order in an array of its own.
-The fix belongs to the language (role composition) or to the library (an
-`addition` that returns the concrete set). It is listed with the other gaps
-in Chapter 27.
+`addition` on a set returns the role `Set<T>`, which offers `cursor`,
+`membership` and `size`. Roles do not include other roles, but `for` can narrow
+a role exposing `cursor() is Cursor<T>` to `Iterating<T>`, checked at run
+time (Section 14.4). The standard set implementations perform both roles,
+so their `addition` results can be iterated. The example keeps a separate
+array to record its traversal order explicitly.
 
 ## 8.12 Okkama among other languages
 
@@ -423,7 +442,8 @@ mutable collection beside them to fall back on.
 
 ## 8.13 Limits
 
-- **What still copies.** The `map()` idiom and `a + b` of two large arrays cost the full result.
-- **A large map’s first update costs a copy.** Subsequent updates can be cheaper; do not assume every update has the same cost.
+- **Growing with `map` is quadratic.** The `map()` idiom of Section 8.5
+  visits every element at each step; grow with `+`, `reduce` or a library
+  collection instead.
 - **`ordering()` needs `import "compare" take Comparing;`**, even for
   numbers and strings; the compiler names the missing import (issue #233).

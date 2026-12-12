@@ -255,7 +255,28 @@ pub(super) struct Ctx<'r, 'a> {
     /// `destroy`, не plain ещё до его специализации.
     decl_plain_roles: Vec<bool>,
     decl_plain_objects: Vec<bool>,
+    /// Some constructor of the program hands out `self` (§11.4, #271): a call
+    /// through a role or an action value may then reach an unfinished object,
+    /// and is checked before its arguments (#1475).
+    pub pending_receivers: bool,
+    /// The roles some such object declares: a call through another role
+    /// cannot reach an unfinished object (#1475).
+    pub pending_roles: std::collections::HashSet<DeclRole>,
+    /// Some body makes a bound action of such an object, or through such a
+    /// role: only then is a call of an action value checked (#1475).
+    pub pending_bound: bool,
+    /// Functions of the bound action values that carry a receiver which may be
+    /// unfinished (a method of an object with `$pending`, a bound role thunk):
+    /// the helpers of every `okkama.closure.ready` (#1475).
+    pub ready_closures: Vec<FuncId>,
 }
+
+/// The intrinsic that refuses a call through a role on an unfinished object,
+/// `(receiver, action name)`, before the call's arguments (#1475).
+pub(super) const OBJECT_READY: &str = "okkama.object.ready";
+/// The same for a call of an action value: its helpers are the functions of
+/// bound actions; any other closure passes (#1475).
+pub(super) const CLOSURE_READY: &str = "okkama.closure.ready";
 
 impl<'r, 'a> Ctx<'r, 'a> {
     pub fn new(reg: &'r Registry<'a>, bodies: &'r [thir::Body]) -> Self {
@@ -280,6 +301,22 @@ impl<'r, 'a> Ctx<'r, 'a> {
         let settles = reg.objects.iter().any(|object| object.destroy.is_some_and(|destroy| destroy.is_async));
         let decl_plain_roles = decl_plain_roles(reg);
         let decl_plain_objects = decl_plain_objects(reg, &decl_plain_roles);
+        let escaping: Vec<DeclObject> =
+            (0..reg.objects.len()).map(DeclObject).filter(|object| thir::escapes_self(bodies, *object)).collect();
+        let pending_receivers = !escaping.is_empty();
+        let pending_roles: std::collections::HashSet<DeclRole> = escaping
+            .iter()
+            .flat_map(|object| reg.objects[object.0].does.iter().map(|(role, _)| *role))
+            .collect();
+        let pending_bound = pending_receivers
+            && bodies.iter().any(|body| {
+                thir::first_expr(&body.block, &|expr| match &expr.kind {
+                    thir::ExprKind::BoundAction { object, .. } => escaping.contains(object),
+                    thir::ExprKind::BoundRoleAction { role, .. } => pending_roles.contains(role),
+                    _ => false,
+                })
+                .is_some()
+            });
         Ctx {
             reg,
             closures: Vec::new(),
@@ -317,6 +354,10 @@ impl<'r, 'a> Ctx<'r, 'a> {
             await_regions: Vec::new(),
             dynamic_async: false,
             once_checks: Vec::new(),
+            pending_receivers,
+            pending_roles,
+            pending_bound,
+            ready_closures: Vec::new(),
         }
     }
 

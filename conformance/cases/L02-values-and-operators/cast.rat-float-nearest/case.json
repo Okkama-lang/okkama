@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.cast.rat-float-nearest",
+  "title": "rat.float() is the nearest binary64, rounded once, ties to even",
+  "purpose": "The exact fraction is rounded once: a value just past a midpoint goes up, a midpoint keeps the even neighbour, subnormals and the largest float are reached exactly.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.CAST-METHODS",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1.0000000000000002\n1\n1.0000000000000004\n-1\n5e-324\n5e-324\n0\n1.7976931348623157e+308\n1.7976931348623157e+308\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.7",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "#1474"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1474 (rat.float() rounded to 34 decimal digits first, then to binary64)",
+    "expected_basis": "Bible 5.7: rat to float is the nearest binary64 to the exact fraction, rounded once, ties to even (IEEE 754 roundTiesToEven). Values checked with Python fractions.Fraction -> float, which rounds correctly."
+  },
+  "status": "mandatory"
+}

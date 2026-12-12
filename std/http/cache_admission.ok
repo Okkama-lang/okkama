@@ -15,6 +15,17 @@ import "io/stream" take Closing;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock, LockGuard;
+import "http/status" take Status;
+import "http/message" take Response;
+import "http/exchange" take ClientResponse, ExchangeDetails;
+import "http/header" take Headers;
+import "http/body" take ByteBody;
+import "http/version" take HttpVersion;
+import "http/cache_freshness" take CacheResponseTiming;
+import "net/ip" take IpAddress;
+import "net/stream" take ConnectionEndpoints;
+import "net/endpoint" take IpEndpoint;
+import "time/clock" take SystemClock;
 
 // Short-lived admission keys never contain wire credentials. A digest collision
 // can only serialize extra calls: cache identity/Vary checks remain independent.
@@ -301,4 +312,79 @@ object CacheValidatedEntry {
     revision() is int {
         revision;
     }
+}
+
+hidden object AdmissionTesting {
+    AdmissionTesting();
+
+    entry(url is string) is CachedHttpEntry {
+        let request = Request(url: url);
+        let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+            local: IpEndpoint(IpAddress("127.0.0.1"), 40000),
+            remote: IpEndpoint(IpAddress("127.0.0.1"), 80)
+        );
+        let clock = SystemClock();
+        let now = clock.monotonic_instant();
+        CachedHttpEntry(
+            request: request,
+            result: ClientResponse(
+                request: request,
+                response: Response(
+                    status: Status.ok,
+                    headers: Headers(),
+                    body: ByteBody([1.byte()])
+                ),
+                details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1)
+            ),
+            timing: CacheResponseTiming(clock.instant(), now, now),
+            bytes: [1.byte()],
+            trailers: Headers()
+        );
+    }
+}
+
+async test "requests for one URL share a slot, and what the first publishes the second sees" {
+    let testing = AdmissionTesting();
+    let admissions = CacheAdmissions();
+    let first = admissions.booking(Request(url: "http://example.test/a"));
+    let second = admissions.booking(Request(url: "http://example.test/a"));
+    let other = admissions.booking(Request(url: "http://example.test/b"));
+    test.is(admissions.size(), 2);
+    test.is(second.published().size(), 0);
+    let lease = CacheAdmissionLease(booking: first, guard: await first.guard());
+    lease.publish(testing.entry("http://example.test/a"), 3);
+    test.is(second.published().size(), 1);
+    test.is(second.published()[0].revision(), 3);
+    test.is(second.published()[0].entry().key(), "http://example.test/a");
+    test.is(other.published().size(), 0);
+    lease.close();
+    test.ok(lease.closed());
+    test.is(admissions.size(), 2);
+    second.close();
+    other.close();
+    test.is(admissions.size(), 0);
+    test.ok(second.closed());
+}
+
+async test "an anchor releases its leases unless they were retained, and too many keys are refused" {
+    let admissions = CacheAdmissions();
+    let booking = admissions.booking(Request(url: "http://example.test/a"));
+    let lease = CacheAdmissionLease(booking: booking, guard: await booking.guard());
+    let retained = Event();
+    retained.set();
+    CacheAdmissionAnchor(leases: [lease], retained: retained).close();
+    test.ok(!lease.closed());
+    CacheAdmissionAnchor(leases: [lease], retained: Event()).close();
+    test.ok(lease.closed());
+    test.is(admissions.size(), 0);
+    let held is @CacheAdmissionBooking = (0..256).map() -> index {
+        admissions.booking(Request(url: "http://example.test/" + index.string()));
+    };
+    test.throws(CacheAdmissionExceeded) {
+        admissions.booking(Request(url: "http://example.test/one-more"));
+    };
+    for held -> each {
+        each.close();
+    }
+    test.is(admissions.size(), 0);
 }

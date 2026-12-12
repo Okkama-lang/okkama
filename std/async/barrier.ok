@@ -126,3 +126,30 @@ async test "a barrier releases every party with its arrival index" {
         -1
     );
 }
+
+async test "a barrier state is an immutable observation of its generation" {
+    let barrier = Barrier(parties: 3);
+    let before is BarrierState = barrier.state();
+    let arrive is async () is int = barrier.wait;
+    let waiting = spawn arrive();
+    let during is BarrierState = barrier.state();
+    test.is(before.waiters(), 0);
+    test.is(during.waiters(), 1);
+    test.is(during.parties(), 3);
+    test.is(during.generation(), 0);
+    test.ok(!during.broken());
+    barrier.abort();
+    let broken is BarrierState = barrier.state();
+    test.ok(broken.broken());
+    test.ok(!during.broken());
+    test.is(
+        try {
+            await waiting;
+            "released";
+        }
+        catch error is BrokenBarrier {
+            "broken";
+        },
+        "broken"
+    );
+}

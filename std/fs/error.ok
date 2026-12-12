@@ -1,5 +1,7 @@
 module fs/error v1.0.0;
 
+import "runtime/fs" take lstat, path_encode;
+
 // Everything that goes wrong with a file, a directory or a path is a
 // FileError; the cases about one path carry it.
 //
@@ -76,4 +78,27 @@ object FileFailure {
             FileError.failed(code, failure.message());
         }
     }
+}
+
+test "a native failure becomes the FileError it means, naming the path when it has one" {
+    let failure = try {
+        lstat(path_encode("/definitely/not/here/okkama"));
+        panic "the path must not exist";
+    }
+    catch caught is NativeFailure {
+        caught;
+    };
+    let named is FileFailure = FileFailure(failure: failure, path: "x/y");
+    test.ok(try {
+        throw named.error();
+    }
+    catch FileError.not_found(path) {
+        path == "x/y";
+    });
+    test.ok(try {
+        throw FileFailure(failure).error();
+    }
+    catch FileError.not_found(path) {
+        path == "";
+    });
 }

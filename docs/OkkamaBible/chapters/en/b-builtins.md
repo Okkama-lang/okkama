@@ -4,8 +4,8 @@ The values of the built-in types answer a fixed set of actions without any
 import. This appendix lists them as the compiler of this release knows them
 (its table of builtin signatures). "Same" in a parameter list means a value
 of the receiver's own type; `T`, `K` and `V` are an array's element type and
-a map's key and value types. Two actions need a standard role in scope,
-because their result is that role's type: `order(other)` returns the `Order`
+a map's key and value types. Two actions need a standard declaration in scope,
+because their result names it: `order(other)` returns the `Order`
 of the module `compare` (import `Order`), and an array's `cursor()` returns
 the `Cursor<T>` of `collections/iteration` (import `Cursor`). Without the
 import the compiler names the import to add (issue #952).
@@ -30,7 +30,7 @@ import the compiler names the import to add (issue #952).
 | `char()` | the code point | — | — | — |
 | `string()` | canonical text | canonical text | `1/3`, or `3` | shortest round-trip text |
 
-`float` has eleven more, each giving a `float`: `floor()`, `ceil()`,
+`float` has twelve more, each giving a `float`: `floor()`, `ceil()`,
 `round()` (half away from zero), `trunc()`, `exp()`, `ln()`, `log2()`,
 `log10()`, `sin()`, `cos()` and `tan()`, and `atan2(other)`, the angle of
 the point `(self, other)`. `finite()` and `nan()` answer a `bool`; for an
@@ -44,10 +44,12 @@ an `int` and 8 for a `byte` (Section 5.3): `bit_count()`,
 receiver's type.
 
 Operators on numbers: `+`, `-`, `*` and `%` keep the category, two `byte`s
-give an `int`, and `/` on two `int`s gives a `rat`. `==`, `!=`, `<`, `<=`,
+give an `int`, and `/` on two `int`s or two `byte`s gives a `rat`.
+`==`, `!=`, `<`, `<=`,
 `>` and `>=` compare two values of one category. `&`, `|`, `^`, `~`, `<<`,
-`>>` and `>>>` work on `int` and `byte`. Mixing categories is a compile-time
-error everywhere.
+`>>` and `>>>` work on `int` and `byte`. A shift count is always an `int`,
+including for a `byte` receiver; elsewhere
+these operators require matching categories.
 
 ## B.2 `bool` and `char`
 
@@ -109,6 +111,11 @@ an array literal: `[0, 2..=4]`. An array cast converts every element:
 positional values and spreads, and fail on the first element that does not
 convert.
 
+`contains`, `index_of` and `-` compare with `==`, so they take only elements
+that compare: on an array of a role, or of anything that holds a role, `any`
+or a cap, they are refused at compile time, as `==` is (`Cannot compare R
+and R: R is a role`, Section 4.7).
+
 ## B.5 Maps `%K:V`
 
 | Action | Result | Meaning |
@@ -135,10 +142,12 @@ The value is reached only through `await` (Chapter 20).
 
 ## B.7 Conversion functions
 
-Five conversions are also written as functions: `int(x)`, `byte(x)`,
+Five builtin scalar conversions are also written as functions: `int(x)`, `byte(x)`,
 `float(x)`, `string(x)` and `char(n)` mean `x.int()`, `x.byte()`,
 `x.float()`, `x.string()` and `n.char()`, and the functions also accept a
-value that already has the target type (`string("s")`, `char('a')`), where
-the method does not exist. `rat(numerator, denominator)`
+value that already has the target type (`string("s")`, `char('a')`), including
+`char('a')` even though `char.char()` does not exist. These functions accept
+only the builtin scalar source types allowed for that conversion; they do
+not dispatch to an object's action with the same name. `rat(numerator, denominator)`
 takes two integers and makes the reduced fraction; a single argument is an
 error, and `x.rat()` converts one value.

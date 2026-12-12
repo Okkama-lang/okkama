@@ -12,7 +12,7 @@ import "terminal/capability" take TerminalSize;
 import "terminal/error" take TerminalUnavailable, TerminalProblem, TerminalClosed;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "runtime/application" take TerminalResizeState, terminal_resize_next, terminal_resize_closed,
-    terminal_resize_close;
+    terminal_resize_close, terminal_resize_open, terminal_standard, terminal_close;
 import "async/atomic" take Atomic;
 import "async/lock" take Lock;
 import "io/stream" take Closing;
@@ -258,4 +258,32 @@ async test "resizes report the first geometry, then each change, until closed" {
     test.throws(TerminalClosed) {
         await resizes.size();
     };
+}
+
+test "the screen and resize roles are what a terminal session or a fake performs" {
+    let recording = RecordedScreen();
+    let applying is TerminalScreenApplying = recording;
+    applying.clear(ClearRegion.screen);
+    test.is(recording.calls().size(), 1);
+    let scripted = ScriptedResizes();
+    let opening is TerminalResizeOpening = scripted;
+    test.ok(!opening.closed());
+}
+
+async test "a resize reader is the runtime's resize state and closes once" {
+    let state = await terminal_standard(1);
+    let opened = try {
+        Maybe.some(await terminal_resize_open(state));
+    }
+    catch failure is NativeFailure {
+        Maybe<TerminalResizeState>.none;
+    };
+    if opened != Maybe<TerminalResizeState>.none {
+        let reader is TerminalResizeReader = TerminalResizeReader(opened else panic "opened");
+        let reading is TerminalResizeReading = reader;
+        test.ok(!reading.closed());
+        reading.close();
+        test.ok(reading.closed());
+    }
+    terminal_close(state);
 }

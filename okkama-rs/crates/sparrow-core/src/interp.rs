@@ -636,6 +636,14 @@ fn trap(ctx: *mut Ctx, message: &str) {
     }
 }
 
+/// `arr.get` outside the array: the failure names the index and the length (#1470, what `rt_index_trap` makes).
+#[cold]
+#[inline(never)]
+fn index_trap(ctx: *mut Ctx, index: Word, length: u64) {
+    let message = crate::texts::array_index(unsafe { &(*(*ctx).runtime).heap }, index, length);
+    trap(ctx, &message);
+}
+
 /// The failure or stop of the innermost activation at `pc`, as the JIT's `check` after each instruction that may
 /// fail: each activation the failure reaches is recorded (once, at the instruction it is at), then the first
 /// handler covering that instruction takes it — the activations above it are left, the status is OK again, the
@@ -972,7 +980,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     jump_then!(found, dst.0, element(ctx, array, header, position, matches!(prep[pc], Prep::Bytes)));
                 }
                 if !inside {
-                    trap(ctx, crate::texts::ARRAY_INDEX);
+                    index_trap(ctx, index, header >> 32);
                     fail!();
                 }
                 set!(dst.0, element(ctx, array, header, position, matches!(prep[pc], Prep::Bytes)));

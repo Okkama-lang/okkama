@@ -19,6 +19,11 @@ compares stdout plus a final "exit N" line with examples/NAME.expected (for
 NAME-rejected, the compiler's diagnostic on stderr; NAME-tests runs as a test
 suite with -t);
 OKKAMA_BIBLE_CHECK_FILTER limits --check to example names containing that text.
+An example with examples/NAME.pending shows the intended output of a rule whose fix
+has not landed; --check skips it and names the issue the file gives (the owner's rule
+of 2026-12-12: the book states the intended behaviour, never a defect's output).
+OKKAMA_BIBLE_VERSION names the release the edition describes (the PDF title, the std
+index) when it differs from what OKKAMA reports (0.8.0 ships the code of 0.7.10).
 OKKAMA_BIBLE_RUNNER supplies an isolated command runner in place of the macOS cage
 (for example, a wrapper launching a bounded Docker container).
 --stats prints characters and pages (2,500 characters) per chapter;
@@ -90,11 +95,18 @@ def builtins_table(language):
     return "\n".join(lines)
 
 
+def edition_version():
+    """The release this edition describes: OKKAMA_BIBLE_VERSION, else what OKKAMA reports."""
+    if named := os.environ.get("OKKAMA_BIBLE_VERSION"):
+        return named
+    return subprocess.run([OKKAMA, "--version"], capture_output=True, text=True, timeout=30).stdout.split()[-1]
+
+
 def std_index_refresh():
     """data/std-index.json from `okkama man`: the public std modules by area."""
     text = subprocess.run([OKKAMA, "man", "--format", "markdown", "--no-pager"], capture_output=True, text=True,
                           timeout=120, env={**os.environ, "OKKAMA_STDLIB_DIR": STDLIB}, check=True).stdout
-    version = subprocess.run([OKKAMA, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+    version = f"okkama {edition_version()}"
     areas, area = {}, "top level"
     for line in text.splitlines():
         if line.startswith("## "):
@@ -202,6 +214,10 @@ def check():
             continue
         stem = name[:-3]
         if os.environ.get("OKKAMA_BIBLE_CHECK_FILTER", "") not in stem:
+            continue
+        pending_path = os.path.join(examples, stem + ".pending")
+        if os.path.exists(pending_path):
+            print(f"{stem}: skipped, pending {open(pending_path).read().strip()}")
             continue
         expected_path = os.path.join(examples, stem + ".expected")
         expected = open(expected_path).read().rstrip("\n").splitlines() if os.path.exists(expected_path) else None
@@ -319,7 +335,7 @@ def pdf():
     work = os.path.join(HERE, "pdf", "work")
     os.makedirs(work, exist_ok=True)
     cache = {}
-    version = subprocess.run([OKKAMA, "--version"], capture_output=True, text=True).stdout.split()[-1]
+    version = edition_version()
 
     def docker(script):
         subprocess.run(["docker", "run", "--rm", "-v", f"{HERE}:/book", "okkama-bible-pdf", "sh", "-c", script],

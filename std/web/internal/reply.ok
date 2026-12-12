@@ -226,3 +226,41 @@ test "only representation statuses carry bodies" {
         BodyStatus(Status.switching_protocols);
     };
 }
+
+test "an empty reply frames itself; a 204 has no framing at all" {
+    let empty is EmptyReplyResponse = EmptyReplyResponse(status: Status.ok, headers: Headers());
+    test.is(empty.response()::Head::headers.first(HeaderName("Content-Length")), "0");
+    let bare = EmptyReplyResponse(status: Status.no_content, headers: Headers()).response();
+    test.is(bare::Head::headers.entries().size(), 0);
+}
+
+test "an opened reply keeps its body and frames it by the fields it was given" {
+    let body = ByteBody([104.byte(), 105.byte()]);
+    let fields is OpenedReplyFields = OpenedReplyFields(media: "text/plain", body: body);
+    test.is(fields.fields().size(), 2);
+    let opened is OpenedReplyResponse = OpenedReplyResponse(
+        status: Status.ok,
+        fixed: fields.fields(),
+        body: body,
+        headers: Headers(Header(name: "X-Trace", value: "a"))
+    );
+    let response = opened.response();
+    test.is(response::Head::headers.first(HeaderName("Content-Length")), "2");
+    test.is(response::Head::headers.entries().size(), 3);
+    test.throws(InvalidReply) {
+        OpenedReplyResponse(
+            status: Status.no_content,
+            fixed: [],
+            body: body,
+            headers: Headers()
+        );
+    };
+}
+
+test "a reply media type is kept as written or refused" {
+    let media is ReplyMediaType = ReplyMediaType("text/plain; charset=utf-8");
+    test.is(media.string(), "text/plain; charset=utf-8");
+    test.throws(InvalidReply) {
+        ReplyMediaType("not a media type");
+    };
+}

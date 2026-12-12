@@ -1,0 +1,16 @@
+module app;
+
+// The trap helper runs for a failure whose text is a constant of the code: here a failed `confirm` ends the
+// program (#1470: the bounds failure of main.ok has a helper of its own, which names the index and the length).
+object Gate {
+    Gate();
+    pass(n is int) is int {
+        confirm n > 0;
+        n;
+    }
+}
+
+main() is int {
+    Gate().pass(0);
+    0;
+}

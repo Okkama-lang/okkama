@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object A {
+    A();
+    cap card {
+        x is int { 1; }
+    }
+}
+
+main() is int {
+    let v = A()::card;
+    Stdout().writeln(v::x.string());
+    0;
+}

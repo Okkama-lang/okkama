@@ -11,6 +11,7 @@ import "io/stream" take AsyncReading, AsyncWriting, ByteSource, Closing, Invalid
 import "io/decorators" take ByteSnapshot;
 import "encoding/utf" take Utf8Encoded;
 import "runtime/network" as network;
+import "runtime/net" take ip_parse;
 import "net/failure" take NetworkClosed, NetworkError, NetworkOperation, NetworkFailure,
     NetworkFailureKind;
 import "net/endpoint" take IpEndpoint;
@@ -538,4 +539,77 @@ test "connection endpoint observations preserve direction" {
     );
     test.is(endpoints.local_endpoint(), "local");
     test.is(endpoints.remote_endpoint(), "remote");
+}
+
+async test "a loopback connection carries bytes, half-closes and closes once" {
+    let bound = network.tcp_bound(ip_parse(1, "127.0.0.1", 0), "", false, false);
+    network.tcp_start_listening(bound, 4);
+    let port = Number(network.tcp_listener_endpoint(bound)[1]).int();
+    let accepting = network.tcp_accept(bound, false, false);
+    let client = StreamConnection(
+        await network.tcp_connect(ip_parse(1, "127.0.0.1", port), "", false, true)
+    );
+    let server = StreamConnection(await accepting);
+    network.tcp_listener_close(bound);
+    test.is(client.endpoints().remote_endpoint()::Parts::port, port);
+    let writing is StreamWriting = client.output();
+    let reading is StreamReading = server.input();
+    await writing.write([byte(1), byte(2)]);
+    await writing.write("ab", "c");
+    test.is(await reading.bytes(2), [byte(1), byte(2)]);
+    test.is(await reading.bytes(8), [byte(97), byte(98), byte(99)]);
+    let origin is TlsTcpOrigin = TlsTcpOrigin(reading);
+    test.throws(InvalidReadLimit) {
+        await reading.bytes(0);
+    };
+    test.ok(!writing.closed());
+    writing.close();
+    test.ok(writing.closed());
+    test.is(await reading.bytes(8), []);
+    test.throws(NetworkClosed) {
+        await writing.write([byte(3)]);
+    };
+    let back = client.input();
+    back.close();
+    test.ok(back.closed());
+    client.close();
+    client.close();
+    test.ok(client.closed());
+    server.close();
+}
+
+async test "a write cleanup cancels what is left and releases a granted guard" {
+    let guards is FutureGroup<LockGuard> = FutureGroup();
+    let writing is FutureGroup<bool> = FutureGroup();
+    let empty is @Future<LockGuard> = [];
+    let cleanup is StreamWriteCleanup = StreamWriteCleanup(
+        guards: guards,
+        writing: writing,
+        pending: Atomic(empty),
+        taken: Event()
+    );
+    await cleanup.close();
+    test.is(guards.active(), 0);
+    test.is(writing.active(), 0);
+}
+
+async test "a native stream failure becomes the error it means" {
+    let failure = try {
+        await network.unix_connect(Utf8Encoded("/okkama/no/such/socket").bytes());
+        panic "nothing listens there";
+    }
+    catch caught is NativeFailure {
+        caught;
+    };
+    let wrapped is StreamFailure = StreamFailure(
+        operation: NetworkOperation.reading,
+        failure: failure
+    );
+    test.ok(wrapped.applicable());
+    test.ok(try {
+        throw wrapped.error();
+    }
+    catch error is Error {
+        true;
+    });
 }

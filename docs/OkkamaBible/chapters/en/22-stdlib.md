@@ -54,10 +54,12 @@ no intermediate "node" object to unwrap. An optional member is read with
 `maybe(name)`, which answers a `Maybe` for each kind, so the default is
 written where the value is used: `order.maybe("note").text() else "none"`.
 
-Writing uses the same object built in code: `Json(JsonField("id", 4711), …)` holds members in order; `string()` returns compact text and `pretty(2)` indents it. Numbers are exact, never `float`: a JSON number reads as an `int`, a `BigInt` or a `Decimal`.
+Writing uses the same object built in code: `Json(JsonField("id", 4711), …)` holds members in order; `string()` returns compact text and `pretty(2)` indents it. Numbers read exactly, without a `float`: `int()` requires a signed 64-bit integer, `integer()` returns an exact `int` of any size within its conversion limits, and `number()` returns a `Decimal`.
 
-Everything that goes wrong is a `JsonError`, and every case names the value
-it is about by its RFC 6901 pointer [@rfc6901]. Asking for text where the
+The module's errors are `JsonError` values. Read failures name the value
+by its RFC 6901 pointer [@rfc6901]; parse failures instead carry a source
+offset, line and column, and formatting errors name the invalid indentation.
+Asking for text where the
 document has a number is `JsonError.wrong_kind("/id", …)`, a missing member
 is `JsonError.missing`, a number that does not fit the integer asked for is
 `JsonError.invalid_number`. Parsing is strict RFC 8259 [@rfc8259]: member
@@ -96,8 +98,10 @@ Five rules follow from it.
   arguments with `confirm`, so that an invalid object never exists, and
   binds them. Sorting, parsing and counting move into a hidden action whose
   `once let` keeps the answer (Chapter 13): `Sorted(xs)` binds `xs` and
-  sorts on the first question. A constructor never calls other objects or
-  touches the outside world.
+  sorts on the first question. Argument validation, the object's own runtime
+  state and canonical forms needed by equality stay in the constructor.
+  Other computation and external work belong in actions. Explicit infrastructure
+  policies, such as the `StderrLogs` host-buffer limit, are documented exceptions.
 - **No mutators, no records.** A "with" action that changes one field is a
   mutator in disguise; the library prefers the action the change was for,
   `money.plus(other)` rather than `money.with_cents(…)`. An object whose
@@ -190,7 +194,7 @@ so its costs are everyone's costs. Four rules govern them.
 - *No quadratic growth.* Build collections with builders or `reduce`; `acc + [x]` in the supported accumulator pattern has amortized constant append cost (Section 8.5).
 - *Measured.* Measure hot paths on release builds.
 - *Natives where needed.* Use them for host services or demonstrated performance needs; keep ordinary parsing in Okkama unless measurements justify otherwise.
-- *No fixed cost per call.* Parse a table, pattern or template once when its object is built, not at every use.
+- *No fixed cost per call.* Parse a table, pattern or template on its first question and keep the answer, rather than parsing at every use.
 
 ## 22.6 Explicit authority, no global state
 
@@ -201,9 +205,11 @@ library this is a rule with four parts.
 - What a module may touch arrives as a value: a `DirectoryLocating` for
   where it writes, an `Environment` snapshot for what it reads from the
   process, a `Timing` for what time it is.
-- No process-wide mutable state. A module keeps nothing between calls that
+- No process-wide mutable application state. A module keeps nothing between calls that
   another module could change: no registry of handlers, no default locale
   set from somewhere else, no cache another part of the program can fill.
+  The shared host logging buffer is an explicit infrastructure exception
+  (Section 22.17): its limit and dropped-line count are process-wide.
 - No `chdir`-like operations, nothing that changes what a relative name
   means for everyone at once.
 - Tests can pass fakes and manual clocks, because nothing in a module
@@ -245,12 +251,13 @@ it never creates an import cycle.
 
 **Natives are translated at the border.** The runtime reports a failed
 host call as a `NativeFailure` with a short code such as `"not_found"` or
-`"would_block"`. That type never leaves a module: the module that called
-the native catches it and throws its own domain's error, or, when the code
-means something ordinary, turns it into an ordinary answer. `File.lock`
+`"would_block"`. Domain wrappers catch it and throw their own domain's error,
+or, when the code
+means something ordinary, turn it into an ordinary answer. `File.lock`
 does both: `"would_block"`, another lock in the way, becomes `Maybe.none`;
 anything else goes through `FileFailure`, in `fs/error`, which turns it into
-the `FileError` that names the path.
+the `FileError` that names the path. Low-level standard-stream writes and
+flushes deliberately expose `NativeFailure` of `core.stdio` instead.
 
 **Async only where something waits.** An action is `async` when it waits
 for I/O, a timer or another task, and only then; a parser or a formatter is
@@ -286,9 +293,9 @@ The modules fall into two layers.
 - **The foundation** is what everything stands on: `encoding`, `io`,
   `collections`, `compare`, `error`, `async`, `numbers`, `strings`, `time`,
   `fs`, `os`, `cli`, `url`, `json` and `regex`. It is imported most: in
-  the release this book describes, `encoding/utf` is imported by 150 of
-  std's 499 modules and `collections/sequence` by 115. A mistake here is
-  everyone's mistake, so the foundation was reviewed first.
+  the release this book describes, `encoding/utf` is imported by 149 of
+  std's 506 modules and `collections/sequence` by 116. A mistake here is everyone's mistake,
+  so the foundation was reviewed first.
 - **The domains** are the large areas built on it: `http`, `mail`, `mime`,
   `i18n`, `cli`, `testing`, `db` and the rest. Before the review they were
   in the worst shape: `http` alone had 102 modules and 543 accessors, `mail`
@@ -316,14 +323,15 @@ the vocabulary of every structured source in std.
 | URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
 | TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
-| CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `MissingCsvValue` |
+| CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `MissingCsvValue` for an empty/short field; `MissingCsvColumn` for an unknown header |
 | environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
 
-The readers have the same names and the same meanings in all six: `text`,
-`int` and `boolean` read one typed value and throw the domain's own error
-when it is not there or is not of that kind; `list` reads all values of a
-name; `get` steps into a nested value; `maybe` turns the question into a
-`Maybe`, so the default sits where the value is used. Each domain keeps
+The readers share a vocabulary: `text`, `int` and `boolean` ask for typed
+values, and invalid reads use domain errors. CSV's `text` returns `""` for
+an empty or short field; its numeric and boolean reads instead throw
+`MissingCsvValue`. Where the source supports them, `list` reads a collection
+and `get` steps into a nested value. A `maybe` reader answers a `Maybe`, so
+the default sits where the value is used. Each domain keeps
 what is its own — a query parameter may be given twice and `list` reads
 every occurrence, a CSV field that is empty reads as absent, TOML has
 arrays of tables walked with `for config.tables("replica")` — but none of
@@ -342,8 +350,8 @@ everywhere. A whole text file is `content()`, its lines are `lines()`, and
 The words do not change from module to module, and neither do the rules
 behind them.
 
-**One loop for every stream.** A consumable source that is not an array
-does the role `Batching<T>`: it hands out its items a batch at a time, an
+**One loop for every stream.** A source can offer the role
+`Batching<T>`: it hands out its items a batch at a time, an
 array per batch, and an empty array ends it. `for`, `map`, `filter` and
 `reduce` walk such a source as they walk an array, asking for the next
 batch when one runs out (#465). A file of text, a socket and a stream of
@@ -366,9 +374,9 @@ values one per line. A broken stream is a `JsonError` at the byte offset
 where it broke, so a log of a million records fails at the one that is
 wrong, not at an offset nobody can find.
 
-**Writing is one operator.** Anything that has bytes — a string, an
-`@byte`, an encoded value — is a `ByteSource`, and `writer <- part` writes
-it; a chain such as `writer <- "header: " <- payload <- "\n"` reads left
+**Writing is one operator.** `writer <- part` accepts a string, an `@byte`,
+or an object that does `ByteSource`, such as `Utf8Encoded`.
+A chain such as `writer <- "header: " <- payload <- "\n"` reads left
 to right and stops at the first failed write. A write takes the whole
 source or throws `IncompleteWrite.after(written)` with the number of bytes
 taken; it never retries, flushes or closes behind the caller's back.
@@ -392,9 +400,8 @@ VERSION
     v1.0.0
 
 SYNOPSIS
-    import "io/stdout" take Stdout;
-    let order = ParsedJson("{\"id\":4711}").root();
-    Stdout().writeln(order.int("id").string());
+    let order = ParsedJson(text).root();
+    order.int("id");                                // 4711
     …
 ```
 
@@ -423,8 +430,8 @@ Every library answers the same few questions, and comparing the answers
 shows what Okkama's are for.
 
 *How does a caller read structured data?* Go's `encoding/json` decodes
-into a struct whose fields carry tags, so the shape of the data is declared
-once, as a type, before the data arrives [@donovan2015]. Python's `json`
+into a struct whose fields carry tags, when the caller chooses that form
+instead of generic maps and slices [@donovan2015]. Python's `json`
 returns dictionaries and lists, so the shape is never declared and every
 read is a lookup that may fail anywhere. Okkama sits between: `Json` is one
 value of any kind, and the caller declares the shape at the point of each
@@ -486,7 +493,7 @@ they should be named.
 None of these costs is large next to the alternative, a library that every
 programmer has to learn one module at a time. But they are the reason the
 principles are written down: a style that is only remembered drifts, and a
-library of 499 modules drifts fast.
+library of five hundred modules drifts fast.
 
 ## 22.15 Codecs: one object per direction
 
@@ -496,8 +503,9 @@ objects, named for what they hold once the work is done:
 `Base64Decoded(origin: text).bytes()` the bytes; `Utf8Encoded`,
 `Utf8Decoded`, `QuotedPrintableEncoded`, `Base85Decoded` and the rest
 follow the same shape. Choices that vary — an alphabet, a byte order — are
-named arguments with a default (`Base64Alphabet.url`, `ByteOrder.little`),
-never a second family of objects.
+named arguments (`Base64Alphabet.url`, `ByteOrder.little`), never a second
+family of objects. Base64 defaults to the standard alphabet; UTF-16 and
+UTF-32 require an explicit byte order, and Base85 requires an alphabet.
 
 Decoding is strict. Input that is not exactly the encoding fails with the
 domain's error, carrying the offset of the first violation:
@@ -506,17 +514,16 @@ scalars for text inputs and bytes for byte inputs, so they point at what a
 person sees in the input. There is no "lenient" mode that repairs, skips or
 replaces: a decoder that guesses produces data nobody asked for.
 
-The objects are thin; the work is done by natives, and how well it is done
-is not part of the API. 0.5.8 rewrote most of them without changing a
-single result: base64 and base32 decode through a lookup table in one pass
-instead of a linear search of the alphabet per character (64 base64
-characters: 4.2 → 0.37 µs), base85 likewise (64 KiB: 3.4 → 0.29 ms),
-quoted-printable encodes in one pass instead of moving every token of a
-line (one 64 KiB line: 1.18 s → 0.3 ms), and the validity checks no longer
-decode into a buffer they throw away. Each rewrite was first pinned by
-tests that pass on the old code — the published behaviour, byte for byte,
-was the specification — and then measured. That is the library's
-efficiency principle at work: the surface stays put while the cost moves.
+The objects are thin; the work is done by natives, and how it is done is
+not part of the API. 0.5.8 rewrote most of them without changing a single
+result: base64, base32 and base85 decode through a lookup table in one pass
+instead of searching the alphabet for every character, quoted-printable
+encodes a line in one pass instead of moving every token of it, and the
+validity checks no longer decode into a buffer they throw away. Each rewrite
+was first pinned by tests that pass on the old code: the published
+behaviour, byte for byte, was the specification. That is the library's
+efficiency principle at work: the surface stays put while the
+implementation underneath it changes.
 
 ## 22.16 A worked example: time zones without the host
 
@@ -580,7 +587,9 @@ with a comma, and the field with a quote, whose quote doubles. The dialect
 (separator, quote and line end) is a value passed to both sides. The
 default ends lines with CRLF, as RFC 4180 does, so a document with bare
 `\n` lines needs its own dialect. A malformed document is refused whole:
-`InvalidCsv` names the offset, and no partial rows are ever handed out.
+`InvalidCsv` names the offset, and the text-backed reader hands out no partial
+rows. The asynchronous reader can already have delivered valid earlier rows
+when a later part of its stream fails.
 
 ### Addresses: `url`
 
@@ -664,7 +673,7 @@ is a separate step through a locale: the same number is `€60,070.00` in
 English and `60.070,00 €` in German, with the grouping, the separator and the
 symbol's place taken from the locale data. `Sample` gives the usual summary
 of a sample (mean, median, deviation, quantiles) and `Pairs` a least-squares
-line. A float has only `round()` to an integer, so the example rounds to
+line. A float's `round()` takes no scale and returns an integral `float`, so the example rounds to
 hundredths by hand. `Numbers.accurate_sum()` keeps the terms a plain float
 sum loses: `1e16 + 1 - 1e16` is `0` in floating point and `1` exactly.
 
@@ -672,7 +681,7 @@ sum loses: `1e16 + 1 - 1e16` is `0` in floating point and `1` exactly.
 
 {{example:22-crypto}}
 
-A password is never stored, only its Argon2id hash: `PasswordHash` takes the
+For password storage, keep the Argon2id hash: `PasswordHash` takes the
 policy (cost in memory and iterations) and the source of the salt as
 arguments, and `PasswordCheck` compares an attempt with the stored text in
 constant time, so how long the check takes says nothing about how close the
@@ -681,7 +690,7 @@ never shows its bytes when printed or compared; `close()` overwrites them,
 though a copy the program exported may remain. `Hmac` signs a message with a
 key, and `matches` checks a tag, again in constant time. `AesGcm` seals data
 under a nonce that the program draws from an entropy source it names;
-opening checks the tag first, so a single changed byte is
+opening verifies the tag before releasing plaintext, so a single changed byte is
 `AuthenticationFailed`, never a quietly different plaintext.
 
 ### Packing: `compression`, `archive`
@@ -690,12 +699,15 @@ opening checks the tag first, so a single changed byte is
 
 Every decompressor takes a `limit` on what it may produce, so a small input
 cannot unfold into gigabytes (a decompression bomb): going over the limit is
-`CompressionLimitExceeded`, raised before the memory is spent. An archive
-is written to any `Writing`, here a buffer in memory, and its central
+`CompressionLimitExceeded`, without returning output beyond the limit. This
+bounds output size, not all codec working memory. An archive
+in the ZIP example is written to any `Writing`, here a buffer in memory, and its central
 directory goes out when the writer closes. Reading an entry is asynchronous
 and takes a limit too. An entry's name is a path inside the archive, checked
 when it is added and when it is read: `../escape.txt` is `UnsafeArchivePath`,
-so unpacking cannot write outside the target directory (the "zip slip" bug).
+which blocks textual parent traversal. This is lexical path validation;
+safe extraction must also enforce destination containment and prevent
+symlink traversal or races.
 
 ### Languages: `i18n`, `locale`
 
@@ -724,22 +736,25 @@ JSON or INI), the environment, the command line. `LayeredSettings` merges
 them, later layers winning, and every value remembers its source, so a
 program can say that the port came from `APP_PORT` and not from
 `app.toml`. Only the environment variables bound to a key are read, and the
-environment is itself a value: `Environment()` takes the process's variables
-once, and `Environment(values: ...)` gives exactly the ones listed, which is
-how a test or an example stays independent of the host. Every read answers a
-`Maybe`, settled at the point of use.
+environment is itself a value: `Environment()` copies the run's host-session
+snapshot, and `Environment(values: ...)` gives exactly the ones listed, which
+is how a test or an example stays independent of the host. Scalar reads by
+name answer a `Maybe`, settled at the point of use; `texts(name)` returns an
+array and `entry(key)` requires a present entry.
 
 A logger writes to a destination, and a destination is a role: the
 library's text and JSON streams, a file with rotation, syslog, or, as here,
 the program's own object. A record below the logger's level costs one
-question and builds nothing, which is why `log.debug(...)` with costly fields
-can stay in the code. Destinations wrap one another: `RedactedLogs` writes
+question inside the logger and builds no record. Call arguments are still
+evaluated first; guard costly fields with `log.enabled(LogLevel.debug)`.
+Destinations wrap one another: `RedactedLogs` writes
 the named fields as `[redacted]` before anything reaches the destination
-it wraps, so a password passed in by mistake never reaches the log. The
+it wraps, so those configured fields never reach the log in clear text.
+Messages and other fields are not redacted by that field-name policy. The
 example's own destination leaves out the time and the process id, so its
 output is the same on every run.
 
-`Logger("shop")` now defaults to `StderrLogs()`: it formats the same text
+`Logger("shop")` defaults to `StderrLogs()`: it formats the same text
 lines, then gives their UTF-8 bytes to a bounded host buffer whose writer
 runs off the task scheduler. Servers and async code can use it directly;
 `StderrLogs(json: true)` selects JSON. After the tasks that log have settled,

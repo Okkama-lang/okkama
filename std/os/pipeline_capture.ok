@@ -261,3 +261,22 @@ async test "an empty pipeline and a zero limit are refused" {
     };
     test.ok(zero);
 }
+
+test "a completed pipeline holds every exit, the last output and each command's errors" {
+    let exits is @Exit = [
+        Exit(kind: ExitKind.exited, code: 0),
+        Exit(kind: ExitKind.exited, code: 1)
+    ];
+    let errors is @@byte = [Utf8Encoded("first").bytes(), []];
+    let done is CompletedPipeline = CompletedPipeline(
+        exits: exits,
+        output: Utf8Encoded("out").bytes(),
+        errors: errors
+    );
+    test.is(done.exits().size(), 2);
+    test.is(done.exits()[1].code(), 1);
+    test.is(done::Captured::output, "out");
+    test.is(done::Captured::errors, ["first", ""]);
+    test.is(done::Bytes::errors[1], []);
+    test.is(done::Bytes::output.size(), 3);
+}

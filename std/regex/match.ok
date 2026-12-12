@@ -22,7 +22,8 @@ module regex/match v1.0.0;
 
 import "regex/range" take RegexRange;
 import "strings/parse" take Number, InvalidInteger;
-import "runtime/regex" take RegexMatchState, regex_match_capture_count, regex_match_capture_name,
+import "runtime/regex" take regex_state_create, regex_state_prepare, regex_query_create,
+    regex_query_match, RegexMatchState, regex_match_capture_count, regex_match_capture_name,
     regex_match_capture_index, regex_match_capture_span;
 
 // One match: its text, where it is and its capture groups.
@@ -237,3 +238,51 @@ enum UnmatchedRegexCapture is Error = (index(index is int));
 
 // A named group whose text is not what its reader expects.
 enum InvalidRegexGroupValue is Error = (named(name is string, value is string, expected is string));
+
+test "a hit gives its text, range, numbered and named captures" {
+    let state = regex_state_create("(?<year>\\d{4})-(?<month>\\d{2})(-(?<day>\\d{2}))?", []);
+    regex_state_prepare(state);
+    let origin = "on 2026-11 ok";
+    let found = regex_query_match(regex_query_create(state, origin, 0, origin.length(), 0));
+    let hit is RegexMatching = RegexMatch(origin: origin, state: found);
+    test.is(hit.text(), "2026-11");
+    test.is(hit.range()::Bounds::start, 3);
+    test.is(hit.text("year"), "2026");
+    test.is(hit.int("month"), 11);
+    let year is RegexCapture = hit.group("year");
+    test.ok(year.matched());
+    test.is(year::Group::index, 1);
+    test.is(year::Group::name, "year");
+    test.is(year.range()::Bounds::end, 7);
+    test.is(hit.capture(2).text(), "11");
+    test.is(hit.captures().size(), 4);
+    let day is RegexCapture = hit.group("day");
+    test.ok(!day.matched());
+    test.throws(UnmatchedRegexCapture) {
+        day.text();
+    };
+    test.throws(MissingRegexCapture) {
+        hit.capture(9);
+    };
+    test.throws(MissingRegexGroup) {
+        hit.group("hour");
+    };
+}
+
+test "a maybe-value answers none for an unmatched group and refuses a malformed number" {
+    let state = regex_state_create("(?<n>[a-z]+)(?<d>\\d+)?", []);
+    regex_state_prepare(state);
+    let found = regex_query_match(regex_query_create(state, "abc", 0, 3, 0));
+    let hit = RegexMatch(origin: "abc", state: found);
+    let word is RegexMaybeValue = hit.maybe("n");
+    test.is(word.text(), Maybe.some("abc"));
+    test.throws(InvalidRegexGroupValue) {
+        word.int();
+    };
+    let digits is RegexMaybeValue = hit.maybe("d");
+    test.is(digits.text(), Maybe<string>.none);
+    test.is(digits.int(), Maybe<int>.none);
+    test.throws(UnmatchedRegexCapture) {
+        hit.int("d");
+    };
+}

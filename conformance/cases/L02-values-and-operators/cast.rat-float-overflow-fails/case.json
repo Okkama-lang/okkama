@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.cast.rat-float-overflow-fails",
+  "title": "rat.float() of a fraction that rounds past the largest float fails at run time",
+  "purpose": "f64::MAX plus half its ulp is a midpoint whose even neighbour is 2^1024: no finite float, so the conversion fails after the earlier output.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.CAST-METHODS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.7",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.5",
+    "#1474"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1474",
+    "expected_basis": "Bible 5.5 and 5.7: floats are kept finite, and rat to float rounds once with ties to even; the midpoint above f64::MAX rounds to 2^1024, which is not finite, so the conversion fails."
+  },
+  "status": "mandatory"
+}

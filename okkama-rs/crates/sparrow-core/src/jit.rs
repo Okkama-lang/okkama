@@ -108,6 +108,7 @@ helpers! {
     concat_n = runtime::rt_concat_n as (ctx, parts: *const Word, count: u64) -> Word; [Allocates, Collects, Fails];
     array = runtime::rt_array as (ctx, repr: u64, elements: *const Word, count: u64) -> Word; [Allocates, Collects];
     trap = runtime::rt_trap as (ctx, message: Word) -> Word; [Allocates, Fails];
+    index_trap = runtime::rt_index_trap as (ctx, index: Word, length: u64) -> Word; [Allocates, Fails];
     stack_overflow = runtime::rt_stack_overflow as (ctx) -> Word; [Allocates, Fails];
     throw = runtime::rt_throw as (ctx, value: Word) -> Word; [Allocates, Fails];
     trace = runtime::rt_trace as (ctx, function: u64, pc: u64, frame: u64); [];
@@ -3341,8 +3342,7 @@ impl Emitter<'_, '_> {
                 self.builder.set_cold_block(outside);
                 self.builder.ins().brif(valid, load, &[], outside, &[]);
                 self.builder.switch_to_block(outside);
-                let message = self.constant_text(crate::texts::ARRAY_INDEX);
-                self.helper(|h| h.trap, &[ctx, message]);
+                self.helper(|h| h.index_trap, &[ctx, index, length]);
                 self.check(pc);
                 self.builder.ins().jump(load, &[]);
                 self.builder.switch_to_block(load);

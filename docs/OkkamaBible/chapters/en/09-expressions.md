@@ -40,8 +40,9 @@ programs still need a conditional value, both languages added a second
 construct for it, `cond ? a : b`. Two spellings of one idea are exactly the
 multiplication Chapter 1 argues against.
 
-`if`, `match`, `loop` and `try` (Chapter 10) produce values, and so does every
-call. A bare block `{ … }` does not. It is a statement that opens a scope, and
+`if`, `match`, `loop` and `try` (Chapter 10) produce values, and so does a
+call with a non-void result. A bare block `{ … }` does not. It is a statement
+that opens a scope, and
 `let v = { … };` is a syntax error. A scope that has to produce a value
 becomes an action, which gives it a name, a type and a test.
 
@@ -70,7 +71,7 @@ same total, now bigger". The loop above has three idiomatic replacements:
 - **A successor object**, when the changing state is a thing in the program's
   domain. A local whose type declares a successor action *may* be rebound to
   its successor (section 9.5 and Chapter 13).
-- **A `Cell`**, the one explicit mutable container, which is allowed only in
+- **A `Cell`**, an explicit mutable container for synchronous locals, which is allowed only in
   synchronous code (Chapter 13).
 
 Without reassignment, compound assignment has nothing to abbreviate. So `+=`,
@@ -113,7 +114,7 @@ Every operator requires operands of the right category and converts nothing:
   error, not a test for zero.
 - `==` and `!=` compare values of one category. `1 == 1.0` is rejected
   (Chapter 5), and so is comparing an `int` with a range.
-- `<` and the other orderings need the same numeric category on both sides.
+- `<` and the other builtin orderings require matching scalar categories.
   `1 < 2.5` is rejected; write `1.float() < 2.5`.
 - `+` adds numbers, joins strings and concatenates collections, and never
   mixes them: `"n = " + 1` is an error (Chapter 6).
@@ -144,8 +145,10 @@ Kotlin and Rust reject this too. If the arm that is not written were allowed,
 it would need a value, and Okkama has no such value to supply (Chapter 7).
 
 An `else if` chain works in every position: as a statement, as the tail of an
-action (as in `letter`) and as a value after `let x =`. Every link has its
-`else`, and all branches have one type (issue #257).
+action (as in `letter`) and as a value after `let x =`. When the chain
+produces a value, it must end in an
+`else`, and all branches have one type (issue #257). As a statement it may
+omit the final `else`, and its branches need not produce values of one type.
 
 ### Compact `if`
 
@@ -173,10 +176,14 @@ several values, and `else` takes the rest. There is no fall-through and no
 values in one `case`, as `case "A", "B"` does above.
 
 A case value is compared, not tested. `case 1..5` compares an `int` with a
-range and is rejected as such; a condition on a value belongs in `if`. A
-`match` that produces a value needs an `else`, unless its cases cover every
-possibility, which only enums can do (Chapter 16). All its branches must have
-one type.
+range and is rejected as such. A condition on a value is a *guard*, written
+after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
+value matches and its guard is `true`; otherwise the next case is tried. A
+guard is a `bool`, it cannot `await`, and a guarded case never counts toward
+covering every possibility. A `match` that produces a value needs an `else`,
+unless its cases cover every possibility, which enums and `bool` can do:
+`case true` and `case false` need no `else` (issue #1241, Chapter 16). All
+its branches must have one type.
 
 ### Compact cases
 
@@ -193,7 +200,8 @@ let size = match count { case 0: "none"; case 1: "one"; case _: "many"; };
 ```
 
 It is the same `match`: the subject is evaluated once, only the chosen case
-runs, a binding exists only in its case, and all cases have one type. A compact
+runs, a binding exists only in its case, and, when a value is required,
+all cases have one type. A compact
 `match` nests like any other expression, though a nested one usually reads
 better as a named local.
 
@@ -231,8 +239,9 @@ is not a source by itself, but its characters are:
 `loop { … }` repeats until `last`, `return` or a failure leaves it. It is an
 expression: `last value` leaves the loop with that value. Each iteration runs
 in a fresh scope, and the tail value of the body is ignored. A bare `last`
-gives no value, so a `loop` whose value is used must end with `last value`;
-otherwise the compiler reports "Bare `last` cannot produce the value of this
+gives no value, so an exit through `last` from a value-producing `loop`
+must carry a value; an infinite loop or an exit through `return` needs no `last`.
+A bare `last` here makes the compiler report "Bare `last` cannot produce the value of this
 loop".
 
 {{example:09-dice}}
@@ -388,7 +397,7 @@ syntax, but it decides how often a program declares a name before it knows
 the value.
 
 - **Statement languages add an expression form later.** C has the
-  conditional operator `?:` beside `if`. Go has neither, so a value that
+  conditional operator `?:` beside `if`. Go has no conditional expression, so a value that
   depends on a condition is declared first and assigned in both branches
   [@gospec]. Python added a conditional expression, `a if c else b`, in
   2.5 [@pep308], and an assignment expression, `:=`, in 3.8 [@pep572].
@@ -433,8 +442,3 @@ semantic error: Undefined variable "break"; Okkama leaves a loop with `last`
 
 - **One binding per `for`.** An index comes from a range, not from a second
   binding.
-
-Writing this chapter turned up three more: messages for `while`, `+=` and
-`break` that did not name the Okkama form, `else if` that worked only where
-`if` was a statement, and `return` and `throw` without a postfix condition.
-All three were fixed in 0.4.1 (issues #256, #257, #258).

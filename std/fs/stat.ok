@@ -318,3 +318,75 @@ test "permission observations retain integer bit groups" {
         PermissionMode(4096);
     };
 }
+
+test "a stat holds kind, size, mode, times and identity as given" {
+    let times is FileTimes = FileTimes(access: 10, modification: 20, change: 30, creation: 40);
+    let identity is FileIdentity = FileIdentity(device: 5, inode: 77);
+    let stat is FileStat = FileStat(
+        kind: FileKind.file,
+        size: 12,
+        mode: PermissionMode(420),
+        times: times,
+        identity: identity,
+    );
+    test.ok(stat::Shape::kind == FileKind.file);
+    test.is(stat::Shape::size, 12);
+    test.ok(stat.mode().owner()::Access::writable);
+    test.ok(stat.times().modification() == times.modification());
+    test.ok(stat.identity().same(identity));
+    test.ok(!stat.identity().same(FileIdentity(device: 5, inode: 78)));
+    test.is(stat.identity().inode(), 77);
+    test.is(stat.identity()::Identity::device, 5);
+}
+
+test "times are instants from epoch seconds; a missing creation time throws" {
+    let times is FileTimes = FileTimes(access: 1, modification: 2, change: 3, creation: -1);
+    test.ok(times.access() < times.modification());
+    test.ok(times.modification() < times.change());
+    test.throws(MissingCreationTime) {
+        times.creation();
+    };
+    test.ok(
+        FileTimes(access: 1, modification: 2, change: 3, creation: 4).creation() > times.change()
+    );
+}
+
+test "permissions are three independent flags" {
+    let closed is Permissions = Permissions(readable: false, writable: false, executable: false);
+    test.ok(!closed::Access::readable && !closed::Access::writable && !closed::Access::executable);
+    let all = Permissions(readable: true, writable: true, executable: true);
+    test.ok(all::Access::readable && all::Access::writable && all::Access::executable);
+    test.ok(Permissions(readable: false, writable: true, executable: false)::Access::writable);
+}
+
+test "metadata comes from the runtime's map of fields" {
+    let fields is %string:int = [
+        "kind": 2,
+        "size": 64,
+        "permissions": 493,
+        "accessed_sec": 100,
+        "modified_sec": 200,
+        "changed_sec": 300,
+        "created_sec": 400,
+        "device": 9,
+        "inode": 1234,
+    ];
+    let stat = FileStatFromMap(origin: fields).stat();
+    test.ok(stat::Shape::kind == FileKind.directory);
+    test.is(stat::Shape::size, 64);
+    test.ok(stat.mode().group()::Access::executable);
+    test.is(stat.identity().inode(), 1234);
+    let odd is %string:int = [
+        "kind": 99,
+        "size": 0,
+        "permissions": 0,
+        "accessed_sec": 0,
+        "modified_sec": 0,
+        "changed_sec": 0,
+        "created_sec": 0,
+        "device": 0,
+        "inode": 0,
+    ];
+    let unknown = FileStatFromMap(origin: odd).stat();
+    test.ok(unknown::Shape::kind == FileKind.other);
+}

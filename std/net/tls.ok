@@ -811,3 +811,48 @@ test "a TLS identity takes PEM certificates and a PKCS #8 key" {
         TlsIdentity(certificates: "", key: TLS_TEST_KEY);
     };
 }
+
+async test "a handshake gives a connection whose reading, writing and details can be taken apart" {
+    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY);
+    let listener = await tcp.TcpListening(port: 0).listener();
+    defer listener.close();
+    let accept is async () is TcpConnection = listener.connection;
+    let accepted = spawn accept();
+    let plain = await tcp.TcpConnecting(
+        address: IpAddress("127.0.0.1"),
+        port: listener::Local::port
+    ).connection();
+    let handshake is TlsServerHandshake = TlsServerHandshake(
+        origin: await accepted,
+        policy: TlsServerPolicy(identity: identity),
+        protocols: ["http/1.1"]
+    );
+    let shake is async () is TlsConnection = handshake.connection;
+    let serving = spawn shake();
+    let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_3]);
+    let client is TlsConnection = await TlsClientHandshake(
+        origin: plain,
+        server: roots.IpCertificateIdentity(IpAddress("127.0.0.1")),
+        policy: TlsClientPolicy(
+            trust: roots.PemTrustStore(TLS_TEST_CA),
+            versions: versions,
+            protocols: ["http/1.1"]
+        )
+    ).connection();
+    let server = await serving;
+    let writing is TlsWriting = client.output();
+    await writing.write([byte(1), byte(2)]);
+    let reading is TlsReading = server.input();
+    test.is(await reading.bytes(8), [byte(1), byte(2)]);
+    let details is TlsDetails = client.details();
+    test.ok(details::Session::version == TlsVersion.tls1_3);
+    test.is(details::Session::protocol, "http/1.1");
+    test.ok(details.endpoints().remote_endpoint()::Parts::port > 0);
+    test.throws(InvalidCertificate) {
+        server.details().peer();
+    };
+    test.ok(!client.closed());
+    client.close();
+    test.ok(client.closed());
+    server.close();
+}

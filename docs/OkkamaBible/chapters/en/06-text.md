@@ -124,7 +124,7 @@ the most common ones are now builtins (issue #210).
 | `replace_first(target, replacement)` | `string` | the first occurrence |
 | `trim()` | `string` | removes leading and trailing whitespace |
 | `trim_start()`, `trim_end()` | `string` | removes it from one edge |
-| `chomp()` | `string` | removes one trailing line ending |
+| `chomp()` | `string` | removes one trailing CRLF or LF; a lone CR stays |
 | `contains(part)` | `bool` | literal search |
 | `starts_with(part)`, `ends_with(part)` | `bool` | literal prefix and suffix |
 | `find(part)`, `find_last(part)` | `Maybe<int>` | code point index of the first or last occurrence; `""` is found at the start, respectively the end |
@@ -138,7 +138,7 @@ the most common ones are now builtins (issue #210).
 Two design decisions recur in this table. Operations are *literal*: `split`,
 `replace` and `contains` never interpret their argument as a regular
 expression, so `"a.b".split(".")` splits on dots; patterns go through the
-`regex` module, explicitly. And operations do not guess: a `slice` past the
+`regex/pattern` module, explicitly. And operations do not guess: a `slice` past the
 end fails rather than returning a shorter string, because a caller who asked
 for ten characters and silently got seven has a bug that will surface far
 away; a search that finds nothing says so with `Maybe.none`, not with `-1`.
@@ -224,7 +224,11 @@ things — one is a number with a name, the other a sequence.
 
 ## 6.8 What text costs
 
-Code-point indexing has a cost: code points have different byte lengths in UTF-8, so an arbitrary position can require a walk. ASCII positions are constant-time. A sequential scan of non-ASCII text is linear; arbitrary indexing can cost up to a linear walk.
+Code-point indexing has a cost: code points have different byte lengths in
+UTF-8, so a position counted in code points is not a byte offset, and
+reaching an arbitrary one may need a walk through the text before it. One
+pass over a string is linear; a loop that indexes from the start at every
+step walks the same text again each time.
 
 `characters()` walks a string once and returns its code points. Use it when a loop needs characters rather than positions.
 
@@ -278,7 +282,7 @@ step is a decision that the program states.
 - **Case first.** `lower()` applies the Unicode default case mapping
   (Section 6.4). It needs no locale and gives the same result everywhere.
 - **Spelling rules are explicit.** The German sharp s has no decomposition,
-  so no Unicode algorithm turns `ß` into `ss`. The slug does it with a
+  so no Unicode normalisation form turns `ß` into `ss` (case folding can). The slug does it with a
   literal `replace`, and the comment says why. German readers would also
   expect `ä` to become `ae`; this slug does not do that, and a program for
   German titles would add one more `replace` in the same place.
@@ -305,7 +309,7 @@ missing from the program text, where a reader can find it and add it.
 ## 6.11 Patterns without catastrophe
 
 Section 6.4 kept patterns out of the string type: `split(".")` splits on
-dots. Patterns live in the `regex` module, and a program asks for one by
+dots. Patterns live in the `regex/pattern` module, and a program asks for one by
 name.
 
 {{example:06-patterns}}
@@ -322,7 +326,9 @@ name.
   `)` is reported at offset 13, the end of the expression, counted in code
   points like everything else in this chapter. The pattern compiles once,
   at its first use, and remembers either the program or the error.
-- **`(a+)+$` answers at once.** That line is the reason for the dialect.
+- **`(a+)+$` is an ordinary pattern here.** It is matched in time linear in
+  the text, like every other pattern of the dialect. That line is the reason
+  for the dialect.
 
 Regular expressions began as mathematics. Kleene described the "regular
 events" a finite automaton can recognise [@kleene1956]. Thompson turned the
@@ -336,11 +342,12 @@ lookaround easy. It also makes some patterns take exponential time. Russ
 Cox measured a 29-character input that took Perl over sixty seconds and a
 Thompson automaton about twenty microseconds [@cox2007].
 
-The pattern in the example is the textbook case. On this machine,
-Python 3.9's `re` takes 0.6 seconds for twenty-two `a`s and a `b`, and
-every further `a` doubles the time. The example's forty would take about
-two days. The failure has a CWE number, CWE-1333, Inefficient Regular
-Expression Complexity [@cwe], and a history of outages.
+The pattern in the example is the textbook case. A backtracking matcher
+tries every way of dividing the `a`s between the inner and the outer `+`
+before it gives up at the `b`, so each further `a` doubles its work, and
+the example's forty are out of its reach. The failure has a CWE number,
+CWE-1333, Inefficient Regular Expression Complexity [@cwe], and a history
+of outages.
 
 - **Stack Overflow, July 2016.** A post with about 20,000 whitespace
   characters in a row met a pattern that trimmed trailing whitespace. Its
@@ -356,7 +363,7 @@ Okkama's dialect makes the same choice those engines made. It has
 literals, classes, groups, alternation and the usual quantifiers, but no
 backreferences, lookaround, conditionals or recursion, so a bounded
 Thompson automaton can run every pattern in linear time. Its classes know
-Unicode: `\p{L}+` is a word in any script, `\p{Script=Greek}` a Greek
+Unicode: `\p{L}+` matches a run of letters from any script, `\p{Script=Greek}` a Greek
 letter, and `\P{…}` the opposite. Its limits are explicit, typed failures:
 4,096 code points of expression, 256 nested groups, 1,024 captures and
 16,384 states. Its Unicode data is pinned to

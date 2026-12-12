@@ -45,14 +45,14 @@ answer today is to write them; a future shorthand is discussed in Chapter 27.
 An object's state is declared with `has` and bound when the object is
 constructed; after that it never changes. A constructor's job is to bind
 fields and to check that together they make sense. If they do not, the
-object is never created.
+construction does not complete.
 
 {{example:03-invariant}}
 
-**Why.** If an object can exist only after its constructor accepted its
-state, then every object of that type in the program satisfies the
-invariant — there is no window in which a half-built object is visible, and no
-method has to re-check what the constructor checked. Meyer's *Design by
+**Why.** Successful construction establishes the checked invariant, so
+actions need not re-check it. Successors must preserve it themselves. A
+constructor may publish `self` early, but calling its actions before
+construction completes fails at run time (Section 12.10). Meyer's *Design by
 Contract* made class invariants the centre of object-oriented correctness
 [@meyer1992]. Alexis King's "parse, don't validate" gives the modern form of
 the same advice: turn an unchecked value into a type that *cannot* hold an
@@ -61,7 +61,7 @@ asks again [@king2019]. A `Percent` in the program above is not an `int` that
 someone hopefully checked; it is a value that cannot be 150.
 
 `confirm condition else throw Error` is the tool: without `else`, a failed
-`confirm` is a *panic* — a bug in the program; with `else throw`, it is a
+`confirm` is an uncatchable runtime error — a bug in the program; with `else throw`, it is a
 typed error that a caller can handle (Rule eight).
 
 **Cost.** Validation in constructors means construction can fail, so code
@@ -98,7 +98,7 @@ lists, trees and maps share most of their structure between versions, so a
 ## 3.4 Rule four: there is no null
 
 No value stands for "nothing". `null`, `nil` and `none` are not values; the
-words `null` and `nil` do not even parse.
+words `null`, `nil` and a bare `none` do not even parse.
 
 {{example:03-null-rejected}}
 
@@ -194,8 +194,8 @@ base class again.
 
 A failure the caller may handle is a *thrown error*: a value of an error
 enum, caught by naming its type or case. A failure that means the program is
-wrong — a failed `confirm` without `else`, an impossible state — is a
-*panic*, and panics cannot be caught. There is no catch-all handler and no
+wrong — a failed `confirm` without `else`, an impossible state — is an
+uncatchable bug failure, reported as a runtime error or an explicit *panic*. There is no catch-all handler and no
 `finally`; cleanup is `defer` and `destroy` (Rule nine).
 
 **Why.** Goodenough's 1975 paper set out the questions every exception
@@ -212,14 +212,16 @@ an unknown state should stop, and a supervisor should decide what to do
 program to continue in a state nobody understands.
 
 **Cost.** Programs must name what they catch, and wrapping errors from one
-layer into another's vocabulary is explicit — sometimes repetitively so
-(issue #148 proposes a construct for it).
+layer into another's vocabulary is explicit — sometimes repetitively so.
+Named handlers shared by several `try` blocks were proposed for it and
+declined (issue #148, Chapter 10).
 
 ## 3.9 Rule nine: resources are released deterministically
 
 An object whose type declares `destroy` is a *resource*: an open file, a
-socket, a database connection, a lock. Resources are owned by the scope that
-created them, and `destroy` runs when that scope exits — normally, by
+socket, a database connection, a lock. Resources initially belong to the scope that
+created them; returning a resource can transfer ownership. `destroy` runs
+when the current owning scope exits — normally, by
 `return`, or by failure — in reverse order of creation. `defer` registers
 cleanup for the current block. There are no finalizers and nothing to forget
 in a `finally`.
@@ -236,8 +238,9 @@ practice.
 Code reaches the outside world — files, network, processes, environment,
 clock, randomness, terminal — only through natives, and natives are grouped
 by the authority they need. An embedding program can run Okkama code with
-only some groups allowed and with budgets on steps, memory, output and time;
-a native outside the allowed groups fails the program.
+only some groups allowed, with budgets on steps, memory and output, and can
+request interruption; a native outside the allowed groups fails the
+program.
 
 **Why.** Saltzer and Schroeder's principle of least privilege says every
 part of a system should run with the smallest authority it needs
@@ -307,8 +310,9 @@ Nearly every rule of this chapter is at work in it:
 - **Rule nine.** Each transfer opens a `Session`, a resource. It is closed
   when `transfer` ends, on the normal path and on both refusals, before the
   caller's `catch` runs. There is no `finally` to forget.
-- **Rule ten.** `Teller` is given the bank it may use. It reaches nothing
-  else: no global registry, no static lookup.
+- **Rule ten.** `Teller` is given the bank it may use. It uses no global
+  registry or static lookup for the bank; its locally constructed `Session`
+  also writes to stdout.
 
 Only Rule eleven, structured concurrency, is absent, because nothing here
 waits. Section 20.6 shows a teller and a ledger again, with the ledger as a
@@ -324,10 +328,10 @@ rule removes a class entirely.
 
 | Rule | Weakness class | What the rule does | What is left |
 |---|---|---|---|
-| 2. Constructors guard state | CWE-665 Improper Initialization | Every field is bound, and every check has run, before anyone holds the object | A `self` handed out of a constructor is unfinished; using it fails at run time (Section 12.10) |
+| 2. Constructors guard state | CWE-665 Improper Initialization | Every field is bound, and every check has run, before construction succeeds | A `self` handed out of a constructor can be unfinished; calling an action before construction completes fails at run time (Section 12.10) |
 | 3. Change is a new object | CWE-362 Concurrent Execution using Shared Resource with Improper Synchronization | Values are never edited, so two tasks cannot race on one | `Atomic` and `Cell` are mutable on purpose (Sections 13.11, 20.8) |
-| 3. Change is a new object | CWE-252 Unchecked Return Value | A successor that is never used is a compile error (Section 13.6) | Other results may be dropped |
-| 4. No null | CWE-476 NULL Pointer Dereference | A value can be absent only when its type is `Maybe`, and a `Maybe` must be opened | The decision about absence still has to be right (Chapter 7) |
+| 3. Change is a new object | CWE-252 Unchecked Return Value | A successor that is never used is a compile error (Section 13.6) | Other ordinary results may be dropped; directly discarding an async call's Future is also refused |
+| 4. No null | CWE-476 NULL Pointer Dereference | Absence has an explicit type, such as `Maybe` or `Presence`; the present value must be extracted | The decision about absence still has to be right (Chapter 7) |
 | 6. Exact numbers | CWE-190 Integer Overflow or Wraparound | `int` grows instead of wrapping | A number too large for the run's memory budget is refused (Section 5.2) |
 | 6. Exact numbers | CWE-681 Incorrect Conversion between Numeric Types | Categories never mix silently, and a narrowing conversion checks its range | — |
 | 6. Exact numbers | CWE-1339 Insufficient Precision or Accuracy of a Real Number | `rat` is exact; `float` is approximate by declaration and never holds NaN or an infinity | A `float` computation still rounds (Section 5.12) |
@@ -335,7 +339,7 @@ rule removes a class entirely.
 | 8. Typed failures | CWE-390 Detection of Error Condition Without Action | A failure is thrown, not returned, so ignoring it takes a written `catch` | A `catch` that does nothing can be written |
 | 9. Deterministic release | CWE-404 Improper Resource Shutdown or Release; CWE-772 Missing Release of Resource after Effective Lifetime | The scope that owns a resource destroys it on every way out | A resource held by a long-lived owner lives as long as the owner |
 | 9. Deterministic release | CWE-672 Operation on a Resource after Expiration or Release | Nothing outlives the owner it borrows from | A resource closed early must refuse its own actions (Section 11.10) |
-| 10. Explicit authority | CWE-250 Execution with Unnecessary Privileges | Code reaches files, network and processes only through objects it was given, and an embedder can deny native groups (Section 21.6) | A command-line program keeps its user's authority (Section 21.7) |
+| 10. Explicit authority | CWE-250 Execution with Unnecessary Privileges | Code reaches files, network and processes through natives, and an embedder can deny native groups (Section 21.6) | A command-line program keeps its user's authority (Section 21.7) |
 
 Rules one, five, seven and eleven do not appear. They are about the shape
 of programs rather than a class of weakness: hidden state, booleans
@@ -355,11 +359,11 @@ work. Immutability (Rule three) makes hiding state (Rule one) cheap, because
 there is nothing to protect from concurrent writers. Constructors that guard
 invariants (Rule two) are only meaningful because state cannot change later
 (Rule three). The absence of null (Rule four) is what lets a constructor
-promise that every field is bound. Typed failures (Rule eight) are what
-constructors throw when an invariant fails. Deterministic destruction (Rule
-nine) is safe because objects have one owner and no hidden aliases through
-mutation. Explicit authority (Rule ten) is natural in a model where objects
-use only what they were given. And structured concurrency (Rule eleven) is
+promise that every field is bound. Typed failures (Rule eight) let
+constructors report refused input to callers. Deterministic destruction
+(Rule nine) follows one current owning scope for each resource, with explicit
+transfer and borrowing rules. Explicit authority (Rule ten) is enforced at
+the native boundary, where the embedder chooses the allowed groups. And structured concurrency (Rule eleven) is
 the same block structure as destruction, applied to time.
 
 Remove any one rule and several others weaken. Add null back, and

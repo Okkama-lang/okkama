@@ -155,3 +155,20 @@ The first two are what is left of the gap that the milestone "Persistence
 Operations" tracked. Okkama had the immutability and the operators. Since
 0.4.3 Sparrow has the representations, and the other engines follow.
 
+
+## 8.5 Building and changing collections
+
+described 0.7.10
+
+Taken out of the Bible in the 0.8.0 audit: a cost claim about the engine, not the language.
+
+A concatenation chain costs the size of its result. Inside `reduce`, a block that returns only `acc` or `acc + [item]` appends in amortized constant time; earlier observable values remain unchanged.
+
+One idiom still copies: it builds a new array with `map` at each step.
+
+## 8.13 Limits
+
+described 0.7.10
+
+- **What still copies.** The `map()` idiom and `a + b` of two large arrays cost the full result.
+- **A large map’s first update costs a copy.** Subsequent updates can be cheaper; do not assume every update has the same cost.

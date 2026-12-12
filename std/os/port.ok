@@ -1481,3 +1481,27 @@ async test "a missing helper is unavailable; a closed port refuses calls" {
         Port(command: PortScript().command(), instances: 0);
     };
 }
+
+test "a reply answers only in the codec it came in, and joins its attachments" {
+    let json is PortReply = PortReply(
+        codec: PortCodec.json,
+        json: Json(JsonField("ok", true)),
+        cbor: Cbor(),
+        attachments: [[byte(1)], [byte(2), byte(3)]],
+    );
+    test.is(json.json().string(), Json(JsonField("ok", true)).string());
+    test.is(json.bytes(), [byte(1), byte(2), byte(3)]);
+    test.throws(PortFailure) {
+        json.cbor();
+    };
+    let cbor is PortReply = PortReply(
+        codec: PortCodec.cbor,
+        json: Json(),
+        cbor: Cbor(),
+        attachments: []
+    );
+    test.is(cbor.bytes(), []);
+    test.throws(PortFailure) {
+        cbor.json();
+    };
+}

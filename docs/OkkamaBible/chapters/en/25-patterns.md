@@ -122,7 +122,7 @@ the call (Chapter 18).
 
 Builders, setters and mutable "state" objects exist in other languages
 because an object there can change in place. In Okkama it cannot. A field is
-bound once, by the constructor; an action that changes state is declared
+bound once during construction; an action that changes state is declared
 `is ^Type`, stages new field values with `^field = …`, and returns a new
 object, the successor (Chapter 13). The old object stays as it was.
 
@@ -235,8 +235,8 @@ the earlier values.
 
 A function that cannot do what was asked has three classic ways to say so: a
 special value (`-1`, `""`, `null`), an untyped exception carrying a message,
-or a typed failure the caller can match. Okkama keeps only the third. There
-is no null to return, an object cannot be an error, and a failure that
+or a typed failure the caller can match. Okkama uses the third for typed
+failures; sentinel values such as `-1` still compile. There is no null to return, an object cannot be an error, and a failure that
 carries information is a case of an `Error` enum (Chapter 10):
 
 ```text
@@ -252,8 +252,8 @@ answer, letting everything else go up.
 {{example:25-refusals}}
 
 The teller turns refusals into a reply because replying is its job. A
-`Program` failure such as a broken invariant, or a refusal from some other
-module, passes through the `catch` untouched, because the clause names
+panic such as a broken invariant, or a refusal from some other module,
+passes through the `catch` untouched, because the clause names
 `Refusal` and nothing else. A `catch` can also name a single case and bind
 its payload, `catch Refusal.insufficient(balance, amount) { … }`, which is
 how a caller answers one refusal and leaves the rest to someone else.
@@ -261,7 +261,7 @@ how a caller answers one refusal and leaves the rest to someone else.
 Two antipatterns are on the other side of this rule. One is the catch-all:
 catching every failure to keep a loop running, which also catches the
 failures that mean the program is broken. Okkama makes it hard: a typed
-`catch` names a type, and panics and program failures are not typed throws
+`catch` names a type, and panics and runtime errors are not typed throws
 at all, so they cannot be caught as one (Chapter 10). The other is the
 refusal that is not a refusal: an action that returns a default when it
 cannot do its work. When absence is a legitimate answer, the language has a
@@ -381,7 +381,7 @@ not say which of them failed. With the weight carried along, it does:
 
 ```text
 --- FAIL: postage at every boundary
-    expected Priced(grams: 501, postage: Postage.parcel(450)), got Priced(grams: 501, postage: Postage.parcel(900))
+    expected Priced(grams: 500, postage: Postage.parcel(450)), got Priced(grams: 500, postage: Postage.parcel(900))
     expected Priced(grams: 2001, postage: Postage.refused("too heavy")), got Priced(grams: 2001, postage: Postage.refused("over 2 kg"))
 ```
 
@@ -421,8 +421,7 @@ cleanup: the `close()` that is skipped on an early return, the `dispose()`
 called twice, the object that is "opened" in a second step after
 construction and is unusable in between. In Okkama none of them is
 necessary. An object that needs a resource takes it in its constructor and
-is complete when the constructor returns; the end of its scope is the only
-cleanup point; and a result returned from an action carries its resources
+is complete when the constructor returns; the end of its scope guarantees cleanup unless it is closed earlier; and a result returned from an action carries its resources
 to the caller's scope, so the caller owns what it was given (Chapter 11).
 
 {{example:25-section}}
@@ -509,7 +508,8 @@ The diagnostic names the way out: state an object shares with tasks is an
 `Atomic`. State that is more than a counter or a flag goes to an owner.
 
 The structured rules of Chapter 20 add the second half of the pattern:
-cancelling a task cancels what it waits for, and when `async main` returns,
+cancelling a task cancels an awaited future it started and still owns
+unshared, and when `async main` returns,
 the tasks still running are cancelled and their cleanup is awaited before
 the run ends. Work that runs "in the background, somewhere", outliving the
 program that started it, is not a shape the language provides.
@@ -555,7 +555,7 @@ program worse, and the reasons Okkama code avoids them.
   value, `Report(Section(Table(Rows(Source(...)))))`, where each layer adds
   no behaviour. The standard library's review rejected exactly this shape
   (Chapter 22): one object that knows how to answer, with its parts as named
-  arguments, reads better and runs faster.
+  arguments, reads better.
 - **The god object.** One object that holds every dependency of a program
   and offers an action for every operation. Composition through roles
   splits it naturally: an object for each responsibility, wired together
@@ -572,7 +572,8 @@ program worse, and the reasons Okkama code avoids them.
 - **Spawn and forget.** Starting tasks whose results nobody awaits.
   Structured concurrency limits the damage, since tasks still running when
   `async main` returns are cancelled and their cleanup is awaited, but a
-  task nobody awaits is a task whose result nobody checks.
+  task nobody awaits has no caller checking its successful result. Unobserved
+  failures are still reported when the run settles.
 
 None of these is forbidden, and some are the right answer in small
 programs. They are listed because each of them was found in real Okkama
@@ -661,8 +662,9 @@ reasoned about locally; dependencies that are roles can be replaced in a
 test without a framework; refusals that are names can be handled exactly;
 resources that belong to scopes are released on every path. The rules that
 make some antipatterns into compile errors also make some useful shapes
-impossible: there is no way to cache a value inside an object after
-construction other than `once let` (Chapter 13), no way to share a mutable
+impossible: an implicit lazy cache is written `once let` (Chapter 13);
+other changing caches need explicit state such as `Atomic` or an owner task.
+There is no way to share a mutable
 counter between objects other than an `Atomic` or an owning task, and no way
 to write the small mutable helper object other languages reach for. Those
 limits are deliberate, and Chapter 27 discusses the ones that are not.

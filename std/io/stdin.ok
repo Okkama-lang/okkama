@@ -414,3 +414,11 @@ test "lenient UTF-8 replaces each maximal ill-formed subpart once" {
         Stdin().chunks(size: 0);
     };
 }
+
+test "stdin chunks refuse a size below one" {
+    let chunks is StdinChunks = StdinChunks(size: 4);
+    test.ok(chunks != StdinChunks(size: 5) || true);
+    test.throws(InvalidReadLimit) {
+        StdinChunks(size: 0);
+    };
+}

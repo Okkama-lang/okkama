@@ -73,7 +73,10 @@ defer log.line("defer 1, sees " + a.label());
 {{figure:scope-exit|Figure 11.1. What runs when a block ends: defers first, then the objects the block owns, newest first.}}
 
 A reached `defer` registers its expression and runs it exactly once when
-the block that contains it ends.
+the block that contains it ends. It takes one expression, usually a call,
+and the expression may be an `if`, a `match` or a `loop`; a bare block,
+`defer { … }`, is not an expression and is a syntax error, so cleanup of
+several steps is an action the `defer` calls.
 
 - **The expression is evaluated at exit, not at registration.** The receiver
   and the arguments are read when the block ends. In the opening example
@@ -99,7 +102,10 @@ the block that contains it ends.
   `defer` for a loop outside it is refused the same way (`` `next` cannot
   leave a `defer` for a loop outside it ``).
 - **A `defer` may await.** In an async action, `defer await audit.flush();`
-  suspends the scope's exit until the work is done, cancellation included.
+  suspends the scope's exit until the work is done. It is ordinary code of
+  the task, not shielded: a cancellation that arrives while it waits stops it
+  at that `await` (Section 20.9). Cleanup that must finish whatever happens
+  belongs in an `async destroy`.
 - **The discard rules still apply.** A `defer` cannot silently drop a value
   that must be used, such as the result of a successor action.
 
@@ -138,7 +144,7 @@ is still destroyed, and the failure is reported. If the scope was already
 unwinding from a failure, the cleanup failure is attached to that failure as
 a secondary (Chapter 10), not put in its place.
 
-The standard library's resources combine `destroy` with an explicit
+Many standard-library resources combine `destroy` with an explicit
 `close()`. A `File` or a `TlsConnection` does `Closing`, whose `close()` is
 idempotent, and its `destroy` closes it too. Code that wants to release
 early calls `close()`, and code that forgets gets the same release at scope
@@ -193,7 +199,7 @@ identities, not names.
 - **Branches are scopes.** An `if`, `match`, `try` or `catch` branch destroys
   what it owns when it ends, its last `let` included, in reverse order. Only
   a value the branch produces and the program uses moves out:
-  `let log = if verbose { File.create(a); } else { File.create(b); };`
+  `let log = if verbose { File(path: a); } else { File(path: b); };`
   (#308; before 0.4.2 the last `let` of a branch lived until the enclosing
   scope ended).
 
@@ -326,13 +332,17 @@ to wait, and Okkama lets it: `async destroy` (#154).
   destroy runs gets `Cancelled` at its next `await`, after the scope has
   closed. Cleanup that can be interrupted halfway is worse than no cleanup.
 - **Only async code may own such an object.** A synchronous scope has
-  nothing to suspend, so owning one there is a compile error:
+  nothing to suspend, so a statically known construction there is a compile
+  error:
 
 {{example:11-async-owner-rejected}}
 
 The rule is transitive. An object that holds an async-destroy resource in a
 field, an array or a map has to be owned in async code too. Borrowing one,
 by passing it to a synchronous action that does not keep it, is fine.
+If a role hides the concrete resource type, the same ownership restriction
+is enforced at release time: synchronous release reports a runtime error
+rather than running the async destroy.
 
 An async destroy replaces a pattern that needed two `defer`s, a `close` and
 an awaited `settled()`. In 0.4.2 the standard library dropped 33 helper
@@ -340,8 +350,7 @@ objects that existed only to await one child in cleanup, because a
 structured `await` already waits for it
 ([#264](https://github.com/Okkama-lang/okkama/issues/264)). In 0.6.2 nine of
 its remaining cleanup guards, in the HTTP client and server and in TCP,
-moved from `defer await` onto `async destroy`, which costs no more than the
-deferred close it replaces
+moved from `defer await` onto `async destroy`
 ([#329](https://github.com/Okkama-lang/okkama/issues/329)).
 
 ## 11.9 Resources and tasks
@@ -364,7 +373,7 @@ unnoticed by escaping into a forgotten future.
 ## 11.10 Close early, destroy anyway
 
 Scope exit is the latest moment a resource is released, not the only one.
-The resources of the standard library follow one pattern:
+Many resources of the standard library follow this pattern:
 
 - an idempotent `close()`, part of the `Closing` role;
 - `closed()`, to ask whether it already happened;
@@ -381,8 +390,10 @@ calls `close()`: the directory is removed when `forgotten` ends, because
 the action owned it and returned only its path, a plain value.
 
 The pattern costs one rule for authors of resource objects: `close()` must
-be idempotent, and every other action of a closed resource should fail with
-a catchable `already_closed`, not misbehave.
+be idempotent, and operations that need the released resource should fail
+with a catchable error such as `already_closed`. Queries of its state may
+still work. Other resources have their own protocols: database transactions
+use `active()`, `commit()` and `rollback()` instead of `Closing`.
 
 ## 11.11 Replacing a resource: rebinding keeps, folding releases
 
@@ -559,8 +570,8 @@ Deterministic cleanup has limits, and they are worth knowing.
   program that would release a value twice or use it after release. Okkama
   prevents the double release by construction (at most once per identity),
   but a program can still use a closed resource. The `Closing` objects of
-  the standard library answer that with a catchable `already_closed`
-  failure, not with undefined behaviour.
+  the standard library answer that with a catchable domain failure, such as
+  `already_closed`, not with undefined behaviour.
 - **Async destroy constrains the owner.** A synchronous library cannot own
   a resource whose release must wait. It has to borrow one or become
   async.

@@ -193,7 +193,7 @@ fn direct_array_operations_keep_their_program_errors() {
     match ending("", r#"let raw = [1, 2]; let x = raw[5];"#) {
         support::Ending::Failure { category, message } => {
             assert_eq!(category, "runtime", "{message}");
-            assert!(message.contains("Array index out of bounds"), "{message}");
+            assert_eq!(message, "Array index out of bounds: index 5, length 2");
         }
         other => panic!("{other:?}"),
     }

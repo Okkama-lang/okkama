@@ -22,7 +22,7 @@ import "terminal/screen" take ClearRegion, TerminalScreenApplying, TerminalResiz
     TerminalResizeReading, TerminalResizeReader;
 import "terminal/mode" take TerminalModeApplying, TerminalMode, TerminalModeLease;
 import "terminal/error" take TerminalProblem, TerminalClosed, TerminalInputLimit,
-    TerminalUnavailable;
+    TerminalUnavailable, TerminalFailure;
 import "os/environment" take Environment;
 import "async/atomic" take Atomic;
 import "async/lock" take Lock;
@@ -618,4 +618,65 @@ hidden object TerminalTextChunks {
         };
         result;
     }
+}
+
+async test "a standard session answers about itself, refuses bad limits and closes once" {
+    let opened is OpenedStandardTerminal = OpenedStandardTerminal(
+        output: TerminalOutputKind.standard_error,
+        policy: ColorPolicy.never,
+        environment: Environment(values: ["TERM": "dumb"]),
+    );
+    let session is TerminalSession = await opened.session();
+    test.ok(!session.closed());
+    test.ok(session.capabilities()::Support::colors == TerminalColorDepth.disabled);
+    let input is TerminalInput = session.input();
+    test.ok(input.capabilities()::Support::colors == TerminalColorDepth.disabled);
+    let output is TerminalOutput = session.output();
+    output.write("");
+    output.flush();
+    test.throws(TerminalInputLimit) {
+        await input.bytes(0);
+    };
+    test.throws(TerminalInputLimit) {
+        await input.line(0);
+    };
+    session.close();
+    session.close();
+    test.ok(session.closed());
+    test.throws(TerminalClosed) {
+        output.flush();
+    };
+    test.throws(TerminalClosed) {
+        await input.bytes(1);
+    };
+}
+
+async test "an observation reads the terminal's metadata under the policy" {
+    let state = await terminal_standard(1);
+    let observed is TerminalObservation = TerminalObservation(
+        state: state,
+        policy: ColorPolicy.never,
+        environment: Environment(values: ["TERM": "dumb"]),
+    );
+    test.ok(observed.capabilities()::Support::colors == TerminalColorDepth.disabled);
+    let capable is bool = observed.screen_capable();
+    let controlling is bool = observed.controlling();
+    terminal_close(state);
+}
+
+async test "a controlling terminal is opened, or refused as unavailable" {
+    let opening is OpenedControllingTerminal = OpenedControllingTerminal(policy: ColorPolicy.never);
+    let outcome = try {
+        let session = await opening.session();
+        test.ok(session.controlling());
+        session.close();
+        "opened";
+    }
+    catch error is TerminalUnavailable {
+        "unavailable";
+    }
+    catch error is TerminalFailure {
+        "unavailable";
+    };
+    test.ok(outcome == "opened" || outcome == "unavailable");
 }

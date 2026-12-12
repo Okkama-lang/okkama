@@ -202,6 +202,35 @@ impl fmt::Display for Failure {
 /// Сколько отказов показывает отчёт: дальше цепочка обрывается строкой.
 pub const CHAIN_ENTRIES: usize = 64;
 
+/// #1470: the most characters (Unicode scalar values) of one message an uncaught-failure report shows: an error's
+/// `text()`, a panic's or a runtime error's message, a native failure's message. A longer one is cut there and
+/// ends with [`report_text`]'s marker, `… (N more characters)`. The same limit holds in the printed report and in
+/// the embedder's structured one (`Uncaught::message`); the program's own `text()` is never cut. Control characters
+/// are escaped by the generated `text()` before the cut.
+pub const REPORT_TEXT_LIMIT: usize = 4096;
+
+/// `message` as an uncaught-failure report shows it (#1470): whole up to [`REPORT_TEXT_LIMIT`] characters, otherwise
+/// its first `REPORT_TEXT_LIMIT` characters and the marker `… (N more characters)`, N being what was left out.
+pub fn report_text(message: &str) -> std::borrow::Cow<'_, str> {
+    // Fewer bytes than the limit is fewer characters too: no count on the common short message.
+    if message.len() <= REPORT_TEXT_LIMIT {
+        return std::borrow::Cow::Borrowed(message);
+    }
+    match message.char_indices().nth(REPORT_TEXT_LIMIT) {
+        None => std::borrow::Cow::Borrowed(message),
+        Some((cut, _)) => {
+            let more = message[cut..].chars().count();
+            std::borrow::Cow::Owned(format!("{}… ({more} more characters)", &message[..cut]))
+        }
+    }
+}
+
+/// #1470: the failure of an array index outside the array, the same on every engine: the index and the length.
+#[cold]
+pub fn array_index_message(index: impl fmt::Display, length: impl fmt::Display) -> String {
+    format!("Array index out of bounds: index {index}, length {length}")
+}
+
 /// Текст неперехваченного отказа без места и стека, как у ядра Sparrow (#270):
 /// сам отказ, затем вторичные отказы cleanup и причина, у каждого — свои.
 /// Обход в глубину стеком; отказ, уже показанный выше, — ссылкой на номер,
@@ -365,6 +394,46 @@ mod tests {
             assert_eq!(main_outcome(Ok(value)), (1, format!("RuntimeError: main() must return an int in 0..255, got {value}\n")));
         }
         assert_eq!(main_outcome(Err("RuntimeError: failure")), (1, "RuntimeError: failure\n".into()));
+    }
+
+    /// #1470: a report shows a message whole up to the limit, a longer one cut at it, with the count of the rest.
+    #[test]
+    fn a_long_report_text_is_cut_with_a_marker() {
+        let whole = "x".repeat(REPORT_TEXT_LIMIT);
+        assert_eq!(report_text(&whole), whole.as_str());
+        assert!(matches!(report_text(&whole), std::borrow::Cow::Borrowed(_)));
+        let long = "x".repeat(200_000);
+        let shown = report_text(&long);
+        assert_eq!(shown, format!("{}… (195904 more characters)", "x".repeat(REPORT_TEXT_LIMIT)));
+        let one_more = format!("{whole}y");
+        assert_eq!(report_text(&one_more), format!("{whole}… (1 more characters)"));
+        // Characters, not bytes: a multi-byte text is cut at a character boundary, and fits by its characters.
+        let wide = "é".repeat(REPORT_TEXT_LIMIT);
+        assert_eq!(report_text(&wide), wide.as_str());
+        let wider = "é".repeat(REPORT_TEXT_LIMIT + 3);
+        assert_eq!(report_text(&wider), format!("{wide}… (3 more characters)"));
+        // An escaped control character stays escaped: the cut never brings back a raw one.
+        let escaped = "\\u{1b}".repeat(REPORT_TEXT_LIMIT);
+        assert!(!report_text(&escaped).contains('\u{1b}'));
+    }
+
+    #[test]
+    fn an_array_index_failure_names_the_index_and_the_length() {
+        assert_eq!(array_index_message(5, 1), "Array index out of bounds: index 5, length 1");
+        assert_eq!(array_index_message(-1, 0), "Array index out of bounds: index -1, length 0");
+        let big = crate::IntValue::from_u128(1 << 100);
+        assert_eq!(
+            array_index_message(&big, 3usize),
+            "Array index out of bounds: index 1267650600228229401496703205376, length 3"
+        );
+    }
+
+    /// #1470: the shared operation's failure names them too.
+    #[test]
+    fn array_get_outside_names_the_index_and_the_length() {
+        let array = crate::heap::ArrayHeap.allocate(vec![crate::Value::Int(crate::IntValue::from_u128(7))]);
+        let failure = crate::ops::array_get(&array, &crate::IntValue::from_u128(5)).unwrap_err();
+        assert_eq!(failure, crate::ops::Fault::Trap("Array index out of bounds: index 5, length 1".into()));
     }
 
     #[test]

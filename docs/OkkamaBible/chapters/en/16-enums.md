@@ -107,6 +107,15 @@ exactly one of four things, and the case decides which fields exist:
   exist, because on a `draft` there would be nothing to return. The only way to
   read a field is a pattern that has first established the case.
 - Equality compares the enum, the case and the payload, field by field.
+  Against an explicit constructor (since 0.7.9) `==` and `!=` follow it:
+  `stage == Stage.draft` compares the case only, and `stage ==
+  Stage.paid(4250)` compares the case and then that case's fields. So a
+  payload that does not compare, such as a role, stops only a comparison
+  that would reach it: with `accepted(payment is Pricing)` among the cases,
+  `x == Payment.pending` is legal, and `x == y` between two `Payment`
+  values is refused, `Cannot compare Payment and Payment:
+  Payment.accepted(payment) → Pricing is a role`. A binding, a constant or
+  a call is not a constructor.
 
 A variant may be generic:
 
@@ -122,7 +131,7 @@ field type supplies the context.
 Two enums of the standard prelude are variants of exactly this kind:
 `Maybe<T> = (some(value), none)` and `Presence<T>`, which adds `missing`
 (Chapter 7). Error enums declared `is Error` are variants too, even when no
-case has a payload, and a `catch` takes them apart with the same patterns
+case has a payload, and a `catch` takes them apart with flat name or `_` bindings
 (Chapter 10).
 
 Pascal's variant records gave the idea wide use in an unsafe form
@@ -158,7 +167,7 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns are of two kinds:
+Patterns have three forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
@@ -166,8 +175,7 @@ Patterns are of two kinds:
   rejected rather than read as a range test (Chapter 9).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
-  hold a variant pattern of its own, as deep as the parser's nesting limit
-  allows:
+  hold a variant pattern of its own, within the parser nesting and coverage-analysis complexity limits:
   `case Expr.add(Expr.num(a), Expr.neg(x))`. The number of patterns must equal
   the number of fields: `Wrong number of variant pattern bindings`. A binding
   exists only inside its branch. A pattern never rebinds a constant: with
@@ -185,9 +193,9 @@ A case may end with a **guard**, `if` and a `bool` (since 0.7.9, #1242):
 
 ```okkama
 match order {
-    case Order.paid(amount) if amount > 1000 { review(order); }
-    case Order.paid(amount) { ship(order); }
-    case Order.draft { hold(order); }
+    case Order.paid(amount) if amount > 1000 { desk.review(order); }
+    case Order.paid(amount) { desk.ship(order); }
+    case Order.draft { desk.hold(order); }
 }
 ```
 
@@ -310,13 +318,13 @@ A case that only computes a value fits on one line: `case pattern: value;`.
 With it, a whole `match` is one expression:
 
 ```okkama
-let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; };
+let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; case Unit.fahrenheit: " F"; };
 let flag = match priority { case Priority.urgent: "!"; case _: " "; };
 let label = match reading { case Reading.single(value): value.string(); case _: "no single value"; };
 ```
 
 - A compact case is a pattern, a colon, the value and a semicolon. The value
-  may also be a `throw`: `case Reading.none: throw Missing.reading;`. Block
+  may also be a `throw`: `case Reading.missing: throw Missing.reading;`. Block
   cases and compact cases mix in one `match`.
 - `case _` covers the cases not named; it is another spelling of `else`, and
   it takes either form, while `else` always takes a block.
@@ -361,7 +369,9 @@ from outside. A stage of an order belongs to the order's definition. A new
 stage is a change to the business, and every place that handles stages should
 be reviewed. A storage backend does not belong to the service that uses it,
 and a fake in a test is one more backend (Chapter 15). A role cannot be
-matched on, because there is no downcast (Chapter 14). An enum cannot be
+matched on, because there is no downcast (Chapter 14): a variant pattern on a
+role value is refused, `Variant pattern Kind.sq(s) cannot take apart a value
+of role type Shape; match on a value of the enum type Kind`. An enum cannot be
 extended, because its declaration is the complete list. Each property is what
 makes the other choice worse.
 
@@ -458,8 +468,8 @@ methods. Both are left out on purpose, for the reasons in §16.1.
 {{example:16-recursive-rejected}}
 - **Nested patterns take cases, literals, names and `_`.** A float is
   refused (`case Reading.value(0.5)`: `Float patterns are not supported;
-  compare in the case body`), because NaN and `-0.0` make float equality a
-  trap; bind the field and compare it in the branch. A constant's name binds
+  compare in the case body`); bind the field and compare it explicitly
+  in the branch. A constant's name binds
   and is refused, as above. A guard may not wait, and a `catch` pattern
   binds names and `_` only and takes no guard (`Catch patterns take no
   guard; test the error inside the catch.`). A pattern of the wrong enum
@@ -471,10 +481,15 @@ methods. Both are left out on purpose, for the reasons in §16.1.
   `[Expr.add(Expr.num(1), Expr.num(2)): 3]` are maps (#289). The recursion
   may pass through an object: in `object Stop { has leg is Leg; … }` with
   `enum Leg = (end, onward(stop is Stop))`, both `Stop` and `Leg` are keys,
-  since `Leg.end` ends every value (#1461). Keys order by
-  case declaration, then by payloads. A payload that is an array, a map, a
-  role, `any` or an action keeps the variant out: `Map key type Holder cannot
-  be a key: case "some" field "v" (@int): @int is not a key type`.
+  since `Leg.end` ends every value built from finished parts (#1461). One
+  value is not such a tree: a constructor that stores `self` in a field
+  (12.10) makes an object that holds itself. It is no key. Putting it in a map
+  fails at run time (`map key must be a finite value: this object holds
+  itself …`), and looking it up finds nothing, because every key a map holds
+  is finite (#1476). Keys order by case declaration, then by payloads. A
+  payload that is an array, a map, a role, `any` or an action keeps the
+  variant out: `Map key type Holder cannot be a key: case "some" field "v"
+  (@int): @int is not a key type`.
 
 ## 16.10 What this design costs
 
@@ -497,4 +512,4 @@ In return:
 
 - a forgotten case is a compile error, not a run-time surprise;
 - a value cannot be read through the wrong case;
-- equality is exact, and two enums can never be compared by accident;
+- equality is exact, and two enums can never be compared by accident.
