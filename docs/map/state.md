@@ -1,5 +1,29 @@
 # State (update at the end of every task)
 
+## #1444 every may-reach-identity test through `interesting` — feature/1444 on feature/1183 (2026-12-12)
+
+Worktree p-0710-1444, target t-0710-1444. Fable's §8a: `fields_may_reach_identity` (so `created_built` and
+`packets::holds_members_of`), machine code's `pointer_may_reach_identity(…, false)` in the same commit,
+`message_identities` (also skips objects that are no identity, #905) and the `lent.rs` stop walk ask
+`heap::interesting`. Check mode compares with the tests before (`interesting(header & !INERT)`; the message walk runs
+both filters). Machine code's inline test is a pre-filter: the `created` helper decides in Rust, so the twin's
+effect is the helper calls it saves (test `machine_code_calls_the_created_helper_only_where_a_field_may_reach_an_identity`).
+
+Proof: 7 new tests (6 of §8a plus the helper-call one), 4 mutations red. Destroy traces on t/ and examples/ (417
+programs): 312 byte-identical base (#1183, f88ae02e1) against change, 8 more identical once serials are replaced by
+their rank (fewer identities); JIT against interpreter byte-identical; the change with `SPARROW_CORE_CHECK_INERT=1`.
+The other 9 (HTTP/web examples with concurrent tasks) vary run to run on the base too:
+repeated 10× per configuration, 7 gave the same rank-normalized traces on base and change; https.ok and guarded.ok
+gave a variant one side had not shown, and under load the base shows it too (https: 3 variants on each side over
+80 runs; guarded: 11 variants on the base, 58 of 60 change runs in the base's set). The destroyed types come in
+one order in all 120 guarded runs; only the order in which identities got their serials varies. t/ on both engines with the
+check; OCS full-release 1820/1820 on both engines (debug: the check on).
+
+Counts: 11-ownership, 10-app and the async micro programs (`channel`, `spawn`, `async-await`) have no object over an
+inert container: identities requested, packets dissolved and walk steps are equal before and after (the micro
+programs use no resources at all); their instructions differ only by noise. The change shows in the 8 programs
+above (fewer identities).
+
 ## #1183 INERT header bit — feature/1183 from release/0710 (2026-12-12)
 
 Worktree p-0710-1183, target t-0710-1183. CP0 (okkama-docs/docs/design/0710-1183-cp0.md) and Fable's verdict
