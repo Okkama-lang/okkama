@@ -11716,6 +11716,21 @@ If `Wallet` did only `Account`, the narrowing would be rejected too, with
 the same message for `Labelled`. A role is a nominal contract, and a
 subset of signatures is not a contract the object signed.
 
+The two conditions are checked at different times. The second, that the
+target role asks for nothing the current role does not give, is a fact
+about the two roles, and the compiler checks it. The first is a fact about
+the object behind the reference, so it is checked when the program runs:
+narrowing is an explicit conversion, written as a binding or an argument of
+the target role. The compiler accepts it when an object of the program
+could be both, and refuses it otherwise. At run time, a reference whose
+object does not do the target role fails the conversion with `Cannot
+initialize variable "tag" of type Labelled with Account`, at that line.
+
+A generic bound is stricter (§17.4). A role argument meets a bound only by
+being that role, because the bound is a promise about every value of the
+type argument, not about one object. To pass an `Account` where `T:
+Labelled` is required, narrow it first: `let tag is Labelled = account;`.
+
 ## 14.5 Successors through a role
 
 A role may declare successor actions. `opened() is ^Package` says: calling
