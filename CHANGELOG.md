@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Documentation
+
+- The README is a short front door with the website's positioning ("Build backends that know the rules"): one checked
+  example (a queued job cannot complete; `examples/jobs/lifecycle.ok`, run by `examples/check.py`), Rust through an
+  `okkama-ext` adapter, the Playground and Dev Stack, and links to the detailed documentation.
+
 ## [0.8.0] — 2026-12-12
 
 Okkama 0.8.0 is the first stable release. It is a baseline: the language, the standard library and the tools as
