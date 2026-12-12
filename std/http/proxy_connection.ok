@@ -146,10 +146,11 @@ hidden object HttpProxyConnecting does HttpConversationConnecting {
             let observation = HttpResponseObservation();
             let session = Http1Conversation(
                 origin: Http1Session(
-                    observation.reading(tcp.input()),
-                    observation.writing(tcp.output()),
-                    tcp,
-                    client.limits().http1()
+                    input: observation.reading(tcp.input()),
+                    output: observation.writing(tcp.output()),
+                    owner: tcp,
+                    limits: client.limits().http1(),
+                    clock: clock
                 ),
                 observation: observation,
                 proxy_fields: fields

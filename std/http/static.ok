@@ -4,8 +4,7 @@ module http/static v1.0.0;
 //
 //     let files = StaticFiles(root: FileRoot(Directory(Path("public"))), media: StandardMediaTypes(), policy: StaticPolicy());
 //     Route(method: Method.get, pattern: RoutePattern("/assets/*file"),
-//         handling: StaticFiles(root: root, media: types, policy: StaticPolicy(), random: SecureRandom(),
-//             clock: SystemClock(), parameter: "file"));
+//         handling: StaticFiles(root: root, media: types, policy: StaticPolicy(), parameter: "file"));
 //
 // Paths never leave the root: each name is opened below it without following
 // links. Responses carry ETag and Last-Modified, answer conditional and range
@@ -44,6 +43,8 @@ import "io/stream" take InvalidReadLimit;
 import "random/source" take Randomizing, SecureRandom;
 import "encoding/hex" take HexEncoded;
 import "time/clock" take Timing, SystemClock, Instant;
+import "testing/time" take ManualClock;
+import "time/duration" take Duration;
 import "http/routing" take Routes, Route, RoutePattern;
 import "http/exchange" take ExchangeDetails;
 import "http/version" take HttpVersion;
@@ -304,7 +305,7 @@ hidden object StaticPath {
 // parameter of that name does (a final wildcard, #107):
 //
 //     Route(method: Method.get, pattern: RoutePattern("/assets/*file"),
-//         handling: StaticFiles(root:, media:, policy:, random:, clock:, parameter: "file"))
+//         handling: StaticFiles(root:, media:, policy:, parameter: "file"))
 object StaticFiles does Handling {
     has root is FileRoot;
     has media is MediaIdentifying;
@@ -314,42 +315,16 @@ object StaticFiles does Handling {
     has parameter is string;
     has tagged is Atomic<%string:string>;
 
-    // Files below root, typed by media.
-    StaticFiles(root is FileRoot, media is MediaIdentifying, policy is StaticPolicy) {
-        self.root = root;
-        self.media = media;
-        self.policy = policy;
-        random = SecureRandom();
-        clock = SystemClock();
-        parameter = "";
-        tagged = Atomic([:]);
-    }
-
-    // The same; random makes multipart range boundaries.
+    // Files below root, typed by media; random makes multipart range
+    // boundaries, clock dates the answers (the system's unless given), and
+    // parameter names the route parameter that holds the path.
     StaticFiles(
         root is FileRoot,
         media is MediaIdentifying,
         policy is StaticPolicy,
-        random is Randomizing
-    ) {
-        self.root = root;
-        self.media = media;
-        self.policy = policy;
-        self.random = random;
-        clock = SystemClock();
-        parameter = "";
-        tagged = Atomic([:]);
-    }
-
-    // The same with clock for Date; parameter names the route parameter that
-    // holds the path.
-    StaticFiles(
-        root is FileRoot,
-        media is MediaIdentifying,
-        policy is StaticPolicy,
-        random is Randomizing,
-        clock is Timing,
-        parameter is string = ""
+        random is Randomizing = SecureRandom(),
+        parameter is string = "",
+        clock is Timing = SystemClock()
     ) {
         self.root = root;
         self.media = media;
@@ -1438,6 +1413,34 @@ async test "files are served below a route parameter with a cache rule and conte
     test.is(one::Head::status, Status.ok);
     test.is(await StaticText(one).text(), "body{}");
     test.is(files.file_response(request, "../secret")::Head::status, Status.bad_request);
+    root.close();
+    scratch.close();
+}
+
+// #1460: the answers are dated on the clock the files were given: Date is its
+// now, and a file changed after that now is Last-Modified now.
+test "static files date their answers on the clock they are given" {
+    let scratch = TemporaryDirectory(
+        parent: Directory(path: Path(".")),
+        prefix: "http-static-clock-"
+    );
+    let base = scratch.path();
+    let page = File(path: base.child("page.txt"), mode: FileMode.writing);
+    page.text().write("text");
+    page.close();
+    let root = FileRoot(directory: Directory(path: base));
+    let then = Instant(Duration(seconds: 1000000000.rat()));
+    let files = StaticFiles(
+        root: root,
+        media: StandardMediaTypes(),
+        policy: StaticPolicy(),
+        clock: ManualClock(then)
+    );
+    let request = Request(target: OriginTarget(path: "/page.txt", query: Maybe<string>.none));
+    let answer = files.file_response(request, "page.txt");
+    test.is(answer::Head::status, Status.ok);
+    test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");
+    test.is(answer::Head::headers.text("Last-Modified"), "Sun, 09 Sep 2001 01:46:40 GMT");
     root.close();
     scratch.close();
 }

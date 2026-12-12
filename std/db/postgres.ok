@@ -59,6 +59,7 @@ import "db/error" take DbFailure, DbFailureKind, DbOperation, DbClosed, DbBusy, 
     IndeterminateCommit;
 import "net/tcp" take TcpConnecting, TcpConnection, TcpOptions;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy;
+import "time/clock" take Timing, SystemClock;
 import "net/endpoint" take IpEndpoint, HostName;
 import "net/ip" take IpAddress;
 import "crypto/x509/trust" take CertificateIdentity, DnsCertificateIdentity, IpCertificateIdentity,
@@ -81,6 +82,12 @@ import "runtime/db" as native_db;
 import "runtime/postgres" as native_pg;
 import "db/read" take DbPage;
 import "cell" take Cell;
+import "net/tcp" take TcpListening, TcpListener;
+import "net/tls" take TlsServerHandshake, TlsServerPolicy, TlsIdentity;
+import "crypto/x509/trust" take PemTrustStore, CertificateVerificationFailed, CertificateFailure;
+import "testing/time" take ManualClock;
+import "time/clock" take Instant;
+import "time/duration" take Duration;
 
 // The user and, when the server asks for one, the password.
 object PostgresCredentials {
@@ -335,12 +342,20 @@ object PostgresTls does PostgresTransporting {
     has endpoint is IpEndpoint;
     has server is CertificateIdentity;
     has policy is TlsClientPolicy;
+    has clock is Timing;
 
-    // To endpoint, verifying the certificate is server's under policy.
-    PostgresTls(endpoint is IpEndpoint, server is CertificateIdentity, policy is TlsClientPolicy) {
+    // To endpoint, verifying the certificate is server's under policy and
+    // its dates on clock (the system's unless given).
+    PostgresTls(
+        endpoint is IpEndpoint,
+        server is CertificateIdentity,
+        policy is TlsClientPolicy,
+        clock is Timing = SystemClock()
+    ) {
         self.endpoint = endpoint;
         self.server = server;
         self.policy = policy;
+        self.clock = clock;
     }
 
     // Connects, sends SSLRequest and completes a verified handshake; DbFailure
@@ -348,7 +363,13 @@ object PostgresTls does PostgresTransporting {
     async transport() is PgTransport {
         let tcp = await TcpConnecting(remote: endpoint, options: TcpOptions(true, true))
             .connection();
-        await PgTlsStart(tcp: tcp, server: server, policy: policy, cancel: endpoint).transport();
+        await PgTlsStart(
+            tcp: tcp,
+            server: server,
+            policy: policy,
+            cancel: endpoint,
+            clock: clock
+        ).transport();
     }
 }
 
@@ -359,17 +380,20 @@ hidden object PgTlsStart {
     has server is CertificateIdentity;
     has policy is TlsClientPolicy;
     has cancel is IpEndpoint;
+    has clock is Timing;
 
     PgTlsStart(
         tcp is TcpConnection,
         server is CertificateIdentity,
         policy is TlsClientPolicy,
-        cancel is IpEndpoint
+        cancel is IpEndpoint,
+        clock is Timing
     ) {
         self.tcp = tcp;
         self.server = server;
         self.policy = policy;
         self.cancel = cancel;
+        self.clock = clock;
     }
 
     async transport() is PgTransport {
@@ -385,8 +409,12 @@ hidden object PgTlsStart {
                 "PG_TLS_REFUSED",
                 "PostgreSQL server refused TLS"
             );
-        let tls = await TlsClientHandshake(origin: tcp, server: server, policy: policy)
-            .connection();
+        let tls = await TlsClientHandshake(
+            origin: tcp,
+            server: server,
+            policy: policy,
+            clock: clock
+        ).connection();
         published.set();
         PgTransport(
             input: tls.input(),
@@ -405,12 +433,20 @@ hidden object PgHostTransport does PostgresTransporting {
     has address is Maybe<IpAddress>;
     has port is int;
     has secure is bool;
+    has clock is Timing;
 
-    PgHostTransport(host is string, address is Maybe<IpAddress>, port is int, secure is bool) {
+    PgHostTransport(
+        host is string,
+        address is Maybe<IpAddress>,
+        port is int,
+        secure is bool,
+        clock is Timing
+    ) {
         self.host = host;
         self.address = address;
         self.port = port;
         self.secure = secure;
+        self.clock = clock;
     }
 
     async transport() is PgTransport {
@@ -420,8 +456,13 @@ hidden object PgHostTransport does PostgresTransporting {
                     .connection();
             }
             else {
-                await TcpConnecting(host: host, port: port, keep_alive: true, no_delay: true)
-                    .connection();
+                await TcpConnecting(
+                    host: host,
+                    port: port,
+                    keep_alive: true,
+                    no_delay: true,
+                    clock: clock
+                ).connection();
             }
         };
         let remote = tcp.endpoints().remote_endpoint();
@@ -438,7 +479,8 @@ hidden object PgHostTransport does PostgresTransporting {
                 tcp: tcp,
                 server: server,
                 policy: TlsClientPolicy(SystemTrustStore()),
-                cancel: remote
+                cancel: remote,
+                clock: clock
             ).transport();
         }
         PgTransport(
@@ -518,7 +560,7 @@ hidden object PgUrl {
         );
     }
 
-    transport() is PostgresTransporting {
+    transport(clock is Timing) is PostgresTransporting {
         let port = match parts::Parts::port {
             case Maybe.some(number) {
                 number;
@@ -542,7 +584,13 @@ hidden object PgUrl {
             Maybe<IpAddress>.none;
         };
         let secure = self.mode() != "disable";
-        PgHostTransport(host: self.decoded(host), address: address, port: port, secure: secure);
+        PgHostTransport(
+            host: self.decoded(host),
+            address: address,
+            port: port,
+            secure: secure,
+            clock: clock
+        );
     }
 
     // sslmode: disable (the default) is plaintext; require, verify-ca and
@@ -642,10 +690,12 @@ object PostgresDatabase {
     // The host is looked up by DNS. sslmode=disable, the default, talks
     // plaintext; require, verify-ca and verify-full talk TLS checked against
     // the system's trust store and the host name; prefer and allow are
-    // refused. The database is the user's name when the path is empty.
-    PostgresDatabase(url is string) {
+    // refused. The database is the user's name when the path is empty. The
+    // address race and the certificate's dates run on clock (the system's
+    // unless given).
+    PostgresDatabase(url is string, clock is Timing = SystemClock()) {
         let parsed = PgUrl(url);
-        transport = parsed.transport();
+        transport = parsed.transport(clock);
         credentials = parsed.credentials();
         options = parsed.options();
         entropy = SystemEntropy();
@@ -653,9 +703,9 @@ object PostgresDatabase {
 
     // The password kept apart from the URL:
     // PostgresDatabase(url: Environment().text("DATABASE_URL"), password: secret).
-    PostgresDatabase(url is string, password is SecretBytes) {
+    PostgresDatabase(url is string, password is SecretBytes, clock is Timing = SystemClock()) {
         let parsed = PgUrl(url);
-        transport = parsed.transport();
+        transport = parsed.transport(clock);
         credentials = PostgresCredentials(user: parsed.user(), password: password);
         options = parsed.options();
         entropy = SystemEntropy();
@@ -2881,4 +2931,124 @@ test "a URL names the server, the user, the database and TLS" {
         "unsupported URL parameter sslrootcert"
     );
     test.is(refused("postgres:///shop"), "a PostgreSQL URL names its host");
+}
+
+// The test certificates of net/tls: a CA, and a certificate for 127.0.0.1 it
+// signed, valid until 2048.
+hidden const PG_TLS_TEST_CA = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+hidden const PG_TLS_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+hidden const PG_TLS_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgooq/y5Wqru57uZ/f\nLtDqQBGy63m5uDllm9k87Q2FqQuhRANCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKE\ngNpBpZ4p9lZl/U7IZOjaGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTL\n-----END PRIVATE KEY-----\n";
+
+// A server that accepts one connection, takes its SSLRequest, agrees to TLS
+// and offers its certificate.
+hidden object PgTlsTestServer {
+    has listener is TcpListener;
+
+    PgTlsTestServer(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is string {
+        let accepted = await listener.connection();
+        defer accepted.close();
+        let request = await accepted.input().bytes(8);
+        await accepted.output().write([83.byte()]);
+        let secure = await TlsServerHandshake(
+            origin: accepted,
+            policy: TlsServerPolicy(
+                identity: TlsIdentity(certificates: PG_TLS_TEST_CERTIFICATE, key: PG_TLS_TEST_KEY)
+            ),
+            protocols: []
+        ).connection();
+        secure.close();
+        request.size().string();
+    }
+}
+
+// Why a certificate was refused, as a word.
+hidden object PgTestRefusal {
+    has failure is CertificateVerificationFailed;
+
+    PgTestRefusal(failure is CertificateVerificationFailed) {
+        self.failure = failure;
+    }
+
+    word() is string {
+        match failure {
+            case CertificateVerificationFailed.because(reason) {
+                if reason == CertificateFailure.expired: "expired" else: "refused";
+            }
+        }
+    }
+}
+
+// #1460: the certificate's dates are checked on the transport's clock. The
+// test certificate is valid until 2048; on a clock at 2100 it has expired.
+async test "a TLS transport checks the certificate's dates on the clock it is given" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = PgTlsTestServer(listener);
+    let serve is async () is string = server.serve;
+    let serving = spawn serve();
+    let transport = PostgresTls(
+        endpoint: IpEndpoint(address: IpAddress("127.0.0.1"), port: listener::Local::port),
+        server: IpCertificateIdentity(IpAddress("127.0.0.1")),
+        policy: TlsClientPolicy(trust: PemTrustStore(PG_TLS_TEST_CA)),
+        clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+    );
+    let outcome = try {
+        let channel = await transport.transport();
+        channel.close();
+        "accepted";
+    }
+    catch failure is CertificateVerificationFailed {
+        PgTestRefusal(failure).word();
+    };
+    test.is(outcome, "expired");
+    let served = try {
+        await serving;
+    }
+    catch e is Error {
+        "refused";
+    }
+    catch e is NativeFailure {
+        "refused";
+    };
+    // Under TLS 1.3 the server may finish before the client refuses.
+    test.ok(served == "8" || served == "refused");
+}
+
+// #1460: a database named by a URL hands its clock to the TLS check.
+async test "a database by URL checks the certificate's dates on the clock it is given" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = PgTlsTestServer(listener);
+    let serve is async () is string = server.serve;
+    let serving = spawn serve();
+    let database = PostgresDatabase(
+        url: "postgres://app@127.0.0.1:" + listener::Local::port.string() + "/shop?sslmode=require",
+        clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+    );
+    let outcome = try {
+        let connection = await database.connection();
+        connection.close();
+        "accepted";
+    }
+    catch failure is CertificateVerificationFailed {
+        PgTestRefusal(failure).word();
+    };
+    test.is(outcome, "expired");
+    let served = try {
+        await serving;
+    }
+    catch e is Error {
+        "refused";
+    }
+    catch e is NativeFailure {
+        "refused";
+    };
+    // Under TLS 1.3 the server may finish before the client refuses.
+    test.ok(served == "8" || served == "refused");
 }

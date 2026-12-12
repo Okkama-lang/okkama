@@ -15,14 +15,16 @@ import "http/http1_head" take Http1Limits, Http1LimitExceeded, Http1RequestHead,
 import "http/http1_reading" take Http1ResponseHeadReading, Http1HeadRead;
 import "http/http1_continue" take Http1RequestStart, Http1ContinueState;
 import "http/http1_body_writing" take Http1BodyWriting;
-import "time/clock" take Timing, SystemClock;
+import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "http/http1_framing" take Http1RequestFraming, Http1ResponseFraming, Http1BodyKind,
     Http1BodyPlan;
 import "http/http1_body" take Http1BodyReading;
 import "http/body" take BodyOpening, BodyReading, BodyClosed, BodyAlreadyOpened,
     TrailersUnavailable;
-import "http/body" take EmptyBody;
+import "http/body" take EmptyBody, ByteBody;
+import "async/timeout" take TimedOut;
+import "testing/time" take ManualClock;
 import "http/http1_head" take ParsedHttp1RequestHead;
 import "http/header" take Headers, HeaderName;
 import "collections/sequence" take Sequencing;
@@ -46,51 +48,17 @@ object Http1Session does Closing {
     has clock is Timing;
     has continue_wait is Duration;
 
-    // A session over input and output, closing owner, with the default limits.
-    Http1Session(input is AsyncReading, output is AsyncWriting, owner is Closing) {
-        confirm !owner.closed() else throw Http1SessionClosed.closed;
-        self.input = input;
-        self.output = output;
-        self.owner = owner;
-        limits = Http1Limits();
-        stopped = Event();
-        busy = Atomic(false);
-        let empty is @Http1SessionLease = [];
-        current = Atomic(empty);
-        clock = SystemClock();
-        continue_wait = Duration(seconds: 1.rat());
-    }
-
-    // The same within limits.
+    // A session over input and output, closing owner, within limits. It waits
+    // continue_wait on clock (1 second on the system's unless given) for a 100
+    // before sending a body: with no response by then, exchange throws
+    // TimedOut, closes the connection and never sends the body.
     Http1Session(
         input is AsyncReading,
         output is AsyncWriting,
         owner is Closing,
-        limits is Http1Limits
-    ) {
-        confirm !owner.closed() else throw Http1SessionClosed.closed;
-        self.input = input;
-        self.output = output;
-        self.owner = owner;
-        self.limits = limits;
-        stopped = Event();
-        busy = Atomic(false);
-        let empty is @Http1SessionLease = [];
-        current = Atomic(empty);
-        clock = SystemClock();
-        continue_wait = Duration(seconds: 1.rat());
-    }
-
-    // The same, waiting continue_wait for a 100 before sending a body: with no
-    // response by then, exchange throws TimedOut, closes the connection and
-    // never sends the body.
-    Http1Session(
-        input is AsyncReading,
-        output is AsyncWriting,
-        owner is Closing,
-        limits is Http1Limits,
-        continue_wait is Duration,
-        clock is Timing
+        limits is Http1Limits = Http1Limits(),
+        continue_wait is Duration = Duration(seconds: 1.rat()),
+        clock is Timing = SystemClock()
     ) {
         confirm !owner.closed() else throw Http1SessionClosed.closed;
         confirm continue_wait::Span::seconds >= 0.rat()
@@ -811,4 +779,72 @@ async test "an exchange releases its request's write when it ends (#1271)" {
     let exchange = await session.exchange(request);
     test.is(exchange.response()::Head::status, Status.ok);
     test.ok(released.ready());
+}
+
+// A connection that takes every write and never answers: it counts the bytes
+// written.
+hidden object Http1SilentTransport does AsyncReading, AsyncWriting, Closing {
+    has written is Atomic<int>;
+    has stopped is Event;
+
+    Http1SilentTransport() {
+        written = Atomic(0);
+        stopped = Event();
+    }
+
+    // The bytes written so far.
+    sent() is int {
+        written.value();
+    }
+
+    async bytes(limit is int) is @byte {
+        await stopped.wait();
+        [];
+    }
+
+    async write(source is ByteSource) is AsyncWriting {
+        await self.write(source.bytes());
+    }
+
+    async write(bytes is @byte) is AsyncWriting {
+        written.replace(written.value() + bytes.size());
+        self;
+    }
+
+    closed() is bool {
+        stopped.ready();
+    }
+
+    close() is void {
+        stopped.set();
+    }
+}
+
+// #1460: the wait for a 100 runs on the session's clock: a session given only
+// a clock waits its default second there, and the body never goes.
+async test "a session waits for a 100 on the clock it is given" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let transport = Http1SilentTransport();
+    let session = Http1Session(input: transport, output: transport, owner: transport, clock: clock);
+    defer session.close();
+    let head = "PUT / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n";
+    let request = ParsedHttp1RequestHead(head).head().request(
+        ByteBody([1.byte(), 2.byte(), 3.byte()])
+    );
+    let exchanging is async (Request) is Http1Exchange = session.exchange;
+    let pending = spawn exchanging(request);
+    for 0..5000 -> attempt {
+        last if clock.pending() > 0;
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    }
+    test.is(clock.pending(), 1);
+    clock.advance(Duration(seconds: 1.rat()));
+    test.ok(try {
+        await pending;
+        false;
+    }
+    catch e is TimedOut {
+        true;
+    });
+    test.is(transport.sent(), Latin1Encoded(head).bytes().size());
 }
