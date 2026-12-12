@@ -497,6 +497,49 @@ fn lower_modules(
     lower_analyzed(&analysis, program, imports, test_mode, true)
 }
 
+/// #1475, when every body is lowered: each `okkama.closure.ready` gets the bound actions whose receiver it checks.
+/// A check that cannot meet an unfinished object is removed: a role's, when no specialized object with `$pending`
+/// does that role; an action value's, when no bound action of one was made. A program whose specialized objects
+/// never hand out `self` keeps none.
+fn settle_ready_checks(ctx: &ctx::Ctx<'_, '_>, functions: &mut [ir::Function]) {
+    if !ctx.pending_receivers {
+        return;
+    }
+    let pending_roles: std::collections::HashSet<_> = ctx
+        .objects
+        .iter()
+        .filter(|object| object.pending.is_some())
+        .flat_map(|object| ctx.reg.objects[object.decl.0].does.iter().map(|(role, _)| *role))
+        .collect();
+    // Per function: Some(keep) for a ready check, None otherwise.
+    let checks: Vec<Option<bool>> = functions
+        .iter()
+        .map(|function| match function.intrinsic() {
+            Some((name, _)) if name == ctx::CLOSURE_READY => Some(!ctx.ready_closures.is_empty()),
+            Some((name, _)) if name == ctx::OBJECT_READY => Some(match function.values.first() {
+                Some(ir::Type::Role(role)) => pending_roles.contains(&ctx.roles[role.0].decl),
+                _ => true,
+            }),
+            _ => None,
+        })
+        .collect();
+    for function in functions.iter_mut() {
+        for attr in &mut function.attrs {
+            if let ir::Attr::Intrinsic { name, helpers, .. } = attr
+                && name == ctx::CLOSURE_READY
+            {
+                helpers.clone_from(&ctx.ready_closures);
+            }
+        }
+        for block in &mut function.blocks {
+            block.insts.retain(|inst| match &inst.kind {
+                ir::InstKind::Call { func, .. } => checks[func.0] != Some(false),
+                _ => true,
+            });
+        }
+    }
+}
+
 /// Lowering of an analysed program and the checks that only lowering can
 /// make: the specialization limit, infinite recursion, an invalid IR.
 /// `optimize` runs the OIR passes; `okkama check` lowers without them (#317).
@@ -528,6 +571,7 @@ fn lower_analyzed(
         next += 1;
     }
     ctx.current = None;
+    settle_ready_checks(&ctx, &mut functions);
     check_once_lets(&ctx, &functions)?;
     futures::take_unique(&mut ctx, &mut functions);
     futures::own_awaited_temporaries(&mut functions);

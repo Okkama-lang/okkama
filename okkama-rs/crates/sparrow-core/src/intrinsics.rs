@@ -93,6 +93,11 @@ pub enum Intrinsic {
     IntMin,
     IntMax,
     IntClamp,
+    /// `(receiver, action name)`: a call through a role on an object whose construction is pending fails
+    /// before its arguments are evaluated (#1475, Bible 12.10).
+    ObjectReady,
+    /// `(action value)`: the same for a bound action, one of the intrinsic's helpers; other closures pass.
+    ClosureReady,
 }
 
 impl Intrinsic {
@@ -193,6 +198,8 @@ impl Intrinsic {
             "okkama.int.min" => IntMin,
             "okkama.int.max" => IntMax,
             "okkama.int.clamp" => IntClamp,
+            "okkama.object.ready" => ObjectReady,
+            "okkama.closure.ready" => ClosureReady,
             _ => return None,
         })
     }
@@ -297,6 +304,20 @@ fn integer_text(runtime: &Runtime, value: Word) -> String {
         crate::heap::Integer::Small(n) => n.to_string(),
         crate::heap::Integer::Big(n) => n.to_string(),
     }
+}
+
+/// #1475: `receiver`'s construction is complete, or the call of `action` on it fails as the compiler's own check
+/// at a direct call does (`Lowerer::check_constructed`): an unbound or `true` `$pending` is still under construction.
+fn receiver_ready(runtime: &Runtime, receiver: Word, action: &str) -> Outcome {
+    let descriptor = crate::heap::payload(runtime.heap.header_of(receiver)) as usize;
+    let Some(Some(field)) = runtime.resources.pending.get(descriptor) else {
+        return VOID;
+    };
+    if runtime.heap.field(receiver, *field as usize) == 0 {
+        return VOID;
+    }
+    let object = &runtime.loaded.program.objects[descriptor].name;
+    program_failure(&crate::texts::pending_call(action, object))
 }
 
 fn boolean(value: bool) -> Outcome {
@@ -633,6 +654,26 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
                 args[0]
             };
             Value(chosen, Repr::Int)
+        }
+        ObjectReady => {
+            let action = runtime.heap.text(args[1]).to_owned();
+            receiver_ready(runtime, args[0], &action)
+        }
+        ClosureReady => {
+            let target = crate::heap::payload(runtime.heap.header_of(args[0]));
+            let program = &runtime.loaded.program;
+            let bound = program.functions[function]
+                .intrinsic
+                .as_ref()
+                .is_some_and(|intrinsic| intrinsic.helpers.iter().any(|helper| helper.0 == target));
+            if !bound {
+                return VOID;
+            }
+            // A bound action's function is the action itself (`Node.read`, `Node.read#1`) or a role's member
+            // thunk (`member.read#3`): its name is the last segment before any `#`.
+            let symbol = &program.functions[target as usize].symbol;
+            let action = symbol.split('#').next().unwrap_or(symbol).rsplit('.').next().unwrap_or(symbol).to_owned();
+            receiver_ready(runtime, runtime.heap.capture(args[0], 0), &action)
         }
         TestOk | TestIs | TestIsnt | TestFail | TestClose | TestText | TestBytes => {
             if runtime.host.as_ref().is_none_or(|h| h.test_failures.is_none()) {

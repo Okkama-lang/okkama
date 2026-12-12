@@ -935,11 +935,9 @@ impl Checker<'_, '_> {
 
     /// Вызов action-значения: только позиционные аргументы, точная арность.
     fn call_value(&mut self, callee: Expr, args: &[ast::Argument], span: Span) -> Expr {
-        let unbounded = match &callee.kind {
-            ExprKind::BoundAction { .. } => true,
-            ExprKind::Local(local) => self.unbounded.contains(local),
-            _ => false,
-        };
+        // The obligation is on the value's type, so it follows the value
+        // through aliases, collections, generic results and branches (#1473).
+        let unbounded = matches!(&callee.ty, Some(Ty::Action(action)) if !action.written);
         if unbounded {
             self.error(
                 span,
@@ -1985,6 +1983,7 @@ impl Checker<'_, '_> {
                                 is_async,
                                 params,
                                 result,
+                                written: true,
                             },
                         )
                     })
@@ -2097,6 +2096,8 @@ impl Checker<'_, '_> {
                         is_async: method.is_async,
                         params: method.params.iter().map(|(_, ty)| ty.subst(&env)).collect(),
                         result: Ty::subst_result(method.result.as_ref(), &env),
+                        // Written only when an action type is expected here (§18.5).
+                        written: matches!(expected, Some(Ty::Action(want)) if want.written),
                     },
                     method.hidden,
                 )
@@ -2217,6 +2218,7 @@ impl Checker<'_, '_> {
             is_async: false,
             params: param_types,
             result: result_ty,
+            written: true,
         }));
         Self::typed(
             ExprKind::Closure {

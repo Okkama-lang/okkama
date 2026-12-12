@@ -1273,11 +1273,13 @@
     "boundary": {
      "cases": [
       "L03.bound.public-action",
-      "L03.bound.typed-boundary"
+      "L03.bound.typed-boundary",
+      "L03.bound.untyped-alias-call-rejected.control"
      ],
      "mandatory_cases": [
       "L03.bound.public-action",
-      "L03.bound.typed-boundary"
+      "L03.bound.typed-boundary",
+      "L03.bound.untyped-alias-call-rejected.control"
      ],
      "requirement": "required"
     },
@@ -1289,22 +1291,28 @@
     "invalid": {
      "cases": [
       "L03.bound.hidden-action",
-      "L03.bound.untyped-call-rejected"
+      "L03.bound.untyped-alias-call-rejected",
+      "L03.bound.untyped-call-rejected",
+      "L03.bound.untyped-element-call-rejected"
      ],
      "mandatory_cases": [
       "L03.bound.hidden-action",
-      "L03.bound.untyped-call-rejected"
+      "L03.bound.untyped-alias-call-rejected",
+      "L03.bound.untyped-call-rejected",
+      "L03.bound.untyped-element-call-rejected"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
       "L03.bound.hidden-action.control",
-      "L03.bound.public-action"
+      "L03.bound.public-action",
+      "L03.bound.untyped-element-call-rejected.control"
      ],
      "mandatory_cases": [
       "L03.bound.hidden-action.control",
-      "L03.bound.public-action"
+      "L03.bound.public-action",
+      "L03.bound.untyped-element-call-rejected.control"
      ],
      "requirement": "required"
     }
@@ -1699,11 +1707,13 @@
     "normal": {
      "cases": [
       "L04.caps.internal-and-external",
+      "L04.caps.lowercase-name",
       "L04.caps.role-reference-cannot-select.control",
       "L04.caps.unknown-field.control"
      ],
      "mandatory_cases": [
       "L04.caps.internal-and-external",
+      "L04.caps.lowercase-name",
       "L04.caps.role-reference-cannot-select.control",
       "L04.caps.unknown-field.control"
      ],
@@ -1727,11 +1737,13 @@
      "cases": [
       "L04.caps.external-for-imported-owner-name",
       "L04.caps.generic-owner-cap-type",
+      "L04.caps.lowercase-name",
       "L04.caps.ordinary-block-body"
      ],
      "mandatory_cases": [
       "L04.caps.external-for-imported-owner-name",
       "L04.caps.generic-owner-cap-type",
+      "L04.caps.lowercase-name",
       "L04.caps.ordinary-block-body"
      ],
      "requirement": "required"
@@ -9846,16 +9858,20 @@
     "invalid": {
      "cases": [
       "L04.invariant.escaped-self-bound-action",
+      "L04.invariant.escaped-self-bound-call-before-arguments",
       "L04.invariant.escaped-self-collaborator-call",
       "L04.invariant.escaped-self-failed-constructor",
       "L04.invariant.escaped-self-role-call",
+      "L04.invariant.escaped-self-role-call-before-arguments",
       "L04.invariant.self-call-in-constructor"
      ],
      "mandatory_cases": [
       "L04.invariant.escaped-self-bound-action",
+      "L04.invariant.escaped-self-bound-call-before-arguments",
       "L04.invariant.escaped-self-collaborator-call",
       "L04.invariant.escaped-self-failed-constructor",
       "L04.invariant.escaped-self-role-call",
+      "L04.invariant.escaped-self-role-call-before-arguments",
       "L04.invariant.self-call-in-constructor"
      ],
      "requirement": "required"
@@ -10398,10 +10414,14 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L04.operators.arithmetic-and-ordering"
+      "L04.operators.arithmetic-and-ordering",
+      "L04.operators.right-operand-any-box-rejected.control",
+      "L04.operators.right-operand-role-wrap-rejected.control"
      ],
      "mandatory_cases": [
-      "L04.operators.arithmetic-and-ordering"
+      "L04.operators.arithmetic-and-ordering",
+      "L04.operators.right-operand-any-box-rejected.control",
+      "L04.operators.right-operand-role-wrap-rejected.control"
      ],
      "requirement": "required"
     },
@@ -10412,10 +10432,14 @@
     },
     "invalid": {
      "cases": [
+      "L04.operators.right-operand-any-box-rejected",
+      "L04.operators.right-operand-role-wrap-rejected",
       "L04.operators.same-role-instance-twice-rejected",
       "L04.operators.undeclared-role-rejected"
      ],
      "mandatory_cases": [
+      "L04.operators.right-operand-any-box-rejected",
+      "L04.operators.right-operand-role-wrap-rejected",
       "L04.operators.same-role-instance-twice-rejected",
       "L04.operators.undeclared-role-rejected"
      ],
@@ -35263,5 +35287,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "d0b7f0fa8325f2986c9b96b8a3e8202342ab4ec764ff2eb8d0ec2c89915fa7f5"
+ "suite_tree_sha256": "1949572a1210171affa268c2c49b02012f08eb1d24eec2f08dd0290732f4ad5c"
 }

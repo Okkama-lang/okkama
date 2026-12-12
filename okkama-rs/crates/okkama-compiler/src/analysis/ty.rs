@@ -73,12 +73,37 @@ pub enum Ty {
     Error,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug)]
 pub struct ActionTy {
     pub is_async: bool,
     pub params: Vec<Ty>,
     /// `None` — `is void`.
     pub result: Option<Ty>,
+    /// The action type was written somewhere the value passed: a `let`'s,
+    /// parameter's, field's or result's type, a collection's element type, or
+    /// a closure's own signature. `false` only for a bound action made where
+    /// no action type was expected (§18.5, #1473); the flag travels with the
+    /// type through aliases, collections, generic inference and results, and
+    /// a call through such a value is refused. A written type is a boundary:
+    /// a value stored under it takes the written type. Not part of the type's
+    /// identity: equality and hashing ignore it.
+    pub written: bool,
+}
+
+impl PartialEq for ActionTy {
+    fn eq(&self, other: &Self) -> bool {
+        self.is_async == other.is_async && self.params == other.params && self.result == other.result
+    }
+}
+
+impl Eq for ActionTy {}
+
+impl std::hash::Hash for ActionTy {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.is_async.hash(state);
+        self.params.hash(state);
+        self.result.hash(state);
+    }
 }
 
 /// Deepest type a local may hold (#49). Written types are bounded by the
@@ -199,10 +224,74 @@ impl Ty {
         }
     }
 
-    /// Общий тип значений по `unify_untagged`, если он есть.
+    /// Общий тип значений по `unify_untagged`, если он есть. An action type
+    /// in it is unwritten when it is in any of the values (#1473).
     pub fn unify_all(types: &[Ty]) -> Option<Ty> {
         let (first, rest) = types.split_first()?;
-        rest.iter().try_fold(first.clone(), |joined, ty| joined.unify_untagged(ty))
+        let mut joined = rest
+            .iter()
+            .try_fold(first.clone(), |joined, ty| joined.unify_untagged(ty))?;
+        for ty in types {
+            joined.absorb_unwritten(ty);
+        }
+        Some(joined)
+    }
+
+    /// Marks every action type in `self` written: the type was written at a
+    /// boundary, such as a typed `let` (#1473).
+    pub fn write_actions(&mut self) {
+        match self {
+            Ty::Array(inner) | Ty::Successor(inner) | Ty::Varargs(inner) => inner.write_actions(),
+            Ty::Map(key, value) => {
+                key.write_actions();
+                value.write_actions();
+            }
+            Ty::Object(_, args) | Ty::Role(_, args) | Ty::Variant(_, args) | Ty::Cap(_, args, _) => {
+                args.iter_mut().for_each(Ty::write_actions);
+            }
+            Ty::Action(action) => {
+                action.written = true;
+                action.params.iter_mut().for_each(Ty::write_actions);
+                if let Some(result) = action.result.as_mut() {
+                    result.write_actions();
+                }
+            }
+            Ty::Future(Some(inner)) => inner.write_actions(),
+            _ => {}
+        }
+    }
+
+    /// Marks unwritten every action type of `self` that is unwritten at the
+    /// same place in `other` (a join of branches or elements, #1473).
+    pub fn absorb_unwritten(&mut self, other: &Ty) {
+        match (self, other) {
+            (Ty::Array(a), Ty::Array(b))
+            | (Ty::Successor(a), Ty::Successor(b))
+            | (Ty::Varargs(a), Ty::Varargs(b)) => a.absorb_unwritten(b),
+            (Ty::Map(k1, v1), Ty::Map(k2, v2)) => {
+                k1.absorb_unwritten(k2);
+                v1.absorb_unwritten(v2);
+            }
+            (Ty::Object(_, a), Ty::Object(_, b))
+            | (Ty::Role(_, a), Ty::Role(_, b))
+            | (Ty::Variant(_, a), Ty::Variant(_, b))
+            | (Ty::Cap(_, a, _), Ty::Cap(_, b, _)) => {
+                for (a, b) in a.iter_mut().zip(b) {
+                    a.absorb_unwritten(b);
+                }
+            }
+            (Ty::Future(Some(a)), Ty::Future(Some(b))) => a.absorb_unwritten(b),
+            (Ty::Action(a), Ty::Action(b)) => {
+                a.written &= b.written;
+                for (a, b) in a.params.iter_mut().zip(&b.params) {
+                    a.absorb_unwritten(b);
+                }
+                if let (Some(a), Some(b)) = (a.result.as_mut(), b.result.as_ref()) {
+                    a.absorb_unwritten(b);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Ключ словаря (§6.3, D-007: `byte` ключом не бывает).
@@ -264,6 +353,7 @@ impl Ty {
                 is_async: action.is_async,
                 params: action.params.iter().map(|param| param.subst(env)).collect(),
                 result: Ty::subst_result(action.result.as_ref(), env),
+                written: action.written,
             })),
             Ty::Future(Some(inner)) => match inner.subst(env) {
                 Ty::Void => Ty::Future(None),

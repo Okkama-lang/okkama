@@ -3353,9 +3353,11 @@ total > Money(cents: 300);                           // order() == Order.greater
   left, `a + b` is `a.plus(b)`. The type must declare the role: an action
   named `plus` without `does Adding<…>` gives no `+`
   (`Operator + cannot be applied to Plain and Plain: Plain does not do Adding`).
-- The right operand is checked like any argument, with no implicit
-  conversion, and the selected overload must be a role instance the type
-  declares. One role may be declared several times with different
+- The right operand must have exactly the type of a role instance the type
+  declares: nothing converts implicitly, so an object is not wrapped into a
+  role operand and a value is not boxed into an `any` operand
+  (`Operator + on Purse takes a right operand of exactly Valued, got Coin: an
+  operand is not converted implicitly`). One role may be declared several times with different
   arguments: `Instant` does `Subtracting<Duration, Instant>` and
   `Subtracting<Instant, Duration>`, so `later - minute` is an `Instant` and
   `later - start` a `Duration`.

@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.operators.right-operand-role-wrap-rejected.control",
+  "title": "a right operand of exactly the role type is accepted",
+  "purpose": "Control: the operand already has the declared type.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.OPERATOR-ROLES",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "11\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.5",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1477 from the cited ruling",
+    "expected_basis": "#215: the role boundary is crossed at the typed let, not by the operator."
+  },
+  "status": "mandatory"
+}

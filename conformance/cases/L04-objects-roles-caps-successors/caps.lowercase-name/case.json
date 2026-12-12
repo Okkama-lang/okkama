@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.caps.lowercase-name",
+  "title": "a cap name may be in any case",
+  "purpose": "Observe object, role, cap and successor semantics.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "CAP.DECL",
+      "aspects": [
+        "boundary"
+      ]
+    },
+    {
+      "contract": "CAP.ACQUIRE-READ",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.13",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.8",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#caps"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored from the owner decision of 2026-12-12",
+    "expected_basis": "Owner, 2026-12-12: cap names may be in any case; appendix A takes a cap name in any case. A()::card acquires it and v::x reads its field."
+  },
+  "status": "mandatory"
+}

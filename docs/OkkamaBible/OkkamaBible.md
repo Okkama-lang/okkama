@@ -12104,7 +12104,7 @@ Output:
 ordered
 ```
 
-With an object on the left, `a + b` means `a.plus(b)` through its declared role. The right operand gets no implicit conversion. Ordering uses `compare.Comparing<T>`: `a < b` means `a.order(b) == Order.less`. `==` stays structural (Chapter 12).
+With an object on the left, `a + b` means `a.plus(b)` through its declared role. The right operand gets no implicit conversion: it must already have the type the role names, so an object is not wrapped into a role operand and a value is not boxed into an `any` operand (#215). Ordering uses `compare.Comparing<T>`: `a < b` means `a.order(b) == Order.less`. `==` stays structural (Chapter 12).
 
 The roles are nominal, like every role (§14.2). An action named `plus` does
 not give an object `+`:
@@ -16000,7 +16000,11 @@ The compiler answers:
 
   The rule keeps the action's full signature visible at the point where
   the value is made. The same holds for every action value in Okkama
-  (Section 18.3).
+  (Section 18.3). The obligation belongs to the value, not to its first
+  name: `let other = pick;` with no type, an array `[retail.of]` with no
+  written element type, a branch or a generic result that passes the
+  value on, can be called only after a written action type, at a `let`,
+  a parameter, a field, an element type or a result.
 - **It carries its receiver.** `rules["wholesale"]` computes with
   `wholesale`'s rate, 9, though `Report` never sees a `Price`. The receiver
   is borrowed like any capture (Section 18.2), and an action whose

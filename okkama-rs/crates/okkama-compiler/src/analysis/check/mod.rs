@@ -111,9 +111,6 @@ pub(super) struct Checker<'r, 'a> {
     pub catch_depth: usize,
     /// Текст ошибки `role.narrow` для текущей границы (`let x is R = …`).
     pub narrow_message: Option<String>,
-    /// Локальные `let x = obj.action;` без типа: bound action ещё не пересёк
-    /// границу типа action и не вызывается (§8.10.1).
-    pub unbounded: Vec<LocalId>,
     /// Внешнее тело анонимного действия.
     pub outer: Option<Outer>,
     /// (outer local, inner local) in the order of first use in the body;
@@ -499,7 +496,6 @@ impl<'r, 'a> Checker<'r, 'a> {
             deferred: 0,
             catch_depth: 0,
             narrow_message: None,
-            unbounded: Vec::new(),
             outer: None,
             captures: Vec::new(),
             pending_captures: Vec::new(),

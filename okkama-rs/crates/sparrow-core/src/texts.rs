@@ -23,6 +23,14 @@ pub(crate) const UNREACHABLE: &str = "Unreachable code reached";
 
 /// #1076: a field read while it still holds the stub of `undef`; `object` is the declared object's name.
 #[cold]
+/// #1475: a call through a role or a bound action on an unfinished object; the compiler's text at a direct call.
+pub(crate) fn pending_call(action: &str, object: &str) -> String {
+    format!(
+        "Action \"{action}\" on object \"{}\" was called before its construction completed",
+        okkama_runtime_core::testing::display_name(object)
+    )
+}
+
 pub(crate) fn unbound_field(field: &str, object: &str) -> String {
     format!("Field `{field}` of `{}` is read before it is bound", okkama_runtime_core::testing::display_name(object))
 }

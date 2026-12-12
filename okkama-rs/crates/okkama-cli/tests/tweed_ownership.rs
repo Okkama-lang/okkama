@@ -2683,6 +2683,68 @@ main() is int {
     assert!(stderr.contains("Action \"tag\" on object \"Node\" was called before its construction completed"), "{stderr}");
 }
 
+/// #1475 (Bible 12.10): a call on an unfinished receiver through a role or a bound action fails before its
+/// arguments are evaluated, as a direct call does; on the JIT and on the interpreter. A finished receiver, and a
+/// closure that is not a bound action, are untouched.
+#[test]
+fn a_call_on_an_unfinished_receiver_fails_before_its_arguments_on_every_route() {
+    let head = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+role R { read(value is int) is int; }
+object Echo { Echo(); value() is int { Stdout().writeln("argument"); 1; } }
+object Node does R {
+    has child is Child;
+    Node() { child = Child(self); }
+    read(value is int) is int { value; }
+}
+"#;
+    let routes = [
+        ("direct", "Child(n is Node) { n.read(Echo().value()); }"),
+        ("role", "Child(n is R) { n.read(Echo().value()); }"),
+        ("bound", "Child(n is Node) { let action is (int) is int = n.read; action(Echo().value()); }"),
+        ("bound-role", "Child(n is R) { let action is (int) is int = n.read; action(Echo().value()); }"),
+    ];
+    for (route, ctor) in routes {
+        let program = format!("{head}object Child {{ {ctor} }}\nmain() is int {{ Stdout().writeln(\"start\"); Node(); 0; }}\n");
+        let dir = std::env::temp_dir().join(format!("pending-route-{route}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("main.ok");
+        std::fs::write(&file, program).unwrap();
+        for interpret in ["0", "1"] {
+            let output = tree::okkama().args(["run", file.to_str().unwrap()])
+                .env("SPARROW_CORE_INTERPRET", interpret).output().unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(String::from_utf8_lossy(&output.stdout), "start\n", "{route} interpret={interpret}: {stderr}");
+            assert!(!output.status.success(), "{route}");
+            assert!(stderr.contains("Action \"read\" on object \"Node\" was called before its construction completed"),
+                "{route} interpret={interpret}: {stderr}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // Finished receivers and plain closures in a program that has an unfinished one: the checks pass.
+    let program = format!("{head}object Child {{ Child(n is R) {{}} }}\nmain() is int {{
+    let n = Node();
+    let r is R = n;
+    let bound is (int) is int = n.read;
+    let role_bound is (int) is int = r.read;
+    let plain = (v is int) is int {{ v + 1; }};
+    Stdout().writeln((r.read(Echo().value()) + bound(2) + role_bound(3) + plain(4)).string());
+    0;
+}}\n");
+    let dir = std::env::temp_dir().join(format!("pending-route-finished-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.ok");
+    std::fs::write(&file, program).unwrap();
+    for interpret in ["0", "1"] {
+        let output = tree::okkama().args(["run", file.to_str().unwrap()])
+            .env("SPARROW_CORE_INTERPRET", interpret).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "argument\n11\n",
+            "interpret={interpret}: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(output.status.success());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// #1308: `program`'s `MAIN` replaced, run on the JIT and on the interpreter: (stdout, stderr, success) of each.
 fn async_destroy_runs(name: &str, main: &str) -> Vec<(String, String, bool)> {
     let program = r#"module app v1.0.0;
