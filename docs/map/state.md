@@ -19,7 +19,7 @@ construction is a runtime panic, not catchable).
 
 ## Release 0.8.0 (2026-12-12) — release/080
 
-The first stable release (owner: even minor = stable, odd = development; the runtime is Sparrow Tweed). Code = 0.7.10;
+The first stable release (owner: even minor = stable, odd = development; the runtime is Sparrow Tweed). Code = 0.7.10 plus the fixes #1470–#1479, #1482;
 documentation only: new README (+ docs/install.md, docs/tour.md, CONTRIBUTING.md), the Book, Bible and Sparrow Book EN/RU
 checked against the code with audit ledgers, docs/tools/ checkers, reference docs. Devil books synced locally (#1429, private).
 Next: the site re-pinned to 0.8.0 (#1430), SDK 0.1.1 on crates.io (owner's token), the «парадный» run.
