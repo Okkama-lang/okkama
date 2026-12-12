@@ -292,7 +292,7 @@ fn dispatch_537_map_lengths_btree_persistent_shared() {
                     assert_eq!(entries.is_persistent(), persistent);
                     for _ in 0..2 {
                         let map = rt.heap.allocate_payload(Box::new(crate::ops::MapValue {
-                            key: Repr::Int, value: Repr::Int, entries: entries.clone(), owned: None.into(),
+                            key: Repr::Int, value: Repr::Int, building: false, entries: entries.clone(), owned: None.into(),
                         }));
                         let result = rt.run_function_with(0, &[map], 1 << 24).unwrap();
                         assert_eq!(word::small_value(result), Some(length as i64));

@@ -44,6 +44,10 @@ pub struct AnyBox {
 pub struct MapValue {
     pub key: Repr,
     pub value: Repr,
+    /// #1183: a map builder (`mbuilder.new`), whose entries `mbuilder.put` changes in place; `mbuilder.finish`
+    /// makes a finished map. A walk pushes a building map's values every time and never indexes, summarizes or
+    /// marks it [`crate::heap::INERT`]. In the padding after the two `Repr` bytes (`MapValue` does not grow).
+    pub building: bool,
     pub entries: crate::maps::Entries,
     /// The Rust memory estimate (#331), computed once: a finished map does
     /// not change, and a builder adds each new entry's share as it goes.
@@ -1456,7 +1460,8 @@ pub extern "C" fn rt_exec(
             }
         },
     };
-    // #529: a container made from summarized parts is summarized at birth.
+    // #529: a container made from summarized parts is summarized at birth; #1183: from parts that reach no
+    // identity, inert at birth.
     if let Ok(result) = outcome
         && runtime.resources.enabled
         && matches!(instruction, I::ArraySlice { .. } | I::ArrayConcat { .. } | I::MapNew { .. } | I::MapMerge { .. })
@@ -1466,6 +1471,7 @@ pub extern "C" fn rt_exec(
             .map(|(register, &word)| (word, runtime.kind_of(types[register.0 as usize]).repr()))
             .collect();
         runtime.inherit_summary(result, &parts);
+        runtime.inherit_inert(result, &parts);
     }
     exec_outcome(runtime, ctx, frame, outcome, |runtime| def_repr(runtime, function, instruction))
 }
@@ -1912,7 +1918,7 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
             Ok(runtime.heap.allocate_payload(Box::new(map)))
         }
         I::MapBuilderNew { dst } => Ok({
-            let map = map_for(runtime, function, dst.0)?;
+            let map = MapValue { building: true, ..map_for(runtime, function, dst.0)? };
             runtime.heap.allocate_payload(Box::new(map))
         }),
         I::MapBuilderPut { builder: register, key, value: item, .. } => {
@@ -1937,7 +1943,8 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
         I::MapBuilderFinish { builder, .. } => {
             let map = runtime.heap.payload_mut::<MapValue>(value(builder)).expect("map builder");
             let owned = map.owned.replace(Some(0));
-            let finished = MapValue { key: map.key, value: map.value, entries: std::mem::take(&mut map.entries), owned: owned.into() };
+            let finished =
+                MapValue { key: map.key, value: map.value, building: false, entries: std::mem::take(&mut map.entries), owned: owned.into() };
             // The entries were charged as the builder took them.
             Ok(runtime.heap.allocate_payload_moved(Box::new(finished)))
         }
@@ -2030,6 +2037,7 @@ pub(crate) fn materialize(runtime: &mut Runtime, data: &Data, ty: TypeRef) -> Re
             let mut map = MapValue {
                 key: key_kind.repr(),
                 value: runtime.kind_of(value).repr(),
+                building: false,
                 entries: Default::default(),
                 owned: Default::default(),
             };
@@ -2053,6 +2061,7 @@ fn map_for(runtime: &Runtime, function: usize, register: okkama_sparrow::Registe
         Some(Type::Map(key, value) | Type::MapBuilder(key, value)) => Ok(MapValue {
             key: runtime.kind_of(*key).repr(),
             value: runtime.kind_of(*value).repr(),
+            building: false,
             entries: Default::default(),
             owned: Default::default(),
         }),

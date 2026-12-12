@@ -99,6 +99,68 @@ pub const IDENTITY: u64 = 1 << 27;
 pub const REHOMED: u64 = 1 << 28;
 /// An identity that an accepted channel message pins (#915): its owner's close hands it to the pin's holder.
 pub const PINNED: u64 = 1 << 29;
+/// #1183: a container that reaches no resource identity and never will: its structure index is empty, for good
+/// (Tweed #906: the container never changes, a child that is not an identity never becomes one, and an INERT child
+/// stays INERT). Only on an immutable reference array that is not a buffer, a closure, or a finished map or box
+/// payload, and only through [`Heap::set_inert`]. A fresh header clears it: the bit dies with its object.
+pub const INERT: u64 = 1 << 30;
+
+/// #1183: per kind, the header bits [`interesting`] tests and the value they must have.
+const INTERESTING_MASK: [u64; 256] = interesting_table(true);
+const INTERESTING_WANT: [u64; 256] = interesting_table(false);
+
+const fn interesting_table(mask: bool) -> [u64; 256] {
+    let mut table = [0; 256];
+    // Every other kind (free, string, big integer): mask 0, want 1, never.
+    let mut kind = 0;
+    while kind < 256 {
+        table[kind] = if mask { 0 } else { 1 };
+        kind += 1;
+    }
+    // An object with a resource identity.
+    table[OBJECT as usize] = IDENTITY;
+    // A reference array (repr bit 10: 2 and 3 are Ref), not packed, not inert.
+    table[ARRAY as usize] = if mask { PACKED | INERT | (2 << 9) } else { 2 << 9 };
+    // Closures, payloads, builders and frames unless inert (builders and frames never are).
+    let mut index = 0;
+    let containers = [CLOSURE, PAYLOAD, BUILDER, FRAME];
+    while index < containers.len() {
+        table[containers[index] as usize] = if mask { INERT } else { 0 };
+        index += 1;
+    }
+    table
+}
+
+/// #1183: may a value with this header hold or reach a resource identity, now or later? An object only when it
+/// is one; a container unless it is inert or holds no references; nothing else. Table-driven, branch-free: the one
+/// predicate of the resource walks (`may_reach_free` adds its owner test for objects).
+#[inline]
+pub fn interesting(header: u64) -> bool {
+    let kind = (header & 0xff) as usize;
+    header & INTERESTING_MASK[kind] == INTERESTING_WANT[kind]
+}
+
+/// #1183: `SPARROW_CORE_INERT=0` never sets [`INERT`] (the single-binary A/B and the bisection switch);
+/// `SPARROW_CORE_CHECK_INERT=1` (and every debug build) checks each inert container against a fresh scan.
+pub fn inert_enabled() -> bool {
+    #[cfg(test)]
+    if let Some(on) = INERT_OVERRIDE.with(std::cell::Cell::get) {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::env_switch::enabled_or("SPARROW_CORE_INERT", true))
+}
+
+pub fn inert_checked() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    cfg!(debug_assertions) || *ON.get_or_init(|| crate::env_switch::enabled("SPARROW_CORE_CHECK_INERT"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: [`inert_enabled`] for this thread, whatever the environment says.
+    pub(crate) static INERT_OVERRIDE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
 /// The hidden identity words of an object with a destroy of its own (#528, owner's choice 2026-11-20: +16 bytes):
 /// the serial, then the owner (0 free, 1 dead, otherwise the owning region's address).
 pub const IDENTITY_WORDS: usize = 2;
@@ -1032,6 +1094,10 @@ impl Heap {
             return word;
         }
         let word = if repr == crate::runtime::ARRAY_BYTES { self.allocate_bytes(&[]) } else { self.allocate_array(Repr::from_bits(repr), &[]) };
+        // #1183: an empty reference array holds nothing, for good.
+        if repr != crate::runtime::ARRAY_BYTES && Repr::from_bits(repr) == Repr::Ref {
+            self.set_inert(word);
+        }
         self.canonical.arrays.push((repr, word));
         word
     }
@@ -1042,8 +1108,10 @@ impl Heap {
         if let Some(&(_, word)) = self.canonical.maps.iter().find(|(kinds, _)| *kinds == (key, value)) {
             return word;
         }
-        let map = crate::ops::MapValue { key, value, entries: Default::default(), owned: std::cell::Cell::new(Some(0)) };
+        let map = crate::ops::MapValue { key, value, building: false, entries: Default::default(), owned: std::cell::Cell::new(Some(0)) };
         let word = self.allocate_payload(Box::new(map));
+        // #1183: an empty map holds nothing, for good.
+        self.set_inert(word);
         self.canonical.maps.push(((key, value), word));
         word
     }
@@ -1129,6 +1197,38 @@ impl Heap {
             *(object as *mut u64) &= !bits;
         }
     }
+    /// #1183: make `container` [`INERT`], the bit's only writer; false when the switch is off or the container is
+    /// not eligible: a reference array that is not a buffer, a closure, or a finished map or box payload. Checked in
+    /// every build: a bit on any other cell (a buffer, a builder, a frame, a map builder, a payload written in place)
+    /// would hide what it later holds.
+    pub fn set_inert(&mut self, container: Word) -> bool {
+        if !inert_enabled() {
+            return false;
+        }
+        let eligible = self.inert_eligible(container);
+        debug_assert!(eligible, "INERT refused on a cell of kind {} (header {:#x})", kind(self.header_of(container)), self.header_of(container));
+        if eligible {
+            // SAFETY: as in `visit`.
+            unsafe { *(container as *mut u64) |= INERT };
+        }
+        eligible
+    }
+
+    /// #1183: may `container` carry [`INERT`]? A reference array that is not a buffer, a closure, or a finished map
+    /// or box payload: the containers that never change after they are made.
+    pub(crate) fn inert_eligible(&self, container: Word) -> bool {
+        let header = self.header_of(container);
+        match kind(header) {
+            ARRAY => header & (PACKED | BUFFER) == 0 && header & (2 << 9) != 0,
+            CLOSURE => true,
+            PAYLOAD => {
+                self.payload::<crate::ops::MapValue>(container).is_some_and(|map| !map.building)
+                    || self.payload::<crate::ops::AnyBox>(container).is_some()
+            }
+            _ => false,
+        }
+    }
+
     /// Mark `object` as having a resource identity ([`IDENTITY`]).
     pub fn mark_identity(&mut self, object: Word) {
         // SAFETY: as in `visit`.

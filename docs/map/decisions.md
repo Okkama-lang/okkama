@@ -59,6 +59,24 @@ the session's memory; older rulings live in the commits and tickets named.
   and the epoch. The CLI's root-cleanup and REPL harnesses set it to 1, so the gate profile checks too.
 - `SPARROW_CORE_STATS` line `end walk steps` (`tasks::END_WALK_STEPS_STAT`): frames the end's walks examined, the
   cross-check's not counted.
+## INERT: header bit 30 for empty structure indexes (#1183, 2026-12-12; Fable's design and CP0 verdict, implementer)
+
+- `heap::INERT` (1 << 30): the container reaches no identity and never will. `Heap::set_inert` is the bit's only
+  writer and refuses, in every build, all but reference arrays that are not buffers, closures, and finished map
+  and box payloads. A fresh header clears it (CP0: every allocation writes the whole word), so nothing forgets it.
+- One table-driven predicate `heap::interesting(header)` for the walk's leaf pre-check, `may_hold_identity`,
+  `may_reach_free` (with its owner test), `lone_free`/`lone_frame` and `inherit_summary`. `fields_may_reach_identity`
+  (and `packets`), `message_identities`, the `lent.rs` stop walk and machine code's `created` test keep their own
+  tests until #1444 (v0.7.11): identity creation and serials are unchanged, so destroy traces compare byte for byte.
+- Machine code reads INERT only in the region-add test (`SUMMARY | INERT`).
+- Set by a walk where it found an empty index, and at birth (`arr.slice`, `arr.concat`, `map.new`, `map.merge` of
+  parts that reach none; an empty inherited slice index; the shared empty array and map). `MapDiff`, `replaced`,
+  `removed`: only if counts ask for them.
+- A map builder is a `MapValue` with `building`: a walk pushes its values every time and never indexes,
+  summarizes or marks it, and the walk is not plain (no packet over what `mbuilder.put` still writes, as over a
+  buffer). This also closes the stale-index hole a builder had before.
+- `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
+  container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 
 ## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
 
