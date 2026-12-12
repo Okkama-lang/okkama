@@ -7,6 +7,29 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Extension ABI evolution: optional `okkama_extension_attach` and `okk_extras` (#1321, 2026-12-12; owner option 1, contract Fable's 0710 architecture note §13a)
+
+- ABI 1 stays (descriptor, `okk_host`, callbacks, number 1). An extension may export
+  `uint32_t okkama_extension_attach(const okk_extras *)`; the table is `size`, `revision`, then function pointers,
+  appended only. Revision 0 (0.7.10) has no entries; #1289 and #1300 append the first ones, in that order.
+- Host (`sparrow-core/src/ext.rs`, loader `open`): after the descriptor is accepted, under the cache lock, `dlsym`
+  with `dlerror` cleared; missing symbol = plain ABI 1. Called once per process per library: keyed by the `dlopen`
+  handle, so a hard link (another canonical path, same handle) gets the first answer. Non-OK status refuses the
+  library with "okkama_extension_attach refused the host (status N)" under the library's name. The table is
+  `host::native_ext::EXTRAS`; `ext::extras()` is public for embeddings that register with `from_static` and call
+  their extension's attach themselves. Devtrace `runtime` event `extension attach`.
+- Rules 1–8 of §13a are in okkama_ext.h and docs/extensions.md. Presence = `offset + sizeof(pointer) <= size` and
+  non-null; the SDK ignores a table under 8 bytes and keeps the first usable one; its export always returns OK.
+- SDK API: public `okkama_ext::extras::{revision, size}` (`None` on a host without extras); the typed accessor
+  `extras::get::<E: Entry>()` is crate-internal, so okkama-ext's API still names no C type (#1238). Entries are
+  read through raw pointers at their offsets, never through the Rust struct (an older host's table is smaller).
+- Header: the extras section sits between `/* Extras (#1321) begin.` and `end. */`; `abi_1_is_the_released_abi_1`
+  hashes the header without it (constant unchanged, so ABI 1's declarations are byte-for-byte those of 0.6.8–0.7.9);
+  `extras_only_ever_append` pins the section's declarations and a per-revision entry list (each row a prefix of the
+  next).
+- Versions: okkama-ext 0.1.0 is on crates.io (2026-12-05); this change makes the tree differ from it, so the next
+  publication is 0.1.1 for all three crates (rule 8). Not bumped here (coordinator's call).
+
 ## Working protocol: local fast checks, batch CI, two workers, In Testing (owner, 2026-12-12)
 
 - Whatever runs faster locally than in CI runs locally and is mandatory before a change goes into the pool

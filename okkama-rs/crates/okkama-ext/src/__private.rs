@@ -14,6 +14,12 @@ pub fn guard(body: impl FnOnce() -> Result<(), u32>) -> u32 {
 }
 pub fn status(status: u32) -> Result<(), u32> { if status == OKK_OK { Ok(()) } else { Err(status) } }
 
+/// The body of the `okkama_extension_attach` export that `extension!` generates (#1321).
+///
+/// # Safety
+/// `extras` is null or the host's extras table (okkama_ext.h).
+pub unsafe fn attach(extras: *const okk_extras) -> u32 { unsafe { crate::extras::attach(extras) } }
+
 pub struct Call { raw: *mut okk_call }
 impl Call {
     /// # Safety
