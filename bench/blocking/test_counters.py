@@ -10,15 +10,17 @@ import unittest
 ROOT=Path(__file__).resolve().parents[2]
 TARGET=Path(os.environ.get('CARGO_TARGET_DIR', ROOT/'okkama-rs'/'target'))
 
-# Runs only after `run.py prepare` built the release sparrow and the .spb programs under the target dir.
-@unittest.skipUnless((TARGET/'release'/'sparrow').exists() and (TARGET/'blocking'/'prepared.spb').exists(),
+OUT=Path(os.environ.get('OKKAMA_BLOCKING_OUT',str(TARGET/'blocking')))
+
+# Runs only after `run.py prepare` built the release sparrow and the .spb programs.
+@unittest.skipUnless((TARGET/'release'/'sparrow').exists() and (OUT/'prepared.spb').exists(),
                      'needs `run.py prepare` artifacts under CARGO_TARGET_DIR')
 class Counters(unittest.TestCase):
     def run_query(self, name, n, enabled=True, interpret=False):
-        with tempfile.TemporaryDirectory(dir=TARGET/'blocking') as directory:
+        with tempfile.TemporaryDirectory(dir=OUT) as directory:
             env={**os.environ,'SPARROW_CORE_COMPILE_THREADS':'0','OKKAMA_DEV':'runtime' if enabled else 'off',
                  'OKKAMA_DEV_OUT':directory,'SPARROW_CORE_INTERPRET':'1' if interpret else '0'}
-            run=subprocess.run([str(TARGET/'release/sparrow'), str(TARGET/'blocking'/f'{name}.spb'),str(n),'2'],
+            run=subprocess.run([str(TARGET/'release/sparrow'), str(OUT/f'{name}.spb'),str(n),'2'],
                                capture_output=True,text=True,env=env,timeout=60)
             self.assertEqual(run.returncode,0,run.stderr)
             path=Path(directory)/'counters.json'

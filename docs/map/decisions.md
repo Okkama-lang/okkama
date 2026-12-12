@@ -4,6 +4,27 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## SQLite request/reply allocation audit (#1447, owner and implementer, 2026-12-12)
+
+- Owner approved this scoped follow-up to #7 in 0.7.10: retain worker-first; attribute request/reply allocation
+  and instruction costs, remove redundant owned packaging/copies without changing std/API or behaviour.
+- Experiments use independent cached process switches: SPARROW_CORE_SQLITE_COMPACT_JOBS,
+  SPARROW_CORE_SQLITE_INTEGER_WIDTH (both default ON: the owner took −4.26% allocations as the win, 2026-12-12; `=0` turns each off). The first embeds
+  the FnOnce + Send + 'static operation in the existing boxed job for typed cells/fetch/explicit cleanup;
+  the second counts i64 digits, retaining out-of-range BigInt formatting/error order. No borrowing of worker/VM
+  payloads is introduced. A reply-cell vector prototype was rejected and removed: std's flat DbPage readers do
+  not call the legacy sqlite_reply_cells native, so that candidate cannot save allocations on this query.
+- Keep oneshot, receiver Rc shared with cancellation, cancel hook, native future/output boxing, Rc<Reply>
+  and arena handle semantics. Reusing a slot or consuming a reply would require a separate aliasing/cancellation
+  design. Keep both awaits, PREFETCH_FIRST_PAGE=false, both 50 µs spins, close/settle barriers, exact errors
+  and autocommit publication.
+- Ordinary instructions use a preserved normal release binary with macos-count/RUSAGE_INFO_V4. Separate
+  sqlite-audit feature builds use the counting allocator plus synchronous, per-thread exclusive XNU THSC_CPI
+  scopes. Their instrumented instructions are diagnostic, not additive slices of the ordinary total; Rust
+  allocation counts exclude SQLite/C. No guard crosses an await; allocator GC/region scopes remain independent.
+- Counts, stage table and verification are recorded in docs/inline-first-7.md §5.1 and state.md. Defaults stay
+  conservative pending coordinator single-binary quiet-window measurements; no inline admission is approved.
+
 ## Blocking native execution: research only (#7, owner D-7(a), 2026-12-12)
 
 - Release 0.7.10 schedules measurements and an approval plan; implementation remains HOLD. PostgreSQL and
