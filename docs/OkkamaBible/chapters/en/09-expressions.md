@@ -40,8 +40,9 @@ programs still need a conditional value, both languages added a second
 construct for it, `cond ? a : b`. Two spellings of one idea are exactly the
 multiplication Chapter 1 argues against.
 
-`if`, `match`, `loop` and `try` (Chapter 10) produce values, and so does every
-call. A bare block `{ … }` does not. It is a statement that opens a scope, and
+`if`, `match`, `loop` and `try` (Chapter 10) produce values, and so does a
+call with a non-void result. A bare block `{ … }` does not. It is a statement
+that opens a scope, and
 `let v = { … };` is a syntax error. A scope that has to produce a value
 becomes an action, which gives it a name, a type and a test.
 
@@ -144,8 +145,10 @@ Kotlin and Rust reject this too. If the arm that is not written were allowed,
 it would need a value, and Okkama has no such value to supply (Chapter 7).
 
 An `else if` chain works in every position: as a statement, as the tail of an
-action (as in `letter`) and as a value after `let x =`. Every link has its
-`else`, and all branches have one type (issue #257).
+action (as in `letter`) and as a value after `let x =`. When the chain
+produces a value, it must end in an
+`else`, and all branches have one type (issue #257). As a statement it may
+omit the final `else`, and its branches need not produce values of one type.
 
 ### Compact `if`
 
@@ -392,7 +395,7 @@ syntax, but it decides how often a program declares a name before it knows
 the value.
 
 - **Statement languages add an expression form later.** C has the
-  conditional operator `?:` beside `if`. Go has neither, so a value that
+  conditional operator `?:` beside `if`. Go has no conditional expression, so a value that
   depends on a condition is declared first and assigned in both branches
   [@gospec]. Python added a conditional expression, `a if c else b`, in
   2.5 [@pep308], and an assignment expression, `:=`, in 3.8 [@pep572].

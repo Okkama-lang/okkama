@@ -88,8 +88,9 @@ let total = squares.reduce(0) -> sum, n { sum + n; };
 
 The block after `->` names its bindings and computes one value. For a map,
 `map` and `filter` bind `key, value`, and `reduce` binds `accumulator, key,
-value`. The operations are **eager**: each produces a complete array (or, for
-`filter` on a map, a map). They visit elements in order — maps in sorted key
+value`. The operations are **eager**: `map` produces a complete array, `filter` an
+array (or a map when its source is a map), and `reduce` the final accumulator.
+They visit elements in order — maps in sorted key
 order — exactly once, and the first failure inside a block stops the
 operation.
 

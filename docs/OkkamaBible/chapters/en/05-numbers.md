@@ -32,9 +32,11 @@ records the decision).
 
 {{example:05-exact}}
 
-Every line of this output differs from at least one mainstream language. In C,
-Java and Go, `9223372036854775807 + 1` wraps to a negative number; in Okkama
-it is the next integer. `30!` needs more than 64 bits and is exact. `1/3 +
+Every line of this output differs from at least one mainstream language.
+Adding one to a signed 64-bit maximum wraps to a negative number in Java
+and Go when operating on values of that type; in C signed overflow is
+undefined behaviour. In Okkama it is the next integer. `30!` needs more than
+64 bits and is exact. `1/3 +
 2/3` is exactly `1`, and `1/10 + 2/10` is exactly `3/10`, while the same sum in
 `float` shows the binary rounding every programmer meets eventually. `-7 % 3`
 is `-1`: the remainder has the sign of the dividend, as in C and Java (Python
@@ -186,7 +188,8 @@ and so is `1e-400`, a nonzero number that would silently become `0.0`.
 `byte` is an octet, `0..255`: the unit of binary data — file contents,
 network packets, encoded text. It is a separate category, not a small `int`:
 `byte(256)` fails rather than wrapping, `byte(255.9)` is 255 (truncation, then
-the range check), and arithmetic on bytes produces `int`. Binary data is
+the range check), and `+`, `-`, `*` and `%` on bytes produce `int`, while `/`
+produces `rat`. Binary data is
 `@byte`, an immutable array of octets; Chapter 6 shows how text and bytes meet.
 
 ## 5.7 Conversions
@@ -201,7 +204,7 @@ Every conversion between categories is written. The table lists them.
 | `rat` → `int` | `int(x)` or `x.int()` | truncation toward zero |
 | `rat` → `float` | `x.float()` | nearest binary64 |
 | `float` → `rat` | `x.rat()` | the float's shortest decimal value, as a fraction (`0.125.rat()` is `1/8`) |
-| any → `byte` | `byte(x)` | truncation, then a check of `0..255` |
+| number → `byte` | `byte(x)` | truncation, then a check of `0..255` |
 | number → text | `x.string()` | canonical text: `1/3`, `0.30000000000000004`, `42` |
 
 Two choices in the table deserve a word. `float.rat()` converts the float's

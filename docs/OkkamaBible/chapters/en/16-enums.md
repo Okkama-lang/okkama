@@ -167,7 +167,7 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns are of two kinds:
+Patterns have three forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value

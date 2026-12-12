@@ -144,7 +144,7 @@ is still destroyed, and the failure is reported. If the scope was already
 unwinding from a failure, the cleanup failure is attached to that failure as
 a secondary (Chapter 10), not put in its place.
 
-The standard library's resources combine `destroy` with an explicit
+Many standard-library resources combine `destroy` with an explicit
 `close()`. A `File` or a `TlsConnection` does `Closing`, whose `close()` is
 idempotent, and its `destroy` closes it too. Code that wants to release
 early calls `close()`, and code that forgets gets the same release at scope
@@ -369,7 +369,7 @@ unnoticed by escaping into a forgotten future.
 ## 11.10 Close early, destroy anyway
 
 Scope exit is the latest moment a resource is released, not the only one.
-The resources of the standard library follow one pattern:
+Many resources of the standard library follow this pattern:
 
 - an idempotent `close()`, part of the `Closing` role;
 - `closed()`, to ask whether it already happened;
@@ -386,8 +386,10 @@ calls `close()`: the directory is removed when `forgotten` ends, because
 the action owned it and returned only its path, a plain value.
 
 The pattern costs one rule for authors of resource objects: `close()` must
-be idempotent, and every other action of a closed resource should fail with
-a catchable `already_closed`, not misbehave.
+be idempotent, and operations that need the released resource should fail
+with a catchable error such as `already_closed`. Queries of its state may
+still work. Other resources have their own protocols: database transactions
+use `active()`, `commit()` and `rollback()` instead of `Closing`.
 
 ## 11.11 Replacing a resource: rebinding keeps, folding releases
 

@@ -1908,8 +1908,8 @@ action an object does not have, forgetting that a value may be absent.
 
 Okkama uses its type system for two jobs:
 
-- **To reject meaningless programs** before they run — the examples of Chapter 3
-  were all rejected this way.
+- **To reject meaningless programs** before they run — the rejected examples of Chapter 3
+  show these checks.
 - **To document intent.** A signature such as `share(people is int) is rat`
   tells a reader what goes in and what comes out without reading the body.
 
@@ -1930,6 +1930,7 @@ The table lists every kind of type a program can write.
 | Map | `%K:V` | `%string:int` | 8 |
 | Object | its name | `Bottle`, `Percent` | 12 |
 | Role | its name | `Price`, `Shape` | 14 |
+| Cap | `Owner::Cap` | `Vault::Reader` | 12.8 |
 | Enum | its name | `Unknown`, `Maybe<int>` | 16 |
 | Applied generic | `Name<T>` | `Maybe<int>`, `List<string>` | 17 |
 | Successor | `^T` | `^Bottle` | 13 |
@@ -2051,9 +2052,10 @@ This is deliberately weaker than the Hindley–Milner inference of ML and
 Haskell, which finds the most general type of a whole program without any
 annotations [[Milner 1978](#ref-milner1978)]. Global inference is powerful, but its error
 messages can point far from the mistake, and its results depend on code the
-reader is not looking at. Okkama annotates every declaration — parameters,
-results, fields — and infers inside bodies, so that a type is always found
-within a few lines of where it is used.
+reader is not looking at. Okkama requires action parameters and results to
+be annotated; fields and module constants may infer their types from
+initialisers. Inference stays local, so the reader can find the evidence
+near the declaration or use.
 
 Inference has one limit by design: an empty literal contains no evidence of
 what it will hold. It takes the type of the first boundary or neighbour that
@@ -2208,8 +2210,10 @@ to objects that perform the standard role `Comparing<T>`, whose
 program imports it) compare strings by code point, so `"Zebra"` comes before
 `"apple"`, which is what a program that sorts identifiers wants and what a
 program that sorts names for people does not; a locale-aware order is a
-library's job, not an operator's (Chapter 6). Booleans, characters, arrays
-and maps have no order at all, and asking for one is a compile-time error.
+library's job, not an operator's (Chapter 6). Characters also have
+`order(other)` by code point, but no ordering operators or `less`.
+Booleans, arrays and maps have no builtin `order`; arrays can be sorted
+with `ordering()` when their elements perform `Comparing` (Section 8.1).
 
 ## 4.8 Conversions are explicit
 
@@ -2224,16 +2228,17 @@ says what is lost.
 | `int` → `byte` | `n.byte()`, `byte(n)` | fails outside 0..255 |
 | `byte` → `int` | `b.int()` | exact |
 | `float` → `int` | `x.int()` | drops the fraction toward zero; fails outside the signed 64-bit range |
-| `float` → `rat` | `x.rat()` | exact: `2.5.rat()` is `5/2` |
+| `float` → `rat` | `x.rat()` | the shortest decimal spelling, exactly: `0.1.rat()` is `1/10` (Section 5.7) |
 | `rat` → `int` | `q.int()` | drops the fraction toward zero |
 | `rat` → `float` | `q.float()` | the nearest binary64 value |
 | `int` → `char` | `n.char()` | the character with that code point; fails for a surrogate or a value beyond 0x10FFFF |
 | `char` → `int` | `c.code()` | its code point |
-| any value → `string` | `v.string()` | its canonical text |
+| number, `bool`, `char` or `string` → `string` | `v.string()` | its canonical text; objects need an action of their own |
 
 Two operations change type by design rather than by conversion, and both are
-exact. Dividing integers gives a rational, `7 / 2` is `7/2`; and arithmetic
-on bytes gives an integer, `byte(250) + byte(10)` is `260`, because a byte is
+exact. Dividing integers gives a rational, `7 / 2` is `7/2`; and `+`, `-`,
+`*` and `%` on bytes give an integer (division gives a `rat`), so
+`byte(250) + byte(10)` is `260`, because a byte is
 an octet to store and send, not a number that wraps. Mixing kinds in one
 operation is a compile-time error too: `1 + 1.0` is rejected with "Operator +
 cannot be applied to int and float". The cost is a call where C or JavaScript would convert
@@ -2588,9 +2593,11 @@ int(-3.9) = -3
 1/3 as float = 0.3333333333333333
 ```
 
-Every line of this output differs from at least one mainstream language. In C,
-Java and Go, `9223372036854775807 + 1` wraps to a negative number; in Okkama
-it is the next integer. `30!` needs more than 64 bits and is exact. `1/3 +
+Every line of this output differs from at least one mainstream language.
+Adding one to a signed 64-bit maximum wraps to a negative number in Java
+and Go when operating on values of that type; in C signed overflow is
+undefined behaviour. In Okkama it is the next integer. `30!` needs more than
+64 bits and is exact. `1/3 +
 2/3` is exactly `1`, and `1/10 + 2/10` is exactly `3/10`, while the same sum in
 `float` shows the binary rounding every programmer meets eventually. `-7 % 3`
 is `-1`: the remainder has the sign of the dividend, as in C and Java (Python
@@ -2817,7 +2824,8 @@ and so is `1e-400`, a nonzero number that would silently become `0.0`.
 `byte` is an octet, `0..255`: the unit of binary data — file contents,
 network packets, encoded text. It is a separate category, not a small `int`:
 `byte(256)` fails rather than wrapping, `byte(255.9)` is 255 (truncation, then
-the range check), and arithmetic on bytes produces `int`. Binary data is
+the range check), and `+`, `-`, `*` and `%` on bytes produce `int`, while `/`
+produces `rat`. Binary data is
 `@byte`, an immutable array of octets; Chapter 6 shows how text and bytes meet.
 
 ## 5.7 Conversions
@@ -2832,7 +2840,7 @@ Every conversion between categories is written. The table lists them.
 | `rat` → `int` | `int(x)` or `x.int()` | truncation toward zero |
 | `rat` → `float` | `x.float()` | nearest binary64 |
 | `float` → `rat` | `x.rat()` | the float's shortest decimal value, as a fraction (`0.125.rat()` is `1/8`) |
-| any → `byte` | `byte(x)` | truncation, then a check of `0..255` |
+| number → `byte` | `byte(x)` | truncation, then a check of `0..255` |
 | number → text | `x.string()` | canonical text: `1/3`, `0.30000000000000004`, `42` |
 
 Two choices in the table deserve a word. `float.rat()` converts the float's
@@ -4756,8 +4764,9 @@ let total = squares.reduce(0) -> sum, n { sum + n; };
 
 The block after `->` names its bindings and computes one value. For a map,
 `map` and `filter` bind `key, value`, and `reduce` binds `accumulator, key,
-value`. The operations are **eager**: each produces a complete array (or, for
-`filter` on a map, a map). They visit elements in order — maps in sorted key
+value`. The operations are **eager**: `map` produces a complete array, `filter` an
+array (or a map when its source is a map), and `reduce` the final accumulator.
+They visit elements in order — maps in sorted key
 order — exactly once, and the first failure inside a block stops the
 operation.
 
@@ -5540,8 +5549,9 @@ programs still need a conditional value, both languages added a second
 construct for it, `cond ? a : b`. Two spellings of one idea are exactly the
 multiplication Chapter 1 argues against.
 
-`if`, `match`, `loop` and `try` (Chapter 10) produce values, and so does every
-call. A bare block `{ … }` does not. It is a statement that opens a scope, and
+`if`, `match`, `loop` and `try` (Chapter 10) produce values, and so does a
+call with a non-void result. A bare block `{ … }` does not. It is a statement
+that opens a scope, and
 `let v = { … };` is a syntax error. A scope that has to produce a value
 becomes an action, which gives it a name, a type and a test.
 
@@ -5677,8 +5687,10 @@ Kotlin and Rust reject this too. If the arm that is not written were allowed,
 it would need a value, and Okkama has no such value to supply (Chapter 7).
 
 An `else if` chain works in every position: as a statement, as the tail of an
-action (as in `letter`) and as a value after `let x =`. Every link has its
-`else`, and all branches have one type (issue #257).
+action (as in `letter`) and as a value after `let x =`. When the chain
+produces a value, it must end in an
+`else`, and all branches have one type (issue #257). As a statement it may
+omit the final `else`, and its branches need not produce values of one type.
 
 ### Compact `if`
 
@@ -6224,7 +6236,7 @@ syntax, but it decides how often a program declares a name before it knows
 the value.
 
 - **Statement languages add an expression form later.** C has the
-  conditional operator `?:` beside `if`. Go has neither, so a value that
+  conditional operator `?:` beside `if`. Go has no conditional expression, so a value that
   depends on a condition is declared first and assigned in both branches
   [[Go specification](#ref-gospec)]. Python added a conditional expression, `a if c else b`, in
   2.5 [[PEP 308](#ref-pep308)], and an assignment expression, `:=`, in 3.8 [[PEP 572](#ref-pep572)].
@@ -6603,7 +6615,9 @@ These end the run, whatever `catch` clauses surround them:
   sentence that names the assumption that broke.
 - A bare `confirm condition;` whose condition is false (§10.9).
 - **Runtime errors.** An index or slice out of bounds, division or modulo by
-  zero, a failed narrowing of a role or `any` value. Each is detected during execution and reported as `RuntimeError: …`.
+  zero, a failed narrowing between role types. An `any` cannot be narrowed in
+  Okkama source (Section 4.6). These runtime errors are detected during
+  execution and reported as `RuntimeError: …`.
 
 The run does not simply stop. It *unwinds*: every scope between the failure
 and the top runs its `defer` blocks and destroys the resources it owns, in
@@ -6675,7 +6689,7 @@ practice such a handler logs the error and lets the program carry on with
 that state. That is the pattern Yuan et al. found at the root of
 catastrophic failures. Stopping preserves the evidence. A long-running
 service that must survive its own bugs does what Erlang does: it runs the
-risky work in a separate unit (a task or a worker process) and lets the
+risky work in a separate worker process and lets the
 supervising code react to the unit's death, not to the bug inside it.
 
 ### Stubs: code not written yet
@@ -7497,7 +7511,7 @@ The two channels are a strong opinion, and opinions cost something.
   programmer writes a case.
 - **No catch-all.** Code that really means "any expected failure" writes
   `catch e is Error`, and code that wants to survive bugs has to put the
-  risky work in a separate task or process. That is more structure than a
+  risky work in a separate process. That is more structure than a
   `catch (Throwable t)`. Okkama counts it as a feature; a programmer who
   needs a quick script may not.
 - **Signatures do not say what an action throws.** CLU and Java's checked
@@ -7748,7 +7762,7 @@ is still destroyed, and the failure is reported. If the scope was already
 unwinding from a failure, the cleanup failure is attached to that failure as
 a secondary (Chapter 10), not put in its place.
 
-The standard library's resources combine `destroy` with an explicit
+Many standard-library resources combine `destroy` with an explicit
 `close()`. A `File` or a `TlsConnection` does `Closing`, whose `close()` is
 idempotent, and its `destroy` closes it too. Code that wants to release
 early calls `close()`, and code that forgets gets the same release at scope
@@ -8421,7 +8435,7 @@ unnoticed by escaping into a forgotten future.
 ## 11.10 Close early, destroy anyway
 
 Scope exit is the latest moment a resource is released, not the only one.
-The resources of the standard library follow one pattern:
+Many resources of the standard library follow this pattern:
 
 - an idempotent `close()`, part of the `Closing` role;
 - `closed()`, to ask whether it already happened;
@@ -8481,8 +8495,10 @@ calls `close()`: the directory is removed when `forgotten` ends, because
 the action owned it and returned only its path, a plain value.
 
 The pattern costs one rule for authors of resource objects: `close()` must
-be idempotent, and every other action of a closed resource should fail with
-a catchable `already_closed`, not misbehave.
+be idempotent, and operations that need the released resource should fail
+with a catchable error such as `already_closed`. Queries of its state may
+still work. Other resources have their own protocols: database transactions
+use `active()`, `commit()` and `rollback()` instead of `Closing`.
 
 ## 11.11 Replacing a resource: rebinding keeps, folding releases
 
@@ -13668,7 +13684,7 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns are of two kinds:
+Patterns have three forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
@@ -23368,10 +23384,12 @@ tally.ok -o tally.spb` compiles it into a bytecode file that
 `okkama exec` runs without recompiling (Chapter 19 covers modules, packages
 and their versions). The program is the same either way. Its behaviour does
 not depend on how it was started. Next to `tally.spb` the build writes
-`tally.spb.map`, the places of the program's code in its source files (named
-relative to the directory the build ran in, with no source text). With the map beside the file,
-`okkama exec` reports a failure with its source line and call stack, as
-`okkama run` does; without it, the stack names the functions only.
+`tally.spb.map`, the places of the program's code in its source files
+(project files named relative to the directory the build ran in, std files
+relative to the std directory, with no source text). `okkama exec` uses the
+map only when its digest matches the bytecode, and shows a source line only
+when it can read a file with the built digest. A matching map supplies source
+positions and the call stack; without it, the stack names the functions only.
 
 ## 23.13 What the design costs
 
@@ -27018,7 +27036,7 @@ object_decl   = "object" TYPE_NAME [ generic_params ] [ "does" type { "," type }
 object_body   = "{" { object_member } "}" ;
 object_member = has_decl | constructor | action_decl | "hidden" action_decl
               | cap_decl | destroy_decl | test_decl ;
-has_decl      = "has" LOWER_NAME { "," LOWER_NAME } ( "is" type [ "=" expression ] | "=" expression ) ";" ;
+has_decl      = "has" LOWER_NAME { "," LOWER_NAME } [ "is" type ] [ "=" expression ] ";" ;
 destroy_decl  = [ "async" ] "destroy" block ;
 ```
 
@@ -27185,8 +27203,10 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
 - Patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
-  cases or variant patterns, up to the parser's nesting limit (#1241). A
-  float literal, a constant's name and ranges are rejected.
+  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal or range is rejected, and
+  a constant's name cannot be rebound. At the top level, floats, constants
+  and ranges may be value patterns: they compare with `==`, and a range never
+  tests membership (Section 9.4).
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
@@ -27200,7 +27220,8 @@ last_stmt   = "last" [ expression ] [ "if" expression ] ";" ;
   functional call used as the source needs parentheses.
 - A `for` without a source is an error: use `loop`.
 - A binding is one name. `x[64]` is a syntax error: batching belongs to the
-  source (a source that does `Batching<T>` binds one `@T` per step).
+  source (a source that does `Batching<T>` returns `@T` batches; `for` binds
+  one element of type `T` per iteration).
 
 ```text
 return_stmt  = "return" [ expression ] [ "if" expression ] ";" ;
@@ -27307,7 +27328,7 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 ```text
 if_expr    = "if" expression block "else" ( if_expr | block ) | compact_if ;
-match_expr = "match" expression "{" { match_arm } "}" ;
+match_expr = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 loop_expr  = "loop" block ;                       (* value from "last value;" *)
 try_expr   = "try" block catch_clause { catch_clause }
            | ( "try?" | "try!" ) binary ;         (* no space before ? or ! *)
@@ -27379,8 +27400,8 @@ The values of the built-in types answer a fixed set of actions without any
 import. This appendix lists them as the compiler of this release knows them
 (its table of builtin signatures). "Same" in a parameter list means a value
 of the receiver's own type; `T`, `K` and `V` are an array's element type and
-a map's key and value types. Two actions need a standard role in scope,
-because their result is that role's type: `order(other)` returns the `Order`
+a map's key and value types. Two actions need a standard declaration in scope,
+because their result names it: `order(other)` returns the `Order`
 of the module `compare` (import `Order`), and an array's `cursor()` returns
 the `Cursor<T>` of `collections/iteration` (import `Cursor`). Without the
 import the compiler names the import to add (issue #952).
@@ -27405,7 +27426,7 @@ import the compiler names the import to add (issue #952).
 | `char()` | the code point | — | — | — |
 | `string()` | canonical text | canonical text | `1/3`, or `3` | shortest round-trip text |
 
-`float` has eleven more, each giving a `float`: `floor()`, `ceil()`,
+`float` has twelve more, each giving a `float`: `floor()`, `ceil()`,
 `round()` (half away from zero), `trunc()`, `exp()`, `ln()`, `log2()`,
 `log10()`, `sin()`, `cos()` and `tan()`, and `atan2(other)`, the angle of
 the point `(self, other)`. `finite()` and `nan()` answer a `bool`; for an
@@ -27419,10 +27440,12 @@ an `int` and 8 for a `byte` (Section 5.3): `bit_count()`,
 receiver's type.
 
 Operators on numbers: `+`, `-`, `*` and `%` keep the category, two `byte`s
-give an `int`, and `/` on two `int`s gives a `rat`. `==`, `!=`, `<`, `<=`,
+give an `int`, and `/` on two `int`s or two `byte`s gives a `rat`.
+`==`, `!=`, `<`, `<=`,
 `>` and `>=` compare two values of one category. `&`, `|`, `^`, `~`, `<<`,
-`>>` and `>>>` work on `int` and `byte`. Mixing categories is a compile-time
-error everywhere.
+`>>` and `>>>` work on `int` and `byte`. A shift count is always an `int`,
+including for a `byte` receiver; elsewhere
+these operators require matching categories.
 
 ## B.2 `bool` and `char`
 
@@ -27515,11 +27538,13 @@ The value is reached only through `await` (Chapter 20).
 
 ## B.7 Conversion functions
 
-Five conversions are also written as functions: `int(x)`, `byte(x)`,
+Five builtin scalar conversions are also written as functions: `int(x)`, `byte(x)`,
 `float(x)`, `string(x)` and `char(n)` mean `x.int()`, `x.byte()`,
 `x.float()`, `x.string()` and `n.char()`, and the functions also accept a
-value that already has the target type (`string("s")`, `char('a')`), where
-the method does not exist. `rat(numerator, denominator)`
+value that already has the target type (`string("s")`, `char('a')`), including
+`char('a')` even though `char.char()` does not exist. These functions accept
+only the builtin scalar source types allowed for that conversion; they do
+not dispatch to an object's action with the same name. `rat(numerator, denominator)`
 takes two integers and makes the reduced fraction; a single argument is an
 error, and `x.rat()` converts one value.
 

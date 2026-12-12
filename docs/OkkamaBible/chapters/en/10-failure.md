@@ -184,7 +184,9 @@ These end the run, whatever `catch` clauses surround them:
   sentence that names the assumption that broke.
 - A bare `confirm condition;` whose condition is false (§10.9).
 - **Runtime errors.** An index or slice out of bounds, division or modulo by
-  zero, a failed narrowing of a role or `any` value. Each is detected during execution and reported as `RuntimeError: …`.
+  zero, a failed narrowing between role types. An `any` cannot be narrowed in
+  Okkama source (Section 4.6). These runtime errors are detected during
+  execution and reported as `RuntimeError: …`.
 
 The run does not simply stop. It *unwinds*: every scope between the failure
 and the top runs its `defer` blocks and destroys the resources it owns, in
@@ -222,7 +224,7 @@ practice such a handler logs the error and lets the program carry on with
 that state. That is the pattern Yuan et al. found at the root of
 catastrophic failures. Stopping preserves the evidence. A long-running
 service that must survive its own bugs does what Erlang does: it runs the
-risky work in a separate unit (a task or a worker process) and lets the
+risky work in a separate worker process and lets the
 supervising code react to the unit's death, not to the bug inside it.
 
 ### Stubs: code not written yet
@@ -794,7 +796,7 @@ The two channels are a strong opinion, and opinions cost something.
   programmer writes a case.
 - **No catch-all.** Code that really means "any expected failure" writes
   `catch e is Error`, and code that wants to survive bugs has to put the
-  risky work in a separate task or process. That is more structure than a
+  risky work in a separate process. That is more structure than a
   `catch (Throwable t)`. Okkama counts it as a feature; a programmer who
   needs a quick script may not.
 - **Signatures do not say what an action throws.** CLU and Java's checked
