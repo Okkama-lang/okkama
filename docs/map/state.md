@@ -19,6 +19,22 @@ Worktree p-0710-1464, target t-0710-1464. Rules in decisions.md (top).
 - Checks: clippy -D warnings (okkama-compiler, blade, blade-cli, sparrow-core); cargo test of the four (blade's
   binary tests need OKKAMA_TEST_BIN_DIR=<target>/release); mutations red for each fix; t/ both engines 51334;
   OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`; examples 76/76; maps; notices.
+## #1461 and #1463 — feature/1461-1463 (2026-12-12, ready for review; base release/0710 18a8a1256)
+
+Worktree p-0710-1461, target t-0710-1461. Rules in decisions.md (top).
+- #1461: a key type through an object–variant cycle is accepted (no stack overflow); the key walk carries its path.
+  Unit test `key_types_may_cycle_through_objects_and_variants`; t/lang/recursive-keys.ok (20000-deep keys, both
+  engines); OCS `L05.map.key-cycle-through-object` (COLL.MAP boundary/interaction). Bible 16.9 EN/RU.
+- #1463: `any` in an extension native refused at the declaration; one message for a recursive error enum, a refused
+  constructor's use (fake field, shorthand, no constructor) and a #1350 instance; `a Reading.value key` in the
+  duplicate-key failure. Tests in tests/analysis.rs, tests/equality.rs, okkama-cli tests/sparrow_failures.rs.
+- Checks: clippy (okkama-compiler, okkama-cli, sparrow-core, all targets); tests okkama-compiler 953, sparrow-core
+  805 (5 ignored), okkama-cli 691, all passed; mutations of each fix red, restored, touched; release build; t/
+  both engines (164 files); OCS full-release 1824/1824 on JIT and interpreter; `ocs validate`; examples 76/76;
+  Bible `--check` (0.8.0); maps; third-party notices.
+- Open: `okkama ext declare` still writes `any` for an export whose signature has it (the file then fails the
+  check); the #1350 message still prints the use as a byte range (`at app:169..175`).
+
 ## #1456 and #1457 — feature/1456-1457 (2026-12-12, ready for review; base release/0710 6312aa375)
 
 Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).

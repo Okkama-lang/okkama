@@ -2232,10 +2232,18 @@ fn key_text(runtime: &Runtime, word: Word, kind: Kind, ty: Option<&Type>) -> Str
         (_, Some(Type::Bool)) => if word != 0 { "true" } else { "false" }.to_string(),
         (_, Some(Type::Rat)) => runtime.rational(word).to_string(),
         // An object key is named by its type, not printed (#954): its fields
-        // need not have a text. A variant key is named by its case's layout (#289).
+        // need not have a text. A variant key is named by its enum and case as
+        // the source writes them, `Reading.value` (#289, #1463), never by the
+        // case's internal layout object.
         (_, Some(Type::Object(_) | Type::Variant(_))) if heap::kind(runtime.heap.header_of(word)) == heap::OBJECT => {
+            use okkama_runtime_core::testing::{display_name, variant_name};
+            let program = &runtime.loaded.program;
             let descriptor = heap::payload(runtime.heap.header_of(word)) as usize;
-            let name = runtime.loaded.program.objects.get(descriptor).map_or("?", |object| object.name.as_str());
+            let case = program.variants.iter().find_map(|variant| {
+                let (case, _) = variant.cases.iter().find(|(_, object)| object.0 as usize == descriptor)?;
+                Some(variant_name(&variant.name, case))
+            });
+            let name = case.unwrap_or_else(|| program.objects.get(descriptor).map_or("?".into(), |object| display_name(&object.name)));
             format!("a {name} key")
         }
         (Kind::Float, _) => crate::scalar::float_text(f64::from_bits(word)),
