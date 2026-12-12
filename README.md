@@ -2,83 +2,122 @@
 
 # 🧿 Okkama
 
-**A statically typed, general-purpose language for backend software and long-lived business logic.**
+**A statically typed language for backend software built around domain code.**
+
+[![CI](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml)
+[![Packages](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml)
+[![Release](https://img.shields.io/github/v/release/Okkama-lang/okkama?include_prereleases&label=release)](https://github.com/Okkama-lang/okkama/releases)
+[![Conformance](https://img.shields.io/badge/conformance-1820%2F1820-brightgreen)](conformance/)
+[![License](https://img.shields.io/github/license/Okkama-lang/okkama)](LICENSE)
 
 **[▶ Try it in the Playground](https://okkama-lang.github.io/playground/)** ·
 **[Get started](#get-started)** ·
-**[Website](https://okkama-lang.github.io/)**
+**[Website](https://okkama-lang.github.io/)** ·
+**[The Book](docs/OkkamaBook.md)**
 
 </div>
 
 ---
 
-Okkama lets you write business rules as code the compiler checks. A job that is still queued
-cannot be completed, a `match` that forgets a case does not compile, and missing data is a type you
-have to open. When you need a library from the Rust ecosystem, you wrap it in a small adapter and
-call it from Okkama like any other code.
+Backend code is mostly domain code: accounts, orders, payments, documents, and the rules about how they may
+change. Okkama is a language for writing that code so that the rules live in the types, and the compiler
+holds every part of the program to them.
+
+It rests on one idea: **give every part of a program the narrowest contract that is sufficient for its job**.
+A report that needs a balance gets a balance, not the account. An audit that may read gets no way to write.
+A change to an object is a new object that says what happened, and an object that could be invalid is never
+built at all.
 
 <br>
 
-## Business rules up front
-
-Each stage of a job is a role that has only the actions that make sense in that stage. You can read
-the business transition before learning any of the language's names for it.
-
-```mermaid
-stateDiagram-v2
-    direction LR
-    Queued --> Running: start()
-    Running --> Completed: complete()
-```
+## What that looks like
 
 ```okkama
-role Queued    { status() is string; start() is ^Running; }
-role Running   { status() is string; complete() is ^Completed; }
-role Completed { status() is string; }
+// What an audit may do with an account: read the balance, and nothing else.
+role Audited { balance() is int; }
 
-main() is int {
-    let queued = Jobs().enqueue();
-    let running = queued.start();
-    let completed = running.complete();
-    Stdout().writeln(completed.status());   // completed
-    0;
+object Account does Audited {
+    has owner is string;
+    has cents is int = 0;
+
+    // Valid by construction: an account without an owner never exists.
+    Account(:owner) { confirm owner != "" else throw Refused.no_owner; }
+
+    // Successors say what happened to the account. The old value stays as it was.
+    deposited(amount is int) is ^Account { ^cents = cents + amount; }
+    withdrawn(amount is int) is ^Account {
+        confirm amount <= cents else throw Refused.overdrawn(cents, amount);
+        ^cents = cents - amount;
+    }
+
+    balance() is int { cents; }
+
+    // What a statement may show: a named view, not the account's fields.
+    cap Statement { holder is string { owner; } }
 }
 ```
 
-This is abridged. The full program, with the object behind the roles, is
-[job-lifecycle.ok](https://okkama-lang.github.io/examples/job-lifecycle.ok); run it with
-`okkama job-lifecycle.ok`.
+```okkama
+let opened = Account(owner: "Ada");
+let account = opened.deposited(500).withdrawn(200);   // account: 300, opened: still 0
+Audit().passes(account);                              // sees only balance()
+account::Statement::holder;                           // "Ada", and nothing else
+```
+
+The whole program is [examples/bank/account.ok](examples/bank/account.ok).
 
 <br>
 
-## Mistakes caught before the program runs
+## What the compiler refuses
 
-Ask a queued job to complete, and the program does not compile:
+Each line below is a mistake that type-checks in most languages. Here the program does not compile, and these
+are the compiler's own messages:
 
-```okkama
-let completed = queued.complete();
-```
+| You write | The compiler says |
+|---|---|
+| `opened.deposited(500);` (result dropped) | `Successor action result must be used` |
+| `account.withdrawn(1)` inside the audit | `Role "Audited" has no action "withdrawn"` |
+| `account::Statement::cents` | `Cap has no computed field "cents"` |
+| `Account(owner: "Ada", cents: 1000000)` | `No constructor of "Account" accepts (owner: string, cents: int)` |
 
-```text
-job.ok:53:28: semantic error: Role "Queued" has no action "complete"
-```
+A `match` that forgets a case of an enum does not compile either, and absence is a type (`Maybe<T>`) that has
+to be opened before use. The compiler checks the structure you declared. Rules that depend on data, like
+"no overdraft", you still state with `confirm` and test.
 
-Forget a case, and the compiler names it:
+<br>
 
-```text
-job.ok:27:9: semantic error: match over enum `Stage` does not cover completed, so it has no value
-here; add the cases or an `else` branch
-```
+## The pieces
 
-Both messages are the compiler's own, from the full example. The compiler checks the structure you
-wrote: which actions each stage has, and which cases a `match` covers. It does not prove arbitrary
-business invariants; those you still state with checks such as `confirm`, and test.
+- **Roles** narrow behaviour: a consumer gets only the actions its job needs.
+- **Caps** narrow representation: a consumer sees a named view, never the fields.
+- **Successors** are how state changes: immutable objects, and a new value that says what happened.
+- **Objects are valid by construction**: their invariants hold from the first moment, checked with `confirm`.
+- **Composition, not inheritance.** No null and no free functions; mutable state lives only in an explicit `Cell`.
+
+The design draws on *Elegant Objects*, typestate and algebraic data types. The [tour](docs/tour.md) shows each
+piece in a few lines.
+
+<br>
+
+## Batteries included
+
+The standard library covers what a backend needs, in one consistent style:
+
+- **HTTP** server and client, with routing and sessions; **PostgreSQL** and **SQLite**;
+- **JSON, XML, CSV, TOML, CBOR**, templates, and email (SMTP, IMAP, POP3);
+- **cryptography**, digests, UUIDs, compression and archives;
+- **regular expressions** with Unicode properties, text, locales, calendars and time zones;
+- **async** tasks, channels and cancellation; files, processes, logging;
+- **tests** written next to the code and run with `okkama -t`.
+
+Its reference is at [okkama-lang.github.io/man](https://okkama-lang.github.io/man/) and in the terminal as
+`okkama man`.
 
 <br>
 
 ## Bring your Rust libraries
 
-A native extension is an ordinary Rust crate built with the
+When the standard library is not enough, wrap a Rust crate in a small adapter built with the
 [extension SDK](docs/extensions.md). Here the Rust `image` crate decodes a PNG off the VM thread:
 
 ```rust
@@ -98,21 +137,19 @@ let picture = await Png(bytes: File(source).binary().bytes()).picture();
 let small = await picture.resized(width: 8, height: 8);
 ```
 
-The working example is in [examples/extensions](examples/extensions/README.md): a Blade package with its
-Rust adapter. The path is always an adapter crate built with the SDK, through a stable C ABI; there is
-no inline Rust, and no direct import of an arbitrary crate.
+The working example is in [examples/extensions](examples/extensions/README.md). The path is always an
+adapter crate built with the SDK, through a stable C ABI; there is no inline Rust, and no direct import of an
+arbitrary crate.
 
 <br>
 
-## Try it in the browser or start a local project
+## Try it
 
 - **[Playground](https://okkama-lang.github.io/playground/)**: write and run Okkama in the browser, with
   nothing to install.
 - **[Dev Stack Builder](https://okkama-lang.github.io/dev-stack/)**: generate a Docker Compose file and a
   Dev Container configuration for local development.
 - **[okkama-lang.github.io](https://okkama-lang.github.io/)**: the website, with the tutorial and articles.
-
-<br>
 
 ## Get started
 
@@ -136,12 +173,9 @@ main() is int {
 }
 ```
 
-<br>
-
 ## Learn more
 
-- **[A tour of Okkama](docs/tour.md)**: enums, `match`, `Maybe`, errors, successors, the typestate pattern,
-  and the runtime.
+- **[A tour of Okkama](docs/tour.md)**: the main constructs and the typestate pattern, in short examples.
 - **[The Okkama Book](docs/OkkamaBook.md)** ([на русском](docs/OkkamaBook-RU.md)): the textbook, every
   construct from first principles.
 - **[The Okkama Bible](docs/OkkamaBible/OkkamaBible.pdf)** ([на русском](docs/OkkamaBible/OkkamaBible-RU.pdf)):
