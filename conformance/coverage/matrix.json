@@ -7227,12 +7227,14 @@
      "cases": [
       "L01.lex.binding-names.case-sensitive",
       "L01.lex.binding-names.functional-lowercase",
-      "L01.lex.identifiers.minimal"
+      "L01.lex.identifiers.minimal",
+      "L04.rebind.uppercase-local"
      ],
      "mandatory_cases": [
       "L01.lex.binding-names.case-sensitive",
       "L01.lex.binding-names.functional-lowercase",
-      "L01.lex.identifiers.minimal"
+      "L01.lex.identifiers.minimal",
+      "L04.rebind.uppercase-local"
      ],
      "requirement": "required"
     },
@@ -7243,10 +7245,12 @@
     },
     "invalid": {
      "cases": [
-      "L01.lex.binding-names.keyword"
+      "L01.lex.binding-names.keyword",
+      "L01.lex.removed.none-parameter"
      ],
      "mandatory_cases": [
-      "L01.lex.binding-names.keyword"
+      "L01.lex.binding-names.keyword",
+      "L01.lex.removed.none-parameter"
      ],
      "requirement": "required"
     },
@@ -7254,12 +7258,14 @@
      "cases": [
       "L01.lex.binding-names.functional-lowercase.control",
       "L01.lex.binding-names.keyword.control",
-      "L01.lex.binding-names.uppercase"
+      "L01.lex.binding-names.uppercase",
+      "L01.lex.removed.none-parameter.control"
      ],
      "mandatory_cases": [
       "L01.lex.binding-names.functional-lowercase.control",
       "L01.lex.binding-names.keyword.control",
-      "L01.lex.binding-names.uppercase"
+      "L01.lex.binding-names.uppercase",
+      "L01.lex.removed.none-parameter.control"
      ],
      "requirement": "required"
     }
@@ -8070,6 +8076,7 @@
       "L01.lex.removed.isa",
       "L01.lex.removed.nil",
       "L01.lex.removed.none",
+      "L01.lex.removed.none-parameter",
       "L01.lex.removed.null",
       "L01.lex.removed.optional-chaining",
       "L01.lex.removed.optional-type",
@@ -8084,6 +8091,7 @@
       "L01.lex.removed.isa",
       "L01.lex.removed.nil",
       "L01.lex.removed.none",
+      "L01.lex.removed.none-parameter",
       "L01.lex.removed.null",
       "L01.lex.removed.optional-chaining",
       "L01.lex.removed.optional-type",
@@ -10123,10 +10131,12 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L04.field.named-none",
       "L04.fields.defaults-per-construction",
       "L04.fields.scalar-replacement"
      ],
      "mandatory_cases": [
+      "L04.field.named-none",
       "L04.fields.defaults-per-construction",
       "L04.fields.scalar-replacement"
      ],
@@ -29758,6 +29768,7 @@
     "normal": {
      "cases": [
       "L03.return.value-in-successor.control",
+      "L04.field.named-none",
       "L04.hidden-actions.successor",
       "L04.successor.assign-in-constructor.control",
       "L04.successor.assign-in-destroy.control",
@@ -29770,6 +29781,7 @@
      ],
      "mandatory_cases": [
       "L03.return.value-in-successor.control",
+      "L04.field.named-none",
       "L04.hidden-actions.successor",
       "L04.successor.assign-in-constructor.control",
       "L04.successor.assign-in-destroy.control",
@@ -29798,10 +29810,12 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L04.rebind.different-type"
+      "L04.rebind.different-type",
+      "L04.rebind.uppercase-local"
      ],
      "mandatory_cases": [
-      "L04.rebind.different-type"
+      "L04.rebind.different-type",
+      "L04.rebind.uppercase-local"
      ],
      "requirement": "required"
     },
@@ -35249,5 +35263,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b5b8c75f1a2cdb634068508707aea4985636f3c9d1a9c7129aab3af38001d50d"
+ "suite_tree_sha256": "d0b7f0fa8325f2986c9b96b8a3e8202342ab4ec764ff2eb8d0ec2c89915fa7f5"
 }

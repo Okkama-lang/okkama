@@ -629,17 +629,26 @@ impl<'s> Parser<'s> {
         self.consume_name(message)
     }
 
-    /// A real lower-case identifier (fields, parameters, aliases, ...).
+    /// A real lower-case identifier that names a local (parameters, closure
+    /// bindings, import aliases, ...). `none` is refused here as in every
+    /// binding position, with the reserved-word message (#1471).
     fn consume_identifier(&mut self, message: &str) -> PResult<Name> {
-        if self.check(TokenKind::None) {
-            let token = self.advance();
-            return Ok(self.name_of(&token));
-        }
         let name = self.consume_binding_name(message)?;
         if !is_lower_word(&name.text) {
             return Err(self.error_at(&self.previous().clone(), message));
         }
         Ok(name)
+    }
+
+    /// A lower-case member name in a declaration: a field (`has`, `self.`,
+    /// `^`, constructor shorthand) or an enum case. `none` stays a member
+    /// name, so `Maybe.none` and `enum E = (none)` keep working (#1471).
+    fn consume_member_identifier(&mut self, message: &str) -> PResult<Name> {
+        if self.check(TokenKind::None) {
+            let token = self.advance();
+            return Ok(self.name_of(&token));
+        }
+        self.consume_identifier(message)
     }
 
     /// A real identifier starting with an upper-case letter.

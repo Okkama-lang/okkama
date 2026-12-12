@@ -1052,6 +1052,37 @@ fn a_rebind_takes_a_successor_of_the_same_object() {
     );
 }
 
+/// #1471: a local bound under any name a binding takes is rebound by the same
+/// rule as a lowercase one; the checker sees the name as written.
+#[test]
+fn a_rebind_takes_every_name_a_binding_takes() {
+    let objects = "object C { has n is int = 0; C(); inc() is ^C { ^n = n + 1; } value() is int { n; } }";
+    for body in [
+        "let Value = C(); Value = Value.inc(); Value.value();",
+        "let COUNT is C = C(); for 1..=2 -> i { COUNT = COUNT.inc(); } COUNT.value();",
+        "let _c = C(); _c = _c.inc(); _c.value();",
+    ] {
+        let found = messages(&format!("{objects} main() is int {{ {body} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+    assert_eq!(
+        messages(&format!("{objects} main() is int {{ let Value = C(); Value = C(); Value.value(); }}")),
+        ["Cannot rebind variable \"Value\" to a new value: a rebind takes a successor of the same object (Value = Value.inc(…))"]
+    );
+}
+
+/// #1472: a field named `none` is bound through `self.none =` and replaced
+/// through `^none =`, as any other field.
+#[test]
+fn a_field_named_none_is_bound_and_replaced() {
+    let found = messages(
+        "object T { has none is int; T(start is int) { self.none = start; } \
+         missed() is ^T { ^none = self.none + 1; } count() is int { self.none; } } \
+         main() is int { let t = T(start: 1); t = t.missed(); t.count(); }",
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn constructor_fields_are_checked_before_lowering() {
     for (object, expected) in [

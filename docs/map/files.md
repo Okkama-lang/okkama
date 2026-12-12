@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 38 files, 25627 lines
+## front — 38 files, 25635 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1128 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 110 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -32,10 +32,10 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/ast/stmt.rs` 111 — Statements and blocks.
 - `okkama-compiler/src/syntax/ast/types.rs` 45 — Type expressions and action result specifications.
 - `okkama-compiler/src/syntax/lexer/mod.rs` 679 — The Okkama lexer.
-- `okkama-compiler/src/syntax/parser/decl.rs` 872 — Module items and object/role members.
+- `okkama-compiler/src/syntax/parser/decl.rs` 874 — Module items and object/role members.
 - `okkama-compiler/src/syntax/parser/expr.rs` 1057 — Expressions.
-- `okkama-compiler/src/syntax/parser/mod.rs` 550 — The Okkama parser.
-- `okkama-compiler/src/syntax/parser/stmt.rs` 553 — Blocks and statements.
+- `okkama-compiler/src/syntax/parser/mod.rs` 553 — The Okkama parser.
+- `okkama-compiler/src/syntax/parser/stmt.rs` 556 — Blocks and statements.
 - `okkama-compiler/src/syntax/parser/types.rs` 195 — Type expressions, result specifications and generic parameter lists.
 - `okkama-compiler/src/syntax/print/build.rs` 570 — Conversion of the typed AST into the printer [`Node`] description.
 - `okkama-compiler/src/syntax/print/json.rs` 189 — The `json` format: deterministic, pretty-printed JSON.

@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `none` is never a binding; a rebind takes the binding names (#1471, 2026-12-12; coordinator's ruling, settled by me)
+
+- `none` stays a member name only: enum cases (`Maybe.none`, `enum E = (none)`), `has` fields, `^field`, shorthand
+  `O(:field)`, `.none`. In every binding position it is refused with the `let none` message at its token.
+- A rebind `name = expr;` takes exactly the names `let` takes (BINDING, any case); A.3 says so.
+- A field named `none` is assigned like any other: `self.none = …` in a constructor, `^none = …` in a successor (#1472).
+
 ## Owner rulings of 2026-12-12 (0.7.10 / 0.8.0)
 
 - Role-to-role narrowing (`let s is S = r`, r a role R) is an explicit conversion checked when it runs; the compiler
