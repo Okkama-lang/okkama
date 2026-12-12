@@ -4940,7 +4940,7 @@ FILE:LINE:COLUMN: semantic error: message
 ```
 
 ```text
-Variable "leaked" uses undeclared type "T"
+Type "T" is not declared
 Undefined variable "missing"
 Object "Box" has no action "missing"
 Duplicate argument "digit"
