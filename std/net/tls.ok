@@ -25,7 +25,7 @@ import "net/endpoint" take IpEndpoint;
 import "crypto/x509/trust" take CertificateIdentity, CertificateIdentityKind,
     CertificateFailureCode, CertificateVerificationFailed;
 import "crypto/x509/certificate" take Certificate, CertificateChain;
-import "time/clock" take Timing, SystemClock;
+import "time/clock" take Timing, SystemClock, Instant;
 import "async/event" take Event;
 import "async/atomic" take Atomic;
 import "async/lock" take Lock, LockGuard;
@@ -40,6 +40,9 @@ import "net/tcp" as tcp take TcpListening, TcpConnecting, TcpListener;
 import "net/ip" take IpAddress;
 import "io/decorators" take ByteSnapshot;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
+import "testing/time" take ManualClock;
+import "time/duration" take Duration;
+import "crypto/x509/trust" take CertificateFailure;
 
 // TLS 1.2 or 1.3.
 enum TlsVersion = (tls1_2, tls1_3);
@@ -304,25 +307,13 @@ object TlsClientHandshake {
     has policy is TlsClientPolicy;
     has clock is Timing;
 
-    // A handshake on origin that checks the server is server.
-    TlsClientHandshake(
-        origin is TcpConnection,
-        server is CertificateIdentity,
-        policy is TlsClientPolicy
-    ) {
-        self.origin = TlsTcpOrigin(origin.input());
-        ends = origin.endpoints();
-        self.server = server;
-        self.policy = policy;
-        clock = SystemClock();
-    }
-
-    // The same, checking certificate dates on clock.
+    // A handshake on origin that checks the server is server, and the
+    // certificate dates on clock (the system's unless given).
     TlsClientHandshake(
         origin is TcpConnection,
         server is CertificateIdentity,
         policy is TlsClientPolicy,
-        clock is Timing
+        clock is Timing = SystemClock()
     ) {
         self.origin = TlsTcpOrigin(origin.input());
         ends = origin.endpoints();
@@ -760,6 +751,51 @@ async test "a TLS server answers a client that trusts its CA" {
     test.is(Utf8Decoded(await client.read_bytes(1024)).string(), "pong");
     test.is(client.details()::Session::protocol, "http/1.1");
     test.is(await serving, "ping http/1.1");
+}
+
+// #1460: the client checks the certificate's dates on the clock it is given.
+// The test certificate is valid until 2048; on a clock at 2100 it has expired.
+async test "a TLS client checks the certificate's dates on the clock it is given" {
+    let identity = TlsIdentity(certificates: TLS_TEST_CERTIFICATE, key: TLS_TEST_KEY);
+    let listener = await tcp.TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = TlsTestServer(listener: listener, policy: TlsServerPolicy(identity: identity));
+    let serve is async () is string = server.serve;
+    let serving = spawn serve();
+    let plain = await tcp.TcpConnecting(
+        address: IpAddress("127.0.0.1"),
+        port: listener::Local::port
+    ).connection();
+    let outcome = try {
+        let client = await TlsClientHandshake(
+            origin: plain,
+            server: roots.IpCertificateIdentity(IpAddress("127.0.0.1")),
+            policy: TlsClientPolicy(trust: roots.PemTrustStore(TLS_TEST_CA)),
+            clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
+        ).connection();
+        client.close();
+        "accepted";
+    }
+    catch failure is CertificateVerificationFailed {
+        match failure {
+            case CertificateVerificationFailed.because(reason) {
+                if reason == CertificateFailure.expired: "expired" else: "refused";
+            }
+        }
+    };
+    test.is(outcome, "expired");
+    plain.close();
+    let served = try {
+        await serving;
+    }
+    catch failure is Error {
+        "the server's handshake failed";
+    }
+    catch failure is NativeFailure {
+        "the server's handshake failed";
+    };
+    // Under TLS 1.3 the server may finish its handshake before the client refuses.
+    test.ok(served != "");
 }
 
 test "a TLS identity takes PEM certificates and a PKCS #8 key" {

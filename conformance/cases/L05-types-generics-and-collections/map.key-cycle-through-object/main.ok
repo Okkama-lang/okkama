@@ -1,0 +1,52 @@
+module ocs/key_cycle v1.0.0;
+
+import "io/stdout" take Stdout;
+
+// A key type that closes a cycle through an object and a variant (#1461): a Folder holds its Parent, and the
+// case `inside` of Parent holds the enclosing Folder. Parent.root ends every value, so each key is a finite tree.
+object Folder {
+    has name is string;
+    has parent is Parent;
+
+    Folder(:name, :parent);
+
+    title() is string {
+        name;
+    }
+}
+
+enum Parent = (root, inside(folder is Folder));
+
+object Paths {
+    Paths();
+
+    show(parent is Parent) is string {
+        match parent {
+            case Parent.root {
+                "/";
+            }
+            case Parent.inside(folder) {
+                folder.title();
+            }
+        }
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let paths = Paths();
+    let home = Folder(name: "home", parent: Parent.root);
+    let docs = Folder(name: "docs", parent: Parent.inside(home));
+    let sizes is %Folder:int = [docs: 12, home: 40];
+    out.writeln((sizes[Folder(name: "docs", parent: Parent.inside(Folder(name: "home", parent: Parent.root)))] else -1).string());
+    out.writeln((sizes[Folder(name: "docs", parent: Parent.root)] else -1).string());
+    let owners = [Parent.inside(home): "alice", Parent.root: "system", Parent.inside(docs): "bob"];
+    for owners.keys() -> parent {
+        out.writeln(paths.show(parent) + " " + (owners[parent] else "?"));
+    }
+    let moved = owners + [Parent.inside(Folder(name: "home", parent: Parent.root)): "carol"];
+    out.writeln(moved.size().string());
+    out.writeln(moved[Parent.inside(home)] else "?");
+    out.writeln((Parent.inside(docs) == Parent.inside(Folder(name: "docs", parent: Parent.inside(home)))).string());
+    0;
+}

@@ -19,7 +19,8 @@ pub const MAX_DECODED_BYTES: usize = 512 * 1024 * 1024;
 /// в том числе с каждой новой инструкцией или новым кодом операции в `op_enum!`: рантайм,
 /// который файл исполнить не может, отказывает ему по версии (#1061). 17 — SPB Champ
 /// (снят в #911) и пропущена; 18 — `resource.settle`, `resource.settle_unwind` (161, 162);
-/// 19 — `builder.sized` (163, #1171), `str.concat_n` (164, #1177).
+/// 19 — `builder.sized` (163, #1171), `str.concat_n` (164, #1177);
+/// 20 — места заглушек `...` и `unimplemented` (165, #1402).
 pub const VERSION: u16 = 20;
 const MAGIC: &[u8; 4] = b"SPRW";
 

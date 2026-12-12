@@ -1633,7 +1633,8 @@ fn perform(engine: &mut Engine, operation: impl FnOnce(&mut Engine) -> Done<Data
     (ok, data)
 }
 
-/// Queue a service operation without awaiting it; a failure breaks the connection.
+/// Queue an owned service operation without awaiting it, using the selected job representation.
+/// An operation or queue-send failure marks the connection broken; an already stopped connection is left alone.
 fn maintenance_owned<F>(state: &ConnectionRef, operation: F) -> bool
 where F: FnOnce(&mut Engine) -> Done<Data> + Send + 'static,
 {

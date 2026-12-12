@@ -1,0 +1,39 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Named {
+    name() is string;
+}
+
+role Counted {
+    name() is string;
+    count() is int;
+}
+
+object Both does Counted, Named {
+    Both();
+    name() is string { "both"; }
+    count() is int { 3; }
+}
+
+object OnlyCounted does Counted {
+    OnlyCounted();
+    name() is string { "counted"; }
+    count() is int { 4; }
+}
+
+object Tagged<T: Named> {
+    has item is T;
+    Tagged(:item);
+    named() is Named { item; }
+}
+
+main() is int {
+    let out = Stdout();
+    let counted is Counted = OnlyCounted();
+    let tagged = Tagged(item: Both());
+    out.writeln(counted.name());
+    out.writeln(tagged.named().name());
+    0;
+}

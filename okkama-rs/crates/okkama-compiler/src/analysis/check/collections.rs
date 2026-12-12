@@ -264,6 +264,7 @@ impl Checker<'_, '_> {
                 else_block: None,
                 else_compact: false,
                 else_case: false,
+                else_keyword: span,
                 span,
             }),
             span,

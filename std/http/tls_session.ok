@@ -6,9 +6,21 @@ module http/tls_session v1.0.0;
 import "net/tls" take TlsConnection;
 import "http/http1_session" take Http1Session, Http1Exchange, Http1SessionClosed;
 import "http/http1_head" take Http1Limits;
+import "time/clock" take Timing, SystemClock, Instant;
 import "http/message" take Request;
 import "http/version" take HttpVersion, UnsupportedHttpVersion;
 import "io/stream" take Closing;
+import "async/atomic" take Atomic;
+import "time/duration" take Duration;
+import "testing/time" take ManualClock;
+import "async/timeout" take TimedOut;
+import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsServerHandshake, TlsServerPolicy,
+    TlsIdentity;
+import "net/tcp" take TcpListening, TcpConnecting, TcpListener;
+import "net/ip" take IpAddress;
+import "crypto/x509/trust" take PemTrustStore, IpCertificateIdentity;
+import "http/http1_head" take ParsedHttp1RequestHead;
+import "http/body" take ByteBody;
 
 // Exact selected ALPN is definitive for this connection. HTTP1 fallback is
 // valid only when ALPN is absent, never when another protocol was selected.
@@ -34,26 +46,21 @@ object Http1TlsProtocol {
 object Http1TlsSession does Closing {
     has origin is Http1Session;
 
-    // HTTP/1.1 over connection with the default limits.
-    Http1TlsSession(connection is TlsConnection) {
-        confirm !connection.closed() else throw Http1SessionClosed.closed;
-        Http1TlsProtocol(connection.details()::Session::protocol).version();
-        origin = Http1Session(
-            input: connection.input(),
-            output: connection.output(),
-            owner: connection
-        );
-    }
-
-    // The same within limits.
-    Http1TlsSession(connection is TlsConnection, limits is Http1Limits) {
+    // HTTP/1.1 over connection within limits, waiting for a 100 on clock
+    // (the defaults unless given).
+    Http1TlsSession(
+        connection is TlsConnection,
+        limits is Http1Limits = Http1Limits(),
+        clock is Timing = SystemClock()
+    ) {
         confirm !connection.closed() else throw Http1SessionClosed.closed;
         Http1TlsProtocol(connection.details()::Session::protocol).version();
         origin = Http1Session(
             input: connection.input(),
             output: connection.output(),
             owner: connection,
-            limits: limits
+            limits: limits,
+            clock: clock
         );
     }
 
@@ -98,4 +105,92 @@ test "HTTP1 TLS uses exact ALPN or absent-protocol fallback" {
     catch e is UnsupportedHttpVersion {
         true;
     });
+}
+
+// The test certificates of net/tls: a CA, and a certificate for 127.0.0.1 it
+// signed, valid until 2048.
+hidden const HTTP1_TLS_TEST_CA = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+hidden const HTTP1_TLS_TEST_CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+hidden const HTTP1_TLS_TEST_KEY = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgooq/y5Wqru57uZ/f\nLtDqQBGy63m5uDllm9k87Q2FqQuhRANCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKE\ngNpBpZ4p9lZl/U7IZOjaGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTL\n-----END PRIVATE KEY-----\n";
+
+// Accepts one TLS connection and reads it to the end, answering nothing.
+hidden object Http1TlsSilentServer {
+    has listener is TcpListener;
+
+    Http1TlsSilentServer(listener is TcpListener) {
+        self.listener = listener;
+    }
+
+    async serve() is int {
+        let accepted = await listener.connection();
+        let secure = await TlsServerHandshake(
+            origin: accepted,
+            policy: TlsServerPolicy(
+                identity: TlsIdentity(
+                    certificates: HTTP1_TLS_TEST_CERTIFICATE,
+                    key: HTTP1_TLS_TEST_KEY
+                )
+            ),
+            protocols: ["http/1.1"]
+        ).connection();
+        defer secure.close();
+        let total = Atomic(0);
+        loop {
+            let piece = await secure.read_bytes(1024);
+            last if piece.size() == 0;
+            total.replace(total.value() + piece.size());
+        }
+        total.value();
+    }
+}
+
+// #1460: the session over TLS waits for a 100 on the clock it is given.
+async test "an HTTP1 TLS session waits for a 100 on the clock it is given" {
+    let listener = await TcpListening(port: 0).listener();
+    defer listener.close();
+    let server = Http1TlsSilentServer(listener);
+    let serve is async () is int = server.serve;
+    let serving = spawn serve();
+    let plain = await TcpConnecting(
+        address: IpAddress("127.0.0.1"),
+        port: listener::Local::port
+    ).connection();
+    let secure = await TlsClientHandshake(
+        origin: plain,
+        server: IpCertificateIdentity(IpAddress("127.0.0.1")),
+        policy: TlsClientPolicy(trust: PemTrustStore(HTTP1_TLS_TEST_CA))
+    ).connection();
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let session = Http1TlsSession(connection: secure, clock: clock);
+    let request = ParsedHttp1RequestHead(
+        "PUT / HTTP/1.1\r\nHost: a\r\nExpect: 100-continue\r\nContent-Length: 3\r\n\r\n"
+    ).head().request(ByteBody([1.byte(), 2.byte(), 3.byte()]));
+    let exchanging is async (Request) is Http1Exchange = session.exchange;
+    let pending = spawn exchanging(request);
+    for 0..5000 -> attempt {
+        last if clock.pending() > 0;
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    }
+    test.is(clock.pending(), 1);
+    clock.advance(Duration(seconds: 1.rat()));
+    test.ok(try {
+        await pending;
+        false;
+    }
+    catch e is TimedOut {
+        true;
+    });
+    session.close();
+    let heard = try {
+        await serving;
+    }
+    catch e is Error {
+        0;
+    }
+    catch e is NativeFailure {
+        0;
+    };
+    test.ok(heard >= 0);
 }

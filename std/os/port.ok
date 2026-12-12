@@ -4,8 +4,8 @@ import "error" take InvalidArgument;
 import "async/atomic" take Atomic;
 import "async/event" take Event;
 import "async/lock" take Lock;
-import "async/timeout" take Before, TimedOut;
-import "time/clock" take SystemClock, MonotonicInstant;
+import "async/timeout" take Before, Within, TimedOut;
+import "time/clock" take Timing, SystemClock, Instant, MonotonicInstant;
 import "time/duration" take Duration;
 import "encoding/utf" take ByteOrder, Utf8Encoded;
 import "encoding/binary" take IntegerBytes, Signedness;
@@ -17,6 +17,7 @@ import "os/process" take Process, ProcessFailure, ExitKind;
 import "fs/path" take Path;
 import "fs/temp" take TemporaryDirectory;
 import "runtime/utf" take utf8_valid_prefix, utf8_decode;
+import "testing/time" take ManualClock;
 
 // Code in any language, called from Okkama through a helper process (#1081):
 // the Erlang "ports" model. A helper is a program that reads framed requests
@@ -108,19 +109,27 @@ enum PortFailure is Error = (
 object Port {
     has helpers is @PortHelper;
     has closed is Atomic<bool>;
+    has clock is Timing;
 
     // Up to instances helpers run by command; a frame from a helper may be
-    // frame_limit bytes (16 MiB unless told otherwise).
-    Port(command is Commanding, instances is int = 1, frame_limit is int = 16777216) {
+    // frame_limit bytes (16 MiB unless told otherwise). Timeouts run on
+    // clock, the system's unless given: a test passes a ManualClock.
+    Port(
+        command is Commanding,
+        instances is int = 1,
+        frame_limit is int = 16777216,
+        clock is Timing = SystemClock()
+    ) {
         confirm instances > 0
             else throw InvalidArgument.because("a port needs at least one helper");
         confirm frame_limit > 0
             else throw InvalidArgument.because("a frame limit must be positive");
         // The helpers' own state: no process starts before the first call.
         helpers = (0..instances).map() -> index {
-            PortHelper(command: command, frame_limit: frame_limit);
+            PortHelper(command: command, frame_limit: frame_limit, clock: clock);
         };
         closed = Atomic(false);
+        self.clock = clock;
     }
 
     // The helper's answer to method with a JSON payload and raw bytes;
@@ -177,7 +186,7 @@ object Port {
         confirm !closed.value() else throw PortFailure.closed;
         confirm timeout::Span::seconds >= 0.rat()
             else throw InvalidArgument.because("a timeout must not be negative");
-        let deadline = SystemClock().monotonic_instant() + timeout;
+        let deadline = clock.monotonic_instant() + timeout;
         let chosen is int = (0..helpers.size()).reduce(0) -> best, index {
             if helpers[index].load() < helpers[best].load() {
                 index;
@@ -358,8 +367,10 @@ hidden object PortWaiter {
     // which cannot be compared, so the claim is a flag of its own (#1351).
     has settled is Atomic<bool>;
     has outcome is Atomic<@PortOutcome>;
+    has clock is Timing;
 
-    PortWaiter() {
+    PortWaiter(clock is Timing) {
+        self.clock = clock;
         done = Event();
         settled = Atomic(false);
         outcome = Atomic([]);
@@ -378,7 +389,7 @@ hidden object PortWaiter {
         let waiting is Before<Event> = Before(
             origin: done.wait(),
             deadline: deadline,
-            clock: SystemClock()
+            clock: clock
         );
         await waiting.outcome();
         outcome.value()[0];
@@ -394,10 +405,12 @@ hidden object PortHelper {
     has starting is Lock;
     has calls is Atomic<int>;
     has shut is Atomic<bool>;
+    has clock is Timing;
 
-    PortHelper(command is Commanding, frame_limit is int) {
+    PortHelper(command is Commanding, frame_limit is int, clock is Timing) {
         self.command = command;
         self.frame_limit = frame_limit;
+        self.clock = clock;
         current = Atomic([]);
         starting = Lock();
         calls = Atomic(0);
@@ -418,13 +431,13 @@ hidden object PortHelper {
             throw PortFailure.unsupported(PortCodec.cbor);
         }
         let id = session.number();
-        let waiter = PortWaiter();
+        let waiter = PortWaiter(clock);
         session.expect(id, waiter);
         // A helper that does not read its input would hold the write up: the deadline covers it too.
         let sending is Before<int> = Before(
             origin: session.send(request.frames(id)),
             deadline: deadline,
-            clock: SystemClock()
+            clock: clock
         );
         let outcome = try {
             await sending.outcome();
@@ -468,7 +481,11 @@ hidden object PortHelper {
             running[0];
         }
         else {
-            let fresh = PortSession(process: Process(command: command), frame_limit: frame_limit);
+            let fresh = PortSession(
+                process: Process(command: command),
+                frame_limit: frame_limit,
+                clock: clock
+            );
             current.replace([fresh]);
             await fresh.open(command.string(), method, deadline);
             fresh;
@@ -518,10 +535,12 @@ hidden object PortSession {
     has tasks is Atomic<@Future<int>>;
     has errors is Atomic<@byte>;
     has drained is Event;
+    has clock is Timing;
 
-    PortSession(process is Process, frame_limit is int) {
+    PortSession(process is Process, frame_limit is int, clock is Timing) {
         self.process = process;
         self.frame_limit = frame_limit;
+        self.clock = clock;
         ids = Atomic(0);
         pending = Atomic([:]);
         writing = Lock();
@@ -575,7 +594,7 @@ hidden object PortSession {
         let waiting is Before<Event> = Before(
             origin: greeted.wait(),
             deadline: deadline,
-            clock: SystemClock()
+            clock: clock
         );
         try {
             await waiting.outcome();
@@ -691,8 +710,8 @@ hidden object PortSession {
         // Give the error stream a moment to reach its end.
         let draining is Before<Event> = Before(
             origin: drained.wait(),
-            deadline: SystemClock().monotonic_instant() + Duration(seconds: rat(200, 1000)),
-            clock: SystemClock(),
+            deadline: clock.monotonic_instant() + Duration(seconds: rat(200, 1000)),
+            clock: clock,
         );
         try {
             await draining.outcome();
@@ -1380,6 +1399,37 @@ async test "a hung helper times out, is stopped and replaced; calls in flight th
     );
     test.is(await waiting, "crashed: slow: stopped: a call to hang timed out");
     test.is(await PortTestCall(port: port, method: "ping").run(), "\"fresh\"");
+}
+
+// #1460: the port's timeouts run on the clock it was given. After a first
+// call has opened the helper, a call of an hour that is never answered ends
+// only when the manual clock passes the hour. The real clock only bounds the
+// test, so a clock that is not used fails it in seconds instead of an hour.
+async test "a port's timeouts run on the clock it was given" {
+    let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
+    let script = PortScript()
+        .hello(1, ["json"])
+        .reads(PortScriptInput(["ping"]).size())
+        .says(Json(JsonField("kind", "reply"), JsonField("id", 1), JsonField("payload", "up")));
+    let port = Port(command: script.command(), clock: clock);
+    defer port.close();
+    test.is(await PortTestCall(port: port, method: "ping").run(), "\"up\"");
+    let waiting = spawn PortTestCall(
+        port: port,
+        method: "hang",
+        timeout: Duration(seconds: 3600.rat())
+    ).run();
+    loop {
+        last if clock.pending() > 0;
+        await SystemClock().wait(Duration(seconds: rat(1, 1000)));
+    }
+    clock.advance(Duration(seconds: 3601.rat()));
+    let bounded is Within<string> = Within(
+        origin: waiting,
+        limit: Duration(seconds: 10.rat()),
+        clock: SystemClock()
+    );
+    test.is(await bounded.outcome(), "timed out: hang");
 }
 
 async test "a helper that does not read its input times out on a large write" {

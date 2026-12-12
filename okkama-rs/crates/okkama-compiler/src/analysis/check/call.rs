@@ -1326,6 +1326,10 @@ impl Checker<'_, '_> {
         };
         let ctor = match chosen {
             Ok(ctor) => ctor,
+            // A refused constructor was reported at its declaration; this call may be meant for it (#1463).
+            Err(false) if self.reg.objects[object.0].ctors_refused => {
+                return Self::poisoned_call(span, call.into_values());
+            }
             Err(false) => {
                 let declared = &self.reg.objects[object.0].name;
                 let candidates: Vec<&Shape> = shapes.iter().map(|(shape, ..)| shape).collect();

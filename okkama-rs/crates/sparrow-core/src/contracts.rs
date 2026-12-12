@@ -571,7 +571,7 @@ pub fn check(loaded: &Loaded) -> Result<(), Error> {
         }
     }
     let program = &loaded.program;
-    let cells = (crate::env_switch::choice("SPARROW_CORE_CONTRACT_CELLS", &["scan"]).ok().flatten().is_none()).then(|| {
+    let cells = (crate::env_switch::choice("SPARROW_CORE_CONTRACT_CELLS", &["scan"]).map_err(Error)?.is_none()).then(|| {
         let mut cells: Vec<bool> = (0..program.objects.len()).map(|object| loaded.is_event(object)).collect();
         for function in &program.functions {
             if let Some(intrinsic) = &function.intrinsic
@@ -635,6 +635,25 @@ function f1 "read" {
     fn check(text: &str) -> Result<(), String> {
         let program = okkama_sparrow::assemble(text).unwrap_or_else(|e| panic!("{e:?}"));
         super::check(&crate::program::Loaded::new(program)).map_err(|e| e.0)
+    }
+
+    /// #1462: exercise the real environment reader without changing a live process's environment.
+    #[cfg(unix)]
+    #[test]
+    fn contract_cells_refuses_non_unicode_values() {
+        const CHILD: &str = "OKKAMA_TEST_CONTRACT_CELLS_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let error = check(CELL).unwrap_err();
+            assert!(error.contains("SPARROW_CORE_CONTRACT_CELLS: expected one of scan"), "{error}");
+            return;
+        }
+        use std::os::unix::ffi::OsStringExt;
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "contracts::cells_tests::contract_cells_refuses_non_unicode_values", "--nocapture"])
+            .env(CHILD, "1")
+            .env("SPARROW_CORE_CONTRACT_CELLS", std::ffi::OsString::from_vec(vec![0xff]))
+            .output().unwrap();
+        assert!(output.status.success(), "{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     }
 
     #[test]

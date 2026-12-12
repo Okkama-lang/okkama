@@ -528,14 +528,31 @@ def cmd_coverage(args):
         results, _ = load_results(args.results)
     matrix, problems = cov.compute(contracts, rep.cases, results)
     out = os.path.abspath(args.out or os.path.join(SUITE_ROOT, "coverage"))
-    os.makedirs(out, exist_ok=True)
     doc = {"schema": "ocs-coverage/2", "suite_tree_sha256": suite_tree_hash(),
            "contract_errors": cerrs, "problems": problems, "matrix": matrix,
            "results_from": args.results or []}
-    with open(os.path.join(out, "matrix.json"), "w") as fh:
-        json.dump(doc, fh, indent=1, sort_keys=True)
-    with open(os.path.join(out, "COVERAGE.md"), "w") as fh:
-        fh.write(render_coverage_md(doc, contracts))
+    generated = {"matrix.json": json.dumps(doc, indent=1, sort_keys=True),
+                 "COVERAGE.md": render_coverage_md(doc, contracts)}
+    if args.check:
+        stale = []
+        for name, text in generated.items():
+            path = os.path.join(out, name)
+            try:
+                with open(path) as fh:
+                    current = fh.read()
+            except OSError:
+                current = None
+            if current != text:
+                stale.append(path)
+        if stale:
+            print("stale coverage files (run ocs coverage): " + ", ".join(stale))
+            return 1
+        print("coverage files are current")
+        return 0
+    os.makedirs(out, exist_ok=True)
+    for name, text in generated.items():
+        with open(os.path.join(out, name), "w") as fh:
+            fh.write(text)
     print("contracts: %d; gaps: %d; uncovered mandatory contracts: %d; unresolved: %d; orphan mappings: %d; contract errors: %d" % (
         len(contracts), len(problems["gaps"]), len(problems["uncovered_contracts"]),
         len(problems["unresolved"]), len(problems["orphan_mappings"]), len(cerrs)))
@@ -772,6 +789,7 @@ def main(argv=None):
     p.add_argument("--unavailable", action="append", help="declare an environment tag unavailable")
     p.add_argument("--quiet", action="store_true")
     p = sub.add_parser("coverage", help="compute contract coverage")
+    p.add_argument("--check", action="store_true", help="check generated files without requiring complete coverage")
     p.add_argument("--results", action="append")
     p.add_argument("--out")
     p = sub.add_parser("gate", help="evaluate a release gate, the language gate or a milestone profile")

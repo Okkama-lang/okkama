@@ -142,9 +142,7 @@ CASES = [
 ]
 
 # Intended diagnostic -> the issue whose fix makes the toolchain print it.
-PENDING = {
-    "RuntimeError: main() must return an int in 0..255, got 256": "#1455",
-}
+PENDING: dict[str, str] = {}
 
 
 def main():

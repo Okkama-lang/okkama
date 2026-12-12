@@ -105,7 +105,7 @@ pub fn main_outcome(result: Result<i64, &str>) -> (u8, String) {
     match result {
         Ok(value) => match u8::try_from(value) {
             Ok(code) => (code, String::new()),
-            Err(_) => (1, format!("main() must return an int in 0..255, got {value}\n")),
+            Err(_) => (1, format!("RuntimeError: main() must return an int in 0..255, got {value}\n")),
         },
         Err(report) => {
             let mut text = report.to_string();
@@ -354,6 +354,18 @@ pub fn thrown_errors(failure: &Rc<Failure>) -> Vec<crate::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1455: out-of-range results use the runtime failure prefix and status.
+    #[test]
+    fn main_result_outside_process_status_is_a_runtime_error() {
+        for code in [0, 42, 255] {
+            assert_eq!(main_outcome(Ok(code)), (code as u8, String::new()));
+        }
+        for value in [-1, 256, i64::MIN, i64::MAX] {
+            assert_eq!(main_outcome(Ok(value)), (1, format!("RuntimeError: main() must return an int in 0..255, got {value}\n")));
+        }
+        assert_eq!(main_outcome(Err("RuntimeError: failure")), (1, "RuntimeError: failure\n".into()));
+    }
 
     #[test]
     fn an_unimplemented_site_is_named_by_file_and_line() {

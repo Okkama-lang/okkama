@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.generic.bound-role-other-role.control",
+  "title": "positive control of L05.generic.bound-role-other-role",
+  "purpose": "The fixture of L05.generic.bound-role-other-role with its one offending expression repaired (`Tagged(item: Both())` for `Tagged(item: counted)`, and `counted` used elsewhere): it is accepted, so the negative is rejected for that expression alone (#1400, MECH-16).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "GEN.BOUNDS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.11",
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.4",
+    "#1456"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1456 as the positive control of L05.generic.bound-role-other-role",
+    "expected_basis": "The program of L05.generic.bound-role-other-role with a concrete object that does Named in place of the Counted reference; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

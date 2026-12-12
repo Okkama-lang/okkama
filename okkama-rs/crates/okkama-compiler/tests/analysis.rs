@@ -1325,6 +1325,33 @@ fn fake_errors_name_the_role_and_point_at_the_fake() {
     );
 }
 
+/// A refused constructor is reported once (#1463): a construction that no constructor fits, because the one it
+/// may mean was refused at its declaration, is that error's echo, not a second error with an empty list of
+/// constructors. A fake whose field needs a default, a shorthand that leaves a required field, an object with no
+/// constructor: each is one message, its use in a test or a body none.
+#[test]
+fn a_refused_constructor_is_reported_once() {
+    let fake = "role Reader {\n read() is int;\n fake {\n has value is int;\n read() is int { value; }\n }\n}\n\
+        test \"fake reads\" { test.ok(Reader.fake().read() == 0); }\nmain() is int { 0; }";
+    let source = SourceFile::new("test.ok", format!("module app v1.0.0; {fake}")).expect("small source");
+    let program = prune::desugar_test_items(syntax::parse(&source, &ParseOptions::default()).expect("valid syntax"));
+    let module = SourceModule { path: "app".to_string(), program: &program, imports: Vec::new(), source: Some(&source) };
+    let found: Vec<String> =
+        analysis::analyze_mode(vec![module], 1, true).err().unwrap_or_default().into_iter().map(|error| error.message).collect();
+    assert_eq!(found, ["Fake field \"value\" of role \"Reader\" needs a default: a fake takes no constructor arguments"]);
+    for (object, message) in [
+        ("object Point { has x is int; has y is int; Point(:x); }", "Constructor shorthand for \"Point\" cannot initialize required field \"y\""),
+        ("object Point { has x is int = 0; }", "Object \"Point\" must declare a constructor"),
+    ] {
+        assert_eq!(messages(&format!("{object} main() is int {{ let p = Point(x: 1); 0; }}")), [message], "{object}");
+    }
+    // A constructor that exists and does not fit is still an error, with the list of those that do exist.
+    assert_eq!(
+        messages("object Point { has x is int; Point(:x); } main() is int { let p = Point(x: \"one\", y: 2); 0; }"),
+        ["No constructor of \"Point\" accepts (x: string, y: int)\nAvailable: Point(x is int)"]
+    );
+}
+
 /// #987: a constructor written in a fake gets advice that can be followed:
 /// the fake's constructor is generated, so it is removed, not renamed.
 #[test]
@@ -1567,6 +1594,24 @@ fn natives_take_no_action_values_at_any_depth() {
     assert!(messages("native f(x is Maybe<int>) is int; main() is int { 0; }").is_empty());
 }
 
+/// An extension native's types are those of the extension ABI 1, which has no `any` (#1463): the declaration is
+/// refused when it is checked, naming the parameter or the result, at any depth. A native of the runtime's own
+/// table keeps its `any` (std's `runtime/debug`).
+#[test]
+fn extension_natives_take_and_return_no_any() {
+    let text = |source: &str| errors(source).into_iter().map(|error| error.message).collect::<Vec<_>>();
+    assert_eq!(
+        text("module imaging v1.0.0; native one() is int; native opaque(value is any) is int; \
+            native nested(values is %string:@any) is Maybe<any>;"),
+        [
+            "Extension native \"opaque\": parameter \"value\" is any, and extension ABI 1 has no any",
+            "Extension native \"nested\": parameter \"values\" is %string:@any, and extension ABI 1 has no any",
+            "Extension native \"nested\": the result is Maybe<any>, and extension ABI 1 has no any",
+        ]
+    );
+    assert_eq!(text("module runtime/debug v1.0.0; native data_dump(value is any) is string;"), Vec::<String>::new());
+}
+
 /// Exponent literals are floats (#57); one that cannot be a finite float, or
 /// that is not zero but would round to 0.0, is an error.
 #[test]
@@ -1638,6 +1683,42 @@ fn variants_are_map_keys_when_their_payloads_are() {
             "Map key type Held cannot be a key: field \"holder\" (Holder): case \"some\" field \"v\" (@int): @int is not a key type",
             "Map key type Maybe<@int> cannot be a key: case \"some\" field \"value\" (@int): @int is not a key type",
         ]
+    );
+}
+
+/// A key type may cycle through objects and variants (#1461): `Holder` holds a `Link`, whose case `via` holds a
+/// `Holder`. Its values are finite trees ended by `Link.end`, so the pair is a key, as a variant that holds itself
+/// is (#289). The walk carries its path across every hop: a field that is not a key is still found on the way
+/// round, an object that holds itself through objects alone is refused, and a cycle that grows its type
+/// arguments is left to the recursion check. None of these overflows the compiler's stack.
+#[test]
+fn key_types_may_cycle_through_objects_and_variants() {
+    let declarations = "object Holder { has inner is Link; Holder(:inner); } \
+        enum Link = (end, via(holder is Holder)); \
+        object Node { has after is Maybe<Node>; has n is int; Node(:after, :n); } \
+        object Tree { has kids is Kids; has tags is @int; Tree(:kids, :tags); } \
+        enum Kids = (none, one(tree is Tree));";
+    assert_eq!(
+        messages(&format!("{declarations} main() is int {{ let a is %Link:int = [:]; \
+            let b is %Holder:int = [Holder(inner: Link.end): 1]; let c = [Link.via(Holder(inner: Link.end)): 2]; \
+            let d is %Node:int = [:]; let e is %Maybe<Node>:int = [:]; a.size() + b.size() + c.size() + d.size() + e.size(); }}")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        messages(&format!("{declarations} main() is int {{ let a is %Tree:int = [:]; let b is %Kids:int = [:]; 0; }}")),
+        [
+            "Map key type Tree cannot be a key: field \"tags\" is @int",
+            "Map key type Kids cannot be a key: case \"one\" field \"tree\" (Tree): field \"tags\" is @int",
+        ]
+    );
+    assert_eq!(
+        messages("object Loop { has me is Loop; Loop(:me); } main() is int { let a is %Loop:int = [:]; 0; }"),
+        ["Map key type Loop cannot be a key: field \"me\" (Loop): Loop contains itself"]
+    );
+    assert_eq!(
+        messages("object G<T> { has l is GL<T>; G(:l); } enum GL<T> = (end, more(g is G<@T>)); \
+            main() is int { let a is %G<int>:int = [:]; let b is %GL<int>:int = [:]; 0; }"),
+        ["Recursive variant \"GL\" grows its type arguments without bound"]
     );
 }
 
@@ -2280,7 +2361,8 @@ fn a_missing_builtin_action_names_the_close_ones_or_all() {
         ("let n = \"ab\".toUpper();", "Type \"string\" has no builtin action \"toUpper\"; did you mean \"upper\"?"),
         ("let n = \"ab\".substring(0, 1);", "Type \"string\" has no builtin action \"substring\"; did you mean \"slice\"?"),
         ("let n = 1.5.round2();", "Type \"float\" has no builtin action \"round2\"; did you mean \"round\"?"),
-        ("let n = 'a'.letter();", "Type \"char\" has no builtin action \"letter\"; its builtin actions: code, string"),
+        ("let n = 'a'.letter();", "Type \"char\" has no builtin action \"letter\"; its builtin actions: code, string; import \"compare\" take Order for order"),
+        ("let n = 'a'.less('b');", "Type \"char\" has no builtin action \"less\"; its builtin actions: code, string; import \"compare\" take Order for order"),
         ("let n = [1: 2].first();", "Type \"%int:int\" has no builtin action \"first\"; its builtin actions: has, keys, size, values; with a block: map, filter, reduce, any, all"),
         ("let n = [1].find(1);", "Type \"@int\" has no builtin action \"find\"; \"find\" takes a block: find() -> item { … }"),
     ] {

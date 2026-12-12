@@ -1,5 +1,180 @@
 # State (update at the end of every task)
 
+## #1467 — feature/1467 (2026-12-12, ready for review; base release/0710 b1ad20e47)
+
+Worktree p-0710-1467, target t-0710-1467. Rules in decisions.md (top).
+- `okkama ext declare` refuses `any` exports (sparrow-core ext.rs, `ext_declare_refuses_any`); docs/extensions.md.
+- Non-UTF-8 environment variables are left out of the program's snapshot, never a panic; an unreadable switch is its
+  #1205 error (okkama-runtime-core host.rs unit test; okkama-cli env_switches `invalid_utf8_in_the_environment_never_panics`).
+- #1350 place: test `a_comparison_obligation_names_file_line_and_column_on_every_path` (root, imported module,
+  stdin; check and run); no code change was needed after #1458.
+
+## #1464, #1466, #1465 — feature/1464-1466 (2026-12-12, ready for review; base release/0710 18a8a1256)
+
+Worktree p-0710-1464, target t-0710-1464. Rules in decisions.md (top).
+- #1464: `MatchBody::else_keyword` (parser) replaces `keyword_before`'s `rfind` in `format.rs`. `okkama fmt --check`
+  over the 853 tracked std/ and examples/ files: output byte-identical to the base binary (262 files differ from
+  their formatted form before and after; 20 lines of syntax errors from the Bible's rejected examples, identical).
+  The codex-gigas III-05 repro now formats as with a plain comment (it opens the block, as in a case).
+- #1466: `run --all` stops every app when `try_wait` fails (`supervise` behind a `Process` trait, scripted in the
+  test); `blade add`/`remove` edit apps' own dependency tables; missing entry message names `[apps."NAME"] entry`.
+  Open for the owner (point 4, not changed): any app may import a package another app declares (verified: cmd/cli
+  imports `pkg/u` declared only by `[apps."cmd/web".dependencies]`, builds and runs), because okkama's
+  `check_import` reads the project manifest, whose `dependencies` hold every app's.
+- #1465: `option_failure` maps ECONNRESET/ECONNABORTED/EPIPE/ENOTCONN/EINVAL from keep-alive/no-delay to
+  `connection_reset` (connect and accept). Unit test of the mapping only; no socket test.
+  The VI-09 backlog repro (8 runs) now ends `connection_reset` either way ("TCP connection failed" or "… reset
+  before its options were applied").
+- Checks: clippy -D warnings (okkama-compiler, blade, blade-cli, sparrow-core); cargo test of the four (blade's
+  binary tests need OKKAMA_TEST_BIN_DIR=<target>/release); mutations red for each fix; t/ both engines 51334;
+  OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`; examples 76/76; maps; notices.
+## #1461 and #1463 — feature/1461-1463 (2026-12-12, ready for review; base release/0710 18a8a1256)
+
+Worktree p-0710-1461, target t-0710-1461. Rules in decisions.md (top).
+- #1461: a key type through an object–variant cycle is accepted (no stack overflow); the key walk carries its path.
+  Unit test `key_types_may_cycle_through_objects_and_variants`; t/lang/recursive-keys.ok (20000-deep keys, both
+  engines); OCS `L05.map.key-cycle-through-object` (COLL.MAP boundary/interaction). Bible 16.9 EN/RU.
+- #1463: `any` in an extension native refused at the declaration; one message for a recursive error enum, a refused
+  constructor's use (fake field, shorthand, no constructor) and a #1350 instance; `a Reading.value key` in the
+  duplicate-key failure. Tests in tests/analysis.rs, tests/equality.rs, okkama-cli tests/sparrow_failures.rs.
+- Checks: clippy (okkama-compiler, okkama-cli, sparrow-core, all targets); tests okkama-compiler 953, sparrow-core
+  805 (5 ignored), okkama-cli 691, all passed; mutations of each fix red, restored, touched; release build; t/
+  both engines (164 files); OCS full-release 1824/1824 on JIT and interpreter; `ocs validate`; examples 76/76;
+  Bible `--check` (0.8.0); maps; third-party notices.
+- Open: `okkama ext declare` still writes `any` for an export whose signature has it (the file then fails the
+  check); the #1350 message still prints the use as a byte range (`at app:169..175`).
+## #1459 / #1462 — feature/1459-1462 (2026-12-12, implementation ready; unrestricted acceptance blocked)
+
+Worktree p-0710-1459, target t-0710-1459, base ff1dd47de. No commit or push; measurements do not apply.
+- Session merges retain old stub sites and match fresh occurrences, preserving multiple stubs on one line.
+  The REPL warns after a successful load; a new input warns even when its file/line matches an earlier cell.
+- Map-key refusal names variants. All listed comments, LSP help and the SDK type-name inventory are reviewed
+  and updated; micro inventory is 70 language programs and 709 std/builtin programs.
+- Build skips source maps for existing non-regular outputs (following symlinks), writes maps before SPB files,
+  and retains compiler warnings on I/O failures. Contract-cell choices propagate env-switch errors.
+- Pass profiling preserves unavailable counters, including missing child intervals, and emits `no counter`
+  instead of recording zero work.
+- `ocs coverage` regenerated both coverage files. `coverage --check` checks freshness independently of known
+  gaps and runs in `tools/test-python.sh`; regressions cover stale/missing files and changed inputs.
+- Eight mutations (session sites, REPL warnings, device maps, map-before-SPB order, contract choice errors,
+  missing pass counters, map-key wording, coverage freshness) each failed assertions; sources restored and
+  touched, focused tests green. The non-Unicode contract value has a direct subprocess unit test too.
+- Final offline Clippy, all targets, -D warnings, six touched crates: PASS. Release build of okkama, sparrow
+  and blade under the shared lock: PASS; release reproductions of REPL on both engines, /dev/null warnings
+  and a bad contract choice: PASS. `t/`: 163 files / 51,334 checks per config, JIT + interpreter, PASS.
+- Required offline `cargo test --no-fail-fast` on all six crates completed (132 targets): 2671 passed,
+  35 failed, 9 ignored. Eleven initial Blade failures needed prebuilt blade-cli/okkama-cli; after building
+  all three debug binaries, the four affected Blade targets were repeated and nine failures cleared.
+  The remaining 26 failures in nine targets are environmental: loopback bind (including the signals tests'
+  poisoned port lock), denied `ps`, denied `time -l` / `sysctl kern.clockrate`, no controlling terminal.
+  All new regression tests passed; the slow runaway-budget test also finished and passed.
+- OCS full-release: JIT and interpreter each 1818 PASS / 5 BLOCKED (loopback TCP/TLS), zero FAIL/TIMEOUT.
+  The initial JIT report's adapter-info build probe had exit 101; subsequent case probes built successfully.
+  Final JIT repeat: same 1818 PASS / 5 BLOCKED, zero FAIL/TIMEOUT, adapter build_exit 0 (as on interpreter).
+- Python tooling: all 18 test files PASS. `ocs validate`: 1823 cases, PASS. Notices, maps and diff whitespace
+  checks PASS. The regenerated coverage still shows 1127 existing aspect gaps / 360 uncovered mandatory
+  contracts; freshness checking does not hide incompleteness.
+- Outside-sandbox retries of Blade, affected Rust crates and an OCS TCP case were rejected with
+  `approval request failed`. Full host acceptance needs an unrestricted rerun; no implementation work is
+  known to remain within these tickets. Logs and the complete changed-file list: t-0710-1459/verification/.
+- Separate defect (not changed): a non-Unicode process environment value panics in
+  `okkama-runtime-core/src/host.rs:24` (`std::env::vars`) before CLI runtime construction reaches switch checks.
+  Repro on `module app; main() is int { 0; }`: Python `e = os.environb.copy();
+  e[b"SPARROW_CORE_CONTRACT_CELLS"] = b"\xff"; subprocess.run([...], env=e)`.
+  The strict contract checker itself rejects this value, covered by its subprocess unit test.
+
+## #1456 and #1457 — feature/1456-1457 (2026-12-12, ready for review; base release/0710 6312aa375)
+
+Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).
+- #1456: role-typed type arguments meet a role bound only by being that role. Corpus scan (`okkama check` over std,
+  examples, t, conformance, bench, Bible examples: 3960 files): only `L05.generic.bound-role-argument` relied on the
+  old acceptance (the defect itself); it now narrows to `Named` first. New negative
+  `L05.generic.bound-role-other-role` (+ `.control`), GEN.BOUNDS invalid.
+- #1457: `Maybe.none == m` checks. New positive `L02.equality.static-bare-left-constructor` (EQ.CONSTRUCTOR-TAG,
+  EQ.EXPLICIT-CONSTRUCTOR, EQ.CONSTRUCTOR-PAYLOAD).
+- Bible (another writer): 17.4 must drop the "narrows to the bound" paragraph and the known gap; 7.6 may write
+  `Maybe.none == m`.
+- Open, for the owner: the same "some object does both" test in role-to-role narrowing (`registry::narrows`,
+  checked at run time; coordinator's Bible 14.4 repro `let tag is Labelled = a;`). Made strict, it breaks std at
+  its root: `List<T>`, `Sequencing<T>`, `Set<T>` reach `Iterating<T>` (for, functional operations, constructor
+  arguments) and `DbConnection` reaches `DbExecuting` only by narrowing; 664 of 3960 corpus files stop checking.
+  Not merged; it needs declared role extension (`role List<T> is Iterating<T>`, a language change) or another
+  ruling. Attempt and scan kept in the session scratchpad (narrowing-strict-attempt.patch).
+## #1460 part 2 — feature/1460b (2026-12-12, ready for review)
+
+Worktree p-0710-1460b, target t-0710-1460b, base release/0710 18a8a1256. Every `SystemClock()` std made for
+itself outside tests is gone (decisions.md, #1460 part 2): TLS, the HTTP/1 and HTTP/2 openers, `Http1Session`,
+`Http1TlsSession`, `WebApplication`, `StaticFiles` fold their overloads into one constructor with
+`clock is Timing = SystemClock()`; `Files`, `FileReply`, `PostgresTls`, `PostgresDatabase(url)` gained one; the
+openers, SMTP and Postgres pass theirs down. Bible §21.4 and §22.6 (EN/RU) and the Book say so.
+
+- Tests (fake clocks; each mutation back to `SystemClock()` red): TLS, HTTP/2 opener, SMTP implicit TLS,
+  PostgresTls, PostgresDatabase by URL: a certificate valid until 2048 is `expired` on a ManualClock at 2100;
+  Http1Session, Http1TlsSession, Http1Connecting: the 100-continue wait registers on the manual clock and ends in
+  TimedOut on `advance`; StaticFiles, FileReply, Files: Date (and Last-Modified) are the clock's 2001 instant;
+  WebApplication without a policy: the log line's 0.412 ms comes from the manual clock.
+- Checks: changed modules ×3 on JIT and interpreter; `cargo test -p okkama-cli` 690 passed; t/ both engines;
+  examples 76/76; micro check 779; Bible `--check` (09-rpn and 24-notes-tests timed out under load once, pass
+  alone); inventory current; OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`.
+
+## #1460 — feature/1460 (2026-12-12, ready for review)
+
+Worktree p-0710-1460, target t-0710-1460, base release/0710 e34cea2bd. `Port` and `TcpConnecting` take their
+clock from the caller in std's form, `clock is Timing = SystemClock()` (decisions.md, #1460): Port hands it to
+every deadline and `Before` (ask, hello, write, answer, stderr drain); `TcpConnecting(host:, …, clock:)` staggers
+the race on it, and `TcpEndpointRace(origins, clock:)` / `TcpRacing(origins, clock:)` gained the same default.
+SMTP passes its clock. Callers elsewhere keep compiling through the default. Bible 21.5.3 (EN/RU) and the Book's
+TCP line name the clock.
+
+- Tests: "a port's timeouts run on the clock it was given" (ManualClock, one-hour timeout fired by `advance`,
+  bounded by a 10 s real-clock `Within`); "a host's addresses are staggered on the clock the caller gives" (a
+  recording fake `Timing`, the second attempt asks it for 250 ms). Mutations red: Port's answer wait and its
+  deadline on `SystemClock()` → IncompatibleClock; the race on `SystemClock()` → no wait recorded.
+- Checks: module tests ×10 on JIT and interpreter (port, tcp, tcp_racing, smtp_session); t/ both engines;
+  examples 76/76; micro check 779; Bible `--check`; std inventory current (no public declaration changed);
+  `cargo test -p okkama-cli` 690 passed; OCS full-release 1820/1820 on JIT and interpreter; `ocs validate`.
+  Start-up of a program importing net/tcp and os/port: instructions unchanged (29.86M → 29.85M, median of 5).
+## #1455 / #1458 small diagnostics — feature/1455-1458 (2026-12-12)
+
+Worktree p-0710-1455; target t-0710-1455. No commit or push (owner task).
+Implemented RuntimeError prefix for out-of-range main results (including integers beyond i64), source
+file:line:column for generic comparison witnesses, construct-specific Maybe fallback diagnostics and
+compare/order import guidance in exhaustive scalar builtin-action hints. No grammar or std API change.
+Compiler/CLI unit coverage includes scalar Unicode columns, all rejected exits, accepted block-bearing
+value forms, char.less without compare and run/exec/standalone outcomes on both engines. Shared outcome
+and playground unit expectations are updated. No old expected text found under conformance/, t/ or examples/.
+The requested Bible example 17-compare-rejected.ok is absent on this branch; the generic role fixture
+in the CLI test checks the reported issue independently.
+
+Five source mutations (small result, bigint result, comparison location, fallback, import hint) each
+failed their intended assertion; every source was restored and touched. Focused compiler/CLI/runtime/
+standalone/playground checks pass. Final verification (logs: t-0710-1455/diagnostics):
+
+- Required offline Clippy compiler/CLI, all targets, -D warnings: PASS after removing a needless borrow.
+  The same check for touched runtime-core, sparrow-core, sparrow-cli and sparrow-wasm: PASS.
+- Required offline `cargo test --no-fail-fast -p okkama-compiler -p okkama-cli -p sparrow-core`, -j 4:
+  completed, exit 101, 25 failed tests across 9 targets. All changed diagnostic tests passed.
+  Compiler separately: 947 passed, 2 ignored. Sparrow unit tests: 732 passed, 6 network failures,
+  5 ignored; all 15 integration targets passed, including the initially slow budget test. The budget
+  test also passed on the interpreter with a 240-second watchdog (the first 60-second attempt expired).
+- Failure targets: CLI cli/extensions/parallel_map/signals and Sparrow host network units cannot bind
+  sockets (Operation not permitted); test_workers cannot run ps; native_budgets cannot read peak memory
+  because `/usr/bin/time -l` is denied `sysctl kern.clockrate`; terminal_pty has no controlling terminal.
+  REPL arrow recall failed under inherited TERM=dumb and passed when retried with TERM=xterm-256color.
+  `cargo test -p okkama-cli --test cli --test extensions -- --exact` with the six failed names was
+  requested outside the sandbox; the permission system rejected it with `approval request failed`.
+  Full acceptance requires the coordinator's unrestricted host rerun with TERM=xterm-256color.
+- Release build okkama + sparrow (-j 4, offline, under the shared lock): PASS. Release main=256 reproducer:
+  exact RuntimeError text and status 1 on both engines. `t/`: 163 files, 51,334 checks per configuration,
+  sparrow + sparrow-interp, PASS with this worktree's std.
+- OCS full-release: 1815 PASS / 5 BLOCKED on each engine, no FAIL or TIMEOUT in the final runs. Five
+  loopback TCP/TLS cases are denied by the sandbox. The initial JIT run had 16 timeouts while builds
+  were active; a full repeat at the prescribed default timeout cleared all of them.
+- `./ocs validate` (1820 cases), generated maps check and git diff --check: PASS.
+
+No known implementation work remains within the assigned diagnostics; unrestricted environment checks
+remain blocked as above. Measurements do not apply to these diagnostic-only changes.
+
 ## #1404 Part B — feature/1404 (2026-12-12, ready for review; release/0710 merged at 7e1fab93b)
 
 Worktree p-0710-1404, target t-0710-1404. Script `bench/startup/partb.py` (one binary, switches per config, 7

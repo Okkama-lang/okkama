@@ -27,6 +27,12 @@ hold opaque call-scoped tokens. NONE represents void or an absent Maybe.
 `@byte` is an ARRAY with a bulk byte view. Large integers use signed magnitudes;
 rationals use normalized integer numerator and denominator. Arrays have one
 element shape and maps one key and value shape. A `Maybe<T>` is NONE or T's slot.
+ABI 1 has no `any`: an extension native's declaration that takes or returns
+`any`, also inside an array, a map or a `Maybe`, is refused when the module is
+checked (`Extension native "opaque": parameter "value" is any, and extension
+ABI 1 has no any`, #1463); a library's export of that shape is refused when it
+is bound, and `okkama ext declare` refuses it with the same reason (#1467), so
+it never writes a module that does not check.
 
 Sync, prepare and complete callbacks receive an `okk_call`; `call->host`
 provides the ordinary call-scoped host operations. It reads text/byte views and collections, constructs values, reads or constructs
@@ -820,7 +826,7 @@ fn pixels(file: HeldBytes) -> Result<HostBytes, Failure> {
 
 The macros read types by the last segment of their path, so these names are
 the SDK's own in a native's signature: `Cancel`, `Shared`, `Failure`, `BigInt`,
-`HeldBytes`, `HostBytes`, `Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
+`HeldBytes`, `HostBytes`, `Taken`, `Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
 with one of these names is read as the SDK's. `HeldBytes` and `HostBytes` (since 0.1.1) are guarded: a state
 may not take either name, and a path to another type of that name (`my::HeldBytes`) is refused; write them bare
 or as `okkama_ext::HeldBytes`. Other limits of the macros: the

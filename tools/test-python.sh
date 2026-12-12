@@ -22,6 +22,7 @@ if [[ $count -eq 0 ]]; then
     echo "no test_*.py found" >&2
     exit 1
 fi
+python3 conformance/ocs coverage --check || failed+=("conformance/ocs coverage --check")
 if [[ ${#failed[@]} -gt 0 ]]; then
     echo "FAILED: ${failed[*]}" >&2
     exit 1

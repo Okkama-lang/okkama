@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Owner rulings of 2026-12-12 (0.7.10 / 0.8.0)
+
+- Role-to-role narrowing (`let s is S = r`, r a role R) is an explicit conversion checked when it runs; the compiler
+  accepts it when some object could be both and refuses it otherwise. Generic bounds are strict (#1456): a role
+  argument meets a bound only by being that role.
+- Blade: an app's `[apps."NAME".dependencies]` says what Blade installs for it, not what it may import; every app
+  sees every package of the project (#1466).
+- Documentation states the intended behaviour, never a bug; a mismatch is a ticket and a fix.
+
 ## Documents state the intended rule, never a defect (owner, 2026-12-12; applied in docs/INTENT-AUDIT-0.8.0.md)
 
 - The Bible, the Book and every document describe how Okkama is meant to work. No "known gap", no defect's output,
@@ -11,6 +20,130 @@ the session's memory; older rulings live in the commits and tickets named.
 - An example whose intended output waits on a fix is marked: `docs/OkkamaBible/examples/NAME.pending` (the issue;
   `build.py --check` skips it) or the `PENDING` table of `docs/tools/book_diagnostics.py`. The fix's change removes
   the marker.
+## ext declare refuses `any`; the environment snapshot is UTF-8 only (#1467, 2026-12-12; settled by me)
+
+- `okkama ext declare` refuses an export that takes or returns `any` at any depth, with the compiler's #1463 reason
+  (`Extension native "opaque": parameter "value" is any, and extension ABI 1 has no any`), as it already refuses
+  invalid parameter names: the command never writes a module that does not check. Skipping with a warning was not
+  chosen, because a module missing an export would bind no symbol for it and say nothing at run time.
+- The host's environment snapshot (`okkama_runtime_core::host::Context::process`) reads `vars_os` and leaves out a
+  variable whose name or value is not UTF-8 (`std::env::vars` panicked). A program and its children see only text
+  variables (std/os/environment.ok, Bible 21.4.1). Switches read the process through `env_switch` (`var_os`), so an
+  unreadable switch value is still its #1205 error naming the switch.
+- The #1350 obligation place was already `file:line:col` on every reporting path since #1458 (check, run, build, ir,
+  stdin, a module the root imports); #1467 adds the test. A module analysed without a SourceFile (the library's
+  `lower_program`) names its module path alone, never a byte range.
+
+## REPL stubs and build sidecars (#1459, #1462, 2026-12-12; owner tickets)
+
+- Stub sites in an append-only session match occurrences of (file, line), retaining old cells and duplicate
+  locations of distinct stubs on one line. A successful REPL load warns about added declaration/import sites
+  and the current input's sites before user code runs; a rejected load emits no stub warnings.
+- Existing non-regular build destinations have no sidecar map. For ordinary outputs, write the map before any
+  SPB bytes so a map failure cannot publish or overwrite the artifact; retain compiler warnings on I/O errors.
+- Unreadable `SPARROW_CORE_CONTRACT_CELLS` values are errors under the shared choice-switch policy (#1205).
+  An unavailable profiling counter is missing evidence, never zero work.
+- Coverage snapshot freshness is independent of completeness: `ocs coverage --check` checks both generated
+  files without writing them and succeeds for a current snapshot even when coverage obligations have gaps.
+
+## Small diagnostics (#1455, #1458 F2/F4/F5, 2026-12-12; owner task)
+
+- An out-of-range main result is status 1 with `RuntimeError: `, whether it fits i64 or not.
+  The shared `main_outcome` formatter and Sparrow's large-integer entry path agree; source runs,
+  SPB execution, standalone Sparrow and the playground retain one report format on both engines.
+- Generic equality witnesses render the originating SourceFile's name and scalar-based line/column,
+  including when it differs from the logical module path. Without source text, retain only the module
+  identity rather than printing byte offsets as a human location.
+- Bible chapter 7 and appendix A remain the grammar: a Maybe fallback is a value expression, throw or
+  panic. Bare next/last/return receive a construct-specific message directing control flow to match/if;
+  calls with contextual keyword names and expressions containing blocks remain valid syntax.
+- A scalar's exhaustive missing-action hint names the compare import that adds order when Order is
+  not loaded. Existing near-name suggestions and the direct order call's import diagnostic remain.
+
+## Formatter placement by tokens; Blade edits apps' dependencies; option failures after a reset (#1464, #1466, #1465, 2026-12-12; settled by me)
+
+- #1464: `okkama fmt` places a `match` remainder's comments by its keyword token: the parser records
+  `MatchBody::else_keyword` (the `else` token, or `case` of `case _`), a layout hint like `else_case`, not in the
+  AST dump. No placement in the formatter searches the source text. A comment between the remainder's keyword and
+  `{` opens the block, as for a case.
+- #1466: `blade add NAME` moves the declaration where the manifest has it (`[dependencies]` and every app's own
+  table that declares NAME, so they stay alike); a name declared nowhere goes to `[dependencies]`. `blade remove`
+  drops NAME from every table. No `--app` option (a CLI addition, for the owner). `run --all` stops every app when
+  an app's status cannot be read, then returns the error. A missing entry names the program's section:
+  `[apps."NAME"] entry …` for an app (`Project::section`).
+- #1465: a failure to set keep-alive or no-delay on a stream just connected or accepted is `connection_reset` for
+  ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN and EINVAL (macOS/BSD after a reset): the values are always valid, so
+  only a gone connection fails them (`option_failure`). Other errors keep `host`'s codes.
+## Key types through object–variant cycles; diagnostics said once (#1461, #1463, 2026-12-12; owner tickets, settled by me)
+
+- #1461: a key type may close a cycle through objects and variants (`object Holder { has inner is Link; }`,
+  `enum Link = (end, via(holder is Holder))`): both are keys under #289 (a variant is a key when its payloads are,
+  recursively; a value object when its fields are). Values are finite trees (the recursion check makes some case
+  end the recursion), and the runtime builds keys and compares on explicit stacks (20000-deep keys pass on both
+  engines). The key walk (`registry::{key_part,variant_key,object_key}_problem`) carries one path (`Vec<Ty>`)
+  across every hop: a type already on the path ends that branch (the frame that met it first decides); an object
+  met again with only objects since is still "contains itself"; a walk deeper than MAX_TYPE_DEPTH or 1024 hops ends
+  silently, because only a cycle that grows its type arguments gets there and `check_variant_recursion` refuses
+  it. Bible 16.9 (EN/RU) states the cycle.
+- #1463: an extension native (its symbol `module@major::name/arity` not in the runtime's table) taking or returning
+  `any` at any depth is refused at the declaration in `collect_signatures`: `Extension native "opaque": parameter
+  "value" is any, and extension ABI 1 has no any` (result: `the result is T, …`). The binder's refusal in
+  `host/native_ext.rs` stays as the backstop. docs/extensions.md says so.
+- #1463: one message per error. A recursive error enum is refused by the recursion check alone (its own type among
+  its payloads is not a payload error; another non-shown payload still is). A construction that no constructor
+  fits is not reported when the object had a constructor refused at its declaration, or none declared
+  (`ObjectInfo::ctors_refused`): the call may mean the refused one. A #1350 equality obligation is reported once per
+  instance and module, at its first use in source order (an annotation and the constructor that takes its type
+  are one instance; a second statement with the same instance is not reported again).
+- #1463: a repeated variant key in a map literal is named `a Reading.value key` (enum and case, as the source
+  writes them; `testing::variant_name`), an object key by its display name, never a layout name (`$variant_…`).
+
+## A role argument meets a bound only by being it; equality specializes either bare constructor (#1456, #1457, 2026-12-12; owner tickets, settled by me)
+
+- #1456: a type argument meets its parameter's role bound (`registry::satisfies_bound`, both bound checks: written
+  types in the registry, inferred constructors in `check_specialization`). A concrete type does the role; a
+  parameter's own bound is the role; a role type only *is* the role (roles declare no other roles). Narrowing
+  (§12.1, `narrows`: "some object does both") stays a run-time checked conversion of a value and is never evidence
+  for a bound. Diagnostic: `… has type Counted, which does not satisfy Named: role Counted is not Named; that some
+  object does both roles does not make every Counted a Named`. To pass a `Counted` value, narrow it first
+  (`let n is Named = c;`), which makes `T = Named`.
+- #1457: in `==`/`!=`, a constructor of a generic variant written without type arguments on the left (grouping
+  allowed), facing anything but another such constructor on the right, is checked after the right operand and takes
+  the right's variant type as its expected type, as the right one does from the left. Only the checking order
+  changes; operands still run once, left to right. Two bare constructors still report "Cannot infer" (as before).
+## The rest of std takes its clock from the caller (#1460 part 2, 2026-12-12; coordinator's rule, settled by me)
+
+- Rule (Bible §22.6): (1) a public object that uses time ends with `clock is Timing = SystemClock()` and passes it
+  down; (2) a hidden object takes `clock is Timing` from its owner; (3) not a dependency: listed, not changed.
+- An overload family whose short forms made a `SystemClock()` folds into one constructor with defaults, same
+  parameter names and order (named arguments are order-free; positional callers keep working):
+  `TlsClientHandshake(origin, server, policy, clock:)`, `Http1Connecting(route, policy, limits:, clock:)`,
+  `Http2Connecting(route, policy, local:, limits:, clock:)`, `Http1Session(input, output, owner, limits:,
+  continue_wait:, clock:)`, `Http1TlsSession(connection, limits:, clock:)`, `WebApplication(routes, policy:,
+  logger:, clock:)`, `StaticFiles(root, media, policy, random:, parameter:, clock:)` (clock now last; the one
+  positional bench caller names its arguments).
+- New defaulted clocks: `Files(…, clock:)`, `FileReply(…, clock:)`, `PostgresTls(…, clock:)`,
+  `PostgresDatabase(url, clock:)` / `(url, password, clock:)`. Passed down (rule 2): Http1Connecting,
+  HttpProxyConnecting and HttpConversationAdopting into their `Http1Session`; SMTP into its TLS handshake;
+  Postgres through `PgUrl.transport(clock)`, `PgHostTransport`, `PgTlsStart`.
+- `JwtToken(claims, key)` made a `SystemClock()` it never read: its clock is `@Timing`, empty there (as
+  `TcpConnecting`'s single-address constructors).
+- Category 3, unchanged: std's tests and their hidden helpers; `SystemClock` itself; `Logger`'s records'
+  timestamps (informational; `NamedLogging(clock:)` takes one); `Sessions(store: MemorySessions())` (the clock goes
+  in one level up, with the store); `PostgresTcp` and `PgCancelTcp` (single-address connects, no time).
+
+## std objects take their clock from the caller: `Port`, `TcpConnecting` (#1460, 2026-12-12; settled by me)
+
+- The form is std's existing one: a public entry point takes `clock is Timing = SystemClock()` as its last named
+  parameter (as `HttpClient`, `HttpServer`, `MemoryCookieJar`, `JwtToken`, `Now`, `Today`); a hidden object takes
+  `clock is Timing` required. No body in std/os/port.ok or the racing path of std/net/tcp.ok makes a
+  `SystemClock()`; every deadline and its `Before` read the one clock, so a `ManualClock` drives them.
+- `Port(command:, instances:, frame_limit:, clock:)` hands its clock to `PortHelper`, `PortSession` and
+  `PortWaiter` (hello wait, write, answer, the 200 ms drain of stderr).
+- `TcpConnecting` takes `clock:` only in its `host:` constructor, the one that races addresses; the field is
+  `@Timing`, empty for the single-address constructors, which have nothing to stagger (no unused parameter on
+  them). `TcpEndpointRace(origins, clock:)` and `TcpRacing(origins, clock:)` gained the defaulted clock too;
+  SMTP passes its settings' clock to `TcpConnecting(host:)`. Postgres has no clock and keeps the default.
 
 ## Start-up: speculation that is never used, and what stays off (#1404 Part B, 2026-12-12; Fable §11, settled by me)
 

@@ -149,7 +149,8 @@ for without asking: its environment variables and the time.
 `Environment` is a snapshot, not a window. `Environment()` reads the
 process environment exactly once, when it is constructed, and from then on
 the object answers from its own copy; nothing another part of the program
-does to the process can change what it says. `Environment(values: …)` makes
+does to the process can change what it says. Variables are text: one whose
+name or value is not UTF-8 is not in the snapshot (#1467). `Environment(values: …)` makes
 one that never looked at the process at all. `addition(name, value)` and
 `difference(name)` return new snapshots and leave the receiver as it was,
 which is how a child process gets an environment of its own (Section 21.5)
@@ -186,16 +187,12 @@ are not on one line, and std will not pretend they are. An instant made
 directly, as `FixedClock` makes its own, belongs to the `explicit` domain.
 
 As with directories, this is the library's discipline, not the language's.
-`Environment()` and `SystemClock()` can be constructed anywhere. In std, the
-objects that read the time take a clock: as a parameter with a default,
-`clock is Timing = SystemClock()` (Section 22.6), as the HTTP client, the
-cookie jar and the web sessions do, or as an argument of a second
-constructor, as `TlsClientHandshake` and `WebApplication` have, while
-`async/timeout`'s `Within` takes no default at all. No std object makes a
-system clock of its own: the race between addresses of `TcpConnecting` by
-host name and the call timeouts of `Port` (Section 21.5.3) are timed by a
-clock the caller can give.
-`InheritedCommand` and `Run` read `Environment()` because inheriting it is
+`Environment()` and `SystemClock()` can be constructed anywhere. For time,
+std keeps the discipline (issue #1460): every std object that waits,
+measures or checks a date takes its clock from its caller, with the
+system's as a default the signature shows, and hands it to the parts it is
+made of, so a test gives a whole HTTP client, TLS handshake or helper port
+one manual clock. `InheritedCommand` and `Run` read `Environment()` because inheriting it is
 what they are for. Making every module take its clock and its environment as
 values is a principle of the standard library's review (issue #352).
 
@@ -384,9 +381,10 @@ catch failure is PortFailure {
   message, and the helper keeps serving. `crashed` says how the helper ended
   and what it last wrote on its standard error. `malformed` is a helper that
   broke the protocol. `timed_out` is a call that took longer than its
-  timeout, 30 seconds unless the call says otherwise. `unavailable` is a
-  helper that could not be started, and `closed` is a port that was closed.
-  `incompatible`, `unsupported` and `wrong_codec` are a helper that speaks
+  timeout, 30 seconds unless the call says otherwise. Timeouts run on the
+  port's clock: the system's, unless `Port(command:, clock:)` is given one,
+  so a test drives them with a `ManualClock`. `unavailable` is a helper
+  that could not be started, and `closed` is a port that was closed. `incompatible`, `unsupported` and `wrong_codec` are a helper that speaks
   another protocol version, does not accept the codec, or answered in the
   other one.
 - **A failed helper is replaced.** A helper that crashed, broke the protocol

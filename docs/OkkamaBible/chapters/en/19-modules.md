@@ -564,7 +564,9 @@ the one Blade returns. Ctrl-C stops and waits for all of them. Arguments after `
 go to one app only; with `--all` they are refused, and each app takes its own
 from `args` in its `[apps."NAME"]`. An app's own dependencies join the project's:
 one `pkg/` and one version of each package for the whole project, so a
-package declared in two places must be declared alike.
+package declared in two places must be declared alike. An app's table says what
+Blade installs for it, not what it may import: every app of the project sees
+every package the project has.
 
 ### A package is a repository
 

@@ -56,6 +56,20 @@ impl Extension {
             }) || names.iter().enumerate().any(|(i, n)| names[..i].contains(n)) {
                 return Err(Error(format!("extension {} has invalid parameter names", export.symbol)));
             }
+            // #1467: ABI 1 has no `any`, and the compiler refuses a declaration with it (#1463): such an export is
+            // refused here with the compiler's reason, so the command never writes a module that does not check.
+            if let Some((param, ty)) = names.iter().zip(&export.signature.params).find(|(_, ty)| mentions_any(ty)) {
+                return Err(Error(format!(
+                    "Extension native \"{name}\": parameter \"{param}\" is {}, and extension ABI 1 has no any",
+                    declaration_type(ty)
+                )));
+            }
+            if mentions_any(&export.signature.result) {
+                return Err(Error(format!(
+                    "Extension native \"{name}\": the result is {}, and extension ABI 1 has no any",
+                    declaration_type(&export.signature.result)
+                )));
+            }
             let params: Vec<_> = names.iter().zip(&export.signature.params)
                 .map(|(name, ty)| format!("{name} is {}", declaration_type(ty))).collect();
             let asynchronous = if export.signature.is_async { "async " } else { "" };
@@ -144,6 +158,16 @@ impl Extension {
             if !names.insert(name) { return Err(Error(format!("duplicate extension state {name}"))); }
         }
         Ok(Self { name, exports: parsed.into(), states })
+    }
+}
+
+/// Whether `ty` is `any` or is made of it (#1467).
+fn mentions_any(ty: &Abi) -> bool {
+    match ty {
+        Abi::Any => true,
+        Abi::Array(t) | Abi::Maybe(t) => mentions_any(t),
+        Abi::Map(k, v) => mentions_any(k) || mentions_any(v),
+        _ => false,
     }
 }
 
@@ -376,6 +400,21 @@ mod declaration_tests {
         for module in [declared, descriptor(vec![]).declarations().unwrap()] {
             let source = okkama_compiler::source::SourceFile::new("declared.ok", module.clone()).unwrap();
             assert_eq!(okkama_compiler::syntax::format::format(&source).unwrap(), module);
+        }
+    }
+    /// #1467: ABI 1 has no `any`. An export that takes or returns it, at any depth, is refused with the reason the
+    /// compiler gives for such a declaration (#1463), so the command never writes a module that does not check.
+    #[test]
+    fn ext_declare_refuses_any() {
+        for (signature, params, reason) in [
+            (c"(any) -> int", c"value", "Extension native \"f\": parameter \"value\" is any, and extension ABI 1 has no any"),
+            (c"(int, %string:@any) -> int", c"n, values", "Extension native \"f\": parameter \"values\" is %string:@any, and extension ABI 1 has no any"),
+            (c"() -> ?any", c"", "Extension native \"f\": the result is Maybe<any>, and extension ABI 1 has no any"),
+        ] {
+            let arity = params.to_str().unwrap().split(',').filter(|p| !p.trim().is_empty()).count();
+            let symbol = std::ffi::CString::new(format!("sample@1::f/{arity}")).unwrap();
+            let extension = descriptor(vec![export(Box::leak(symbol.into_boxed_c_str()), signature, params)]);
+            assert_eq!(extension.declarations().unwrap_err().0, reason, "{signature:?}");
         }
     }
     #[test]

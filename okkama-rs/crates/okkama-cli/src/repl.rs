@@ -324,6 +324,9 @@ impl Session {
         let (module, _) = lower_source(&sources, false).map_err(|outcome| shift_input_lines(&outcome.stderr))?;
         let fresh = codegen::sparrow::generate(&module).map_err(|error| format!("okkama: {error}\n"))?;
         let origins = type_origins(&module);
+        let published_sites = self.runtime.as_ref().map_or(0, |runtime| runtime.loaded.program.unimplemented.len());
+        // A new input file can put another stub at a previous cell's file/line.
+        let input_sites: Vec<_> = fresh.unimplemented.iter().filter(|site| site.file == INPUT).cloned().collect();
         match &mut self.runtime {
             Some(runtime) => {
                 let merged = okkama_sparrow::session::extend(&runtime.loaded.program, &fresh)
@@ -334,6 +337,10 @@ impl Session {
                 let runtime = Runtime::session_with_limits(Loaded::verified(fresh).map_err(|error| format!("okkama: {}\n", error.0))?, CAPACITIES, self.limits.clone()).map_err(|error| format!("okkama: {}\n", error.0))?;
                 self.runtime = Some(Box::new(runtime));
             }
+        }
+        let sites = &self.runtime.as_ref().expect("loaded session").loaded.program.unimplemented;
+        for site in sites[published_sites..].iter().filter(|site| site.file != INPUT).chain(&input_sites) {
+            eprintln!("{}", okkama_runtime_core::failure::unimplemented_message(&site.file, site.line));
         }
         self.origins = origins;
         Ok(())

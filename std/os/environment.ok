@@ -11,7 +11,8 @@ import "size" take Sizing;
 import "strings/parse" take Number, Truth, InvalidInteger, InvalidBoolean;
 
 // Environment is an immutable snapshot. Environment() reads the process
-// environment exactly once; Environment(values: ...) is completely isolated:
+// environment exactly once, leaving out a variable whose name or value is not
+// UTF-8; Environment(values: ...) is completely isolated:
 //
 //     let system = Environment();
 //     let isolated = Environment(values: ["LANG": "C.UTF-8"]);

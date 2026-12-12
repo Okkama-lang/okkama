@@ -192,16 +192,11 @@ impl Manifest {
     }
 }
 
-/// Add or replace `[dependencies] name` in the manifest of `root`, keeping the
-/// rest of the file as written.
+/// Declare `name` as `dependency` in the manifest of `root`, keeping the rest of the file as written. Where the
+/// manifest declares `name` already, in `[dependencies]` or in apps' own tables (#1466), each declaration is
+/// replaced, so they stay alike; a name declared nowhere goes to `[dependencies]`, which serves every app.
 pub fn add_dependency(root: &Path, name: &str, dependency: &Dependency) -> Result<(), String> {
     edit(root, |document| {
-        if !document.contains_key("dependencies") {
-            document.insert("dependencies", toml_edit::table());
-        }
-        let dependencies = document["dependencies"]
-            .as_table_like_mut()
-            .ok_or("[dependencies] must be a table")?;
         let mut entry = toml_edit::InlineTable::new();
         for (key, value) in [
             ("git", &dependency.git),
@@ -212,24 +207,60 @@ pub fn add_dependency(root: &Path, name: &str, dependency: &Dependency) -> Resul
                 entry.insert(key, value.as_str().into());
             }
         }
-        dependencies.insert(name, toml_edit::value(entry));
+        let mut declared = false;
+        for table in dependency_tables(document)? {
+            if table.contains_key(name) {
+                table.insert(name, toml_edit::value(entry.clone()));
+                declared = true;
+            }
+        }
+        if !declared {
+            if !document.contains_key("dependencies") {
+                document.insert("dependencies", toml_edit::table());
+            }
+            let dependencies = document["dependencies"]
+                .as_table_like_mut()
+                .ok_or("[dependencies] must be a table")?;
+            dependencies.insert(name, toml_edit::value(entry));
+        }
         Ok(())
     })
 }
 
-/// Remove `[dependencies] name`; `Ok(false)` — there was no such dependency.
+/// Remove `name` from `[dependencies]` and from every app's own table (#1466); `Ok(false)` — no table declared it.
 pub fn remove_dependency(root: &Path, name: &str) -> Result<bool, String> {
     let mut removed = false;
     edit(root, |document| {
-        if let Some(dependencies) = document
-            .get_mut("dependencies")
-            .and_then(toml_edit::Item::as_table_like_mut)
-        {
-            removed = dependencies.remove(name).is_some();
+        for table in dependency_tables(document)? {
+            removed |= table.remove(name).is_some();
         }
         Ok(())
     })?;
     Ok(removed)
+}
+
+/// The tables that declare the project's dependencies: `[dependencies]` and `[apps."NAME".dependencies]` of each
+/// app (#1406), those present.
+fn dependency_tables(document: &mut toml_edit::DocumentMut) -> Result<Vec<&mut dyn toml_edit::TableLike>, String> {
+    let mut tables = Vec::new();
+    for (key, item) in document.as_table_mut().iter_mut() {
+        match key.get() {
+            "dependencies" => tables.push(item.as_table_like_mut().ok_or("[dependencies] must be a table")?),
+            "apps" => {
+                let Some(apps) = item.as_table_like_mut() else { continue };
+                for (app, settings) in apps.iter_mut() {
+                    let Some(own) = settings.as_table_like_mut().and_then(|settings| settings.get_mut("dependencies"))
+                    else {
+                        continue;
+                    };
+                    let section = format!("[apps.\"{}\".dependencies] must be a table", app.get());
+                    tables.push(own.as_table_like_mut().ok_or(section)?);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(tables)
 }
 
 fn edit(
