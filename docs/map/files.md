@@ -234,7 +234,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 92 files, 30732 lines
+## other — 92 files, 30787 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 375 — Core library for the Blade command-line tool.
@@ -247,12 +247,12 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `blade/src/version.rs` 119 — Package versions and version requirements.
 - `blade-cli/src/main.rs` 7
 - `okkama-ext/src/__private.rs` 353 — Macro support, not an independent extension API.
-- `okkama-ext/src/bytes.rs` 181 — #1300: large `@byte` values without a copy on the VM thread, over the extras' revision 2.
+- `okkama-ext/src/bytes.rs` 200 — #1300: large `@byte` values without a copy on the VM thread, over the extras' revision 2.
 - `okkama-ext/src/extras.rs` 96 — What a newer host offers beyond ABI 1 (#1321).
 - `okkama-ext/src/lib.rs` 64 — Safe Rust functions over ABI-1 call scopes. The macros own the foreign boundary.
 - `okkama-ext/src/watch.rs` 213 — #1289: notifications for a call's cancellation. A host that offers the extras' `cancel_watch` (revision 1, Okk
 - `okkama-ext-abi/src/lib.rs` 156 — Extension ABI 1 and its optional extras (#1321). Keep the layout and prototypes identical to
-- `okkama-ext-macros/src/lib.rs` 555 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
+- `okkama-ext-macros/src/lib.rs` 591 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
 - `okkama-native/src/lib.rs` 7 — Хостовая криптография Okkama: проверенные реализации RustCrypto и aws-lc
 - `okkama-native/src/ops.rs` 1099 — Операции хостовой криптографии над байтами (без unsafe; исключение — один
 - `okkama-native/src/rsa_public.rs` 84 — Открытые операции RSA через низкоуровневый API aws-lc: проверка подписей

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! #1300: large `@byte` values without a copy on the VM thread, over the extras' revision 2.
 //!
-//! [`Bytes`] is an argument the host keeps readable for the whole call (a retained view), so a blocking function
-//! reads it in `execute` instead of the shim copying it in `prepare`. [`ByteBuf`] is a result written into a block
+//! [`HeldBytes`] is an argument the host keeps readable for the whole call (a retained view), so a blocking function
+//! reads it in `execute` instead of the shim copying it in `prepare`. [`HostBytes`] is a result written into a block
 //! the host allocates and later adopts as the `@byte`, so `complete` copies nothing. Both are for large values: a
 //! small one, a host without the entries (Okkama before 0.7.10, or `OKKAMA_EXT_BYTES_VIEW=0`) and checked mode take
 //! the copy path, with the same behaviour. `&[u8]` and `Vec<u8>` keep copying as before.
@@ -43,7 +43,7 @@ unsafe impl Entry for BytesDiscard {
 ///
 /// A held view keeps the whole Okkama value alive as long as a job holds it: drop it when done with the bytes.
 #[derive(Clone)]
-pub struct Bytes { held: Arc<Held> }
+pub struct HeldBytes { held: Arc<Held> }
 enum Held {
     Viewed { data: *const u8, len: usize, pin: *mut c_void, release: unsafe extern "C" fn(*mut c_void) },
     Copied(Vec<u8>),
@@ -56,7 +56,7 @@ impl Drop for Held {
         if let Held::Viewed { pin, release, .. } = *self { unsafe { release(pin) }; }
     }
 }
-impl Bytes {
+impl HeldBytes {
     /// Whether the host keeps the bytes for this handle (no copy was made), rather than a copy.
     pub fn is_view(&self) -> bool { matches!(*self.held, Held::Viewed { .. }) }
     /// The host's retained view of `slot`, if it offers one for it; `Ok(None)` when the caller should copy.
@@ -71,7 +71,7 @@ impl Bytes {
     }
     pub(crate) fn copied(bytes: Vec<u8>) -> Self { Self { held: Arc::new(Held::Copied(bytes)) } }
 }
-impl Deref for Bytes {
+impl Deref for HeldBytes {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
         match &*self.held {
@@ -82,10 +82,10 @@ impl Deref for Bytes {
         }
     }
 }
-impl AsRef<[u8]> for Bytes { fn as_ref(&self) -> &[u8] { self } }
-impl std::fmt::Debug for Bytes {
+impl AsRef<[u8]> for HeldBytes { fn as_ref(&self) -> &[u8] { self } }
+impl std::fmt::Debug for HeldBytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Bytes").field("len", &self.len()).field("view", &self.is_view()).finish()
+        f.debug_struct("HeldBytes").field("len", &self.len()).field("view", &self.is_view()).finish()
     }
 }
 
@@ -93,30 +93,46 @@ impl std::fmt::Debug for Bytes {
 /// On a host that offers it, a large buffer is a block the host allocates and later adopts as the Okkama value
 /// without a copy; otherwise (a small capacity, an older host) it is a `Vec<u8>`, copied when returned as
 /// `Vec<u8>` is. It never grows past its capacity: writing more panics (`io::Write` reports `WriteZero`).
-pub struct ByteBuf { kind: Kind, len: usize, capacity: usize }
+pub struct HostBytes { kind: Kind, len: usize, capacity: usize }
 enum Kind {
     Block { data: *mut u8, block: *mut c_void, discard: unsafe extern "C" fn(*mut c_void) },
     Vec(Vec<u8>),
     Taken,
 }
 // The block is the extension's alone until it is finished, and may be written and discarded on any thread.
-unsafe impl Send for ByteBuf {}
-unsafe impl Sync for ByteBuf {}
-impl Drop for ByteBuf {
+unsafe impl Send for HostBytes {}
+unsafe impl Sync for HostBytes {}
+impl Drop for HostBytes {
     fn drop(&mut self) {
         if let Kind::Block { block, discard, .. } = self.kind { unsafe { discard(block) }; }
     }
 }
-impl ByteBuf {
+impl HostBytes {
     /// An empty buffer for up to `capacity` bytes. A host block when the host offers one for this size.
+    ///
+    /// # Panics
+    /// When the buffer cannot be had (see [`try_with_capacity`](Self::try_with_capacity)), naming the size. In a
+    /// `#[native]` function the panic fails the call (`OKK_PANIC`), not the process.
     pub fn with_capacity(capacity: usize) -> Self {
+        Self::try_with_capacity(capacity).unwrap_or_else(|error| panic!("{error}"))
+    }
+    /// An empty buffer for up to `capacity` bytes, or why there is none: more than an `@byte` holds (4 GiB), or no
+    /// memory (the host's block or the vector). A host block when the host offers one for this size; a vector only
+    /// when it does not (a small size, an older host). Nothing is allocated twice for one request: a host that
+    /// cannot allocate the block is not asked again through a vector.
+    pub fn try_with_capacity(capacity: usize) -> Result<Self, HostBytesError> {
+        if capacity > u32::MAX as usize { return Err(HostBytesError { capacity }); }
         if let (Some(alloc), Some(_), Some(discard)) = (get::<BytesAlloc>(), get::<BytesFinish>(), get::<BytesDiscard>()) {
             let (mut data, mut block) = (std::ptr::null_mut(), std::ptr::null_mut());
-            if unsafe { alloc(capacity, &mut data, &mut block) } == okkama_ext_abi::OKK_OK {
-                return Self { kind: Kind::Block { data, block, discard }, len: 0, capacity };
+            match unsafe { alloc(capacity, &mut data, &mut block) } {
+                okkama_ext_abi::OKK_OK => return Ok(Self { kind: Kind::Block { data, block, discard }, len: 0, capacity }),
+                okkama_ext_abi::OKK_UNSUPPORTED => {}
+                _ => return Err(HostBytesError { capacity }),
             }
         }
-        Self { kind: Kind::Vec(Vec::with_capacity(capacity)), len: 0, capacity }
+        let mut vec = Vec::new();
+        vec.try_reserve_exact(capacity).map_err(|_| HostBytesError { capacity })?;
+        Ok(Self { kind: Kind::Vec(vec), len: 0, capacity })
     }
     /// `len` zero bytes, ready to be written through `&mut [u8]`.
     pub fn zeroed(len: usize) -> Self {
@@ -133,7 +149,7 @@ impl ByteBuf {
         match &mut self.kind {
             Kind::Block { data, .. } => *data,
             Kind::Vec(vec) => vec.as_mut_ptr(),
-            Kind::Taken => unreachable!("a returned ByteBuf"),
+            Kind::Taken => unreachable!("a returned HostBytes"),
         }
     }
     /// The room after the written bytes, up to the capacity; write it, then [`set_len`](Self::set_len).
@@ -145,13 +161,13 @@ impl ByteBuf {
     /// # Safety
     /// The first `len` (at most the capacity) bytes are written.
     pub unsafe fn set_len(&mut self, len: usize) {
-        assert!(len <= self.capacity, "ByteBuf: length past its capacity");
+        assert!(len <= self.capacity, "HostBytes: length past its capacity");
         if let Kind::Vec(vec) = &mut self.kind { unsafe { vec.set_len(len) }; }
         self.len = len;
     }
     /// Appends `bytes`. Panics past the capacity.
     pub fn extend_from_slice(&mut self, bytes: &[u8]) {
-        assert!(bytes.len() <= self.capacity - self.len, "ByteBuf: {} bytes past its capacity of {}", bytes.len(), self.capacity);
+        assert!(bytes.len() <= self.capacity - self.len, "HostBytes: {} bytes past its capacity of {}", bytes.len(), self.capacity);
         let len = self.len;
         // SAFETY: room checked; the source cannot alias the buffer's spare room.
         unsafe {
@@ -162,7 +178,7 @@ impl ByteBuf {
     pub fn push(&mut self, byte: u8) { self.extend_from_slice(&[byte]); }
     /// Sets the length, filling new bytes with `value`. Panics past the capacity.
     pub fn resize(&mut self, len: usize, value: u8) {
-        assert!(len <= self.capacity, "ByteBuf: {len} bytes past its capacity of {}", self.capacity);
+        assert!(len <= self.capacity, "HostBytes: {len} bytes past its capacity of {}", self.capacity);
         let old = self.len;
         // SAFETY: within the capacity; the new bytes are written first.
         unsafe {
@@ -182,11 +198,11 @@ impl ByteBuf {
         }
     }
 }
-impl From<Vec<u8>> for ByteBuf {
+impl From<Vec<u8>> for HostBytes {
     /// A vector as it is: copied when returned, as `Vec<u8>` is.
     fn from(vec: Vec<u8>) -> Self { let len = vec.len(); Self { capacity: vec.capacity(), kind: Kind::Vec(vec), len } }
 }
-impl Deref for ByteBuf {
+impl Deref for HostBytes {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
         match &self.kind {
@@ -198,7 +214,7 @@ impl Deref for ByteBuf {
         }
     }
 }
-impl DerefMut for ByteBuf {
+impl DerefMut for HostBytes {
     fn deref_mut(&mut self) -> &mut [u8] {
         let len = self.len;
         if len == 0 { return &mut []; }
@@ -206,7 +222,7 @@ impl DerefMut for ByteBuf {
         unsafe { std::slice::from_raw_parts_mut(self.base(), len) }
     }
 }
-impl std::io::Write for ByteBuf {
+impl std::io::Write for HostBytes {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         let room = (self.capacity - self.len).min(bytes.len());
         if room == 0 && !bytes.is_empty() { return Err(std::io::ErrorKind::WriteZero.into()); }
@@ -215,9 +231,23 @@ impl std::io::Write for ByteBuf {
     }
     fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
 }
-impl std::fmt::Debug for ByteBuf {
+impl std::fmt::Debug for HostBytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ByteBuf").field("len", &self.len).field("capacity", &self.capacity)
+        f.debug_struct("HostBytes").field("len", &self.len).field("capacity", &self.capacity)
             .field("host_block", &self.is_host_block()).finish()
     }
 }
+
+/// [`HostBytes::try_with_capacity`] could not provide the buffer: more than an `@byte` holds (4 GiB), or no memory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostBytesError { capacity: usize }
+impl HostBytesError {
+    /// The capacity asked for.
+    pub fn capacity(&self) -> usize { self.capacity }
+}
+impl std::fmt::Display for HostBytesError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "HostBytes: cannot allocate {} bytes (more than an @byte holds, or no memory)", self.capacity)
+    }
+}
+impl std::error::Error for HostBytesError {}

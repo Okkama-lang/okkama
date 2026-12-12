@@ -82,10 +82,10 @@ fn extras_text() -> String {
 
 // #1300, okkama-image style: a header probe of a large argument and a large decoded result, with the new types
 // (a retained view, a host block) and with the old ones (copies on the VM thread).
-#[native(blocking)] fn probe_view(value: okkama_ext::Bytes) -> i64 { i64::from(value.first().copied().unwrap_or(0)) + if value.is_view() { 1000 } else { 0 } }
+#[native(blocking)] fn probe_view(value: okkama_ext::HeldBytes) -> i64 { i64::from(value.first().copied().unwrap_or(0)) + if value.is_view() { 1000 } else { 0 } }
 #[native(blocking)] fn probe_copy(value: &[u8]) -> i64 { i64::from(value.first().copied().unwrap_or(0)) }
-#[native(blocking)] fn pixels_block(len: i64) -> okkama_ext::ByteBuf {
-    let mut out = okkama_ext::ByteBuf::zeroed(len as usize);
+#[native(blocking)] fn pixels_block(len: i64) -> okkama_ext::HostBytes {
+    let mut out = okkama_ext::HostBytes::zeroed(len as usize);
     for (i, byte) in out.iter_mut().enumerate() { *byte = (i % 251) as u8; }
     out
 }

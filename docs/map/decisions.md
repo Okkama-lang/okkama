@@ -24,10 +24,17 @@ the session's memory; older rulings live in the commits and tickets named.
   The extras table is now built once from both switches (`native_ext::extras`).
 - Counts: devtrace `extension byte copies on the VM thread` / `extension bytes copied on the VM thread`: host
   copies, `bytes_new`, and views an async `prepare` reads (its job copies them).
-- SDK: `Bytes` (argument; `Arc`-shared; releases on the last drop; `is_view`) and `ByteBuf` (result; fixed capacity;
-  host block or `Vec`; discards on drop; `is_host_block`). `&[u8]` and `Vec<u8>` unchanged. The macros map both
-  names to `@byte`: they are now reserved type names in a native's signature (a state named `Bytes`/`ByteBuf`
-  would change meaning; none in the org's packages).
+- Naming (owner, 2026-12-12): `HeldBytes` (the retained argument view) and `HostBytes` (the host-allocated result
+  block), names without collisions; the SDK stays compatible as 0.1.1. Fable's guards: `extension!` refuses a
+  state named `HeldBytes`/`HostBytes` ("belongs to okkama_ext since 0.1.1"); the macros accept the two only bare
+  or as `okkama_ext::Name` and refuse other paths ending in those names. `Bytes` is free again (the #1205 alias
+  test is back to `type Bytes`).
+- SDK: `HeldBytes` (argument; `Arc`-shared; releases on the last drop; `is_view`) and `HostBytes` (result; fixed capacity;
+  host block or `Vec`; discards on drop; `is_host_block`). Fable's review: `HostBytes` falls back to a `Vec` only on
+  `OKK_UNSUPPORTED` or without the entries; `OKK_RANGE` (no memory, past 4 GiB) is `try_with_capacity`'s
+  `HostBytesError` and `with_capacity`'s panic, which fails the call (`OKK_PANIC`), never a second allocation of the
+  same size (a Rust allocation failure aborts the process). `&[u8]` and `Vec<u8>` unchanged. The macros map both
+  names to `@byte` (guarded as above).
 - Tests' extras tables no longer list fields by hand (`..zeroed()`, offsets after `size_of::<okk_extras>()`), so a
   new revision does not break them.
 

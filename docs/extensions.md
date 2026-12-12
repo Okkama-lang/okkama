@@ -272,7 +272,7 @@ void (*bytes_discard)(void *block);
   adopt a buffer the extension allocated itself: a foreign pointer with a
   foreign `free` would be a second representation of `@byte`.
 - "Large" is more than 1016 bytes (past the heap's largest small cell); below it
-  a copy is cheap. In the Rust SDK, `Bytes` and `ByteBuf` use the entries
+  a copy is cheap. In the Rust SDK, `HeldBytes` and `HostBytes` use the entries
   (below); `&[u8]` and `Vec<u8>` keep copying.
 - `OKKAMA_EXT_BYTES_VIEW=0` makes this host offer the five entries null, as an
   older host behaves, so both paths run on one binary. `--stats` reports the
@@ -283,7 +283,7 @@ void (*bytes_discard)(void *block);
 
 Checked (`OKKAMA_DEV=runtime`, macOS arm64), okkama-image style: a 68 MiB
 result returned and passed back as an argument cross with no copy on the VM
-thread with `ByteBuf` and `Bytes`, against two copies (68 MiB each) with
+thread with `HostBytes` and `HeldBytes`, against two copies (68 MiB each) with
 `Vec<u8>` and `&[u8]`, on both engines.
 
 Sync, prepare, complete and state-drop callbacks have at least 768 KiB stack
@@ -789,7 +789,7 @@ before 0.7.4 count it only until the next collection (#1324).
   the run. Release states explicitly (`destroy { release(state); }`).
 
 The SDK maps `i64`, `BigInt`, `f64`, `bool`, `u8`, `char`, `&str`/`String`,
-`&[u8]`/`Vec<u8>`, `Bytes`/`ByteBuf` (#1300), `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
+`&[u8]`/`Vec<u8>`, `HeldBytes`/`HostBytes` (#1300), `Vec<T>`, `BTreeMap<K,V>`, `Option<T>`, states and `()`.
 Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken from a source. An Okkama int outside i64 is
 `out_of_range` when read as i64; use BigInt when arbitrary precision is needed.
 `Vec<u8>` arguments, every argument of a `#[native(blocking)]` function and all
@@ -797,14 +797,19 @@ Use `Result<T, Failure>` for domain errors, and `Taken<T>` for a value taken fro
 (see [Async and threads](#async-and-threads) for the cost and the alternatives).
 For large values use the two types of #1300 instead:
 
-- `Bytes`, an argument: the host's retained view, readable in `execute`
+- `HeldBytes`, an argument: the host's retained view, readable in `execute`
   (`Deref<Target = [u8]>`, cheap to clone, released when the last clone drops).
   `is_view()` tells whether the host kept it or it is a copy.
-- `ByteBuf`, a result: a buffer of fixed capacity, written in `execute`
+- `HostBytes`, a result: a buffer of fixed capacity, written in `execute`
   (`with_capacity`, `zeroed`, `extend_from_slice`, `push`, `resize`,
   `spare_capacity_mut` with `set_len`, `io::Write`, `&mut [u8]`), adopted by the
   host without a copy. Writing past the capacity panics (`io::Write` reports
-  `WriteZero`); dropping it unreturned gives the block back.
+  `WriteZero`); dropping it unreturned gives the block back. When the host
+  cannot allocate the block, or past 4 GiB, `try_with_capacity` returns a
+  `HostBytesError` and `with_capacity` panics with the size (in a native, that
+  fails the call as any panic does); no vector of the same size is tried. A
+  vector is used only where the host offers no block (a small size, an older
+  host).
 
 Each falls back to a copy, with the same values, for a small value, on a host
 without revision 2 (Okkama 0.7.9 and older, or `OKKAMA_EXT_BYTES_VIEW=0`) and
@@ -812,10 +817,10 @@ in checked mode.
 
 ```rust
 #[native(blocking)]
-fn info(file: Bytes) -> Result<i64, Failure> { header_width(&file) }   // no copy of a 48 MiB file
+fn info(file: HeldBytes) -> Result<i64, Failure> { header_width(&file) }   // no copy of a 48 MiB file
 #[native(blocking)]
-fn pixels(file: Bytes) -> Result<ByteBuf, Failure> {
-    let mut out = ByteBuf::zeroed(decoded_size(&file)?);
+fn pixels(file: HeldBytes) -> Result<HostBytes, Failure> {
+    let mut out = HostBytes::zeroed(decoded_size(&file)?);
     decode_into(&file, &mut out)?;                                     // written off the VM thread
     Ok(out)                                                            // adopted, not copied
 }
@@ -823,8 +828,10 @@ fn pixels(file: Bytes) -> Result<ByteBuf, Failure> {
 
 The macros read types by the last segment of their path, so these names are
 the SDK's own in a native's signature: `Cancel`, `Shared`, `Failure`, `BigInt`,
-`Bytes`, `ByteBuf`, `Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
-with one of these names is read as the SDK's. Other limits of the macros: the
+`HeldBytes`, `HostBytes`, `Result`, `Option`, `Vec`, `BTreeMap` and `String`; a type of the extension's
+with one of these names is read as the SDK's. `HeldBytes` and `HostBytes` (since 0.1.1) are guarded: a state
+may not take either name, and a path to another type of that name (`my::HeldBytes`) is refused; write them bare
+or as `okkama_ext::HeldBytes`. Other limits of the macros: the
 dependency must be named `okkama-ext` (the output names `::okkama_ext`), the
 natives must be in the module of `extension!` and textually above it, a crate
 has one `extension!`, and the module's major version is always 0

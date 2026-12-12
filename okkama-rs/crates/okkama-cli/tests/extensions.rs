@@ -373,7 +373,7 @@ fn a_type_alias_in_a_native_signature_fails_the_build() {
     std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
     std::fs::copy(sample_dir.join("Cargo.lock"), dir.join("Cargo.lock")).unwrap();
     let library = std::fs::read_to_string(sample_dir.join("src/lib.rs")).unwrap();
-    std::fs::write(dir.join("src/lib.rs"), format!("{library}\npub type Blob = Vec<u8>;\n#[native] fn aliased(value: Blob) -> i64 {{ value.len() as i64 }}\n")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), format!("{library}\npub type Bytes = Vec<u8>;\n#[native] fn aliased(value: Bytes) -> i64 {{ value.len() as i64 }}\n")).unwrap();
     let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
         .args(["check", "--offline", "--locked", "-j", "4", "--manifest-path"])
         .arg(dir.join("Cargo.toml")).arg("--target-dir").arg(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("extensions-rust"))
@@ -539,7 +539,7 @@ fn rust_a_frozen_call_is_released_by_a_run_timeout() {
 }
 
 /// #1300, okkama-image style, both engines: a 68 MiB result and the same value as an argument. With the new types
-/// (`ByteBuf`, `Bytes`) nothing is copied on the VM thread (devtrace counters `extension byte copies on the VM
+/// (`HostBytes`, `HeldBytes`) nothing is copied on the VM thread (devtrace counters `extension byte copies on the VM
 /// thread` and `extension bytes copied on the VM thread`: absent); with the old ones (`Vec<u8>`, `&[u8]`) both cross
 /// by copy, 68 MiB each. With `OKKAMA_EXT_BYTES_VIEW=0` (as on an older
 /// host) and in checked mode the new types copy and still give the same values.

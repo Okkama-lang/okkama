@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! #1300: on a host that offers the extras' revision 2, a `Bytes` argument is the host's retained view (no copy in
-//! `prepare`, released once after its last clone) and a `ByteBuf` result is a host block finished in `complete`
+//! #1300: on a host that offers the extras' revision 2, a `HeldBytes` argument is the host's retained view (no copy in
+//! `prepare`, released once after its last clone) and a `HostBytes` result is a host block finished in `complete`
 //! (no copy) or discarded when it is dropped unfinished. A stand-in host plays the five entries and counts them;
 //! the calls need no host table, since neither path copies. The copy paths (small values, older hosts, checked
 //! mode) run against the real host in okkama-cli's tests. Its own process, so its own attach state.
-use okkama_ext::{extension, native, ByteBuf, Bytes};
-use okkama_ext_abi::{okk_call, okk_extras, okk_slot, OKK_ARRAY, OKK_EXTRAS_REVISION, OKK_OK, OKK_UNSUPPORTED};
+use okkama_ext::{extension, native, HostBytes, HeldBytes};
+use okkama_ext_abi::{okk_call, okk_extras, okk_slot, OKK_ARRAY, OKK_EXTRAS_REVISION, OKK_INT, OKK_OK, OKK_PANIC, OKK_RANGE,
+    OKK_UNSUPPORTED};
 use std::{ffi::{c_void, CStr}, io::Write as _, ptr, sync::{atomic::{AtomicUsize, Ordering}, Mutex}};
 
 /// The argument the stand-in host "pins": a large value lives here.
@@ -26,8 +27,13 @@ unsafe extern "C" fn release(pin: *mut c_void) {
     assert_eq!(pin as usize, 0x1300);
     RELEASES.fetch_add(1, Ordering::SeqCst);
 }
+/// A size the stand-in host cannot allocate (its allocator fails): `OKK_RANGE`.
+const NO_MEMORY: usize = 3 << 20;
+static ALLOCS: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "C" fn alloc(len: usize, data: *mut *mut u8, block: *mut *mut c_void) -> u32 {
+    ALLOCS.fetch_add(1, Ordering::SeqCst);
     if len < LARGE { return OKK_UNSUPPORTED; }
+    if len == NO_MEMORY { return OKK_RANGE; }
     let mut storage = vec![0u8; len].into_boxed_slice();
     unsafe { *data = storage.as_mut_ptr(); *block = Box::into_raw(Box::new(storage)).cast(); }
     OKK_OK
@@ -51,13 +57,16 @@ static TABLE: okk_extras = okk_extras {
 static VIEWED: AtomicUsize = AtomicUsize::new(0);
 /// Reads its argument in execute (a view, not a copy) and writes a reversed copy into a host block.
 #[native(blocking)]
-fn reverse(value: Bytes) -> ByteBuf {
+fn reverse(value: HeldBytes) -> HostBytes {
     if value.is_view() { VIEWED.fetch_add(1, Ordering::SeqCst); }
-    let mut out = ByteBuf::with_capacity(value.len());
+    let mut out = HostBytes::with_capacity(value.len());
     for &byte in value.iter().rev() { out.push(byte); }
     out
 }
-extension!("bytes/host", [reverse], states: []);
+/// Asks for a buffer of `len` bytes: on the stand-in host, `NO_MEMORY` fails.
+#[native(blocking)]
+fn buffer(len: i64) -> HostBytes { HostBytes::with_capacity(len as usize) }
+extension!("bytes/host", [reverse, buffer], states: []);
 
 #[test]
 fn bytes_and_byte_buf_use_the_hosts_view_and_block() {
@@ -91,8 +100,8 @@ fn bytes_and_byte_buf_use_the_hosts_view_and_block() {
     unsafe { (shims.drop)(job) };
     assert_eq!((DISCARDS.load(Ordering::SeqCst), RELEASES.load(Ordering::SeqCst)), (1, 2));
 
-    // ByteBuf on its own: a block for a large capacity, a vector for a small one; fixed capacity either way.
-    let mut large = ByteBuf::zeroed(LARGE);
+    // HostBytes on its own: a block for a large capacity, a vector for a small one; fixed capacity either way.
+    let mut large = HostBytes::zeroed(LARGE);
     assert!(large.is_host_block() && large.len() == LARGE && large.iter().all(|&b| b == 0));
     large[3] = 9;
     large.truncate(4);
@@ -100,10 +109,32 @@ fn bytes_and_byte_buf_use_the_hosts_view_and_block() {
     assert_eq!(large.write(&[1; 10]).unwrap(), 10);
     drop(large);
     assert_eq!(DISCARDS.load(Ordering::SeqCst), 2);
-    let mut small = ByteBuf::with_capacity(3);
+    let mut small = HostBytes::with_capacity(3);
     assert!(!small.is_host_block());
     assert_eq!(small.write(b"abcd").unwrap(), 3);
     assert_eq!(small.write(b"e").unwrap_err().kind(), std::io::ErrorKind::WriteZero);
     assert_eq!(&small[..], b"abc");
     assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || small.push(1))).is_err(), "pushing past the capacity panics");
+
+    // The host cannot allocate (OKK_RANGE): no vector of the same size is tried; `try_with_capacity` says so and
+    // `with_capacity` panics with the size. More than an @byte holds is refused without asking the host.
+    let before = ALLOCS.load(Ordering::SeqCst);
+    let error = HostBytes::try_with_capacity(NO_MEMORY).unwrap_err();
+    assert_eq!((error.capacity(), ALLOCS.load(Ordering::SeqCst)), (NO_MEMORY, before + 1));
+    assert!(error.to_string().contains(&NO_MEMORY.to_string()), "{error}");
+    let huge = u32::MAX as usize + 1;
+    assert_eq!(HostBytes::try_with_capacity(huge).unwrap_err().capacity(), huge);
+    assert_eq!(ALLOCS.load(Ordering::SeqCst), before + 1, "past 4 GiB the host is not asked");
+    assert!(!HostBytes::try_with_capacity(64).unwrap().is_host_block(), "OKK_UNSUPPORTED: a vector");
+
+    // In a blocking native the panic fails the call (OKK_PANIC from complete), not the process; the job drops.
+    let export = &__OKK_EXPORTS[1];
+    let shims = unsafe { &*export.r#async };
+    let mut job = ptr::null_mut();
+    let argument = okk_slot { bits: NO_MEMORY as u64, kind: OKK_INT };
+    assert_eq!(unsafe { (shims.prepare)(&mut call, &argument, &mut job) }, OKK_OK);
+    unsafe { (shims.execute)(job, ptr::null()) };
+    let mut out = okk_slot::default();
+    assert_eq!(unsafe { (shims.complete)(&mut call, job, &mut out) }, OKK_PANIC);
+    unsafe { (shims.drop)(job) };
 }

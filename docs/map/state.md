@@ -5,7 +5,7 @@
 Worktree p-0710-1300, target t-0710-1300. Revision 2 of `okk_extras` (§13c): retained view + adopted block.
 
 - Heap pins (roots, released at the next collection, handed to the pin at `Heap::drop`), `ByteBlock`/`adopt_bytes`;
-  host entries in `native_ext/values.rs`; SDK `Bytes`/`ByteBuf`; switch `OKKAMA_EXT_BYTES_VIEW=0`.
+  host entries in `native_ext/values.rs`; SDK `HeldBytes`/`HostBytes` (owner's names; guarded in the macros); switch `OKKAMA_EXT_BYTES_VIEW=0`.
 - Proof (counts, okkama-cli `rust_large_bytes_cross_without_a_copy_with_the_new_types`, both engines): 68 MiB
   result + the same value as an argument: new types 0 copies / 0 bytes on the VM thread; old types 2 / 136 MiB;
   switch off 2 / 136 MiB; checked mode 3 / 204 MiB (every view copied), same values.
