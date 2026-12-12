@@ -1,0 +1,86 @@
+module t v1.0.0;
+
+// t/lang: #1461 — a map key whose type closes a cycle through an object and a
+// variant. A Stop holds a Leg, and a Leg's case `onward` holds the next Stop;
+// Leg.end ends every value, so a key is a finite tree, a key like a variant
+// that holds itself (#289). Lookup, equality, order of keys() and the merge
+// that replaces an equal key all walk the whole value, on chains deep enough
+// that a walk on the machine stack would not survive.
+import "tap" take Tap;
+
+object Stop {
+    has name is string;
+    has leg is Leg;
+
+    Stop(:name, :leg);
+
+    label() is string {
+        name;
+    }
+
+    rest() is Leg {
+        leg;
+    }
+}
+
+enum Leg = (end, onward(stop is Stop));
+
+object Line {
+    Line();
+
+    // A chain of `n` stops named s0 … s(n-1), s0 first.
+    chain(n is int) is Leg {
+        (0..n).reduce(Leg.end) -> tail, i {
+            Leg.onward(Stop(name: "s" + (n - 1 - i).string(), leg: tail));
+        };
+    }
+
+    stops(leg is Leg, counted is int) is int {
+        match leg {
+            case Leg.end {
+                counted;
+            }
+            case Leg.onward(stop) {
+                self.stops(stop.rest(), counted + 1);
+            }
+        }
+    }
+
+    first(leg is Leg) is string {
+        match leg {
+            case Leg.end {
+                "end";
+            }
+            case Leg.onward(stop) {
+                stop.label();
+            }
+        }
+    }
+}
+
+main() is int {
+    let t = Tap(13);
+    let line = Line();
+    let b = Stop(name: "b", leg: Leg.end);
+    let a = Stop(name: "a", leg: Leg.onward(b));
+    let fares is %Stop:int = [a: 3, b: 1];
+    t = t.is(fares[Stop(name: "a", leg: Leg.onward(Stop(name: "b", leg: Leg.end)))] else 0, 3, "an equal stop built again finds its entry");
+    t = t.is(fares[Stop(name: "a", leg: Leg.end)] else 0, 0, "a stop that differs one level down is another key");
+    t = t.is(fares.size(), 2, "two stops, two entries");
+    let legs = [Leg.onward(b): "one stop", Leg.end: "end", Leg.onward(a): "two stops"];
+    let order = legs.keys().map() -> leg { line.first(leg); };
+    t = t.is(order.join(","), "end,a,b", "keys() in case order, then field by field");
+    t = t.is(legs[Leg.onward(Stop(name: "a", leg: Leg.onward(b)))] else "missing", "two stops", "a variant key through an object");
+    let merged = legs + [Leg.onward(Stop(name: "b", leg: Leg.end)): "again"];
+    t = t.is(merged.size(), 3, "a merge replaces the equal key");
+    t = t.is(merged[Leg.onward(b)] else "missing", "again", "and keeps the new value");
+    let deep = line.chain(20000);
+    t = t.is(line.stops(line.chain(1000), 0), 1000, "a chain keeps its stops");
+    let far = [deep: "far", line.chain(19999): "near"];
+    t = t.is(far.size(), 2, "two deep keys one stop apart are two keys");
+    t = t.is(far[line.chain(20000)] else "missing", "far", "a deep key built again finds its entry");
+    t = t.is(far[line.chain(19999)] else "missing", "near", "and so does its neighbour");
+    t = t.ok(deep == line.chain(20000), "== compares the deep chain");
+    t = t.ok(deep != line.chain(19999), "!= sees the missing stop");
+    t.done();
+}

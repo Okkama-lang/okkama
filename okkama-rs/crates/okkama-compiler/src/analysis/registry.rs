@@ -612,26 +612,35 @@ impl<'a> Registry<'a> {
     }
 
     /// Why a key object's field or a key variant's payload of type `ty` cannot be part of a key (#289).
-    fn key_part_problem(&self, ty: &Ty, visiting: &mut Vec<ObjectId>) -> Option<String> {
+    /// `visiting` is the walk's path from the key type, carried across every object and variant hop (#1461).
+    fn key_part_problem(&self, ty: &Ty, visiting: &mut Vec<Ty>) -> Option<String> {
         if ty.is_map_key() || matches!(ty, Ty::Byte | Ty::Error) {
             return None;
         }
         match ty {
             Ty::Object(..) => self.object_key_problem(ty, visiting),
-            Ty::Variant(..) => self.variant_key_problem(ty, &mut Vec::new()),
+            Ty::Variant(..) => self.variant_key_problem(ty, visiting),
             other => Some(format!("{} is not a key type", self.type_name(other))),
         }
     }
 
+    /// Whether the key walk stops at `ty` without a verdict of its own (#1461): `ty` is on the path, so the
+    /// frame that met it first decides; or the path grew past what a declaration can reach. A walk only grows
+    /// that far through a recursive variant that grows its type arguments, which `check_variant_recursion`
+    /// refuses with its own message.
+    fn key_walk_ends(ty: &Ty, visiting: &[Ty]) -> bool {
+        visiting.contains(ty) || visiting.len() > 1024 || ty.depth_up_to(MAX_TYPE_DEPTH) > MAX_TYPE_DEPTH
+    }
+
     /// Why the variant `ty` cannot be a map key (#289): it can when every payload of every case is a key type.
-    /// A variant that holds itself is a key like any other: its values are finite trees, and `visiting` ends the
-    /// walk at a declaration already being checked with the same arguments. A payload that is a type parameter
-    /// is left to the parameter's own key check (#242).
+    /// A variant that holds itself is a key like any other, directly or through objects (#1461): its values are
+    /// finite trees, and the walk ends at a type already on its path. A payload that is a type parameter is left
+    /// to the parameter's own key check (#242).
     fn variant_key_problem(&self, ty: &Ty, visiting: &mut Vec<Ty>) -> Option<String> {
         let Ty::Variant(id, args) = ty else {
-            return self.key_part_problem(ty, &mut Vec::new());
+            return self.key_part_problem(ty, visiting);
         };
-        if visiting.contains(ty) {
+        if Self::key_walk_ends(ty, visiting) {
             return None;
         }
         visiting.push(ty.clone());
@@ -642,8 +651,7 @@ impl<'a> Registry<'a> {
                 let field_ty = field.subst(&env);
                 let inner = match &field_ty {
                     Ty::Param(_) => None,
-                    Ty::Variant(..) => self.variant_key_problem(&field_ty, visiting),
-                    other => self.key_part_problem(other, &mut Vec::new()),
+                    other => self.key_part_problem(other, visiting),
                 };
                 inner.map(|inner| format!("case \"{case}\" field \"{name}\" ({}): {inner}", self.type_name(&field_ty)))
             })
@@ -832,12 +840,22 @@ impl<'a> Registry<'a> {
         found
     }
 
-    fn object_key_problem(&self, ty: &Ty, visiting: &mut Vec<ObjectId>) -> Option<String> {
+    /// Why the value object `ty` cannot be a map key: its fields are not all keys. An object met again with only
+    /// objects on the path since — a field of its own type, directly or through other objects — has no finite
+    /// value ("contains itself"). Met again through a variant, it is a recursive variant's payload, and is a key
+    /// as that variant is (#1461).
+    fn object_key_problem(&self, ty: &Ty, visiting: &mut Vec<Ty>) -> Option<String> {
         let Ty::Object(id, args) = ty else {
             return Some(format!("{} is not a key type", self.type_name(ty)));
         };
-        if visiting.contains(id) {
+        let same = |seen: &Ty| matches!(seen, Ty::Object(seen_id, _) if seen_id == id);
+        if let Some(at) = visiting.iter().rposition(same)
+            && !visiting[at..].iter().any(|seen| matches!(seen, Ty::Variant(..)))
+        {
             return Some(format!("{} contains itself", self.type_name(ty)));
+        }
+        if Self::key_walk_ends(ty, visiting) {
+            return None;
         }
         let info = &self.objects[id.0];
         if info.destroy.is_some() {
@@ -850,7 +868,7 @@ impl<'a> Registry<'a> {
             return Some(format!("{} is held by the runtime and compares by identity", self.type_name(ty)));
         }
         let env: Vec<(ParamId, Ty)> = info.params.iter().copied().zip(args.iter().cloned()).collect();
-        visiting.push(*id);
+        visiting.push(ty.clone());
         let problem = info.fields.iter().find_map(|field| {
             let field_ty = field.ty.subst(&env);
             let fits = field_ty.is_map_key() || matches!(field_ty, Ty::Byte | Ty::Error);
@@ -858,11 +876,8 @@ impl<'a> Registry<'a> {
                 return None;
             }
             match &field_ty {
-                Ty::Object(..) => self
-                    .object_key_problem(&field_ty, visiting)
-                    .map(|inner| format!("field \"{}\" ({}): {inner}", field.name, self.type_name(&field_ty))),
-                Ty::Variant(..) => self
-                    .variant_key_problem(&field_ty, &mut Vec::new())
+                Ty::Object(..) | Ty::Variant(..) => self
+                    .key_part_problem(&field_ty, visiting)
                     .map(|inner| format!("field \"{}\" ({}): {inner}", field.name, self.type_name(&field_ty))),
                 other => Some(format!("field \"{}\" is {}", field.name, self.type_name(other))),
             }

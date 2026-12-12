@@ -1641,6 +1641,42 @@ fn variants_are_map_keys_when_their_payloads_are() {
     );
 }
 
+/// A key type may cycle through objects and variants (#1461): `Holder` holds a `Link`, whose case `via` holds a
+/// `Holder`. Its values are finite trees ended by `Link.end`, so the pair is a key, as a variant that holds itself
+/// is (#289). The walk carries its path across every hop: a field that is not a key is still found on the way
+/// round, an object that holds itself through objects alone is refused, and a cycle that grows its type
+/// arguments is left to the recursion check. None of these overflows the compiler's stack.
+#[test]
+fn key_types_may_cycle_through_objects_and_variants() {
+    let declarations = "object Holder { has inner is Link; Holder(:inner); } \
+        enum Link = (end, via(holder is Holder)); \
+        object Node { has after is Maybe<Node>; has n is int; Node(:after, :n); } \
+        object Tree { has kids is Kids; has tags is @int; Tree(:kids, :tags); } \
+        enum Kids = (none, one(tree is Tree));";
+    assert_eq!(
+        messages(&format!("{declarations} main() is int {{ let a is %Link:int = [:]; \
+            let b is %Holder:int = [Holder(inner: Link.end): 1]; let c = [Link.via(Holder(inner: Link.end)): 2]; \
+            let d is %Node:int = [:]; let e is %Maybe<Node>:int = [:]; a.size() + b.size() + c.size() + d.size() + e.size(); }}")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        messages(&format!("{declarations} main() is int {{ let a is %Tree:int = [:]; let b is %Kids:int = [:]; 0; }}")),
+        [
+            "Map key type Tree cannot be a key: field \"tags\" is @int",
+            "Map key type Kids cannot be a key: case \"one\" field \"tree\" (Tree): field \"tags\" is @int",
+        ]
+    );
+    assert_eq!(
+        messages("object Loop { has me is Loop; Loop(:me); } main() is int { let a is %Loop:int = [:]; 0; }"),
+        ["Map key type Loop cannot be a key: field \"me\" (Loop): Loop contains itself"]
+    );
+    assert_eq!(
+        messages("object G<T> { has l is GL<T>; G(:l); } enum GL<T> = (end, more(g is G<@T>)); \
+            main() is int { let a is %G<int>:int = [:]; let b is %GL<int>:int = [:]; 0; }"),
+        ["Recursive variant \"GL\" grows its type arguments without bound"]
+    );
+}
+
 /// A parameter standing in a key variant's type arguments is a key parameter (#289, #242): `%Maybe<T>:V`
 /// bounds `T` like `%T:V`.
 #[test]

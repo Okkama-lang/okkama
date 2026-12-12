@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.map.key-cycle-through-object",
+  "title": "A key type whose cycle runs through an object and a variant keys a map",
+  "purpose": "An object holding a variant whose case holds that object again is a key type: its values are finite trees ended by a payload-free case. Lookup and equality are structural at every level, keys() follows case declaration order and then the fields in declaration order, and a merge replaces an equal key.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.MAP",
+      "aspects": [
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "12\n-1\n/ system\ndocs bob\nhome alice\n3\ncarol\ntrue\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.9",
+    "#1461"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1461 (the compiler overflowed its stack on such a key type)",
+    "expected_basis": "#289 and Bible 8.3/16: a value object is a key when its fields are keys, a variant when every payload is, recursively; a cycle through a variant with a payload-free case has only finite values, so the pair is a key. Keys order by case declaration, then field by field (strings by code point: docs before home)."
+  },
+  "status": "mandatory"
+}
