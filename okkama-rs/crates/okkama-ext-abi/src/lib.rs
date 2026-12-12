@@ -155,13 +155,16 @@ pub struct okk_host {
 // Extras (#1321): optional additions next to ABI 1, by name. Neither the descriptor nor the host table changes;
 // an extension without `okkama_extension_attach` is plain ABI 1. The rules are in the header, next to okk_extras.
 
-/// The newest extras revision these definitions describe: the number of entries' revisions; 0 has no entries.
-pub const OKK_EXTRAS_REVISION: u32 = 0;
+/// The newest extras revision these definitions describe: 0 has no entries, 1 adds the cancellation notification.
+pub const OKK_EXTRAS_REVISION: u32 = 1;
+
+/// Revision 1's `cancel_watch` callback (#1289): told once that a call's cancellation was requested.
+pub type okk_notify = unsafe extern "C" fn(*mut c_void);
 
 #[repr(C)]
 #[derive(Debug)]
 /// The extras a host offers beyond ABI 1, as `okkama_extension_attach` receives them: a header, then function
-/// pointers only, appended only, never moved, never removed. Revision 0 has no entries. The table is the host's and
+/// pointers only, appended only, never moved, never removed (a null entry is not offered). The table is the host's and
 /// lives as long as the process. An entry is present when its offset plus a pointer is within `size` and the
 /// pointer is not null: never copy the table or read it as this type, since an older host builds a smaller one.
 pub struct okk_extras {
@@ -169,6 +172,17 @@ pub struct okk_extras {
     pub size: u32,
     /// The number of the last revision this host implements; 0: no entries.
     pub revision: u32,
+    /// Revision 1 (#1289). Any thread, while `execute` of the call that got `cancel` runs. Ask to be told when the
+    /// cancellation is requested. `notify(data)` is called at most once: at once, inside this call, when it is
+    /// already requested; otherwise on the thread that requests it. It must be short, must not block and must not
+    /// call the host; it must not call `cancel_watch` or `cancel_unwatch` (it runs under the registration's lock, so
+    /// either would hang; the host refuses them there). OK: registered, or already told. UNSUPPORTED: this call
+    /// cannot notify; poll as before. RANGE: a null `cancel` or `notify`, or a call from inside a `notify`; nothing
+    /// registered. One registration per call; a second replaces the first.
+    pub cancel_watch: Option<unsafe extern "C" fn(*const okk_cancel, Option<okk_notify>, *mut c_void) -> u32>,
+    /// Revision 1 (#1289). Any thread. Ends the registration. When it returns, `notify` is not running and will not
+    /// run. The extension calls it before `execute` returns if it registered.
+    pub cancel_unwatch: Option<unsafe extern "C" fn(*const okk_cancel)>,
 }
 
 /// `okkama_extension_attach`, an extension's optional export: a host that knows it calls it once per process for
@@ -217,7 +231,9 @@ const _: () = {
     assert!(offset_of!(okk_host, interrupted) == 20 * P);
     // The extras header (#1321) is the same under every revision; entries start at 8, one pointer each, and are
     // only ever appended. Revision 0 has none; each later entry gets its offset asserted here.
-    assert!(OKK_EXTRAS_REVISION == 0);
+    assert!(OKK_EXTRAS_REVISION == 1);
     assert!(offset_of!(okk_extras, size) == 0 && offset_of!(okk_extras, revision) == 4);
-    assert!(size_of::<okk_extras>() == 8);
+    // Revision 1 (#1289).
+    assert!(offset_of!(okk_extras, cancel_watch) == 8 && offset_of!(okk_extras, cancel_unwatch) == 8 + P);
+    assert!(size_of::<okk_extras>() == 8 + 2 * P);
 };

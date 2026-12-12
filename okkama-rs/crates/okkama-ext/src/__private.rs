@@ -279,7 +279,7 @@ pub fn execute<R>(body: impl FnOnce() -> R) -> Result<R, u32> {
 /// `Cancel` is only lent to the function for that call.
 pub unsafe fn cancel(raw: *const okk_cancel) -> Cancel { Cancel { raw, watch: std::sync::OnceLock::new() } }
 /// #1289: the watcher's counters, for tests.
-pub use super::watch::{registered as watcher_registered, threads as watcher_threads, ticks as watcher_ticks};
+pub use super::watch::{host_watches, registered as watcher_registered, threads as watcher_threads, ticks as watcher_ticks};
 
 /// #1290: writes a value from a reference, so that a refused host allocation leaves it with the caller.
 pub trait WriteRef {

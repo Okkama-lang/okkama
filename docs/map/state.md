@@ -76,6 +76,21 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+## #1289 cancellation notification — feature/1289 from feature/1321 (2026-12-12)
+
+Worktree p-0710-1289, target t-0710-1289. Revision 1 of `okk_extras`: `cancel_watch`/`cancel_unwatch` (§13b).
+
+- Host: listener under the call's lock, fired at once on task cancellation and teardown (VM thread), by one process
+  ticker within 2 ms on a run interruption; `OKKAMA_EXT_CANCEL_WATCH=0` offers the entries null.
+- SDK: `Cancel`'s `on_cancel`/`fd`/`wait` use the entries when offered, the watcher thread otherwise.
+- Proof (counts): the frozen-socket sample (okkama-cli tests/extensions.rs) on both engines: `future.cancel()` and
+  `Within(300 ms)` release the call with 0 SDK watcher threads and 2 host registrations, and with 1 watcher
+  thread and 0 host registrations under the switch; `--timeout 0.3` releases it with one host ticker (devtrace)
+  or none under the switch. Released v0.7.9 × this SDK: watcher path, works. Latency (debug, busy machine,
+  sanity only): cancel 0.3–0.8 ms told vs 0.5–2.8 ms watcher; Within 302–306 ms either way.
+- docs/extensions.md: revision 1, the SDK text, and the stale "Not published yet" section (0.1.0 is on crates.io;
+  the extras go out as 0.1.1).
+
 ## #1321 extension ABI evolution — feature/1321 from release/0710 (2026-12-12)
 
 Worktree p-0710-1321, target t-0710-1321. Mechanism only (no entries); contract: Fable's 0710 note §13a.
