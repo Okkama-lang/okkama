@@ -30,7 +30,7 @@ the session's memory; older rulings live in the commits and tickets named.
   change on both engines. The test hook allows `-p` runs; workspace-wide runs, GC stress and the full-suite scripts
   stay in CI. This replaces the 2026-11-17 narrow-only rule.
 - CI runs batches: about 7–10 tickets in the pool branch, then one CI/Wave run. No per-ticket CI before merge.
-- Two workers at most: the coordinator and one helper.
+- Workers: two at most at first; from 0.7.10 the owner's agent trial — the coordinator leads, at least four agents work at all times (Codex included), Fable is the chief architect and reviewer. Agents get only tickets provable by tests and load-independent counts; quiet-machine timing comes last, run by the coordinator.
 - Board: a ticket done, verified locally and merged into the pool moves to In Testing; Done only after the batch
   run is green. Never close a ticket to tidy the board.
 
