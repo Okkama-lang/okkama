@@ -4,6 +4,30 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Key types through object–variant cycles; diagnostics said once (#1461, #1463, 2026-12-12; owner tickets, settled by me)
+
+- #1461: a key type may close a cycle through objects and variants (`object Holder { has inner is Link; }`,
+  `enum Link = (end, via(holder is Holder))`): both are keys under #289 (a variant is a key when its payloads are,
+  recursively; a value object when its fields are). Values are finite trees (the recursion check makes some case
+  end the recursion), and the runtime builds keys and compares on explicit stacks (20000-deep keys pass on both
+  engines). The key walk (`registry::{key_part,variant_key,object_key}_problem`) carries one path (`Vec<Ty>`)
+  across every hop: a type already on the path ends that branch (the frame that met it first decides); an object
+  met again with only objects since is still "contains itself"; a walk deeper than MAX_TYPE_DEPTH or 1024 hops ends
+  silently, because only a cycle that grows its type arguments gets there and `check_variant_recursion` refuses
+  it. Bible 16.9 (EN/RU) states the cycle.
+- #1463: an extension native (its symbol `module@major::name/arity` not in the runtime's table) taking or returning
+  `any` at any depth is refused at the declaration in `collect_signatures`: `Extension native "opaque": parameter
+  "value" is any, and extension ABI 1 has no any` (result: `the result is T, …`). The binder's refusal in
+  `host/native_ext.rs` stays as the backstop. docs/extensions.md says so.
+- #1463: one message per error. A recursive error enum is refused by the recursion check alone (its own type among
+  its payloads is not a payload error; another non-shown payload still is). A construction that no constructor
+  fits is not reported when the object had a constructor refused at its declaration, or none declared
+  (`ObjectInfo::ctors_refused`): the call may mean the refused one. A #1350 equality obligation is reported once per
+  instance and module, at its first use in source order (an annotation and the constructor that takes its type
+  are one instance; a second statement with the same instance is not reported again).
+- #1463: a repeated variant key in a map literal is named `a Reading.value key` (enum and case, as the source
+  writes them; `testing::variant_name`), an object key by its display name, never a layout name (`$variant_…`).
+
 ## A role argument meets a bound only by being it; equality specializes either bare constructor (#1456, #1457, 2026-12-12; owner tickets, settled by me)
 
 - #1456: a type argument meets its parameter's role bound (`registry::satisfies_bound`, both bound checks: written
