@@ -16,7 +16,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 Okkama 0.8.0 is the first stable release. It is a baseline: the language, the standard library and the tools as
 they stand at the end of the engineering series 0.2–0.7, with documentation checked against the code that ships.
-The code is the same as 0.7.10. What changes is the promise: this is the version to build on, and the one the
+The code is 0.7.10 with the fixes found while the books were checked (see "Fixed in 0.8.0"). What changes is the promise: this is the version to build on, and the one the
 documentation, the website and the examples describe.
 
 ### What "stable" means from now on
