@@ -70,6 +70,7 @@ fn help() -> String {
 type Failure = (u8, String);
 
 fn read(path: &Path) -> Result<Vec<u8>, Failure> {
+    let _instructions = okkama_devtrace::instruction_span!("read SPB");
     let file = File::open(path).map_err(|e| (3, format!("cannot read `{}`: {e}", path.display())))?;
     let mut bytes = Vec::new();
     file.take(okkama_sparrow::MAX_FILE_BYTES as u64 + 1)
@@ -291,14 +292,18 @@ fn run() -> Result<u8, Failure> {
 }
 
 fn main() -> ExitCode {
+    sparrow_core::startup::enable();
+    okkama_devtrace::instructions::mark("main entry");
     #[cfg(feature = "allocation-stats")]
     let _allocation_report = okkama_allocation_counter::Report;
     #[cfg(not(feature = "allocation-stats"))]
     sparrow_core::budget::set_memory_probe(sparrow_core::budget::mimalloc_committed);
     let result = run();
+    okkama_devtrace::instructions::mark("run returned");
     // The program's buffered output goes before a failure report (#132).
     let _ = sparrow_core::stdout::flush_with_logs();
     // Development instrumentation (OKKAMA_DEV): flush events, write the counters, print the summary (#976).
+    okkama_devtrace::instructions::mark("before devtrace finish");
     okkama_devtrace::finish();
     match result {
         Ok(code) => ExitCode::from(code),

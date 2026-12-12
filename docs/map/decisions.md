@@ -7,6 +7,24 @@ the session's memory; older rulings live in the commits and tickets named.
 
 
 
+## Startup attribution and tier scope (#1404, 2026-12-12; owner D-1404(a), Fable §11/§17)
+
+- 0.7.10 delivers attribution, a release retrospective and cheap no-compromise fixes plus a tier design;
+  building the tier is a next-release epic. Phase A's table is reviewed before Part B.
+- Proof on the shared machine is native retired instructions and deterministic counters, not wall time.
+  Compile-worker-dependent attribution sets `SPARROW_CORE_COMPILE_THREADS=0`; separate call-count instrumentation
+  changes emitted code, so it runs apart from the phase samples. `jit compile` is emission; `jit codegen` is new
+  separate telemetry. Packaged builds retain the existing devtrace compiled-out contract.
+- Historical controls must exist in that release: v0.5.8/v0.6.0 lack a Sparrow interpreter and worker. An ignored
+  env switch is not an engine comparison; mark it missing. Match each runtime with its compiler and stdlib.
+- Research result: repeated native retired-instruction pairs v0.5.8 → v0.6.0 decrease 764.650M → 669.242M
+  (−12.47%; 5% material criterion). High whole-process CLI cost predates Tweed; no known-good v0.6.0 is invented
+  for a binary search. Current worker=0 is 540.393M JIT / 61.358M interpreter; measured first-call compilation
+  is 87.68% of the separately instrumented total. No Part B fix is claimed from historical improvements.
+- The tier document is a proposal, not approval of thresholds, defaults or an ABI change. #1147's once-called
+  long-loop objection remains: call-only promotion is insufficient; a complete design includes back-edge OSR.
+
+
 ## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
 
 - W^X stays literal: no finalized page is written again, no RWX, no writable alias (owner's review on #457).

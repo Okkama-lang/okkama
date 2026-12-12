@@ -2017,3 +2017,9 @@ mod trace_tests {
         }
     }
 }
+
+// #1404: compiled only into diagnostic JIT entries (OKKAMA_DEV=jit-calls).
+#[cfg(feature = "jit")]
+pub extern "C" fn rt_dev_call(_ctx: *mut Ctx, function: u64, closure: u64) {
+    okkama_devtrace::count!("jit-calls", format!("{} {function}", if closure == 0 { "entry" } else { "closure" }));
+}

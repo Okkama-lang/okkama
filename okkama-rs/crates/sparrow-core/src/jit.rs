@@ -101,6 +101,7 @@ helpers! {
     allocate = runtime::rt_allocate as (ctx, words: u64) -> Word; [Allocates, Collects];
     poll = runtime::rt_poll as (ctx); [Fails];
     compile = runtime::rt_compile as (ctx, function: u64) -> u64; [Fails];
+    dev_call = runtime::rt_dev_call as (ctx, function: u64, closure: u64); [];
     int = runtime::rt_int as (ctx, op: u64, left: Word, right: Word) -> Word; [Allocates, Collects, Fails];
     int_order = runtime::rt_int_order as (ctx, left: Word, right: Word) -> i64; [];
     concat = runtime::rt_concat as (ctx, left: Word, right: Word) -> Word; [Allocates, Collects, Fails];
@@ -633,6 +634,8 @@ fn leaders(source: &okkama_sparrow::Function) -> Vec<bool> {
 
 /// Compile `function` unless it is compiled; returns its code address.
 pub fn compile(runtime: &mut Runtime, function: usize) -> Result<u64, Error> {
+    let _instructions = okkama_devtrace::instruction_span!("first-call compilation inclusive");
+    okkama_devtrace::event!("jit", "unit demanded", function = function as u64 & !GENERAL_VERSION);
     let address = if function as u64 & GENERAL_VERSION != 0 {
         // #1113: a small-int version's first restart.
         compile_entry(runtime, (function as u64 & !GENERAL_VERSION) as usize, None, Version::General)?
@@ -862,6 +865,7 @@ fn speculate(runtime: &mut Runtime, callees: &[usize], depth: usize) {
         }
         let Ok(Emitted::Unit(unit)) = emit_unit(runtime, callee, None, Version::Ordinary) else { continue };
         let lazy = unit.lazy.clone();
+        okkama_devtrace::event!("jit", "unit speculated", function = callee);
         runtime.jit.pending.insert(callee, lazy.clone());
         let jit = &mut runtime.jit;
         let (threads, isa, unoptimized) = (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone());
@@ -926,6 +930,8 @@ fn codegen(jit: &Jit, unit: &mut Unit, symbol: &str) -> Result<(), Error> {
 
 /// Codegen with `isa`: what a compile worker runs (#1147).
 fn codegen_with(isa: &dyn cranelift_codegen::isa::TargetIsa, unit: &mut Unit, symbol: &str) -> Result<(), Error> {
+    let _span = okkama_devtrace::span!("jit", "codegen");
+    let _instructions = okkama_devtrace::instruction_span!(format!("codegen {symbol}"));
     // The text `define_function` gave a Cranelift error.
     unit.context.compile(isa, &mut Default::default()).map_err(|e| Error(format!("{symbol}: Compilation({:?})", e.inner)))?;
     Ok(())
@@ -940,6 +946,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     if published != 0 {
         return Ok(Emitted::Published(published));
     }
+    let _instructions = okkama_devtrace::instruction_span!(format!("emit {}", runtime.loaded.program.functions[function].symbol));
     let _span = okkama_devtrace::span!("jit", "compile");
     okkama_devtrace::count!("jit", "functions compiled");
     let closure_reference = runtime.closure_bridge_reference;
@@ -1080,7 +1087,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
             entry_args: Vec::new(),
             restart: None,
         };
-        emit.body()?;
+        emit.body(version != Version::General)?;
         call_sites = emit.call_sites;
         lazy = std::mem::take(&mut emit.lazy);
         mark!();
@@ -1130,6 +1137,11 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
         eprintln!("; CLIF of {symbol} (f{function}), before Cranelift's passes\n{callees}{}", context.func.display());
         context.set_disasm(true);
     }
+    okkama_devtrace::event!("jit", "unit emitted", fn = symbol, function = function, closure = captures.is_some(), captures = captures.unwrap_or(0),
+        version = match version { Version::Ordinary => "ordinary", Version::Small => "small", Version::General => "general" },
+        instructions = context.func.dfg.num_insts(),
+        blocks = context.func.layout.blocks().count(),
+        block_parameters = context.func.layout.blocks().map(|b| context.func.dfg.block_params(b).len()).sum::<usize>());
     let unoptimized = jit.unoptimized_isa.is_some() && jit.unoptimized.has(symbol);
     let symbol = symbol.to_string();
     Ok(Emitted::Unit(Unit { function, captures, version, id, context, call_sites, clif, started, marks, dump, unoptimized, symbol, lazy }))
@@ -1143,6 +1155,7 @@ fn install(runtime: &mut Runtime, unit: Unit) -> Result<u64, Error> {
 /// [`install`]; with `batch` (#457) the riders [`gather`] defines after the unit share its finalization and are
 /// registered with it, parked until their first call.
 fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, Error> {
+    let _instructions = okkama_devtrace::instruction_span!(format!("install {}", unit.symbol));
     let alignment = code_alignment(&runtime.jit, &unit);
     define(&mut runtime.jit, &unit, alignment)?;
     let Unit { function, captures, version, id, context, call_sites, clif, started, mut marks, dump, lazy, .. } = unit;
@@ -1969,6 +1982,7 @@ impl Emitter<'_, '_> {
     /// variables of this function (with stack maps where traced); a failure inside it records the callee's frame
     /// and then the caller's at `pc`, as the call would.
     fn inline_call(&mut self, pc: usize, callee: usize, args: &[okkama_sparrow::Register]) -> Result<Value, Error> {
+        self.dev_call(callee, false);
         okkama_devtrace::count!("jit", "calls inlined");
         let values: Vec<Value> = args.iter().map(|arg| self.word(arg)).collect();
         let ok = self.builder.create_block();
@@ -2317,13 +2331,17 @@ impl Emitter<'_, '_> {
         self.loaded.program.ty(source.registers[register.0 as usize])
     }
 
-    fn body(&mut self) -> Result<(), Error> {
+    fn body(&mut self, count_entry: bool) -> Result<(), Error> {
         let program = &self.loaded.program;
         let source = &program.functions[self.function];
         let entry = self.builder.create_block();
         self.builder.append_block_params_for_function_params(entry);
         self.builder.switch_to_block(entry);
         self.ctx = Some(self.builder.block_params(entry)[0]);
+        if count_entry {
+            // A small-int restart is still the same source call.
+            self.dev_call(self.function, self.closure_captures.is_some());
+        }
         let explicit = self.root_live.is_some();
         let mut words = Vec::with_capacity(self.kinds.len());
         let mut next = 0u32;
@@ -4202,6 +4220,7 @@ impl Emitter<'_, '_> {
                 return self.iconst(code as i64);
             }
             let cell = &**slot as *const u64 as i64;
+            okkama_devtrace::event!("jit", "closure entry requested", source = self.function, function = function, captures = captures);
             self.jit.closure_requests.push((function, captures));
             cell
         };
@@ -4427,6 +4446,17 @@ impl Emitter<'_, '_> {
 
     /// #912: with `OKKAMA_DEV=runtime`, count this site's executions (0: an identity is requested, 1: a region
     /// add). Nothing is emitted otherwise, and never in a release build.
+    // #1404: separate diagnostic run; no entry calls in attribution or ordinary code.
+    fn dev_call(&mut self, function: usize, closure: bool) {
+        static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("jit-calls");
+        if GATE.on() {
+            let function = self.iconst(function as i64);
+            let closure = self.iconst(i64::from(closure));
+            let ctx = self.ctx();
+            self.helper(|h| h.dev_call, &[ctx, function, closure]);
+        }
+    }
+
     fn dev_site(&mut self, kind: u64) {
         static GATE: okkama_devtrace::Gate = okkama_devtrace::Gate::new("runtime");
         if !GATE.on() {
