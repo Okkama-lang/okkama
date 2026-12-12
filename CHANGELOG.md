@@ -11,6 +11,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - The README is a short front door with the website's positioning ("Build backends that know the rules"): one checked
   example (a queued job cannot complete; `examples/jobs/lifecycle.ok`, run by `examples/check.py`), Rust through an
   `okkama-ext` adapter, the Playground and Dev Stack, and links to the detailed documentation.
+- The Rust SDK 0.1.1 (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) is on crates.io, published from the v0.8.0
+  tag. The extension guide and its checked fixture now depend on `okkama-ext = "0.1.1"` from crates.io; the
+  walkthrough was checked registry-only against the released Okkama 0.8.0.
 
 ### Fixed
 
