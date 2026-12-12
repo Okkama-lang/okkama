@@ -130,7 +130,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1330 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 81 files, 43679 lines
+## sparrow — 81 files, 43723 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -197,7 +197,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/host/native_regex.rs` 1365 — Regex policy bridge: pinned Unicode, leftmost-longest matching and scalar
 - `sparrow-core/src/host/native_root.rs` 441 — Descriptor-relative rooted access. No child operation reconstructs an ambient
 - `sparrow-core/src/host/native_secret.rs` 87 — Explicitly closed native secrets, also wiped when their arena entry is swept.
-- `sparrow-core/src/host/native_sqlite.rs` 2800 — `runtime/database` SQLite provider on rusqlite with bundled SQLite. Each
+- `sparrow-core/src/host/native_sqlite.rs` 2844 — `runtime/database` SQLite provider on rusqlite with bundled SQLite. Each
 - `sparrow-core/src/host/native_temporary.rs` 305 — Temporary resources use exclusive OS creation and cryptographic random names.
 - `sparrow-core/src/host/native_text.rs` 383 — Pure codecs and exact numeric parsing at the independent native boundary.
 - `sparrow-core/src/host/native_tls.rs` 847 — `runtime/tls_transport`: a rustls client, and a server (#209), over a TCP stream taken from
@@ -235,7 +235,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 91 files, 30455 lines
+## other — 92 files, 30593 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 375 — Core library for the Blade command-line tool.
@@ -327,4 +327,5 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-wasm/build.rs` 31 — Bundles the repository's std (#1078): every `std/**/*.ok`, embedded read-only, so imports resolve without a
 - `okkama-wasm/src/lib.rs` 907 — The Okkama compiler for the playground (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir`, the Sparrow
 - `sparrow-cli/src/main.rs` 270 — `sparrow`: the Sparrow runtime on the core (`sparrow-core`): loading with a
+- `sparrow-core/examples/blocking_counts.rs` 138 — #7 diagnostic only: identical native kernels on caller vs connection-owned worker.
 - `sparrow-wasm/src/lib.rs` 528 — Sparrow for the playground (#1125, design `okkama-docs/runtime/sparrow-interpreter-1079.md` §5, §8 item 6):
