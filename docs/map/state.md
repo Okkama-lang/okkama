@@ -43,6 +43,16 @@ they sit in room that was committed anyway.
 Open: the quiet-window ladder A/B (off vs callees) by the coordinator; then the default (my proposal: `callees`)
 and whether `page` stays. Seen, not changed: speculation emits the demanded function itself when a callee calls
 it back (mutual recursion), a unit never installed.
+## #1222 JIT literals shared across inline sites — feature/1222 (2026-12-12)
+
+Worktree p-0710-1222, target t-0710-1222. `Runtime::literals` (`literals.rs`): literals by `(function, pc)`,
+engine texts by content; JIT (`Const`, `Trap`, failure texts) and interpreter (`make_plan`) both use it.
+Runtime size pin 6272 → 6280 (cold part only). Tests `jit/shared_constants_tests.rs` (inline sites, closure entry,
+dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-only key, no lookup, no root).
+`alloc runtime string` (sparrow --stats), base → change, interpreter in brackets: probe (8 callers × 12 inline
+sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
+The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
+vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
 
 ## Release 0.7.9 — release/079 (2026-12-12)
 

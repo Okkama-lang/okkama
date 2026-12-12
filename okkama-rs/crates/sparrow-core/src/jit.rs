@@ -946,7 +946,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     let general_code = (version == Version::Small).then(|| &*runtime.jit.general[&function] as *const u64 as u64);
     // #1129: the polling of this runtime's code, as the interpreter reads it.
     let polled = runtime.polled();
-    let Runtime { heap, loaded, jit, invocations, constants, limits, budget, stats, .. } = runtime;
+    let Runtime { heap, loaded, jit, invocations, constants, literals, limits, budget, stats, .. } = runtime;
     let resources = &runtime.resources;
     let started = stats.is_some().then(std::time::Instant::now);
     // Stage boundaries under `SPARROW_CORE_PROFILE_COMPILE` (#345).
@@ -1045,6 +1045,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
             invocations,
             late_bound,
             constants,
+            literals,
             resources,
             function,
             kinds: &loaded.functions[function].kinds,
@@ -1423,6 +1424,8 @@ struct Emitter<'a, 'b> {
     /// Emitted ready-static, lazy-static and dynamic sites (`--stats`).
     call_sites: [u64; 3],
     constants: &'a mut Vec<(Word, Repr)>,
+    /// #1222: the runtime's literals by originating (function, pc) and engine texts by content.
+    literals: &'a mut crate::literals::Literals,
     resources: &'a crate::failures::Resources,
     function: usize,
     kinds: &'a [Kind],
@@ -2135,9 +2138,16 @@ impl Emitter<'_, '_> {
         matches!(self.loaded.program.ty(ty), Some(Type::Object(declared)) if self.loaded.may_hold_stub(declared.0 as usize, field as usize))
     }
 
+    /// An engine text (a failure path's message), made once per runtime and rooted (#1222).
     fn constant_text(&mut self, text: &str) -> Value {
-        let word = self.heap.allocate_text(text);
-        self.constants.push((word, Repr::Ref));
+        let word = self.literals.engine_text(self.heap, self.constants, text);
+        self.iconst(word as i64)
+    }
+
+    /// #1222: the string literal at `pc` of the function being emitted (the callee, inside an inline site): one word
+    /// per runtime for every site that emits it.
+    fn literal_text(&mut self, pc: usize, text: &str) -> Value {
+        let word = self.literals.text(self.heap, self.constants, self.function, pc, text);
         self.iconst(word as i64)
     }
 
@@ -2669,17 +2679,14 @@ impl Emitter<'_, '_> {
                     Constant::Int(text) => {
                         let n: num_bigint::BigInt =
                             text.parse().map_err(|_| Error("invalid integer constant".into()))?;
-                        let word = self.heap.big(n);
-                        if word & 1 == 0 {
-                            self.constants.push((word, Repr::Int));
-                        }
+                        let word = self.literals.int(self.heap, self.constants, self.function, pc, n);
                         self.iconst(word as i64)
                     }
                     Constant::Bool(b) => self.iconst(i64::from(*b)),
                     Constant::Byte(b) => self.iconst(i64::from(*b)),
                     Constant::Char(c) => self.iconst(i64::from(u32::from(*c))),
                     Constant::Float(bits) => self.builder.ins().f64const(f64::from_bits(*bits)),
-                    Constant::Str(text) => self.constant_text(text),
+                    Constant::Str(text) => self.literal_text(pc, text),
                 };
                 self.set(&dst.0, value);
             }
@@ -3206,7 +3213,7 @@ impl Emitter<'_, '_> {
                 return Ok(true);
             }
             I::Trap { message, .. } => {
-                let message = self.constant_text(message);
+                let message = self.literal_text(pc, message);
                 self.helper(|h| h.trap, &[ctx, message]);
                 self.check(pc);
                 self.exit_fail();
@@ -4767,6 +4774,8 @@ mod stub_field_tests;
 mod placement_tests;
 #[cfg(test)]
 mod batch_tests;
+#[cfg(test)]
+mod shared_constants_tests;
 
 /// #1108: registering functions' maps by splicing gives what the old full sort gave, whatever the order in which
 /// code addresses come, and the code ranges stay ordered for `in_code`.
