@@ -4477,7 +4477,9 @@ impl Emitter<'_, '_> {
     }
 
     /// The header part of the test above, for a word known to be a heap pointer. With `summaries`, a summarized
-    /// container goes to `never`: it reaches no free identity (a walk from no region stops at it).
+    /// container goes to `never`: it reaches no free identity (a walk from no region stops at it); so does an inert
+    /// one (#1183: it reaches none at all). Without (`created`'s test of a new object's fields) INERT is not read:
+    /// identity creation stays as before #1183.
     fn pointer_may_reach_identity(&mut self, value: Value, maybe: Block, never: Block, summaries: bool) {
         let header = self.builder.ins().load(types::I64, MEMORY, value, 0);
         let kind = self.builder.ins().band_imm_u(header, 0xff);
@@ -4489,7 +4491,7 @@ impl Emitter<'_, '_> {
         self.builder.ins().brif(identity, maybe, &[], never, &[]);
         self.builder.switch_to_block(rest);
         if summaries {
-            let summarized = self.builder.ins().band_imm_u(header, heap::SUMMARY as i64);
+            let summarized = self.builder.ins().band_imm_u(header, (heap::SUMMARY | heap::INERT) as i64);
             let open = self.builder.create_block();
             self.builder.ins().brif(summarized, never, &[], open, &[]);
             self.builder.switch_to_block(open);

@@ -1,5 +1,42 @@
 # State (update at the end of every task)
 
+## #1183 INERT header bit — feature/1183 from release/0710 (2026-12-12)
+
+Worktree p-0710-1183, target t-0710-1183. CP0 (okkama-docs/docs/design/0710-1183-cp0.md) and Fable's verdict
+(architecture note §8): bit 30, `set_inert` the only writer (eligibility checked in every build), one predicate
+`heap::interesting` for the walk's pre-check, `may_hold_identity`, `may_reach_free`, `inherit_summary`; inheritance
+at birth (slice, concat, map.new, map.merge, empty inherited slice index, shared empties); `MapValue::building`;
+JIT region-add test `SUMMARY | INERT`; identity creation unchanged (#1444 routes the other copies, v0.7.11). The
+array scan is a branch-free loop over headers. Reserves (index at `builder.push`, fused track/adopt) not taken:
+the remaining steady cost of 11-ownership is the collector (about 40% of samples), not the walks.
+
+Counts, 11-ownership (bench/ownership/ownership.ok), per repetition, base `release/0710` → change (release builds
+with devtrace, both with `MACOSX_DEPLOYMENT_TARGET=11.0`, see below):
+
+| counter | base | change |
+|---|---:|---:|
+| structure index built | 2 | 2 |
+| structure index used | 607 | 337 |
+| inert containers made at birth | — | 1 800 |
+| resource graph walks | 1 210 | 940 |
+| resource graph steps | 6 642 | 6 372 |
+| summaries inherited / dropped | 2 999 / 3 000 | 2 099 / 2 100 |
+| helper calls (`--stats`) | 7 799 | 7 529 |
+| steady instructions (N=21 − N=1, medians of 7) | 75.36 M | 71.02 M (−5.8%) |
+
+Fable's count target was −8%: missed by 2.2 points, remainder reported (rule against over-tuning). Ladder cold
+instructions, medians of 11: −0.38%…+0.24% on 00–10, 11-ownership −1.4%.
+
+Parity: destroy traces byte-identical, base against change and JIT against interpreter, on 415 of the 417 programs
+of t/ and examples/ (incl. Bible), the change with `SPARROW_CORE_CHECK_INERT=1`. The other two
+(examples/http/xmlrpc/greet.ok, examples/web/guarded.ok) vary run to run on the base too (concurrent tasks), and
+the change gives only traces the base gives. t/ both engines with the check on; OCS full-release 1820/1820 on both
+engines (debug build: the check is on).
+
+Build note: since #1173 (`MACOSX_DEPLOYMENT_TARGET=12.0`), a fresh release target on this Mac (ld-27106) fails at
+proc-macro dylibs (`mis-aligned LINKEDIT string pool`, serde_derive); reported to the coordinator. Measurements
+here used `--config 'env.MACOSX_DEPLOYMENT_TARGET.value="11.0"'` for base and change alike.
+
 ## #1442 speculation never emits the function being compiled — feature/1442 on feature/457 (2026-12-12)
 
 Worktree p-0710-1442, target t-0710-1442. `speculate` takes the function whose compile speculates and skips it: a
