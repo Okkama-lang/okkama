@@ -59,12 +59,108 @@ what the runtime holds and in the collection threshold (#1324), so a runtime's
 own memory budget (`MemoryScope::Runtime`) sees it; the CLIs' `--max-memory`
 reads the process allocator and checks `bytes` only when the state is created.
 It is fixed at creation: ABI 1 has
-no call to report growth, and it is at most `u32::MAX`. The state's drop callback runs once on
+no call to report growth (the extras below have none yet), and it is at most `u32::MAX`. The state's drop callback runs once on
 the VM thread, at explicit release, dead-cell collection, or runtime teardown.
 `state_get` and `state_release` after release fail with `already_closed`.
 The `native object` carries no language ownership token. Put it in an ordinary
 object with `destroy { release(state); }` for deterministic release on ordinary
 scope exit, failure and cancellation. Budget stops do not promise that cleanup.
+
+### Extras: what a newer host adds to ABI 1 (#1321)
+
+ABI 1 is frozen: the descriptor, `okk_host`, the callbacks and ABI number 1 do
+not change. A newer host can still offer more, as *extras*, by name. An
+extension may export a second, optional function:
+
+```c
+uint32_t okkama_extension_attach(const okk_extras *extras);
+
+typedef struct okk_extras {
+    uint32_t size;      /* bytes of this table as this host built it */
+    uint32_t revision;  /* the number of the last revision this host implements; 0: no entries */
+    /* entries follow: function pointers only, appended only, never moved, never removed */
+} okk_extras;
+```
+
+A host that knows it calls it once per process for this library, on the thread
+that loads the library, after the descriptor is accepted and before any other
+callback of the library. The rules:
+
+1. **An entry is present** when `offsetof(entry) + sizeof(pointer) <= extras->size`
+   **and** the pointer is not null. A host may null an entry it cannot offer on
+   a platform or in a mode.
+2. **Every entry is optional.** An extension that needs one and does not find it
+   takes its ABI 1 fallback. A requirement that cannot fall back is ABI 2, not an
+   entry.
+3. The table lives as long as the process. The extension may keep the pointer.
+4. `attach` returns `OKK_OK`. Any other status refuses the library with a load
+   error that names it. The SDK's export always returns `OKK_OK`.
+5. A host calls `attach` **before** any `prepare`, sync callback, `execute`,
+   state `drop` of that library, in any runtime of the process.
+6. An old host never calls it; a new host that does not find the symbol goes on
+   as today.
+7. Each entry's comment states its threads, how often it may be called and what
+   it may not do. Nothing is inherited from `okk_host`'s rules.
+8. Versions: a new revision of the table is an SDK patch release (0.1.x) and a
+   host minor change. The descriptor, `okk_host`, the callbacks and ABI number 1
+   do not change.
+
+`attach` itself has no call, so it cannot use `okk_host`; it must return and must
+not unwind. Never copy the table or read past `size`: an older host builds a
+smaller one. `okkama_ext.h` holds the same rules next to `okk_extras`.
+
+| | Host without extras (Okkama 0.7.9 and older) | Host with extras (0.7.10 and later) |
+|---|---|---|
+| Extension without attach | loads, ABI 1 | loads, plain ABI 1 |
+| Extension with attach | loads; attach is never called, so the extension takes its ABI 1 fallbacks | loads; attach is called once; each entry is used where both sides have it |
+
+| Revision | Okkama | Entries |
+|---|---|---|
+| 0 | (0.7.10 work, never released alone) | none: the table only tells the extension that its host has extras |
+| 1 | 0.7.10 | `cancel_watch`, `cancel_unwatch`: the cancellation notification (#1289), below |
+
+Further entries come as their own work (#1300's retained `@byte` view is the
+candidate); this table lists each when a release has it.
+
+**Revision 1: the cancellation notification** (#1289). Two entries, so a call
+is *told* instead of polling `okk_cancel`:
+
+```c
+uint32_t (*cancel_watch)(const okk_cancel *cancel, okk_notify notify, void *data);
+void (*cancel_unwatch)(const okk_cancel *cancel);
+```
+
+- `cancel_watch`: any thread, while `execute` of the call that got `cancel`
+  runs. Ask to be told when the cancellation is requested. `notify(data)` is
+  called at most once: at once, inside this call, when it is already
+  requested; otherwise on the thread that requests it. It must be short, must
+  not block and must not call the host. **`notify` must not call
+  `cancel_watch` or `cancel_unwatch`**: it runs under the registration's lock,
+  so either call would hang, on the VM thread for a task cancellation; the host
+  refuses them there (`OKK_RANGE`, and nothing). Statuses: `OKK_OK`, registered
+  or already told; `OKK_UNSUPPORTED`, this call cannot notify, poll as before;
+  `OKK_RANGE`, a null `cancel` or `notify`, or a call from inside a `notify`,
+  nothing registered. One registration per call; a second replaces the first.
+- `cancel_unwatch`: any thread. Ends the registration. When it returns,
+  `notify` is not running and will not run. The extension calls it before
+  `execute` returns if it registered; the host drops a registration left when
+  `execute` returns.
+- When: a task cancellation (`cancel()`, a `Within`/`Before` limit, a closing
+  scope) and teardown are told at once, on the VM thread. A run interruption
+  (`--timeout`, an embedding's interrupt flag) has no setter the host could
+  hook: one host thread for the process reads the flags of the watched calls
+  every 2 ms and tells them, and sleeps while no call is watched. A host API
+  for immediate interruption can come later without changing the entries.
+
+The Rust SDK uses them for `Cancel`'s `on_cancel`, `fd` and `wait` (below) and
+falls back to its watcher thread on a host without them.
+`OKKAMA_EXT_CANCEL_WATCH=0` makes this host offer revision 1 with both entries
+null, as an older host would behave, so both paths run on one binary.
+
+Three things hold under every ABI number: the first 8 bytes of a descriptor
+are `abi` and `size`; a host never unloads a library before the process ends;
+exported symbols whose names start with `okkama_extension` are reserved for
+the ABI.
 
 ## Async and threads
 
@@ -147,8 +243,9 @@ runs on the VM thread. For large data:
   object), so that other tasks run between the calls; on Linux keep chunks well
   under 32 MiB, where each call maps fresh memory.
 
-The ABI 1 host table has no such entry and stays as it is. Whether an optional
-addition brings a byte view kept for a job is an open design question (#1321).
+The ABI 1 host table has no such entry and stays as it is. A byte view kept
+for a job would be an entry of the [extras](#extras-what-a-newer-host-adds-to-abi-1-1321)
+(#1300); no host offers one yet.
 
 Sync, prepare, complete and state-drop callbacks have at least 768 KiB stack
 headroom (`OKKAMA_EXT_STACK`). `OKKAMA_DEV=runtime` reports sync calls over 1 ms.
@@ -178,7 +275,7 @@ it), and `okkama-ext` pins `okkama-ext-macros` exactly. `okkama-ext-abi` 0.1.x i
 ABI 1; `okkama-ext` and `okkama-ext-abi` state the ABI they speak in
 `[package.metadata.okkama] ext-abi`. Before 1.0, a new wire ABI, a breaking change
 to the Rust API or a higher MSRV raises the minor version; anything else the patch
-version. MSRV 1.97 and edition 2024 are written in the SDK's manifests, not
+version, including support for a new revision of the extras. MSRV 1.97 and edition 2024 are written in the SDK's manifests, not
 inherited from the toolchain's. `num-bigint` 0.4 is a public dependency
 (`okkama_ext::BigInt`); the SDK has no features and no build scripts. The C names
 of ABI 1 live in `okkama-ext-abi` only; `okkama-ext` does not re-export them.
@@ -186,7 +283,9 @@ of ABI 1 live in `okkama-ext-abi` only; `okkama-ext` does not re-export them.
 **ABI 1 is frozen.** `okkama-ext-abi` checks every structure's size and field
 offsets at compile time on each target, `tests/header.rs` compiles the header
 against the Rust definitions, and a test compares the header's declarations with
-ABI 1 as released (the same in Okkama 0.6.8 through 0.7.3). That the declarations
+ABI 1 as released (the same in Okkama 0.6.8 through 0.7.9). The header's extras
+section (`okk_extras`, `okkama_extension_attach`) is outside that comparison; its
+own test lets a revision only append entries. That the declarations
 are unchanged does not mean every release was tested: only the cells below were.
 
 **License.** The three SDK crates are `MIT OR Apache-2.0`: their manifests
@@ -199,11 +298,13 @@ drafted; it is not in effect, and until it is, the runtime's license has no
 exception. This page describes the files and fields, not what the licenses
 allow for a particular extension.
 
-**Not published yet.** The crates are `publish = false` and are not on
-crates.io; the first publication is still the owner's decision. Until then a
-project gets the SDK
-either from a checkout (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
-at a release tag) or from a registry that holds the packaged crates (below).
+**Published.** `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi` 0.1.0
+are on crates.io since 2026-12-05; an extension names `okkama-ext = "0.1.0"`.
+The repository keeps `publish = false`: a publication is the owner's, from a
+`git archive` of the release commit. The repository's SDK has the extras
+(#1321, #1289) that 0.1.0 lacks; they go out as 0.1.1 with Okkama 0.7.10. A
+checkout works too (`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`,
+at a release tag).
 
 Tested combinations: the SDK's contents as packaged from this repository's 0.7.4
 work, with the named host's archive. The 0.7.4 rows and the Linux 0.7.3 row used the
@@ -216,6 +317,8 @@ final archives (`.crate` sha256: okkama-ext-abi `c533945a…38da04`, okkama-ext-
 | 0.1.0 | 1 | [0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) | Linux x86_64 (glibc, GitHub `ubuntu-24.04`, no emulation) | 1.97.1 | okkama-mysql's CI ([run](https://github.com/Okkama-lang/okkama-mysql/actions/runs/47525561719)): the three crates packed with `cargo package` and found through source replacement, the native library built, the Okkama end-to-end tests against MySQL 8.4 plain and with `OKKAMA_EXT_CHECK=1`, `ext declare`, an independent Blade project's `blade sync`, `build` and `run` |
 | 0.1.0 | 1 | 0.7.4 candidate (release/074 `1816c63b0`, archives of [Packages run 47538047174](https://github.com/Okkama-lang/okkama/actions/runs/47538047174)) | macOS arm64 | 1.97.0, 1.97.1 | `tools/sdk/check.py --okkama --blade` with that archive's `okkama` and `blade`: the packages' own tests, the three consumers, `ext declare`, the conformance programs plain and with `OKKAMA_EXT_CHECK=1`, the eight faults, the Blade walkthrough below |
 | 0.1.0 | 1 | 0.7.4 candidate (the same commit and Packages run) | Linux x86_64 (glibc, GitHub `ubuntu-24.04`, no emulation) | 1.97.0, 1.100.1 | the same checks ([run 47543892973](https://github.com/Okkama-lang/okkama/actions/runs/47543892973)) |
+| 0.1.0 (crates.io) | 1 | 0.7.10 work (#1321, extras revision 0) | macOS arm64 | 1.97.1 | an extension built against the published 0.1.0, which has no `okkama_extension_attach`: the okkama-cli Rust sample's values, states, failures and blocking jobs on the JIT and the interpreter, plain and with `OKKAMA_EXT_CHECK=1`; no attach (devtrace) |
+| 0.1.0 with #1321 (repository, unpublished) | 1, extras | [0.7.9](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.9) (its macOS arm64 archive) | macOS arm64 | 1.97.1 | an extension with `okkama_extension_attach` on a host without extras: the same sample, `okkama_ext::extras::revision()` `None` in a sync call and a blocking job on both engines, plain and checked; `ext declare`; the C attach sample never attached |
 
 Other hosts and platforms are untested; extensions load on Unix only.
 
@@ -229,9 +332,9 @@ own `HOME` and `CARGO_HOME`). The extension's manifest names the SDK by version
 only: no `path`, `git` or `[patch]`, and no vendored crates (`num-bigint` and
 the macros' `syn`, `quote` and `proc-macro2` are the crates.io releases).
 
-**Where `okkama-ext = "0.1.0"` comes from.** After publication, from
-crates.io. Before it, Cargo must find the packaged crates in a registry that
-replaces crates.io; the check used a Cargo
+**Where `okkama-ext = "0.1.0"` comes from.** Now from crates.io. Before the
+publication, Cargo had to find the packaged crates in a registry that
+replaces crates.io; the check used (and `tools/sdk/check.py` still uses) a Cargo
 [local registry](https://doc.rust-lang.org/cargo/reference/source-replacement.html#local-registry-sources)
 holding `okkama-ext-abi`, `okkama-ext-macros` and `okkama-ext` (from `cargo
 package`, leaves first) and the crates.io releases they depend on, with this in
@@ -492,7 +595,13 @@ faster copy; an extension needs neither.
 `#[native]` generates the descriptor and a shim with panic containment; exported
 functions remain ordinary Rust functions, under any name (`execute`, `job` and
 `guard` too; the generated code names the SDK by full paths, #1256). Names that
-begin with `__okk_`, `__Okk` or `__OKK_` are reserved for it. Use unwinding builds: `panic = "abort"`
+begin with `__okk_`, `__Okk` or `__OKK_` are reserved for it, and so are exported
+symbols that begin with `okkama_extension`: `extension!` exports the descriptor
+`okkama_extension` and `okkama_extension_attach`. `okkama_ext::extras::revision()`
+answers what the host offers beyond ABI 1: `None` on a host without extras
+(Okkama 0.7.9 and older), otherwise the revision it implements (0 for 0.7.10).
+Ask it in any callback, from any thread; the SDK keeps its ABI 1 fallback for
+every extra a host does not offer. Use unwinding builds: `panic = "abort"`
 ends the process. `#[native(blocking)]` copies borrowed inputs into the job and
 publishes its result on the VM thread. It accepts `Shared<T>` for states, with
 `T: Send + Sync`. To see cancellation, take `cancel: &Cancel` as the last
@@ -517,11 +626,15 @@ no newer host: ABI 1 always passed the flag. It is lent for
 the call; it is `Sync`, so scoped threads may poll it. Without the parameter the
 function cannot see cancellation and must return for it to settle.
 
-**Being told instead of polling** (#1289). ABI 1's flag can only be polled. A
-function blocked in a syscall (a socket read, `connect`) does not see it until
-the syscall returns. Instead of a helper thread per call, register with the
-extension's one watcher thread, which polls the flags of registered calls
-every `CANCEL_TICK` (2 ms) and sleeps while none is registered:
+**Being told instead of polling** (#1289). A function blocked in a syscall (a
+socket read, `connect`) does not see the flag until the syscall returns.
+Instead of a helper thread per call, register with `Cancel`. On a host that
+offers the extras' notification (revision 1, Okkama 0.7.10 and later) the host
+tells the call: at once for a task cancellation, a limit or teardown, within
+2 ms for a run interruption, and the extension starts no thread. On an older
+host ABI 1's flag can only be polled: the extension's one watcher thread polls
+the flags of registered calls every `CANCEL_TICK` (2 ms) and sleeps while none
+is registered. The code is the same either way:
 
 ```rust
 // `Conn`, `request` and `io_failure` stand for the extension's own code.
@@ -533,8 +646,10 @@ fn get(conn: Shared<Conn>, key: &str, cancel: &Cancel) -> Result<Vec<u8>, Failur
 }
 ```
 
-- `cancel.on_cancel(f)` returns a guard. `f` runs once on the watcher thread
-  (or at once if cancellation was already requested). Keep it short, and do
+- `cancel.on_cancel(f)` returns a guard. `f` runs once on the thread that
+  requests the cancellation (the VM thread for a task's; the host's ticker for
+  a run interruption) or, on an older host, on the watcher thread; at once if
+  cancellation was already requested. Keep it short, and do
   not register on the same `Cancel` from it. After the guard is dropped, `f`
   has run or never will.
 - `cancel.fd()` (unix) returns a descriptor that becomes readable on the
@@ -543,13 +658,14 @@ fn get(conn: Shared<Conn>, key: &str, cancel: &Cancel) -> Result<Vec<u8>, Failur
   any executor (`tokio::select!` inside `block_on`); the SDK depends on no runtime.
 
 All registrations end before the function returns, even a leaked guard's,
-because the borrow of the host's flag ends there. Latency is at most one tick
-(median 1.2 ms, max 2.4 ms measured). A registration costs about 0.2 µs and
-an unused `Cancel` nothing. With Okkama 0.7.2, a `Within` of 100 ms around a read
-that would block for good returns after 102–105 ms, for one call and for 32
-concurrent ones, with one watcher thread. A host that pushes the request
-instead of being polled needs an ABI addition (see docs/map/decisions.md);
-these calls would stay the same.
+because the borrow of the host's flag ends there. With the watcher, latency is
+at most one tick (median 1.2 ms, max 2.4 ms measured). A registration costs
+about 0.2 µs and an unused `Cancel` nothing. With Okkama 0.7.2, a `Within` of
+100 ms around a read that would block for good returns after 102–105 ms, for
+one call and for 32 concurrent ones, with one watcher thread. With the host's
+notification no watcher thread starts; a `future.cancel()` of a call frozen in
+a socket read settled in 0.3–0.8 ms against 0.5–2.8 ms with the watcher
+(macOS arm64, a debug build on a busy machine: orientation only).
 
 **Values taken from a source** (#1290). A function that *takes* something (a
 consumer poll, a queue pop, a stream read) has already moved the source's

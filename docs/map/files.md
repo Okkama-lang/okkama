@@ -123,14 +123,14 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-sparrow/src/typing.rs` 1373 — Instruction operand and result types for bytecode lowered from OIR-2
 - `okkama-sparrow/src/verify.rs` 819 — Проверка программы до исполнения: ссылки таблиц, регистры, переходы и
 
-## ownership-runtime — 4 files, 5611 lines
+## ownership-runtime — 4 files, 5814 lines
 
-- `sparrow-core/src/failures.rs` 3390 — Failures, resource regions and the text of a failure that reaches the top.
+- `sparrow-core/src/failures.rs` 3486 — Failures, resource regions and the text of a failure that reaches the top.
 - `sparrow-core/src/lent.rs` 543 — Lent values (#1252, design by Fable; owner's decision D3 keeps Bible §20.9): every owner a child task borrows
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
-- `sparrow-core/src/tasks.rs` 1330 — Stackless async: the heap frame of an async call is also its Future.
+- `sparrow-core/src/tasks.rs` 1437 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 82 files, 43952 lines
+## sparrow — 82 files, 44478 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -138,23 +138,23 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/code_memory.rs` 276 — Memory for machine code: one reserved region per kind, filled in order.
 - `sparrow-core/src/contracts.rs` 499 — Load-time contracts of intrinsics: what the core assumes about the SPB
 - `sparrow-core/src/discarding.rs` 306 — `DiscardingFutureGroup` (#1291, owner's decision B, design by Fable): a group that lets go of a child when it
-- `sparrow-core/src/drivers.rs` 1415 — Drivers: the bodies of async natives and intrinsics (see `tasks`).
-- `sparrow-core/src/ext.rs` 295 — Trusted extension loading, descriptor validation and signature binding.
-- `sparrow-core/src/heap.rs` 3445 — Non-moving precise heap (decision R1). Every object starts with a header:
+- `sparrow-core/src/drivers.rs` 1426 — Drivers: the bodies of async natives and intrinsics (see `tasks`).
+- `sparrow-core/src/ext.rs` 333 — Trusted extension loading, descriptor validation and signature binding.
+- `sparrow-core/src/heap.rs` 3588 — Non-moving precise heap (decision R1). Every object starts with a header:
 - `sparrow-core/src/interp.rs` 1142 — Sparrow's interpreter (#1120; design `okkama-docs/runtime/sparrow-interpreter-1079.md`): the same runtime as
 - `sparrow-core/src/intrinsics.rs` 1176 — Runtime-provided functions (SPB `intrinsic`). Synchronous ones run here;
 - `sparrow-core/src/io.rs` 327 — External waits: native I/O requests (Rust futures of the providers) and
-- `sparrow-core/src/jit.rs` 4095 — Whole-function compilation to machine code (Cranelift), lazily on first call.
+- `sparrow-core/src/jit.rs` 4110 — Whole-function compilation to machine code (Cranelift), lazily on first call.
 - `sparrow-core/src/lib.rs` 894 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
 - `sparrow-core/src/literals.rs` 45 — #1222: a literal of the loaded program is one heap value per runtime, named by the `(function, pc)` of the
 - `sparrow-core/src/maps.rs` 466 — The entries of a map value (#252–#254): a persistent B+ tree whose nodes
 - `sparrow-core/src/natives.rs` 353 — The natives the core serves itself, and the dispatch to the host's
-- `sparrow-core/src/ops.rs` 2190 — Exact semantics of value instructions, where machine code has no inline
+- `sparrow-core/src/ops.rs` 2195 — Exact semantics of value instructions, where machine code has no inline
 - `sparrow-core/src/pointer_free.rs` 351 — Whole-register proofs for GC root omission (#535/#539), after SPB verification.
 - `sparrow-core/src/primitives.rs` 412 — State of the async primitives (Atomic, Event and Cancellation, Lock and
 - `sparrow-core/src/program.rs` 406 — Static facts about a loaded SPB program: the machine representation of every
 - `sparrow-core/src/reach.rs` 276 — The functions a run of an SPB program can reach (#1135): what the playground warns about is what a run can cal
-- `sparrow-core/src/runtime.rs` 1526 — Runtime state shared with machine code, runtime helpers called from it, and
+- `sparrow-core/src/runtime.rs` 1540 — Runtime state shared with machine code, runtime helpers called from it, and
 - `sparrow-core/src/scalar.rs` 45 — Scalar text forms shared with the previous engine (byte-identical output).
 - `sparrow-core/src/test_report.rs` 623 — The result of a test run, apart from how it is shown (#339): every test in
 - `sparrow-core/src/texts.rs` 9 — Failure texts of the checks Sparrow's executors make themselves rather than a shared helper (#1120): one text,
@@ -162,11 +162,11 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/worker.rs` 445 — Process workers (`worker.spawn`, `worker.bind`): a synchronous action runs
 - `sparrow-core/src/worker_emulated.rs` 142 — Process workers emulated in the same instance (#1127; owner's decision 8 of the design
 - `sparrow-core/src/worker_process.rs` 771 — One-shot and run-local reusable workers share Tokio process ownership and pipe I/O.
-- `sparrow-core/src/worker_wire.rs` 253 — The values that cross into a worker (OKW2 transfer values, #586): encoded by the static types of the entry's
+- `sparrow-core/src/worker_wire.rs` 254 — The values that cross into a worker (OKW2 transfer values, #586): encoded by the static types of the entry's
 - `sparrow-core/src/host/arena.rs` 78 — Reusable typed storage with generational handles. No per-value ownership walk.
 - `sparrow-core/src/host/file_lock.rs` 164 — Whole-file locks that belong to one open file description, not to the
 - `sparrow-core/src/host/handle.rs` 152 — Typed native state in the engine's generational arena. No legacy Value or
-- `sparrow-core/src/host/mod.rs` 984 — Native provider host. The providers (`native_*`) see a [`Heap`] and
+- `sparrow-core/src/host/mod.rs` 985 — Native provider host. The providers (`native_*`) see a [`Heap`] and
 - `sparrow-core/src/host/native_binary.rs` 188 — Binary integer/float wire formats. Conversion uses Rust byte primitives and
 - `sparrow-core/src/host/native_buffer.rs` 190 — Mutable byte storage lives entirely in Rust. Front reads do not shift the
 - `sparrow-core/src/host/native_cbor.rs` 276 — `runtime/cbor` (#1082): CBOR values as leaf handles over `crate::cbor`'s immutable trees. A handle holds an
@@ -178,7 +178,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/host/native_dns.rs` 326 — System resolution on Tokio's blocking pool with shared admission. A started
 - `sparrow-core/src/host/native_encoding.rs` 852 — Portable wire encodings. Pure codec algorithms preserve the established
 - `sparrow-core/src/host/native_environment.rs` 163 — The program's environment is the run's host session
-- `sparrow-core/src/host/native_ext.rs` 366 — Extension call scopes: scalar bits and call-scoped typed tokens.
+- `sparrow-core/src/host/native_ext.rs` 385 — Extension call scopes: scalar bits and call-scoped typed tokens.
 - `sparrow-core/src/host/native_file.rs` 190 — Owned OS files; the VM stores a typed handle, never a legacy runtime object.
 - `sparrow-core/src/host/native_file_state.rs` 639 — Lazy files keep Rust buffers and OS resources outside the VM object graph.
 - `sparrow-core/src/host/native_fs.rs` 240 — Filesystem native boundary. Lexical paths are portable and independent of
@@ -207,7 +207,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/host/path_regex.rs` 97 — Pure fixed-pattern compatibility helpers for portable lexical paths.
 - `sparrow-core/src/host/path_syntax.rs` 291 — Portable POSIX/Windows path syntax; no filesystem access or VM values.
 - `sparrow-core/src/host/process_host.rs` 428 — Rust process ownership: Tokio owns child readiness/reaping and async pipes.
-- `sparrow-core/src/host/native_ext/asynchronous.rs` 90 — Only the owned job and atomic cancellation state cross the pool boundary.
+- `sparrow-core/src/host/native_ext/asynchronous.rs` 369 — Only the owned job and atomic cancellation state cross the pool boundary.
 - `sparrow-core/src/host/native_ext/states.rs` 99 — Opaque payload ownership stays in the watched handle arena, on the VM thread.
 - `sparrow-core/src/host/native_ext/values.rs` 418 — Checked value conversion; only validated call-table entries reach the heap.
 - `sparrow-core/src/host/native_json/mod.rs` 945 — JSON trees use a flat generational arena. Native handles retain node IDs;
@@ -236,7 +236,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 90 files, 30342 lines
+## other — 91 files, 30512 lines
 
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 375 — Core library for the Blade command-line tool.
@@ -248,11 +248,12 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `blade/src/toolchain.rs` 563 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its
 - `blade/src/version.rs` 119 — Package versions and version requirements.
 - `blade-cli/src/main.rs` 7
-- `okkama-ext/src/__private.rs` 331 — Macro support, not an independent extension API.
-- `okkama-ext/src/lib.rs` 61 — Safe Rust functions over ABI-1 call scopes. The macros own the foreign boundary.
-- `okkama-ext/src/watch.rs` 163 — #1289: notifications over ABI 1's poll-only `okk_cancel`. One watcher thread per extension (one copy of this
-- `okkama-ext-abi/src/lib.rs` 133 — Extension ABI 1. Keep the layout and prototypes identical to `include/okkama_ext.h`.
-- `okkama-ext-macros/src/lib.rs` 540 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
+- `okkama-ext/src/__private.rs` 332 — Macro support, not an independent extension API.
+- `okkama-ext/src/extras.rs` 90 — What a newer host offers beyond ABI 1 (#1321).
+- `okkama-ext/src/lib.rs` 62 — Safe Rust functions over ABI-1 call scopes. The macros own the foreign boundary.
+- `okkama-ext/src/watch.rs` 213 — #1289: notifications for a call's cancellation. A host that offers the extras' `cancel_watch` (revision 1, Okk
+- `okkama-ext-abi/src/lib.rs` 148 — Extension ABI 1 and its optional extras (#1321). Keep the layout and prototypes identical to
+- `okkama-ext-macros/src/lib.rs` 553 — ABI-1 descriptors and non-unwinding shims for ordinary Rust functions.
 - `okkama-native/src/lib.rs` 7 — Хостовая криптография Okkama: проверенные реализации RustCrypto и aws-lc
 - `okkama-native/src/ops.rs` 1099 — Операции хостовой криптографии над байтами (без unsafe; исключение — один
 - `okkama-native/src/rsa_public.rs` 84 — Открытые операции RSA через низкоуровневый API aws-lc: проверка подписей

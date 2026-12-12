@@ -345,8 +345,33 @@ static HOST: okk_host = okk_host {
     state_new, state_get, state_release, fail, interrupted,
 };
 
+/// What this host offers beyond ABI 1 (#1321), handed to a library's `okkama_extension_attach` by the loader
+/// (`ext::load`), and through `ext::extras`. Revision 1 is the cancellation notification (#1289); an entry this host
+/// knows but cannot offer on a platform or in a mode stays null: a build without the host has no async calls, and
+/// `OKKAMA_EXT_CANCEL_WATCH=0` offers the table without it, so extensions take their poll fallback (the old-host
+/// path, on one binary).
+pub(crate) fn extras() -> &'static okk_extras {
+    static OFFERED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *OFFERED.get_or_init(|| crate::env_switch::enabled_or("OKKAMA_EXT_CANCEL_WATCH", true)) { &EXTRAS } else { &POLL_ONLY }
+}
+static EXTRAS: okk_extras = okk_extras {
+    size: std::mem::size_of::<okk_extras>() as u32,
+    revision: OKK_EXTRAS_REVISION,
+    #[cfg(feature = "host")]
+    cancel_watch: Some(asynchronous::cancel_watch),
+    #[cfg(not(feature = "host"))]
+    cancel_watch: None,
+    #[cfg(feature = "host")]
+    cancel_unwatch: Some(asynchronous::cancel_unwatch),
+    #[cfg(not(feature = "host"))]
+    cancel_unwatch: None,
+};
+static POLL_ONLY: okk_extras = okk_extras { cancel_watch: None, cancel_unwatch: None, ..EXTRAS };
+
 #[cfg(feature = "host")]
 mod asynchronous;
+#[cfg(all(test, feature = "host"))]
+pub(crate) use asynchronous::TICKER_SERIAL;
 
 pub(crate) fn start(host: &mut Heap, binding: std::rc::Rc<Binding>, arguments: &[Word]) -> Result<Slot, Refusal> {
     #[cfg(feature = "host")]

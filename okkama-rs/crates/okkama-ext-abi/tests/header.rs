@@ -20,6 +20,7 @@ macro_rules! c {
     (c_char) => { "char" };
     (*mut $($t:tt)+) => { concat!(c!($($t)+), " *") };
     (*const $($t:tt)+) => { concat!("const ", c!($($t)+), " *") };
+    (Option<$name:ident>) => { stringify!($name) };
     ($name:ident) => { stringify!($name) };
 }
 
@@ -29,6 +30,7 @@ macro_rules! rust_type {
     (fn($([$($a:tt)+]),*) -> [$($r:tt)+]) => { unsafe extern "C" fn($($($a)+),*) -> $($r)+ };
     (fn($([$($a:tt)+]),*)) => { unsafe extern "C" fn($($($a)+),*) };
     (opt fn($([$($a:tt)+]),*) -> [$($r:tt)+]) => { Option<unsafe extern "C" fn($($($a)+),*) -> $($r)+> };
+    (opt fn($([$($a:tt)+]),*)) => { Option<unsafe extern "C" fn($($($a)+),*)> };
 }
 macro_rules! c_type {
     ([$($t:tt)+]) => { c!($($t)+).to_string() };
@@ -133,19 +135,35 @@ fn the_header_and_the_rust_definitions_agree() {
             fail (fn([*mut okk_call], [*const u8], [usize], [*const u8], [usize]) -> [u32]),
             interrupted (fn([*mut okk_call], [*mut u32]) -> [u32]),
         }
+        okk_extras {
+            size ([u32]),
+            revision ([u32]),
+            cancel_watch (opt fn([*const okk_cancel], [Option<okk_notify>], [*mut c_void]) -> [u32]),
+            cancel_unwatch (opt fn([*const okk_cancel])),
+        }
     };
     let (constants, constant_names) = constants!(
         OKKAMA_EXT_ABI, OKKAMA_EXT_STACK,
         OKK_NONE, OKK_INT, OKK_FLOAT, OKK_BOOL, OKK_BYTE, OKK_CHAR, OKK_BIGINT, OKK_RAT, OKK_STRING, OKK_ARRAY,
         OKK_MAP, OKK_STATE,
         OKK_OK, OKK_FAILED, OKK_PANIC, OKK_STOPPED, OKK_BAD_TOKEN, OKK_BAD_KIND, OKK_BAD_SHAPE, OKK_BAD_TEXT,
-        OKK_RANGE, OKK_UNSUPPORTED,
+        OKK_RANGE, OKK_UNSUPPORTED, OKK_EXTRAS_REVISION,
     );
     // `okk_sync` is a typedef of its own on both sides.
     #[allow(dead_code)]
     fn sync(f: okk_sync) -> rust_type!(fn([*mut okk_call], [*const okk_slot], [*mut okk_slot]) -> [u32]) { f }
     let sync = format!("_Static_assert(__builtin_types_compatible_p(okk_sync, {}), \"okk_sync\");\n",
         c_type!(fn([*mut okk_call], [*const okk_slot], [*mut okk_slot]) -> [u32]));
+    // So is `okk_attach` (#1321), and the optional export's prototype has its type.
+    #[allow(dead_code)]
+    fn attach(f: okk_attach) -> rust_type!(fn([*const okk_extras]) -> [u32]) { f }
+    // And `okk_notify` (#1289).
+    #[allow(dead_code)]
+    fn notify(f: okk_notify) -> rust_type!(fn([*mut c_void])) { f }
+    let attach = format!("_Static_assert(__builtin_types_compatible_p(okk_notify, {}), \"okk_notify\");\n", c_type!(fn([*mut c_void])))
+        + &format!("_Static_assert(__builtin_types_compatible_p(okk_attach, {0}), \"okk_attach\");\n\
+        _Static_assert(__builtin_types_compatible_p(__typeof__(&okkama_extension_attach), {0}), \"okkama_extension_attach\");\n",
+        c_type!(fn([*const okk_extras]) -> [u32]));
 
     // Nothing on either side escapes the lists above.
     let header = std::fs::read_to_string(header_dir().join("okkama_ext.h")).unwrap();
@@ -168,7 +186,7 @@ fn the_header_and_the_rust_definitions_agree() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("okkama-ext-abi-header");
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("check.c");
-    std::fs::write(&source, format!("#include \"okkama_ext.h\"\n#include <stddef.h>\n{structs}{constants}{sync}")).unwrap();
+    std::fs::write(&source, format!("#include \"okkama_ext.h\"\n#include <stddef.h>\n{structs}{constants}{sync}{attach}")).unwrap();
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
     let output = Command::new(&cc)
         .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "-I"])
@@ -200,17 +218,67 @@ fn fnv1a(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
-/// ABI 1 as released (Okkama 0.6.8 to 0.7.3): the header's declarations, comments aside. header.rs above keeps the
-/// header and the Rust definitions together and src/lib.rs pins the layouts; this pins the header itself, so a change
-/// made to both sides at once still fails here. A change to the declarations is a new wire ABI: raise
-/// OKKAMA_EXT_ABI and give the new ABI its own reference; never change ABI 1's.
+const EXTRAS_BEGIN: &str = "/* Extras (#1321) begin.";
+const EXTRAS_END: &str = "/* Extras (#1321) end. */";
+
+/// The header split into ABI 1 (everything outside the extras section) and the extras section (#1321).
+fn split_extras(header: &str) -> (String, &str) {
+    let begin = header.find(EXTRAS_BEGIN).expect("the header's extras section");
+    let end = header.find(EXTRAS_END).expect("the end of the extras section") + EXTRAS_END.len();
+    assert!(begin < end && header[end..].find(EXTRAS_BEGIN).is_none(), "one extras section");
+    (format!("{}{}", &header[..begin], &header[end..]), &header[begin..end])
+}
+
+/// ABI 1 as released (Okkama 0.6.8 to 0.7.9): the header's declarations, comments and the extras section (#1321)
+/// aside. header.rs above keeps the header and the Rust definitions together and src/lib.rs pins the layouts; this
+/// pins the header itself, so a change made to both sides at once still fails here. A change to the declarations is
+/// a new wire ABI: raise OKKAMA_EXT_ABI and give the new ABI its own reference; never change ABI 1's. Extras are
+/// additions by name and do not touch it.
 #[test]
 fn abi_1_is_the_released_abi_1() {
-    const ABI_1: u64 = 13_883_779_889_942_409_171; // v0.6.8, v0.7.0 and v0.7.3 give this value too
+    const ABI_1: u64 = 13_883_779_889_942_409_171; // v0.6.8, v0.7.0, v0.7.3 and v0.7.9 give this value too
     let header = std::fs::read_to_string(header_dir().join("okkama_ext.h")).unwrap();
+    let (abi_1, _) = split_extras(&header);
     assert_eq!(OKKAMA_EXT_ABI, 1, "a new wire ABI needs its own reference");
-    assert_eq!(fnv1a(&declarations(&header)), ABI_1, "the declarations of okkama_ext.h differ from ABI 1's:\n{}",
-        declarations(&header));
+    assert_eq!(fnv1a(&declarations(&abi_1)), ABI_1, "the declarations of okkama_ext.h differ from ABI 1's:\n{}",
+        declarations(&abi_1));
+}
+
+/// The extras of each revision (#1321): the entries after the header, in order. A new revision appends one row
+/// holding the previous row's entries and its own; a row never changes once released. Revision 0 (the 0.7.10 work
+/// before #1289) has none; revision 1 (#1289) the cancellation notification.
+const EXTRAS_REVISIONS: &[(u32, &[&str])] = &[(0, &[]), (1, &["cancel_watch", "cancel_unwatch"])];
+
+/// The extras section declares the table, its revision, the attach type and the optional export, and nothing else;
+/// the table is the header and the current revision's entries, one pointer each, appended to every earlier
+/// revision's (a removed, reordered or retyped entry fails here or in the layout checks above).
+#[test]
+fn extras_only_ever_append() {
+    let header = std::fs::read_to_string(header_dir().join("okkama_ext.h")).unwrap();
+    let (_, extras) = split_extras(&header);
+    let extras = declarations(extras);
+    let table = extras.split("typedef struct okk_extras {").nth(1).and_then(|t| t.split("} okk_extras;").next())
+        .expect("okk_extras in the extras section");
+    let fields: Vec<&str> = table.split(';').map(str::trim).filter(|f| !f.is_empty()).collect();
+    assert_eq!(fields.first(), Some(&"uint32_t size, revision"), "the extras header");
+    let entries: Vec<String> = fields[1..].iter().map(|f| {
+        let name = f.split("(*").nth(1).and_then(|n| n.split(')').next());
+        name.unwrap_or_else(|| panic!("an extras entry is a function pointer: {f}")).to_owned()
+    }).collect();
+    let (latest, current) = EXTRAS_REVISIONS.last().unwrap();
+    assert_eq!(*latest, OKK_EXTRAS_REVISION, "a row per revision");
+    assert_eq!(&entries, current, "the entries of revision {latest}");
+    for pair in EXTRAS_REVISIONS.windows(2) {
+        assert_eq!(pair[1].0, pair[0].0 + 1, "revisions count up by one");
+        assert!(pair[1].1.starts_with(pair[0].1), "revision {} keeps revision {}'s entries first", pair[1].0, pair[0].0);
+    }
+    assert_eq!(size_of::<okk_extras>(), 8 + entries.len() * size_of::<usize>(), "header and one pointer per entry");
+    // Apart from the table's entries, the section is exactly this: no other declaration rides along.
+    let skeleton = extras.replacen(&format!("typedef struct okk_extras {{{table}}} okk_extras;"),
+        "typedef struct okk_extras { … } okk_extras;", 1);
+    assert_eq!(skeleton, format!("#define OKK_EXTRAS_REVISION {OKK_EXTRAS_REVISION} \
+        typedef void (*okk_notify)(void *); typedef struct okk_extras {{ … }} okk_extras; typedef uint32_t (*okk_attach)(const okk_extras *); \
+        uint32_t okkama_extension_attach(const okk_extras *extras);"));
 }
 
 #[test]

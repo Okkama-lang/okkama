@@ -178,6 +178,15 @@ okkama-new/
 
 ## 3. Build, install, run
 
+macOS builds require **macOS 12.0 (Monterey) or newer**, on both Apple Silicon and Intel (#1173,
+owner, 2026-12-12; previously 11.0). `.cargo/config.toml` pins `MACOSX_DEPLOYMENT_TARGET=12.0`.
+The three CLI manifests share `tools/cli-build.rs`, which emits `-Wl,-fixup_chains` for macOS
+executables only. This also covers Make/install, `tools/package.sh` (used by `packages.yml`)
+and both PGO stages, even when they replace `RUSTFLAGS`. Do not force chains on host proc-macro
+dylibs: this CLT can produce a mis-aligned LINKEDIT string pool that `dlopen` refuses (state.md, #1173).
+Keep the normal libSystem umbrella; direct linking to `/usr/lib/system` components was rejected.
+`bench/micro/toolchain.sh` and `tools/docker` build Linux and retain their existing flags.
+
 ```sh
 make build                 # okkama, sparrow, blade — release
 make install               # ./install.sh: build and install into ~/.local
@@ -306,6 +315,12 @@ for selected callers instead of embedding ready static ordinary entries;
 finalized with up to 16 small static callees whose code fits in the room left on its last page; `callees` takes
 only units speculation emitted, `page` also emits callees for the batch; each is published at its first call;
 `bench/jit-pages/pages.py` gives the page counts),
+`SPARROW_CORE_INERT=0` (#1183: no container is made INERT; an empty structure index is a table entry again: the
+single-binary A/B and the bisection switch), `SPARROW_CORE_CHECK_INERT=1` (every INERT container set or skipped is
+checked against a fresh scan; always on in debug builds),
+`SPARROW_CORE_MARK_SLICES=0` (#1185 A/B switch: mark a long array or builder buffer whole, queuing every element,
+instead of 256 at a time), `SPARROW_CORE_KEEP_UNIT_CONTEXT=1` (#1185 A/B switch: a compiled unit keeps its whole
+Cranelift context until it is installed, instead of only its machine code and relocation names),
 `SPARROW_CORE_PACKETS=0` (no kept packets, #1250: a region close keeps its
 graph one identity at a time again; the oracle of the packet differential),
 `SPARROW_CORE_PACKET_MIN=N` (kept identities from which a close forms a packet,

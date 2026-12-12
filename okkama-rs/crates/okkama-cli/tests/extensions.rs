@@ -45,6 +45,70 @@ fn run(library: &Path, extra: &[&str]) -> Output {
     tree::okkama().args(["run", "--ext"]).arg(library).args(extra).arg(sample("prog.ok")).output().unwrap()
 }
 
+/// #1321: the C sample with `okkama_extension_attach` (attach.c), built like the ABI-1 sample, which has none.
+fn attach_library() -> Option<&'static PathBuf> {
+    static BUILT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let (built, _) = libraries()?;
+        let path = built.with_file_name(format!("attach.{}", std::env::consts::DLL_EXTENSION));
+        let output = Command::new("cc").args(["-shared", "-fPIC", "-std=c11", "-Wall", "-Wextra", "-Werror"])
+            .arg("-I").arg(tree::root().join("okkama-rs/crates/okkama-ext-abi/include"))
+            .arg(sample("attach.c")).arg("-o").arg(&path).output().unwrap();
+        assert!(output.status.success(), "C attach sample: {}", String::from_utf8_lossy(&output.stderr));
+        Some(path)
+    }).as_ref()
+}
+
+/// #1321: a library that exports `okkama_extension_attach` is attached once per loaded library, before its
+/// natives are bound, with this host's extras (revision 1: the header and the two cancellation entries), on both engines; also
+/// when it is named twice and through a symlink. The ABI-1 sample, which has no attach, runs unchanged next to it
+/// (and alone in `c_scalars_views_state_and_async_cross_the_shared_library_boundary`).
+#[test]
+fn a_library_with_attach_receives_the_extras_once() {
+    let Some(library) = attach_library() else { return };
+    let (sample_library, _) = libraries().unwrap();
+    let symlink = library.with_file_name("attach-symlink.so");
+    let _ = std::fs::remove_file(&symlink);
+    std::os::unix::fs::symlink(library, &symlink).unwrap();
+    for interpret in ["0", "1"] {
+        for names in [vec![library], vec![library, library, &symlink]] {
+            let mut command = tree::okkama();
+            command.arg("run").env("SPARROW_CORE_INTERPRET", interpret);
+            for name in &names { command.arg("--ext").arg(name); }
+            let output = command.arg(sample("attached.ok")).output().unwrap();
+            assert!(output.status.success(), "{names:?}: {}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("attach calls 1 size {EXTRAS_SIZE} revision 1\n"), "{names:?}");
+        }
+        let output = tree::okkama().args(["run", "--ext"]).arg(sample_library).arg("--ext").arg(library)
+            .arg(sample("prog.ok")).env("SPARROW_CORE_INTERPRET", interpret).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "46\ntrue\nhello 🐦\n42\nASYNC BIRD\n");
+    }
+}
+
+/// #1321: a hard link is another canonical path to the same loaded library (the loader opens it twice and gets
+/// one handle): the library is still attached once. The devtrace event `extension attach` counts the calls.
+/// #1443: and it is one extension, so the run binds it once and succeeds.
+#[test]
+fn a_hard_link_to_an_attached_library_is_not_attached_again() {
+    let Some(library) = attach_library() else { return };
+    let hard = library.with_file_name("attach-hard.so");
+    let _ = std::fs::remove_file(&hard);
+    std::fs::hard_link(library, &hard).unwrap();
+    let out = library.with_file_name(format!("attach-dev-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    let output = tree::okkama().args(["run", "--ext"]).arg(&hard).arg("--ext").arg(library).arg(sample("attached.ok"))
+        .env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), format!("attach calls 1 size {EXTRAS_SIZE} revision 1\n"));
+    let events = std::fs::read_to_string(out.join("events.jsonl")).unwrap();
+    assert_eq!(events.matches("\"extension attach\"").count(), 1, "{events}");
+    assert!(events.contains("\"revision\":\"1\"") && events.contains("attach-hard.so"), "{events}");
+}
+
+/// The host's extras table: the 8-byte header and revision 1's two entries (#1289).
+const EXTRAS_SIZE: usize = 8 + 2 * size_of::<usize>();
+
 #[test]
 fn a_missing_provider_keeps_the_unregistered_native_text() {
     let message = error(tree::okkama().arg("run").arg(sample("prog.ok")).output().unwrap());
@@ -103,16 +167,33 @@ fn binding_refuses_both_signatures_before_any_callback() {
     assert!(!message.contains("sample state dropped"));
 }
 
+/// A repeated path, a symlink and (#1443) a hard link all reach one library: one extension, bound once, its state
+/// dropped once, on both engines. A copy is another library: its symbols clash, and the error names the symbol.
 #[test]
 fn repeated_and_canonical_paths_share_one_descriptor() {
     let Some((library, _)) = libraries() else { return };
     let alias = library.with_file_name("sample-alias.so");
     let _ = std::fs::remove_file(&alias);
     std::os::unix::fs::symlink(library, &alias).unwrap();
-    let output = tree::okkama().args(["run", "--ext"]).arg(library).arg("--ext").arg(&alias)
-        .arg(sample("prog.ok")).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8_lossy(&output.stderr).matches("sample state dropped").count(), 1);
+    let hard = library.with_file_name("sample-hard.so");
+    let _ = std::fs::remove_file(&hard);
+    std::fs::hard_link(library, &hard).unwrap();
+    let copy = library.with_file_name("sample-copy.so");
+    std::fs::copy(library, &copy).unwrap();
+    for interpret in ["0", "1"] {
+        for names in [vec![library, library], vec![library, &alias], vec![library, &hard], vec![&hard, &alias, library]] {
+            let mut command = tree::okkama();
+            command.arg("run").env("SPARROW_CORE_INTERPRET", interpret);
+            for name in &names { command.arg("--ext").arg(name); }
+            let output = command.arg(sample("prog.ok")).output().unwrap();
+            assert!(output.status.success(), "{names:?}: {}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(String::from_utf8(output.stdout).unwrap(), "46\ntrue\nhello 🐦\n42\nASYNC BIRD\n", "{names:?}");
+            assert_eq!(String::from_utf8_lossy(&output.stderr).matches("sample state dropped").count(), 1, "{names:?}");
+        }
+        let message = error(tree::okkama().arg("run").env("SPARROW_CORE_INTERPRET", interpret)
+            .arg("--ext").arg(library).arg("--ext").arg(&copy).arg(sample("prog.ok")).output().unwrap());
+        assert!(message.contains("duplicate extension symbol sample@0::add/2 in two extensions"), "{message}");
+    }
 }
 
 #[test]
@@ -206,6 +287,8 @@ fn malformed_libraries_report_the_file_and_reason_without_callbacks() {
 #include <stdlib.h>
 static uint32_t callback(okk_call *c, const okk_slot *a, okk_slot *out) {{ abort(); }}
 static void drop(void *p) {{ abort(); }}
+// #1321: a refused descriptor is never attached.
+uint32_t okkama_extension_attach(const okk_extras *e) {{ abort(); }}
 {tables}
 const okk_extension okkama_extension = {descriptor};
 "#);
@@ -219,6 +302,23 @@ const okk_extension okkama_extension = {descriptor};
         let message = error(run(&path, &[]));
         assert!(message.contains(&format!("bad-{name}")) && message.contains(reason), "{name}: {message}");
     }
+    // #1321: a valid library whose attach does not return OK is refused, named, before any binding.
+    let source = library.with_file_name("attach-refuses.c");
+    let path = source.with_extension(std::env::consts::DLL_EXTENSION);
+    std::fs::write(&source, r#"#include "okkama_ext.h"
+#include <stdlib.h>
+static uint32_t callback(okk_call *c, const okk_slot *a, okk_slot *out) { (void)c; (void)a; (void)out; abort(); }
+static const okk_export e[] = {{"sample@0::add/2", "(int, int) -> int", "a,b", callback, NULL}};
+const okk_extension okkama_extension = {1, sizeof(okk_extension), "refuses", e, 1, NULL, 0};
+uint32_t okkama_extension_attach(const okk_extras *extras) { (void)extras; return OKK_UNSUPPORTED; }
+"#).unwrap();
+    let output = Command::new("cc").args(["-shared", "-fPIC", "-std=c11"])
+        .arg("-I").arg(tree::root().join("okkama-rs/crates/okkama-ext-abi/include"))
+        .arg(&source).arg("-o").arg(&path).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let message = error(run(&path, &[]));
+    assert!(message.contains("attach-refuses") && message.contains("okkama_extension_attach refused the host (status 9)"),
+        "{message}");
     let source = library.with_file_name("no-descriptor.c");
     let path = source.with_extension(std::env::consts::DLL_EXTENSION);
     std::fs::write(&source, "const int unrelated = 1;").unwrap();
@@ -367,6 +467,92 @@ async main() is int {
             .env("OKKAMA_EXT_CHECK", checked).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(String::from_utf8_lossy(&output.stdout), "46\nhello 🐦\n1\nASYNC BIRD\nSHARED BIRD:2\n");
+    }
+}
+
+/// #1321: an extension built with the SDK sees this host's extras (revision 1, #1289) in a sync call
+/// and in a blocking job, on both engines, plain and checked.
+#[test]
+fn rust_extensions_see_the_hosts_extras() {
+    let path = rust_program("extras", r#"
+async main() is int {
+    Stdout().writeln(host_extras());
+    Stdout().writeln(await host_extras_blocking());
+    0;
+}
+"#);
+    for (interpret, checked) in [("0", "0"), ("0", "1"), ("1", "0")] {
+        let output = tree::okkama().args(["run", "--ext"]).arg(rust_library()).arg(&path)
+            .env("SPARROW_CORE_INTERPRET", interpret).env("OKKAMA_EXT_CHECK", checked).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), format!("extras revision 1 size {EXTRAS_SIZE}\n").repeat(2));
+    }
+}
+
+/// #1289, the memcached case: a blocking call frozen in a socket read is released by `future.cancel()` and by
+/// `Within(300 ms)`. On this host the host tells the call and the extension starts no watcher thread; with the
+/// notification off (`OKKAMA_EXT_CANCEL_WATCH=0`, the host table without it, as on an older host) the SDK's one
+/// watcher thread does. Both engines. Thread and registration counts are the proof; the wall time is a sanity bound.
+#[test]
+fn rust_a_frozen_call_is_released_by_cancel_and_within_with_or_without_the_hosts_notification() {
+    let declarations = tree::okkama().args(["ext", "declare"]).arg(rust_library()).output().unwrap();
+    assert!(declarations.status.success(), "{}", String::from_utf8_lossy(&declarations.stderr));
+    let path = rust_library().with_file_name("frozen.ok");
+    std::fs::write(&path, String::from_utf8(declarations.stdout).unwrap().replacen("module rust_sample;", r#"module rust_sample;
+import "io/stdout" take Stdout;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+import "async/timeout" take Within, TimedOut;"#, 1) + r#"
+object Frozen { Frozen(); async read() is int { await frozen(); } }
+async main() is int {
+    let pending = spawn Frozen().read();
+    await SystemClock().wait(Duration(seconds: rat(1, 10)));
+    pending.cancel();
+    let cancelled = try { await pending; "answered"; } catch e is Cancelled { "cancelled"; };
+    Stdout().writeln(cancelled);
+    let bounded = try {
+        await Within(origin: frozen(), limit: Duration(seconds: rat(3, 10)), clock: SystemClock()).outcome();
+        "answered";
+    } catch e is TimedOut { "timed out"; };
+    Stdout().writeln(bounded);
+    Stdout().writeln(watcher_threads());
+    Stdout().writeln(host_watches());
+    0;
+}
+"#).unwrap();
+    for interpret in ["0", "1"] {
+        for (notify, expected) in [("1", "cancelled\ntimed out\n0\n2\n"), ("0", "cancelled\ntimed out\n1\n0\n")] {
+            let start = std::time::Instant::now();
+            let output = tree::okkama().args(["run", "--ext"]).arg(rust_library()).arg(&path)
+                .env("SPARROW_CORE_INTERPRET", interpret).env("OKKAMA_EXT_CANCEL_WATCH", notify).output().unwrap();
+            let elapsed = start.elapsed();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert_eq!(String::from_utf8_lossy(&output.stdout), expected, "interpret {interpret}, notify {notify}");
+            assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+        }
+    }
+}
+
+/// #1289: a run interrupted by `--timeout` while a call is frozen ends only when the call is told: the host's
+/// ticker tells it (one ticker thread, devtrace `extension cancel ticker`), or, with the notification off, the SDK's
+/// watcher (no ticker). Both engines.
+#[test]
+fn rust_a_frozen_call_is_released_by_a_run_timeout() {
+    let path = rust_program("frozen-timeout", "async main() is int { await frozen(); }");
+    for interpret in ["0", "1"] {
+        for (notify, tickers) in [("1", 1), ("0", 0)] {
+            let out = rust_library().with_file_name(format!("frozen-timeout-dev-{interpret}{notify}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&out);
+            let start = std::time::Instant::now();
+            let output = tree::okkama().args(["run", "--timeout", "0.3", "--ext"]).arg(rust_library()).arg(&path)
+                .env("SPARROW_CORE_INTERPRET", interpret).env("OKKAMA_EXT_CANCEL_WATCH", notify)
+                .env("OKKAMA_DEV", "runtime").env("OKKAMA_DEV_OUT", &out).output().unwrap();
+            let elapsed = start.elapsed();
+            assert!(!output.status.success(), "the run is interrupted");
+            assert!(elapsed < std::time::Duration::from_secs(10), "{elapsed:?}");
+            let events = std::fs::read_to_string(out.join("events.jsonl")).unwrap_or_default();
+            assert_eq!(events.matches("\"extension cancel ticker\"").count(), tickers, "interpret {interpret}, notify {notify}: {events}");
+        }
     }
 }
 

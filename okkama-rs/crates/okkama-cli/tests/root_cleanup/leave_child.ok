@@ -1,0 +1,137 @@
+module app v1.0.0;
+
+// #1396: an async destroy unwinds a recursion 300 calls deep (a timer at the bottom). Halfway up, at level 150, a
+// waiter leaves a child that runs on, while the levels above still wait:
+//   cancel_*  a task awaiting the child is cancelled
+//   within_*  a deadline wins over an await of the child
+//   race_*    a timer wins a race against an await of the child
+// The child is a task the destroy spawned, which another task also awaits, so it is not cancelled with the waiter; it
+// waits for an event the destroy sets once the recursion has unwound, and the destroy then awaits that other task.
+// *_end: the root keeps the value (the end of the program awaits the destroy); *_scope: the twin, the value dies in a
+// scope of main.
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/timeout" take Within, TimedOut;
+import "async/collect" take Raced;
+import "os/environment" take Environment;
+import "time/clock" take SystemClock;
+import "time/duration" take Duration;
+
+object Keeper {
+    Keeper();
+
+    async holds(child is Future<int>) is int {
+        let got = await child;
+        got + 1000;
+    }
+}
+
+object Child {
+    Child();
+
+    async waits(release is Event) is int {
+        await release.wait();
+        200;
+    }
+}
+
+object Sleeper {
+    Sleeper();
+
+    async sleeps(ms is int) is int {
+        await SystemClock().wait(Duration(seconds: rat(ms, 1000)));
+        ms;
+    }
+}
+
+object Diver {
+    has shape is string;
+    has at is int;
+
+    Diver(:shape, :at);
+
+    async dive(depth is int, child is Future<int>) is int {
+        if depth == 0 {
+            await SystemClock().wait(Duration(seconds: rat(1, 100)));
+            return 0;
+        }
+        let below = await self.dive(depth - 1, child);
+        if depth == at {
+            await self.leave(child);
+        }
+        below + 1;
+    }
+
+    async leave(child is Future<int>) is void {
+        if shape == "cancel_end" || shape == "cancel_scope" {
+            let waiter = spawn Keeper().holds(child);
+            waiter.cancel();
+            let left = try { (await waiter).string(); } catch e is Cancelled { "waiter cancelled"; };
+            Stdout().writeln("at " + at.string() + ": " + left);
+        }
+        if shape == "within_end" || shape == "within_scope" {
+            let bounded is Within<int> = Within(origin: Keeper().holds(child), limit: Duration(seconds: rat(1, 200)),
+                clock: SystemClock());
+            let left = try { (await bounded.outcome()).string(); } catch e is TimedOut { "within timed out"; };
+            Stdout().writeln("at " + at.string() + ": " + left);
+        }
+        if shape == "race_end" || shape == "race_scope" {
+            let origins is @Future<int> = [Keeper().holds(child), Sleeper().sleeps(5)];
+            let winner = await Raced(origins: origins).winner();
+            Stdout().writeln("at " + at.string() + ": the timer won " + winner.string());
+        }
+    }
+}
+
+object Slow {
+    has name is string;
+    has shape is string;
+
+    Slow(:name, :shape);
+
+    label() is string {
+        name;
+    }
+
+    async destroy {
+        Stdout().writeln("closing " + name);
+        let release = Event();
+        let child = spawn Child().waits(release);
+        let other = spawn Keeper().holds(child);
+        let got = await Diver(shape: shape, at: 150).dive(300, child);
+        Stdout().writeln("unwound " + got.string());
+        release.set();
+        let kept = await other;
+        Stdout().writeln("off: " + name + " " + kept.string());
+    }
+}
+
+object Reader {
+    Reader();
+
+    async quiet(slow is Slow, never is Event) is int {
+        await never.wait();
+        slow.label().length();
+    }
+}
+
+object Desk {
+    Desk();
+
+    async lend(never is Event, shape is string) is void {
+        let slow = Slow(name: "slow", shape: shape);
+        if shape == "cancel_end" || shape == "within_end" || shape == "race_end" {
+            let child = spawn Reader().quiet(slow, never);
+        }
+        Stdout().writeln("lend ends");
+    }
+}
+
+async main() is int {
+    let shape = Environment().text("SHAPE");
+    let never = Event();
+    await Desk().lend(never, shape);
+    Stdout().writeln("main ends");
+    0;
+}

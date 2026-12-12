@@ -14,8 +14,10 @@
 //! a status. Compile extensions with unwinding enabled (`panic = "abort"` aborts).
 //! `rat` awaits an available rational dependency; nested `Option` is not ABI 1.
 //! A blocking function may take `cancel: &Cancel` last to see the host's cancellation request.
-//! `cancel.on_cancel`, `cancel.fd()` and `cancel.wait()` notify through one watcher thread per extension.
+//! `cancel.on_cancel`, `cancel.fd()` and `cancel.wait()` are told by a host that offers the notification (0.7.10 and
+//! later), otherwise through one watcher thread per extension.
 //! A function that takes a value from a source returns `Taken<T>`: the value goes back if it is not delivered.
+//! [`extras::revision`] tells what a newer host offers beyond ABI 1 (#1321), and `None` on an older one.
 //!
 //! A state declares the native memory it owns with `#[state(bytes = method)]` (also with `shared`), a method
 //! `fn(&self) -> usize`; the host counts it, with the payload's box, as the state's `bytes` while the state is
@@ -86,9 +88,11 @@ impl<T> std::ops::Deref for Shared<T> {
 /// definite if you can (cancel the statement, close the connection) and return. The borrow lasts for the call:
 /// threads that poll it (it is `Sync`) must be joined before the function returns.
 ///
-/// To be *told* instead of polling (#1289), register with the extension's one watcher thread: `on_cancel` (a
-/// callback guard), `fd` (a descriptor for `poll(2)`, unix) or `wait` (a future for any async runtime). Each fires
-/// within [`CANCEL_TICK`] of the request; all registrations end when the function returns.
+/// To be *told* instead of polling (#1289), register: `on_cancel` (a callback guard), `fd` (a descriptor for
+/// `poll(2)`, unix) or `wait` (a future for any async runtime). A host that offers the notification (the extras'
+/// revision 1) tells the call itself, at once for a task cancellation and within 2 ms for a run interruption; on an
+/// older host the extension's one watcher thread polls, and each fires within [`CANCEL_TICK`] of the request. All
+/// registrations end when the function returns.
 pub struct Cancel { raw: *const okk_cancel, watch: std::sync::OnceLock<Arc<watch::Entry>> }
 impl Drop for Cancel {
     // The call ends: the watcher stops reading the host's flag before execute returns.
@@ -143,6 +147,8 @@ impl<T: std::fmt::Debug> std::fmt::Debug for Taken<T> {
         f.debug_struct("Taken").field("value", &self.value).finish_non_exhaustive()
     }
 }
+
+pub mod extras;
 
 mod watch;
 #[cfg(unix)]

@@ -89,6 +89,19 @@ mkdir -p "$DEST/bin" "$DEST/lib/okkama"
 SYMBOLS="$STAGE/$NAME-symbols"
 mkdir -p "$SYMBOLS"
 for tool in okkama sparrow blade; do
+    # Check even --no-build inputs: every shipped macOS executable has this contract (#1173).
+    case "$PLATFORM" in
+        macos-*)
+            loads="$(otool -l "$RELEASE/$tool")"
+            if ! grep -q 'cmd LC_DYLD_CHAINED_FIXUPS' <<< "$loads" ||
+                ! awk '$1 == "cmd" { build = ($2 == "LC_BUILD_VERSION") }
+                       build && $1 == "minos" && $2 == "12.0" { ok = 1 }
+                       END { exit !ok }' <<< "$loads"; then
+                echo "package.sh: $tool requires chained fixups and minos 12.0; rebuild it" >&2
+                exit 1
+            fi
+            ;;
+    esac
     install -m 755 "$RELEASE/$tool" "$DEST/bin/$tool"
     cp "$RELEASE/$tool" "$SYMBOLS/$tool"
     case "$PLATFORM" in

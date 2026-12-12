@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (128)
+## Tags in one layer (135)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
@@ -53,6 +53,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_DEV — devtrace: `lib.rs`
 - OKKAMA_DEV_OUT — devtrace: `lib.rs`
 - OKKAMA_DUMP_INVALID_IR — lower: `lowering/mod.rs`
+- OKKAMA_EXT_CANCEL_WATCH — sparrow: `host/native_ext.rs`
 - OKKAMA_EXT_CHECK — sparrow: `host/native_ext.rs`
 - OKKAMA_ICU_LIBDIR — cli: `main.rs`, `repl.rs`
 - OKKAMA_IMPORT_DIRS — cli: `main.rs`
@@ -76,19 +77,25 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SHIFT_RIGHT — front: `syntax/token.rs`
 - SHIFT_UNSIGNED — front: `syntax/token.rs`
 - SO_LISTENQLIMIT — sparrow: `host/native_network.rs`
+- SPARROW_CORE_CHECK_END — ownership-runtime: `tasks.rs`
+- SPARROW_CORE_CHECK_INERT — sparrow: `heap.rs`
 - SPARROW_CORE_CLOSURE_BRIDGE — sparrow: `runtime.rs`
 - SPARROW_CORE_CODE_BATCH — sparrow: `jit.rs`
 - SPARROW_CORE_CODE_SHIFT — sparrow: `jit.rs`
 - SPARROW_CORE_COMPILE_THREADS — sparrow: `jit.rs`
 - SPARROW_CORE_DUMP — sparrow: `jit.rs`
+- SPARROW_CORE_END_MEMO — ownership-runtime: `tasks.rs`
 - SPARROW_CORE_FLOAT_GROUPS — sparrow: `jit/float_group.rs`
 - SPARROW_CORE_FLOAT_REPLAY — sparrow: `jit/float_group.rs`
 - SPARROW_CORE_FRONTEND_MAPS — sparrow: `jit.rs`
 - SPARROW_CORE_FS_FAULTS — sparrow: `host/native_fs.rs`
 - SPARROW_CORE_GC_AGES — sparrow: `heap.rs`
 - SPARROW_CORE_GC_STRESS — sparrow: `runtime.rs`
+- SPARROW_CORE_INERT — sparrow: `heap.rs`
 - SPARROW_CORE_INTERPRET — sparrow: `lib.rs`, `runtime.rs`
 - SPARROW_CORE_INT_RANGE — sparrow: `program.rs`
+- SPARROW_CORE_KEEP_UNIT_CONTEXT — sparrow: `jit.rs`
+- SPARROW_CORE_MARK_SLICES — sparrow: `runtime.rs`
 - SPARROW_CORE_NO_INLINE — sparrow: `jit.rs`
 - SPARROW_CORE_OLD_DISPATCH — sparrow: `jit.rs`
 - SPARROW_CORE_PACKETS — ownership-runtime: `failures.rs`

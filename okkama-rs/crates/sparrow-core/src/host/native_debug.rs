@@ -274,7 +274,7 @@ function f1 "dump" {
                         (Key::Object(0, vec![Key::Small(3)].into()), (object, three), Repr::Ref, Repr::Int, 11)
                     };
                     let map = MapValue {
-                        key: key_repr, value: value_repr,
+                        key: key_repr, value: value_repr, building: false,
                         entries: crate::maps::Entries::BTree([(key, words)].into()),
                         owned: std::cell::Cell::new(None),
                     };

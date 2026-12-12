@@ -1,0 +1,9 @@
+module attached;
+import "io/stdout" take Stdout;
+
+import "attach" take report;
+
+main() is int {
+    Stdout().writeln(report());
+    0;
+}

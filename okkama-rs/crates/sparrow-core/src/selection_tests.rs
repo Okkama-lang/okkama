@@ -928,3 +928,55 @@ fn a_spawned_committed_receive_publishes_before_its_awaiting_task_is_cancelled()
         }
     }
 }
+
+/// #1396, the place in the driver loop that bumps the end's epoch: a listener that does not await (a collection, here
+/// a race that has its winner) settles while still listed as a waiter of an entry that runs on. The end proved the
+/// entry its own through the race (the end's task); once the race has settled, the entry, a Future from before the end
+/// that nothing of the end awaits any more, is not the end's, and the end's memo must not say it is.
+#[test]
+fn a_listener_settling_while_its_entry_runs_makes_the_ends_memo_stale() {
+    const RACE: &str = r#"sparrow 20
+module "race-1396" "1.0.0"
+type t0 int
+type t1 future t0
+type t2 role role0
+type t3 object obj0
+role role0 "Sequencing" {
+    method "size" [] -> t0
+    method "item" [t0] -> t1
+}
+object obj0 "Raced" { field "origins" t2 }
+object obj1 "EmptyRace" {}
+function f0 "race" async intrinsic "okkama.collect.Raced.winner" [obj1] [] {
+    registers [t3]
+    params [r0]
+    result t0
+}
+function f1 "task" async {
+    registers [t0]
+    params []
+    result t0
+    0: const r0, int 0
+    1: ret r0
+}
+"#;
+    let mut r = Box::new(Runtime::new(crate::program::Loaded::new(okkama_sparrow::assemble(RACE).unwrap())).unwrap());
+    r.end_memo.check = false;
+    let entry = frame(&mut r, 1, &[]);
+    let end = tasks::End { from: r.serial_now(), awaited: true };
+    let race = frame(&mut r, 0, &[UNBOUND]);
+    let winner = r.heap.int(7);
+    set_state(&mut r, race, Box::new(Collection {
+        strategy: Strategy::Race, started: true, entries: vec![entry], consumed: vec![true], cancelled: vec![false],
+        remaining: 0, ready: VecDeque::new(), inbox: vec![], positions: vec![(entry, 0)],
+        winner: Some(winner), winner_repr: Repr::Int, failures: vec![], failed: FastSet::default(),
+        external: None, finishing: true, timed_out: false, independent: false,
+    }));
+    tasks::set(race, FLAGS, tasks::get(race, FLAGS) | tasks::INBOX | tasks::SPAWNED);
+    r.listen(entry, race);
+    assert!(r.of_the_end(entry, &end), "awaited by a task of the end");
+    assert!(!run(&mut r, race), "the race settles");
+    assert_eq!(tasks::get(race, tasks::STATE), DONE);
+    assert_eq!(tasks::get(entry, tasks::STATE), tasks::RUNNING, "its entry runs on");
+    assert!(!r.of_the_end(entry, &end), "nothing of the end awaits the entry any more");
+}

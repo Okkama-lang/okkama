@@ -425,6 +425,15 @@ fn expand_extension(Extension { module, functions, states }: Extension) -> proc_
             name: ::core::concat!(#module, "\0").as_ptr().cast(), exports: __OKK_EXPORTS.as_ptr(), export_count: #count as u32,
             states: __OKK_STATES.as_ptr(), state_count: #state_count as u32,
         };
+        /// Receives the extras of an Okkama host that offers them (#1321): the host calls it once, before any other
+        /// callback of this library; an older host never does. Always `OKK_OK`. See `okkama_ext::extras`.
+        ///
+        /// # Safety
+        /// Only the host calls it, with its extras table (okkama_ext.h).
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn okkama_extension_attach(__okk_extras: *const ::okkama_ext::__private::abi::okk_extras) -> u32 {
+            unsafe { ::okkama_ext::__private::attach(__okk_extras) }
+        }
     }
 }
 
@@ -462,6 +471,17 @@ mod extension_tests {
         let tokens = expand_extension(syn::parse_quote!("greet/native", [add], states: [])).to_string();
         let at = tokens.find("pub static okkama_extension").expect(&tokens);
         assert!(tokens[..at].contains("# [doc = r\" The descriptor of this native extension"), "{tokens}");
+    }
+    /// #1321: `extension!` exports `okkama_extension_attach` under that exact (unmangled) name, documented like the
+    /// descriptor, and hands the host's table to the SDK.
+    #[test]
+    fn the_attach_export_is_generated_and_documented() {
+        let tokens = expand_extension(syn::parse_quote!("greet/native", [add], states: [])).to_string();
+        let at = tokens.find("pub unsafe extern \"C\" fn okkama_extension_attach (__okk_extras : * const :: okkama_ext :: __private :: abi :: okk_extras) -> u32")
+            .expect(&tokens);
+        let before = &tokens[tokens.find("pub static okkama_extension").unwrap()..at];
+        assert!(before.contains("# [doc = r\" Receives the extras of an Okkama host") && before.contains("# [unsafe (no_mangle)]"), "{tokens}");
+        assert!(tokens[at..].contains("unsafe { :: okkama_ext :: __private :: attach (__okk_extras) }"), "{tokens}");
     }
 }
 

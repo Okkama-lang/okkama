@@ -2855,11 +2855,13 @@ fn three_engines(name: &str, program: &str) -> (i32, String, String, Vec<String>
         let file = dir.join("main.ok");
         std::fs::write(&file, program).unwrap();
         let trace = dir.join("destroys.txt");
+        // #1396: every memo hit of the program's end is checked by its full walk (on in a debug build only).
         let output = tree::okkama()
             .args(["run", file.to_str().unwrap()])
             .env("SPARROW_TRACE_DESTROY", &trace)
             .env("OKKAMA_DEV", "runtime")
             .env("OKKAMA_DEV_OUT", dir.join("dev"))
+            .env("SPARROW_CORE_CHECK_END", "1")
             .envs(variables)
             .output()
             .unwrap();
@@ -6564,6 +6566,7 @@ fn given_up_waits(shape: &str) -> (i32, String, String, Vec<String>) {
         let mut child = tree::okkama()
             .args(["run", file.to_str().unwrap()])
             .env("WATCHED", &quiet)
+            .env("SPARROW_CORE_CHECK_END", "1")
             .env("SPARROW_TRACE_DESTROY", &trace)
             .env("OKKAMA_DEV", "runtime")
             .env("OKKAMA_DEV_OUT", dir.join("dev"))
@@ -6707,4 +6710,91 @@ fn an_async_destroy_at_the_end_awaits_a_deep_chain_of_calls() {
     assert!(stderr.starts_with("Refused: Refused.because(\"main gives up\")\n"), "{stderr}");
     assert!(!stderr.contains("cannot complete") && !stderr.contains("Secondary cleanup failure"), "{stderr}");
     assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{destroyed:?}");
+}
+
+/// #1396: `tests/root_cleanup/{file}` in `shape`, run once with `variables` and `SPARROW_CORE_STATS`: exit status, stdout,
+/// the report (without the stats), and the frames the end's walks examined (`end walk steps`, 0 when it asked none).
+fn end_walk_run(file: &str, shape: &str, variables: &[(&str, &str)]) -> (i32, String, String, u64) {
+    let source = std::fs::read_to_string(tree::root().join("okkama-rs/crates/okkama-cli/tests/root_cleanup").join(file))
+        .unwrap();
+    let program = source.replace("Environment().text(\"SHAPE\")", &format!("\"{shape}\""));
+    let dir = run_dir(&format!("end-walk-{}-{shape}", file.trim_end_matches(".ok")));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("main.ok");
+    std::fs::write(&path, &program).unwrap();
+    let output = tree::okkama()
+        .args(["run", path.to_str().unwrap()])
+        .env("SPARROW_CORE_STATS", "1")
+        .envs(variables.iter().copied())
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let steps = stderr
+        .lines()
+        .find_map(|line| line.trim().strip_suffix(sparrow_core::tasks::END_WALK_STEPS_STAT))
+        .map_or(0, |count| count.trim().parse().unwrap());
+    // The stats lines are counts right-aligned in 12 columns, then a name; the report is the other lines.
+    let stat = |line: &str| line.get(..12).is_some_and(|count| count.trim().parse::<u64>().is_ok());
+    let report = stderr.lines().filter(|line| !stat(line)).map(|line| format!("{line}\n")).collect();
+    (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&output.stdout).into_owned(), report, steps)
+}
+
+/// #1396: an async destroy at the end of the program unwinds a recursion 200, 4 000 and 16 000 calls deep (a timer at
+/// the bottom), on both engines. The end asks for every frame it resumes; the frames its walks examine grow linearly
+/// with the depth (the first frame walks the chain, each one above is found proven: about two per call), where they
+/// grew as its square (16 000 deep: about 128 million, 1.8 s against 0.8 s in `main`). The same recursion in `main`
+/// costs the end nothing. With the memo off (`SPARROW_CORE_END_MEMO=0`, the walk of #1394) the count is quadratic.
+#[test]
+fn unwinding_a_deep_chain_at_the_end_walks_a_linear_number_of_frames() {
+    for engine in ["0", "1"] {
+        let mut steps = Vec::new();
+        for (shape, depth) in [("deep", 200u64), ("deep_4000", 4_000), ("deep_16000", 16_000)] {
+            // The cross-check walks the rest of the chain at each memo hit (quadratic, not counted): up to 4 000 deep.
+            let check = if depth <= 4_000 { "1" } else { "0" };
+            let (status, stdout, report, walked) = end_walk_run("deep_chain.ok", shape,
+                &[("SPARROW_CORE_INTERPRET", engine), ("SPARROW_CORE_CHECK_END", check)]);
+            assert_eq!((status, stdout.as_str()), (0, format!("lend ends\nmain ends\nclosing slow\noff: slow {depth}\n").as_str()),
+                "{shape}, interpreter {engine}: {report}");
+            assert!(report.is_empty(), "{shape}, interpreter {engine}: {report}");
+            assert!(walked >= depth && walked <= 3 * depth + 1_000, "{shape}, interpreter {engine}: {walked} steps");
+            steps.push(walked);
+        }
+        // Four times as deep, at most 4.4 times the steps (it was 16 times).
+        assert!(steps[2] * 10 <= steps[1] * 44, "interpreter {engine}: {steps:?}");
+        for (shape, depth) in [("main_200", 200), ("main_4000", 4_000), ("main_16000", 16_000)] {
+            let (status, stdout, report, walked) = end_walk_run("deep_chain.ok", shape, &[("SPARROW_CORE_INTERPRET", engine)]);
+            assert_eq!((status, stdout.as_str()),
+                (0, format!("main dove {depth}\nlend ends\nmain ends\nclosing slow\noff: slow 3\n").as_str()),
+                "{shape}, interpreter {engine}: {report}");
+            assert!(walked < 100, "{shape}, interpreter {engine}: the end walked {walked} frames");
+        }
+    }
+    let (status, _, report, walked) = end_walk_run("deep_chain.ok", "deep_4000", &[("SPARROW_CORE_END_MEMO", "0")]);
+    assert_eq!(status, 0, "{report}");
+    assert!(walked >= 4_000 * 4_000 / 2, "without the memo: {walked} steps");
+}
+
+/// #1396: an async destroy unwinds a recursion 300 deep; halfway up, a waiter leaves a child that runs on (a cancelled
+/// task, a `Within` whose deadline wins, a race a timer wins), while the levels above still wait; the destroy awaits
+/// the child's other waiter at the end. At the end of the program (three engines, each memo hit checked by the full
+/// walk) as in a scope of `main`: nothing stalls, the child completes once, and the memo of the end changes nothing
+/// (the same run with it off).
+#[test]
+fn the_end_unwinds_a_deep_chain_while_a_waiter_leaves_a_running_child() {
+    for (kind, left) in [("cancel", "waiter cancelled"), ("within", "within timed out"), ("race", "the timer won 5")] {
+        let shape = format!("{kind}_end");
+        let (status, stdout, stderr, destroyed) = root_cleanup_shape("leave_child.ok", &shape);
+        let expected = format!("lend ends\nmain ends\nclosing slow\nat 150: {left}\nunwound 300\noff: slow 1200\n");
+        assert_eq!((status, stdout.as_str()), (0, expected.as_str()), "{shape}: {stderr}");
+        assert!(stderr.is_empty(), "{shape}: {stderr}");
+        assert_eq!(destroyed.iter().filter(|line| line.starts_with("Slow ")).count(), 1, "{shape}: {destroyed:?}");
+        let (status, off, report, _) = end_walk_run("leave_child.ok", &shape, &[("SPARROW_CORE_END_MEMO", "0")]);
+        assert_eq!((status, off.as_str()), (0, expected.as_str()), "{shape} without the memo: {report}");
+        let shape = format!("{kind}_scope");
+        let (status, stdout, stderr, _) = root_cleanup_shape("leave_child.ok", &shape);
+        assert_eq!((status, stdout.as_str()), (0,
+            format!("lend ends\nclosing slow\nat 150: {left}\nunwound 300\noff: slow 1200\nmain ends\n").as_str()),
+            "{shape}: {stderr}");
+    }
 }
