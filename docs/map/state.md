@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## #1467 — feature/1467 (2026-12-12, ready for review; base release/0710 b1ad20e47)
+
+Worktree p-0710-1467, target t-0710-1467. Rules in decisions.md (top).
+- `okkama ext declare` refuses `any` exports (sparrow-core ext.rs, `ext_declare_refuses_any`); docs/extensions.md.
+- Non-UTF-8 environment variables are left out of the program's snapshot, never a panic; an unreadable switch is its
+  #1205 error (okkama-runtime-core host.rs unit test; okkama-cli env_switches `invalid_utf8_in_the_environment_never_panics`).
+- #1350 place: test `a_comparison_obligation_names_file_line_and_column_on_every_path` (root, imported module,
+  stdin; check and run); no code change was needed after #1458.
+
 ## #1464, #1466, #1465 — feature/1464-1466 (2026-12-12, ready for review; base release/0710 18a8a1256)
 
 Worktree p-0710-1464, target t-0710-1464. Rules in decisions.md (top).

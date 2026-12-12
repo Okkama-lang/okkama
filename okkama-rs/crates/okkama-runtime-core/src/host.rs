@@ -20,8 +20,11 @@ pub struct Context {
 impl Context {
     /// Снимок процесса: его текущий каталог и окружение плюс переменные
     /// запускающего ([`default_environment`]), которых у процесса нет.
+    /// A variable whose name or value is not UTF-8 is left out (#1467): a program's environment is text, and
+    /// such a variable must not panic the process (`std::env::vars` does). A switch the runtime reads keeps its
+    /// own error naming it (`env_switch`, #1205).
     pub fn process() -> Self {
-        let mut environment: BTreeMap<String, String> = std::env::vars().collect();
+        let mut environment = utf8_environment(std::env::vars_os());
         if let Ok(defaults) = DEFAULTS.lock() {
             for (name, value) in defaults.iter() {
                 environment.entry(name.clone()).or_insert_with(|| value.clone());
@@ -35,6 +38,11 @@ impl Context {
         self.environment.remove(name);
         self
     }
+}
+
+/// The variables of `vars` whose name and value are both UTF-8 (#1467).
+fn utf8_environment(vars: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> BTreeMap<String, String> {
+    vars.filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))).collect()
 }
 
 type State = Context;
@@ -206,6 +214,25 @@ pub fn kill_group(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1467: a variable whose name or value is not UTF-8 is left out of a program's environment, never a panic;
+    /// the others stay, empty values included.
+    #[cfg(unix)]
+    #[test]
+    fn a_variable_that_is_not_utf8_is_left_out() {
+        use std::ffi::OsString;
+        use std::os::unix::ffi::OsStringExt;
+        let vars = vec![
+            (OsString::from("PLAIN"), OsString::from("text")),
+            (OsString::from("BAD_VALUE"), OsString::from_vec(vec![0xff])),
+            (OsString::from_vec(b"BAD\xffNAME".to_vec()), OsString::from("x")),
+            (OsString::from("EMPTY"), OsString::new()),
+        ];
+        assert_eq!(
+            utf8_environment(vars.into_iter()),
+            BTreeMap::from([("EMPTY".to_string(), String::new()), ("PLAIN".to_string(), "text".to_string())])
+        );
+    }
 
     fn context(cwd: &str, variable: &str) -> Context {
         Context { cwd: cwd.into(), environment: BTreeMap::from([(variable.to_string(), "1".to_string())]) }

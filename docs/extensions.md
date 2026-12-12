@@ -31,7 +31,8 @@ ABI 1 has no `any`: an extension native's declaration that takes or returns
 `any`, also inside an array, a map or a `Maybe`, is refused when the module is
 checked (`Extension native "opaque": parameter "value" is any, and extension
 ABI 1 has no any`, #1463); a library's export of that shape is refused when it
-is bound.
+is bound, and `okkama ext declare` refuses it with the same reason (#1467), so
+it never writes a module that does not check.
 
 Callbacks receive an `okk_call`; `call->host` is the only host table they use.
 It reads text/byte views and collections, constructs values, reads or constructs

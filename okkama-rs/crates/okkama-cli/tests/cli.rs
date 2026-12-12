@@ -4437,3 +4437,34 @@ fn contract_cells_switch_rejects_unreadable_values() {
         assert!(stderr(&output).contains("SPARROW_CORE_CONTRACT_CELLS: expected one of scan"), "{}", stderr(&output));
     }
 }
+
+/// #1467: the place of a #1350 comparison obligation is `file:line:col` on every path that reports it: a
+/// comparison through a generic object's field (`Holder<T>` holding `any`) in the root file, in a module the root
+/// imports (the place names that module's file), and a root read from stdin, under `check` and `run` alike. Never
+/// a byte range.
+#[test]
+fn a_comparison_obligation_names_file_line_and_column_on_every_path() {
+    let library = "module shelf v1.0.0;\n\nobject Holder<T> {\n    has item is T;\n    Holder(:item);\n}\n\n\
+        object Compared<T> {\n    Compared();\n    equal(a is Holder<T>, b is Holder<T>) is bool { a == b; }\n}\n";
+    let user = "\nmain() is int {\n    let bad is Compared<any> = Compared();\n    0;\n}\n";
+    let dir = std::env::temp_dir().join(format!("okkama-cli-1467-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = dir.join("root.ok");
+    std::fs::write(&root, format!("{}{user}", library.replace("module shelf v1.0.0;", "module app v1.0.0;"))).unwrap();
+    std::fs::write(dir.join("shelf.ok"), library).unwrap();
+    let main = dir.join("main.ok");
+    std::fs::write(&main, format!("module app v1.0.0;\nimport \"shelf\" take Compared;\n{user}")).unwrap();
+    for command in ["check", "run"] {
+        for (file, at) in [(&root, format!("comparison of Holder<T> at {}:10:53)", root.display())), (&main, "shelf.ok:10:53)".to_string())] {
+            let output = run(&[command, file.to_str().unwrap()]);
+            let report = stderr(&output);
+            assert_eq!(output.status.code(), Some(1), "{report}");
+            assert!(report.contains(&at), "{command} {}: {report}", file.display());
+            assert!(!report.contains("..") && !report.contains("at app:"), "{report}");
+        }
+    }
+    let source = std::fs::read(&root).unwrap();
+    let output = run_stdin(&["check", "-"], &source);
+    assert!(stderr(&output).contains("comparison of Holder<T> at <stdin>:10:53)"), "{}", stderr(&output));
+    let _ = std::fs::remove_dir_all(&dir);
+}
