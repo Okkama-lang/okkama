@@ -1280,17 +1280,27 @@ pub(crate) fn builder_learned(runtime: &mut Runtime, repr: Repr, site: u32) -> W
     runtime.heap.allocate_builder_at(repr, 0, site)
 }
 
-/// #1186: a builder without room yet (its first push): the room its site learned, bounded by the cap and the
-/// memory budget as `builder.sized`'s is. The room is a hint only: the result is the same with any room.
-fn reserve_learned(runtime: &mut Runtime, builder: Word) {
+/// #1186: a builder without room yet (its first push): the room its site learned (0: none), bounded by the cap as
+/// `builder.sized`'s is. Loads and tests only: `rt_builder_push` keeps its frame.
+#[inline]
+fn learned_room(runtime: &Runtime, builder: Word) -> usize {
     let site = runtime.heap.builder_site(builder);
     if site == 0 {
-        return;
+        return 0;
     }
-    let room = (hint_of(runtime, site) as i64).min(SIZED_LIMIT) as usize;
-    if room > 1 && !runtime.would_exceed((room as u64 + 1) * 8) {
+    (hint_of(runtime, site) as i64).min(SIZED_LIMIT) as usize
+}
+
+/// #1186: the first push of a builder whose site learned `room`, bounded by the memory budget as `builder.sized`'s
+/// is. The room is a hint only: the result is the same with any room. Out of line: the budget's registers and
+/// the second call would otherwise be saved by every push (reduce-build: +26 instructions a builder).
+#[inline(never)]
+fn push_learned(runtime: &mut Runtime, builder: Word, item: Word, room: usize) -> Word {
+    if !runtime.would_exceed((room as u64 + 1) * 8) {
         runtime.heap.builder_reserve(builder, room);
     }
+    runtime.heap.builder_push(builder, item);
+    builder
 }
 
 /// #1186: a hint entry's flag: the site's last two lengths agreed within a factor of two. Only then is the last length
@@ -1315,7 +1325,10 @@ fn hint_of(runtime: &Runtime, site: u32) -> u32 {
 }
 
 /// #1186: `site`'s builder finished with `length` elements: the next one starts with that room. Hinted room the
-/// builder did not use is counted.
+/// builder did not use is counted. Out of line, and reached by long results only (`builder_finish`): inlined, it
+/// made `builder_finish` too large for `rt_builder_finish`, and every finish paid the frame of the heap's part
+/// (reduce-build: +52 instructions an iteration).
+#[inline(never)]
 fn learn(runtime: &mut Runtime, site: u32, length: usize, capacity: usize) {
     if site == 0 {
         return;
@@ -1354,7 +1367,6 @@ fn learn(runtime: &mut Runtime, site: u32, length: usize, capacity: usize) {
 
 /// #1186: results shorter than this are not learned: a builder grows to them through a few small cells, and the
 /// table is not written for the many short builders of real code (10-app: 330 000 a repetition).
-#[cfg(feature = "jit")]
 const HINT_MIN: usize = 64;
 
 #[inline(never)]
@@ -1396,11 +1408,15 @@ pub extern "C" fn rt_builder_sized(ctx: *mut Ctx, repr: u64, count: Word) -> Wor
     word
 }
 
+#[inline]
 pub(crate) fn builder_finish(runtime: &mut Runtime, object: Word, packed: bool) -> Outcome {
     let length = runtime.heap.builder_length(object);
-    let site = runtime.heap.builder_site(object);
     let capacity = runtime.heap.builder_capacity(object);
-    learn(runtime, site, length, capacity);
+    // #1186: a short result in a builder that took no long room learns nothing (`learn`'s first rule, tested here).
+    if length >= HINT_MIN || capacity >= HINT_MIN {
+        let site = runtime.heap.builder_site(object);
+        learn(runtime, site, length, capacity);
+    }
     // An array or byte array holds at most 2^32 - 1 elements (#985): `map` or `filter` over a huge
     // range fails the program here, before the heap's length check would panic (#1033).
     if crate::heap::passes_length_limit(length) {
@@ -1438,7 +1454,10 @@ pub extern "C" fn rt_builder_push(ctx: *mut Ctx, builder: Word, item: Word) -> W
     let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
     // #1186: machine code pushes inline while there is room; a builder's first push comes here.
     if runtime.heap.builder_capacity(builder) == 0 {
-        reserve_learned(runtime, builder);
+        let room = learned_room(runtime, builder);
+        if room > 1 {
+            return push_learned(runtime, builder, item, room);
+        }
     }
     runtime.heap.builder_push(builder, item);
     builder

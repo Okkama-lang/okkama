@@ -2205,7 +2205,9 @@ impl Heap {
     /// The array of a builder's elements (at least one; the caller checked the length limit), as `repr`
     /// elements, or bytes when `packed`. The buffer becomes the array in place when its cell fits the length
     /// (the same size class, or a large cell at most an eighth bigger); otherwise the elements are copied into an
-    /// array of their own. The builder is left empty, without a buffer.
+    /// array of their own. The builder is left empty, without a buffer. Out of line: its frame is not for the
+    /// callers that never reach it (an empty builder's finish).
+    #[inline(never)]
     pub fn builder_finish(&mut self, builder: Word, packed: bool) -> Word {
         let (count, capacity, buffer) = Self::builder_parts(builder);
         debug_assert!(count > 0, "an empty builder finishes as the shared empty array");
