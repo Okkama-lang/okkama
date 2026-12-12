@@ -1,5 +1,15 @@
 # State (update at the end of every task)
 
+## #1478 batch A — feature/1478-a (2026-12-12, ready for review; base release/080)
+
+Worktree p-080-1478a, target t-080-1478a. Inline tests for std/async, fs, io, os, regex, terminal, web and net (all
+public objects named by a test of their own module), and part of db (value, statement, wire, sqlite, postgres
+credentials and TCP transport). New `tools/std/uncovered.py` (`--check` in tools/test-python.sh, unit test beside it,
+temporary allow-list `tools/std/uncovered-allow.txt`): 747 uncovered public objects before, 607 after (186 -> 47 in
+the batch's families). Left: 46 db objects (roles and pool/postgres/prepared/query/row/read need a fake connection:
+db/sqlite imports every db module, so tests there would cycle) and async/cancellation/CancellationToken (a direct
+construction is a runtime panic, not catchable).
+
 ## Release 0.8.0 (2026-12-12) — release/080
 
 The first stable release (owner: even minor = stable, odd = development; the runtime is Sparrow Tweed). Code = 0.7.10;

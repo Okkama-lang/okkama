@@ -1,6 +1,6 @@
 # Temporary allow-list of std objects without an inline test (#1478). Shrink it as tests land;
 # 'tools/std/uncovered.py --check' also fails on entries that became covered. Empty it when done.
-# --- std/http: the http writer is covering these
+# --- std/http: the http writer is covering these (empty this section when that work merges)
 http/auth/BasicAuthorization
 http/auth/BasicCredentials
 http/auth/BasicExchanging
@@ -217,7 +217,7 @@ http/xmlrpc/XmlRpcHandling
 http/xmlrpc/XmlRpcResult
 http/xmlrpc/XmlRpcSuccess
 http/xmlrpc/XmlRpcWriting
-# --- other families not in the first batch (writers B and C / later)
+# --- families not in the first three batches (mail, locale, mime, testing, ...)
 archive/entry/ArchiveEntryVisitor
 archive/limits/ArchiveBudget
 archive/metadata/ArchiveOwnership
@@ -563,5 +563,52 @@ uuid/value/Uuid
 xml/internal/events/XmlEvents
 xml/internal/events/XmlTokens
 xml/name/XmlNCName
-# --- cannot be tested in-module: a CancellationToken built directly is a runtime panic, not a catchable error; it is only made by Cancellation.cancelling()
+# --- batch A leftovers: async/db. A db role (DbConnection, Transaction, RowReading ...) needs a fake
+# connection or a server because db/sqlite imports every db module and an import cycle is refused;
+# async/cancellation/CancellationToken is refused by the runtime as a panic when built directly.
 async/cancellation/CancellationToken
+db/acquisition/DbAcquiring
+db/acquisition/DbAcquisition
+db/acquisition/PortableDbAcquiring
+db/connection/DbConnecting
+db/connection/DbConnection
+db/connection/DbExecuting
+db/pool/DbChecking
+db/pool/DbPhysical
+db/pool/DbPool
+db/pool/DbPoolState
+db/pool/DbPreparedPool
+db/pool/PoolSnapshot
+db/pool/PooledConnection
+db/pool/PooledTransaction
+db/pool/PooledTransactions
+db/postgres/PgRows
+db/postgres/PgSession
+db/postgres/PgTransaction
+db/postgres/PostgresAcquiring
+db/postgres/PostgresConnection
+db/postgres/PostgresConnector
+db/prepared/DbPreparedOpening
+db/prepared/DbPreparedTransaction
+db/prepared/DbPreparing
+db/prepared/Prepared
+db/prepared/PreparedStatement
+db/query/Query
+db/query/QueryOpening
+db/query/QueryRows
+db/read/DbMaybeReader
+db/read/DbPage
+db/read/DbPresenceReader
+db/read/RowValues
+db/row/DbColumns
+db/row/DbQuery
+db/row/DbRowData
+db/row/RowReading
+db/sqlite/SqliteFrame
+db/sqlite/SqliteSession
+db/sqlite/SqliteShape
+db/sqlite/backup/SqliteBackupMaking
+db/sqlite/blob/SqliteBlob
+db/sqlite/blob/SqliteBlobOpening
+db/sqlite/script/SqliteScripting
+db/transaction/Transaction

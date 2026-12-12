@@ -9,7 +9,7 @@ module db/statement v1.0.0;
 // SQL by default. Most code passes SQL and values to execution() and query()
 // directly.
 
-import "db/value" take DbValue, ObservedDbValue;
+import "db/value" take DbInteger, DbText, DbValue, ObservedDbValue;
 import "runtime/db" as native_db;
 import "db/error" take AffectedRowsUnknown;
 import "collections/sequence" take Sequencing;
@@ -208,4 +208,24 @@ enum InvalidExecution is Error = (invalid);
 test "statement parameters remain distinct from SQL text" {
     test.is(Statement("SELECT ?").text(), "SELECT ?");
     test.ok(!Execution().affected_known());
+}
+
+test "limits default to the documented ceilings and bound the values a statement may carry" {
+    let limits is DbLimits = DbLimits();
+    test.is(limits::Limits::values, 1024);
+    test.is(limits::Limits::bytes, 8388608);
+    test.is(limits::Limits::sql_bytes, 1048576);
+    test.throws(DbBoundaryLimit) {
+        DbLimits(values: 1025, bytes: 0, sql_bytes: 0);
+    };
+    let tight = DbLimits(values: 2, bytes: 64, sql_bytes: 64);
+    let snapshot is DbValueSnapshot = DbValueSnapshot(
+        values: [DbInteger(1), DbText("a")],
+        limits: tight
+    );
+    test.is(snapshot.values().size(), 2);
+    test.is(snapshot.cells().size(), 2);
+    test.throws(DbBoundaryLimit) {
+        DbValueSnapshot(values: [DbInteger(1), DbInteger(2), DbInteger(3)], limits: tight);
+    };
 }

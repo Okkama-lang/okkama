@@ -6,6 +6,10 @@ the session's memory; older rulings live in the commits and tickets named.
 
 ## Owner rulings of 2026-12-12 (0.7.10 / 0.8.0)
 
+- std tests (#1478, 2026-12-12): an object is covered when its name is an identifier in a `test` body of its own
+  module file (comments and strings do not count); `std/runtime/*` is exempt (inventory_std's "substrate" class);
+  checked by `tools/std/uncovered.py --check` with a temporary allow-list. Tests cannot import a module that imports
+  them (import cycles are refused): objects whose natural fixture lives upstream use runtime natives or hidden fakes.
 - Role-to-role narrowing (`let s is S = r`, r a role R) is an explicit conversion checked when it runs; the compiler
   accepts it when some object could be both and refuses it otherwise. Generic bounds are strict (#1456): a role
   argument meets a bound only by being that role.
