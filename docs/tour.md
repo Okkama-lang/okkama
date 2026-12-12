@@ -23,7 +23,7 @@ below is complete. For standalone programs see [examples](../examples/).
 
 ### Enums with payloads — and the compiler counts the cases
 
-```okkama
+```typescript
 enum Shape = (
     circle(radius is float),
     rect(width is float, height is float),
@@ -49,7 +49,7 @@ Variants are values: they compare by case and payload
 
 ### No null — absence is a type you have to open
 
-```okkama
+```typescript
 let name = user.nickname() else "anonymous";      // Maybe<string> → string, lazily
 
 let prices is %string:int = ["apple": 120];
@@ -71,7 +71,7 @@ implicitly: an empty string, `0` and `false` are present values, and
 
 ### Compact match cases
 
-```okkama
+```typescript
 let label = if stock > 0 { "in stock"; } else { "sold out"; };   // a typed if expression
 
 let text = match cache.lookup(key) { case Maybe.some(hit): hit; case Maybe.none: "miss"; };
@@ -92,7 +92,7 @@ must agree — no implicit common type, no truthiness.
 
 ### Errors are enums — catch by case, recover with `try?`
 
-```okkama
+```typescript
 enum DbError is Error = (
     connection(host is string),
     query(sql is string, code is int),
@@ -117,7 +117,7 @@ A thrown value of the right type but another case falls through to the next
 
 ### Immutable objects and successors
 
-```okkama
+```typescript
 object Bottle {
     has opened is bool = false;
     Bottle();
@@ -141,7 +141,7 @@ roles they give [state views](#state-views--typestate-without-new-syntax).
 <details>
 <summary><b>Object capabilities (`cap`): computed consumer contracts</b></summary>
 
-```okkama
+```typescript
 object Customer {
     has given_name, family_name is string;
     Customer(:given_name, :family_name);
@@ -169,7 +169,7 @@ and Capabilities 0.0.1 guide.
 <details>
 <summary><b>Roles: contracts that ship their own test double</b></summary>
 
-```okkama
+```typescript
 role Package {
     open() is ^Package;
     is_open() is bool;
@@ -207,7 +207,7 @@ See the role example and
 <details>
 <summary><b>Functional collections — eager, immutable, deterministic</b></summary>
 
-```okkama
+```typescript
 let total = [0, 2..=4, 9]                     // ranges expand in literals
     .filter() -> value { value.greater(1); }
     .map()    -> value { value * 2; }
@@ -219,7 +219,7 @@ let total = [0, 2..=4, 9]                     // ranges expand in literals
 <details>
 <summary><b>Anonymous actions — object-shaped lexical computations</b></summary>
 
-```okkama
+```typescript
 object Apply {
     has input is int;
     Apply(:input);
@@ -247,7 +247,7 @@ See anonymous actions and action types for the full syntax.
 
 Illustrative cleanup fragment: `File` and `report` are application-defined resources.
 
-```okkama
+```typescript
 {
     let file = File(path: "data.txt");
     defer report.flush();       // LIFO, on scope exit
@@ -263,7 +263,7 @@ guarded by `if (status == ...)` checks at runtime. In Okkama the existing
 pieces — **roles**, **successors** and **enums** — compose into a typestate
 pattern where an invalid transition simply does not type-check.
 
-```okkama
+```typescript
 module payments;
 
 // 1. One role per state: a state exposes only what is valid in it.

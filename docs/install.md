@@ -71,7 +71,7 @@ Replace `src/main.ok` with the following complete program. The module has no
 version here: Blade takes it from `blade.toml`.
 `main() is int` is the entry point; its result is the process exit status.
 
-```okkama
+```typescript
 module hello;
 
 import "io/stdout" take Stdout;
