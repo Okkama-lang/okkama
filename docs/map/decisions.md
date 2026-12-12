@@ -184,6 +184,37 @@ the session's memory; older rulings live in the commits and tickets named.
 - A callee that fails to compile or define is left out of the batch and fails at its own first call.
 - `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) stays off by default until the coordinator's quiet-window
   ladder A/B; `Jit`'s size is kept (state boxed) so the default-off merge needs no micro A/B.
+## Large `@byte` without a copy on the VM thread: `okk_extras` revision 2 (#1300, 2026-12-12; owner D-1300 a, design Fable's 0710 note §13c)
+
+- Five entries, signatures as §13c: `bytes_retain`/`bytes_release` (a retained view), `bytes_alloc`/`bytes_finish`/
+  `bytes_discard` (a block the host allocates and adopts). Large values only (more than 1016 bytes: no small cell);
+  no adoption of a foreign buffer. Checked mode answers UNSUPPORTED for `bytes_retain` (the copy path).
+- Heap (`heap.rs`): `pin_bytes` keeps `(address, Arc<BytePin>)` in `pins`, roots of every collection while held;
+  released pins leave the list at the next collection (the safepoint). `Heap::drop` moves a held pin's block out of
+  `large` into the pin, which frees it at release, so a detached execute never reads freed memory. `ByteBlock` is a
+  raw `Block` of the large-array layout from the global allocator; `adopt_bytes` writes the header, zeroes the
+  padding, shrinks the block (realloc, as `take_large_buffer`) and gives it to `adopt_large`; a small `used` is
+  copied. No `@byte` reader changed.
+- Memory: a pinned value stays live heap memory; a block counts when finished (`preflight` checks the budget there).
+  `--stats` reports `extension @byte bytes pinned`. `RANGE` past 4 GiB or on allocation failure in `bytes_alloc`.
+- `OKKAMA_EXT_BYTES_VIEW=0` (default on) offers the five entries null (the old-host path, one binary).
+  The extras table is now built once from both switches (`native_ext::extras`).
+- Counts: devtrace `extension byte copies on the VM thread` / `extension bytes copied on the VM thread`: host
+  copies, `bytes_new`, and views an async `prepare` reads (its job copies them).
+- Naming (owner, 2026-12-12): `HeldBytes` (the retained argument view) and `HostBytes` (the host-allocated result
+  block), names without collisions; the SDK stays compatible as 0.1.1. Fable's guards: `extension!` refuses a
+  state named `HeldBytes`/`HostBytes` ("belongs to okkama_ext since 0.1.1"); the macros accept the two only bare
+  or as `okkama_ext::Name` and refuse other paths ending in those names. `Bytes` is free again (the #1205 alias
+  test is back to `type Bytes`).
+- SDK: `HeldBytes` (argument; `Arc`-shared; releases on the last drop; `is_view`) and `HostBytes` (result; fixed capacity;
+  host block or `Vec`; discards on drop; `is_host_block`). Fable's review: `HostBytes` falls back to a `Vec` only on
+  `OKK_UNSUPPORTED` or without the entries; `OKK_RANGE` (no memory, past 4 GiB) is `try_with_capacity`'s
+  `HostBytesError` and `with_capacity`'s panic, which fails the call (`OKK_PANIC`), never a second allocation of the
+  same size (a Rust allocation failure aborts the process). `&[u8]` and `Vec<u8>` unchanged. The macros map both
+  names to `@byte` (guarded as above).
+- Tests' extras tables no longer list fields by hand (`..zeroed()`, offsets after `size_of::<okk_extras>()`), so a
+  new revision does not break them.
+
 ## Cancellation notification: `okk_extras` revision 1 (#1289, 2026-12-12; owner D-1289 a, design Fable's 0710 note §13b)
 
 - Entries `cancel_watch(cancel, notify, data)` and `cancel_unwatch(cancel)`, signatures and comments as §13b, with a

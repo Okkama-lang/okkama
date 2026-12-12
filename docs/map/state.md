@@ -265,6 +265,26 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+## #1300 large `@byte` without a copy — feature/1300 from feature/1289 (2026-12-12)
+
+Worktree p-0710-1300, target t-0710-1300. Revision 2 of `okk_extras` (§13c): retained view + adopted block.
+
+- Heap pins (roots, released at the next collection, handed to the pin at `Heap::drop`), `ByteBlock`/`adopt_bytes`;
+  host entries in `native_ext/values.rs`; SDK `HeldBytes`/`HostBytes` (owner's names; guarded in the macros); switch `OKKAMA_EXT_BYTES_VIEW=0`.
+- Proof (counts, okkama-cli `rust_large_bytes_cross_without_a_copy_with_the_new_types`, both engines): 68 MiB
+  result + the same value as an argument: new types 0 copies / 0 bytes on the VM thread; old types 2 / 136 MiB;
+  switch off 2 / 136 MiB; checked mode 3 / 204 MiB (every view copied), same values.
+- Host tests: pin survives collections (mutation "no root" fails), released pin unrooted, runtime dropped while
+  execute reads a pin (mutation "no hand-over" fails/crashes), adopted block = `allocate_bytes` for every padding.
+- Instructions (release host, debug sample extension, `/usr/bin/time -l`, median of 5 after a discarded run,
+  under the bench lock): 68 MiB result + argument with the new types 17 104.4 M, the same binary with
+  `OKKAMA_EXT_BYTES_VIEW=0` 17 158.9 M (−54.6 M, the two copies; base-against-base spread ±2 M).
+- Sanity only (shared machine): a 1 ms ticker's longest gap around a 48 MiB probe and a 68 MiB result: 2.8–3.5 ms
+  with the view and block (the ticker's own baseline), 5.9–8.3 ms with the copies. The quiet-window figure is the
+  coordinator's.
+- Cross-version: released v0.7.9 runs the new-SDK sample on the copy path (`is_view` false); this host runs an
+  extension built against crates.io okkama-ext 0.1.0 unchanged, both engines.
+
 ## #1289 cancellation notification — feature/1289 from feature/1321 (2026-12-12)
 
 Worktree p-0710-1289, target t-0710-1289. Revision 1 of `okk_extras`: `cancel_watch`/`cancel_unwatch` (§13b).

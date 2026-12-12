@@ -140,6 +140,29 @@ impl Write for &[u8] {
         Ok(out)
     }
 }
+// #1300: a retained view when the host offers one, a copy otherwise.
+impl Read for crate::HeldBytes {
+    fn read(c: &Call, slot: okk_slot) -> Result<Self, u32> {
+        match crate::HeldBytes::retain(c.raw, slot)? {
+            Some(view) => Ok(view),
+            None => Ok(crate::HeldBytes::copied(c.bytes(slot)?.to_vec())),
+        }
+    }
+}
+// #1300: the host adopts its block; a vector is copied as `Vec<u8>` is.
+impl Write for crate::HostBytes {
+    fn write(self, c: &Call) -> Result<okk_slot, u32> {
+        match self.take() {
+            Ok((block, len)) => {
+                let finish = crate::extras::get::<crate::bytes::BytesFinish>().expect("the host's table does not change");
+                let mut out = okk_slot::default();
+                status(unsafe { finish(c.raw, block, len, &mut out) })?;
+                Ok(out)
+            }
+            Err(vec) => vec.as_slice().write(c),
+        }
+    }
+}
 impl<T: Read> Read for Vec<T> {
     fn read(c: &Call, s: okk_slot) -> Result<Self, u32> { T::read_vec(c, s) }
 }

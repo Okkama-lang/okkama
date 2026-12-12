@@ -718,6 +718,8 @@ impl Runtime {
             ("builder large buffer bytes moved".to_string(), heap.large_bytes_moved),
             ("builder hinted room unused, elements".to_string(), heap.hinted_unused),
             ("heap liveness map, peak bytes".to_string(), heap.peaks.liveness_bytes as u64),
+            // #1300: large @byte values extensions hold pinned for their jobs at the end of the run.
+            ("extension @byte bytes pinned".to_string(), heap.pinned_bytes as u64),
         ];
         #[cfg(feature = "jit")]
         let helpers = self.jit.helper_calls();

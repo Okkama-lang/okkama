@@ -485,6 +485,9 @@ struct Page {
 pub(crate) struct Block {
     base: Word,
     words: usize,
+    /// #1300: a large `@byte` array's pin while an extension holds it (`Heap::pin_bytes`). Kept on the block, not
+    /// in a list of the heap's own: the heap sits in `Runtime`'s hot part, whose size is pinned.
+    pin: Option<std::sync::Arc<BytePin>>,
 }
 
 impl Block {
@@ -502,7 +505,30 @@ impl Block {
             std::alloc::handle_alloc_error(layout);
         }
         // The cast exposes the allocation's provenance: every access goes through this integer address.
-        Self { base: pointer as Word, words }
+        Self { base: pointer as Word, words, pin: None }
+    }
+
+    /// `words` uninitialised words, or `None` when the allocator has no memory (#1300: an extension's request).
+    pub(crate) fn try_new(words: usize) -> Option<Self> {
+        if words == 0 { return None; }
+        let layout = std::alloc::Layout::array::<u64>(words).ok()?;
+        // SAFETY: a non-zero layout.
+        let pointer = unsafe { std::alloc::alloc(layout) };
+        (!pointer.is_null()).then(|| Self { base: pointer as Word, words, pin: None })
+    }
+
+    /// Shrink to `words` (at most its length) words, in place or by one move; the first `words` are kept.
+    pub(crate) fn shrink(&mut self, words: usize) {
+        assert!(words > 0 && words <= self.words, "a block shrinks");
+        if words == self.words { return; }
+        let size = Self::layout(words).size();
+        // SAFETY: allocated with `layout(self.words)`; a non-zero smaller size.
+        let moved = unsafe { std::alloc::realloc(self.base as *mut u8, Self::layout(self.words), size) };
+        if moved.is_null() {
+            std::alloc::handle_alloc_error(Self::layout(words));
+        }
+        self.base = moved as Word;
+        self.words = words;
     }
 
     /// Take over a raw allocation of `words` words.
@@ -510,7 +536,7 @@ impl Block {
     /// `base` came from the global allocator with `Layout::array::<u64>(words)`, and nothing else frees it.
     unsafe fn from_raw(base: Word, words: usize) -> Self {
         debug_assert!(words > 0 && base != 0 && base.is_multiple_of(8));
-        Self { base, words }
+        Self { base, words, pin: None }
     }
 
     fn as_ptr(&self) -> *const u64 {
@@ -605,6 +631,8 @@ pub struct HeapStats {
     pub large_moves: u64,
     pub large_bytes_moved: u64,
     pub hinted_unused: u64,
+    /// #1300: bytes of the large `@byte` values extensions hold pinned now (retained views for jobs).
+    pub pinned_bytes: usize,
 }
 
 /// #1185: the most memory each part of the heap held at once, for `--stats`: with the process's footprint they
@@ -638,6 +666,52 @@ pub(crate) struct HeapMemory {
     large_moves: u64,
     large_bytes_moved: u64,
     pub(crate) hinted_unused: u64,
+}
+
+/// #1300: the extensions' retained views of one large packed `@byte` (`bytes_retain`), counted. While one is held
+/// the heap keeps the array as a root; `release` (any thread, once per view) ends one, and after the last the heap
+/// drops the pin at the next collection. When the heap is dropped with a view still held, the array's block moves
+/// into the pin, which frees it at the last `release`: a job that outlives its runtime never reads freed memory.
+#[derive(Debug, Default)]
+pub struct BytePin { state: std::sync::Mutex<PinState> }
+#[derive(Debug, Default)]
+struct PinState { holders: usize, owned: Option<Block> }
+impl BytePin {
+    fn lock(&self) -> std::sync::MutexGuard<'_, PinState> { self.state.lock().unwrap_or_else(|e| e.into_inner()) }
+    /// Ends one view: its bytes may not be read after it. After the last, frees the block if the heap is gone.
+    pub fn release(&self) {
+        let owned = {
+            let mut state = self.lock();
+            state.holders = state.holders.saturating_sub(1);
+            if state.holders == 0 { state.owned.take() } else { None }
+        };
+        drop(owned);
+    }
+    pub fn is_released(&self) -> bool { self.lock().holders == 0 }
+    /// The pin owns its array's block (its heap was dropped while it was held), for tests.
+    pub fn owns_block(&self) -> bool { self.lock().owned.is_some() }
+}
+
+/// #1300: a block an extension writes on any thread and the heap later adopts as a large packed `@byte`
+/// (`bytes_alloc`, `bytes_finish`): the layout of a large array cell (header word, then bytes), from the global
+/// allocator, outside the heap until adopted. Dropping it frees it (`bytes_discard`).
+#[derive(Debug)]
+pub struct ByteBlock { memory: Block, capacity: usize }
+impl ByteBlock {
+    /// A writable block for `capacity` bytes, if that is a large array; `None` for a small one (copy it with
+    /// `allocate_bytes`), past the length limit, or when the allocator has no memory.
+    pub fn new(capacity: usize) -> Option<Self> {
+        if capacity > u32::MAX as usize { return None; }
+        let words = 1 + capacity.div_ceil(8);
+        Heap::class_of(words).is_none().then_some(())?;
+        let memory = Block::try_new(words)?;
+        Some(Self { memory, capacity })
+    }
+    pub fn capacity(&self) -> usize { self.capacity }
+    /// Whether `len` bytes make a large array (a block); a small one is copied into a cell.
+    pub fn is_large(len: usize) -> bool { Heap::class_of(1 + len.div_ceil(8)).is_none() }
+    /// Where the bytes go: `capacity` bytes, uninitialised until written.
+    pub fn data(&mut self) -> *mut u8 { self.memory.as_mut_ptr().cast::<u8>().wrapping_add(8) }
 }
 
 #[derive(Debug)]
@@ -1062,6 +1136,7 @@ impl Heap {
             large_moves: self.memory.large_moves,
             large_bytes_moved: self.memory.large_bytes_moved,
             hinted_unused: self.memory.hinted_unused,
+            pinned_bytes: self.pinned_bytes(),
         }
     }
 
@@ -1095,6 +1170,62 @@ impl Heap {
     /// #1186: is `array` marked [`SMALLS`]?
     pub fn is_smalls(&self, array: Word) -> bool {
         self.header_of(array) & SMALLS != 0
+    }
+
+    // ---- #1300: retained views and adopted blocks of large `@byte` values ----
+
+    /// Pin a large packed byte array for an extension's job: it stays a root until the pin is released, and its
+    /// bytes stay where they are (arrays never move, and a `@byte` is immutable). `None` for a small or unpacked
+    /// array, which the caller copies.
+    pub fn pin_bytes(&mut self, array: Word) -> Option<std::sync::Arc<BytePin>> {
+        let header = self.header_of(array);
+        if kind(header) != ARRAY || header & PACKED == 0 { return None; }
+        let words = 1 + (payload(header) as usize).div_ceil(8);
+        if Self::class_of(words).is_some() { return None; }
+        let block = self.large.iter_mut().find(|block| block.base == array)?;
+        // One pin per array, counting its views; a pin whose views all ended is replaced.
+        let pin = match &block.pin {
+            Some(pin) if !pin.is_released() => pin.clone(),
+            _ => block.pin.insert(std::sync::Arc::default()).clone(),
+        };
+        pin.lock().holders += 1;
+        okkama_devtrace::count!("runtime", "extension bytes pinned", payload(header));
+        Some(pin)
+    }
+
+    /// The bytes of the arrays pinned and not released.
+    pub fn pinned_bytes(&self) -> usize {
+        self.large.iter().filter(|block| block.pin.as_ref().is_some_and(|pin| !pin.is_released()))
+            .map(|block| payload(block.header() & !MARK) as usize).sum()
+    }
+
+    /// Pinned arrays now (released ones included until the next collection drops them), for tests.
+    pub fn pins(&self) -> usize { self.large.iter().filter(|block| block.pin.is_some()).count() }
+
+    /// Adopt `used` bytes of a written block as a `@byte`, without copying a large one: the block shrinks to the
+    /// array's size (in place, or it moves once) and joins the large objects, as a finished builder buffer does.
+    /// A small `used` is copied into a cell and the block freed. Panics if `used` exceeds the block's capacity.
+    pub fn adopt_bytes(&mut self, block: ByteBlock, used: usize) -> Word {
+        let ByteBlock { mut memory, capacity } = block;
+        assert!(used <= capacity, "more bytes than the block holds");
+        let words = 1 + used.div_ceil(8);
+        if Self::class_of(words).is_some() {
+            // SAFETY: the extension wrote the first `used` bytes.
+            let bytes = unsafe { std::slice::from_raw_parts(memory.as_mut_ptr().cast::<u8>().add(8), used) };
+            return self.allocate_bytes(bytes);
+        }
+        self.counted("bytes", 0, words);
+        okkama_devtrace::count!("runtime", "heap words allocated", words);
+        memory.shrink(words);
+        let base = memory.as_mut_ptr();
+        // SAFETY: `words` words: the header, the bytes the extension wrote, and the padding after them, zeroed as
+        // `allocate_large_bytes` zeroes it (bytes used..8 * (words - 1) of the last word).
+        unsafe {
+            base.write(header(ARRAY, Repr::Raw, length(used)) | PACKED);
+            let end = base.cast::<u8>().add(8 + used);
+            std::ptr::write_bytes(end, 0, 8 * words - 8 - used);
+        }
+        self.adopt_large(memory)
     }
 
     /// Uninitialized storage of `words` words (header included); the caller
@@ -2664,6 +2795,13 @@ impl Heap {
         // An object is marked when it is queued, not when it is traced
         // (#438): one shared by many edges enters the worklist once.
         let roots_span = okkama_devtrace::span!("gc", "mark roots");
+        // #1300: a collection is a safepoint: released pins stop being roots here; held ones are roots.
+        for block in &mut self.large {
+            let Some(pin) = &block.pin else { continue };
+            if pin.is_released() { block.pin = None; continue; }
+            // SAFETY: a pinned array is a live large object (it was a root since it was pinned).
+            unsafe { mark_and_queue(block.base, &mut marker) };
+        }
         roots(&mut |word, repr| {
             if let Some(pointer) = repr.pointer(word) {
                 // SAFETY: a root is a live object pointer.
@@ -3395,6 +3533,19 @@ impl Canonical {
 
 impl Drop for Heap {
     fn drop(&mut self) {
+        // #1300: a job may still read a pinned array (its execute is detached at teardown): the array's block
+        // moves into its pin, which frees it at release, instead of being freed with the heap.
+        let mut index = 0;
+        while index < self.large.len() {
+            let held = self.large[index].pin.take().filter(|pin| !pin.is_released());
+            let Some(pin) = held else { index += 1; continue };
+            let mut state = pin.lock();
+            if state.holders == 0 { index += 1; continue; }
+            let block = self.large.swap_remove(index);
+            self.large_bytes -= block.len() * 8;
+            okkama_devtrace::count!("runtime", "extension pinned blocks handed over", 1);
+            state.owned = Some(block);
+        }
         // Terminal teardown (including STOP/host drop) does not promise language cleanup.
         // Only collection of a running heap checks lost ownership roots.
         // Release Rust data of every remaining object, the shared instances' too (#1168).
@@ -3478,6 +3629,88 @@ mod tests {
             heap.allocate(64);
         }
         assert!(heap.allocated >= COLLECTION_FLOOR);
+    }
+
+    /// #1300: a large length that Miri can afford.
+    fn pin_length() -> usize { if cfg!(miri) { SMALL_CLASS_LIMIT * 8 + 1029 } else { (1 << 20) + 3 } }
+
+    /// #1300: a pinned array is a root of every collection while its pin is held, also when nothing else reaches
+    /// it; a released pin stops being one at the next collection, which then frees the array.
+    #[test]
+    fn heap_pin_1300_roots_the_array_until_released() {
+        let mut heap = Heap::new(layouts());
+        let data = pattern(pin_length());
+        let array = heap.allocate_bytes(&data);
+        let pin = heap.pin_bytes(array).expect("a large flat @byte pins");
+        assert_eq!(heap.stats().pinned_bytes, data.len());
+        for _ in 0..3 {
+            heap.collect(|_| {});
+            assert_eq!(heap.stats().large, 1, "the pinned array survives a collection without other roots");
+            assert_eq!(heap.bytes(array), &data[..]);
+        }
+        // A second view of the same array: one pin, two holders; the array stays pinned until both end.
+        let second = heap.pin_bytes(array).unwrap();
+        assert!(std::sync::Arc::ptr_eq(&pin, &second) && heap.pins() == 1);
+        pin.release();
+        assert_eq!(heap.stats().pinned_bytes, data.len(), "one view still held");
+        heap.collect(|_| {});
+        assert_eq!(heap.stats().large, 1);
+        second.release();
+        assert_eq!((heap.pins(), heap.stats().pinned_bytes), (1, 0), "dropped from the roots at the next collection");
+        heap.collect(|_| {});
+        assert_eq!((heap.pins(), heap.stats().large), (0, 0));
+        // Small and unpacked arrays are not pinned: their callers copy.
+        let small = heap.allocate_bytes(&pattern(16));
+        assert!(heap.pin_bytes(small).is_none());
+        let unpacked = heap.allocate_array(Repr::Raw, &vec![1; SMALL_CLASS_LIMIT + 8]);
+        assert!(heap.pin_bytes(unpacked).is_none());
+    }
+
+    /// #1300: the heap dropped while a pin is held (a detached execute still reads it) hands the array's block to
+    /// the pin; the bytes stay readable, and the release frees them. A pin released first is freed with the heap.
+    #[test]
+    fn heap_pin_1300_outlives_the_heap() {
+        let mut heap = Heap::new(layouts());
+        let data = pattern(pin_length());
+        let array = heap.allocate_bytes(&data);
+        let held = heap.pin_bytes(array).unwrap();
+        let other = heap.allocate_bytes(&data);
+        let released = heap.pin_bytes(other).unwrap();
+        released.release();
+        drop(heap);
+        assert!(held.owns_block() && !released.owns_block());
+        // SAFETY: the pin owns the block: its bytes are where they were.
+        assert_eq!(unsafe { std::slice::from_raw_parts((array + 8) as *const u8, data.len()) }, &data[..]);
+        held.release();
+        assert!(!held.owns_block());
+    }
+
+    /// #1300: an adopted block is the array `allocate_bytes` makes of the same bytes, for every padding and for a
+    /// `used` below the capacity (the block shrinks); a small `used` is copied into a cell. A dropped block is
+    /// freed (discard).
+    #[test]
+    fn heap_adopt_1300_matches_allocate_bytes() {
+        let mut heap = Heap::new(layouts());
+        assert!(ByteBlock::new(64).is_none() && !ByteBlock::is_large(64), "a small block is refused");
+        assert!(ByteBlock::new(u32::MAX as usize + 1).is_none(), "past the length limit");
+        for capacity in large_lengths() {
+            for used in [capacity, capacity - 3, SMALL_CLASS_LIMIT * 8 + 1, 100, 0].into_iter().filter(|&u| u <= capacity) {
+                let data = pattern(used);
+                dirty(capacity);
+                let mut block = ByteBlock::new(capacity).expect("a large block");
+                assert_eq!(block.capacity(), capacity);
+                // SAFETY: `used` <= capacity bytes of the block.
+                unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), block.data(), used) };
+                let adopted = heap.adopt_bytes(block, used);
+                let copied = heap.allocate_bytes(&data);
+                assert_eq!(heap.header_of(adopted), heap.header_of(copied), "{capacity} {used}");
+                assert_eq!(heap.bytes(adopted), heap.bytes(copied));
+                assert!(padding_is_zero(&heap, adopted), "{capacity} {used}");
+            }
+            drop(ByteBlock::new(capacity).unwrap());
+        }
+        heap.collect(|_| {});
+        assert_eq!(heap.stats().large, 0);
     }
 
     /// #1326: test bytes never 0 or 0xFF, so a byte the copy missed shows up whether it reads as fresh (zero) or
