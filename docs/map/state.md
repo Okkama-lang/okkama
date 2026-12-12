@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## Release 0.7.10 (2026-12-12) — release/0710
+
+The last engineering release before 0.8.0 (the first stable). Runtime and performance board (#457, #1173, #1183–#1186,
+#1222, #1289, #1300, #1321, #1396, #1404, #1442–#1448, #7 investigation, #1182 behind SEAL=early), CI timeouts and GC
+stress split (#1449), and the fixes found while the books were synced for 0.8.0 (#1454–#1467). Micro A/B against 0.7.9:
+geomean −0.25%; map-literal-12 stack placement → #1452; switch defaults → #1453; toolchain A/B → #1172 (Hotfixes TBD).
+Version 0.7.10; Bible rebuilt with okkama 0.7.10. Next: 0.8.0 from docs/readme-080 (documentation only).
+
 ## #1467 — feature/1467 (2026-12-12, ready for review; base release/0710 b1ad20e47)
 
 Worktree p-0710-1467, target t-0710-1467. Rules in decisions.md (top).

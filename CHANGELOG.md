@@ -6,6 +6,146 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.7.10] — 2026-12-12
+
+Okkama 0.7.10 is a runtime and performance release. Native extensions get an optional table of host extras
+beyond ABI 1: cancellation is told to the extension by the host, and large `@byte` values cross the boundary
+without a copy on the VM thread (SDK 0.1.1). The collector and the ownership walks skip what can hold nothing:
+int arrays of small values are collector leaves, and a container that can reach no resource is marked so for
+good. Float arithmetic tests finiteness once per group, the end of a run no longer walks deep await chains
+quadratically, and the shipped macOS executables start faster with chained fixups. It also carries the fixes
+found while the books were checked against the code for 0.8.0: a generic bound now holds for role arguments,
+every std object that uses time takes the caller's clock, and a dozen diagnostics and tools say what they mean.
+Every figure below is a count (instructions retired, allocations, bytes); times are in the release report.
+
+### Breaking
+
+- Platform: the macOS executables (`okkama`, `sparrow`, `blade`) need macOS 12.0 or later, on arm64 and x86_64;
+  they were built for 11.0. They link with chained fixups, which cut the dynamic loader's work before `main`:
+  `okkama --version` 33.30 M → 28.15 M instructions (−15.5%), `sparrow --version` 31.92 M → 27.65 M (−13.4%),
+  medians of 51 runs. `tools/package.sh` refuses a macOS executable without them (#1173). Only the three CLI
+  executables take the 12.0 target; Cargo's host tools build as before (#1446).
+- Language: a generic bound is a promise about every value of the type argument. A role argument meets a bound
+  only by being that role; that some object does both roles no longer lets a value of one pass where the other
+  is required, which compiled and then failed at run time (#1456). Narrowing a role to another role by a typed
+  binding stays an explicit conversion, checked when it runs.
+- std: every object that waits, measures or checks a date takes its clock from the caller, as the last named
+  parameter `clock is Timing = SystemClock()`: `Port`, `TcpConnecting`, TLS, the HTTP/1 and HTTP/2 sessions and
+  openers, `WebApplication`, `StaticFiles`, `Files`, `FileReply` and PostgreSQL join the HTTP client, the cookie jar
+  and the sessions; a test drives them with one manual clock (#1460). The positional order of `StaticFiles`
+  changed: pass `clock:` by name.
+
+### Added
+
+- Extensions: an optional table of host extras beyond ABI 1. A host that has it (0.7.10 and later) passes it
+  to an extension's optional `okkama_extension_attach` export once, before any other callback; an older host
+  never calls it, and ABI 1 itself is unchanged, byte for byte. Revisions only ever append entries
+  (`OKK_EXTRAS_REVISION`, `okk_extras` in `okkama_ext.h`) (#1321).
+- Extensions: extras revision 1, cancellation notification (`cancel_watch`/`cancel_unwatch`). A blocking native
+  stuck in a system call learns of a cancellation from the host, at once on a task cancellation or teardown and
+  within 2 ms on a run interruption, instead of polling `okk_cancel` from a watcher thread per call: the
+  frozen-socket sample is released by `future.cancel()` and `Within(…)` with 0 SDK watcher threads and 2 host
+  registrations (1 watcher thread before). `OKKAMA_EXT_CANCEL_WATCH=0` offers the entries null (#1289).
+- Extensions: extras revision 2, large `@byte` values without a copy on the VM thread: a retained view of an
+  argument for the whole call, and a block the host allocates and adopts as the result. A 68 MiB result with the
+  same value as an argument: 0 copies on the VM thread instead of 2 (136 MiB), 54.6 M fewer instructions;
+  checked mode still copies every view. `OKKAMA_EXT_BYTES_VIEW=0` turns it off (#1300).
+- `--stats`: `machine code, committed bytes` (#457); `heap pages, peak bytes`, `heap empty pages kept, peak`,
+  `heap large objects, peak bytes`, `heap mark work list, peak bytes`, `heap liveness map, peak bytes` (#1185);
+  elements traced and scanned for smalls, arrays marked small, large builder buffers moved and their bytes, hinted
+  room unused (#1186); `end walk steps` (#1396).
+- Tools: `tools/profile/macos-startup*`, an instruction counter for the cost of a process before `main` (#1173);
+  `bench/jit-pages/`, machine code against committed pages per program (#457); `bench/blocking/`, the counts of
+  blocking native work (#7, investigation only: no change to how such work runs).
+- A/B switches, off by default: `SPARROW_CORE_CODE_BATCH=callees|page`, which finalizes a first-called function
+  with up to 16 small callees in the room left on its last code page (#457).
+- SDK 0.1.1 (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`): `okkama_ext::extras`, the host's
+  cancellation notification for `Cancel::on_cancel`/`fd`/`wait`, `HeldBytes` and `HostBytes` (#1321, #1289,
+  #1300). An extension built with it still loads on Okkama 0.6.8–0.7.9 and keeps the 0.1.0 behaviour there.
+- A/B switches, off by default: `SPARROW_CORE_SEAL=early` seals JIT blocks once their last predecessor is
+  emitted, so loop-invariant roots stop going through loop-header parameters: steady instructions 06 −13.8%,
+  02 −7.5%, 07 −6.9%, 10 −3.9%, 08-roles −0.8%, cold CLI start +1.07% (#1182). `SPARROW_CORE_CHEAP_CODEGEN=300`
+  and `SPARROW_CORE_REUSE_CONTEXTS=1` for short CLI programs (#1404). Their defaults wait for a ladder A/B
+  (#1453).
+- Language: `Maybe.none == m` takes its type from the right operand, as `m == Maybe.none` does from the left
+  (#1457). A map key's type may cycle through an object and a variant whose recursion ends, such as a linked
+  chain of stops (#1461).
+
+### Changed
+
+- Runtime: int arrays whose elements are all small are collector leaves, found when first marked or made so at
+  birth (slices, flat concatenation, sorts, `removed`/`replaced`). Builders learn the length of their call site and
+  take that room at the first push. 06-collections, 20 repetitions: elements traced 8 496 920 → 146 558,
+  collections 50 → 41, large buffers moved 1 060 → 106 (104 MB → 10 MB); steady instructions −2.9%, every other
+  ladder program within ±0.25%. On by default; `SPARROW_CORE_SMALLS=0` and `SPARROW_CORE_BUILDER_HINTS=0` turn
+  them off (#1186).
+- Runtime: a container that can reach no resource identity is marked inert for good: ownership walks skip it,
+  and it needs no structure-index entry or watch. It is set where a walk finds nothing to index and at birth
+  (slices, concatenation, `map.new` and `map.merge` of such parts, the shared empty values). 11-ownership per
+  repetition: walks 1 210 → 940, walk steps 6 642 → 6 372, summaries inherited 2 999 → 2 099, steady
+  instructions 75.36 M → 71.02 M (−5.8%); destroy traces are unchanged. `SPARROW_CORE_INERT=0` turns it off (#1183).
+- Runtime: a new object whose fields hold only inert containers (an empty array, an empty map, a slice of an
+  inert array) gets no resource identity, the same on both engines; message pins and lent values skip inert
+  containers too. Destroys happen in the same order; only the identities' numbering changes (#1444).
+- JIT: a group of checked float operations tests finiteness once, at its results that leave the group, and
+  replays the group exactly in a cold path when the test fails. 03-float steady instructions −37.5% (cold
+  −19.8%); its general version −28.5% (`Mandel.escape` 92 bytes larger). Failures are reported at the same
+  operation with the same text. On by default (`SPARROW_CORE_FLOAT_GROUPS=sinks`; `0` and `all` for A/B) (#1184).
+- Runtime: the walk at the end of a run remembers the frames it proved for one epoch, so an await chain of depth
+  d costs O(d) instead of O(d²): 16 000 deep, end walk steps 128.1 M → 32 008, instructions 6 316 M → 1 702 M;
+  the ladder within ±0.35%. `SPARROW_CORE_END_MEMO=0` restores the old walk (#1396).
+- Runtime: marking takes long arrays and builder buffers 256 elements at a time, and a compiled unit drops its
+  Cranelift context right after code generation. Peak footprint: bench/startup cli.ok 27.26 → 19.56 MB,
+  08-roles 19.33 → 15.94 MB, 06-collections 19.92 → 18.02 MB, 10-app 15.14 → 13.30 MB, 11-ownership 19.61 →
+  17.84 MB; 04-bigint +0.18 MB. On by default; `SPARROW_CORE_MARK_SLICES=0` and `SPARROW_CORE_KEEP_UNIT_CONTEXT=1`
+  turn them off (#1185).
+- Runtime: a string or big-integer literal is one heap value per instruction per runtime, shared by every inline
+  site, closure entry and recompile, on both engines: 8 callers × 12 inline sites of one literal allocate 203 runtime
+  strings instead of 298 (#1222).
+- JIT: speculative compilation no longer compiles the function being compiled again when a callee calls it back
+  (mutual recursion): one compile fewer per such cycle (#1442).
+- std: SQLite requests carry their operation in the job itself, and integers bind and read without temporary
+  decimal strings: −4.26% allocations per prepared point query (141.3 → 135.3 Rust requests). On by default;
+  `SPARROW_CORE_SQLITE_COMPACT_JOBS=0` and `SPARROW_CORE_SQLITE_INTEGER_WIDTH=0` turn them off (#1447).
+- CI: every job has a timeout, and t/ under GC stress on the interpreter is its own parallel Wave job (#1449).
+
+- Runtime: speculative compilation skips units that would be stale on arrival and calls that lie only on a
+  path to a throw, and holds a unit's closure entries until it is installed; contracts count a value's cells
+  once; std's `cli/command` compiles only the option checks a program uses. A short CLI program: −12.3%
+  instructions (−13.2% without the compile worker), footprint 18.1 → 16.0 MiB (#1404).
+- Tools: the toolchain preparation for Rust 1.100.1: clippy-clean on 1.100.1 and 1.97.1, the stamp of
+  `tools/gate` follows Cargo 1.100's layout, and the runtime's 25 `char` calls that read std's Unicode tables are
+  audited for Unicode 18. The pin stays at 1.97.1 (#1172).
+
+### Fixed
+
+- Extensions: a library loaded through a hard link (or named twice by different paths) is the same extension,
+  instead of failing with `duplicate extension symbol … in two extensions` (#1443).
+- Tools: `tools/package.sh` without `--target` works under macOS `/bin/bash` 3.2 (#1448).
+- Runtime: #1186's builder learning no longer sits inline on every builder's hot path: micro reduce-build
+  +6.1% → +2.6% and filter-map +3.9% → +2.7% instructions against 0.7.9 (#1454).
+- Tools: in Wave's interpreter job, t/'s `sparrow` configuration inherited `SPARROW_CORE_INTERPRET=1` and
+  compared the interpreter with itself; each configuration now owns its engine switches (#1451).
+- Compiler: a map key type that cycles through an object and a variant no longer overflows the compiler's stack
+  (#1461). One diagnostic per error where there were two: a recursive error enum, a refused fake or constructor,
+  and a comparison obligation (#1463). `any` in a native extension declaration is refused when it is checked, and
+  `okkama ext declare` refuses such an export instead of generating a module that does not check (#1463, #1467).
+- Diagnostics: a `main()` result outside 0..255 fails as a `RuntimeError` like every run-time failure (#1455); the
+  roles-do-not-compare diagnostic names `file:line:col` (#1458); `m else next` and `m else return 1` say what an
+  `else` after a `Maybe` takes; a `char` action that needs `import "compare"` says so; a repeated variant map key
+  names the variant, not an internal name (#1458, #1463).
+- Runtime: a reset while a TCP connection's options are set is `connection_reset`, as on reads and writes (#1465);
+  invalid UTF-8 in the environment no longer panics the CLI, and an unreadable switch is the error that names it
+  (#1467).
+- Tools: the REPL keeps a cell's `...` stubs and warns about them (#1459); `okkama build -o /dev/null` succeeds with
+  its warnings, and the source map is written before the program (#1462); `okkama fmt` places comments by syntax,
+  never by their text (#1464); `SPARROW_CORE_CONTRACT_CELLS` refuses an unreadable value (#1462).
+- Blade: `blade run --all` stops every app when one cannot be waited on; `blade add` and `blade remove` know apps'
+  dependencies; a missing app entry is named as the app's (#1466).
+
+Release micro A/B against 0.7.9 (66 programs, two layout seeds, ABBA): geometric mean −0.25%. Known: micro
+map-literal-12 is +8–12% on Linux from stack placement, not extra work (#1452).
+
 ## [0.7.9] — 2026-12-12
 
 Okkama 0.7.9 makes equality a static rule. A role no longer compares structurally: a consumer that receives a
@@ -10817,7 +10957,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.7.10...HEAD
+[0.7.10]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...v0.7.9
 [0.7.8]: https://github.com/Okkama-lang/okkama/compare/v0.7.7...v0.7.8
 [0.7.7]: https://github.com/Okkama-lang/okkama/compare/v0.7.6...v0.7.7
