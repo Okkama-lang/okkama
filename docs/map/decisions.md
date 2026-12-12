@@ -1,5 +1,19 @@
 # Decisions and rulings (do not relitigate; extend when a decision is made)
 
+## Small diagnostics (#1455, #1458 F2/F4/F5, 2026-12-12; owner task)
+
+- An out-of-range main result is status 1 with `RuntimeError: `, whether it fits i64 or not.
+  The shared `main_outcome` formatter and Sparrow's large-integer entry path agree; source runs,
+  SPB execution, standalone Sparrow and the playground retain one report format on both engines.
+- Generic equality witnesses render the originating SourceFile's name and scalar-based line/column,
+  including when it differs from the logical module path. Without source text, retain only the module
+  identity rather than printing byte offsets as a human location.
+- Bible chapter 7 and appendix A remain the grammar: a Maybe fallback is a value expression, throw or
+  panic. Bare next/last/return receive a construct-specific message directing control flow to match/if;
+  calls with contextual keyword names and expressions containing blocks remain valid syntax.
+- A scalar's exhaustive missing-action hint names the compare import that adds order when Order is
+  not loaded. Existing near-name suggestions and the direct order call's import diagnostic remain.
+
 The newest entries are at the top of each section. Each one gives its date, who decided, and where the details
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.

@@ -2280,7 +2280,8 @@ fn a_missing_builtin_action_names_the_close_ones_or_all() {
         ("let n = \"ab\".toUpper();", "Type \"string\" has no builtin action \"toUpper\"; did you mean \"upper\"?"),
         ("let n = \"ab\".substring(0, 1);", "Type \"string\" has no builtin action \"substring\"; did you mean \"slice\"?"),
         ("let n = 1.5.round2();", "Type \"float\" has no builtin action \"round2\"; did you mean \"round\"?"),
-        ("let n = 'a'.letter();", "Type \"char\" has no builtin action \"letter\"; its builtin actions: code, string"),
+        ("let n = 'a'.letter();", "Type \"char\" has no builtin action \"letter\"; its builtin actions: code, string; import \"compare\" take Order for order"),
+        ("let n = 'a'.less('b');", "Type \"char\" has no builtin action \"less\"; its builtin actions: code, string; import \"compare\" take Order for order"),
         ("let n = [1: 2].first();", "Type \"%int:int\" has no builtin action \"first\"; its builtin actions: has, keys, size, values; with a block: map, filter, reduce, any, all"),
         ("let n = [1].find(1);", "Type \"@int\" has no builtin action \"find\"; \"find\" takes a block: find() -> item { … }"),
     ] {

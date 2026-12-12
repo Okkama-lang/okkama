@@ -1322,7 +1322,7 @@ impl Runtime {
             Integer::Small(n) => Ok(n),
             // Past i64 the result is out of range as surely as within it: the
             // same message the CLIs give for any result outside 0..255 (#1009).
-            Integer::Big(n) => n.to_i64().ok_or_else(|| Error(format!("main() must return an int in 0..255, got {n}"))),
+            Integer::Big(n) => n.to_i64().ok_or_else(|| Error(format!("RuntimeError: main() must return an int in 0..255, got {n}"))),
         }
     }
 
