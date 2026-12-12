@@ -65,6 +65,7 @@ Commands: `python3 docs/tools/book_examples.py --okkama $T/okkama` and
 | After Appendix C | ~570 lines of stdlib delivery notes (test counts, PERF numbers, okkama-docs links) | 65af5319d | — | removed from both editions |
 | Whole Book | performance numbers | 65af5319d | grep for speed, %, ms, x-factors, RSS | fixed: none left |
 | Whole Book | links | 65af5319d | every relative link resolves in the tree, except `install.md` and `tour.md`, which arrive with docs/readme-080 | ok |
+| Tests that read the Book | `book_builtins` (ch. 10 lists every builtin, EN and RU) and `playground_run` (the playground runs the Book's complete programs as the CLI does) | 65af5319d | `cargo test --release -p okkama-compiler --test book_builtins`: 1 passed; `cargo test --release -p okkama-cli --test playground_run the_playground_runs_the_bible_and_the_book`: 1 passed | ok |
 | EN/RU parity | sections and code blocks | 65af5319d | same `###` numbering; code blocks equal with comments and string texts ignored | fixed: blocks above aligned |
 
 ## Findings
@@ -75,6 +76,5 @@ the `RuntimeError:` prefix that other run-time failures carry (`okkama run` of `
 
 ## Not covered
 
-- `okkama-cli/tests/playground_run.rs` (the playground runs the Book's complete programs): see the commit notes.
 - Fragments marked `fragment` (44 per edition) are shown, not compiled: signatures alone, placeholders
   (`{ ... }` in prose sense), code that needs a server, a database or `Role.fake()` outside test mode.
