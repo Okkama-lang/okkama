@@ -55,11 +55,6 @@ pub fn drive(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word) -> bool {
             }
         }
     };
-    // #1396: a listener that does not await (a collection, a stream) settles while still listed as a waiter of inputs
-    // that run on: the end's memo is stale.
-    if matches!(step, Done(_) | Failed(_)) && tasks::get(frame, FLAGS) & tasks::INBOX != 0 {
-        runtime.end_changed();
-    }
     match step {
         Pending => {
             tasks::set(frame, FLAGS, tasks::get(frame, FLAGS) | PARKED);
@@ -75,6 +70,17 @@ pub fn drive(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word) -> bool {
         }
         Stop => false,
     }
+}
+
+/// #1396: the only drivers that listen without awaiting (`INBOX`: a collection, a stream's completion) settle with
+/// this step: still listed as a waiter of inputs that may run on, so the end's memo is stale. Here, not in `drive`'s
+/// loop, so that the other drivers (channels, events, timers) pay nothing.
+#[inline]
+fn inbox_settles(runtime: &mut Runtime, step: Step) -> Step {
+    if matches!(step, Done(_) | Failed(_)) {
+        runtime.end_changed();
+    }
+    step
 }
 
 fn param(runtime: &Runtime, frame: Word, function: usize, index: usize) -> Word {
@@ -350,9 +356,13 @@ fn intrinsic_step(runtime: &mut Runtime, ctx: *mut Ctx, frame: Word, function: u
         SelectionItem => selection(runtime, frame, function, deliver),
         GroupWait | ScopeResult => group_wait(runtime, ctx, frame, function, intrinsic == ScopeResult, deliver),
         CollectAll | CollectRace | CollectFirst | TimeoutBefore | TimeoutWithin => {
-            collect(runtime, ctx, frame, function, intrinsic, deliver)
+            let step = collect(runtime, ctx, frame, function, intrinsic, deliver);
+            inbox_settles(runtime, step)
         }
-        StreamCompletion => completion(runtime, ctx, frame, function, deliver),
+        StreamCompletion => {
+            let step = completion(runtime, ctx, frame, function, deliver);
+            inbox_settles(runtime, step)
+        }
         _ => {
             crate::runtime::fatal(unsafe { &mut *ctx }, runtime, format!("intrinsic {intrinsic:?} is not async"));
             Stop
