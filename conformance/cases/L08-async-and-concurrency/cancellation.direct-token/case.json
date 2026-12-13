@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.cancellation.direct-token",
+  "title": "a CancellationToken constructed directly is never requested",
+  "purpose": "A directly constructed token is a Cancelling nothing can request; constructing and using it never fails the run (#1481).",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "STD.ASYNC.CANCELLATION",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "not requested\nscanned\nnot requested\nstill waiting\nnot requested\n"
+    }
+  },
+  "spec_refs": [
+    "std/async/cancellation.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1481 from the cited contract text",
+    "expected_basis": "async/cancellation: CancellationToken() is 'a token that is never cancelled'; requested() is false, check() does nothing, wait() waits forever (only cancelling its Future ends it). Another Cancellation's request does not reach it."
+  },
+  "status": "mandatory"
+}
