@@ -619,7 +619,7 @@ pub fn render_trace(program: &okkama_sparrow::Program, trace: &[Site]) -> String
 }
 
 fn render_trace_functions(functions: &[okkama_sparrow::Function], trace: &[Site]) -> String {
-    use okkama_runtime_core::failure::{frame_name, stack_text_by};
+    use okkama_runtime_core::failure::{frame_name, report_text, stack_text_by};
     if trace.is_empty() {
         return String::new();
     }
@@ -629,7 +629,10 @@ fn render_trace_functions(functions: &[okkama_sparrow::Function], trace: &[Site]
             Some(function) => {
                 let name = frame_name(&function.symbol);
                 match function.code.get(site.pc as usize) {
-                    Some(instruction) => format!("{name} [f{} @{}: {}]", site.function, site.pc, instruction.text()),
+                    // #1490: an instruction's text is cut like a report's message (a `trap` may carry a long literal).
+                    Some(instruction) => {
+                        format!("{name} [f{} @{}: {}]", site.function, site.pc, report_text(&instruction.text()))
+                    }
                     None => format!("{name} [f{} @{}]", site.function, site.pc),
                 }
             }

@@ -868,8 +868,9 @@ fn lower_method(
         lowerer.params.push(value);
     }
     lowerer.open_root(span);
-    // Вызов через роль или связанное действие проверяется здесь; прямой —
-    // ещё до аргументов, в месте вызова (#271).
+    // Вход действия проверяет и сам; но прямой вызов (#271), вызов через роль
+    // и вызов значения-действия (#1475) проверяются раньше — до аргументов, в
+    // месте вызова.
     let name = info.name.clone();
     lowerer.check_constructed(receiver, object, &name, span);
     let mut attrs = vec![if successor {
