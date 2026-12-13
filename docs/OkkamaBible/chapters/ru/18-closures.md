@@ -26,7 +26,7 @@
 Анонимное действие использует синтаксис объявления именованного действия,
 только без имени:
 
-```okkama
+```typescript okkama
 () is int { 42; }
 (value is int) is int { value * 2; }
 (left is int, right is int) is int { left + right; }
@@ -41,7 +41,7 @@
 
 Тип анонимного действия — его сигнатура без имён:
 
-```okkama
+```typescript okkama
 () is int
 (int) is int
 (int, int) is string
@@ -434,7 +434,7 @@ Okkama это действие объекта с полной сигнатуро
 (глава 10). Здесь `main` отдаёт проверяющее замыкание в `Runner.run`, а тот
 его вызывает:
 
-```okkama
+```typescript okkama
 module bible/closure_report v1.0.0;
 
 enum Bad is Error = (too_big(value is int));

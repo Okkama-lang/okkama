@@ -23,7 +23,7 @@ alternatives be closed, and when open?
 
 ## 16.1 A closed set of names
 
-```okkama
+```typescript okkama
 enum Priority = (low, normal, urgent);
 ```
 
@@ -81,7 +81,7 @@ one silently. A `match` makes the choice where it is used.
 
 Declaration order is visible in maps: enum keys sort by their position in the declaration:
 
-```okkama
+```typescript okkama
 enum Unit = (celsius, kelvin, fahrenheit);
 let units = [Unit.fahrenheit: 3, Unit.kelvin: 2, Unit.celsius: 1];
 // units.keys(): celsius, kelvin, fahrenheit
@@ -91,7 +91,7 @@ That gives iteration a stable order without making the order an operator.
 
 ## 16.2 Cases that carry data
 
-```okkama
+```typescript okkama
 enum Stage = (draft, paid(amount is int), shipped(carrier is string, tracking is string),
     cancelled(reason is string));
 ```
@@ -151,7 +151,7 @@ both arity and types.
 
 ## 16.3 `match`
 
-```okkama
+```typescript okkama
 let state = match stage {
     case Stage.draft { "draft"; }
     case Stage.paid(amount) { "paid " + amount.string(); }
@@ -191,7 +191,7 @@ Patterns have three forms:
 
 A case may end with a **guard**, `if` and a `bool` (since 0.7.9, #1242):
 
-```okkama
+```typescript okkama
 match order {
     case Order.paid(amount) if amount > 1000 { desk.review(order); }
     case Order.paid(amount) { desk.ship(order); }
@@ -212,7 +212,7 @@ when the guard holds, and the cases after it are tried when it does not. In a
 `match` over a scalar a name is a value compared with `==`, not a binding, so
 the guard reads the subject itself:
 
-```okkama
+```typescript okkama
 let sign = match n {
     case 0 { "zero"; }
     case _ if n < 0 { "negative"; }
@@ -317,7 +317,7 @@ needs is written out in the pattern.
 A case that only computes a value fits on one line: `case pattern: value;`.
 With it, a whole `match` is one expression:
 
-```okkama
+```typescript okkama
 let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; case Unit.fahrenheit: " F"; };
 let flag = match priority { case Priority.urgent: "!"; case _: " "; };
 let label = match reading { case Reading.single(value): value.string(); case _: "no single value"; };

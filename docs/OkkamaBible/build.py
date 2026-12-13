@@ -69,7 +69,7 @@ def references():
 
 def example(name, language):
     source = open(os.path.join(HERE, "examples", name + ".ok")).read().rstrip()
-    block = "```okkama\n" + source + "\n```"
+    block = "```typescript okkama\n" + source + "\n```"
     expected = os.path.join(HERE, "examples", name + ".expected")
     if os.path.exists(expected):
         output = open(expected).read().rstrip()
@@ -349,7 +349,7 @@ def pdf():
             body = highlight_okkama(match.group(2), cache)
             return f'{match.group(1)}<pre class="okkama"><code>{body}</code></pre>'
 
-        text = re.sub(r"^( *)```okkama\n(.*?)\n *```$", listing, text, flags=re.S | re.M)
+        text = re.sub(r"^( *)```(?:typescript )?okkama\n(.*?)\n *```$", listing, text, flags=re.S | re.M)
         # A figure's caption is the emphasised line right after its image.
         text = re.sub(r"(!\[[^\]]*\]\(figures/[^)]+\))\n\n\*([^*\n]+)\*",
                       r'\1\n\n<p class="caption">\2</p>', text)

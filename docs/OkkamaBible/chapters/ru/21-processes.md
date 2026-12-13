@@ -17,7 +17,7 @@
 хоста, написаны на Okkama, и каждая из них через несколько вызовов
 заканчивается объявлением вроде этого из `runtime/time`:
 
-```okkama
+```typescript okkama
 native monotonic_clock() is int;
 ```
 
@@ -57,7 +57,7 @@ ABI нативов нарочно узкий. Нативы стандартно�
 Натив может быть `async`. `runtime/network` объявляет таких тринадцать,
 среди них разрешение имён DNS, чтение и запись в сокет:
 
-```okkama
+```typescript okkama
 native async dns_addresses(host is string, port is int) is @@string;
 native async udp_receive(origin is SocketState, limit is int) is @byte;
 ```
@@ -79,7 +79,7 @@ native async udp_receive(origin is SocketState, limit is int) is @byte;
 Файл, сокет, таймер или соединение с базой представлены в программе
 *нативным объектом*:
 
-```okkama
+```typescript okkama
 native object FileHandle;
 native open(path is @byte, flags is int, mode is int) is FileHandle;
 native close(handle is FileHandle) is bool;
@@ -211,7 +211,7 @@ TLS-рукопожатию или порту помощника. `InheritedComma
 
 Программа, которая запускает другую, сначала описывает её значением:
 
-```okkama
+```typescript okkama
 let status is Commanding = Command(
     program: Path("/usr/bin/git"),
     arguments: ["status", "--short"],
@@ -246,7 +246,7 @@ Shell не участвует ни на каком шаге: каждый арг
 тикет #197) запускает программу, найденную в `PATH`, с окружением и каталогом
 этого процесса и отдаёт то, что она напечатала:
 
-```okkama
+```typescript okkama
 let branch = await Run("git", ["rev-parse", "--abbrev-ref", "HEAD"]).text();
 let finished = await Run("make", ["test"]).completion();   // любой код выхода
 ```
@@ -266,7 +266,7 @@ let finished = await Run("make", ["test"]).completion();   // любой код 
 выходы — `AsyncReading` с `lines()` для `for await`. Медленный потомок тогда
 задерживает только ту задачу, что с ним говорит:
 
-```okkama
+```typescript okkama
 let child = Process(command: InheritedCommand(program: Path("sort")));
 await child.streams().input().write("pear\napple\n");
 child.streams().input().close();
@@ -336,7 +336,7 @@ for await child.streams().output().lines() -> line {
 
 Стандартный ввод читается по строкам (тикет #221):
 
-```okkama
+```typescript okkama
 for Stdin() -> line {
     if line.starts_with("#") { next; }
     Stdout().writeln(line.upper());
@@ -356,7 +356,7 @@ for Stdin() -> line {
 Erlang держит код на C снаружи виртуальной машины, чтобы его падение не
 уронило саму машину.
 
-```okkama
+```typescript okkama
 let images = Port(command: InheritedCommand(program: Path("bin/image-helper")), instances: 2);
 defer images.close();
 try {
@@ -452,7 +452,7 @@ Playground не умеет запускать процессы, поэтому �
 такой интерфейс внутри процесса программы. Пакет объявляет нативы в своём
 модуле, не дописывая ничего в std. Вот часть `src/native.ok` из imagekit:
 
-```okkama
+```typescript okkama
 module imagekit/native;
 
 native object Image;
@@ -473,7 +473,7 @@ native release(image is Image) is void;
 помещает нативный объект в обычный объект и освобождает его в `destroy`.
 Так устроен `src/image.ok` в imagekit; здесь оставлена одна операция:
 
-```okkama
+```typescript okkama
 module imagekit/image;
 
 import "native" take Image, width, release;
@@ -596,7 +596,7 @@ native greeting(name is string) is string;
 версии major 0, а для библиотеки с `module@N` заготовка начнётся с
 `module greet vN.0.0;`. Программа импортирует модуль как любой другой:
 
-```okkama
+```typescript okkama
 module hello;
 
 import "io/stdout" take Stdout;

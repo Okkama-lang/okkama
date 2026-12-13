@@ -51,7 +51,7 @@ costs.
 
 Every Okkama source file begins with a module declaration:
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 module money/cash v1.0.0;
 module money/cash;
@@ -145,7 +145,7 @@ import line, and `cash.Money` at each use.
 A bare name is declared once in a file's scope. Taking the same name from two
 modules is an error that names both:
 
-```okkama
+```typescript okkama
 import "shop/money" take Money;
 import "bank/money" take Money;
 ```
@@ -499,7 +499,7 @@ env = {}
 [dependencies]
 ```
 
-```okkama
+```typescript okkama
 module demo;
 
 import "io/stdout" take Stdout;
@@ -628,7 +628,7 @@ with its local packages syncs as it is.
 Dependencies land in `pkg/<name>/` of the project root, and the project
 imports them by that path, `src/` included:
 
-```okkama
+```typescript okkama
 import "pkg/json/src/json/parser" take Parser;
 ```
 

@@ -20,7 +20,7 @@ interfaces do not: it limits what its holder may do.
 
 ## 14.1 Declaring a role
 
-```okkama
+```typescript okkama
 role Package {
     label() is string;
     opened() is ^Package;
@@ -39,7 +39,7 @@ its fake.
 
 An object implements a role by saying so:
 
-```okkama
+```typescript okkama
 object Bottle does Package { … }
 object Wallet does Account, Labelled { … }
 ```

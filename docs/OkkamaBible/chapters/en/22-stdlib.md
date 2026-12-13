@@ -121,7 +121,7 @@ takes one to three lines; if it takes more, the module is missing an entry
 point. Before 0.5.4, reading an integer argument took four constructors
 nested in one expression:
 
-```okkama
+```typescript okkama
 Number(Utf8Arguments(ProcessArguments()).item(0)).int()
 ```
 

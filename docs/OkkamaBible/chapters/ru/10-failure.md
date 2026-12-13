@@ -242,7 +242,7 @@ Stack trace (most recent call first):
 действия и типы результатов, тела потом. Для ещё не написанных тел в Okkama
 есть инструкция — три точки:
 
-```okkama
+```typescript okkama
 book() is void {
     ...
 }
@@ -307,7 +307,7 @@ Okkama добавляет предупреждение при каждом ст�
 перечисление, объявленное `is Error`. Его случаи — способы, которыми может
 провалиться компонент, а их нагрузки несут контекст.
 
-```okkama
+```typescript okkama
 enum LineError is Error = (
     blank(line is int),
     shape(line is int, text is string),
@@ -370,7 +370,7 @@ enum LedgerError is Error = (line(cause is LineError), overdraft(account is stri
 ошибок, ссылку `Error` — обычно пойманную ошибку, которую передают дальше —
 либо `NativeFailure` или `Cancelled`:
 
-```okkama
+```typescript okkama
 throw LineError.blank(number);
 throw LedgerError.line(e);        // новая ошибка, несущая пойманную
 throw e;                          // передать пойманную ошибку дальше
@@ -388,7 +388,7 @@ throw;                            // повторно бросить обраб�
 которое бросает, своё значение не нужно. Разбор строки в начальном примере
 на это и опирается:
 
-```okkama
+```typescript okkama
 let amount = try { Number(parts[1]).int(); }
              catch e is InvalidInteger { throw LineError.amount(number, e); };
 ```
@@ -403,7 +403,7 @@ let amount = try { Number(parts[1]).int(); }
 ключа `else throw` отказывает собственной ошибкой программы, если значения
 нет, и даёт значение, если оно есть:
 
-```okkama
+```typescript okkama
 let price = prices[name] else throw Shop.unknown(name);
 let first = lines[0] else throw LineError.blank(1);
 ```
@@ -418,7 +418,7 @@ let first = lines[0] else throw LineError.blank(1);
 `try` вычисляет блок и, если блок бросил, выбирает ветку `catch` по типу
 брошенного:
 
-```okkama
+```typescript okkama
 let message = try {
     "balance " + Import(lines: lines).run(start).string();
 }
@@ -529,7 +529,7 @@ Caused by:
 инварианты — часть текста программы, а не её комментариев [@meyer1992].
 Форм три, с разными сообщениями об отказе:
 
-```okkama
+```typescript okkama
 confirm items.size() == 3;                            // ошибка программы, если ложно
 confirm amount > 0 else throw Rejected.rejected;      // ожидаемый отказ
 confirm amount <= balance else panic "Overdrawn";     // ошибка программы с фразой
@@ -596,7 +596,7 @@ panic; до 0.5.6 индекс забирал этот `else` себе как з
 `invalid_input`, `permission_denied`, …), каноническим именем `operation`,
 которая не удалась, и диагностическим `message`:
 
-```okkama
+```typescript okkama
 try { stat(path_encode(path)); }   // нативы runtime/fs из std
 catch failure is NativeFailure {
     failure.domain();     // "core.fs"
@@ -772,7 +772,7 @@ Caused by:
 типа, и проваливается иначе. Когда важна нагрузка, `try` с образцом точно
 говорит, какой случай ожидается:
 
-```okkama
+```typescript okkama
 test "an overdraft is refused with the missing amount" {
     test.throws(LedgerError) { Account(balance: 50).withdraw(80); };
     let short = try { Account(balance: 50).withdraw(80).left(); }

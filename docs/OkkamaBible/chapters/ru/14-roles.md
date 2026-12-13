@@ -19,7 +19,7 @@
 
 ## 14.1 Объявление роли
 
-```okkama
+```typescript okkama
 role Package {
     label() is string;
     opened() is ^Package;
@@ -37,7 +37,7 @@ role Package {
 
 Объект реализует роль, заявив об этом:
 
-```okkama
+```typescript okkama
 object Bottle does Package { … }
 object Wallet does Account, Labelled { … }
 ```

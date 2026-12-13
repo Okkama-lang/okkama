@@ -19,7 +19,7 @@
 
 ## 13.1 Действие — типизированный запрос
 
-```okkama
+```typescript okkama
 summary() is string {
     items.string() + " items, " + total.string() + …;
 }
@@ -34,7 +34,7 @@ summary() is string {
 Значение действия — его последнее выражение. `return value;` выходит
 раньше:
 
-```okkama
+```typescript okkama
 first_negative(values is @int) is int {
     for values -> value {
         if value < 0 { return value; }
@@ -209,7 +209,7 @@ version {}", id, id.version())` заполняет свои места. Прео
 
 {{figure:successor|Рисунок 13.1. Преемник — новый объект. Исходный остаётся каким был, и пользоваться можно обоими.}}
 
-```okkama
+```typescript okkama
 ordered(price is int) is ^Tab {
     confirm open else throw TabError.closed;
     confirm total + price <= limit else throw TabError.over_limit(total + price);
@@ -287,7 +287,7 @@ consumption», и укажет на привязку.
 Циклу, продвигающему значение, нужно имя, которое движется вместе с ним.
 Голое `name = expr;` без `let` перепривязывает существующее локальное имя:
 
-```okkama
+```typescript okkama
 let tab = Tab(limit: 100);
 for [10, 20, 30] -> price {
     tab = tab.ordered(price);
@@ -386,7 +386,7 @@ Elegant Objects утверждает, что геттеры и сеттеры п
 Преемник может быть скрытым. Тогда это переход, который совершают только
 собственные действия объекта через `self`:
 
-```okkama
+```typescript okkama
 object Door {
     has open is bool = false;
     Door();
@@ -409,7 +409,7 @@ object Door {
 накоплений. Там, где с ним читается плохо, в стандартной библиотеке есть
 явный изменяемый контейнер для синхронных локальных значений, `Cell` из модуля `cell`:
 
-```okkama
+```typescript okkama
 let lengths = Cell(0);
 for ["ab", "cde", "f"] -> word {
     lengths.replace(lengths.value() + word.length());
@@ -460,7 +460,7 @@ lengths.value();    // 6
 жив, поэтому объект может его хранить. `once let` говорит это прямо в
 действии, которое вычисляет ответ:
 
-```okkama
+```typescript okkama
 hidden values() is @int {
     once let kept = source.items();   // читается один раз на объект
     kept;

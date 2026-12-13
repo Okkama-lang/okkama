@@ -138,7 +138,8 @@ fn bible() -> Vec<Case> {
 
 /// The Book's programs: each `okkama` block that declares a module and `main`, alone in a directory of its own.
 fn book() -> Vec<Case> {
-    let text = std::fs::read_to_string(tree::root().join("docs/OkkamaBook.md")).unwrap();
+    let text = std::fs::read_to_string(tree::root().join("docs/OkkamaBook.md")).unwrap()
+        .replace("```typescript okkama\n", "```okkama\n");
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("playground_run");
     let _ = std::fs::remove_dir_all(&base);
     let mut cases = Vec::new();

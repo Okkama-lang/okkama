@@ -199,7 +199,7 @@ The translation is an object that does `ExceptionScope`. Its one action,
 `scoped`, receives the request and the endpoint, runs the endpoint, and
 answers what it throws:
 
-```okkama
+```typescript okkama
 object StoreRefusals does ExceptionScope {
     StoreRefusals();
 
@@ -396,7 +396,7 @@ never awaits runs its body to the end the first time it is awaited
 Wiring is a different `main` (Section 24.11), and it is the only place that
 names PostgreSQL:
 
-```okkama
+```typescript okkama
 let pool = DbPool(
     origin: PostgresConnector(PostgresDatabase(url: "postgresql://notes@127.0.0.1:5432/notes")),
     options: PoolOptions(minimum: 0, maximum: 8, idle_timeout: Duration(seconds: (5 * 60).rat()),
@@ -470,7 +470,7 @@ only passes is not.
 
 The program that serves the API for real is short:
 
-```okkama
+```typescript okkama
 async main() is int {
     let service = NotesService(api: NotesApi(store: MemoryStore()));
     await WebApplication(service.routes()).listen(address: "127.0.0.1", port: 8000);

@@ -234,7 +234,7 @@ A model is often sketched before it works: the objects, their actions and
 their result types first, the bodies later. Okkama has a statement for the
 bodies not written yet, three dots:
 
-```okkama
+```typescript okkama
 book() is void {
     ...
 }
@@ -297,7 +297,7 @@ An expected failure is a value, and its type is an **error enum**: an enum
 declared `is Error`. Its cases are the ways the component can fail, and
 their payloads carry the context.
 
-```okkama
+```typescript okkama
 enum LineError is Error = (
     blank(line is int),
     shape(line is int, text is string),
@@ -358,7 +358,7 @@ import can report, including "a line was bad" as a case that carries the
 `Error` reference — usually a caught error being passed on — or a
 `NativeFailure` or `Cancelled`:
 
-```okkama
+```typescript okkama
 throw LineError.blank(number);
 throw LedgerError.line(e);        // a new error carrying the caught one
 throw e;                          // pass on a caught error
@@ -375,7 +375,7 @@ at the place where the error was first raised, not at the rethrow.
 needs no value of its own. The parser in the opening example relies on
 that:
 
-```okkama
+```typescript okkama
 let amount = try { Number(parts[1]).int(); }
              catch e is InvalidInteger { throw LineError.amount(number, e); };
 ```
@@ -390,7 +390,7 @@ check does not hold.
 key, `else throw` fails with the program's own error where the value is
 missing, and gives the value where it is there:
 
-```okkama
+```typescript okkama
 let price = prices[name] else throw Shop.unknown(name);
 let first = lines[0] else throw LineError.blank(1);
 ```
@@ -405,7 +405,7 @@ bug. Before 0.7.3 an index or a key rejected `else throw` as a syntax error
 `try` evaluates a block and, if the block throws, selects a `catch` clause
 by the type of what was thrown:
 
-```okkama
+```typescript okkama
 let message = try {
     "balance " + Import(lines: lines).run(start).string();
 }
@@ -517,7 +517,7 @@ assertions of Design by Contract, in which preconditions, postconditions and
 invariants are part of the program's text, not of its comments [@meyer1992].
 There are three forms, with different failure reports:
 
-```okkama
+```typescript okkama
 confirm items.size() == 3;                            // a bug if false
 confirm amount > 0 else throw Rejected.rejected;      // an expected failure
 confirm amount <= balance else panic "Overdrawn";     // a bug, with a sentence
@@ -586,7 +586,7 @@ provider reports a failure as a `NativeFailure` with a stable `domain`
 `already_closed`, `invalid_input`, `permission_denied`, …), the canonical
 `operation` that failed and a diagnostic `message`:
 
-```okkama
+```typescript okkama
 try { stat(path_encode(path)); }   // natives of std's runtime/fs
 catch failure is NativeFailure {
     failure.domain();     // "core.fs"
@@ -753,7 +753,7 @@ successful path. The test runner (`okkama run -t`) provides
 that type and fails otherwise. When the payload matters, a `try` with a
 pattern says exactly which case is expected:
 
-```okkama
+```typescript okkama
 test "an overdraft is refused with the missing amount" {
     test.throws(LedgerError) { Account(balance: 50).withdraw(80); };
     let short = try { Account(balance: 50).withdraw(80).left(); }

@@ -70,7 +70,7 @@
 
 ## 11.3 defer
 
-```okkama
+```typescript okkama
 defer log.line("defer 1, sees " + a.label());
 ```
 
@@ -119,7 +119,7 @@ defer log.line("defer 1, sees " + a.label());
 
 ## 11.4 destroy
 
-```okkama
+```typescript okkama
 object Handle {
     has name is string;
     Handle(:name) { Stdout().writeln("open " + name); }

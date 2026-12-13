@@ -17,7 +17,7 @@ An Okkama program cannot open a file by itself. `io/stdout`, `fs/file`,
 are written in Okkama, and each of them ends, a few calls down, in a
 declaration such as this one from `runtime/time`:
 
-```okkama
+```typescript okkama
 native monotonic_clock() is int;
 ```
 
@@ -54,7 +54,7 @@ handle.
 A native may be `async`. `runtime/network` declares thirteen of them, among
 them DNS lookups and socket reads and writes:
 
-```okkama
+```typescript okkama
 native async dns_addresses(host is string, port is int) is @@string;
 native async udp_receive(origin is SocketState, limit is int) is @byte;
 ```
@@ -75,7 +75,7 @@ returns, or its future settles, it holds nothing of the program's.
 A file, a socket, a timer or a database connection is represented in the
 program by a *native object*:
 
-```okkama
+```typescript okkama
 native object FileHandle;
 native open(path is @byte, flags is int, mode is int) is FileHandle;
 native close(handle is FileHandle) is bool;
@@ -205,7 +205,7 @@ values is a principle of the standard library's review (issue #352).
 
 A program that runs another one describes it first, as a value:
 
-```okkama
+```typescript okkama
 let status is Commanding = Command(
     program: Path("/usr/bin/git"),
     arguments: ["status", "--short"],
@@ -238,7 +238,7 @@ The common case needs neither object spelled out. `Run` (`os/run`, issue
 #197) runs a program found on `PATH` with this process's environment and
 directory, and gives back what it printed:
 
-```okkama
+```typescript okkama
 let branch = await Run("git", ["rev-parse", "--abbrev-ref", "HEAD"]).text();
 let finished = await Run("make", ["test"]).completion();   // any exit code
 ```
@@ -258,7 +258,7 @@ A child that has to be talked to rather than waited for is driven through
 `Closing`; its outputs do `AsyncReading`, with `lines()` for `for await`.
 A slow child then holds up only the task that talks to it:
 
-```okkama
+```typescript okkama
 let child = Process(command: InheritedCommand(program: Path("sort")));
 await child.streams().input().write("pear\napple\n");
 child.streams().input().close();
@@ -327,7 +327,7 @@ Standard output is buffered (issue #132). A terminal receives complete lines; pi
 
 Standard input is read by lines (issue #221):
 
-```okkama
+```typescript okkama
 for Stdin() -> line {
     if line.starts_with("#") { next; }
     Stdout().writeln(line.upper());
@@ -347,7 +347,7 @@ in frames of a small protocol. This is Erlang's *port*
 [@armstrong2003]. Erlang keeps C code outside the virtual machine the same
 way, so that a crash in it cannot take the machine down.
 
-```okkama
+```typescript okkama
 let images = Port(command: InheritedCommand(program: Path("bin/image-helper")), instances: 2);
 defer images.close();
 try {
@@ -444,7 +444,7 @@ the program's process. The package declares its natives in its own module;
 it does not add declarations to std. Here is part of imagekit's
 `src/native.ok`:
 
-```okkama
+```typescript okkama
 module imagekit/native;
 
 native object Image;
@@ -465,7 +465,7 @@ package puts the native object in an ordinary object and releases it in
 `destroy`. The shape of imagekit's `src/image.ok`, with just one operation,
 is:
 
-```okkama
+```typescript okkama
 module imagekit/image;
 
 import "native" take Image, width, release;
@@ -585,7 +585,7 @@ The symbols are `greet@0::add/2` and `greet@0::greeting/1`: a module
 without a version has major 0, and a library of `module@N` gets
 `module greet vN.0.0;`. A program imports the module like any other:
 
-```okkama
+```typescript okkama
 module hello;
 
 import "io/stdout" take Stdout;

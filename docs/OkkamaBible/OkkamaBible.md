@@ -650,7 +650,7 @@ Okkama is not minimal in the sense of Scheme or Forth. It has exact rationals an
 Here is a complete program. It declares an object with one private field,
 one constructor and two actions, and uses it once.
 
-```okkama
+```typescript okkama
 module bible/bottle v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -972,7 +972,7 @@ alternative to subclassing, written in Okkama. A role says what a price can
 do; one object holds a listed amount; two decorators each wrap any price and
 change one thing about it.
 
-```okkama
+```typescript okkama
 module bible/decorators v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -1108,7 +1108,7 @@ a harbour with one berth and one crane, written in the style the rest of the
 book teaches: no field ever changes, and every hour of the harbour's life is
 a new value.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -1299,7 +1299,7 @@ An object's fields are visible only inside the object. There is no syntax to
 read another object's field, no `public` modifier to open one, and no getter
 generated from a field. An object is used through its actions.
 
-```okkama
+```typescript okkama
 module bible/rules v1.0.0;
 object Bottle {
     has opened is bool = false;
@@ -1346,7 +1346,7 @@ constructed; after that it never changes. A constructor's job is to bind
 fields and to check that together they make sense. If they do not, the
 construction does not complete.
 
-```okkama
+```typescript okkama
 module bible/invariant v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -1408,7 +1408,7 @@ returns a new object of the same kind with some fields re-bound
 that drops the successor has almost certainly made a mistake, so dropping it
 is an error.
 
-```okkama
+```typescript okkama
 module bible/rules v1.0.0;
 object Bottle {
     has opened is bool = false;
@@ -1449,7 +1449,7 @@ lists, trees and maps share most of their structure between versions, so a
 No value stands for "nothing". `null`, `nil` and `none` are not values; the
 words `null`, `nil` and a bare `none` do not even parse.
 
-```okkama
+```typescript okkama
 module bible/rules v1.0.0;
 main() is int {
     let name = null;
@@ -1473,7 +1473,7 @@ lookup that may miss takes an explicit fallback; an action that cannot answer
 throws a typed error, and `try?` turns such an error into a `Maybe` when
 absence is the honest answer.
 
-```okkama
+```typescript okkama
 module bible/absence v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -1536,7 +1536,7 @@ later.
 There is no truthiness: zero, the empty string and the empty array are
 present values, not "false".
 
-```okkama
+```typescript okkama
 module bible/rules v1.0.0;
 main() is int {
     if 1 { return 1; }
@@ -1568,7 +1568,7 @@ overflows, because a result that does not fit 64 bits becomes a big integer.
 Dividing two integers gives an exact rational (`7 / 2` is `7/2`, not `3`).
 Comparing an `int` with a `float` is an error, not a guess.
 
-```okkama
+```typescript okkama
 module bible/rules v1.0.0;
 main() is int {
     if 1 == 1.0 { return 1; }
@@ -1711,7 +1711,7 @@ carries cancellation to the work it awaits and waits for that work to settle
 The rules are easiest to judge together, in a program small enough to read
 at once. Here is a money transfer between two accounts.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -1963,7 +1963,7 @@ Inside a body, most types are inferred. The program below writes types only
 where they say something — the declared `rat`, the array of roles — and lets
 the compiler find the rest.
 
-```okkama
+```typescript okkama
 module bible/types v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -2085,7 +2085,7 @@ but the program cannot look inside. Arithmetic, comparison, member access,
 indexing and `match` on an `any` are all rejected, and nothing converts an
 `any` back to a concrete type implicitly.
 
-```okkama
+```typescript okkama
 module bible/opaque v1.0.0;
 
 main() is int {
@@ -2115,7 +2115,7 @@ values and futures compare by identity, as do objects whose state is held
 by the runtime, such as `Atomic`. Two separate atomics are unequal even
 when they currently hold equal values.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -2197,7 +2197,7 @@ compile-time error. A program that asks whether an `int` equals a `float`, or
 an `Invoice` equals a `Customer`, has made a mistake that no run can make
 meaningful, and the compiler says so:
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 main() is int {
@@ -2274,7 +2274,7 @@ The Okkama compiler checks, before anything runs:
 Three short programs show what such a refusal looks like. The first
 multiplies a count by a price:
 
-```okkama
+```typescript okkama
 module bible/mix v1.0.0;
 
 // An int and a float never meet in an operator; the program converts one.
@@ -2299,7 +2299,7 @@ The fix is a conversion the reader can see, `items.float() * price` or a
 compiler's (Chapter 5). The second holds a square behind the role it
 performs and asks for something the role does not promise:
 
-```okkama
+```typescript okkama
 module bible/rolecall v1.0.0;
 
 // A role reference offers the role's actions and nothing else.
@@ -2334,7 +2334,7 @@ object behind it has more; reaching `side()` means holding a `Square`, or
 adding `side()` to the role (Section 14.3). The third claims a role and
 forgets half of it:
 
-```okkama
+```typescript okkama
 module bible/incomplete v1.0.0;
 
 // An object that claims a role implements all of it.
@@ -2390,7 +2390,7 @@ crossed without its unit.
 In Okkama a unit can be a type. Two objects with the same single field are
 still two types, because the type system is nominal (Section 4.4):
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -2445,7 +2445,7 @@ Output:
 
 The mistake of 1999, written in Okkama, does not compile:
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 object NewtonSeconds {
@@ -2563,7 +2563,7 @@ explicitly: `1.rat() + 1 / 2`. The rule has no exceptions by design: even the
 step from `int` to `rat`, which loses nothing, is written down (issue #230
 records the decision).
 
-```okkama
+```typescript okkama
 module bible/exact v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -2635,7 +2635,7 @@ A product that cannot fit in the run’s memory budget is refused before computa
 
 ## 5.3 Integer operations
 
-```okkama
+```typescript okkama
 module bible/integers v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -2732,7 +2732,7 @@ shares, proportions, money before rounding. The program below divides a bill
 between three people without losing a cent — and makes the rounding rule,
 which every real system needs and most hide, an explicit line of code.
 
-```okkama
+```typescript okkama
 module bible/money v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -2867,7 +2867,7 @@ invents digits.
 Numbers that come from outside, a file, a form or a command line, arrive as
 text. The standard library's `strings/parse` reads them strictly:
 
-```okkama
+```typescript okkama
 module bible/parse v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -2967,7 +2967,7 @@ remainder of truncating division, which is the division `int(a / b)` writes.
 The choice between `rat` and `float` is easiest to see when both compute the
 same thing.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -3029,7 +3029,7 @@ grow. The program below measures the growth and shows the two usual answers
 to it: use `float` where the result does not need to be exact, and round at
 the points the domain defines.
 
-```okkama
+```typescript okkama
 module bible/growth v1.0.0;
 
 // Exact numbers grow. Harmonic numbers as rats and as floats, and a year of
@@ -3132,7 +3132,7 @@ Section 5.10 showed that `0.1` added ten times is not `1.0`. Two effects
 behind that line decide whether a numerical program can be trusted, and
 both can be written around in a few lines [[Goldberg 1991](#ref-goldberg1991); [Higham 2002](#ref-higham2002)].
 
-```okkama
+```typescript okkama
 module bible/kahan v1.0.0;
 
 // Floating point in practice: a long sum, kept naively, with Kahan's
@@ -3235,7 +3235,7 @@ a test that wants to repeat a run must find and reset that hidden state.
 Okkama's library makes it an object that a program receives, like a clock or
 a file.
 
-```okkama
+```typescript okkama
 module bible/random v1.0.0;
 
 // Randomness is a capability passed in, not a global. A seeded source repeats
@@ -3399,7 +3399,7 @@ points `start..end-1`; `split`, `replace` and the rest work on code points.
 Strings are values: they are never modified, and two strings with the same
 code points are equal.
 
-```okkama
+```typescript okkama
 module bible/text v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -3476,7 +3476,7 @@ rely on without consulting tables that change every year.
 
 **Why immutable.** A string passed to another object keeps its code points. To assemble text piece by piece, use `TextBuffer` from `strings/buffer`: each `write` appends without copying all preceding text, and `string()` returns the finished immutable result [[Gosling 2023](#ref-gosling2023)].
 
-```okkama
+```typescript okkama
 module bible/text_buffer v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -3530,7 +3530,7 @@ literal backslash — a typo cannot silently change the text.
 For text that contains quotes and backslashes — JSON, regular expressions,
 Windows paths, SQL — Okkama has *raw* literals fenced by three backticks:
 
-```okkama
+```typescript okkama
 let document = ```{"name": "Ada", "path": "C:\new"}```;
 ```
 
@@ -3619,7 +3619,7 @@ afterwards — the same "parse, don't validate" principle as for numbers
 Text crosses into bytes only through explicit encoders and decoders, and only
 there:
 
-```okkama
+```typescript okkama
 let bytes is @byte = Utf8Encoded(word).bytes();
 let back is string = Utf8Decoded(bytes).string();
 ```
@@ -3686,7 +3686,7 @@ Without interpolation, longer text is assembled from small objects that each
 know one transformation and answer `string()`. Two modules carry them:
 `strings/format` fills a pattern, and `text/layout` shapes paragraphs.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -3750,7 +3750,7 @@ A *slug* is the part of a web address made from a title: `creme-brulee` for
 "Crème brûlée". Making one touches every layer of this chapter, and every
 step is a decision that the program states.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -3840,7 +3840,7 @@ Section 6.4 kept patterns out of the string type: `split(".")` splits on
 dots. Patterns live in the `regex/pattern` module, and a program asks for one by
 name.
 
-```okkama
+```typescript okkama
 module bible/patterns v1.0.0;
 
 // Patterns go through the regex module, explicitly. The dialect is regular:
@@ -4021,7 +4021,7 @@ result type, and a caller cannot use the value without first deciding what to
 do when it is not there. The program below combines four idioms for working
 with absence: fallbacks, matching, nesting and conversion from errors.
 
-```okkama
+```typescript okkama
 module bible/maybe v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -4118,7 +4118,7 @@ A `Maybe` is not something a programmer meets only in their own code. The
 searches and optional readers below answer with one when a question may have
 no answer, rather than `-1` for "not found" or an empty string for "not set".
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -4264,7 +4264,7 @@ cannot represent it either.
 `Presence<T>` has three cases — `some(value)`, `none` and `missing` — for
 exactly this purpose.
 
-```okkama
+```typescript okkama
 module bible/presence v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -4319,7 +4319,7 @@ Because `Presence` carries more information than `Maybe`, Okkama does not let
 it degrade silently. `else` works only on `Maybe`; on a `Presence` it is
 rejected, and the program must say how to merge the two kinds of absence.
 
-```okkama
+```typescript okkama
 module bible/presence_else v1.0.0;
 
 main() is int {
@@ -4375,7 +4375,7 @@ The same absent setting can mean three different things, and only the code
 that uses the value knows which. A server reads its settings as text and
 decides, per setting, what absence means.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -4459,7 +4459,7 @@ the user decides — is the design the standard library's readers follow.
 the way any type does. A cache is the textbook case: it knows nothing about
 its keys and values, and a lookup may miss.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -4637,7 +4637,7 @@ An array is an immutable, ordered sequence of values of one type, written
 `@T`. Literals use brackets, elements are indexed from zero, and every
 operation that "changes" an array returns a new one.
 
-```okkama
+```typescript okkama
 module bible/collections v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -4765,7 +4765,7 @@ Three operations — `map`, `filter` and `reduce` — work on arrays, ranges,
 maps and any object that performs the `Iterating` role. They are written with
 a dedicated block syntax:
 
-```okkama
+```typescript okkama
 let squares = (1..=5).map() -> n { n * n; };
 let odd = squares.filter() -> n { n % 2 == 1; };
 let total = squares.reduce(0) -> sum, n { sum + n; };
@@ -4894,7 +4894,7 @@ One idiom rebuilds the whole array: it makes a new array with `map` at each
 step, and each step visits every element, so growing a collection this way
 does quadratic total work:
 
-```okkama
+```typescript okkama
 let following = (0..old.size() + 1).map() -> index {
     if index < old.size() { old[index]; } else { item; }
 };
@@ -4909,7 +4909,7 @@ not a mutable entity.
 `for` walks arrays, ranges, maps' keys through `keys()`, and any object that
 performs the standard `Iterating<T>` role from `collections/iteration`:
 
-```okkama
+```typescript okkama
 role Cursor<T> {
     available() is bool;
     item() is T;
@@ -4931,7 +4931,7 @@ right method names is not enough.
 A source that is consumed as it is read — a file, a socket — performs
 `Batching<T>` instead, from the same module:
 
-```okkama
+```typescript okkama
 role Batching<T> {
     batch() is @T;      // the next batch; [] ends the source
 }
@@ -4946,7 +4946,7 @@ edge of the array. A **count** says how many: asking for more than there is
 gives what there is. A **position** names an element: a position outside
 the array is a failure.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -5022,7 +5022,7 @@ one role instead of a family of sort methods.
 The program below sorts runners by time, then by club, then slowest
 first, and finally by a ranking that does not know every club.
 
-```okkama
+```typescript okkama
 module bible/sorting v1.0.0;
 
 // Sorting by a key is an object that compares by that key. The sort is
@@ -5140,7 +5140,7 @@ unchanged:       Ada North 42, Bo South 39, Cy North 39, Di East 45
 Maps, `reduce` and `ordering()` are enough for the classic exercise of
 counting words, without a mutable counter anywhere.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -5191,7 +5191,7 @@ Reports are where collections earn their keep: rows arrive in one order and
 must be grouped, totalled and joined with other data. Here are five sales,
 grouped by customer and then by city and month.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -5295,7 +5295,7 @@ and the library's collections follow the same rule as the built-in ones:
 nothing changes, and every operation that adds or removes gives a new
 collection.
 
-```okkama
+```typescript okkama
 module bible/library_collections v1.0.0;
 
 // The library's persistent collections at work: a Deque as the queue of a
@@ -5468,7 +5468,7 @@ expression is evaluated. Other chapters cover the rest:
 
 The program below uses nearly all of it.
 
-```okkama
+```typescript okkama
 module bible/expressions v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -5571,7 +5571,7 @@ becomes an action, which gives it a name, a type and a test.
 
 `let` binds a name to a value, with an optional declared type:
 
-```okkama
+```typescript okkama
 let limit = 60;                 // inferred: int
 let names is @string = [];      // declared: a typed boundary (Chapter 4)
 ```
@@ -5580,7 +5580,7 @@ A name cannot be declared twice in the same scope. A nested block may shadow
 it, and the outer meaning returns when the block ends. A name also cannot be
 pointed at a new value:
 
-```okkama
+```typescript okkama
 module bible/rebind v1.0.0;
 
 main() is int {
@@ -5676,7 +5676,7 @@ guards.
 
 As an expression, `if` must have an `else`:
 
-```okkama
+```typescript okkama
 module bible/if_value v1.0.0;
 
 main() is int {
@@ -5708,7 +5708,7 @@ omit the final `else`, and its branches need not produce values of one type.
 
 When each branch is one expression, `if` can be written with colons:
 
-```okkama
+```typescript okkama
 module bible/if_compact v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -5777,7 +5777,7 @@ A `match` case can give its value in one line instead of a block:
 `case pattern: value;`. The two forms mix in one `match`, and `case _` stands
 for the remainder, like `else`:
 
-```okkama
+```typescript okkama
 let greeting = match users.find(1) {
     case Maybe.some(name): "hello, " + name;
     case Maybe.none: "hello, stranger";
@@ -5830,7 +5830,7 @@ must carry a value; an infinite loop or an exit through `return` needs no `last`
 A bare `last` here makes the compiler report "Bare `last` cannot produce the value of this
 loop".
 
-```okkama
+```typescript okkama
 module bible/dice v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -5938,7 +5938,7 @@ function.
 
 ## 9.7 Order of evaluation
 
-```okkama
+```typescript okkama
 module bible/order v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -6043,7 +6043,7 @@ mutate a variable. A reverse Polish calculator reads tokens left to right:
 a number is pushed, an operator replaces the top two numbers with their
 result.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -6130,7 +6130,7 @@ computation `(low + high) / 2` in the Java library's binary search, and in
 the version Bentley had published, overflows on very large arrays, a bug
 that went unnoticed for years [[Bloch 2006](#ref-bloch2006)]. Here it is in Okkama, twice.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -6324,7 +6324,7 @@ of the wrong shape, an amount that is not a number, and an overdraft. Each
 is a case of an error enum with the context in its payload. `report` turns
 each failure into a sentence, and `try?` turns one into a fallback value.
 
-```okkama
+```typescript okkama
 module bible/failure v1.0.0;
 
 // A ledger import: every failure the import can report is a case of one
@@ -6560,7 +6560,7 @@ Okkama terminates too, for two reasons of its own.
   in. The low-level code asks the policy what to do, and the caller's
   policy decides.
 
-```okkama
+```typescript okkama
 module bible/policy v1.0.0;
 
 // What a Lisp restart offers, as a role: the code that meets a bad amount
@@ -6640,7 +6640,7 @@ process exits with status 1. Here is a withdrawal in which the program
 throws an expected error for a zero amount, and panics on a case it
 believes cannot happen:
 
-```okkama
+```typescript okkama
 module bible/panic v1.0.0;
 
 // A panic is not an error value: no catch clause sees it, and the run ends
@@ -6713,7 +6713,7 @@ A model is often sketched before it works: the objects, their actions and
 their result types first, the bodies later. Okkama has a statement for the
 bodies not written yet, three dots:
 
-```okkama
+```typescript okkama
 book() is void {
     ...
 }
@@ -6733,7 +6733,7 @@ that ends in `throw` does, so the action may declare any result without
 returning a dummy value. Only that path is excused. The other paths, the
 declaration and the rest of the program are checked as usual:
 
-```okkama
+```typescript okkama
 module booking;
 
 import "io/stdout" take Stdout;
@@ -6815,7 +6815,7 @@ An expected failure is a value, and its type is an **error enum**: an enum
 declared `is Error`. Its cases are the ways the component can fail, and
 their payloads carry the context.
 
-```okkama
+```typescript okkama
 enum LineError is Error = (
     blank(line is int),
     shape(line is int, text is string),
@@ -6876,7 +6876,7 @@ import can report, including "a line was bad" as a case that carries the
 `Error` reference — usually a caught error being passed on — or a
 `NativeFailure` or `Cancelled`:
 
-```okkama
+```typescript okkama
 throw LineError.blank(number);
 throw LedgerError.line(e);        // a new error carrying the caught one
 throw e;                          // pass on a caught error
@@ -6893,7 +6893,7 @@ at the place where the error was first raised, not at the rethrow.
 needs no value of its own. The parser in the opening example relies on
 that:
 
-```okkama
+```typescript okkama
 let amount = try { Number(parts[1]).int(); }
              catch e is InvalidInteger { throw LineError.amount(number, e); };
 ```
@@ -6908,7 +6908,7 @@ check does not hold.
 key, `else throw` fails with the program's own error where the value is
 missing, and gives the value where it is there:
 
-```okkama
+```typescript okkama
 let price = prices[name] else throw Shop.unknown(name);
 let first = lines[0] else throw LineError.blank(1);
 ```
@@ -6923,7 +6923,7 @@ bug. Before 0.7.3 an index or a key rejected `else throw` as a syntax error
 `try` evaluates a block and, if the block throws, selects a `catch` clause
 by the type of what was thrown:
 
-```okkama
+```typescript okkama
 let message = try {
     "balance " + Import(lines: lines).run(start).string();
 }
@@ -6975,7 +6975,7 @@ clause sees only thrown errors, never a panic, a runtime error or a budget
 stop, and a reader sees in the source that it is the widest net. A
 lowercase name alone does not compile:
 
-```okkama
+```typescript okkama
 module bible/catch_all v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -7018,7 +7018,7 @@ decide, put it in the error:
 then an ordinary value. The caller can match on it, `text()` prints it, and
 it means the same.
 
-```okkama
+```typescript okkama
 module bible/cause v1.0.0;
 
 // Two ways to keep the cause of a failure: as a payload (a value the
@@ -7111,7 +7111,7 @@ assertions of Design by Contract, in which preconditions, postconditions and
 invariants are part of the program's text, not of its comments [[Meyer 1992](#ref-meyer1992)].
 There are three forms, with different failure reports:
 
-```okkama
+```typescript okkama
 confirm items.size() == 3;                            // a bug if false
 confirm amount > 0 else throw Rejected.rejected;      // an expected failure
 confirm amount <= balance else panic "Overdrawn";     // a bug, with a sentence
@@ -7143,7 +7143,7 @@ A contract that disappears in production is a contract nobody tests, and a
 Two prefix forms adapt a fallible expression to code that wants to treat
 failure as a value, or as impossible:
 
-```okkama
+```typescript okkama
 module bible/marks v1.0.0;
 
 // try? turns a thrown error into Maybe.none; try! turns it into a panic.
@@ -7209,7 +7209,7 @@ provider reports a failure as a `NativeFailure` with a stable `domain`
 `already_closed`, `invalid_input`, `permission_denied`, …), the canonical
 `operation` that failed and a diagnostic `message`:
 
-```okkama
+```typescript okkama
 try { stat(path_encode(path)); }   // natives of std's runtime/fs
 catch failure is NativeFailure {
     failure.domain();     // "core.fs"
@@ -7242,7 +7242,7 @@ The pieces meet at module boundaries. Below is a settings loader. Reading the
 file can fail in the file system's terms, and parsing can fail in the
 loader's own terms. The caller should see only the loader's terms.
 
-```okkama
+```typescript okkama
 module bible/config v1.0.0;
 
 // A settings loader at a module boundary: the file system's failures arrive
@@ -7360,7 +7360,7 @@ second after the deadline.
 `await` passes a task's failure to the awaiting code unchanged: same type,
 same value, same origin. The awaiting code catches it like any other:
 
-```okkama
+```typescript okkama
 module bible/tasks v1.0.0;
 
 // A failure crosses await unchanged: the awaiting task catches it by type.
@@ -7482,7 +7482,7 @@ successful path. The test runner (`okkama run -t`) provides
 that type and fails otherwise. When the payload matters, a `try` with a
 pattern says exactly which case is expected:
 
-```okkama
+```typescript okkama
 test "an overdraft is refused with the missing amount" {
     test.throws(LedgerError) { Account(balance: 50).withdraw(80); };
     let short = try { Account(balance: 50).withdraw(80).left(); }
@@ -7573,7 +7573,7 @@ Both run on every exit from a scope: normal completion, `return`, `last`,
 program below opens handles in a block, in a called action and in a loop,
 and prints every open and close:
 
-```okkama
+```typescript okkama
 module bible/resources v1.0.0;
 
 // A resource is an object with destroy. The scope that owns it destroys it
@@ -7697,7 +7697,7 @@ object identity at run time, not a static borrow checker (§11.5).
 
 ## 11.3 defer
 
-```okkama
+```typescript okkama
 defer log.line("defer 1, sees " + a.label());
 ```
 
@@ -7747,7 +7747,7 @@ to the resource, and that is `destroy`.
 
 ## 11.4 destroy
 
-```okkama
+```typescript okkama
 object Handle {
     has name is string;
     Handle(:name) { Stdout().writeln("open " + name); }
@@ -7841,7 +7841,7 @@ identities, not names.
 One program walks through the rules in order. Every `Tag` says when it is
 destroyed, so the output shows which scope owned it:
 
-```okkama
+```typescript okkama
 module bible/owners v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -7959,7 +7959,7 @@ built with an account owns nothing to release; one built with a vault owns
 the vault. Every tenth record below holds a vault, and the array of records
 that `records` returns moves to the caller with the three vaults in it:
 
-```okkama
+```typescript okkama
 module bible/role_resource v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -8048,7 +8048,7 @@ Putting an object into it does not move the object, and the cell does not keep
 it alive: the object is destroyed when its owner's scope ends, whatever the
 cell still names.
 
-```okkama
+```typescript okkama
 module bible/atomic_borrows v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -8110,7 +8110,7 @@ Containers do not own; they carry. A map of handles, an array of
 connections and a closure that captured a socket all hold identities, and
 whoever owns the container owns what it holds.
 
-```okkama
+```typescript okkama
 module bible/containers v1.0.0;
 
 // Resources inside a map, and inside a closure: the container carries their
@@ -8193,7 +8193,7 @@ runtime error. A `try` closes its body's scope *before* it chooses a
 `catch` clause, so a clause never runs while the failed body still holds
 resources.
 
-```okkama
+```typescript okkama
 module bible/unwind v1.0.0;
 
 // On a failure the same cleanup runs: the try body's resources are closed
@@ -8280,7 +8280,7 @@ Some resources cannot be released instantly. A connection must flush what
 it buffered, and a server must let its requests drain. Their `destroy` has
 to wait, and Okkama lets it: `async destroy` (#154).
 
-```okkama
+```typescript okkama
 module bible/async_destroy v1.0.0;
 
 // A destroy that must wait is async: it is awaited where the owning scope
@@ -8341,7 +8341,7 @@ talked
   nothing to suspend, so a statically known construction there is a compile
   error:
 
-```okkama
+```typescript okkama
 module bible/async_owner v1.0.0;
 
 object Connection {
@@ -8388,7 +8388,7 @@ A task is a scope too. What an async action makes and keeps is released
 when the action's task ends. What it returns moves to the scope that awaits
 it, exactly as a synchronous result moves to its caller:
 
-```okkama
+```typescript okkama
 module bible/task_resources v1.0.0;
 
 // Tasks own what they make: a resource a task keeps to itself is released
@@ -8463,7 +8463,7 @@ Many resources of the standard library follow this pattern:
 Code that knows it is done releases early. Code that forgets, or fails
 halfway, still gets the release when the scope ends.
 
-```okkama
+```typescript okkama
 module bible/closing v1.0.0;
 
 // The standard library's resources pair an idempotent close() with a destroy
@@ -8526,7 +8526,7 @@ In Okkama the replacement is a successor, `rotated()`, which builds a new
 `Log` around a new `Segment`. Where the old `Log` goes then depends on how
 the program holds it, and the two usual ways give different lifetimes.
 
-```okkama
+```typescript okkama
 module bible/rotation v1.0.0;
 
 // A successor that replaces a resource: rebinding keeps every old segment
@@ -8632,7 +8632,7 @@ A pool is the textbook case where resources outlive the code that uses them.
 In Okkama a pool is an ordinary object whose field holds its connections;
 lending one out is a borrow, and nothing else is needed.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -8717,7 +8717,7 @@ ended: if the work finished, commit; if anything went wrong, roll back. In
 Okkama the rollback is the transaction's `destroy`, and the commit is an
 explicit call.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -8806,7 +8806,7 @@ released may find the disk full, and a connection may fail to send its
 goodbye. Section 11.4 stated the rule in one sentence; this example shows
 what it means:
 
-```okkama
+```typescript okkama
 module bible/cleanupfails v1.0.0;
 
 // A destroy that fails does not stop the others. On a normal exit the first
@@ -8991,7 +8991,7 @@ led here, and Chapter 3 the rules. This chapter shows what an object is in
 the language: its fields, its constructors, its actions and the few things
 it may not do.
 
-```okkama
+```typescript okkama
 module bible/objects v1.0.0;
 
 // An object: private fields, explicit constructors that check their input,
@@ -9057,7 +9057,7 @@ The rest of the chapter takes that program apart:
 
 ## 12.1 Declaring an object
 
-```okkama
+```typescript okkama
 object Cash {
     has digit is int;
     has cents is int = 0;
@@ -9098,7 +9098,7 @@ to a contract.
 
 `has` is the only way to declare state.
 
-```okkama
+```typescript okkama
 has digit is int;                 // required: a constructor must bind it
 has cents is int = 0;             // optional: a default
 has given, family is string;      // several names, one type
@@ -9120,7 +9120,7 @@ Two rules make fields different from fields in most languages.
 **A field is private to its object.** Code outside the object cannot read
 it, not even with the same type in the same module:
 
-```okkama
+```typescript okkama
 module bible/private_field v1.0.0;
 
 object Cash {
@@ -9150,7 +9150,7 @@ hide [[Parnas 1972](#ref-parnas1972)].
 **A field never changes.** Outside a constructor there is no assignment to a
 field at all:
 
-```okkama
+```typescript okkama
 module bible/assign v1.0.0;
 
 object Counter {
@@ -9189,7 +9189,7 @@ but not the caller's locals and not other fields of the object being built.
 Every object declares at least one constructor, even an object without
 fields. None is generated from the fields:
 
-```okkama
+```typescript okkama
 object Marker {
     Marker();
 }
@@ -9205,7 +9205,7 @@ A **full constructor** has parameters and a body. The body binds fields, with
 `field = value;` or `self.field = value;`, and may use local bindings,
 control flow and validation. A direct `return` and `once let` are forbidden:
 
-```okkama
+```typescript okkama
 Cash(digit is int, cents is int) {
     self.digit = digit;
     self.cents = cents;
@@ -9233,7 +9233,7 @@ Cash(digit is int, cents is int) {
 Most constructors only copy their arguments into fields. The shorthand says
 so in one line:
 
-```okkama
+```typescript okkama
 Cash(:digit, :currency);
 ```
 
@@ -9288,7 +9288,7 @@ object's actions, including hidden ones (§12.10).
 An object should not exist in an invalid state. The constructor is the only
 place that can guarantee it, so validation goes there:
 
-```okkama
+```typescript okkama
 confirm digit * 100 + cents >= 0 else throw InvalidCash.negative(digit * 100 + cents);
 ```
 
@@ -9340,7 +9340,7 @@ nothing else. Passing the whole object hands over all its behaviour. A
 **cap** is a named contract of computed fields that the object grants
 explicitly:
 
-```okkama
+```typescript okkama
 module bible/caps v1.0.0;
 
 // A cap is a named, read-only view of an object: a few computed fields,
@@ -9401,7 +9401,7 @@ A cap is usually declared inside its object, as above. It can also be
 declared at module scope, beside an object of the same module. Its body
 then names the owner's fields through the owner type, `Box::label`:
 
-```okkama
+```typescript okkama
 module bible/cap_outside v1.0.0;
 
 // A cap declared beside its object, in the object's module: the body names
@@ -9453,7 +9453,7 @@ name. Three things are missing on purpose.
   body cannot call the owner's actions. Writing `self.norm()` in a cap is
   an error:
 
-  ```okkama
+  ```typescript okkama
 module bible/cap_self v1.0.0;
 
 // A cap body has no `self` and cannot call the owner's actions.
@@ -9486,7 +9486,7 @@ objects its owner holds, as `Report` below calls `hits.value()`.
 Acquiring a cap evaluates the owner expression once. Every read of a field
 runs its body again, and nothing is cached, neither a value nor an error:
 
-```okkama
+```typescript okkama
 module bible/cap_reads v1.0.0;
 
 // A cap computes on every read: nothing is cached, neither a value nor an
@@ -9546,7 +9546,7 @@ its owner. A cap of a fresh object that an action returns moves the object
 to the caller. A cap of an object that a scope already owns borrows it,
 like an alias:
 
-```okkama
+```typescript okkama
 module bible/cap_owner v1.0.0;
 
 // For ownership a cap is its owner: a cap of a fresh object moves the
@@ -9606,7 +9606,7 @@ account ends.
 A cap is also bound to the version it was taken from. A successor
 (Chapter 13) is a new version, with caps of its own:
 
-```okkama
+```typescript okkama
 module bible/cap_snapshot v1.0.0;
 
 // A cap stays bound to the version of the object it was taken from; a
@@ -9658,7 +9658,7 @@ field, or an array of such objects, is refused too, and the message walks
 the path to the cap, `Cannot compare @Holder and @Holder: @Holder → Holder.v
 → Owner::View is a cap`. A cap is not formatted or serialized automatically:
 
-```okkama
+```typescript okkama
 module bible/cap_compare v1.0.0;
 
 // A cap has no equality: two views are not values to compare.
@@ -9767,7 +9767,7 @@ A constructor cannot call its own actions. `self.initials()` inside the
 constructor is rejected, even after the fields that `initials` reads are
 bound:
 
-```okkama
+```typescript okkama
 module bible/self_call v1.0.0;
 
 object Account {
@@ -9799,7 +9799,7 @@ The constructor *may* pass `self` itself to a collaborator. This is the
 only way two immutable objects can refer to each other: the second one is
 made while the first is still being built.
 
-```okkama
+```typescript okkama
 module bible/escape v1.0.0;
 
 // A constructor may hand its unfinished `self` to a collaborator. This is the
@@ -9851,7 +9851,7 @@ reject such a call before evaluating its arguments. `Leaf` above only
 stores `up`; calling `up.describe()` in `Leaf`'s constructor would break
 the rule. The compiler catches the direct `self.` call, and indirect calls are rejected at run time:
 
-```okkama
+```typescript okkama
 module bible/escape_call v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -9918,7 +9918,7 @@ before it refused, and the fields it never got to. Three rules decide both.
 the body runs, and then the arguments and the body bind the rest. A field
 that no path of the constructor binds is a compile-time error:
 
-```okkama
+```typescript okkama
 module bible/unbound_rejected v1.0.0;
 
 // A field that no path of the constructor binds is rejected at compile time.
@@ -9950,7 +9950,7 @@ The compiler answers:
 A field bound on some paths and not on others is checked when construction
 ends, on the path the call actually took:
 
-```okkama
+```typescript okkama
 module bible/unbound v1.0.0;
 
 // A field bound on some paths of the constructor and not on others. The
@@ -10022,7 +10022,7 @@ on a session: a constructor that fails closes what it opened, and the
 object's own `destroy` does not run. The details matter when the
 constructor binds fields inside blocks:
 
-```okkama
+```typescript okkama
 module bible/partial v1.0.0;
 
 // A constructor that fails halfway. Whatever it already bound to fields is
@@ -10162,7 +10162,7 @@ Small objects are easiest to judge in a domain everyone knows. An order has
 lines; a line has an item, a quantity and a unit price; prices are money in
 one currency.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -10318,7 +10318,7 @@ answer the question "what would this object be after …?" with a new object.
 Between them they cover everything other languages do with methods,
 setters and mutable fields.
 
-```okkama
+```typescript okkama
 module bible/successors v1.0.0;
 
 // State changes are successors: `is ^Type` actions that stage new field
@@ -10398,7 +10398,7 @@ The program keeps a bar tab:
 
 ## 13.1 An action is a typed request
 
-```okkama
+```typescript okkama
 summary() is string {
     items.string() + " items, " + total.string() + …;
 }
@@ -10413,7 +10413,7 @@ back without reading the body.
 The value of an action is its final expression. `return value;` leaves
 earlier:
 
-```okkama
+```typescript okkama
 first_negative(values is @int) is int {
     for values -> value {
         if value < 0 { return value; }
@@ -10455,7 +10455,7 @@ An action may call itself, or another action of its object, through
 `self.`. Okkama has no special form for it and no limit on its depth other
 than the memory of the run (`--max-memory` bounds it, Section 10.13).
 
-```okkama
+```typescript okkama
 module bible/recursion v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -10506,7 +10506,7 @@ Output:
   path calls itself before it can finish never returns, and the compiler
   says so before the program runs:
 
-```okkama
+```typescript okkama
 module bible/recursion_rejected v1.0.0;
 
 object Clock {
@@ -10532,7 +10532,7 @@ action of an object, where the reader can find both the call and the exit.
 
 ## 13.2 Parameters and calls
 
-```okkama
+```typescript okkama
 module bible/actions v1.0.0;
 
 // Actions: typed results, defaults, named arguments, overloads by type,
@@ -10648,7 +10648,7 @@ The rules are short, and they never guess:
 Rule 4 makes `(int, any)` and `(any, int)` ambiguous for a call with two
 integers. Each is better in one position and worse in the other:
 
-```okkama
+```typescript okkama
 module bible/ambiguous v1.0.0;
 
 object Pairing {
@@ -10717,7 +10717,7 @@ result type is `^Type`.
 
 *Figure 13.1. A successor is a new object. The original stays as it was, and both can be used.*
 
-```okkama
+```typescript okkama
 ordered(price is int) is ^Tab {
     confirm open else throw TabError.closed;
     confirm total + price <= limit else throw TabError.over_limit(total + price);
@@ -10729,7 +10729,7 @@ ordered(price is int) is ^Tab {
 - `^field = value;` *stages* a new value for a field. It is allowed only in
   a successor action. Anywhere else it is an error:
 
-  ```okkama
+  ```typescript okkama
 module bible/staged v1.0.0;
 
 object Counter {
@@ -10761,7 +10761,7 @@ The compiler answers:
   successor with a value of its own type is an error, because it would read
   as a replacement result that is then thrown away:
 
-  ```okkama
+  ```typescript okkama
 module bible/replacement v1.0.0;
 
 object Counter {
@@ -10799,7 +10799,7 @@ A successor that is called and then dropped is almost always a bug: the
 caller meant to change the tab and kept the old one. Okkama makes the
 common form of that bug a compile error:
 
-```okkama
+```typescript okkama
 module bible/unused v1.0.0;
 
 object Bottle {
@@ -10851,7 +10851,7 @@ is about the result being *looked at*, not about it being used once.
 A loop that advances a value needs a name that moves with it. A bare
 `name = expr;` without `let` rebinds an existing local:
 
-```okkama
+```typescript okkama
 let tab = Tab(limit: 100);
 for [10, 20, 30] -> price {
     tab = tab.ordered(price);
@@ -10863,7 +10863,7 @@ exist, and its declared type must be an object with at least one real
 `^`-marked successor action. A plain action that happens to return the
 same type does not qualify. Neither do scalars, arrays, maps or enums:
 
-```okkama
+```typescript okkama
 module bible/rebind v1.0.0;
 
 main() is int {
@@ -10924,7 +10924,7 @@ A successor describes a domain transition: `opened()`, `ordered(price)`,
 `closed()`, `enqueued(item)`. It is not a setter in disguise. The parser
 rejects the most common disguise outright:
 
-```okkama
+```typescript okkama
 module bible/setter v1.0.0;
 
 object Tab {
@@ -10970,7 +10970,7 @@ returns the changed object instead of changing this one.
 
 An object whose part changes stages a successor of that part:
 
-```okkama
+```typescript okkama
 module bible/composition v1.0.0;
 
 // A successor of an outer object stages a successor of its part. Where a
@@ -11037,7 +11037,7 @@ everything the change does not touch is shared.
 A successor can be hidden. Then it is a transition only the object's own
 actions take through `self`:
 
-```okkama
+```typescript okkama
 object Door {
     has open is bool = false;
     Door();
@@ -11060,7 +11060,7 @@ headers gathered while reading. `reduce` covers most accumulations. Where
 it reads badly, the standard library has an explicit mutable container for synchronous locals,
 `Cell` from the module `cell`:
 
-```okkama
+```typescript okkama
 let lengths = Cell(0);
 for ["ab", "cde", "f"] -> word {
     lengths.replace(lengths.value() + word.length());
@@ -11080,7 +11080,7 @@ A cell is a fenced exception to immutability:
   a cell between a read and a write.
 - An object cannot hold one:
 
-  ```okkama
+  ```typescript okkama
 module bible/cell_field v1.0.0;
 
 import "cell" take Cell;
@@ -11129,7 +11129,7 @@ that depends only on an object's fields cannot change while the object
 lives, so the object can keep it. `once let` says so in the action that
 computes it:
 
-```okkama
+```typescript okkama
 hidden values() is @int {
     once let kept = source.items();   // read once per object
     kept;
@@ -11153,7 +11153,7 @@ and deferring expensive derived work until the first question.
 A successor that has to wait before it can build the new state is declared
 `async`, and its caller awaits the new object.
 
-```okkama
+```typescript okkama
 module bible/asyncsuccessor v1.0.0;
 
 // A successor may be async: it waits before it builds the new state, and the
@@ -11233,7 +11233,7 @@ Successors are how an object goes through stages without a mutable field.
 An order is drafted, paid, shipped and delivered; each transition is a
 successor action that checks the stage it starts from.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -11364,7 +11364,7 @@ answers the first with **roles** and the second with composition. This
 chapter is about both, and about the third thing a role does that most
 interfaces do not: it limits what its holder may do.
 
-```okkama
+```typescript okkama
 module bible/roles v1.0.0;
 
 // A role is a named contract. Objects declare that they do it; code that
@@ -11438,7 +11438,7 @@ bottle 330 open
 
 ## 14.1 Declaring a role
 
-```okkama
+```typescript okkama
 role Package {
     label() is string;
     opened() is ^Package;
@@ -11459,7 +11459,7 @@ its fake.
 
 An object implements a role by saying so:
 
-```okkama
+```typescript okkama
 object Bottle does Package { … }
 object Wallet does Account, Labelled { … }
 ```
@@ -11474,7 +11474,7 @@ The compiler checks the claim:
 "Exactly" means exactly. A role action that takes `int` is not implemented
 by one that takes `float`; the numeric categories are separate:
 
-```okkama
+```typescript okkama
 module bible/mismatch v1.0.0;
 
 role Meter { reading(scale is int) is int; }
@@ -11504,7 +11504,7 @@ a direct call must select the same code, with no conversion in between.
 An object that has the right actions but does not declare the role does not
 satisfy it:
 
-```okkama
+```typescript okkama
 module bible/nominal v1.0.0;
 
 role Presentation { label() is string; }
@@ -11558,7 +11558,7 @@ and `instanceof` tells which class it is. In Okkama a role-typed value is a
 *restricted reference*. It points to the same object, nothing is copied,
 and only the role's actions are reachable through it:
 
-```okkama
+```typescript okkama
 module bible/restricted v1.0.0;
 
 role Presentation { label() is string; }
@@ -11597,7 +11597,7 @@ else.
 
 There is no way back to the concrete type:
 
-```okkama
+```typescript okkama
 module bible/downcast v1.0.0;
 
 role Presentation { label() is string; }
@@ -11658,7 +11658,7 @@ view of computed fields, with no actions at all.
 
 Exceptions do not reopen the restriction either. Objects cannot do `Error`:
 
-```okkama
+```typescript okkama
 module bible/object_error v1.0.0;
 
 object Failure does Error {
@@ -11689,7 +11689,7 @@ A role reference may cross into another role on two conditions:
 
 That is narrowing: going from more rights to fewer.
 
-```okkama
+```typescript okkama
 module bible/narrowing v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -11733,7 +11733,7 @@ Ada
 and it is rejected even though the object behind the reference does
 `Account`:
 
-```okkama
+```typescript okkama
 module bible/widen v1.0.0;
 
 role Account { label() is string; balance() is int; }
@@ -11795,7 +11795,7 @@ Successors on roles make roles into **state views**. Give each state of a
 protocol its own role, exposing only what is valid in that state, and
 let each transition return the role of the next state:
 
-```okkama
+```typescript okkama
 module bible/states v1.0.0;
 
 // Typestate with roles: each state is a role that exposes only what is valid
@@ -11883,7 +11883,7 @@ p-false declined: card declined
 
 Skipping a state does not compile:
 
-```okkama
+```typescript okkama
 module bible/skip_state v1.0.0;
 
 
@@ -11972,7 +11972,7 @@ objects that hold other objects. The **decorator** is the basic form: an
 object that does a role, holds another implementation of the same role,
 and adds one behaviour around it [[Gamma 1994](#ref-gamma1994)].
 
-```okkama
+```typescript okkama
 module bible/decorators v1.0.0;
 
 // Composition through a role: each decorator does the role it wraps, holds
@@ -12064,7 +12064,7 @@ is the right operand, the second the result:
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
 
-```okkama
+```typescript okkama
 module bible/operators v1.0.0;
 
 // Arithmetic on an object is a call to a role action: a + b is a.plus(b)
@@ -12109,7 +12109,7 @@ With an object on the left, `a + b` means `a.plus(b)` through its declared role.
 The roles are nominal, like every role (§14.2). An action named `plus` does
 not give an object `+`:
 
-```okkama
+```typescript okkama
 module bible/undeclared v1.0.0;
 
 object Weight {
@@ -12159,7 +12159,7 @@ becomes usable by `for`, `map`, `filter` and `reduce` by doing one standard
 role, `Iterating<T>` from `collections/iteration`, whose only action hands
 out a `Cursor<T>`.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -12250,7 +12250,7 @@ A role may promise an action that waits. Exchange rates come from a slow
 source in production and from a table in a test, and the code that converts
 money should not know which:
 
-```okkama
+```typescript okkama
 module bible/asyncrole v1.0.0;
 
 // A role may promise an async action. Every implementation keeps the promise
@@ -12354,7 +12354,7 @@ test double: 12
 once still writes `async`, as `Table` does. A synchronous `rate` does not
 conform:
 
-```okkama
+```typescript okkama
 module bible/async_shape_rejected v1.0.0;
 
 // A role's async action is kept only by an async action.
@@ -12387,7 +12387,7 @@ the role's parameters and async shape exactly, with a compatible result. The col
 (Chapter 20). An action that holds a `Rates` and wants a rate must itself be
 async:
 
-```okkama
+```typescript okkama
 module bible/async_caller_rejected v1.0.0;
 
 // An async action of a role is awaited only inside an async action.
@@ -12538,7 +12538,7 @@ not a framework. It is three pieces of the language and a small library:
 - `testing/property` checks a claim against generated inputs and shrinks
   the first counterexample.
 
-```okkama
+```typescript okkama
 module bible/library v1.0.0;
 
 import "async/atomic" take Atomic;
@@ -12626,7 +12626,7 @@ PASS
 
 ## 15.1 Tests live next to the code
 
-```okkama
+```typescript okkama
 test "a bad id is refused" {
     let refused = test.throws(Refused) { Library(books: Books.fake()).shelve(0, "x"); };
     test.is(refused, Refused.because("non-positive id"));
@@ -12696,7 +12696,7 @@ caller. Cleanup runs as for any failure. A skipped test does not fail the
 run, unless an assertion had already failed; a skip does not erase a
 failure. The example also puts a test among the hidden actions:
 
-```okkama
+```typescript okkama
 module skip_tests;
 
 object Ledger {
@@ -12775,7 +12775,7 @@ Elegant Objects goes further: every interface should ship its own fake, so
 that tests never build ad-hoc mocks [[Bugayenko 2016](#ref-bugayenko2016)]. Okkama makes that a
 language feature. A role may contain one `fake` block:
 
-```okkama
+```typescript okkama
 role Books {
     remember(id is int, title is string) is void;
     title(id is int) is string;
@@ -12820,7 +12820,7 @@ implementation.
 `Role.fake()` works only in test mode. Anywhere else the compiler rejects
 it:
 
-```okkama
+```typescript okkama
 module bible/fake_production v1.0.0;
 
 role Clock {
@@ -12859,7 +12859,7 @@ has two places to keep it.
 **Fields and successors.** A fake's fields are ordinary immutable fields,
 and its successors make new fakes, exactly as for objects:
 
-```okkama
+```typescript okkama
 role Door {
     opened() is ^Door;
     open() is bool;
@@ -12908,7 +12908,7 @@ input to a minimal one before reporting it [[Claessen 2000](#ref-claessen2000)].
 
 `testing/property` follows that design:
 
-```okkama
+```typescript okkama
 module bible/properties v1.0.0;
 
 // A property states a claim about every input; the library generates
@@ -12986,7 +12986,7 @@ doubles, and the one where mocks do the most damage. Here the service
 `Reminders` sees a `Clock` and a `Store` only through their roles, and each
 role ships the fake its tests need.
 
-```okkama
+```typescript okkama
 module bible/reminders v1.0.0;
 
 import "async/atomic" take Atomic;
@@ -13106,7 +13106,7 @@ one adds the waits, and this section tests them. A suite that really waits for i
 test, and a flaky one at that. The policy below takes its clock as a
 `Timing` role, so the suite replaces the clock:
 
-```okkama
+```typescript okkama
 module bible/backoff v1.0.0;
 
 // A retry policy with doubling waits, tested without waiting: the clock is a
@@ -13278,7 +13278,7 @@ rows after it still run. A panic or a runtime error cannot be caught
 (Chapter 10): it fails the sub-case it happened in and ends the test, so
 the rows after it do not run and are not in the report.
 
-```okkama
+```typescript okkama
 test "postage at every boundary" {
     for cases -> row {
         test.case(row.name()) { test.is(row.got(tariff), row.wanted()); };
@@ -13304,7 +13304,7 @@ The runner itself has three more switches:
 A doc comment (Section 22.12) may show code in fenced examples, and
 `okkama run -t` checks them with the tests:
 
-```okkama
+```typescript okkama
 module bible/doc_examples v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -13441,7 +13441,7 @@ Okkama covers both with one declaration, `enum`, and takes them apart with
 `match`, in blocks or in compact one-line cases. The compiler knows every case, so it can
 tell when code forgets one.
 
-```okkama
+```typescript okkama
 module bible/enums v1.0.0;
 
 // A payload-free enum names a closed set; a variant carries data in some of
@@ -13506,7 +13506,7 @@ alternatives be closed, and when open?
 
 ## 16.1 A closed set of names
 
-```okkama
+```typescript okkama
 enum Priority = (low, normal, urgent);
 ```
 
@@ -13525,7 +13525,7 @@ What an Okkama enum value *does not* have is as important as what it has:
   conversion to or from `int`.
 - **No order.** `Priority.low < Priority.urgent` is rejected:
 
-```okkama
+```typescript okkama
 module bible/order v1.0.0;
 
 enum Priority = (low, normal, urgent);
@@ -13579,7 +13579,7 @@ one silently. A `match` makes the choice where it is used.
 
 Declaration order is visible in maps: enum keys sort by their position in the declaration:
 
-```okkama
+```typescript okkama
 enum Unit = (celsius, kelvin, fahrenheit);
 let units = [Unit.fahrenheit: 3, Unit.kelvin: 2, Unit.celsius: 1];
 // units.keys(): celsius, kelvin, fahrenheit
@@ -13589,7 +13589,7 @@ That gives iteration a stable order without making the order an operator.
 
 ## 16.2 Cases that carry data
 
-```okkama
+```typescript okkama
 enum Stage = (draft, paid(amount is int), shipped(carrier is string, tracking is string),
     cancelled(reason is string));
 ```
@@ -13617,7 +13617,7 @@ exactly one of four things, and the case decides which fields exist:
 
 A variant may be generic:
 
-```okkama
+```typescript okkama
 module bible/variants v1.0.0;
 
 // A variant may be generic. Equality compares the enum, the case and the
@@ -13701,7 +13701,7 @@ both arity and types.
 
 ## 16.3 `match`
 
-```okkama
+```typescript okkama
 let state = match stage {
     case Stage.draft { "draft"; }
     case Stage.paid(amount) { "paid " + amount.string(); }
@@ -13743,7 +13743,7 @@ Patterns have three forms:
 
 A case may end with a **guard**, `if` and a `bool` (since 0.7.9, #1242):
 
-```okkama
+```typescript okkama
 match order {
     case Order.paid(amount) if amount > 1000 { desk.review(order); }
     case Order.paid(amount) { desk.ship(order); }
@@ -13764,7 +13764,7 @@ when the guard holds, and the cases after it are tried when it does not. In a
 `match` over a scalar a name is a value compared with `==`, not a binding, so
 the guard reads the subject itself:
 
-```okkama
+```typescript okkama
 let sign = match n {
     case 0 { "zero"; }
     case _ if n < 0 { "negative"; }
@@ -13786,7 +13786,7 @@ part in the check.
 The compiler knows every case of an enum, so it checks that a `match` covers
 them:
 
-```okkama
+```typescript okkama
 module bible/missing v1.0.0;
 
 enum Stage = (draft, paid(amount is int), cancelled(reason is string));
@@ -13818,7 +13818,7 @@ The rule depends on the kind of enum:
 - A `match` over a **payload-free enum** that produces a value must cover
   every case or have `else`. Otherwise there would be no value to produce:
 
-```okkama
+```typescript okkama
 module bible/value v1.0.0;
 
 enum Priority = (low, normal, urgent);
@@ -13847,7 +13847,7 @@ The same message names the cases when the `match` is the last value of an
 action. Until 0.5.0 that error named only the action ("must produce a return
 value", issue #291):
 
-```okkama
+```typescript okkama
 module bible/tail v1.0.0;
 
 enum Priority = (low, normal, urgent);
@@ -13917,7 +13917,7 @@ case can look several levels into a value. An interpreter is the classic
 program written this way: each rewrite rule is one case, and the shape it
 needs is written out in the pattern.
 
-```okkama
+```typescript okkama
 module bible/eval v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -14034,7 +14034,7 @@ Output:
   does not cover the field. The compiler names a value that no case matches,
   written as a pattern:
 
-```okkama
+```typescript okkama
 module bible/nested v1.0.0;
 
 enum Reading = (missing, value(amount is Maybe<int>, unit is string));
@@ -14070,7 +14070,7 @@ The compiler answers:
 A case that only computes a value fits on one line: `case pattern: value;`.
 With it, a whole `match` is one expression:
 
-```okkama
+```typescript okkama
 let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; case Unit.fahrenheit: " F"; };
 let flag = match priority { case Priority.urgent: "!"; case _: " "; };
 let label = match reading { case Reading.single(value): value.string(); case _: "no single value"; };
@@ -14141,7 +14141,7 @@ Enums with payloads are the natural shape of a protocol. A vending machine
 receives commands, has a state, and answers with replies; each of the three
 is a closed set of cases, and each case carries exactly the data it needs.
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -14298,7 +14298,7 @@ methods. Both are left out on purpose, for the reasons in §16.1.
   enum, directly or through an array, a `Maybe`, an object or another variant
   (#287); `match` takes it apart and `==` compares it at any depth:
 
-```okkama
+```typescript okkama
 module bible/tree v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -14341,7 +14341,7 @@ true
   variant whose recursive uses grow its type arguments (`Nest<@T>` inside
   `Nest<T>`):
 
-```okkama
+```typescript okkama
 module bible/recursive v1.0.0;
 
 enum Tree = (node(left is Tree, value is int, right is Tree));
@@ -14412,7 +14412,7 @@ store `any`, or check every element when it comes back out. Generics are the
 fourth option. You write the object once, over a type `T`, and the compiler
 makes sure each use of it has one concrete `T`.
 
-```okkama
+```typescript okkama
 module bible/generics v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -14481,7 +14481,7 @@ This chapter covers what can be generic, inference, bounds, map-key parameters a
 
 Three kinds of declaration take type parameters: objects, roles and enums.
 
-```okkama
+```typescript okkama
 object Box<T> {
     has value is T;
     Box(:value);
@@ -14565,7 +14565,7 @@ The whole model rests on one rule: **within one specialization, `T` is one
 exact type.** Every occurrence of `T` must resolve to the same type, and
 nothing is widened to make them agree.
 
-```okkama
+```typescript okkama
 module bible/exact v1.0.0;
 
 import "compare" take Comparing, Order;
@@ -14638,7 +14638,7 @@ in a typed binding, a field, an argument for a typed parameter, a result or
 `return`, that type is evidence too. This is what makes an empty collection
 usable:
 
-```okkama
+```typescript okkama
 module bible/evidence v1.0.0;
 
 object Bucket<T> {
@@ -14668,7 +14668,7 @@ disagree, and that is an error, not a conversion.
 The expected type reaches into nested constructions, but only through
 parameters it already fixes:
 
-```okkama
+```typescript okkama
 let x is Box<Empty<int>> = Box(value: Empty());
 ```
 
@@ -14684,7 +14684,7 @@ Inference uses only what is visible at the call.
 Roles take part in both directions. A role-typed target supplies the arguments
 of an object that implements the role:
 
-```okkama
+```typescript okkama
 module bible/identity v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -14772,7 +14772,7 @@ An anonymous action may declare its result type, and that result is evidence
 for a generic parameter. This is how the standard library's `SortedBy<T, K>`
 learns its key type:
 
-```okkama
+```typescript okkama
 let quickest = SortedBy(origin: jobs, key: (job is Job) is int { job.hours(); });
 ```
 
@@ -14799,7 +14799,7 @@ result (#1295):
 > among them a role the object does, a bound, any expression of type `T` in a
 > body) makes `void` an error at the specialization.
 
-```okkama
+```typescript okkama
 module bible/void_result v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -14850,7 +14850,7 @@ or `flush()` (Section 20.7). A void future and an `int` one at once
 Any use of `T` as a value refuses `void` at the construction, and the error
 names the parameter and the use:
 
-```okkama
+```typescript okkama
 module bible/void_rejected v1.0.0;
 
 object Ledger {
@@ -14899,7 +14899,7 @@ the type ends up on the binding, where a reader looks for it.
 
 A parameter may be required to implement a role:
 
-```okkama
+```typescript okkama
 role Comparing<T> {
     order(other is T) is Order;
 }
@@ -14921,7 +14921,7 @@ argument to provide the operations a module needed [[Liskov 1977](#ref-liskov197
 themselves, so `Least` accepts all of them. `bool` deliberately has no
 natural order:
 
-```okkama
+```typescript okkama
 module bible/bound v1.0.0;
 
 import "compare" take Comparing, Order;
@@ -14984,7 +14984,7 @@ When a generic object uses its parameter as a key, as `%T:V` in a field, a
 signature or a body, or as the key of a map literal, every specialization has
 to respect that:
 
-```okkama
+```typescript okkama
 module bible/key v1.0.0;
 
 // T is a map key here, so every specialization must be a key type.
@@ -15046,7 +15046,7 @@ every specialization must give that parameter a type that compares. The
 obligation goes with the parameter into the generic objects it is passed on
 to (#1350, since 0.7.9):
 
-```okkama
+```typescript okkama
 module bible/compared v1.0.0;
 
 role Priced {
@@ -15098,7 +15098,7 @@ implement `echo(value is T)`, even though `Echo<int>` is the only
 specialization the tests use. A fake has no constructor arguments to infer
 from, so its specialization comes from the target:
 
-```okkama
+```typescript okkama
 let echo is Echo<int> = Echo.fake();   // test mode only
 ```
 
@@ -15126,7 +15126,7 @@ Roles (Chapter 14) and type parameters both let one piece of code work with
 many types, and a design often has to choose between them. Compare a total of
 areas written both ways:
 
-```okkama
+```typescript okkama
 // A role: one Totals object for any mix of shapes.
 object Totals {
     has shapes is @Shape;
@@ -15162,7 +15162,7 @@ A leaderboard, a list of the most expensive orders, the three slowest
 requests: keeping the best `N` items of a stream is the same algorithm for
 any type that can be ordered. Here it is once, for every such type:
 
-```okkama
+```typescript okkama
 module bible/top v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15261,7 +15261,7 @@ declarations and 18 generic roles. Most of them fall into four groups.
 - **Settlements** of asynchronous steps (`FormSettlement<T>`,
   `RobotsSettlement<T>`), which hold the outcome of a step whatever its type.
 
-```okkama
+```typescript okkama
 module bible/library v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15336,7 +15336,7 @@ that disagree.
   written, and a parameter used as a value is never `void` (Section 17.3).
 - **Polymorphic recursion requiring unbounded specializations is rejected.**
 
-```okkama
+```typescript okkama
 module bible/grow v1.0.0;
 
 object Box<T> {
@@ -15380,7 +15380,7 @@ name. Such an *anonymous action* remembers the values it saw when it was
 created, so it can be returned, stored and called long after the code that
 made it has finished. That memory is what makes it a *closure*.
 
-```okkama
+```typescript okkama
 module bible/closures v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15436,7 +15436,7 @@ This chapter covers the syntax and types of anonymous actions, captures, equalit
 An anonymous action uses the declaration syntax of a named action with the
 name left out:
 
-```okkama
+```typescript okkama
 () is int { 42; }
 (value is int) is int { value * 2; }
 (left is int, right is int) is int { left + right; }
@@ -15451,7 +15451,7 @@ group expressions, so `(value)` and `(a + b)` mean what they always did.
 
 The type of an anonymous action is its signature without the names:
 
-```okkama
+```typescript okkama
 () is int
 (int) is int
 (int, int) is string
@@ -15465,7 +15465,7 @@ An action value is called with parentheses and positional arguments, exactly
 as many as its type has parameters. A named call is rejected, because the
 names belong to the anonymous declaration and not to the type:
 
-```okkama
+```typescript okkama
 module bible/positional v1.0.0;
 
 main() is int {
@@ -15484,7 +15484,7 @@ The compiler answers:
 
 The arrows in `map` and `for` belong to other constructs. Their blocks cannot be stored or returned. An anonymous action is a value with its own call boundary: `next` and `last` cannot leave a surrounding loop from inside it, even when it is created there:
 
-```okkama
+```typescript okkama
 module bible/escape v1.0.0;
 
 main() is int {
@@ -15512,7 +15512,7 @@ When an anonymous action is evaluated, it captures the bindings it uses from
 the scope around it: locals, parameters, and `self` if it reads the
 receiver. It does not capture the scope itself.
 
-```okkama
+```typescript okkama
 module bible/capture v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15600,7 +15600,7 @@ the caller as a successor.
 The difference shows in the classic test: one closure created in each pass
 of a loop.
 
-```okkama
+```typescript okkama
 module bible/closure_loop v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15638,7 +15638,7 @@ that its body uses on every normal path. Creating the closure, or binding it
 to a name, does not use the successor; calling the closure does, and
 returning it, passing it or storing it hands the obligation on with it:
 
-```okkama
+```typescript okkama
 module bible/closure_successor v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15671,7 +15671,7 @@ Output:
 the obligation, and the error names the successor and the action value that
 carries it:
 
-```okkama
+```typescript okkama
 module bible/closure_successor_rejected v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15717,7 +15717,7 @@ still the simpler program: `let count = later.count();` and then
 An action value has exactly the type it was declared with. A `() is Square`
 is not a `() is Shape`, even though every `Square` is a `Shape`:
 
-```okkama
+```typescript okkama
 module bible/exact v1.0.0;
 
 role Shape { area() is int; }
@@ -15754,7 +15754,7 @@ that take or return them.
 Two boundaries stay closed. An action value cannot become `any`, and it
 cannot cross the native ABI:
 
-```okkama
+```typescript okkama
 module bible/anyfn v1.0.0;
 
 main() is int {
@@ -15785,7 +15785,7 @@ the opposite choice.
 
 Two action values are equal only when they are the same value:
 
-```okkama
+```typescript okkama
 module bible/closure_identity v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15831,7 +15831,7 @@ Action types are ordinary types, so action values go where values go: into
 arrays, maps, fields, generic objects and `Maybe`, and in and out of other
 actions.
 
-```okkama
+```typescript okkama
 module bible/closure_table v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15886,7 +15886,7 @@ signatures, as in Chapter 17.
 
 An action can also take actions and return one:
 
-```okkama
+```typescript okkama
 module bible/closure_compose v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -15928,7 +15928,7 @@ An action of an object can be taken as a value without calling it.
 `retail.of` is a *bound action*: the action `of` together with the
 receiver `retail`, so calling it later uses that object's rate.
 
-```okkama
+```typescript okkama
 module bible/bound v1.0.0;
 
 // An object's action taken as a value: `retail.of` without a call is a bound
@@ -15980,7 +15980,7 @@ false
 - **The type must be written before it can be called.** Without the
   declared type on `pick`, the compiler refuses:
 
-```okkama
+```typescript okkama
 module bible/bound_rejected v1.0.0;
 
 // A bound action needs a written action type before it can be called.
@@ -16045,7 +16045,7 @@ type is written. Its receiver travels with it, as in Python.
 The library asks for behaviour in a few places, and it takes it as an
 action value. The most common is a sort key.
 
-```okkama
+```typescript okkama
 module bible/std_closures v1.0.0;
 
 // Closures where the library asks for behaviour: a sort key written in place,
@@ -16135,7 +16135,7 @@ local action is **frame-bound**. A bound action on a Cell, such as
 bound to a local name, or captured by another frame-bound action. Repeated
 local calls are allowed:
 
-```okkama
+```typescript okkama
 module bible/cell_local v1.0.0;
 import "cell" take Cell;
 import "io/stdout" take Stdout;
@@ -16168,7 +16168,7 @@ synchronous callback), storing it in a field, enum payload or collection,
 boxing it into `any` or a role, awaiting it, or spawning it. A synchronous
 forwarder could return or retain its callback, so it cannot receive one:
 
-```okkama
+```typescript okkama
 module bible/cell_escape v1.0.0;
 import "cell" take Cell;
 
@@ -16242,7 +16242,7 @@ An anonymous action is always synchronous. It cannot be declared `async`
 (since 0.4.2 the parser says so at the `async`, #323), and an `await` inside
 it is rejected even when the closure is created inside an async action:
 
-```okkama
+```typescript okkama
 module bible/closure_await_rejected v1.0.0;
 
 object Source {
@@ -16268,7 +16268,7 @@ has no async action around it. Behaviour that has to wait is therefore
 passed through a named async action, either on an object doing a role or as
 an async bound-action value (Section 18.5). Anonymous closures stay synchronous:
 
-```okkama
+```typescript okkama
 module bible/closure_async v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -16330,7 +16330,7 @@ A failure raised inside an anonymous action is reported like any other
 (Chapter 10). Here `main` hands a checking closure to `Runner.run`, which
 calls it:
 
-```okkama
+```typescript okkama
 module bible/closure_report v1.0.0;
 
 enum Bad is Error = (too_big(value is int));
@@ -16464,7 +16464,7 @@ because something was imported.
 Here is a program made of three files. The first is a module that keeps an
 amount of money in cents:
 
-```okkama
+```typescript okkama
 module shop/money v1.0.0;
 
 // An amount in cents. The rounding policy is the module's own business.
@@ -16497,7 +16497,7 @@ main() is int {
 The second keeps a basket of prices. It sits in the same directory and
 imports the first by its file name:
 
-```okkama
+```typescript okkama
 module shop/basket v1.0.0;
 
 // Found beside this file: shop/money.ok, the same module the program imports.
@@ -16513,7 +16513,7 @@ object Basket {
 
 The program imports both:
 
-```okkama
+```typescript okkama
 module bible/shop v1.0.0;
 
 // Three forms of import: names taken as bare bindings, a namespace, an alias.
@@ -16568,7 +16568,7 @@ costs.
 
 Every Okkama source file begins with a module declaration:
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 module money/cash v1.0.0;
 module money/cash;
@@ -16662,7 +16662,7 @@ import line, and `cash.Money` at each use.
 A bare name is declared once in a file's scope. Taking the same name from two
 modules is an error that names both:
 
-```okkama
+```typescript okkama
 import "shop/money" take Money;
 import "bank/money" take Money;
 ```
@@ -16687,7 +16687,7 @@ module reached through two different paths of the import graph, a
 A declaration of the standard library can also be named in place, without
 an import, by a path starting with the reserved word `std`:
 
-```okkama
+```typescript okkama
 module bible/std_path v1.0.0;
 
 // A standard-library declaration named in place: no import line.
@@ -16783,7 +16783,7 @@ tree must end, and no real program comes near them.
 
 Two modules that import each other are rejected:
 
-```okkama
+```typescript okkama
 module cycle/orders v1.0.0;
 
 import "customers" take Customer;
@@ -16794,7 +16794,7 @@ object Order {
 }
 ```
 
-```okkama
+```typescript okkama
 module cycle/customers v1.0.0;
 
 import "orders" take Order;
@@ -16805,7 +16805,7 @@ object Customer {
 }
 ```
 
-```okkama
+```typescript okkama
 module bible/cycle v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -16844,7 +16844,7 @@ buys, and a `Customer` needs to know what was bought, but neither needs the
 other's object: each needs a role. Those roles go into a module of their own,
 which imports nothing:
 
-```okkama
+```typescript okkama
 module trade/parties v1.0.0;
 
 // The contracts both sides need: no objects, no imports.
@@ -16857,7 +16857,7 @@ role Purchase {
 }
 ```
 
-```okkama
+```typescript okkama
 module trade/orders v1.0.0;
 
 import "parties" take Buyer, Purchase;
@@ -16871,7 +16871,7 @@ object Order does Purchase {
 }
 ```
 
-```okkama
+```typescript okkama
 module trade/customers v1.0.0;
 
 import "parties" take Buyer, Purchase;
@@ -16885,7 +16885,7 @@ object Customer does Buyer {
 }
 ```
 
-```okkama
+```typescript okkama
 module bible/contracts v1.0.0;
 
 // orders and customers both import parties, and neither imports the other.
@@ -16939,7 +16939,7 @@ tangle into layers.
 A module exports what it declares itself, and nothing else. Its imports are
 its own business:
 
-```okkama
+```typescript okkama
 module bible/reexport v1.0.0;
 
 // shop/basket imports Money, but does not own it: nothing is re-exported.
@@ -16978,7 +16978,7 @@ Because a type's identity includes its module, two declarations with the
 same name in two modules are two types, even when they are written the same
 way:
 
-```okkama
+```typescript okkama
 module bank/money v2.0.0;
 
 // The same name and the same field as shop/money, in another module.
@@ -16989,7 +16989,7 @@ object Money {
 }
 ```
 
-```okkama
+```typescript okkama
 module bible/identity v1.0.0;
 
 // Two declarations named Money, from two modules: two types.
@@ -17046,7 +17046,7 @@ Everything a module declares is public unless it says otherwise. `hidden`
 before `object`, `role`, `enum` or `const` keeps a declaration inside its
 module:
 
-```okkama
+```typescript okkama
 module bible/hidden v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -17093,7 +17093,7 @@ Hiding is enforced at the boundary, not only at the import line. The rules:
 The rules support one pattern above all: a public role, a hidden object that
 does it, and a public entry that hands out the role.
 
-```okkama
+```typescript okkama
 module billing/payments v1.0.0;
 
 // The contract is public; the implementation is not.
@@ -17129,7 +17129,7 @@ object Payments {
 }
 ```
 
-```okkama
+```typescript okkama
 module bible/payments v1.0.0;
 
 // Callers hold a Payment; CardPayment and its stages stay in the module.
@@ -17196,7 +17196,7 @@ public entry and twenty internals reads worse.
 
 A module can name values the compiler computes (issue #153):
 
-```okkama
+```typescript okkama
 module bible/constants v1.0.0;
 
 // Computed by the compiler, in any order, with the program's own arithmetic.
@@ -17235,7 +17235,7 @@ running program, not of a separate constant language: `1 / 2` is the `rat`
 failing computation (`1 % 0`) and a cycle between constants are compile
 errors, and so is anything that would run code:
 
-```okkama
+```typescript okkama
 module bible/const_call v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -17298,7 +17298,7 @@ env = {}
 [dependencies]
 ```
 
-```okkama
+```typescript okkama
 module demo;
 
 import "io/stdout" take Stdout;
@@ -17427,7 +17427,7 @@ with its local packages syncs as it is.
 Dependencies land in `pkg/<name>/` of the project root, and the project
 imports them by that path, `src/` included:
 
-```okkama
+```typescript okkama
 import "pkg/json/src/json/parser" take Parser;
 ```
 
@@ -17683,7 +17683,7 @@ immediately, and leaving a scope can wait for an `async destroy`.
 
 Here is the smallest async program worth reading:
 
-```okkama
+```typescript okkama
 module bible/lazy v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -17838,7 +17838,7 @@ The rule that matters most is what waking does *not* do. It does not run the
 woken task. The task that called `set()` or `cancel()` keeps running until it
 suspends, and only then does the woken task get its turn:
 
-```okkama
+```typescript okkama
 module bible/wake v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -17943,7 +17943,7 @@ there is no second type for a running task, and no
   Objects, futures, closures and native handles cannot. The worker's result
   or failure comes back into the future.
 
-```okkama
+```typescript okkama
 async main() is int {
     let left is Future<int> = spawn Worker(seed: 7).calculate(input: 20);
     let right is Future<int> = spawn Worker(seed: 9).calculate(input: 6);
@@ -17963,7 +17963,7 @@ a tracer shares, is made first and started later; `spawn batch.run()` names
 a local, not a fresh receiver, and the compiler refuses it, saying how to
 bind it. The action is bound to a typed name first, and its call is spawned:
 
-```okkama
+```typescript okkama
 module bible/started v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -18050,7 +18050,7 @@ it spawned, or an asynchronous operation it requested. And the cancelled
 task does not finish until that future has settled, cleanup included. Only
 then does its own `await` throw `Cancelled` and its own cleanup run:
 
-```okkama
+```typescript okkama
 module bible/cancel v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -18211,7 +18211,7 @@ A component with state is one task that owns the state as a local binding and
 changes it by rebinding that binding to a successor. Everybody else talks to
 it through a channel:
 
-```okkama
+```typescript okkama
 module bible/ledger v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -18331,7 +18331,7 @@ A task that serves more than one source waits on all of them and takes
 whichever message comes first. `SelectedReceiving` does that over receivers
 of one element type:
 
-```okkama
+```typescript okkama
 module bible/select v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -18414,7 +18414,7 @@ Structured await covers a task that waits for one thing. When a task starts
 several and waits for all of them, or for the first, it needs an object that
 owns them all. `async/collect` and `async/timeout` provide them:
 
-```okkama
+```typescript okkama
 module bible/fanout v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -18519,7 +18519,7 @@ A deadline on an action that returns nothing, such as `flush()`, `commit()` or
 void action makes it a `Within<void>` (Section 17.3), and its `outcome()` is a
 void action too:
 
-```okkama
+```typescript okkama
 module bible/deadline_void v1.0.0;
 
 import "async/timeout" take Within, TimedOut;
@@ -18578,7 +18578,7 @@ follow.
 
 ### The first to finish: `Raced` and `FirstSuccessful`
 
-```okkama
+```typescript okkama
 module bible/race v1.0.0;
 
 // Raced takes the first outcome to settle and cancels the rest;
@@ -18671,7 +18671,7 @@ no futures
 
 ### In the order they finish: `FutureCompletions`
 
-```okkama
+```typescript okkama
 module bible/completions v1.0.0;
 
 // FutureCompletions hands the futures back in the order they finish, not
@@ -18738,7 +18738,7 @@ The collectors take their origins at once. A task that discovers its work
 while it runs (a connection per client, a request per link found) needs an
 owner it can add to:
 
-```okkama
+```typescript okkama
 module bible/group v1.0.0;
 
 // A FutureGroup owns a changing set of children: `start` registers and starts
@@ -18801,7 +18801,7 @@ late start refused
 A `FutureGroup` passed around can be waited for by anyone, or by no one.
 `FutureScope` ties the group to one body:
 
-```okkama
+```typescript okkama
 module bible/scope v1.0.0;
 
 // A FutureScope runs one body with a group it may start children in; the
@@ -18907,7 +18907,7 @@ carrying anything:
 
 A lock holds across a suspension:
 
-```okkama
+```typescript okkama
 module bible/lock v1.0.0;
 
 // A Lock gives one task at a time a guard; a second task asking for it waits
@@ -18963,7 +18963,7 @@ the same holds for a semaphore's permit.
 
 A semaphore admits up to *n* at once:
 
-```okkama
+```typescript okkama
 module bible/semaphore v1.0.0;
 
 // A Semaphore hands out at most n permits: the third task waits until one
@@ -19016,7 +19016,7 @@ The third job waits for a permit until the gate opens and the first job's
 
 A barrier releases its parties together:
 
-```okkama
+```typescript okkama
 module bible/barrier v1.0.0;
 
 // A Barrier releases its parties together once the last has arrived; each
@@ -19065,7 +19065,7 @@ a new generation, ready for the next phase.
 
 A cancellation request reaches code that checks it:
 
-```okkama
+```typescript okkama
 module bible/cancellation v1.0.0;
 
 // A Cancellation is a request that cooperating code checks: a synchronous
@@ -19153,7 +19153,7 @@ buffer to a socket, tell a server that a session ends. An `async destroy`
 block is allowed to `await`, and the scope that owns the object awaits it
 when it closes (issue #154):
 
-```okkama
+```typescript okkama
 module bible/lease v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -19242,7 +19242,7 @@ can still run.
 
 Two rules keep that true without anyone writing cleanup by hand:
 
-```okkama
+```typescript okkama
 module bible/keeps v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -19400,7 +19400,7 @@ A source that produces values one at a time, each after a wait, is consumed
 with `for await`. The source is anything with an `async next()` that returns
 `Maybe<T>`: `Maybe.some(value)` is the next item, `Maybe.none` the end.
 
-```okkama
+```typescript okkama
 module bible/stream v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -19480,7 +19480,7 @@ Being async is part of an action's signature, and roles keep it. A role that
 declares `async load(key is string) is string` is implemented only by an
 `async` action of the same shape; a synchronous `load` does not do the role:
 
-```okkama
+```typescript okkama
 module bible/shape v1.0.0;
 
 role Store {
@@ -19517,7 +19517,7 @@ a reply channel in a command carries its own `T`.
 
 A role's fake (Chapter 15) may have async actions too, and tests may be async:
 
-```okkama
+```typescript okkama
 module bible/store v1.0.0;
 
 role Store {
@@ -19578,7 +19578,7 @@ and a failure that reached no one fails the test.
 A bound async action is a value of type `async (T, …) is R`. A policy that
 should not know what it repeats takes one:
 
-```okkama
+```typescript okkama
 module bible/retry v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -19656,7 +19656,7 @@ endpoints.
 
 Anonymous actions cannot be async:
 
-```okkama
+```typescript okkama
 module bible/closure v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -19692,7 +19692,7 @@ a `ManualClock`, which `Within`, `Before` and every other user of the
 `Timing` role accept in place of the system clock. Its time moves only when
 the test calls `advance`:
 
-```okkama
+```typescript okkama
 module bible/deadline v1.0.0;
 
 import "async/event" take Event;
@@ -19769,7 +19769,7 @@ own.
 The pieces of this chapter fit together in a pool that lends a limited number
 of connections to whoever asks. Four jobs share a pool of two:
 
-```okkama
+```typescript okkama
 module bible/pool v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -19873,7 +19873,7 @@ on every path out of a job, cancellation included, and `AllFutures` makes
 The second classic shape is a pipeline: stages connected by channels, each a
 task that reads from one channel and writes to the next.
 
-```okkama
+```typescript okkama
 module bible/pipeline v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -19982,7 +19982,7 @@ A failure inside a task belongs to the task's future. It is kept there, like
 a value, and thrown at every `await` of that future, where an ordinary
 `try`/`catch` takes it. A failure that reaches no one is not dropped:
 
-```okkama
+```typescript okkama
 module bible/lost v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -20036,7 +20036,7 @@ forever. The scheduler notices when that has happened to the whole program:
 no task is ready, and no pending timer, socket operation or
 process worker could wake one.
 
-```okkama
+```typescript okkama
 module bible/stuck v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -20178,7 +20178,7 @@ An Okkama program cannot open a file by itself. `io/stdout`, `fs/file`,
 are written in Okkama, and each of them ends, a few calls down, in a
 declaration such as this one from `runtime/time`:
 
-```okkama
+```typescript okkama
 native monotonic_clock() is int;
 ```
 
@@ -20186,7 +20186,7 @@ A native declaration has a signature and no body. Calling it requests the provid
 
 Any module may declare a native. Declaring one does not create it:
 
-```okkama
+```typescript okkama
 module bible/unregistered v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -20237,7 +20237,7 @@ handle.
 A native may be `async`. `runtime/network` declares thirteen of them, among
 them DNS lookups and socket reads and writes:
 
-```okkama
+```typescript okkama
 native async dns_addresses(host is string, port is int) is @@string;
 native async udp_receive(origin is SocketState, limit is int) is @byte;
 ```
@@ -20258,7 +20258,7 @@ returns, or its future settles, it holds nothing of the program's.
 A file, a socket, a timer or a database connection is represented in the
 program by a *native object*:
 
-```okkama
+```typescript okkama
 native object FileHandle;
 native open(path is @byte, flags is int, mode is int) is FileHandle;
 native close(handle is FileHandle) is bool;
@@ -20273,7 +20273,7 @@ becomes a value the program can see.
 
 Closing a handle is idempotent, and using a closed handle fails safely:
 
-```okkama
+```typescript okkama
 module bible/handle v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -20331,7 +20331,7 @@ directory, the environment, the standard streams — it asks instead for an
 object that names what it may use:
 
 
-```okkama
+```typescript okkama
 module bible/directory v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -20426,7 +20426,7 @@ clocks. Code that measures or waits asks for a `Timing`; a test gives it the
 `ManualClock` of Chapter 20, which advances only when the test says so, and
 a program can write its own:
 
-```okkama
+```typescript okkama
 module bible/authority v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -20508,7 +20508,7 @@ values is a principle of the standard library's review (issue #352).
 
 A program that runs another one describes it first, as a value:
 
-```okkama
+```typescript okkama
 let status is Commanding = Command(
     program: Path("/usr/bin/git"),
     arguments: ["status", "--short"],
@@ -20541,7 +20541,7 @@ The common case needs neither object spelled out. `Run` (`os/run`, issue
 #197) runs a program found on `PATH` with this process's environment and
 directory, and gives back what it printed:
 
-```okkama
+```typescript okkama
 let branch = await Run("git", ["rev-parse", "--abbrev-ref", "HEAD"]).text();
 let finished = await Run("make", ["test"]).completion();   // any exit code
 ```
@@ -20561,7 +20561,7 @@ A child that has to be talked to rather than waited for is driven through
 `Closing`; its outputs do `AsyncReading`, with `lines()` for `for await`.
 A slow child then holds up only the task that talks to it:
 
-```okkama
+```typescript okkama
 let child = Process(command: InheritedCommand(program: Path("sort")));
 await child.streams().input().write("pear\napple\n");
 child.streams().input().close();
@@ -20630,7 +20630,7 @@ Standard output is buffered (issue #132). A terminal receives complete lines; pi
 
 Standard input is read by lines (issue #221):
 
-```okkama
+```typescript okkama
 for Stdin() -> line {
     if line.starts_with("#") { next; }
     Stdout().writeln(line.upper());
@@ -20650,7 +20650,7 @@ in frames of a small protocol. This is Erlang's *port*
 [[Armstrong 2003](#ref-armstrong2003)]. Erlang keeps C code outside the virtual machine the same
 way, so that a crash in it cannot take the machine down.
 
-```okkama
+```typescript okkama
 let images = Port(command: InheritedCommand(program: Path("bin/image-helper")), instances: 2);
 defer images.close();
 try {
@@ -20747,7 +20747,7 @@ the program's process. The package declares its natives in its own module;
 it does not add declarations to std. Here is part of imagekit's
 `src/native.ok`:
 
-```okkama
+```typescript okkama
 module imagekit/native;
 
 native object Image;
@@ -20768,7 +20768,7 @@ package puts the native object in an ordinary object and releases it in
 `destroy`. The shape of imagekit's `src/image.ok`, with just one operation,
 is:
 
-```okkama
+```typescript okkama
 module imagekit/image;
 
 import "native" take Image, width, release;
@@ -20888,7 +20888,7 @@ The symbols are `greet@0::add/2` and `greet@0::greeting/1`: a module
 without a version has major 0, and a library of `module@N` gets
 `module greet vN.0.0;`. A program imports the module like any other:
 
-```okkama
+```typescript okkama
 module hello;
 
 import "io/stdout" take Stdout;
@@ -21076,7 +21076,7 @@ Three modules were rewritten first, as exemplars for the rest: `json`,
 `fs/file` and the HTTP client. `json` is the one this chapter returns to,
 because it is small enough to read in full and touches every principle.
 
-```okkama
+```typescript okkama
 module bible/json_reference v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -21205,7 +21205,7 @@ takes one to three lines; if it takes more, the module is missing an entry
 point. Before 0.5.4, reading an integer argument took four constructors
 nested in one expression:
 
-```okkama
+```typescript okkama
 Number(Utf8Arguments(ProcessArguments()).item(0)).int()
 ```
 
@@ -21616,7 +21616,7 @@ by government decree, the host's database may be out of date, and local
 times can be missing or repeated. `time/zone` answers every question from a
 database bundled with the toolchain and never from the machine it runs on.
 
-```okkama
+```typescript okkama
 module bible/zones v1.0.0;
 
 // Time zones from the bundled IANA database, never from the host: one call
@@ -21702,7 +21702,7 @@ reports its failures as its own named errors.
 
 ### Tables: `csv`
 
-```okkama
+```typescript okkama
 module bible/csv v1.0.0;
 
 // CSV with a header: a record is read by column name, and rows are printed
@@ -21750,7 +21750,7 @@ when a later part of its stream fails.
 
 ### Addresses: `url`
 
-```okkama
+```typescript okkama
 module bible/url v1.0.0;
 
 // A URL taken apart through its cap, its query read by name, and a relative
@@ -21790,7 +21790,7 @@ object, read by name. `resolved` follows RFC 3986: `../api/ref` from
 
 ### Bytes: digests and encodings
 
-```okkama
+```typescript okkama
 module bible/bytes v1.0.0;
 
 // A digest is a value of an ordered byte history: hashing in pieces gives the
@@ -21834,7 +21834,7 @@ an explicit step (`Utf8Encoded`); no encoding guesses a character set.
 
 ### Configuration: `toml`
 
-```okkama
+```typescript okkama
 module bible/toml v1.0.0;
 
 // A configuration file read the way json is read: by name, with the type
@@ -21883,7 +21883,7 @@ finite. The module only reads: the library has no TOML writer.
 
 ### Documents: `xml`
 
-```okkama
+```typescript okkama
 module bible/xml v1.0.0;
 
 // Reading a feed by element and attribute name, then writing a document
@@ -21928,7 +21928,7 @@ on the number of parse events are constructor arguments, as for json.
 
 ### Identifiers and media types: `uuid`, `mime`
 
-```okkama
+```typescript okkama
 module bible/ids v1.0.0;
 
 // Identifiers and media types: a UUID is read, made from a name, or drawn
@@ -21982,7 +21982,7 @@ which one it trusts.
 
 ### Numbers: `math`, `statistics`, `locale`
 
-```okkama
+```typescript okkama
 module bible/numbers v1.0.0;
 
 // Exact money with Decimal and a rounding the program names, shown to people
@@ -22053,7 +22053,7 @@ sum loses: `1e16 + 1 - 1e16` is `0` in floating point and `1` exactly.
 
 ### Secrets: `crypto`
 
-```okkama
+```typescript okkama
 module bible/crypto v1.0.0;
 
 // Passwords are stored as Argon2id hashes and checked in constant time; a
@@ -22118,7 +22118,7 @@ opening verifies the tag before releasing plaintext, so a single changed byte is
 
 ### Packing: `compression`, `archive`
 
-```okkama
+```typescript okkama
 module bible/packing v1.0.0;
 
 // Compression with a limit on what comes back out, and a ZIP archive written
@@ -22178,7 +22178,7 @@ symlink traversal or races.
 
 ### Languages: `i18n`, `locale`
 
-```okkama
+```typescript okkama
 module bible/locale v1.0.0;
 
 // What a user reads depends on their language: plural forms come from the
@@ -22250,7 +22250,7 @@ list are not translated: the program translates them, through the catalog.
 
 ### Settings and logs: `config`, `logging`
 
-```okkama
+```typescript okkama
 module bible/config v1.0.0;
 
 // Settings from a file and the environment, the later layer winning, each
@@ -22369,7 +22369,7 @@ stream write non-blocking. Custom `LogWriting` destinations implement
 
 ### The network's formats: `mail`, `net`
 
-```okkama
+```typescript okkama
 module bible/net v1.0.0;
 
 // The network's formats without the network: a mail message read from its
@@ -22503,7 +22503,7 @@ drifts away from what the loop actually accepts. The standard library's
 an object that lists its options, flags, operands and subcommands; reading
 arguments is an action on that object; the usage text is another:
 
-```okkama
+```typescript okkama
 let command = CliCommand(
     name: "tally",
     summary: "Count lines and words, and list the most frequent words",
@@ -22552,7 +22552,7 @@ there is no quoting to undo and no word splitting to worry about.
 The whole of `tally` is one module. It is shown here entire and then taken
 apart.
 
-```okkama
+```typescript okkama
 module tally/tool v1.0.0;
 
 // tally: counts lines and words in files or in the standard input and
@@ -22739,7 +22739,7 @@ does input and output has no logic left to test.
 
 The program a user runs is three lines on top of the module:
 
-```okkama
+```typescript okkama
 main() is int {
     Shell().printed(Tool().outcome(ProcessArguments().strings(), Disk()));
 }
@@ -22750,7 +22750,7 @@ system. The example below runs the same tool twice from inside a program,
 with fixed arguments over a small file, `tally/sample.txt`, so that its output
 can be checked:
 
-```okkama
+```typescript okkama
 module bible/tally_run v1.0.0;
 
 import "io/stdout" take Stdout, Stderr;
@@ -22852,7 +22852,7 @@ and looking at the output, because its inputs and outputs are the process's
 own. `tally` needs none of that. Its arguments are a parameter, its sources
 are a role, and its output is a value. A test gives all three:
 
-```okkama
+```typescript okkama
 module bible/tally_tests v1.0.0;
 
 import "fs/error" take FileError;
@@ -22973,7 +22973,7 @@ The core then becomes a value that takes one line and returns the lines to
 print for it, and the shell prints them as it goes. The decide-then-do split
 survives, at the granularity of a line.
 
-```okkama
+```typescript okkama
 module bible/filter v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -23075,7 +23075,7 @@ when the output is likely to be consumed by another program [[Prasad 2020](#ref-
 
 The decision belongs at the edge, made once, from facts the program is given:
 
-```okkama
+```typescript okkama
 module bible/tally_output v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -23182,7 +23182,7 @@ original that survives if the run is interrupted halfway.
 Both follow from the decide-then-do shape. The change is a value first, and
 writing it is a separate step:
 
-```okkama
+```typescript okkama
 module bible/tidy v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -23282,7 +23282,7 @@ in the middle of one, and no `defer` runs. An `Interruption` from `os/signal`
 takes SIGINT and SIGTERM instead, and the loop decides where stopping is
 safe:
 
-```okkama
+```typescript okkama
 let interruption = Interruption();
 let tidy = Tidy();
 for files -> file {
@@ -23310,7 +23310,7 @@ setting it needs, to the code that uses it. Nothing deep in the program
 reads a variable behind its caller's back, and a test passes a prepared
 environment the same way `tally`'s tests pass prepared sources.
 
-```okkama
+```typescript okkama
 module bible/tally_settings v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -23381,7 +23381,7 @@ declare options shared by all of them. Reading the arguments selects one
 command, and `call.command()` returns the declared object, so the program
 compares objects rather than strings:
 
-```okkama
+```typescript okkama
 module bible/tally_commands v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -23562,7 +23562,7 @@ never start it.
 The notes service is one module. Its parts are shown together, then taken
 one at a time.
 
-```okkama
+```typescript okkama
 module notes/api v1.0.0;
 
 // A small JSON API for notes: list, show, create, remove.
@@ -23879,7 +23879,7 @@ The translation is an object that does `ExceptionScope`. Its one action,
 `scoped`, receives the request and the endpoint, runs the endpoint, and
 answers what it throws:
 
-```okkama
+```typescript okkama
 object StoreRefusals does ExceptionScope {
     StoreRefusals();
 
@@ -23959,7 +23959,7 @@ destination or a route-local log, keeping its address-first format.
 The standard library also brings `BearerAuth` and `Cors`. The example below
 makes reading public and changing guarded, and adds its own around:
 
-```okkama
+```typescript okkama
 module bible/notes_guarded v1.0.0;
 
 import "async/atomic" take Atomic;
@@ -24150,7 +24150,7 @@ and the database is the owner.
 `NoteStore` was written for this moment. A store over PostgreSQL is another
 doer of the same role, in a module of its own:
 
-```okkama
+```typescript okkama
 module notes/postgres v1.0.0;
 
 // The same NoteStore over PostgreSQL, with this table:
@@ -24252,7 +24252,7 @@ never awaits runs its body to the end the first time it is awaited
 Wiring is a different `main` (Section 24.11), and it is the only place that
 names PostgreSQL:
 
-```okkama
+```typescript okkama
 let pool = DbPool(
     origin: PostgresConnector(PostgresDatabase(url: "postgresql://notes@127.0.0.1:5432/notes")),
     options: PoolOptions(minimum: 0, maximum: 8, idle_timeout: Duration(seconds: (5 * 60).rat()),
@@ -24286,7 +24286,7 @@ HTTP client calls a server, without a socket. A request goes through the
 routes, their arounds and exception scopes, and comes back as the same
 `ClientResponse` a real client reads:
 
-```okkama
+```typescript okkama
 module bible/notes_tests v1.0.0;
 
 import "json" take Json, JsonField;
@@ -24455,7 +24455,7 @@ only passes is not.
 
 The program that serves the API for real is short:
 
-```okkama
+```typescript okkama
 async main() is int {
     let service = NotesService(api: NotesApi(store: MemoryStore()));
     await WebApplication(service.routes()).listen(address: "127.0.0.1", port: 8000);
@@ -24568,7 +24568,7 @@ for: one small object per behaviour, each holding the object it decorates,
 all doing the same role [[Bugayenko 2016](#ref-bugayenko2016)]. Chapter 14 showed the technique on
 prices; here it is applied to the flags it replaces.
 
-```okkama
+```typescript okkama
 module bible/flags v1.0.0;
 
 // Anti-pattern: one object that reads its flags on every call. Pattern: one
@@ -24660,7 +24660,7 @@ bundles needs no special case. Gamma and his co-authors called this
 Composite [[Gamma 1994](#ref-gamma1994)]; in Okkama it is a role, a leaf object and a
 container object whose field is an array of the role.
 
-```okkama
+```typescript okkama
 module bible/composite v1.0.0;
 
 // Composite: the leaf and the container do the same role, so a bundle of
@@ -24734,7 +24734,7 @@ used in several places or is replaced in tests is a role with objects that
 do it. A question asked once, by one caller, is an action value passed to
 the call (Chapter 18).
 
-```okkama
+```typescript okkama
 module bible/strategy v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -24830,7 +24830,7 @@ chain of successor calls. An undo stack is a list of earlier values. A
 snapshot before a risky step is a variable that is not touched. The next
 example takes an order through four stages and keeps all of them.
 
-```okkama
+```typescript okkama
 module bible/pipeline v1.0.0;
 
 // Pattern: each change of state is a successor, so every stage of a
@@ -24933,7 +24933,7 @@ is unreadable where it is called, and one constructor per combination of
 options multiplies. Named arguments with defaults remove both problems, and
 the builder with them.
 
-```okkama
+```typescript okkama
 module bible/options v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -25004,7 +25004,7 @@ authorized one offers `capture`; a captured one offers `refund`; and calling
 it *typestate* in 1986 [[Strom 1986](#ref-strom1986)]. In Okkama it needs nothing beyond roles and
 ordinary actions.
 
-```okkama
+```typescript okkama
 module bible/typestate v1.0.0;
 
 // Typestate: one role per state of a payment. A role offers only the steps
@@ -25087,7 +25087,7 @@ the steps of that state. The guarantee holds even when the object itself
 has more actions than its role exposes. In the next program `NewPayment`
 does have a `refunded` action, but a value typed `Created` cannot reach it:
 
-```okkama
+```typescript okkama
 module bible/typestate_rejected v1.0.0;
 
 role Created {
@@ -25129,7 +25129,7 @@ reverse itself [[Gamma 1994](#ref-gamma1994)]. In Okkama a successor leaves the 
 as it was, and nothing can change it later. Keeping the past means keeping
 the earlier values.
 
-```okkama
+```typescript okkama
 module bible/undo v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -25227,7 +25227,7 @@ precondition is checked at the boundary, where the bad input arrives, with
 `confirm … else throw`. And a caller catches only the refusals it can
 answer, letting everything else go up.
 
-```okkama
+```typescript okkama
 module bible/refusals v1.0.0;
 
 // Pattern: the module names its refusals in one Error enum and checks them
@@ -25308,7 +25308,7 @@ can be replaced, and the replacement for tests comes with the role itself:
 every role may declare a `fake`, a test-only implementation that the
 compiler keeps out of production code (Chapter 15).
 
-```okkama
+```typescript okkama
 module bible/signup v1.0.0;
 
 // Pattern: every dependency is a role, every role ships a fake, and the
@@ -25419,7 +25419,7 @@ Bernhardt called this shape a functional core in an imperative shell
 [[Bernhardt 2012](#ref-bernhardt2012)]. Immutable objects and enums with payloads make it the
 natural shape in Okkama.
 
-```okkama
+```typescript okkama
 module bible/decide v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -25540,7 +25540,7 @@ table-driven tests [[Go Wiki](#ref-gotabledriven)]. The idea is older: Ward Cunn
 Fit let customers write business rules as tables of examples that ran as
 tests [[Mugridge 2005](#ref-mugridge2005)].
 
-```okkama
+```typescript okkama
 module bible/postage v1.0.0;
 
 // Pattern: a table of cases. Each row is a value; one loop checks them all,
@@ -25693,7 +25693,7 @@ necessary. An object that needs a resource takes it in its constructor and
 is complete when the constructor returns; the end of its scope guarantees cleanup unless it is closed earlier; and a result returned from an action carries its resources
 to the caller's scope, so the caller owns what it was given (Chapter 11).
 
-```okkama
+```typescript okkama
 module bible/section v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -25787,7 +25787,7 @@ lookup that must find refuses with a typed error.
 The same pattern works for a whole program: decide absence at the edge,
 where data comes in, and let the objects inside hold values that are there.
 
-```okkama
+```typescript okkama
 module bible/edge v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -25880,7 +25880,7 @@ Section 20.6 is the pattern in full: an enum of commands, one task that owns
 the balance and serves them in a loop, and replies sent back over a channel
 the caller provides. The next example has several writers instead of one.
 
-```okkama
+```typescript okkama
 module bible/owner v1.0.0;
 
 import "io/stdout" take Stdout;
@@ -25992,7 +25992,7 @@ by convention. In Okkama a `Cell` cannot cross into an async context and an
 object cannot hold one, so mutable state that tasks share is either inside
 its owner or in an `Atomic`, by construction.
 
-```okkama
+```typescript okkama
 module bible/shared_rejected v1.0.0;
 
 import "cell" take Cell;
@@ -26099,7 +26099,7 @@ program has three of them: a status that is a string, an urgency that is a
 flag, and a ticket that hands out its fields so that the caller can decide
 what to print.
 
-```okkama
+```typescript okkama
 module bible/before v1.0.0;
 
 // Before: the status is a string, urgency is a flag, and the object hands
@@ -26157,7 +26157,7 @@ changing what it prints.
    `Queued`. A ticket that stops being urgent is the ticket without the
    wrapper; no field has to be reset.
 
-```okkama
+```typescript okkama
 module bible/after v1.0.0;
 
 // After: the status is an enum, urgency is a decorator, and each ticket
@@ -26656,7 +26656,7 @@ in the map: ada 700
 
 The same program in Okkama:
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdout" take Stdout;

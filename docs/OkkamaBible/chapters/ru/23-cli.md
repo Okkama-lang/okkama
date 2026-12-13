@@ -68,7 +68,7 @@ Interface Guidelines* Прасада и соавторов пересказыв�
 это объект, перечисляющий свои опции, флаги, операнды и подкоманды; чтение
 аргументов — действие этого объекта; текст справки — другое его действие:
 
-```okkama
+```typescript okkama
 let command = CliCommand(
     name: "tally",
     summary: "Count lines and words, and list the most frequent words",
@@ -157,7 +157,7 @@ let call = command.invocation(arguments);
 
 Программа, которую запускает пользователь, — три строки поверх модуля:
 
-```okkama
+```typescript okkama
 main() is int {
     Shell().printed(Tool().outcome(ProcessArguments().strings(), Disk()));
 }
@@ -364,7 +364,7 @@ JSON строится через `Json` и `JsonField` модуля `json`, а �
 `Interruption` из `os/signal` вместо этого принимает SIGINT и SIGTERM, а цикл
 сам решает, где остановиться безопасно:
 
-```okkama
+```typescript okkama
 let interruption = Interruption();
 let tidy = Tidy();
 for files -> file {
