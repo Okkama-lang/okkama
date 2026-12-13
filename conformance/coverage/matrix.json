@@ -11300,10 +11300,12 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L08.cancellation.cooperative-token"
+      "L08.cancellation.cooperative-token",
+      "L08.cancellation.direct-token"
      ],
      "mandatory_cases": [
-      "L08.cancellation.cooperative-token"
+      "L08.cancellation.cooperative-token",
+      "L08.cancellation.direct-token"
      ],
      "requirement": "required"
     },
@@ -35293,5 +35295,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ddda98ac68c6acf7d5ea8d53ab25204b26a3eaf649f5ff27efc821c0c55b65d9"
+ "suite_tree_sha256": "e726f9e73993fb48ce7746286416191a1a40518d0847d502630aba4fa047978a"
 }

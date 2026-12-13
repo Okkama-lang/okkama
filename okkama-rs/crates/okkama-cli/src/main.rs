@@ -1347,6 +1347,11 @@ fn build_command(args: &[String]) -> Outcome {
         Some(output) => output,
         None => return Outcome::usage("missing output file (use -o FILE)"),
     };
+    // #1486: an output that names a directory (an existing one, or a path ending in a separator) is refused
+    // by its own path before anything is compiled or written, not through the map written beside it.
+    if output.ends_with('/') || output.ends_with(std::path::MAIN_SEPARATOR) || Path::new(output).is_dir() {
+        return Outcome::failure(format!("okkama: cannot write `{output}`: it is a directory\n"), EXIT_IO);
+    }
     let Some(artifact_name) = Path::new(output).file_stem().and_then(|name| name.to_str()) else {
         return Outcome::usage("output path must contain a file name");
     };

@@ -1,5 +1,20 @@
 # State (update at the end of every task)
 
+
+## Release 0.8.1 (2026-12-13) — release/081
+
+The first fixes-only release of the stable line (#1493: 0.8.x on main, unstable 0.9 on develop). Fixes #1481
+(CancellationToken built directly), #1485 (REPL stub line), #1486 (build -o DIR/), #1487 (comments), #1488 (compact
+case with an exit), #1489 (#[cold]), #1490 (trace line cut), #1492 (--stats hinted room); #1310 was already fixed in
+0.7.3. Docs: SDK 0.1.1 on crates.io, CHANGELOG 0.8.0 wording, Bible §16 (compact case), Book (trace cut). Local: OCS
+1843/1843 on both engines, t/, examples, micro, std tests, docs checks, Bible rebuilt.
+## #1481 — feature/1481 (2026-12-13, ready for review; base release/081 = main 8ff446cee)
+
+Worktree f1481, target t-1481. `CancellationToken()` built directly no longer fails the run: the runtime's `TokenNew`
+gives it its own request nobody holds (sparrow-core intrinsics.rs, as `CancellationNew`), so it is never requested,
+as its `//` docs say. Tests: std inline test, OCS `L08.cancellation.direct-token`, okkama-cli
+tests/cancellation_token.rs; `async/cancellation/CancellationToken` left the uncovered allow-list.
+
 ## #1478 batch A — feature/1478-a (2026-12-12, ready for review; base release/080)
 
 Worktree p-080-1478a, target t-080-1478a. Inline tests for std/async, fs, io, os, regex, terminal, web and net (all
@@ -12,7 +27,7 @@ construction is a runtime panic, not catchable).
 
 ## Release 0.8.0 (2026-12-12) — release/080
 
-The first stable release (owner: even minor = stable, odd = development; the runtime is Sparrow Tweed). Code = 0.7.10;
+The first stable release (owner: even minor = stable, odd = development; the runtime is Sparrow Tweed). Code = 0.7.10 plus the fixes #1470–#1479, #1482;
 documentation only: new README (+ docs/install.md, docs/tour.md, CONTRIBUTING.md), the Book, Bible and Sparrow Book EN/RU
 checked against the code with audit ledgers, docs/tools/ checkers, reference docs. Devil books synced locally (#1429, private).
 Next: the site re-pinned to 0.8.0 (#1430), SDK 0.1.1 on crates.io (owner's token), the «парадный» run.

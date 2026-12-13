@@ -204,3 +204,32 @@ fn a_site_whose_lengths_disagree_gets_no_room() {
     }
     assert_eq!(runtime.heap.stats().hinted_unused, 0);
 }
+
+/// #1492: a learned room the memory budget kept a builder from reserving is not counted as hinted room unused.
+#[test]
+fn a_room_the_budget_refused_is_not_counted_as_unused() {
+    let mut runtime = runtime();
+    runtime.heap.set_stress(false);
+    let site = runtime.jit.cold.builder_site(5, 9);
+    for _ in 0..2 {
+        let builder = builder_learned(&mut runtime, Repr::Int, site);
+        for n in 0..100_000 {
+            runtime.heap.builder_push(builder, word::small(n).unwrap());
+        }
+        builder_finish(&mut runtime, builder, false).unwrap();
+    }
+    // The two arrays above are held: under a budget of 1 MiB the room of 100 000 elements cannot be reserved.
+    runtime.limits = crate::budget::Limits {
+        memory: Some(1 << 20),
+        memory_scope: crate::budget::MemoryScope::Runtime,
+        ..crate::budget::Limits::default()
+    };
+    let refused = builder_learned(&mut runtime, Repr::Int, site);
+    let room = capacity(&mut runtime, refused);
+    assert!(room < 100_000, "the budget kept the room: {room}");
+    for n in 1..5000 {
+        runtime.heap.builder_push(refused, word::small(n).unwrap());
+    }
+    builder_finish(&mut runtime, refused, false).unwrap();
+    assert_eq!(runtime.heap.stats().hinted_unused, 0, "no room was reserved, so none went unused");
+}

@@ -50,8 +50,13 @@ module async/cancellation v1.0.0;
 // Ownership.
 //
 // Keep `Cancellation` with the owner of an operation and pass only
-// `Cancelling` to collaborators. Constructing `CancellationToken` directly is
-// rejected by the runtime; tokens can only come from `cancelling()`.
+// `Cancelling` to collaborators. A token that sees a request comes only from
+// `cancelling()`. A `CancellationToken` constructed directly belongs to no
+// `Cancellation`, so nothing can request it: it suits work that takes a
+// `Cancelling` but that nothing will stop.
+//
+//     let never is Cancelling = CancellationToken();
+//     never.check();
 
 // A request to stop that work checks: `cancelling.check()` throws once it is
 // requested.
@@ -131,4 +136,27 @@ async test "a Cancelling is only a view of the request; a request reaches every 
     test.ok(!view.requested());
     cancellation.cancel();
     test.ok(view.requested());
+}
+
+async test "a CancellationToken built directly is never requested" {
+    let token = CancellationToken();
+    test.ok(!token.requested());
+    token.check();
+    let other = Cancellation();
+    other.cancel();
+    test.ok(!token.requested());
+    let wait is async () is Cancelling = token.wait;
+    let waiting = spawn wait();
+    waiting.cancel();
+    test.is(
+        try {
+            await waiting;
+            "requested";
+        }
+        catch error is Cancelled {
+            "still waiting";
+        },
+        "still waiting"
+    );
+    test.ok(!token.requested());
 }

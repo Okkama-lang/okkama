@@ -307,14 +307,12 @@ drafted; it is not in effect, and until it is, the runtime's license has no
 exception. This page describes the files and fields, not what the licenses
 allow for a particular extension.
 
-**SDK version and availability.** `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi` 0.1.0
-were published on 2026-12-05 (historical release record).
-The repository keeps `publish = false`: a publication is the owner's, from a
-`git archive` of the release commit. The repository's SDK is 0.1.1, to be
-published with Okkama 0.7.10; publication was not verified in this offline
-audit. To use 0.1.1 before registry availability, use a matching checkout
-(`okkama-ext = { path = "/path/to/okkama/okkama-rs/crates/okkama-ext" }`, at a
-release tag).
+**SDK version and availability.** `okkama-ext`, `okkama-ext-macros` and `okkama-ext-abi` 0.1.1
+are on crates.io (published 2026-12-13 from a `git archive` of the v0.8.0 tag; `.crate` sha256:
+okkama-ext-abi `131f2b26…03cde0c`, okkama-ext-macros `c480b09d…501d4d9`, okkama-ext
+`0e9add9f…66321bb`, the same bytes as packaged from v0.7.10). 0.1.0 was published on 2026-12-05.
+Depend on `okkama-ext = "0.1.1"`. The repository keeps `publish = false`: a publication is the
+owner's, from a `git archive` of the release commit.
 
 What 0.1.1 adds for an extension (wire ABI 1 unchanged; an extension built
 with it still loads on Okkama 0.6.8–0.7.9, which offer no extras, and keeps the
@@ -346,36 +344,35 @@ final archives (`.crate` sha256: okkama-ext-abi `c533945a…38da04`, okkama-ext-
 | 0.1.0 | 1 | 0.7.4 candidate (the same commit and Packages run) | Linux x86_64 (glibc, GitHub `ubuntu-24.04`, no emulation) | 1.97.0, 1.100.1 | the same checks ([run 47543892973](https://github.com/Okkama-lang/okkama/actions/runs/47543892973)) |
 | 0.1.0 (crates.io) | 1 | 0.7.10 work (#1321, extras revision 0) | macOS arm64 | 1.97.1 | an extension built against the published 0.1.0, which has no `okkama_extension_attach`: the okkama-cli Rust sample's values, states, failures and blocking jobs on the JIT and the interpreter, plain and with `OKKAMA_EXT_CHECK=1`; no attach (devtrace) |
 | 0.1.0 with #1321 (repository, unpublished) | 1, extras | [0.7.9](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.9) (its macOS arm64 archive) | macOS arm64 | 1.97.1 | an extension with `okkama_extension_attach` on a host without extras: the same sample, `okkama_ext::extras::revision()` `None` in a sync call and a blocking job on both engines, plain and checked; `ext declare`; the C attach sample never attached |
+| 0.1.1 (crates.io) | 1, extras | [0.8.0](https://github.com/Okkama-lang/okkama/releases/tag/v0.8.0) (its macOS arm64 archive) | macOS arm64 | 1.97.1 | registry only (empty `CARGO_HOME`, no source replacement): `Cargo.lock` names the three crates.io releases with the sha256 above, `ext declare` as the guide's `native.ok`, the Blade walkthrough below (`blade sync`, `build`, `run` plain and with `OKKAMA_EXT_CHECK=1`, `run --no-native` refuses) |
 
 Other hosts and platforms are untested; extensions load on Unix only.
 
 ### From an empty project to a Blade package
 
-The blocks below preserve the complete, checked SDK 0.1.0 consumer fixture
-(`tools/sdk/fixtures/guide`); it also builds against the checkout's SDK 0.1.1
-by replacing only the dependency with its absolute `path`. For a new 0.1.1
-registry consumer, use `okkama-ext = "0.1.1"` after verifying availability.
+The blocks below are the complete, checked consumer fixture
+(`tools/sdk/fixtures/guide`) on SDK 0.1.1 from crates.io. It was checked with the
+released [Okkama 0.8.0](https://github.com/Okkama-lang/okkama/releases/tag/v0.8.0)
+(its macOS arm64 archive, `okkama` and `blade`) and Rust 1.97.1, outside any
+checkout of the repository, with an empty `CARGO_HOME` and no source replacement:
+Cargo found the three crates on crates.io itself. The extension's manifest names
+the SDK by version only: no `path`, `git` or `[patch]`, and no vendored crates
+(`num-bigint` and the macros' `syn`, `quote` and `proc-macro2` are the crates.io
+releases). The same walkthrough was checked for SDK 0.1.0 with
+[Okkama 0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) and
+Rust 1.97.0 and 1.97.1.
 
-Historical registry check: this path was checked for SDK 0.1.0 with the released
-[Okkama 0.7.3](https://github.com/Okkama-lang/okkama/releases/tag/v0.7.3) (its
-macOS arm64 archive, `okkama` and `blade`) and Rust 1.97.0 and 1.97.1, outside any
-checkout of the repository, with an empty environment (its
-own `HOME` and `CARGO_HOME`). The extension's manifest names the SDK by version
-only: no `path`, `git` or `[patch]`, and no vendored crates (`num-bigint` and
-the macros' `syn`, `quote` and `proc-macro2` are the crates.io releases).
-
-**Historical registry setup for `okkama-ext = "0.1.0"`.** Before the
-publication, Cargo had to find the packaged crates in a registry that
-replaces crates.io; the check used (and `tools/sdk/check.py` still uses) a Cargo
+**Checking an SDK before it is published.** Cargo has to find the packaged
+crates in a registry that replaces crates.io. `tools/sdk/check.py` uses a Cargo
 [local registry](https://doc.rust-lang.org/cargo/reference/source-replacement.html#local-registry-sources)
 holding `okkama-ext-abi`, `okkama-ext-macros` and `okkama-ext` (from `cargo
 package`, leaves first) and the crates.io releases they depend on, with this in
-`$CARGO_HOME/config.toml` (`tools/sdk/check.py` builds such a registry from a
-commit and runs this walkthrough). The crates stay `publish = false` in the
-repository until publication is approved, and Cargo verifies `okkama-ext` against
-the two packaged leaves only for publishable packages (otherwise it looks for
-`okkama-ext-abi` on crates.io); check.py therefore lifts the flag in a throwaway
-`git archive` copy and packages there with verification, never `--no-verify`:
+`$CARGO_HOME/config.toml` (check.py builds such a registry from a commit and
+runs this walkthrough). The crates stay `publish = false` in the repository, and
+Cargo verifies `okkama-ext` against the two packaged leaves only for publishable
+packages (otherwise it looks for `okkama-ext-abi` on crates.io); check.py
+therefore lifts the flag in a throwaway `git archive` copy and packages there
+with verification, never `--no-verify`:
 
 ```toml
 [source.crates-io]
@@ -409,7 +406,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-okkama-ext = "0.1.0"
+okkama-ext = "0.1.1"
 ```
 
 `greet/native/src/lib.rs`:

@@ -6,18 +6,48 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.8.1] — 2026-12-13
+
+The first fixes-only release of the stable line (0.8.x on `main`; new features go to the unstable 0.9 on `develop`,
+#1493). Nothing a program may write changes.
+
 ### Documentation
 
 - The README is a short front door with the website's positioning ("Build backends that know the rules"): one checked
   example (a queued job cannot complete; `examples/jobs/lifecycle.ok`, run by `examples/check.py`), Rust through an
   `okkama-ext` adapter, the Playground and Dev Stack, and links to the detailed documentation.
+- The Rust SDK 0.1.1 (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) is on crates.io, published from the v0.8.0
+  tag. The extension guide and its checked fixture now depend on `okkama-ext = "0.1.1"` from crates.io; the
+  walkthrough was checked registry-only against the released Okkama 0.8.0.
+
+### Fixed
+
+- **A `CancellationToken` constructed directly is a token nothing can request (#1481).** `CancellationToken()`
+  ended the run with the uncatchable runtime failure "Invalid cancellation capability" at its first use. It is now
+  what its documentation says: `requested()` is false, `check()` does nothing, and `wait()` waits until its Future
+  is cancelled. Tokens from `cancellation.cancelling()` are unchanged.
+- **A stub in a REPL input is named at the line you typed (#1485).** `...;` in the first line of an input said
+  `"<input>" line 2` in its warning and its panic; it now says line 1, as the input's diagnostics do.
+- **`okkama build -o DIR/` names the output path (#1486).** An output that names a directory, existing or not, is
+  refused at once with "cannot write `DIR/`: it is a directory", and nothing is written; a missing directory used
+  to be reported through the source map beside it (`DIR/.map`).
+- **A compact match case with an exit explains itself (#1488).** `case 1: return 2;` used to say `Expect ";" after a
+  compact match case`; it now says that a compact case holds a value, `throw` or `panic`, and that control flow
+  needs a block case, as `else` fallbacks do since #1458. Bible §16 states the rule.
+- **A Sparrow stack line cuts a long instruction text (#1490).** A `trap` with a literal longer than 4096
+  characters printed it whole in the trace; the line now cuts it like the report's message (#1470).
+- **`sparrow --stats`: hinted room unused (#1492)** counts only room a builder actually reserved; room the memory
+  budget refused was counted too.
+- Code comments that described the code wrongly (#1487), and an attribute on the wrong function (#1489).
+- #1310 (a mixed HTTP/1.1 and HTTP/2 client hanging on a second request) was already fixed in 0.7.3 and is closed.
 
 ## [0.8.0] — 2026-12-12
 
 Okkama 0.8.0 is the first stable release. It is a baseline: the language, the standard library and the tools as
 they stand at the end of the engineering series 0.2–0.7, with documentation checked against the code that ships.
-The code is the same as 0.7.10. What changes is the promise: this is the version to build on, and the one the
-documentation, the website and the examples describe.
+The code is 0.7.10 with the fixes found while the books were checked (see "Fixed in 0.8.0"). What changes is
+the promise: this is the version to build on, and the one the documentation, the website and the examples
+describe.
 
 ### What "stable" means from now on
 

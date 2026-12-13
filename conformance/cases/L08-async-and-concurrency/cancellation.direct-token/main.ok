@@ -1,0 +1,58 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "async/cancellation" take Cancellation, CancellationToken, Cancelling;
+
+object Scan {
+    has cancelling is Cancelling;
+
+    Scan(:cancelling);
+
+    run(values is @int) is string {
+        for values -> value {
+            cancelling.check();
+        }
+        "scanned";
+    }
+}
+
+async main() is int {
+    let out = Stdout();
+    let token = CancellationToken();
+    out.writeln(if token.requested() {
+        "requested";
+    }
+    else {
+        "not requested";
+    });
+    token.check();
+    out.writeln(Scan(cancelling: CancellationToken()).run([1, 2, 3]));
+
+    let other = Cancellation();
+    other.cancel();
+    out.writeln(if token.requested() {
+        "requested";
+    }
+    else {
+        "not requested";
+    });
+
+    let wait is async () is Cancelling = token.wait;
+    let waiting = spawn wait();
+    waiting.cancel();
+    let r = try {
+        await waiting;
+        "woke";
+    }
+    catch e is Cancelled {
+        "still waiting";
+    };
+    out.writeln(r);
+    out.writeln(if token.requested() {
+        "requested";
+    }
+    else {
+        "not requested";
+    });
+    0;
+}

@@ -126,3 +126,20 @@ fn program_without_entry_fails_with_a_runtime_report() {
     let error = sparrow_core::run_limited(bytes, Vec::new(), false, Vec::new(), Limits::default()).unwrap_err();
     assert_eq!(error.0, "RuntimeError: Program requires main() declaration");
 }
+
+/// #1490: a stack line shows an instruction's text cut like the report's message (#1470), so a `trap` with a long
+/// literal does not print it whole in the trace.
+#[test]
+fn a_trace_line_cuts_a_long_trap_literal_like_the_report() {
+    let literal = "é".repeat(okkama_runtime_core::failure::REPORT_TEXT_LIMIT + 4);
+    let program = main_program(&format!("0: trap confirm, \"{literal}\""));
+    let bytes = okkama_sparrow::encode(&program).unwrap();
+    let (error, uncaught) = sparrow_core::run_described(bytes, Vec::new(), false, Vec::new(), Limits::default())
+        .unwrap()
+        .unwrap_err();
+    assert!(error.0.ends_with("… (4 more characters)"), "{}", &error.0[error.0.len() - 40..]);
+    let trace = sparrow_core::render_trace(&program, &uncaught.unwrap().trace);
+    let line = trace.lines().nth(1).unwrap();
+    assert!(line.contains("more characters)"), "{}", &line[line.len() - 60..]);
+    assert!(line.chars().count() < okkama_runtime_core::failure::REPORT_TEXT_LIMIT + 80, "{} characters", line.chars().count());
+}

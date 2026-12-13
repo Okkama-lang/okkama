@@ -11,7 +11,7 @@
    (index lines and .crate files from crates.io, checked against the index checksum).
 3. In an empty CARGO_HOME whose only configuration replaces crates.io with that registry, outside the repository:
    - run each unpacked package's own tests (`cargo test --locked`);
-   - build consumers that name `okkama-ext = "0.1.0"` only: the guide's extension (tools/sdk/fixtures/guide,
+   - build consumers that name `okkama-ext = "0.1.1"` only: the guide's extension (tools/sdk/fixtures/guide,
      edition 2024), the okkama-ext README's example (edition 2021, `unsafe_code = "deny"`, `missing_docs = "warn"`,
      no warning allowed) and the conformance extension (tools/sdk/fixtures/conformance); each Cargo.lock may hold
      no package without a registry source but the consumer itself.
@@ -418,7 +418,7 @@ def main():
         conformance_library = consumer(
             work / "conformance", "okkama-ext-conformance",
             '[package]\nname = "okkama-ext-conformance"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n\n'
-            '[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\nokkama-ext = "0.1.0"\n',
+            '[lib]\ncrate-type = ["cdylib"]\n\n[dependencies]\nokkama-ext = "0.1.1"\n',
             {"src/lib.rs": (fixtures / "conformance/lib.rs").read_text()}, env)
         if args.okkama:
             log(f"# 4. host {args.okkama}")

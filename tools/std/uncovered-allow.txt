@@ -537,9 +537,7 @@ xml/internal/events/XmlEvents
 xml/internal/events/XmlTokens
 xml/name/XmlNCName
 # --- batch A leftovers: async/db. A db role (DbConnection, Transaction, RowReading ...) needs a fake
-# connection or a server because db/sqlite imports every db module and an import cycle is refused;
-# async/cancellation/CancellationToken is refused by the runtime as a panic when built directly.
-async/cancellation/CancellationToken
+# connection or a server because db/sqlite imports every db module and an import cycle is refused.
 db/acquisition/DbAcquiring
 db/acquisition/DbAcquisition
 db/acquisition/PortableDbAcquiring
