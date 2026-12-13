@@ -26,7 +26,7 @@ README front door: PR #1483 (docs only, into main, CI green, waits for the owner
 locally (private): refcheck.py, three area passes, new Codex Gigas VI.0 (anatomy of values), AUDIT-0.8.0 per book,
 PDFs rebuilt; findings #1485–#1492 in Hotfixes TBD. Then an independent proofreading of every chapter
 (workflow, Sonnet low effort, ≈18k claims): 459 discrepancies, 431 fixed, 39 rejected, no code defects; hello-world
-path re-taken on 0.8.0; PDFs rebuilt again (Codex Gigas 5788 pages). Open: the Calc.add machine-code example in 0-7.
+path re-taken on 0.8.0; PDFs rebuilt again (Codex Gigas 5791 pages); the 0-7 machine-code example replaced with one that 0.8.0 does not fold.
 Next: the «парадный» run; owner decisions on #1483 merge, #1491, #1466 item 4.
 
 ## #1470 — feature/1470 (2026-12-12, ready for review; base release/080 6fc8babae)
