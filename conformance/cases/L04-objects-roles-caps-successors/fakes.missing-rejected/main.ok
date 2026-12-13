@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Books {
+    remember(id is int, title is string) is void;
+    title(id is int) is string;
+    count() is int;
+}
+
+main() is int {
+    let out = Stdout();
+    let b is Books = Books.fake();
+    out.writeln("made");
+    0;
+}

@@ -1,7 +1,7 @@
 {
   "schema": "ocs-case/2",
-  "id": "L03.stub.run-skips-fakes",
-  "title": "a production run does not warn of the stub in a fake's body",
+  "id": "L03.stub.run-warns-fakes",
+  "title": "a production run warns of the stub in a fake's body",
   "purpose": "Observe which stub sites a launch warns of in production and in test runs.",
   "level": "L03",
   "contracts": [
@@ -30,6 +30,9 @@
     "exit_status": 0,
     "stdout": {
       "text": "1\n"
+    },
+    "stderr": {
+      "text": "unimplemented at \"lib/rates.ok\" line 7\n"
     }
   },
   "spec_refs": [
@@ -39,8 +42,8 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #1402 from the rulings of 2026-12-12",
-    "expected_basis": "Owner 2026-12-12: `run` warns only of the sites of the production code it loads; fake and test bodies are not production code, so stderr stays empty."
+    "origin": "authored for #1402 as L03.stub.run-skips-fakes; reworked for #1494",
+    "expected_basis": "Owner 2026-12-12: `run` warns of the sites of the production code it loads. Since #1494 (owner, 2026-12-13) a fake is code of every build, so its stub is one of them; test bodies still are not."
   },
   "status": "mandatory"
 }

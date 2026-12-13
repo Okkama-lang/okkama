@@ -11,7 +11,7 @@
 use crate::diagnostics::Diagnostic;
 use crate::source::Span;
 use crate::syntax::ast::{
-    Block, ConfirmFallback, ConstructorForm, ElseBranch, Expr, ExprKind, FakeBody, IfStmt, Item,
+    Block, ConfirmFallback, ConstructorForm, ElseBranch, Expr, ExprKind, IfStmt, Item,
     MatchBody, ObjectMember, Program, RoleMember, Stmt, StmtKind, TestBody, TryBody,
 };
 
@@ -128,11 +128,7 @@ fn push_item<'a>(item: &'a Item, stack: &mut Vec<(Node<'a>, usize)>) {
             for member in &decl.members {
                 match member {
                     RoleMember::Signature(_) => {}
-                    RoleMember::Fake(fake) => {
-                        if let FakeBody::Parsed(members) = &fake.body {
-                            push_members(members, &mut block);
-                        }
-                    }
+                    RoleMember::Fake(fake) => push_members(&fake.members, &mut block),
                     RoleMember::Test(test) => {
                         if let TestBody::Parsed(body) = &test.body {
                             block(body);

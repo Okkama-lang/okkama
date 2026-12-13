@@ -2808,8 +2808,9 @@ main() is int {
 - **Startup warnings.** Every launch (`okkama run`, `okkama exec`, `sparrow`)
   first writes one line to standard error for each stub of the code it loads,
   imported modules included, whether or not it can run:
-  `unimplemented at "main.ok" line 9`. `okkama run -t` also reports the stubs
-  of test and fake bodies. The warnings do not change the exit status, and a
+  `unimplemented at "main.ok" line 9`. A fake is code of every build, so
+  its stubs are among them; `okkama run -t` also reports the stubs of test
+  bodies. The warnings do not change the exit status, and a
   built `.spb` keeps the list.
 - **Reaching one** is a panic with the same text at that site. Like any panic
   it passes every `catch`, runs the `defer`s and destroys of the scopes it
@@ -3404,8 +3405,9 @@ role Package {
 ```
 
 - A role may contain at most one `fake` block, registered as role metadata.
-- `Role.fake()` constructs the fake — **only in explicit test mode**. In
-  production mode the call is rejected.
+- `Role.fake()` constructs the fake in any build, tests and production code
+  alike (since 0.9, #1494). A role without a `fake` block has none, and the
+  call is rejected: `Role "Clock" has no fake`.
 - Fake `has` declarations define typed receiver state; every field must have
   a default, because fakes take no constructor parameters. Defaults evaluate
   per construction.
@@ -3927,7 +3929,7 @@ arguments to infer from, a declared target supplies the specialization:
 
 <!-- check: fragment -->
 ```okkama
-let echo is Echo<int> = Echo.fake();   // test mode only
+let echo is Echo<int> = Echo.fake();
 ```
 
 Without a target, fake construction fails rather than guessing.
@@ -5790,7 +5792,7 @@ conformance cases under `conformance/cases/` and implementation tests under
   `try!`;
 - hidden successor actions; `hidden` declarations with the public-signature
   leak check;
-- enums; roles, conformance, role-typed dispatch; role fakes in test mode;
+- enums; roles, conformance, role-typed dispatch; role fakes;
 - exact generics on objects and roles, construction inference, generic
   fakes with declared targets, and explicit role evidence retained across
   concrete implementers;

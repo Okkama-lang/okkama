@@ -44,7 +44,7 @@ fn migrated_fakes_and_their_inline_tests_lower_and_verify() {
         "std/compression/read.ok",
         "std/compression/state.ok",
         "conformance/cases/L04-objects-roles-caps-successors/fakes.failing-assertion/main.ok",
-        "conformance/cases/L04-objects-roles-caps-successors/fakes.production-rejected/main.ok",
+        "conformance/cases/L04-objects-roles-caps-successors/fakes.missing-rejected.control/main.ok",
     ] {
         let text = std::fs::read_to_string(root().join(path)).unwrap();
         let module = lower(&text, path).unwrap_or_else(|error| panic!("{path}: {error}"));

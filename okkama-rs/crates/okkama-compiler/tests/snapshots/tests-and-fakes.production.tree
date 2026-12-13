@@ -16,7 +16,23 @@ Program @1:1-35:1
             path: [int @7:18-7:21]
             args: []
         - FakeDecl @8:5-10:6
-          body: SkippedBody @8:10-10:6
+          body: FakeBody @8:5-10:6
+            members:
+              - ActionDecl @9:9-9:33
+                async: false
+                visibility: public
+                name: balance @9:9-9:16
+                params: []
+                result: NamedType @9:22-9:25
+                  path: [int @9:22-9:25]
+                  args: []
+                body: Block @9:26-9:33
+                  statements:
+                    - ExpressionStatement @9:28-9:31
+                      expression: IntLiteral @9:28-9:30
+                        radix: decimal
+                        digits: 42
+                      condition: (none)
     - ObjectDecl @13:1-22:2
       name: Account @13:8-13:15
       generics: []

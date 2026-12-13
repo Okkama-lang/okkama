@@ -1,12 +1,14 @@
 //! Production pruning: removing test-only declarations from a parsed tree.
 //!
-//! `okkama ast --prune-tests` calls [`strip_test_items`] to remove test-only
-//! declarations. `--mode production` alone skips test and fake bodies in the
-//! parser but keeps their declarations. A test build turns fakes and object
-//! tests into ordinary items ([`desugar_test_items`]).
+//! `okkama ast --prune-tests` calls [`strip_test_items`] to remove the tests.
+//! `--mode production` alone skips test bodies in the parser but keeps their
+//! declarations. A role's fake is code of every build (#1494): both a test build
+//! ([`desugar_test_items`]) and a production one ([`strip_test_items`]) turn it
+//! into the object `Role$fake`; a test build also turns object and role tests
+//! into module tests.
 
 use crate::syntax::ast::{
-    ConstructorDecl, ConstructorForm, FakeBody, Item, Name, ObjectDecl, ObjectMember, Program,
+    ConstructorDecl, ConstructorForm, Item, Name, ObjectDecl, ObjectMember, Program,
     ResultSpec, RoleMember, TestDecl, TypeExpr, TypeKind,
 };
 
@@ -51,9 +53,7 @@ pub fn desugar_test_items(mut program: Program) -> Program {
                         false
                     }
                     RoleMember::Fake(decl) => {
-                        if let FakeBody::Parsed(members) = &decl.body {
-                            fake = Some((members.clone(), decl.span));
-                        }
+                        fake = Some((decl.members.clone(), decl.span));
                         false
                     }
                     RoleMember::Signature(_) => true,
@@ -124,7 +124,8 @@ fn qualified(owner: &str, test: &TestDecl) -> TestDecl {
 }
 
 /// Removes every `test` block (module, object and role scope, sync and
-/// async) and every role `fake` block. All other nodes are kept unchanged.
+/// async) and turns every role's `fake` into its object, as a test build does
+/// (#1494: `Role.fake()` works in every build). All other nodes are kept unchanged.
 pub fn strip_test_items(mut program: Program) -> Program {
     program.items.retain(|item| !matches!(item, Item::Test(_)));
     for item in &mut program.items {
@@ -136,7 +137,7 @@ pub fn strip_test_items(mut program: Program) -> Program {
             }
             Item::Role(role) => {
                 role.members
-                    .retain(|member| matches!(member, RoleMember::Signature(_)));
+                    .retain(|member| !matches!(member, RoleMember::Test(_)));
             }
             Item::Enum(_)
             | Item::Test(_)
@@ -147,7 +148,7 @@ pub fn strip_test_items(mut program: Program) -> Program {
             | Item::Const(_) => {}
         }
     }
-    program
+    desugar_test_items(program)
 }
 
 #[cfg(test)]
@@ -252,7 +253,8 @@ main() is int { 0; }
     }
 
     #[test]
-    fn pruning_removes_exactly_tests_and_fakes() {
+    fn pruning_removes_exactly_the_tests_and_lifts_the_fake() {
+        // #1494: the fake is code of every build; production keeps it as the object `Role$fake`.
         for mode in [ParseMode::Full, ParseMode::Production] {
             let pruned = strip_test_items(parse_in(mode));
             assert_eq!(
@@ -263,7 +265,10 @@ main() is int { 0; }
                     "  action",
                     "role Readable",
                     "  signature",
-                    "action main"
+                    "action main",
+                    "object Readable$fake",
+                    "  action",
+                    "  constructor"
                 ]
             );
         }

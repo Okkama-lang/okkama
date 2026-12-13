@@ -441,11 +441,7 @@ impl Linter<'_, '_> {
                                 self.name(&signature.name, "action");
                                 self.params(&signature.params);
                             }
-                            ast::RoleMember::Fake(fake) => {
-                                if let ast::FakeBody::Parsed(members) = &fake.body {
-                                    self.members(members);
-                                }
-                            }
+                            ast::RoleMember::Fake(fake) => self.members(&fake.members),
                             ast::RoleMember::Test(_) => {}
                         }
                     }

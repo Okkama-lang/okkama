@@ -181,9 +181,10 @@ pub fn missing_docs(sources: &[SourceFile], loader: &mut dyn ModuleLoader) -> Re
 }
 
 /// `okkama check`: every analysis error of the program (then a lowering error, #317), or, without errors,
-/// its warnings. Code that exists only in test mode, tests and fakes, is checked too (#649): a second pass
-/// in test mode. Test mode is not a superset of production (`Role.fake()` is allowed there), so production
-/// keeps its own pass, and what both passes find is reported once. `tests` checks the test profile alone.
+/// its warnings. Code that exists only in test mode, the tests, is checked too (#649): a second pass
+/// in test mode. Production keeps its own pass (a test build lifts tests into module items, which changes what
+/// a production program sees), and what both passes find is reported once. A role's fake is code of both
+/// (#1494). `tests` checks the test profile alone.
 /// Check alone also warns about a literal pattern of the standard `Regex` that is not Dialect 1 ([`regex`], #1221).
 pub fn check<L: ModuleLoader>(sources: &[SourceFile], tests: bool, loader: &mut impl FnMut(bool) -> L) -> Report {
     if let Err(report) = missing_docs(sources, &mut loader(false)) {

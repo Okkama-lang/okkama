@@ -7,7 +7,7 @@ mod common;
 use common::{assert_rejects, parse_err_in, parse_in, parse_ok, program_sexpr};
 use okkama_compiler::syntax::ParseMode;
 use okkama_compiler::syntax::ast::{
-    ConstructorForm, FakeBody, Item, ObjectMember, RoleMember, TestBody, Visibility,
+    ConstructorForm, Item, ObjectMember, RoleMember, TestBody, Visibility,
 };
 
 #[test]
@@ -632,10 +632,7 @@ fn roles_fakes_and_tests() {
     let RoleMember::Fake(fake) = &role.members[3] else {
         panic!()
     };
-    let FakeBody::Parsed(members) = &fake.body else {
-        panic!()
-    };
-    assert_eq!(members.len(), 4);
+    assert_eq!(fake.members.len(), 4);
     for (source, expected) in [
         (
             "role Package { has opened = false; }",
@@ -663,12 +660,12 @@ fn roles_fakes_and_tests() {
 }
 
 #[test]
-fn production_mode_skips_test_and_fake_bodies_but_keeps_the_nodes() {
+fn production_mode_skips_test_bodies_and_parses_fakes() {
     let source = "module app v1.0.0;\n\
         test \"ignored grammar\" { if true { let = ; } }\n\
-        role Readable { read() is int; fake { if true { let = ; } } }\n\
+        role Readable { read() is int; fake { read() is int { 1; } } }\n\
         main() is int { 7; }\n";
-    let program = parse_in(source, ParseMode::Production).expect("bodies are not parsed");
+    let program = parse_in(source, ParseMode::Production).expect("test bodies are not parsed");
     let Item::Test(test) = &program.items[0] else {
         panic!()
     };
@@ -679,8 +676,16 @@ fn production_mode_skips_test_and_fake_bodies_but_keeps_the_nodes() {
     let RoleMember::Fake(fake) = &role.members[1] else {
         panic!()
     };
-    assert!(matches!(fake.body, FakeBody::Skipped(_)));
-    // Full mode parses the same bodies and reports the inner error.
+    // #1494: a fake is code of every build, so production parses it.
+    assert_eq!(fake.members.len(), 1);
+    assert_eq!(
+        parse_err_in(
+            "module app v1.0.0; role Readable { read() is int; fake { read() is int { let = ; } } }",
+            ParseMode::Production
+        ),
+        "Expect variable name after \"let\"."
+    );
+    // Full mode parses the test body too and reports its inner error.
     assert_eq!(
         parse_err_in(source, ParseMode::Full),
         "Expect variable name after \"let\"."

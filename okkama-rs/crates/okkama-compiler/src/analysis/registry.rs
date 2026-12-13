@@ -469,7 +469,7 @@ impl<'a> Registry<'a> {
         found.into_iter().map(|(module, span)| self.unimplemented_site(module, span)).collect()
     }
 
-    /// `test_mode` — тесты корня регистрируются, `Role.fake()` доступен.
+    /// `test_mode` — тесты корня регистрируются (`Role.fake()` доступен в любом режиме, #1494).
     pub fn build_mode(
         sources: Vec<SourceModule<'a>>,
         roots: usize,
