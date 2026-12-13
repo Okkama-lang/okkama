@@ -1271,7 +1271,7 @@ pub(crate) fn equal(runtime: &Runtime, left: Word, right: Word, ty: TypeRef) -> 
                 }
             }
             _ => {
-                // Handles, futures, closures, ranges: identity.
+                // Handles, futures, closures: identity (ranges compare structurally above).
                 if a != b {
                     return Ok(false);
                 }
