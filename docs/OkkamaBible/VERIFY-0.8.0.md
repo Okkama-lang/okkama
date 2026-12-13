@@ -51,7 +51,7 @@ Counts below are ledger claims, not a claim of complete chapter coverage. Explic
 Locations: §9.2, §13.7; Appendix A.1/A.3. Evidence: `syntax/parser/stmt.rs:252-257` calls
 `consume_identifier`, whose lower-case check is `syntax/parser/mod.rs:633-642`.
 
-```okkama
+```typescript
 module probe;
 object Counter {
     has n is int = 0;
@@ -81,7 +81,7 @@ Locations: §1.6, §3.4, §7.2 and A.1. The text reserves `none` except enum/mem
 `syntax/parser/mod.rs:633-637` special-cases the None token in the lower-case identifier helper,
 which is also called for action parameters (`syntax/parser/decl.rs:678`).
 
-```okkama
+```typescript
 module probe;
 object O {
     O();
@@ -2188,7 +2188,7 @@ Each is a new minimal probe for prose, not a rerun of a book example.
 
 ### inferred-field-module
 
-```okkama
+```typescript
 module probe;
 const ANSWER = 42;
 object Box { has value = ANSWER; Box(); read() is int { value; } }
@@ -2199,7 +2199,7 @@ Exit 0. No stdout or stderr.
 
 ### character-order-module
 
-```okkama
+```typescript
 module probe;
 import "compare" take Order;
 main() is int { let order is Order = 'a'.order('b'); 0; }
@@ -2209,7 +2209,7 @@ Exit 0. No stdout or stderr.
 
 ### any-string-module
 
-```okkama
+```typescript
 module probe;
 main() is int { let opaque is any = 1; opaque.string(); 0; }
 ```
@@ -2222,7 +2222,7 @@ Exit 1.
 
 ### byte-types
 
-```okkama
+```typescript
 module probe;
 main() is int { let q is rat = byte(7) / byte(2); let shifted is byte = byte(1) << 2; 0; }
 ```
@@ -2231,7 +2231,7 @@ Exit 0. No stdout or stderr.
 
 ### numeric-byte-cast
 
-```okkama
+```typescript
 module probe;
 main() is int { let b = byte(true); 0; }
 ```
@@ -2244,7 +2244,7 @@ Exit 1.
 
 ### object-string-cast
 
-```okkama
+```typescript
 module probe;
 object Text { Text(); string() is string { "text"; } }
 main() is int { let s = string(Text()); 0; }
@@ -2258,7 +2258,7 @@ Exit 1.
 
 ### if-statement-types
 
-```okkama
+```typescript
 module probe;
 main() is int { if true { 1; } else if false { "s"; } 0; }
 ```
@@ -2267,7 +2267,7 @@ Exit 0. No stdout or stderr.
 
 ### batch-binding
 
-```okkama
+```typescript
 module probe;
 import "collections/iteration" take Batching;
 object Source does Batching<int> { Source(); batch() is @int { []; } }
@@ -2278,7 +2278,7 @@ Exit 0. No stdout or stderr.
 
 ### match-else-value
 
-```okkama
+```typescript
 module probe;
 main() is int { let n = match 1 { case 0: 4; else { 5; } }; n; }
 ```
@@ -2287,7 +2287,7 @@ Exit 0. No stdout or stderr.
 
 ### field-without-type
 
-```okkama
+```typescript
 module probe;
 object Holder { has n; Holder() { n = 1; } }
 main() is int { 0; }
@@ -2301,7 +2301,7 @@ Exit 1.
 
 ### constant-value-pattern
 
-```okkama
+```typescript
 module probe;
 const zero = 0;
 main() is int { match 1 { case zero: 2; else { 0; } }; }
@@ -2311,7 +2311,7 @@ Exit 0. No stdout or stderr.
 
 ### range-value-pattern
 
-```okkama
+```typescript
 module probe;
 main() is int { match (1..3) { case 1..3: 0; else { 1; } }; }
 ```
@@ -2320,7 +2320,7 @@ Exit 0. No stdout or stderr.
 
 ### float-value-pattern
 
-```okkama
+```typescript
 module probe;
 main() is int { match 1.0 { case 1.0: 0; else { 1; } }; }
 ```
@@ -2329,7 +2329,7 @@ Exit 0. No stdout or stderr.
 
 ### rebind-value
 
-```okkama
+```typescript
 module probe;
 object Counter { has n is int = 0; Counter(); next() is ^Counter { ^n = n + 1; } }
 main() is int { let Value = Counter(); Value = Value.next(); 0; }
@@ -2346,7 +2346,7 @@ Exit 1.
 
 ### rebind-Value
 
-```okkama
+```typescript
 module probe;
 object Counter { has n is int = 0; Counter(); next() is ^Counter { ^n = n + 1; } }
 main() is int { let Value = Counter(); Value = Value.next(); 0; }
@@ -2363,7 +2363,7 @@ Exit 1.
 
 ### none-parameter
 
-```okkama
+```typescript
 module probe;
 object O { O(); value(none is int) is int { 0; } }
 main() is int { O().value(1); }
@@ -2373,7 +2373,7 @@ Exit 0. No stdout or stderr.
 
 ### none-binding
 
-```okkama
+```typescript
 module probe;
 main() is int { let none = 1; 0; }
 ```

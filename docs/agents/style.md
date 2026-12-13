@@ -62,7 +62,7 @@ its state; callers talk to it only through what it does.
 inside the object. Okkama makes fields private to the object, not even
 visible to the rest of its module.
 
-```okkama,fail
+```typescript okkama,fail
 module fields;
 
 object Price {
@@ -91,7 +91,7 @@ to catch.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module invoice_getters;
 
 // Avoid: the invoice hands out its parts, and every caller does its arithmetic.
@@ -130,7 +130,7 @@ main() is int {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module invoice;
 
 import "io/stdout" take Stdout;
@@ -185,7 +185,7 @@ action uses it inside.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module temperature_fence;
 
 // Avoid: a formatter fence; every caller must know the unit and the format.
@@ -215,7 +215,7 @@ main() is int {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module temperature;
 
 import "io/stdout" take Stdout;
@@ -259,7 +259,7 @@ actions. To hide a whole implementation, make the role public, the object
 `hidden`, and return the role from a public action: callers can neither
 name the object nor reach its other actions.
 
-```okkama,fail
+```typescript okkama,fail
 module hiding;
 
 object Tab {
@@ -282,7 +282,7 @@ example.ok:14:11: semantic error: Action "doubled" on object "Tab" is hidden
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module greetings;
 
 import "io/stdout" take Stdout;
@@ -343,7 +343,7 @@ dates do (`other::Calendar::year`), and no getter appears.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module date_getters;
 
 // Avoid: a getter per field; the object is a record with a constructor.
@@ -368,7 +368,7 @@ object Day {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module dates;
 
 import "io/stdout" take Stdout;
@@ -417,7 +417,7 @@ snapshot. A field is bound once, by the constructor. An action that
 changes state is declared `is ^Self`, stages new fields with `^field = …`,
 and returns the new object.
 
-```okkama,fail
+```typescript okkama,fail
 module mutation;
 
 object Stock {
@@ -436,7 +436,7 @@ example.ok:9:9: semantic error: Field "count" cannot be assigned after construct
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module stock;
 
 import "io/stdout" take Stdout;
@@ -490,7 +490,7 @@ stores it. Name the successor after what happened (`deposited`, `shipped`,
 rejects `with` and `with_…` outright; `set_…` compiles, but is the same
 mistake.
 
-```okkama,fail
+```typescript okkama,fail
 module wither;
 
 object Account {
@@ -510,7 +510,7 @@ example.ok:8:5: syntax error at "with_balance": Action names "with" and "with_*"
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module setter;
 
 // Avoid: a setter; the caller computes the new balance.
@@ -536,7 +536,7 @@ main() is int {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module deposits;
 
 import "io/stdout" take Stdout;
@@ -579,7 +579,7 @@ object's hidden state.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module cell_total;
 
 import "cell" take Cell;
@@ -602,7 +602,7 @@ object Words {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module words;
 
 // A list of words.
@@ -637,7 +637,7 @@ that needs them.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module sales_manager;
 
 import "io/stdout" take Stdout;
@@ -660,7 +660,7 @@ object SalesManager {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module sales;
 
 import "io/stdout" take Stdout;
@@ -706,7 +706,7 @@ with `confirm`; nothing else. Work moves into an action, and `once let`
 keeps its answer for the life of the object. The compiler already refuses
 a constructor that calls the object's own actions.
 
-```okkama,fail
+```typescript okkama,fail
 module eager;
 
 object Scores {
@@ -735,7 +735,7 @@ example.ok:8:9: semantic error: Cannot call actions on self before construction 
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module eager_ranking;
 
 import "io/stdout" take Stdout;
@@ -762,7 +762,7 @@ object Scores {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module ranking;
 
 // The scores of a game.
@@ -802,7 +802,7 @@ object, so every object that exists is valid.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module late_check;
 
 // Avoid: any port is accepted; callers must remember to ask valid().
@@ -819,7 +819,7 @@ object Port {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module ports;
 
 import "io/stdout" take Stdout;
@@ -874,7 +874,7 @@ event (`shipped`, `joined`). No `get_`, `is_`, `calculate_`, `do_` or
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module cart_names;
 
 // Avoid: prefixes that say nothing, and a verb that answers.
@@ -901,7 +901,7 @@ object Cart {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module cart;
 
 // A shopping cart of prices.
@@ -943,7 +943,7 @@ std is full of them: `WritingText` (done by `Stdout` and `TextBuffer`),
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module concrete_receipt;
 
 import "io/stdout" take Stdout;
@@ -962,7 +962,7 @@ object Receipt {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module receipt;
 
 import "io/stdout" take Stdout;
@@ -1007,7 +1007,7 @@ every action reads, grows a branch per option and a test per combination
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module price_options;
 
 // Avoid: one object with options that every action must read.
@@ -1032,7 +1032,7 @@ object Price {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module prices;
 
 import "io/stdout" take Stdout;
@@ -1106,7 +1106,7 @@ typed by a role (4.1). A default for the common case is fine:
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module hidden_output;
 
 import "io/stdout" take Stdout;
@@ -1127,7 +1127,7 @@ object Report {
 
 **Prefer**
 
-```okkama,test
+```typescript okkama,test
 module report;
 
 import "io/stdout" take Stdout;
@@ -1177,7 +1177,7 @@ Give the task one object, with the parts as named arguments.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module matryoshka;
 
 // Avoid: three wrappers to say one thing; every caller rebuilds the stack.
@@ -1219,7 +1219,7 @@ main() is int {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module word_count;
 
 import "io/stdout" take Stdout;
@@ -1262,7 +1262,7 @@ invoice, the words of a text.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module name_parts;
 
 // Avoid: which part is which is a convention the caller must know.
@@ -1284,7 +1284,7 @@ main() is int {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module names;
 
 import "io/stdout" take Stdout;
@@ -1322,7 +1322,7 @@ constructor with defaults beats a family of overloads. A shorthand
 constructor (`Name(:a, :b)`) accepts only named arguments, and no call may
 mix the two kinds.
 
-```okkama,fail
+```typescript okkama,fail
 module mixed;
 
 object Fetch {
@@ -1345,7 +1345,7 @@ example.ok:12:13: semantic error: Constructor of "Fetch" takes named arguments o
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module positional;
 
 // Avoid: positional flags and numbers; nobody can read the call.
@@ -1369,7 +1369,7 @@ main() is int {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module fetch;
 
 import "io/stdout" take Stdout;
@@ -1410,7 +1410,7 @@ for early release.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module two_meanings;
 
 // Avoid: size() is a count in one object and bytes in the other.
@@ -1437,7 +1437,7 @@ object Note {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module one_meaning;
 
 // Books on a shelf.
@@ -1478,7 +1478,7 @@ work on it.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module walker;
 
 // Avoid: a closure walker; callers cannot stop early or return from it.
@@ -1497,7 +1497,7 @@ object Playlist {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module playlist;
 
 import "io/stdout" take Stdout;
@@ -1542,7 +1542,7 @@ a name/value pair (a header, a cookie) and the content of a holder (`Cell`,
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module generic_answer;
 
 // Avoid: value() could be anything; the reader must open the object.
@@ -1559,7 +1559,7 @@ object Distance {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module distance;
 
 // A distance on the ground.
@@ -1587,7 +1587,7 @@ place a new case must be handled. A number with a registered name is a case
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module stringly;
 
 // Avoid: the status is any string; "opne" compiles and is never true.
@@ -1604,7 +1604,7 @@ object Ticket {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module tickets;
 
 // Where a ticket is in its life.
@@ -1643,7 +1643,7 @@ class and an object cannot be an error. Give each domain one enum, in a
 module below everything that throws it, with cases that name what went
 wrong and payloads that carry the path, the value or the limit involved.
 
-```okkama,fail
+```typescript okkama,fail
 module error_object;
 
 object Failure does Error {
@@ -1658,7 +1658,7 @@ example.ok:3:21: semantic error: Object "Failure" cannot do Error: errors are en
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module message_error;
 
 // Avoid: one case with a sentence; callers can only print it.
@@ -1667,7 +1667,7 @@ enum TransferError is Error = (failed(message is string));
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module transfer_error;
 
 // Why a transfer was refused.
@@ -1693,7 +1693,7 @@ data comes in, and let the objects inside hold values that are there.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module sentinel;
 
 // Avoid: -1 looks like an index; nothing forces the caller to check.
@@ -1710,7 +1710,7 @@ object Roster {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module roster;
 
 import "io/stdout" take Stdout;
@@ -1762,7 +1762,7 @@ or a request; inside the logic it is the catch-all by another name, and so
 is `try? e`, which turns every error into `Maybe.none`: use it only where
 any refusal means the same thing.
 
-```okkama,fail
+```typescript okkama,fail
 module catch_all;
 
 main() is int {
@@ -1779,7 +1779,7 @@ example.ok:4:24: syntax error at "{": Expect "is" after catch error name.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module broad_catch;
 
 import "strings/parse" take Number;
@@ -1805,7 +1805,7 @@ object Total {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module totals;
 
 import "io/stdout" take Stdout;
@@ -1855,7 +1855,7 @@ boundary.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module leaking;
 
 import "strings/parse" take Number;
@@ -1874,7 +1874,7 @@ object Settings {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module settings;
 
 import "io/stdout" take Stdout;
@@ -1927,7 +1927,7 @@ either crashes on a typo in a config file or lets a caller "handle" a bug.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module panic_on_input;
 
 // Avoid: a user's typo stops the whole program.
@@ -1943,7 +1943,7 @@ object Age {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module age;
 
 // An age that cannot be.
@@ -1978,7 +1978,7 @@ closed, it is an enum with payloads.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module any_payload;
 
 // Avoid: what the payload is lives in a string next to it.
@@ -1992,7 +1992,7 @@ object Event {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module events;
 
 // Something that happened, as a log line.
@@ -2030,7 +2030,7 @@ for I/O, a timer or another task, and keep the rest synchronous.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module needless_async;
 
 // Avoid: nothing here waits, yet every caller must await.
@@ -2047,7 +2047,7 @@ object Tax {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module tax;
 
 // A tax rate in percent.
@@ -2085,7 +2085,7 @@ let exporting = spawn run();` (language guide 3.10).
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module spawn_and_forget;
 
 import "io/stdout" take Stdout;
@@ -2111,7 +2111,7 @@ object Signup {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module signup;
 
 import "io/stdout" take Stdout;
@@ -2172,7 +2172,7 @@ in a worker process, in parallel, and its future is awaited like any other
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module blocking_endpoint;
 
 // Avoid: a long synchronous loop inside a task; every other task waits.
@@ -2189,7 +2189,7 @@ object Endpoint {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module worker_endpoint;
 
 // The heavy part of a reply, run in a worker process.
@@ -2229,7 +2229,7 @@ local state of one task, the *owner*, that the others talk to over a
 channel (`async/channel`; Bible 25.9). Between two `await`s a task runs
 alone, so a read-then-write with no `await` in between is safe.
 
-```okkama,fail
+```typescript okkama,fail
 module shared_cell;
 
 import "cell" take Cell;
@@ -2249,7 +2249,7 @@ example.ok:9:13: semantic error: A Cell cannot be used in an async action: a cel
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module visits;
 
 import "io/stdout" take Stdout;
@@ -2306,7 +2306,7 @@ ends before the next one begins.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module close_later;
 
 import "io/stdout" take Stdout;
@@ -2336,7 +2336,7 @@ main() is int {
 
 **Prefer**
 
-```okkama,run
+```typescript okkama,run
 module sections;
 
 import "io/stdout" take Stdout;
@@ -2385,7 +2385,7 @@ examples too. Test what an object promises through its actions, with
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module main_as_test;
 
 import "io/stdout" take Stdout;
@@ -2409,7 +2409,7 @@ main() is int {
 
 **Prefer**
 
-```okkama,test
+```typescript okkama,test
 module fractions;
 
 // A fraction as it was written.
@@ -2454,7 +2454,7 @@ finding is a lint bug, not a style problem.)
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module call_log;
 
 import "async/atomic" take Atomic;
@@ -2483,7 +2483,7 @@ object MockStore does Store {
 
 **Prefer**
 
-```okkama,test
+```typescript okkama,test
 module carts;
 
 import "async/atomic" take Atomic;
@@ -2549,7 +2549,7 @@ yet, #1192.)
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module repeated_tests;
 
 object Postage {
@@ -2579,7 +2579,7 @@ test "21 g" {
 
 **Prefer**
 
-```okkama,test
+```typescript okkama,test
 module postage;
 
 // What a letter costs to send.
@@ -2669,7 +2669,7 @@ helper its action: `Title(text).capitalized()`. Look in std first
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module text_utils;
 
 // Avoid: a namespace of procedures pretending to be an object.
@@ -2688,7 +2688,7 @@ object TextUtils {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module person;
 
 // A person, by name.
@@ -2714,7 +2714,7 @@ choice is data that travels, take an enum.
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module flag_argument;
 
 // Avoid: what does true mean at the call site?
@@ -2736,7 +2736,7 @@ object Amount {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module amount;
 
 // An amount of euros, in cents.
@@ -2767,7 +2767,7 @@ is an enum; behaviours that combine are decorators of a role (4.2).
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module mode_flags;
 
 // Avoid: two booleans give four modes; one of them is nonsense.
@@ -2789,7 +2789,7 @@ object Log {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module log_format;
 
 // How a log line is written.
@@ -2827,7 +2827,7 @@ protocol message, the effects a core decided).
 
 **Avoid**
 
-```okkama
+```typescript okkama
 module kind_match;
 
 // Avoid: every kind's fields in one object, a match in every action.
@@ -2850,7 +2850,7 @@ object Shape {
 
 **Prefer**
 
-```okkama
+```typescript okkama
 module shapes;
 
 // A plane figure.
@@ -2901,7 +2901,7 @@ form. At the edge, reading fields by name is the job (`order.int("id")`,
 Convert to domain objects right there, in one place, and decide absence
 there too (6.2); the code past the edge sees only domain objects.
 
-```okkama
+```typescript okkama
 module order_import;
 
 import "json" take ParsedJson;
@@ -2945,7 +2945,7 @@ inside one action, behind an ordinary interface, with a comment that says
 it was measured. Measure first: successors and small objects are cheaper
 than they look, and the compiler optimizes the ordinary forms.
 
-```okkama
+```typescript okkama
 module histogram;
 
 import "cell" take Cell;

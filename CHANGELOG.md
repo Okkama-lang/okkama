@@ -6225,7 +6225,7 @@ documentation for all of std.
   - New module `web/around`: `AccessLog(out)` writes one line per request,
     `BearerAuth(token:)` lets through only `Authorization: Bearer <token>`.
 
-  ```okkama
+  ```typescript
   WebRoutes(
       Around(AccessLog(Stdout())),
       Resource("/notes", Get(notes.list), Post(notes.add)),
@@ -6242,7 +6242,7 @@ documentation for all of std.
   cookies by name and type; a missing or malformed value is a 400 that names
   it ("query parameter page must be an integer"):
 
-  ```okkama
+  ```typescript
   let id = request.path().int("id");
   let page = request.query().maybe("page").int() else 1;
   let trace = request.header().maybe("X-Request-Id").text() else "";
@@ -6268,7 +6268,7 @@ documentation for all of std.
   `delete`, `post`, `put`, `patch` and `response(request)` like
   `HttpClient`, and answers the same `ClientResponse`:
 
-  ```okkama
+  ```typescript
   let page = await WebTestClient(routes).get("/notes/7");
   test.is(page::Head::code, 200);
   test.is((await page.json()).text("title"), "Tea");
@@ -6287,7 +6287,7 @@ documentation for all of std.
   `WebSocketConnection` gained `next()` (none once the connection has
   closed), `send_text`, `send_bytes` and `send_json`, and a message `json()`:
 
-  ```okkama
+  ```typescript
   for await connection -> message {
       await connection.send_json(Json(JsonField("text", "you said: " + message.json().text("text"))));
   }
@@ -6951,7 +6951,7 @@ documentation for all of std.
 
     The TLS policy follows from `trust` and `protocols`.
 
-    ```okkama
+    ```typescript
     let client = HttpClient();
     let page = await client.get("https://example.com/");
     let created = await client.post(url: "https://api.example.com/orders", body: JsonBody(order));

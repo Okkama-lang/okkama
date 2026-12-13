@@ -198,7 +198,7 @@ endpoint, — это 503 Service Unavailable, тот же ответ, что с�
 `scoped`, получает запрос и endpoint, выполняет endpoint и отвечает на то,
 что тот бросил:
 
-```okkama
+```typescript okkama
 object StoreRefusals does ExceptionScope {
     StoreRefusals();
 
@@ -398,7 +398,7 @@ HTTP/2 сброшен без статуса, `dropped` — не ушло нич�
 Подключение — другой `main` (раздел 24.11), и это единственное место, где
 названа PostgreSQL:
 
-```okkama
+```typescript okkama
 let pool = DbPool(
     origin: PostgresConnector(PostgresDatabase(url: "postgresql://notes@127.0.0.1:5432/notes")),
     options: PoolOptions(minimum: 0, maximum: 8, idle_timeout: Duration(seconds: (5 * 60).rat()),
@@ -473,7 +473,7 @@ let service = NotesService(api: NotesApi(store: PostgresStore(pool: pool)));
 
 Программа, которая обслуживает API по-настоящему, коротка:
 
-```okkama
+```typescript okkama
 async main() is int {
     let service = NotesService(api: NotesApi(store: MemoryStore()));
     await WebApplication(service.routes()).listen(address: "127.0.0.1", port: 8000);

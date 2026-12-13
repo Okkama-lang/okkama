@@ -16,7 +16,7 @@ not a framework. It is three pieces of the language and a small library:
 
 ## 15.1 Tests live next to the code
 
-```okkama
+```typescript okkama
 test "a bad id is refused" {
     let refused = test.throws(Refused) { Library(books: Books.fake()).shelve(0, "x"); };
     test.is(refused, Refused.because("non-positive id"));
@@ -127,7 +127,7 @@ Elegant Objects goes further: every interface should ship its own fake, so
 that tests never build ad-hoc mocks [@bugayenko2016]. Okkama makes that a
 language feature. A role may contain one `fake` block:
 
-```okkama
+```typescript okkama
 role Books {
     remember(id is int, title is string) is void;
     title(id is int) is string;
@@ -191,7 +191,7 @@ has two places to keep it.
 **Fields and successors.** A fake's fields are ordinary immutable fields,
 and its successors make new fakes, exactly as for objects:
 
-```okkama
+```typescript okkama
 role Door {
     opened() is ^Door;
     open() is bool;
@@ -370,7 +370,7 @@ rows after it still run. A panic or a runtime error cannot be caught
 (Chapter 10): it fails the sub-case it happened in and ends the test, so
 the rows after it do not run and are not in the report.
 
-```okkama
+```typescript okkama
 test "postage at every boundary" {
     for cases -> row {
         test.case(row.name()) { test.is(row.got(tariff), row.wanted()); };

@@ -81,7 +81,7 @@ role Comparing, which this program does not load: add
 диапазонами, словарями и любым объектом, исполняющим роль `Iterating`. Они
 пишутся особым блочным синтаксисом:
 
-```okkama
+```typescript okkama
 let squares = (1..=5).map() -> n { n * n; };
 let odd = squares.filter() -> n { n % 2 == 1; };
 let total = squares.reduce(0) -> sum, n { sum + n; };
@@ -207,7 +207,7 @@ literal», а не оставляет один из них. Во многих я
 каждом шаге, и каждый шаг обходит все элементы, так что рост коллекции таким
 способом даёт квадратичную суммарную работу:
 
-```okkama
+```typescript okkama
 let following = (0..old.size() + 1).map() -> index {
     if index < old.size() { old[index]; } else { item; }
 };
@@ -223,7 +223,7 @@ let following = (0..old.size() + 1).map() -> index {
 объект, исполняющий стандартную роль `Iterating<T>` из
 `collections/iteration`:
 
-```okkama
+```typescript okkama
 role Cursor<T> {
     available() is bool;
     item() is T;
@@ -245,7 +245,7 @@ role Iterating<T> {
 Источник, который расходуется по мере чтения, — файл, сокет — вместо этого
 исполняет роль `Batching<T>` из того же модуля:
 
-```okkama
+```typescript okkama
 role Batching<T> {
     batch() is @T;      // следующая пачка; [] — источник кончился
 }

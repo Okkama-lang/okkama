@@ -92,7 +92,7 @@ literal backslash — a typo cannot silently change the text.
 For text that contains quotes and backslashes — JSON, regular expressions,
 Windows paths, SQL — Okkama has *raw* literals fenced by three backticks:
 
-```okkama
+```typescript okkama
 let document = ```{"name": "Ada", "path": "C:\new"}```;
 ```
 
@@ -181,7 +181,7 @@ afterwards — the same "parse, don't validate" principle as for numbers
 Text crosses into bytes only through explicit encoders and decoders, and only
 there:
 
-```okkama
+```typescript okkama
 let bytes is @byte = Utf8Encoded(word).bytes();
 let back is string = Utf8Decoded(bytes).string();
 ```

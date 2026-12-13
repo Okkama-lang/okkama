@@ -12,7 +12,7 @@ The compiler turns each constructor into an IR function marked `[ctor]`.
 `okkama ir` prints them. For a `Point` with a checked full constructor and
 a shorthand:
 
-```okkama
+```typescript
 object Point {
     has x is int;
     has y is int = 0;

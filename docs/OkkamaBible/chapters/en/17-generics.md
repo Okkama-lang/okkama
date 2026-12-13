@@ -26,7 +26,7 @@ This chapter covers what can be generic, inference, bounds, map-key parameters a
 
 Three kinds of declaration take type parameters: objects, roles and enums.
 
-```okkama
+```typescript okkama
 object Box<T> {
     has value is T;
     Box(:value);
@@ -171,7 +171,7 @@ disagree, and that is an error, not a conversion.
 The expected type reaches into nested constructions, but only through
 parameters it already fixes:
 
-```okkama
+```typescript okkama
 let x is Box<Empty<int>> = Box(value: Empty());
 ```
 
@@ -217,7 +217,7 @@ An anonymous action may declare its result type, and that result is evidence
 for a generic parameter. This is how the standard library's `SortedBy<T, K>`
 learns its key type:
 
-```okkama
+```typescript okkama
 let quickest = SortedBy(origin: jobs, key: (job is Job) is int { job.hours(); });
 ```
 
@@ -282,7 +282,7 @@ the type ends up on the binding, where a reader looks for it.
 
 A parameter may be required to implement a role:
 
-```okkama
+```typescript okkama
 role Comparing<T> {
     order(other is T) is Order;
 }
@@ -402,7 +402,7 @@ implement `echo(value is T)`, even though `Echo<int>` is the only
 specialization the tests use. A fake has no constructor arguments to infer
 from, so its specialization comes from the target:
 
-```okkama
+```typescript okkama
 let echo is Echo<int> = Echo.fake();   // test mode only
 ```
 
@@ -430,7 +430,7 @@ Roles (Chapter 14) and type parameters both let one piece of code work with
 many types, and a design often has to choose between them. Compare a total of
 areas written both ways:
 
-```okkama
+```typescript okkama
 // A role: one Totals object for any mix of shapes.
 object Totals {
     has shapes is @Shape;

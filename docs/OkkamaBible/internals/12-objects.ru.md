@@ -12,7 +12,7 @@ described 0.5.x
 `okkama ir` их печатает. Для `Point` с проверяющим полным конструктором и
 сокращением:
 
-```okkama
+```typescript
 object Point {
     has x is int;
     has y is int = 0;

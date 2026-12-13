@@ -127,7 +127,7 @@ ContentCoding("br")])` кодировкой, которую выбрать, — 
 0.5.4 чтение целого аргумента командной строки занимало четыре
 конструктора, вложенных в одно выражение:
 
-```okkama
+```typescript okkama
 Number(Utf8Arguments(ProcessArguments()).item(0)).int()
 ```
 

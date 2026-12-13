@@ -69,7 +69,7 @@ drifts away from what the loop actually accepts. The standard library's
 an object that lists its options, flags, operands and subcommands; reading
 arguments is an action on that object; the usage text is another:
 
-```okkama
+```typescript okkama
 let command = CliCommand(
     name: "tally",
     summary: "Count lines and words, and list the most frequent words",
@@ -160,7 +160,7 @@ does input and output has no logic left to test.
 
 The program a user runs is three lines on top of the module:
 
-```okkama
+```typescript okkama
 main() is int {
     Shell().printed(Tool().outcome(ProcessArguments().strings(), Disk()));
 }
@@ -361,7 +361,7 @@ in the middle of one, and no `defer` runs. An `Interruption` from `os/signal`
 takes SIGINT and SIGTERM instead, and the loop decides where stopping is
 safe:
 
-```okkama
+```typescript okkama
 let interruption = Interruption();
 let tidy = Tidy();
 for files -> file {

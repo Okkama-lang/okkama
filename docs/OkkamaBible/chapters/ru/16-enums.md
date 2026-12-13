@@ -26,7 +26,7 @@
 
 ## 16.1 Закрытый набор имён
 
-```okkama
+```typescript okkama
 enum Priority = (low, normal, urgent);
 ```
 
@@ -85,7 +85,7 @@ Priority.normal` молча меняет смысл, когда кто-то вс
 
 Порядок объявления виден в картах: ключи-enum сортируются по позиции варианта в объявлении:
 
-```okkama
+```typescript okkama
 enum Unit = (celsius, kelvin, fahrenheit);
 let units = [Unit.fahrenheit: 3, Unit.kelvin: 2, Unit.celsius: 1];
 // units.keys(): celsius, kelvin, fahrenheit
@@ -95,7 +95,7 @@ let units = [Unit.fahrenheit: 3, Unit.kelvin: 2, Unit.celsius: 1];
 
 ## 16.2 Варианты с данными
 
-```okkama
+```typescript okkama
 enum Stage = (draft, paid(amount is int), shipped(carrier is string, tracking is string),
     cancelled(reason is string));
 ```
@@ -155,7 +155,7 @@ arguments`. В конструкторе `Sensor` контекст даёт ти�
 
 ## 16.3 `match`
 
-```okkama
+```typescript okkama
 let state = match stage {
     case Stage.draft { "draft"; }
     case Stage.paid(amount) { "paid " + amount.string(); }
@@ -198,7 +198,7 @@ let state = match stage {
 Ветвь может заканчиваться **охранным условием** — `if` и `bool` (с 0.7.9,
 #1242):
 
-```okkama
+```typescript okkama
 match order {
     case Order.paid(amount) if amount > 1000 { desk.review(order); }
     case Order.paid(amount) { desk.ship(order); }
@@ -219,7 +219,7 @@ match order {
 В `match` над скаляром имя — значение, которое сравнивается через `==`, а не
 связывание, поэтому условие читает сам предмет:
 
-```okkama
+```typescript okkama
 let sign = match n {
     case 0 { "zero"; }
     case _ if n < 0 { "negative"; }
@@ -328,7 +328,7 @@ pattern`), как и вложенная ветвь, которую уже пок
 Ветка, которая только вычисляет значение, умещается в строку:
 `case образец: значение;`. С ней весь `match` — одно выражение:
 
-```okkama
+```typescript okkama
 let suffix = match unit { case Unit.celsius: " C"; case Unit.kelvin: " K"; case Unit.fahrenheit: " F"; };
 let flag = match priority { case Priority.urgent: "!"; case _: " "; };
 let label = match reading { case Reading.single(value): value.string(); case _: "no single value"; };

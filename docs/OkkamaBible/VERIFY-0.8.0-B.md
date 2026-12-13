@@ -16,7 +16,7 @@ Evidence paths are repository-relative. `C/` abbreviates `okkama-rs/crates/okkam
 
 Section 18.5 and the diagnostic require an exact action-type boundary before a bound action can be called. A fresh untyped alias drops the check:
 
-```okkama
+```typescript
 module probe;
 object O { O(); x(n is int) is int { n; } }
 main() is int {
@@ -44,7 +44,7 @@ Chapter 23 promises to count standard input when no file is supplied. `docs/Okka
 
 Minimal source-equivalent repro (own release `check`: exit 0; runtime outcome established from the deciding source, not claimed observed):
 
-```okkama
+```typescript
 module probe;
 import "io/stdin" take Utf8Input;
 import "io/buffer" take ByteBuffer;
@@ -62,7 +62,7 @@ Expected under the tool's stated counting contract: an empty line array and zero
 
 A.1 places caps in TYPE_NAME; A.2 requires TYPE_NAME in both cap declarations. docs/agents/language.md:1636,1644 also uses upper-case Name. The release accepts:
 
-```okkama
+```typescript
 module probe;
 object A { A(); cap card { x is int { 1; } } }
 main() is int { let v = A()::card; v::x; }

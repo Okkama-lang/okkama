@@ -66,7 +66,7 @@ object identity at run time, not a static borrow checker (§11.5).
 
 ## 11.3 defer
 
-```okkama
+```typescript okkama
 defer log.line("defer 1, sees " + a.label());
 ```
 
@@ -114,7 +114,7 @@ to the resource, and that is `destroy`.
 
 ## 11.4 destroy
 
-```okkama
+```typescript okkama
 object Handle {
     has name is string;
     Handle(:name) { Stdout().writeln("open " + name); }

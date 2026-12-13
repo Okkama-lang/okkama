@@ -18,7 +18,7 @@
 
 ## 15.1 Тесты живут рядом с кодом
 
-```okkama
+```typescript okkama
 test "a bad id is refused" {
     let refused = test.throws(Refused) { Library(books: Books.fake()).shelve(0, "x"); };
     test.is(refused, Refused.because("non-positive id"));
@@ -133,7 +133,7 @@ Elegant Objects идёт дальше: каждый интерфейс долж�
 [@bugayenko2016]. Okkama делает это свойством языка. Роль может содержать
 один блок `fake`:
 
-```okkama
+```typescript okkama
 role Books {
     remember(id is int, title is string) is void;
     title(id is int) is string;
@@ -197,7 +197,7 @@ return int, got string`. До 0.5.0 они называли порождённы
 **Поля и преемники.** Поля фейка — обычные неизменяемые поля, а его
 преемники создают новые фейки, ровно как у объектов:
 
-```okkama
+```typescript okkama
 role Door {
     opened() is ^Door;
     open() is bool;
@@ -384,7 +384,7 @@ QuickCheck Классена и Хьюза сделал идею практичн
 исполнения не ловятся (глава 10): они валят подслучай, в котором случились, и
 заканчивают тест, так что следующие строки не выполняются и в отчёт не попадают.
 
-```okkama
+```typescript okkama
 test "postage at every boundary" {
     for cases -> row {
         test.case(row.name()) { test.is(row.got(tariff), row.wanted()); };
