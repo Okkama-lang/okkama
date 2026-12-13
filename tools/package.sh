@@ -227,7 +227,7 @@ if [[ $INSTALLER -eq 1 ]]; then
             # minimised images (Ubuntu's path-exclude=/usr/share/doc/*) keep. The texts in manifest order, unchanged.
             (cd "$ROOTFS/usr/share/doc/okkama" && cat "${LICENSE_NAMES[@]}" > copyright && rm -f "${LICENSE_NAMES[@]}")
             # Debian: `-` в версии — разделитель ревизии, пре-релиз — через `~`.
-            DEB_VERSION="$(printf '%s' "$VERSION" | sed 's/-/~/')"
+            DEB_VERSION="$(printf '%s' "$VERSION" | sed 's/-/~/g')"
             cat > "$ROOTFS/DEBIAN/control" <<CONTROL
 Package: okkama
 Version: $DEB_VERSION
@@ -255,7 +255,7 @@ CONTROL
                     linux-aarch64) RPM_ARCH=aarch64 ;;
                 esac
                 # RPM: no `-` in a version; `~` sorts a pre-release first.
-                RPM_VERSION="$(printf '%s' "$VERSION" | sed 's/-/~/')"
+                RPM_VERSION="$(printf '%s' "$VERSION" | sed 's/-/~/g')"
                 MAN_RPM_FILES=""
                 if [[ $MAN_PAGES -eq 1 ]]; then MAN_RPM_FILES='/usr/share/man/man3/*.3ok'; fi
                 # %license, not %doc (#1340): `dnf` in containers installs with tsflags=nodocs and drops

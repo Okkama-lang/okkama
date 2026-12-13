@@ -4276,3 +4276,18 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
   of one app ends it alone; a failure stops the others (SIGTERM, SIGKILL after 5 s) and is Blade's status (signal:
   128 + n); SIGINT/SIGTERM to Blade stop and reap all (exit 128 + n). Args after `--` are refused with `--all`.
 
+
+## Two lines: stable 0.8.x on main, unstable 0.9 on develop (#1493, owner, 2026-12-13)
+
+- **Stable line:** even minor, fixes only. It lives on `main` and ships as releases: `release/08N` from `main`, a
+  PR, a tag, packages, the image and Latest.
+- **Unstable line:** odd minor, new features only. It lives on `develop` (version `0.9.0-dev`) and ships only as
+  nightlies: no releases and no tags unless the owner asks for a pre-release. It becomes the next stable as 0.10.0
+  (`release/0100` from `develop`).
+- **Fixes reach 0.9** because `main` is merged into `develop` after every stable release. Features never flow into
+  0.8.
+- **`stable/0.8`** is cut from the last 0.8.x tag only if 0.8 needs a fix after 0.10.0.
+- **Packaging:** a deb or rpm version turns every `-` into `~` (`0.9.0-dev-nightly.…`).
+- **Devil books** follow the stable line.
+- **Why:** people building on 0.8 get only fixes; features accumulate where the curious can try them through the
+  nightlies.
