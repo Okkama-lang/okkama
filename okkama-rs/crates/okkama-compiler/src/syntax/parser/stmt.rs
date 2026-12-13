@@ -542,6 +542,15 @@ impl Parser<'_> {
         if !self.eat(TokenKind::Colon) {
             return Ok((self.block()?, false));
         }
+        // #1488: as after `else` (#1458), an exit is a statement, not the case's value.
+        if matches!(self.peek_kind(), TokenKind::Next | TokenKind::Last | TokenKind::Return)
+            && !matches!(self.nth(1).kind, TokenKind::LeftParen | TokenKind::Dot | TokenKind::DoubleColon)
+        {
+            let construct = self.lexeme(self.peek());
+            return Err(self.error_here(format!(
+                "A compact match case holds a value expression, \"throw\" or \"panic\"; \"{construct}\" is a statement. Use a block case for control flow: \"case … {{ … }}\"."
+            )));
+        }
         let value = self.value_or_throw()?;
         self.consume(TokenKind::Semicolon, "Expect \";\" after a compact match case.")?;
         let span = value.span;

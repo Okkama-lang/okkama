@@ -860,3 +860,18 @@ fn maybe_fallback_names_the_rejected_statement() {
         common::parse_ok(&format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {fallback}; 0; }}"));
     }
 }
+
+/// #1488: a compact match case is a value, throw or panic; an exit needs a block case.
+#[test]
+fn compact_case_names_the_rejected_statement() {
+    for statement in ["next", "last", "return 1"] {
+        let name = statement.split_whitespace().next().unwrap();
+        assert_rejects(
+            &format!("module app; main() is int {{ loop {{ let a = match 1 {{ case 1: {statement}; case _: 2; }}; last; }} 0; }}"),
+            &format!("A compact match case holds a value expression, \"throw\" or \"panic\"; \"{name}\" is a statement. Use a block case for control flow: \"case … {{ … }}\"."),
+        );
+    }
+    for value in ["1", "throw Problem()", "panic \"absent\"", "next()", "last()", "return()"] {
+        common::parse_ok(&format!("module app; main() is int {{ let a = match 1 {{ case 1: {value}; case _: 2; }}; 0; }}"));
+    }
+}
