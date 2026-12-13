@@ -139,7 +139,7 @@ jobs:
           # The language server as the VS Code extension starts it (#1398): the installation's own std, this
           # release's version, diagnostics without missing-docs (#1382), hover, symbols, formatting, clean exit.
           version="${{ steps.version.outputs.version }}"
-          python3 tools/vscode/lsp-smoke.py --expect-version "${version%%-*}" -- ${{ matrix.emulate }} "$bin/okkama"
+          python3 tools/vscode/lsp-smoke.py --expect-version "${version%-nightly.*}" -- ${{ matrix.emulate }} "$bin/okkama"
       # Install the packages where v0.5.3's did not (glibc 2.26-2.34, #485)
       # and where they did, and run from /usr.
       - name: Install test
