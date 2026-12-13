@@ -340,7 +340,8 @@ impl Session {
         }
         let sites = &self.runtime.as_ref().expect("loaded session").loaded.program.unimplemented;
         for site in sites[published_sites..].iter().filter(|site| site.file != INPUT).chain(&input_sites) {
-            eprintln!("{}", okkama_runtime_core::failure::unimplemented_message(&site.file, site.line));
+            let message = okkama_runtime_core::failure::unimplemented_message(&site.file, site.line);
+            eprint!("{}", shift_input_lines(&format!("{message}\n")));
         }
         self.origins = origins;
         Ok(())
@@ -630,12 +631,24 @@ fn complete(text: &str) -> bool {
     depth <= 0 && !matches!(last, '+' | '-' | '*' | '/' | '%' | '=' | '<' | '>' | '&' | '|' | '^' | ',' | '.')
 }
 
-/// Line numbers of the input file as the user sees them: its first line is the header.
+/// Line numbers of the input file as the user sees them: its first line is the header. Both spellings are
+/// shifted: a diagnostic's `<input>:N:M` and a stub site's `"<input>" line N` (#1485).
 fn shift_input_lines(text: &str) -> String {
     let marker = format!("{INPUT}:");
+    let site = format!("\"{INPUT}\" line ");
     let mut out = String::new();
     let mut in_input = false;
     for line in text.split_inclusive('\n') {
+        if let Some(at) = line.find(&site) {
+            let (head, rest) = line.split_at(at + site.len());
+            let digits = rest.chars().take_while(char::is_ascii_digit).count();
+            if let Ok(number) = rest[..digits].parse::<u32>() {
+                out.push_str(head);
+                out.push_str(&number.saturating_sub(1).to_string());
+                out.push_str(&rest[digits..]);
+                continue;
+            }
+        }
         if let Some(at) = line.find(&marker) {
             in_input = true;
             let (head, rest) = line.split_at(at + marker.len());

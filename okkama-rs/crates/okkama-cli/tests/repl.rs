@@ -316,3 +316,20 @@ fn every_stub_on_a_line_and_in_a_new_input_warns() {
     // Each input warns and then panics, even when its source location equals the preceding input's.
     assert_eq!(err.matches("unimplemented at \"<input>\"").count(), 4, "{err}");
 }
+
+/// #1485: a stub in an input is named at the line the user typed, as the input's diagnostics are
+/// (`<input>:1:…`), in the warning and in the panic, on either engine.
+#[test]
+fn an_inputs_stub_is_named_at_the_line_the_user_typed() {
+    for interpret in ["0", "1"] {
+        let mut child = tree::okkama().arg("repl").env("SPARROW_CORE_INTERPRET", interpret)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(b"...;\n").unwrap();
+        let output = child.wait_with_output().unwrap();
+        let err = String::from_utf8(output.stderr).unwrap();
+        let site = "unimplemented at \"<input>\" line 1";
+        assert!(err.starts_with(&format!("{site}\n")), "{err}");
+        assert!(err.contains(&format!("Panic: {site}\n")), "{err}");
+        assert!(!err.contains("line 2"), "{err}");
+    }
+}
