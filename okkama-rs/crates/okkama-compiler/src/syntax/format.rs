@@ -981,10 +981,7 @@ impl<'s> Printer<'s> {
                 }
                 RoleMember::Fake(fake) => {
                     p.word("fake ");
-                    match &fake.body {
-                        FakeBody::Parsed(members) => p.members(members, fake.span),
-                        FakeBody::Skipped(span) => p.word(p.slice(*span)),
-                    }
+                    p.members(&fake.members, fake.span);
                 }
                 RoleMember::Test(test) => p.test(test),
             });

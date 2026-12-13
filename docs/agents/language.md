@@ -882,8 +882,9 @@ binding `test` offers `test.ok(bool)`, `test.is(actual, expected)`,
 `test.fail(reason)`, `test.skip(reason)`, `test.throws(Type) { … }` (returns
 the caught error) and `test.case(name) { … }` (a named sub-case). A failed
 check does not stop the test. `async test` may await. A role's `fake { … }`
-block is a working implementation, made with `Role.fake()` in test mode
-only; its fields need defaults, and changing state lives in an `Atomic`.
+block is a working implementation, made with `Role.fake()` in any build
+(tests and production code alike); its fields need defaults, and changing
+state lives in an `Atomic`.
 
 ```okkama,test
 module library;
@@ -1460,8 +1461,9 @@ main() is int {
   exec`, `sparrow`) first writes one line to stderr for each distinct stub of
   the production code it loads, imported modules included, whether or not it
   can run: `unimplemented at "shop.ok" line 9`, with the file spelled as
-  diagnostics spell it and the one-based line. `okkama run -t` also warns of
-  the stubs in test and fake bodies. The lines follow the modules' load order
+  diagnostics spell it and the one-based line. A fake is code of every
+  build, so its stubs are among them; `okkama run -t` also warns of the stubs
+  in test bodies. The lines follow the modules' load order
   (imports first, the program's own files last), lines ascending within a
   file. The warnings do not change the exit status.
   A built `.spb` keeps the list, so a stub whose code the compiler left out

@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
+
+### Language
+
+- A role's fake works in every build, not only in tests (#1494). `Role.fake()` constructs it in production code as
+  in tests; its body is parsed and checked in every build, and a stub in it warns at every launch. A role without a
+  `fake` block has none: `Role "Clock" has no fake`. Tests stay test-only.
+
 ### Documentation
 
 - The Rust SDK 0.1.1 (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) is on crates.io, published from the v0.8.0

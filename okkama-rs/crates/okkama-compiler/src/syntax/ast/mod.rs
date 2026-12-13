@@ -252,9 +252,10 @@ pub struct TestDecl {
     pub span: Span,
 }
 
-/// Test and fake bodies are fully parsed in [`ParseMode::Full`]. In
+/// Test bodies are fully parsed in [`ParseMode::Full`]. In
 /// [`ParseMode::Production`] the language skips their inner grammar (only
 /// balanced braces are required), and the body is recorded as `Skipped`.
+/// A fake's body is parsed in both modes (#1494).
 ///
 /// [`ParseMode::Full`]: crate::syntax::ParseMode::Full
 /// [`ParseMode::Production`]: crate::syntax::ParseMode::Production
@@ -345,17 +346,12 @@ pub struct ActionSignature {
     pub span: Span,
 }
 
-/// `fake { object members }` inside a role.
+/// `fake { object members }` inside a role: an implementation of the role usable everywhere (`Role.fake()`,
+/// #1494), so its body is parsed in every mode.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FakeDecl {
-    pub body: FakeBody,
+    pub members: Vec<ObjectMember>,
     pub span: Span,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum FakeBody {
-    Parsed(Vec<ObjectMember>),
-    Skipped(Span),
 }
 
 /// `const NAME is Type = value;`: a module constant the compiler computes

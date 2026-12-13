@@ -254,8 +254,9 @@ native_decl = "native" "object" TYPE_NAME ";"
 ```
 
 - A test may stand at module scope, in an object or in a role.
-- In production parsing (`okkama ast --mode production`), test and fake bodies
-  are skipped as balanced braces.
+- In production parsing (`okkama ast --mode production`), test bodies are
+  skipped as balanced braces; a fake's body is parsed, as it is code of
+  every build.
 - Natives are allowed only at module scope. They take no defaults, no
   variadic parameter and no body, and a native object takes no type
   parameters.

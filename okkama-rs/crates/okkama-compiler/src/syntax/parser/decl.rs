@@ -5,7 +5,7 @@ use crate::source::Span;
 use crate::syntax::ParseMode;
 use crate::syntax::ast::{
     ActionDecl, ActionSignature, CapDecl, ComputedField, ConstDecl, ConstructorDecl, ConstructorForm,
-    DestroyDecl, EnumDecl, FakeBody, FakeDecl, HasDecl, Item, Name, NativeActionDecl,
+    DestroyDecl, EnumDecl, FakeDecl, HasDecl, Item, Name, NativeActionDecl,
     NativeObjectDecl, ObjectDecl, ObjectMember, Param, RoleDecl, RoleMember,
     TestBody, TestDecl, Visibility,
 };
@@ -833,16 +833,10 @@ impl Parser<'_> {
     /// After `fake`: an object body without constructor-name checks.
     fn fake_block(&mut self) -> PResult<FakeDecl> {
         let keyword = self.previous().span;
-        if self.mode == ParseMode::Production {
-            let body = self.skip_braced_body("fake block")?;
-            return Ok(FakeDecl {
-                body: FakeBody::Skipped(body),
-                span: keyword.to(body),
-            });
-        }
+        // #1494: a fake is code of every build, so production parses it too.
         let (members, close) = self.object_body(None)?;
         Ok(FakeDecl {
-            body: FakeBody::Parsed(members),
+            members,
             span: keyword.to(close),
         })
     }
@@ -955,7 +949,7 @@ impl Parser<'_> {
         })
     }
 
-    /// Production mode consumes test and fake bodies as balanced braces
+    /// Production mode consumes test bodies as balanced braces
     /// without parsing their inner grammar (spec §14). Lexical errors were
     /// already reported for the whole file, so they still apply.
     fn skip_braced_body(&mut self, context: &str) -> PResult<Span> {

@@ -189,7 +189,7 @@ object Bottle does Package {
 }                                       // conformance checked at registration
 
 test "a package can be opened" {
-    let package is Package = Package.fake();   // test mode only — no mock libraries
+    let package is Package = Package.fake();   // the role's own fake — no mock libraries
     test.ok(package.open().is_open());
 }
 ```

@@ -3271,7 +3271,7 @@
      "cases": [
       "L03.stub.forms-and-ranges",
       "L03.stub.placement",
-      "L03.stub.run-skips-fakes",
+      "L03.stub.run-warns-fakes",
       "L03.stub.separator-required",
       "L03.stub.startup-warnings",
       "L03.stub.test-run-warns-fakes"
@@ -3279,7 +3279,7 @@
      "mandatory_cases": [
       "L03.stub.forms-and-ranges",
       "L03.stub.placement",
-      "L03.stub.run-skips-fakes",
+      "L03.stub.run-warns-fakes",
       "L03.stub.separator-required",
       "L03.stub.startup-warnings",
       "L03.stub.test-run-warns-fakes"
@@ -10698,20 +10698,22 @@
     },
     "invalid": {
      "cases": [
-      "L04.fakes.production-rejected"
+      "L04.fakes.missing-rejected"
      ],
      "mandatory_cases": [
-      "L04.fakes.production-rejected"
+      "L04.fakes.missing-rejected"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L04.fakes.production-rejected.control",
+      "L04.fakes.missing-rejected.control",
+      "L04.fakes.production-run",
       "L04.fakes.typed-state"
      ],
      "mandatory_cases": [
-      "L04.fakes.production-rejected.control",
+      "L04.fakes.missing-rejected.control",
+      "L04.fakes.production-run",
       "L04.fakes.typed-state"
      ],
      "requirement": "required"
@@ -10727,7 +10729,7 @@
     "docs/OkkamaBible/chapters/en/15-testing.md#15.4"
    ],
    "status": "mandatory",
-   "title": "Role fakes are test-mode only, have defaulted fields, conform exactly and use ordinary typed state"
+   "title": "Role fakes work in every build, have defaulted fields, conform exactly and use ordinary typed state"
   },
   {
    "aspects": {
@@ -35293,5 +35295,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ddda98ac68c6acf7d5ea8d53ab25204b26a3eaf649f5ff27efc821c0c55b65d9"
+ "suite_tree_sha256": "e1213653ec240ace8c01f49d9a66185d575bf40c37812cf535850a24a2c47d06"
 }

@@ -113,8 +113,8 @@ urgent);`. A case may carry payload fields (§16.1, §16.2).
 **error enum** — An enum declared `is Error`. Only error enums are thrown and
 caught as typed failures (§10.5).
 
-**fake** — A test-only implementation of a role, written inside the role and
-made with `Role.fake()` (§15.3).
+**fake** — A working implementation of a role, written inside the role and
+made with `Role.fake()` in any build; tests use it instead of mocks (§15.3).
 
 **field** — State declared with `has`. A field is private to its object and
 never changes after construction (§12.2).

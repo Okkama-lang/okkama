@@ -831,17 +831,11 @@ impl Checker<'_, '_> {
                 let info = &self.reg.roles[role.0];
                 let fake = crate::syntax::prune::fake_object_name(&info.name);
                 let found = self.reg.modules[info.module].own.types.get(&fake).copied();
+                // #1494: a role's fake is code of every build, not only of a test one.
                 match found {
-                    Some(TypeRef::Object(fake)) if self.reg.test_mode => {
-                        Some(self.construct(fake, None, args, span, expected))
-                    }
+                    Some(TypeRef::Object(fake)) => Some(self.construct(fake, None, args, span, expected)),
                     _ => {
-                        let message = if self.reg.test_mode {
-                            format!("Role \"{}\" has no fake", role_name.text)
-                        } else {
-                            format!("{}.fake() is available only in test mode", role_name.text)
-                        };
-                        self.error(span, message);
+                        self.error(span, format!("Role \"{}\" has no fake", role_name.text));
                         Some(Self::poisoned(span))
                     }
                 }

@@ -2792,8 +2792,8 @@ main() is int { let n = 2; for 0..n -> index { index; } }
 }
 
 #[test]
-fn check_rejects_fake_in_production_code_of_a_file_with_tests() {
-    // Test mode allows `Role.fake()`; production code must still not use it.
+fn check_accepts_fake_in_production_code_of_a_file_with_tests() {
+    // #1494: `Role.fake()` works in every build, so production code may use it as tests do.
     let source = "module app v1.0.0;
 role Counter {
     count() is int;
@@ -2808,17 +2808,16 @@ test \"fake\" {
 main() is int { Counter.fake().count(); }
 ";
     let output = run_stdin(&["check", "-"], source.as_bytes());
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let text = stderr(&output);
-    assert!(text.contains("Counter.fake() is available only in test mode"), "{text}");
-    assert_eq!(text.lines().count(), 1, "{text}");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stderr(&output).is_empty(), "{}", stderr(&output));
     // `okkama lint` (and the language server, which shares its path) too.
     let file = TempFile::new("fake-in-main.ok", source.as_bytes());
+    // (Its only findings are the missing-docs warnings of the undocumented role.)
     let output = run(&["lint", file.path()]);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let text = stdout(&output);
-    assert!(text.contains("error: Counter.fake() is available only in test mode"), "{text}");
-    assert_eq!(text.matches("available only in test mode").count(), 1, "{text}");
+    assert!(!stdout(&output).contains("error:") && !stdout(&output).contains("Counter.fake"), "{}", stdout(&output));
+    // And it runs: the fake's default is 3.
+    let output = run(&["run", file.path()]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
 }
 
 #[test]

@@ -27,6 +27,6 @@ role Books {
 main() is int {
     let out = Stdout();
     let b is Books = Books.fake();
-    out.writeln("unreachable");
+    out.writeln("made");
     0;
 }

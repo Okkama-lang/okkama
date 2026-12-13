@@ -35,12 +35,12 @@ pub enum ParseMode {
     #[default]
     Full,
     /// Production parsing as specified in §14 of the language
-    /// specification: `test`/`fake` headers are parsed, their bodies are
-    /// consumed as balanced braces without parsing the inner grammar (lexical
-    /// errors still apply) and recorded as
-    /// [`TestBody::Skipped`](ast::TestBody::Skipped) /
-    /// [`FakeBody::Skipped`](ast::FakeBody::Skipped). Removing these nodes
-    /// altogether is a separate step: [`prune::strip_test_items`].
+    /// specification: `test` headers are parsed, their bodies are consumed as
+    /// balanced braces without parsing the inner grammar (lexical errors still
+    /// apply) and recorded as [`TestBody::Skipped`](ast::TestBody::Skipped).
+    /// A role's `fake` is code of every build (#1494) and is parsed in full.
+    /// Removing the tests altogether is a separate step:
+    /// [`prune::strip_test_items`].
     Production,
 }
 

@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.fakes.production-run",
+  "title": "a role's fake works in production code, with its typed state",
+  "purpose": "Observe a fake constructed and used by main in a plain run (#1494).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ROLE.FAKES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "fake:Dune\n1\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.12",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1494 (owner, 2026-12-13)",
+    "expected_basis": "#1494: Role.fake() constructs the fake in every build; its fields start at their defaults, remember stores through the Atomic field, title prefixes it."
+  },
+  "status": "mandatory"
+}

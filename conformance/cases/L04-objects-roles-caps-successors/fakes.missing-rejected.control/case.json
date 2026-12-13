@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.fakes.missing-rejected.control",
+  "title": "positive control of L04.fakes.missing-rejected",
+  "purpose": "The fixture of L04.fakes.missing-rejected with its one defect repaired (the role gains its fake block): it runs, so the negative is rejected for the missing fake alone, and Role.fake() works in a production run (#1494).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ROLE.FAKES",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "made\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.12",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.3",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1400 (MECH-16) as the positive control of L04.fakes.production-rejected; reworked for #1494",
+    "expected_basis": "The program of L04.fakes.missing-rejected with the role's fake block added; since #1494 the fake is code of every build, so a plain run constructs it and prints made."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

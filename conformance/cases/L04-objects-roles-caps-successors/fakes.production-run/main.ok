@@ -26,7 +26,9 @@ role Books {
 
 main() is int {
     let out = Stdout();
-    let b = 0;
-    out.writeln("unreachable");
+    let b is Books = Books.fake();
+    b.remember(7, "Dune");
+    out.writeln(b.title(7));
+    out.writeln(b.count().string());
     0;
 }

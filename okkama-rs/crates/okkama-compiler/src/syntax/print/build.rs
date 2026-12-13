@@ -229,11 +229,7 @@ fn role_node(decl: &RoleDecl) -> Node {
                     .field("params", list(&signature.params, param_node))
                     .field("result", Value::node(result_node(&signature.result))),
                 RoleMember::Fake(fake) => {
-                    let body = match &fake.body {
-                        FakeBody::Parsed(members) => Node::new("FakeBody", fake.span)
-                            .field("members", list(members, member_node)),
-                        FakeBody::Skipped(span) => skipped_node(*span),
-                    };
+                    let body = Node::new("FakeBody", fake.span).field("members", list(&fake.members, member_node));
                     Node::new("FakeDecl", fake.span).field("body", Value::node(body))
                 }
                 RoleMember::Test(test) => test_node(test),

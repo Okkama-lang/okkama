@@ -123,10 +123,8 @@ impl Rewrite {
                             self.result(&mut signature.result);
                         }
                         ast::RoleMember::Fake(fake) => {
-                            if let ast::FakeBody::Parsed(members) = &mut fake.body {
-                                for member in members {
-                                    self.member(member);
-                                }
+                            for member in &mut fake.members {
+                                self.member(member);
                             }
                         }
                         ast::RoleMember::Test(test) => self.test(test),

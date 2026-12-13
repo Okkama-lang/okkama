@@ -6777,7 +6777,8 @@ exit 1
 A stub is never silent. Every launch of the program first writes one line to
 standard error for each stub in it, before any of the program's own code runs:
 in imported modules too, in actions nothing calls, and on branches that will
-not be taken. A test run also warns of the stubs in tests and fakes. The
+not be taken, and in fakes, which are code of every build. A test run also
+warns of the stubs in tests. The
 lines follow the order in which the modules load, imports first, and the line
 order within a file. Each names the file and the line:
 
@@ -11451,7 +11452,8 @@ role Package {
 
 A role is a list of action signatures: names, parameters and results. It
 has no fields, no constructors and no bodies. (The one exception is a
-`fake` block for tests, the subject of Chapter 15.) A role may declare
+`fake` block, a ready implementation of the role, the subject of
+Chapter 15.) A role may declare
 several signatures with one name, as long as their parameter types differ;
 like the overloads of an object (Section 13.3), they may declare different
 results. Parameter names alone do not make two signatures, in a role or in
@@ -12474,7 +12476,7 @@ traceable history.
   to Haskell's type classes.
 
 Okkama's role takes the contract from this line and leaves the code. A role
-has signatures, successor results and an optional fake for tests, and never
+has signatures, successor results and an optional fake, and never
 a method body. With no bodies there is nothing to compose and nothing to
 resolve: the question traits answer, which of two inherited methods wins,
 does not arise. Shared behaviour lives in an object that others hold
@@ -12533,7 +12535,8 @@ and no way to reach into an object and set a field. Okkama's answer is
 not a framework. It is three pieces of the language and a small library:
 
 - tests are declared next to the code they test;
-- every role can carry its own **fake**, a working implementation for tests;
+- every role can carry its own **fake**, a working implementation that tests
+  use and other code may use too;
 - assertions are a binding that exists only while a test runs;
 - `testing/property` checks a claim against generated inputs and shrinks
   the first counterexample.
@@ -12652,10 +12655,11 @@ PASS
 - Names are unique within a module, and per owner for object and role
   tests. A duplicate is a compile error before any test runs.
 - Each test uses the imports of the file that declares it.
-- In a normal run, the parser skips test and fake blocks without building
-  them. Their bodies are not parsed or semantically checked, and do not
-  execute in production. Lexing still covers the whole file: a malformed
-  string in a skipped test can still prevent compilation.
+- In a normal run, the parser skips test blocks without building them.
+  Their bodies are not parsed or semantically checked, and do not execute
+  in production. Lexing still covers the whole file: a malformed string in
+  a skipped test can still prevent compilation. A fake is not skipped: it
+  is code of every build (§15.4).
 
 Without `--workers`, tests run in the runner's own process (Section 15.9).
 `okkama run -t --filter TEXT` runs only the tests whose names contain
@@ -12814,14 +12818,18 @@ implementation.
 - An action of a fake, like a test body, may be a stub `...` (Section
   10.4) while it is not written yet. `okkama run -t` lists its line among
   the `unimplemented at` warnings before the tests start, and a test that
-  reaches it fails with the panic while the other tests still run. A normal
-  run skips fakes and tests, so their stubs do not warn there.
+  reaches it fails with the panic while the other tests still run. A fake
+  is code of every build, so a normal run warns of its stubs too; only the
+  stubs in tests wait for `run -t`.
 
-`Role.fake()` works only in test mode. Anywhere else the compiler rejects
-it:
+`Role.fake()` works in every build, not only in tests. Production code may
+choose a fake where a real implementation is not wanted: a local run
+without the database, a demo, a default until the real backend exists:
 
 ```okkama
 module bible/fake_production v1.0.0;
+
+import "io/stdout" take Stdout;
 
 role Clock {
     now() is int;
@@ -12830,22 +12838,33 @@ role Clock {
     }
 }
 
+object Stamp {
+    has clock is Clock;
+    Stamp(:clock);
+    line() is string { "at " + clock.now().string(); }
+}
+
 main() is int {
-    Clock.fake().now();
+    Stdout().writeln(Stamp(clock: Clock.fake()).line());
     0;
 }
 ```
 
-The compiler answers:
+Output:
 
 ```text
-15-fake-production-rejected.ok:11:5: semantic error: Clock.fake() is available only in test mode
+at 1700000000
 ```
 
-A production program therefore cannot reach a fake, not even by accident
-in a code path that tests happen to cover. Mistakes inside the fake block
-are reported when the tests are compiled, in terms of the role and at the
-fake's own code: `Fake field "value" of role "Counter" needs a default: a
+The choice is explicit and visible: `Clock.fake()` stands at the call site,
+and the fake is checked against the role like any other implementation.
+Until 0.9 the language kept fakes out of production code
+(`Clock.fake() is available only in test mode`). The fence was dropped
+(#1494): a fake is a working implementation, and keeping it from the code
+that needs one bought nothing. A role without a `fake` block has none, and
+`Role.fake()` on it is an error: `Role "Clock" has no fake`. Mistakes inside
+the fake block are reported in terms of the role and at the fake's own
+code: `Fake field "value" of role "Counter" needs a default: a
 fake takes no constructor arguments`, `Action "count" of the fake of role
 "Counter" must return int, got string`. Before 0.5.0 they named the
 generated object `Counter$fake` (#276).
@@ -13384,7 +13403,7 @@ whether the machine can invent inputs.
 Okkama's nearest relatives are D and Rust. All three keep tests in the module
 they test and leave them out of a production build: D compiles `unittest`
 blocks only when asked, Rust compiles the `cfg(test)` module only in
-test configurations, and Okkama's parser skips test and fake blocks in a normal run
+test configurations, and Okkama's parser skips test blocks in a normal run
 (Section 15.1).
 
 Two things in the last row have no counterpart above. The fake belongs to
@@ -15097,7 +15116,7 @@ specialization the tests use. A fake has no constructor arguments to infer
 from, so its specialization comes from the target:
 
 ```okkama
-let echo is Echo<int> = Echo.fake();   // test mode only
+let echo is Echo<int> = Echo.fake();
 ```
 
 Without a declared target the construction fails instead of guessing.
@@ -25303,8 +25322,9 @@ there is no global state and no static field (Chapter 22). An object that
 sends mail holds a mailer; an object that reads time holds a clock. When the
 held object's type is a role rather than a concrete object, the dependency
 can be replaced, and the replacement for tests comes with the role itself:
-every role may declare a `fake`, a test-only implementation that the
-compiler keeps out of production code (Chapter 15).
+every role may declare a `fake`, a working implementation written by the
+role's author, which tests use and production code may choose too
+(Chapter 15).
 
 ```okkama
 module bible/signup v1.0.0;
@@ -27232,8 +27252,9 @@ native_decl = "native" "object" TYPE_NAME ";"
 ```
 
 - A test may stand at module scope, in an object or in a role.
-- In production parsing (`okkama ast --mode production`), test and fake bodies
-  are skipped as balanced braces.
+- In production parsing (`okkama ast --mode production`), test bodies are
+  skipped as balanced braces; a fake's body is parsed, as it is code of
+  every build.
 - Natives are allowed only at module scope. They take no defaults, no
   variadic parameter and no body, and a native object takes no type
   parameters.
@@ -28460,8 +28481,8 @@ urgent);`. A case may carry payload fields (§16.1, §16.2).
 **error enum** — An enum declared `is Error`. Only error enums are thrown and
 caught as typed failures (§10.5).
 
-**fake** — A test-only implementation of a role, written inside the role and
-made with `Role.fake()` (§15.3).
+**fake** — A working implementation of a role, written inside the role and
+made with `Role.fake()` in any build; tests use it instead of mocks (§15.3).
 
 **field** — State declared with `has`. A field is private to its object and
 never changes after construction (§12.2).
