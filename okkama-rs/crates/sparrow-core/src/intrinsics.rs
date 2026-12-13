@@ -370,12 +370,15 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
                 }
             }
         }
-        CancellationNew => {
+        // A token built directly (`CancellationToken()`) watches a request
+        // nobody holds, so it is never requested: `requested()` is false,
+        // `check()` does nothing and `wait()` waits until its Future is
+        // cancelled (#1481). Tokens from `cancelling()` share their owner's.
+        CancellationNew | TokenNew => {
             let object = new(runtime, &[]);
             runtime.state_new(object, State::Event(Rc::default()));
             Value(object, Repr::Ref)
         }
-        TokenNew => Value(new(runtime, &[]), Repr::Ref),
         Cancelling => {
             let Some(event) = runtime.event_of(args[0]) else {
                 return program_failure("Invalid cancellation capability");

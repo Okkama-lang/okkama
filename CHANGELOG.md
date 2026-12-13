@@ -12,6 +12,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   example (a queued job cannot complete; `examples/jobs/lifecycle.ok`, run by `examples/check.py`), Rust through an
   `okkama-ext` adapter, the Playground and Dev Stack, and links to the detailed documentation.
 
+### Fixed
+
+- **A `CancellationToken` constructed directly is a token nothing can request (#1481).** `CancellationToken()`
+  ended the run with the uncatchable runtime failure "Invalid cancellation capability" at its first use. It is now
+  what its documentation says: `requested()` is false, `check()` does nothing, and `wait()` waits until its Future
+  is cancelled. Tokens from `cancellation.cancelling()` are unchanged.
+
 ## [0.8.0] — 2026-12-12
 
 Okkama 0.8.0 is the first stable release. It is a baseline: the language, the standard library and the tools as

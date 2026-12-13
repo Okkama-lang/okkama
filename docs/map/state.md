@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1481 — feature/1481 (2026-12-13, ready for review; base release/081 = main 8ff446cee)
+
+Worktree f1481, target t-1481. `CancellationToken()` built directly no longer fails the run: the runtime's `TokenNew`
+gives it its own request nobody holds (sparrow-core intrinsics.rs, as `CancellationNew`), so it is never requested,
+as its `//` docs say. Tests: std inline test, OCS `L08.cancellation.direct-token`, okkama-cli
+tests/cancellation_token.rs; `async/cancellation/CancellationToken` left the uncovered allow-list.
+
 ## #1478 batch A — feature/1478-a (2026-12-12, ready for review; base release/080)
 
 Worktree p-080-1478a, target t-080-1478a. Inline tests for std/async, fs, io, os, regex, terminal, web and net (all
