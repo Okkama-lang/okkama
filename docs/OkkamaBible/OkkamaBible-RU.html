@@ -14729,8 +14729,11 @@ main() <span class="k">is</span> int {
 <ul>
 <li>Короткая ветка — образец, двоеточие, значение и точка с запятой.
 Значением может быть и <code>throw</code>:
-<code>case Reading.missing: throw Missing.reading;</code>. Блочные и
-короткие ветки смешиваются в одном <code>match</code>.</li>
+<code>case Reading.missing: throw Missing.reading;</code>. Выход
+(<code>return</code>, <code>next</code>, <code>last</code>) — оператор,
+а не значение, поэтому ему нужна блочная ветка:
+<code>case Reading.missing { return 0; }</code>. Блочные и короткие
+ветки смешиваются в одном <code>match</code>.</li>
 <li><code>case _</code> покрывает неназванные варианты; это другое
 написание <code>else</code>, и оно принимает обе формы, тогда как
 <code>else</code> всегда принимает блок.</li>

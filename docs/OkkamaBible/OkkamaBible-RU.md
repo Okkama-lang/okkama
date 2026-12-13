@@ -14228,8 +14228,10 @@ let label = match reading { case Reading.single(value): value.string(); case _: 
 ```
 
 - Короткая ветка — образец, двоеточие, значение и точка с запятой. Значением
-  может быть и `throw`: `case Reading.missing: throw Missing.reading;`. Блочные и
-  короткие ветки смешиваются в одном `match`.
+  может быть и `throw`: `case Reading.missing: throw Missing.reading;`. Выход
+  (`return`, `next`, `last`) — оператор, а не значение, поэтому ему нужна
+  блочная ветка: `case Reading.missing { return 0; }`. Блочные и короткие
+  ветки смешиваются в одном `match`.
 - `case _` покрывает неназванные варианты; это другое написание `else`, и оно
   принимает обе формы, тогда как `else` всегда принимает блок.
 - Образцы пишутся полностью (`Priority.urgent`), как в любом `match`, и правила

@@ -17,7 +17,7 @@ pub const OBJECT_KIND: u8 = 1;
 pub enum Repr {
     /// Tagged small integer or BigInt pointer.
     Int = 0,
-    /// Raw bits: float, bool, byte, char.
+    /// Raw bits: float, bool, byte, char, a payload-less enum (`(enum << 32) | case`).
     Raw = 1,
     /// Pointer to a heap object (or zero).
     Ref = 2,

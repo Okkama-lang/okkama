@@ -324,8 +324,10 @@ let label = match reading { case Reading.single(value): value.string(); case _: 
 ```
 
 - A compact case is a pattern, a colon, the value and a semicolon. The value
-  may also be a `throw`: `case Reading.missing: throw Missing.reading;`. Block
-  cases and compact cases mix in one `match`.
+  may also be a `throw`: `case Reading.missing: throw Missing.reading;`. An
+  exit (`return`, `next`, `last`) is a statement, not a value, so it needs a
+  block case: `case Reading.missing { return 0; }`. Block cases and compact
+  cases mix in one `match`.
 - `case _` covers the cases not named; it is another spelling of `else`, and
   it takes either form, while `else` always takes a block.
 - Patterns are written in full (`Priority.urgent`), as in any `match`, and the

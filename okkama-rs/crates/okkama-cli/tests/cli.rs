@@ -1337,6 +1337,24 @@ fn build_reports_output_write_errors() {
     assert!(!parent.0.exists());
 }
 
+/// #1486: an output path that names a directory is refused by that path, missing or existing, and nothing is
+/// written: not the map beside it either.
+#[test]
+fn build_refuses_an_output_that_names_a_directory() {
+    let missing = TempFile::absent("build-missing-dir");
+    let existing = TempFile::absent("build-existing-dir");
+    std::fs::create_dir_all(&existing.0).unwrap();
+    for target in [format!("{}/", missing.0.display()), format!("{}/", existing.0.display()), existing.0.display().to_string()] {
+        let output = run_stdin(&["build", "-", "-o", &target], HELLO.as_bytes());
+        assert_eq!(output.status.code(), Some(3), "{target}");
+        assert_eq!(stderr(&output), format!("okkama: cannot write `{target}`: it is a directory\n"));
+        assert!(!stderr(&output).contains(".map"), "{target}");
+    }
+    assert!(!missing.0.exists());
+    assert_eq!(std::fs::read_dir(&existing.0).unwrap().count(), 0);
+    std::fs::remove_dir(&existing.0).unwrap();
+}
+
 #[test]
 fn production_mode_and_pruning() {
     let path = example("tests-and-fakes.ok");

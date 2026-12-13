@@ -14597,8 +14597,11 @@ is one expression:</p>
 <ul>
 <li>A compact case is a pattern, a colon, the value and a semicolon. The
 value may also be a <code>throw</code>:
-<code>case Reading.missing: throw Missing.reading;</code>. Block cases
-and compact cases mix in one <code>match</code>.</li>
+<code>case Reading.missing: throw Missing.reading;</code>. An exit
+(<code>return</code>, <code>next</code>, <code>last</code>) is a
+statement, not a value, so it needs a block case:
+<code>case Reading.missing { return 0; }</code>. Block cases and compact
+cases mix in one <code>match</code>.</li>
 <li><code>case _</code> covers the cases not named; it is another
 spelling of <code>else</code>, and it takes either form, while
 <code>else</code> always takes a block.</li>

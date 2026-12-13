@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A directly constructed CancellationToken is never requested (#1481, 2026-12-13; settled by me)
+
+- std/async/cancellation.ok already declared the intended behaviour on the declarations: `CancellationToken()` is
+  "a token that is never cancelled", `requested()` false, `check()` does nothing, `wait()` waits forever. The module
+  paragraph that called a direct construction "rejected by the runtime" described the defect and was rewritten. No
+  public API change: the constructor stays public, no new error type. A token that sees a request still comes only
+  from `cancelling()`.
+
 ## Bound-action boundary on the value; receiver checked before arguments on every route; exact operator operand (#1473, #1475, #1477, 2026-12-12; settled by me)
 
 - #1473: "written" is a flag of the action type (`ActionTy::written`, outside its identity: `==` and hashing

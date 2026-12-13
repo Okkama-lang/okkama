@@ -1271,7 +1271,7 @@ pub(crate) fn equal(runtime: &Runtime, left: Word, right: Word, ty: TypeRef) -> 
                 }
             }
             _ => {
-                // Handles, futures, closures, ranges: identity.
+                // Handles, futures, closures: identity (ranges compare structurally above).
                 if a != b {
                     return Ok(false);
                 }
@@ -1413,10 +1413,13 @@ fn learn(runtime: &mut Runtime, site: u32, length: usize, capacity: usize) {
         let Some(entry) = runtime.jit.cold.hints.get_mut(site as usize) else { return };
         let old = *entry;
         // The room the builder took at its first push (the agreed last length) and did not use. An empty builder
-        // took none.
+        // took none, and neither did one whose first push the memory budget kept from reserving it (#1492): its
+        // capacity never reached the room.
         if old & HINT_AGREED != 0 && length > 0 {
             let room = u64::from(old & !HINT_AGREED).min(SIZED_LIMIT as u64);
-            runtime.heap.memory.hinted_unused += room.saturating_sub(length as u64);
+            if capacity as u64 >= room {
+                runtime.heap.memory.hinted_unused += room.saturating_sub(length as u64);
+            }
         }
         // A short result is cheap to grow to: nothing learned, and a site that made a long one before forgets it
         // (a short result must not get the long room). The common case in real code costs one comparison.

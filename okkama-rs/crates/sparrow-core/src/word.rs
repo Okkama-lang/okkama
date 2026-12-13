@@ -5,6 +5,7 @@
 //!   object (pointers are 8-aligned, so the low bit tells them apart);
 //! - `float`: raw IEEE bits (language floats are always finite);
 //! - `bool`, `byte`, `char`: the raw value;
+//! - an enum without payloads: the raw word `(enum << 32) | case`;
 //! - every other type: a pointer to a heap object with a header.
 //!
 //! Zero is "unbound storage" (a constructor field not assigned yet): no tagged
