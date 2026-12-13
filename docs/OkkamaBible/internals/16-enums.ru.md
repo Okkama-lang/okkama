@@ -43,7 +43,7 @@ Status.done { 2; } }`. Последний `case` не проверяется в�
 **Перечисление с вариантами** — отдельный тип в OIR, и каждый его вариант —
 объект. Для
 
-```okkama
+```typescript
 enum Reading = (empty, value(item is int), pair(left is int, right is int));
 ```
 

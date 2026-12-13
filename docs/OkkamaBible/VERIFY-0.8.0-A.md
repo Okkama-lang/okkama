@@ -2024,7 +2024,7 @@ rounded decimal as binary64. A second rounding can change the result.
 
 Minimal source (`rat-round.ok`):
 
-```okkama
+```typescript
 module probe; import "io/stdout" take Stdout; main() is int { let r = rat(9007199254740993, 9007199254740992) + rat(1, (10).pow(40)); Stdout().writeln((r.float() == 1.0).string()); 0; }
 ```
 
@@ -2061,7 +2061,7 @@ C/lowering/body/calls.rs:250–287. The role branch at :288–305 evaluates
 
 Minimal source (`pending-role-args.ok`):
 
-```okkama
+```typescript
 module probe; import "io/stdout" take Stdout; role R { read(value is int) is int; } object Echo { Echo(); value() is int { Stdout().writeln("argument"); 1; } } object Node does R { has child is Child; Node() { child = Child(self); } read(value is int) is int { value; } } object Child { Child(n is R) { n.read(Echo().value()); } } main() is int { let n = Node(); 0; }
 ```
 
@@ -2080,7 +2080,7 @@ This output has not been observed in a runtime run in this sandbox.
 
 Bound-action repro (`pending-bound-args.ok`):
 
-```okkama
+```typescript
 module probe; import "io/stdout" take Stdout; object Echo { Echo(); value() is int { Stdout().writeln("argument"); 1; } } object Node { has child is Child; Node() { child = Child(self); } read(value is int) is int { value; } } object Child { Child(n is Node) { let action is (int) is int = n.read; action(Echo().value()); } } main() is int { let n = Node(); 0; }
 ```
 
@@ -2094,7 +2094,7 @@ Affected claims: §7.6, §8.3, §12.9, §16.9 (recursive keys/finite-value ratio
 C/analysis/registry.rs:619,642,850 accepts this key type. Early self escape is
 permitted (C/lowering/body/mod.rs:1705). Minimal source (`cyclic-key.ok`):
 
-```okkama
+```typescript
 module probe; enum Link = (end, via(node is Node)); object Node { has link is Link; Node() { link = Link.via(self); } } main() is int { let n = Node(); let m = [n: 1]; m.size(); }
 ```
 
@@ -2132,7 +2132,7 @@ argument (C/analysis/check/expr.rs:714–771; C/analysis/check/mod.rs:914).
 
 Minimal source (`operator-boundaries.ok`):
 
-```okkama
+```typescript
 module probe;
 import "operators" take Adding;
 role R { value() is int; }

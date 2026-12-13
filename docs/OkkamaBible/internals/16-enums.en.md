@@ -44,7 +44,7 @@ the case number.
 A **variant** is a type of its own in OIR, and each of its cases is an
 object. For
 
-```okkama
+```typescript
 enum Reading = (empty, value(item is int), pair(left is int, right is int));
 ```
 
