@@ -6,6 +6,21 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **`SqliteJournal.default_mode` keeps the journal mode of an existing file (#1505).** It was documented to leave
+  the journal mode as SQLite has it, but a file connection set the rollback journal (DELETE): opening a WAL database
+  with `SqliteOptions()` turned it back into a rollback journal, and failed with busy while another connection had
+  it open in WAL. It now sets no mode: a new file still gets SQLite's DELETE journal, a memory database MEMORY, and
+  `delete_mode`, `wal` and `memory` still set theirs.
+
+### Documentation
+
+- **SQLite concurrency in `okkama man db/sqlite` (#1505).** One user per connection (`DbBusy` at once, from any
+  task), SQLite's locks and the busy timeout, why a read transaction that then writes is refused at once, DEFERRED
+  against IMMEDIATE transactions (a pool begins DEFERRED ones), journal modes on an existing file, and the cleanup
+  pattern; which guarantee is Okkama's and which SQLite's. `DbBusy` and the `db/pool` transactions say the same.
+
 ## [0.8.1] — 2026-12-13
 
 The first fixes-only release of the stable line (0.8.x on `main`; new features go to the unstable 0.9 on `develop`,

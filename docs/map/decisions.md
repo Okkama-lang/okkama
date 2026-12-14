@@ -4,6 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## SqliteJournal.default_mode sets no journal mode; SQLite concurrency documented (#1505 workstream A, 2026-12-14; settled by me under the coordinator's A3 rule)
+
+- `default_mode` was declared "leaves SQLite's" and the module said "the journal mode is SQLite's own", while a
+  file connection set `PRAGMA journal_mode=delete`, turning an existing WAL file back into a rollback journal (and
+  failing with busy beside another WAL connection). Judged a defect against its own contract, fixed in 0.8.2 with
+  no API change: std passes the journal "default" for a file, and the native (`Engine::open`, native_sqlite.rs)
+  then issues no journal PRAGMA. A new file still gets DELETE, a memory database still MEMORY; `delete_mode`, `wal`,
+  `memory` still set and verify their mode. A separate journal-preserving option is therefore not needed.
+- Pooled IMMEDIATE transactions are new API: #1510 (0.9), not 0.8.x. Today a pool (DbPool/DbPreparedPool over
+  SqliteConnector/SqliteAcquiring) begins DEFERRED transactions; this is documented as the current contract.
+- The db/sqlite module docs state which rules are Okkama's (one user per connection, DbBusy at once, a worker
+  thread per connection) and which are SQLite's (locks, busy handler, no wait on a read-to-write upgrade, WAL kept
+  in the file). The okkama-docs design note `docs/std/db-sqlite.md` still says "verified DELETE journal for files";
+  it predates this and the std docs are the contract.
+
 ## A directly constructed CancellationToken is never requested (#1481, 2026-12-13; settled by me)
 
 - std/async/cancellation.ok already declared the intended behaviour on the declarations: `CancellationToken()` is
