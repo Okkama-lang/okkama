@@ -6,6 +6,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Documentation
+
+- **web: the reference matches the code (#1504).** Route examples write parameters as `:id` (the `{id}` they showed
+  is a literal segment and never matched); `RequestJson.text()` and `get(name)` answer 422, as JSON reading
+  failures always do, not 400; a `RequestJsonOptional` is made by `optional(name)`; and `request.path().int()` says
+  that an `int` has no fixed width, so a store with 64-bit integers needs its own bound.
+- **fs: `FileEntry.stat()` says it follows a symbolic link (#1508)**, as it always did: a link to a file reads as the
+  file and a broken link is `FileError.not_found`; `SymbolicLink` reads the link itself. Its comment said the
+  opposite.
+
+### Fixed
+
+- **Binding the result of `Future.cancel()` is a semantic error, not an internal compiler error (#1506).** `cancel()`
+  produces no value: `let g = f.cancel();` now says `Expression does not produce a value` at its place, and the
+  reference shows `cancel() is void` (it showed `Future<T>`). The statement `f.cancel();` is unchanged.
+- **ISO and RFC 3339 parsing refuse an impossible date or time with their documented errors (#1497).**
+  `IsoText("2026-02-30").date()` threw the date's `InvalidDate` instead of `InvalidIsoDate`; `local_date_time()`
+  let `InvalidIsoDate` and `InvalidTimeOfDay` through instead of `InvalidIsoLocalDateTime`, and `Rfc3339` parsing
+  likewise. Each now throws its own error, with the calendar failure kept as its cause in the report.
+
 ## [0.8.1] — 2026-12-13
 
 The first fixes-only release of the stable line (0.8.x on `main`; new features go to the unstable 0.9 on `develop`,

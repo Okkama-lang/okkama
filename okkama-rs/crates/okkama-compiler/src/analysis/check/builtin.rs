@@ -349,7 +349,8 @@ fn signature(standard: &Standard, receiver: &Ty, name: &str) -> Option<(Builtin,
                 Some(if counts { Ty::Int } else { receiver.clone() }),
             )
         }
-        (Ty::Future(_), "cancel") => (Builtin::FutureCancel, vec![], Some(receiver.clone())),
+        // #1506: cancelling produces no value (it is a statement, as lowering always made it).
+        (Ty::Future(_), "cancel") => (Builtin::FutureCancel, vec![], None),
         (Ty::Future(_), "done") => (Builtin::FutureDone, vec![], Some(Ty::Bool)),
         (Ty::Future(_), "cancelled") => (Builtin::FutureCancelled, vec![], Some(Ty::Bool)),
         _ => return None,

@@ -2528,7 +2528,7 @@ fn a_builtin_type_page_lists_the_checked_actions() {
     assert_eq!(lines(&page), ["has(key is K) is bool", "keys() is @K", "size() is int", "values() is @V"]);
     assert_eq!(lines(&builtin_type_page("char").unwrap()), ["code() is int", "order(other is char) is Order", "string() is string"]);
     assert_eq!(lines(&builtin_type_page("bool").unwrap()), ["string() is string"]);
-    assert_eq!(lines(&builtin_type_page("Future").unwrap()), ["cancel() is Future<T>", "cancelled() is bool", "done() is bool"]);
+    assert_eq!(lines(&builtin_type_page("Future").unwrap()), ["cancel() is void", "cancelled() is bool", "done() is bool"]);
     let range = builtin_type_page("range").unwrap();
     assert!(range.actions.is_empty() && range.blocks.len() == 6);
     assert!(lines(&builtin_type_page("int").unwrap()).contains(&"char() is char".to_string()));
@@ -3247,6 +3247,24 @@ fn a_parameter_used_only_as_a_result_is_inferred_as_void() {
     assert_eq!(
         messages(&format!("{declarations} async main() is int {{ let x = await Bounded(origin: W().run()).outcome(); 0; }}")),
         ["Await of an async void action cannot be used as a value.", "Expression does not produce a value"]
+    );
+}
+
+/// #1506: `Future.cancel()` produces no value. Used as one it is a semantic error at its place (it was an
+/// internal compiler error); as a statement it is accepted.
+#[test]
+fn future_cancel_is_a_statement_not_a_value() {
+    let declarations = "object W { W(); async work() is int { 1; } }";
+    for body in ["let g = f.cancel();", "let n = await f.cancel();"] {
+        assert_eq!(
+            messages(&format!("{declarations} async main() is int {{ let f = spawn W().work(); {body} 0; }}")),
+            ["Expression does not produce a value"],
+            "{body}"
+        );
+    }
+    assert_eq!(
+        messages(&format!("{declarations} async main() is int {{ let f = spawn W().work(); f.cancel(); 0; }}")),
+        Vec::<String>::new()
     );
 }
 
