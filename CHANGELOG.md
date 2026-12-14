@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.8.2] — 2026-12-14
+
+Fixes of the stable line, most of them found by applications written in Okkama (Renewal, RoomBook, TaskRunner).
+Nothing a program may write changes; one default behaves as it was documented to (`SqliteJournal.default_mode`).
+
 ### Documentation
 
 - **web: the reference matches the code (#1504).** Route examples write parameters as `:id` (the `{id}` they showed

@@ -1,6 +1,14 @@
 # State (update at the end of every task)
 
 
+
+## Release 0.8.2 (2026-12-14) — release/082
+
+Fixes of the stable line found by Renewal, RoomBook and TaskRunner: #1506 (Future.cancel() binding ICE → void),
+#1497 (ISO/RFC 3339 errors), #1509 (listen() drain deadline, logged Cancelled after main), #1503 (exception scope
+inside its level's Arounds; cross-level follow-up #1512 in 0.9), #1505 A (SqliteJournal.default_mode keeps WAL;
+SQLite concurrency docs), #1498 (authorizer docs), #1504 (web docs), #1508 (FileEntry.stat follows links). Local:
+OCS 1844/1844 on both engines, crate tests incl. signals, t/, examples, micro, std tests, docs, Bible rebuilt.
 ## #1505 workstream A + #1498 — feature/1505 (2026-12-14, ready for review; base release/082)
 
 Worktree f1505, target t-1505. All five RoomBook observations reproduced on the tree (DbBusy on a shared connection,
