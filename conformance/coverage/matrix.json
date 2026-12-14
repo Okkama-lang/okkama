@@ -14450,10 +14450,12 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L11.sqlite.default-journal-keeps-wal",
       "L11.sqlite.exact-large-values",
       "L11.sqlite.raw-transaction-control-rejected"
      ],
      "mandatory_cases": [
+      "L11.sqlite.default-journal-keeps-wal",
       "L11.sqlite.exact-large-values",
       "L11.sqlite.raw-transaction-control-rejected"
      ],
@@ -35297,5 +35299,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "711551a532868213a17a5124fa4dfc12beaade91c3d248bd4bd6c987782d8c89"
+ "suite_tree_sha256": "3cd3dc8b6bc356a2854efcad1cfd6b6eddc1e6c4117e551ece94bd7779e3ba04"
 }

@@ -3,8 +3,10 @@
 
     OKKAMA=BIN OKKAMA_STDLIB_DIR=DIR python3 docs/agents/check.py [--jobs N] [FILE.md ...]
 
-A fenced block is an example when its info string starts with `okkama`.
-The words after it (separated by commas or spaces) say what is checked:
+A fenced block is an example when its info string starts with `okkama` or
+`typescript okkama`. The optional `typescript` prefix enables GitHub
+highlighting without changing the language or test mode. The remaining words
+(separated by commas or spaces) say what is checked:
 
     ```okkama          a complete module: `okkama check` must accept it
     ```okkama,run      a complete module: `okkama run` must print exactly the
@@ -73,6 +75,8 @@ def examples(path):
     items = blocks(path)
     for index, (line, info, text) in enumerate(items):
         words = info.replace(",", " ").split()
+        if info.startswith("typescript ") and words[1:2] == ["okkama"]:
+            words = words[1:]
         if not words or words[0] != "okkama":
             continue
         flags = words[1:] or ["check"]

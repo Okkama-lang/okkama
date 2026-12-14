@@ -50,7 +50,7 @@ C и Java пошли за ALGOL 60. В них `if` — оператор, а ус
 
 `let` связывает имя со значением; тип можно объявить:
 
-```okkama
+```typescript okkama
 let limit = 60;                 // выведен: int
 let names is @string = [];      // объявлен: типизированная граница (глава 4)
 ```
@@ -190,7 +190,7 @@ fallback` внутри ветви берётся в скобки, как в `kit
 `case образец: значение;`. Обе формы смешиваются в одном `match`, а `case _`
 означает остаток, как `else`:
 
-```okkama
+```typescript okkama
 let greeting = match users.find(1) {
     case Maybe.some(name): "hello, " + name;
     case Maybe.none: "hello, stranger";

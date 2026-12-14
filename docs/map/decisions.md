@@ -4,6 +4,42 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## SqliteJournal.default_mode sets no journal mode; SQLite concurrency documented (#1505 workstream A, 2026-12-14; settled by me under the coordinator's A3 rule)
+
+- `default_mode` was declared "leaves SQLite's" and the module said "the journal mode is SQLite's own", while a
+  file connection set `PRAGMA journal_mode=delete`, turning an existing WAL file back into a rollback journal (and
+  failing with busy beside another WAL connection). Judged a defect against its own contract, fixed in 0.8.2 with
+  no API change: std passes the journal "default" for a file, and the native (`Engine::open`, native_sqlite.rs)
+  then issues no journal PRAGMA. A new file still gets DELETE, a memory database still MEMORY; `delete_mode`, `wal`,
+  `memory` still set and verify their mode. A separate journal-preserving option is therefore not needed.
+- Pooled IMMEDIATE transactions are new API: #1510 (0.9), not 0.8.x. Today a pool (DbPool/DbPreparedPool over
+  SqliteConnector/SqliteAcquiring) begins DEFERRED transactions; this is documented as the current contract.
+- The db/sqlite module docs state which rules are Okkama's (one user per connection, DbBusy at once, a worker
+  thread per connection) and which are SQLite's (locks, busy handler, no wait on a read-to-write upgrade, WAL kept
+  in the file). The okkama-docs design note `docs/std/db-sqlite.md` still says "verified DELETE journal for files";
+  it predates this and the std docs are the contract.
+
+## web/routing: a level's exception scope stands inside its Arounds (#1503, 2026-12-14; owner)
+
+- Owner: a table-level `ExceptionScope` sees an exception before an `Around` in the same table turns it into a
+  reply. Chain per route, outer to inner: table Arounds (written order), table scope, then per `Scope` its Arounds
+  and its scope, then the `Resource`'s Arounds, then the endpoint. An Around sees the reply the scopes of its level
+  and the levels inside made. No API change.
+- Consequence kept (no API change possible): an Around of an inner level answers an Exception with its problem
+  reply before any outer level's scope sees it. Putting every scope inside every Around would need the chain to
+  carry Arounds and scopes apart, i.e. a change of the public `WebRouting.routes(prefix, scopes)`; owner's call.
+
+## Running out of the shutdown drain is not a failure of listen() (#1509, 2026-12-14; settled by me)
+
+- `WebApplication.listen()`'s SIGTERM/SIGINT drain that runs out of its 10 seconds ends serving as a full drain
+  does: the requests still in flight are cancelled and settled with the server (ServerDrain's cleanup closes and
+  settles it), the logger drains, and `listen()` returns. Only the drain's `TimedOut` is absorbed, in the hidden
+  `AppStopping.drained`; other failures, cancellations of the caller and panics still propagate.
+  `HttpServer.drain(limit:)`, the public primitive, keeps throwing `TimedOut` when its limit runs out.
+- std code that catches `Error` around work that can be cancelled and rethrows it uses bare `throw;`: `throw e` of a
+  caught `Cancelled` is a new thrown failure, not a cancellation, and if no awaiter receives it (its awaiter was
+  cancelled itself) it is reported at the end of the program. The runtime rule is unchanged.
+
 ## A directly constructed CancellationToken is never requested (#1481, 2026-12-13; settled by me)
 
 - std/async/cancellation.ok already declared the intended behaviour on the declarations: `CancellationToken()` is

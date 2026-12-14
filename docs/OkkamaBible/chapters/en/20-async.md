@@ -200,7 +200,7 @@ there is no second type for a running task, and no
   Objects, futures, closures and native handles cannot. The worker's result
   or failure comes back into the future.
 
-```okkama
+```typescript okkama
 async main() is int {
     let left is Future<int> = spawn Worker(seed: 7).calculate(input: 20);
     let right is Future<int> = spawn Worker(seed: 9).calculate(input: 6);

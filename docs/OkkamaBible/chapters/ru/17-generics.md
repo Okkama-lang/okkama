@@ -28,7 +28,7 @@
 Параметры типа принимают объявления трёх видов: объекты, роли и
 перечисления.
 
-```okkama
+```typescript okkama
 object Box<T> {
     has value is T;
     Box(:value);
@@ -174,7 +174,7 @@ Generic parameter "T" for object "Least" cannot be both int and float
 Ожидаемый тип проникает во вложенные конструирования, но только через
 параметры, которые он уже задал:
 
-```okkama
+```typescript okkama
 let x is Box<Empty<int>> = Box(value: Empty());
 ```
 
@@ -219,7 +219,7 @@ infer different generic arguments`), а не выбирает один из ни
 свидетельство для параметра типа. Так стандартный `SortedBy<T, K>` узнаёт тип
 ключа:
 
-```okkama
+```typescript okkama
 let quickest = SortedBy(origin: jobs, key: (job is Job) is int { job.hours(); });
 ```
 
@@ -283,7 +283,7 @@ void-будущими: у их потомков один тип значения
 
 От параметра можно потребовать, чтобы он делал роль:
 
-```okkama
+```typescript okkama
 role Comparing<T> {
     order(other is T) is Order;
 }
@@ -405,7 +405,7 @@ inner is Latest<U>; }` передаёт обязательство дальше,
 `Echo<int>`. Аргументов конструктора, из которых можно было бы вывести тип, у
 фейка нет, поэтому специализацию он получает от цели:
 
-```okkama
+```typescript okkama
 let echo is Echo<int> = Echo.fake();
 ```
 
@@ -434,7 +434,7 @@ let echo is Echo<int> = Echo.fake();
 типами, и при проектировании часто приходится выбирать между ними. Сравните
 сумму площадей, записанную двумя способами:
 
-```okkama
+```typescript okkama
 // Роль: один объект Totals для любой смеси фигур.
 object Totals {
     has shapes is @Shape;

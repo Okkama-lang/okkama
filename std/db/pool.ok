@@ -17,6 +17,20 @@ module db/pool v1.0.0;
 // dropped. Connections idle longer than idle_timeout or older than lifetime are
 // replaced (0 turns either off). A pool holds at most 64 connections.
 // DbPreparedPool also hands out prepared statements and transactions.
+//
+// # Transactions
+//
+// A lease is one connection and has one user at a time: while its transaction
+// or rows are open, another call on it throws DbBusy, so every concurrent task
+// takes its own lease. transaction(options) and prepared_transaction(options)
+// begin the connection's portable transaction; TransactionOptions has no lock
+// mode, and the pool adds none. On SQLite that is a DEFERRED transaction: it
+// takes the write lock at its first write, and one that has read is refused at
+// once (busy) when another connection writes meanwhile (see db/sqlite). A
+// read-check-write that has to queue behind other writers needs an IMMEDIATE
+// transaction, which only a SqliteConnection of your own begins. Close the
+// lease when done: an open transaction rolls back and the connection goes
+// back to the pool.
 
 import "db/connection" take DbConnecting, DbConnection, DbExecuting;
 import "db/acquisition" take DbAcquiring, DbAcquisition, PortableDbAcquiring;
@@ -709,7 +723,7 @@ object PooledConnection does DbConnection, DbExecuting, DbPreparing, Closing {
         PooledPrepared(origin: raw, lease_closed: stopped, readers: readers);
     }
 
-    // Begins a transaction.
+    // Begins the connection's portable transaction (DEFERRED on SQLite).
     async transaction(options is TransactionOptions) is Transaction {
         confirm !self.closed() else throw DbClosed.closed;
         let transaction = await origin.transaction(options);
@@ -717,7 +731,7 @@ object PooledConnection does DbConnection, DbExecuting, DbPreparing, Closing {
         PooledTransaction(origin: transaction, lease_closed: stopped, readers: readers);
     }
 
-    // Begins a transaction that can prepare statements.
+    // Begins the same transaction, able to prepare statements.
     async prepared_transaction(options is TransactionOptions) is PooledTransaction {
         confirm !self.closed() else throw DbClosed.closed;
         let opening = await physical.transactions();

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check the code blocks of The Okkama Book (EN and RU) against a toolchain.
 
-Every ```okkama block is classified by the comment on the line before it:
+Every Okkama block (fenced as `okkama` or `typescript okkama`) is classified
+by the comment on the line before it:
 
     <!-- check: run -->                 a complete program; it compiles and exits 0
     <!-- check: run exit=42 -->         ... and exits with that status
@@ -36,7 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 BOOKS = [os.path.join(ROOT, "docs", "OkkamaBook.md"), os.path.join(ROOT, "docs", "OkkamaBook-RU.md")]
 MARK = re.compile(r"^\s*<!--\s*check:\s*(.*?)\s*-->\s*$")
-FENCE = re.compile(r"^(\s*)(`{3,})(\w*)\s*$")
+FENCE = re.compile(r"^(\s*)(`{3,})(typescript[ \t]+okkama|\w*)\s*$")
 
 
 class Block:
@@ -73,6 +74,8 @@ def blocks(path):
         f = FENCE.match(lines[i])
         if f:
             indent, fence, lang, start = f.group(1), f.group(2), f.group(3), i + 1
+            if lang.split() == ["typescript", "okkama"]:
+                lang = "okkama"
             j = i + 1
             while j < len(lines) and lines[j].rstrip() != indent + fence:
                 j += 1

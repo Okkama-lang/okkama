@@ -94,7 +94,7 @@ UTF-16 — обеих, а графемные кластеры — первой, 
 Windows, SQL — в Okkama есть *сырые* литералы, ограниченные тремя обратными
 кавычками:
 
-```okkama
+```typescript okkama
 let document = ```{"name": "Ada", "path": "C:\new"}```;
 ```
 
@@ -185,7 +185,7 @@ Okkama не нормализует неявно, и причина — снов�
 Текст переходит в байты только через явные кодировщики и декодировщики, и
 только там:
 
-```okkama
+```typescript okkama
 let bytes is @byte = Utf8Encoded(word).bytes();
 let back is string = Utf8Decoded(bytes).string();
 ```

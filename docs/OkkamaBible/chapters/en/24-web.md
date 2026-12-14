@@ -199,7 +199,7 @@ The translation is an object that does `ExceptionScope`. Its one action,
 `scoped`, receives the request and the endpoint, runs the endpoint, and
 answers what it throws:
 
-```okkama
+```typescript okkama
 object StoreRefusals does ExceptionScope {
     StoreRefusals();
 
@@ -216,16 +216,18 @@ object StoreRefusals does ExceptionScope {
 ```
 
 The table gives it a place: `Scope("/api", StoreRefusals(), …)` puts it
-around every route of the scope. A scope can sit on the whole table, on a
-`Scope` or on a `Resource`, at the level where its errors can occur, and the
-rules are the ones of Section 10.12's boundary:
+around every route of the scope. A scope can sit on the whole table or on a
+`Scope`, at the level where its errors can occur, and the rules are the ones
+of Section 10.12's boundary:
 
 - **It catches what it knows.** `StoreRefusals` names one case of one enum.
   Every other error passes outwards unchanged, to the next scope or to the
   framework.
-- **Outer before inner.** Exception scopes and arounds run outer before
-  inner, and within one level in the order they are written. An error thrown
-  by the endpoint meets the innermost scope first.
+- **Outer before inner.** The levels nest outer before inner: the table,
+  each `Scope`, the `Resource`. Within one level its arounds come first, in
+  the order they are written, and its exception scope stands inside them,
+  nearer the endpoint. An error thrown by the endpoint meets the innermost
+  scope first.
 - **The framework is last.** After every scope has had its chance, the
   framework answers a thrown `Exception` with its problem reply, and lets
   anything else reach the server's 500.
@@ -250,8 +252,13 @@ to: the whole table, a `Scope`, or a `Resource`. An around is any object that
 does `Surrounding`: it receives the request and the rest of the chain as
 `inner`, and may call it, work with its reply, or answer by itself.
 
-An endpoint's `Exception` reaches the arounds as its problem reply already.
-Any other error passes through them on its way out: `await inner(request)`
+An endpoint's `Exception` reaches the arounds as a reply already: the one an
+exception scope of their level, or of a level inside, made for it, or else
+its problem reply. So an around sees the reply the client gets, and adding an
+around to a level never takes the exceptions away from that level's scope.
+An around of an inner level does stand between its exceptions and the scopes
+of the outer levels: put a mapping on the level of the arounds it must stand
+inside, or deeper. Any other error passes through them on its way out: `await inner(request)`
 throws it, and an around may catch it, record it and throw it on. The
 server's 500 is made after the whole chain, so no around sees that reply;
 an around that counts failed requests counts the errors.
@@ -396,7 +403,7 @@ never awaits runs its body to the end the first time it is awaited
 Wiring is a different `main` (Section 24.11), and it is the only place that
 names PostgreSQL:
 
-```okkama
+```typescript okkama
 let pool = DbPool(
     origin: PostgresConnector(PostgresDatabase(url: "postgresql://notes@127.0.0.1:5432/notes")),
     options: PoolOptions(minimum: 0, maximum: 8, idle_timeout: Duration(seconds: (5 * 60).rat()),
@@ -470,7 +477,7 @@ only passes is not.
 
 The program that serves the API for real is short:
 
-```okkama
+```typescript okkama
 async main() is int {
     let service = NotesService(api: NotesApi(store: MemoryStore()));
     await WebApplication(service.routes()).listen(address: "127.0.0.1", port: 8000);

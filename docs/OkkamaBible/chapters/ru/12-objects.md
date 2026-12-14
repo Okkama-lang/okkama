@@ -21,7 +21,7 @@
 
 ## 12.1 Объявление объекта
 
-```okkama
+```typescript okkama
 object Cash {
     has digit is int;
     has cents is int = 0;
@@ -61,7 +61,7 @@ object Cash {
 
 `has` — единственный способ объявить состояние.
 
-```okkama
+```typescript okkama
 has digit is int;                 // обязательное: конструктор должен связать
 has cents is int = 0;             // необязательное: значение по умолчанию
 has given, family is string;      // несколько имён, один тип
@@ -116,7 +116,7 @@ Elegant Objects «никаких геттеров», ставшее ошибко
 Каждый объект объявляет хотя бы один конструктор, даже объект без полей. Из
 полей конструктор не порождается:
 
-```okkama
+```typescript okkama
 object Marker {
     Marker();
 }
@@ -132,7 +132,7 @@ object Marker {
 `field = value;` или `self.field = value;`, допускает локальные привязки,
 управление потоком и проверки. Прямой `return` и `once let` запрещены:
 
-```okkama
+```typescript okkama
 Cash(digit is int, cents is int) {
     self.digit = digit;
     self.cents = cents;
@@ -160,7 +160,7 @@ Cash(digit is int, cents is int) {
 Большинство конструкторов только переписывают аргументы в поля. Сокращение
 говорит это одной строкой:
 
-```okkama
+```typescript okkama
 Cash(:digit, :currency);
 ```
 
@@ -214,7 +214,7 @@ parameter names and the shorthand form do not distinguish constructors`, и
 Объект не должен существовать в недопустимом состоянии. Гарантировать это
 может только конструктор, поэтому проверка — там:
 
-```okkama
+```typescript okkama
 confirm digit * 100 + cents >= 0 else throw InvalidCash.negative(digit * 100 + cents);
 ```
 

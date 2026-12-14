@@ -24527,18 +24527,18 @@ endpoint, runs the endpoint, and answers what it throws:</p>
 
 <p>The table gives it a place:
 <code>Scope("/api", StoreRefusals(), …)</code> puts it around every
-route of the scope. A scope can sit on the whole table, on a
-<code>Scope</code> or on a <code>Resource</code>, at the level where its
-errors can occur, and the rules are the ones of Section 10.12's
-boundary:</p>
+route of the scope. A scope can sit on the whole table or on a
+<code>Scope</code>, at the level where its errors can occur, and the
+rules are the ones of Section 10.12's boundary:</p>
 <ul>
 <li><strong>It catches what it knows.</strong>
 <code>StoreRefusals</code> names one case of one enum. Every other error
 passes outwards unchanged, to the next scope or to the framework.</li>
-<li><strong>Outer before inner.</strong> Exception scopes and arounds
-run outer before inner, and within one level in the order they are
-written. An error thrown by the endpoint meets the innermost scope
-first.</li>
+<li><strong>Outer before inner.</strong> The levels nest outer before
+inner: the table, each <code>Scope</code>, the <code>Resource</code>.
+Within one level its arounds come first, in the order they are written,
+and its exception scope stands inside them, nearer the endpoint. An
+error thrown by the endpoint meets the innermost scope first.</li>
 <li><strong>The framework is last.</strong> After every scope has had
 its chance, the framework answers a thrown <code>Exception</code> with
 its problem reply, and lets anything else reach the server's 500.</li>
@@ -24562,11 +24562,17 @@ reply carries. <code>web/routing</code> puts them in the table with
 that does <code>Surrounding</code>: it receives the request and the rest
 of the chain as <code>inner</code>, and may call it, work with its
 reply, or answer by itself.</p>
-<p>An endpoint's <code>Exception</code> reaches the arounds as its
-problem reply already. Any other error passes through them on its way
-out: <code>await inner(request)</code> throws it, and an around may
-catch it, record it and throw it on. The server's 500 is made after the
-whole chain, so no around sees that reply; an around that counts failed
+<p>An endpoint's <code>Exception</code> reaches the arounds as a reply
+already: the one an exception scope of their level, or of a level
+inside, made for it, or else its problem reply. So an around sees the
+reply the client gets, and adding an around to a level never takes the
+exceptions away from that level's scope. An around of an inner level
+does stand between its exceptions and the scopes of the outer levels:
+put a mapping on the level of the arounds it must stand inside, or
+deeper. Any other error passes through them on its way out:
+<code>await inner(request)</code> throws it, and an around may catch it,
+record it and throw it on. The server's 500 is made after the whole
+chain, so no around sees that reply; an around that counts failed
 requests counts the errors.</p>
 <p>For request logging, pass the application's <code>Logger</code> as
 <code>WebApplication(routes: routes, logger: log)</code>. It logs every

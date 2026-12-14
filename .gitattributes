@@ -5,3 +5,7 @@ tools/third-party/THIRD-PARTY-NOTICES -text -whitespace
 tools/third-party/texts/** -text -whitespace
 # The UCD 17.0.0 files are SHA-pinned (#1220) and kept byte for byte, trailing blanks included.
 tools/data/ucd-17.0.0/*.txt -text -whitespace
+
+# GitHub fallback highlighting for Okkama, excluded from TypeScript language totals.
+
+*.ok linguist-language=TypeScript -linguist-detectable

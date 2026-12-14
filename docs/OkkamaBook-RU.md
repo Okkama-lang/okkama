@@ -266,7 +266,7 @@ okkama run toaster/pets/*.ok [аргументы программы...]
 исполняемый модуль объявляет `main`:
 
 <!-- check: run exit=42 -->
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 main() is int {
@@ -310,7 +310,7 @@ main() is int {
 ### 2.2 Настоящая программа
 
 <!-- check: run -->
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 object Bottle {
@@ -354,7 +354,7 @@ main() is int {
 Okkama поддерживает строчные комментарии и (невложенные) блочные:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 // строчный комментарий действует до конца строки
 
 /* блочный комментарий
@@ -403,7 +403,7 @@ Okkama поддерживает строчные комментарии и (не
 Литералы, поддерживаемые рантаймом:
 
 <!-- check: fragment -->
-````okkama
+````typescript okkama
 10          // int
 3.14        // float
 1.5e-3      // float, с экспонентой
@@ -426,7 +426,7 @@ false       // bool
 Три обратные кавычки дают fenced raw-запись того же типа `string`:
 
 <!-- check: body -->
-````okkama
+````typescript okkama
 let document = ```
 {
     "name": "Ада",
@@ -485,7 +485,7 @@ Okkama статически типизирована с **номинальной
 смешались бы. Публичные записи типов, которые можно писать в исходном коде:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 int          // целое
 byte         // целое, ограниченное 0..255, отдельная категория
 float        // с плавающей точкой
@@ -571,7 +571,7 @@ binary64, и литерал обязан им быть: `1e400` (не конеч
 формы есть ещё `char`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let label is string = string(101);        // "101"
 let whole is int = int(-3.9);             // -3
 let fraction is float = float(101);       // float
@@ -618,7 +618,7 @@ let labels = @string(101, byte(2), true);  // ["101", "2", "true"]
 Для готового массива используйте явный `map`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let source is @int = [1, 2, 3];
 let packet is @byte = source.map() -> item { byte(item); };
 ```
@@ -665,7 +665,7 @@ let packet is @byte = source.map() -> item { byte(item); };
 путей — и сознательно *не является* маленьким `int`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let zero is byte = byte(0);
 let maximum is byte = byte(255);
 let payload is @byte = @byte(0, 127, maximum);
@@ -714,7 +714,7 @@ int или 8-битным unsigned-словом byte. Бинарные `& | ^` �
 `~0`, старший бит — `1 << 63`. Остальная арифметика int этим не переопределяется.
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let enabled = 0b1010 | (1 << 2);        // 14
 let cleared = enabled & ~(1 << 2);     // 10
 let toggled = enabled ^ (1 << 2);      // 10
@@ -742,7 +742,7 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 Строки конкатенируются оператором `+`, и только с другими строками:
 
 <!-- check: error "Operator + cannot be applied to string and int" wrap=body -->
-```okkama
+```typescript okkama
 "foo" + "bar";   // "foobar"
 "n = " + 1;      // ошибка компиляции: нет неявной стрингификации
 ```
@@ -753,7 +753,7 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 Каждой строке доступны портируемые встроенные поведения (глава 10):
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 "héllo".length();      // 5 — считает кодовые точки Unicode, а не байты
 "hello".slice(1, 3);   // "el" — конец исключается, индексация по кодовым точкам
 "a,b,".split(",");     // ["a", "b", ""]
@@ -775,7 +775,7 @@ let rotated = byte(128).rotate_left(1); // byte(1)
 Unicode (больше `0x10FFFF` или суррогат) — ошибка времени выполнения:
 
 <!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
-```okkama
+```typescript okkama
 for "Жук".characters() -> letter {
     out.writeln(letter.string() + " " + letter.code().string());
 }
@@ -826,7 +826,7 @@ for "Жук".characters() -> letter {
 ### 8.1 Массивы
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let xs = [1, 2, 3];
 let typed is @int = [1, 2, 3,];   // завершающая запятая допустима
 let empty = [];
@@ -847,7 +847,7 @@ let empty = [];
 это *выражения*:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let prices is %string:int = ["apple": 120, "pear": 140];
 let empty_map = [:];
 ```
@@ -889,7 +889,7 @@ let empty_map = [:];
   объекты-ключи по полям в порядке объявления:
 
   <!-- check: mixed decl="enum Suit = (hearts, spades);" -->
-  ```okkama
+  ```typescript okkama
   object Card {
       has rank is int;
       has suit is Suit;
@@ -909,7 +909,7 @@ let empty_map = [:];
   Index<U>; }`), тоже становится ключевым. Это проверяет компилятор:
 
   <!-- check: error "Generic parameter \"T\" for object \"Index\" is a map key" wrap=mixed -->
-  ```okkama
+  ```typescript okkama
   object Index<T> {
       has entries is %T:int;
       Index() { let empty is %T:int = [:]; entries = empty; }
@@ -932,7 +932,7 @@ let empty_map = [:];
 Массивы и отображения ровно одного типа сочетаются через `+` и `-`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let all = [1, 2] + [3] + [4, 5];          // [1, 2, 3, 4, 5]
 let rest = [1, 2, 3, 2] - [2];            // [1, 3]: уходит каждый равный элемент
 let merged = ["a": 1] + ["a": 2, "b": 3]; // ["a": 2, "b": 3]: побеждает правое значение
@@ -965,7 +965,7 @@ let kept = merged - ["a": 0];             // ["b": 3]: уходят ключи �
 ### 8.4 Диапазоны
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 1..5     // исключающий: 1, 2, 3, 4
 1..=5    // включающий: 1, 2, 3, 4, 5
 ```
@@ -1012,7 +1012,7 @@ let kept = merged - ["a": 0];             // ["b": 3]: уходят ключи �
 generic-типа. Сообщение называет путь до листа:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role Pricing { price() is int; }
 
 object Order {
@@ -1037,7 +1037,7 @@ object Order {
 *не* переключение в динамическую типизацию:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let value is any = 42;
 let values is @any = [1, "two", 3.0];
 let row is %string:any = ["id": 7, "name": "Ada"];
@@ -1089,7 +1089,7 @@ API в стиле format — мест, где гетерогенность и е
 Поддерживается:
 
 <!-- check: body pre="let prices is %string:int = [\"apple\": 120];" -->
-```okkama
+```typescript okkama
 [1, 2, 3].size();            // 3
 [1, 2, 3, 4].slice(1, 3);    // [2, 3]        конец исключается
 [10, 20, 30].replaced(1, 99); // [10, 99, 30]  новый массив; исходный прежний
@@ -1235,7 +1235,7 @@ else                   фолбэк (Maybe<T> else T, map[k] else v)
 ### 11.4 Вызовы
 
 <!-- check: body decl="object Cash { Cash(); total() is int { 1; } add_bonus(bonus is int) is int { bonus; } }" pre="let cash = Cash();" -->
-```okkama
+```typescript okkama
 cash.total();
 cash.add_bonus(10);
 cash.add_bonus(bonus: 10);
@@ -1264,7 +1264,7 @@ cash.add_bonus(bonus: 10);
 ### 11.5 Индексирование с фолбэком
 
 <!-- check: body decl="enum Missing is Error = (item(name is string));" pre="let xs = [1, 2, 3];\nlet prices is %string:string = [\"apple\": \"green\"];\nlet name = \"apple\";" -->
-```okkama
+```typescript okkama
 xs[2];
 prices["apple"];
 prices["missing"] else "fallback";
@@ -1282,7 +1282,7 @@ prices[name] else throw Missing.item(name);
 последняя инструкция ветки — её значение:
 
 <!-- check: body pre="let ready = true;\nlet n = 3;" -->
-```okkama
+```typescript okkama
 let value = if ready { 1; } else { 0; };
 let size = if n > 5 { "large" } else if n > 2 { "medium" } else { "small" };
 ```
@@ -1294,7 +1294,7 @@ let size = if n > 5 { "large" } else if n > 2 { "medium" } else { "small" };
 через двоеточия:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let x = if ready: 1 else: 0;
 let label = if active: "Active" else: "Inactive";
 let size = if n > 5: "large" else: if n > 2: "medium" else: "small";
@@ -1320,7 +1320,7 @@ else:
 ### 12.1 `let`
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let x = 10;           // тип выводится
 let y is int = 10;    // проверяется против объявленного типа
 ```
@@ -1338,7 +1338,7 @@ let y is int = 10;    // проверяется против объявленн�
 переменную вместо объявления новой:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let counter = Counter(value: 0);
 counter = counter.increment();
 ```
@@ -1373,7 +1373,7 @@ counter = counter.increment();
 выполняется в собственной свежей дочерней области:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 object Counter {
     has value is int;
     Counter(:value);
@@ -1404,7 +1404,7 @@ for 1..=3 -> n {
 утекают наружу:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 {
     let local = 1;
 }   // local исчез; объекты, которыми владел блок, выполняют destroy (глава 20)
@@ -1413,7 +1413,7 @@ for 1..=3 -> n {
 ### 12.3 Инструкции `if`
 
 <!-- check: body pre="let a = false;\nlet b = true;" -->
-```okkama
+```typescript okkama
 if a {
     1;
 } else if b {
@@ -1428,7 +1428,7 @@ if a {
 ### 12.4 `match`
 
 <!-- check: body decl="enum Status = (ready, failed, done, paused);" pre="let status = Status.paused;" -->
-```okkama
+```typescript okkama
 match status {
     case Status.ready {
         1;
@@ -1467,7 +1467,7 @@ match status {
   скалярный `match` читает свой субъект в страже:
 
   <!-- check: body pre="let n = -3;" -->
-  ```okkama
+  ```typescript okkama
   let sign = match n {
       case 0: "zero";
       case _ if n < 0: "negative";
@@ -1481,7 +1481,7 @@ match status {
 ### 12.5 `for`
 
 <!-- check: body decl="object User { User(); name() is string { \"Ada\"; } }" pre="let users = [User()];" -->
-```okkama
+```typescript okkama
 for users -> user {
     user.name();
 }
@@ -1503,7 +1503,7 @@ for 1..=3 -> n {
 Iterating;`):
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role Cursor<T> {
     available() is bool;
     item() is T;
@@ -1528,7 +1528,7 @@ sentinel, null или исключения. Одноразовые I/O streams �
 `Batching<T>` из того же модуля (#465):
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role Batching<T> {
     batch() is @T;      // следующая пачка; [] — источник исчерпан
 }
@@ -1575,7 +1575,7 @@ source is empty: the body may not run`. Выражением `for` от этог
 задаётся через `last value`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 integer() is int {
     loop {
         let text = input.prompt("Введите целое число:");
@@ -1602,7 +1602,7 @@ let hundred = loop {
 ### 12.7 `next` и `last`
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 next;                  // перейти к следующей итерации
 last;                  // выйти из цикла
 next if should_skip;   // постфиксная форма
@@ -1615,7 +1615,7 @@ last result if done;   // при false результат не вычисляе�
 на `throw`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 counter.bump() if enabled;
 return found if done;          // выйти из действия со значением
 return if done;                // действие без результата: голая форма
@@ -1645,7 +1645,7 @@ throw Failure.empty if items.size() == 0;
 источник; `any`, `all` и `find` останавливаются досрочно (ниже):
 
 <!-- check: body pre="let values = [1, -2, 3];" -->
-```okkama
+```typescript okkama
 let doubled = values.map() -> value {
     value * 2;
 };
@@ -1662,7 +1662,7 @@ let total = values.reduce(0) -> accumulator, value {
 Они естественно выстраиваются в цепочки:
 
 <!-- check: body pre="let values = [1, -2, 3];" -->
-```okkama
+```typescript okkama
 let total = values
     .filter() -> value { value.greater(0); }
     .map() -> value { value * 2; }
@@ -1673,7 +1673,7 @@ let total = values
 метода, поэтому функциональное выражение — обычный операнд:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let shipped = base + orders.reduce(0) -> sum, order { sum + order.count(); };
 if names.filter() -> name { name == wanted; }.size() > 0 { ... }
 ```
@@ -1708,7 +1708,7 @@ if names.filter() -> name { name == wanted; }.size() > 0 { ... }
   источник даёт `false`, `true` и `Maybe.none`:
 
   <!-- check: fragment -->
-  ```okkama
+  ```typescript okkama
   let late = orders.any() -> order { order.overdue(); };
   let first = users.find() -> user { user.admin(); };  // Maybe<User>
   ```
@@ -1725,7 +1725,7 @@ if names.filter() -> name { name == wanted; }.size() > 0 { ... }
   копирующий `+`; словарь растёт на месте от `[:]` литеральными записями:
 
   <!-- check: body pre="let n = 3;\nlet words = [\"a\", \"bb\"];" -->
-  ```okkama
+  ```typescript okkama
   let squares = (1..=n).reduce(@int()) -> acc, i { acc + [i * i]; };
   let lengths is %string:int = words.reduce([:]) -> acc, w { acc + [w: w.length()]; };
   ```
@@ -1749,7 +1749,7 @@ Identity map с прямой целью — общий линейный спос
 пользовательскую коллекцию:
 
 <!-- check: body pre="let values = [1, 2];" -->
-```okkama
+```typescript okkama
 let materialized is @int = values.map() -> value { value; };
 ```
 
@@ -1784,7 +1784,7 @@ Okkama разделяет отказ на два канала:
 ### 14.1 `confirm`
 
 <!-- check: body decl="enum Invariant is Error = (broken);" pre="let condition = true;" -->
-```okkama
+```typescript okkama
 confirm condition;                              // при провале — неперехватываемо
 confirm condition else throw Invariant.broken;  // ожидаемый типизированный отказ (вариант перечисления ошибок)
 confirm condition else panic "Инвариант сломан"; // неперехватываемая авария
@@ -1806,7 +1806,7 @@ confirm condition else panic "Инвариант сломан"; // непере�
 `is Error`, варианты которого — отказы, а данные — их контекст.
 
 <!-- check: error "DbError.query(\"select 1\", 42)" wrap=mixed -->
-```okkama
+```typescript okkama
 enum DbError is Error = (
     connection(host is string),
     query(sql is string, code is int),
@@ -1839,7 +1839,7 @@ throw DbError.query("select 1", 42);
   как `DbError: DbError.query("select 1", 42)`.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 throw DbError.closed;
 throw;                  // повторный выброс — только лексически внутри catch
 panic "Unreachable";   // точная строка, никогда не перехватывается
@@ -1860,7 +1860,7 @@ enums`), поэтому объекты никогда не бросаются и
 ### 14.3 `try` / `catch`
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let message is string = try {
     operation();
     "accepted";
@@ -1891,7 +1891,7 @@ catch error is InvalidValue {
   и типы ошибок.
 
   <!-- check: fragment -->
-  ```okkama
+  ```typescript okkama
   try { repo.find(id); }
   catch RepoError.missing(missing_id) { report(missing_id); }   // один вариант, данные связаны
   catch DbError.closed, DbError.connection(_) { reconnect(); }  // несколько вариантов
@@ -1933,7 +1933,7 @@ error enum с контекстом в данных, перехватывайте
 данными: error enum может нести другой error enum.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 enum InvoiceError is Error = (unpaid(id is string), storage(cause is DbError));
 
 catch e is DbError { throw InvoiceError.storage(e); }   // text(): InvoiceError.storage(DbError.closed)
@@ -1963,7 +1963,7 @@ runtime и выводит записи `Caused by:`, у каждой — мес�
 ### 14.5 `try?` и `try!`
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let rows = try? db.query(sql) else 0;       // Maybe<int>, затем фолбэк
 let text = match try? fetch(url) {
     case Maybe.some(body): body;
@@ -1992,7 +1992,7 @@ let config = try! Config.parse(source);     // «не может упасть» 
 ## Глава 15. `defer`
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 defer cleanup();
 ```
 
@@ -2045,7 +2045,7 @@ defer; Future завершается только после cleanup. Запро
 ### 16.1 Объявление объекта
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Cash {
     has digit is int;
     has cents is int = 0;
@@ -2075,7 +2075,7 @@ object Cash {
 `has` — **единственный** способ объявить состояние объекта:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 has digit is int;              // обязательное: должно быть связано при конструировании
 has cents is int = 0;          // необязательное: значение по умолчанию
 has digit, cents is int;       // несколько имён могут разделять одно объявление
@@ -2111,7 +2111,7 @@ Cap задаёт именованный интерфейс вычисляемы�
 завершённого immutable владельца:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Customer {
     has given_name, family_name is string;
     Customer(:given_name, :family_name);
@@ -2124,7 +2124,7 @@ object Customer {
 Cap можно объявить отдельно от объекта в том же модуле:
 
 <!-- check: decls decl="object Customer { has given_name is string; has family_name is string; Customer(:given_name, :family_name); }" -->
-```okkama
+```typescript okkama
 cap Customer::BusinessCard {
     full_name is string { Customer::given_name + " " + Customer::family_name; }
 }
@@ -2190,7 +2190,7 @@ Object views и `#projected` удалены; используйте роли и 
 состояния всё равно его пишет:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Marker {
     Marker() {}
 }
@@ -2205,7 +2205,7 @@ object Marker {
 полей:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 Cash(value is int) {
     self.digit = value;
     self.cents = 0;
@@ -2238,7 +2238,7 @@ Cash(value is int) {
 именованный** список разрешённых для конструирования:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 object Member {
     has name is string;
     has id is int;
@@ -2268,7 +2268,7 @@ let member = Member(name: "Alice", id: 7);
   перезаписать уже связанное:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 Member(:id, :name) {
     self.internal = id + 1;
 }
@@ -2288,7 +2288,7 @@ Member(:id, :name) {
 действия (глава 18):
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Min<T> {
     has first is T;
     has rest is @T;
@@ -2317,7 +2317,7 @@ object Min<T> {
 ### 17.5 Проверки в конструкторе
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 enum InvalidScore is Error = (negative(value is int));
 object Score {
     has value is int;
@@ -2365,7 +2365,7 @@ conformance-примеры `L07-errors-cleanup-and-lifetimes/constructor-failure
 результата объекта записывается обычным вызовом действия:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 object Celsius {
     has degrees is float;
     Celsius(:degrees);
@@ -2387,7 +2387,7 @@ let boiling = Celsius(degrees: 100.0).fahrenheit(); // 212.0
 Действия определяют поведение:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 total_cents() is int {
     digit * 100 + cents;
 }
@@ -2447,7 +2447,7 @@ void-действия, поэтому `Within(origin: journal.flush(), …)` —
 Явный возврат получателя:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 touch() is Cash {
     self;
 }
@@ -2467,7 +2467,7 @@ Cash(digit: 1, cents: 25).touch().touch();
 действия следуют своим объявленным типам.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 first_positive(values is @int) is int {
     for values -> value {
         if value > 0 { return value; }
@@ -2508,7 +2508,7 @@ Async-действия поддерживают `return await task;` и дожи
 `hidden` перед действием убирает его из публичного контракта объекта:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Cash {
     has digit is int;
 
@@ -2561,7 +2561,7 @@ hidden`.
 хвост считается одним параметром, и `...int` — другой тип, чем `int`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 print(value is int) is int { 1; }
 print(value is string) is int { 2; }
 print(value is any) is int { 3; }
@@ -2597,7 +2597,7 @@ print(value is any) is int { 3; }
    `f(xs is ...string)`; объявите `f()`, чтобы придать ему смысл.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 total(values is ...int) is int { 0; }
 total(a is int) is int { a; }      // total(1) — эта; total(), total(1, 2) — хвост
 ```
@@ -2610,7 +2610,7 @@ total(a is int) is int { a; }      // total(1) — эта; total(), total(1, 2) 
 вариадический хвост после любого фиксированного префикса:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 format(pattern is string, values is ...any) is string {
     let materialized is @any = values...;
     pattern;
@@ -2631,7 +2631,7 @@ format(pattern is string, values is ...any) is string {
   полного конструктора. В `@T(...)` распаковки могут находиться в любом месте:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let checked is @int = values...;
 
 for values... -> value {
@@ -2657,7 +2657,7 @@ takes ...string; a spread of @any is not converted, so its elements must
 already be string` (#970).
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 out.writeln("count: ", 5, ", ready: ", true);       // count: 5, ready: true
 out.writeln(Formatted("{} version {}", id, id.version()));
 ```
@@ -2665,7 +2665,7 @@ out.writeln(Formatted("{} version {}", id, id.version()));
 Источником `name...` может быть настоящий вариадический параметр или массив:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let nums is @int = [1, 2, 3, 4, 5];
 let bytes = @byte(nums...);
 let framed = @byte(0, nums..., 255);
@@ -2691,7 +2691,7 @@ let framed = @byte(0, nums..., 255);
 `is void` для действий ради эффекта.
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let answer = () is int { 42; };
 let double = (value is int) is int { value * 2; };
 let add = (left is int, right is int) is int { left + right; };
@@ -2709,7 +2709,7 @@ add(7, 8);
 Это окружение превращает анонимные действия в лексические замыкания:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let make_adder is (int) is (int) is int = (amount is int) is (int) is int {
     (value is int) is int { value + amount; };
 };
@@ -2746,7 +2746,7 @@ identity, а не копирует объект.
 Публичный тип значения-действия — его точная сигнатура:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 () is int
 (int) is int
 (int, int) is int
@@ -2758,7 +2758,7 @@ identity, а не копирует объект.
 проверяют её совместимость:
 
 <!-- check: mixed id=apply -->
-```okkama
+```typescript okkama
 object Apply {
     has input is int;
     Apply(:input);
@@ -2781,7 +2781,7 @@ Apply(input: 10).value(double); // 20
 Анонимное действие передаётся обычным аргументом, в том числе именованным:
 
 <!-- check: mixed with=apply -->
-```okkama
+```typescript okkama
 Apply(input: 21).value(operation: (value is int) is int { value * 2; });
 ```
 
@@ -2819,7 +2819,7 @@ Apply(input: 21).value(operation: (value is int) is int { value * 2; });
 остаётся верным:
 
 <!-- check: decls decl="role Source { items() is @int; }" -->
-```okkama
+```typescript okkama
 object Stats {
     has source is Source;
     Stats(:source);
@@ -2870,7 +2870,7 @@ object Stats {
 действие (#1402):
 
 <!-- check: run -->
-```okkama
+```typescript okkama
 module shop;
 
 import "io/stdout" take Stdout;
@@ -2931,7 +2931,7 @@ main() is int {
 которого `^Type`:
 
 <!-- check: decls id=bottle19 -->
-```okkama
+```typescript okkama
 enum BottleError is Error = (already_opened);
 
 object Bottle {
@@ -2973,7 +2973,7 @@ object Bottle {
 устаревшим состоянием:
 
 <!-- check: error "Successor action result must be used" wrap=mixed with=bottle19 -->
-```okkama
+```typescript okkama
 let bottle = Bottle();
 bottle.open();               // ошибка: результат-преемник должен быть использован
 let opened = bottle.open();
@@ -2984,7 +2984,7 @@ let saved = [opened];        // сохранение в агрегате пот�
 настоящий объект:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let closed = Bottle().open().close();
 let saved = [closed];
 ```
@@ -3031,7 +3031,7 @@ Successor-future принимается там, где ждут обычное f
 репозитории. Уже потреблённый объект можно использовать повторно.
 
 <!-- check: decls exit=2 -->
-```okkama
+```typescript okkama
 object Counter {
     has n is int;
     Counter(:n);
@@ -3079,7 +3079,7 @@ builders всё равно моделируют публичные setters; вм
 реализовать действие роли он не может:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Door {
     has open is bool = false;
     Door();
@@ -3102,7 +3102,7 @@ object Door {
 контейнер — `cell::Cell`:
 
 <!-- check: body decl="object Item { Item(); price() is int { 3; } }" pre="let items = [Item(), Item()];" -->
-```okkama
+```typescript okkama
 import "cell" take Cell;
 
 let total = Cell(0);
@@ -3127,7 +3127,7 @@ total.value();
 ### 20.1 Блоки `destroy`
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object File {
     has path is string;
 
@@ -3168,7 +3168,7 @@ main() is int {
 отказе:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 object Connection {
     has socket is Socket;
     Connection(:socket);
@@ -3300,7 +3300,7 @@ Okkama лексически ограничена, строго. Тело объ�
 Поэтому вот это падает — и в этом суть:
 
 <!-- check: error "Undefined variable \"leaked\"" wrap=decls -->
-```okkama
+```typescript okkama
 object Reader {
     Reader() {}
 
@@ -3319,7 +3319,7 @@ main() is int {
 конструирования и поля получателя. Передавайте то, что нужно:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let amount = 42;
 Sink().push(amount);
 ```
@@ -3333,7 +3333,7 @@ Sink().push(amount);
 Роли — контракты Okkama: номинальные, явные и поведенческие:
 
 <!-- check: decls id=package -->
-```okkama
+```typescript okkama
 role Package {
     open() is ^Package;
     close() is ^Package;
@@ -3344,7 +3344,7 @@ role Package {
 через запятую):
 
 <!-- check: decls with=package id=bottle22 -->
-```okkama
+```typescript okkama
 object Bottle does Package {
     has opened is bool = false;
 
@@ -3393,7 +3393,7 @@ object Bottle does Package {
 конформность при передаче:
 
 <!-- check: error "Role \"Presentation\" has no action \"id\"" wrap=mixed -->
-```okkama
+```typescript okkama
 role Presentation { label() is string; }
 
 object Customer does Presentation {
@@ -3482,7 +3482,7 @@ Generic `T`, выведенный из ограниченной ссылки, с
 | `Negating<R>` | `negated() is R` | `-a` |
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 import "operators" take Adding, Subtracting;
 import "compare" take Comparing, Order;
 
@@ -3540,7 +3540,7 @@ Elegant Objects утверждает, что интерфейс должен п�
 это в роль:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role Package {
     open() is ^Package;
 
@@ -3582,7 +3582,7 @@ role Package {
 Тестовые блоки объявляются на уровне модуля, объекта или роли:
 
 <!-- check: test wrap=decls with=package,bottle22 -->
-```okkama
+```typescript okkama
 test "open then close returns original" {
     let bottle = Bottle();
     test.is(bottle.open().close(), bottle);
@@ -3592,7 +3592,7 @@ test "open then close returns original" {
 Для `await` тест объявляется явно асинхронным:
 
 <!-- check: test wrap=decls -->
-```okkama
+```typescript okkama
 object Worker {
     Worker();
     async value() is int { 7; }
@@ -3676,7 +3676,7 @@ JSON, как `system-out` и `system-err` в JUnit. `--test-timeout SECS` (то�
 импорта:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 test.ok(condition);
 test.is(actual, expected);
 test.isnt(actual, expected);
@@ -3717,7 +3717,7 @@ panic намеренно не перехватывается.
 проверок:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let refused = test.throws(Refused) { Gate().check(0); };
 test.is(refused, Refused.because("non-positive"));
 ```
@@ -3729,7 +3729,7 @@ catch e is Refused { e; }`; другая ошибка по-прежнему пр
 `test.case(name) { … }` даёт строке таблицы случаев своё имя в отчёте (#809):
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 test "postage at every boundary" {
     for cases -> row {
         test.case(row.name()) {
@@ -3758,7 +3758,7 @@ test "postage at every boundary" {
 `testing/check`; каждая запускается через `.check()` внутри теста:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 import "testing/check" take CloseTo, TextEquals;
 
 test "total" {
@@ -3777,7 +3777,7 @@ test "total" {
 ## Глава 24. Перечисления
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 enum Status = (ready, failed, done);
 ```
 
@@ -3794,7 +3794,7 @@ enum Status = (ready, failed, done);
 - Значения перечислений работают напрямую в кейсах `match`:
 
 <!-- check: body decl="enum Status = (ready, failed, done);" pre="let status = Status.done;" -->
-```okkama
+```typescript okkama
 match status {
     case Status.ready  { "go"; }
     case Status.failed { "stop"; }
@@ -3811,7 +3811,7 @@ match status {
 аргументы располагаются в порядке объявления:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 enum Reading<T> = (empty, value(item is T), pair(left is T, right is T));
 let reading = Reading.pair(20, 22);
 let total = match reading {
@@ -3860,7 +3860,7 @@ the case body`), а имя всегда связывает. Поле int, string
 Пустая строка, ноль, false и пустая коллекция — присутствующие значения.
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 object User {
     User();
     name() is Maybe<string> { Maybe.some("Anton"); }
@@ -3891,7 +3891,7 @@ let name = User().name() else "anonymous";
 У последнего выражения в блоке `;` можно опустить:
 
 <!-- check: decls exit=1 -->
-```okkama
+```typescript okkama
 main() is int { if true { 1 } else { 0 }; }
 ```
 
@@ -3908,7 +3908,7 @@ main() is int { if true { 1 } else { 0 }; }
 выполняет инструкции, короткая даёт одно выражение — значение ветки:
 
 <!-- check: body decl="enum Result = (success(value is string), failure(code is int), timeout);" pre="let result = Result.failure(7);\nlet option is Maybe<int> = Maybe.some(3);" -->
-```okkama
+```typescript okkama
 let message = match result {
     case Result.success(value): value;
     case Result.failure(code): "Error: " + code.string();
@@ -3922,7 +3922,7 @@ let value = match option { case Maybe.some(x): x; case Maybe.none: 0; };
 `else` (`case _: value;` или `case _ { … }`):
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let shown = match order.status() {
     case Status.paid(amount): "paid " + amount.string();
     case Status.refunded(amount) {
@@ -3960,7 +3960,7 @@ Enum с пометкой `is Error` (раздел 14.2) — вариантный
 Объекты и роли могут объявлять упорядоченные параметры типов:
 
 <!-- check: decls id=box -->
-```okkama
+```typescript okkama
 object Box<T> {
     has value is T;
     Box(:value);
@@ -4014,7 +4014,7 @@ role Echo<T> {
 вывод по префиксу и хвосту):
 
 <!-- check: body with=box decl="object Bucket<T> { has values is @T; Bucket(:values); }" -->
-```okkama
+```typescript okkama
 let box = Box(value: 7);                      // Box<int>
 let bucket is Bucket<int> = Bucket(values: []); // цель задаёт T для []
 ```
@@ -4082,7 +4082,7 @@ void-будущее и void-действие тоже свидетельство
 Конформность ролям точна и с подстановкой:
 
 <!-- check: decls with=box -->
-```okkama
+```typescript okkama
 object EchoBox<T> does Echo<T> {
     EchoBox();
     echo(value is T) is T { value; }
@@ -4101,7 +4101,7 @@ object EchoBox<T> does Echo<T> {
 объявленная цель:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let echo is Echo<int> = Echo.fake();
 ```
 
@@ -4116,7 +4116,7 @@ let echo is Echo<int> = Echo.fake();
 ### 26.1 Формы импорта
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 import "money";                            // собственный модуль money.ok: money.Cash(...)
 import "money" take Cash;                  // голое имя Cash
 import "io/stdout" as out;
@@ -4275,7 +4275,7 @@ import takes another from module "lib/b"`). Файлы многофайлово�
 ### 26.3.1 Скрытые объявления
 
 <!-- check: check -->
-```okkama
+```typescript okkama
 module payments v1.0.0;
 
 role Created { id() is string; }
@@ -4326,7 +4326,7 @@ object Payments {
 ### 26.3.2 Константы модуля
 
 <!-- check: check -->
-```okkama
+```typescript okkama
 module settings v1.0.0;
 
 const LANG = "en";
@@ -4834,7 +4834,7 @@ URL строится и из частей, и каждое изменение в
 значение:
 
 <!-- check: body decl="import \"url/value\" take UrlParts;\nimport \"url/query\" take QueryParameters, QueryParameter;" -->
-```okkama
+```typescript okkama
 let base = UrlParts(scheme: "https", host: Maybe.some("api.example.org"));
 let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
     QueryParameters(QueryParameter(name: "q", value: "a+b & café")));
@@ -4848,7 +4848,7 @@ let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
 часами и явным контекстом обращения:
 
 <!-- check: run -->
-```okkama
+```typescript okkama
 module app v1.0.0;
 import "http/cookie_jar" take MemoryCookieJar;
 import "http/cookie_policy" take CookieContext;
@@ -4880,7 +4880,7 @@ main() is int {
 Единый номинальный протокол объявлен модулем `io/stream`:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role ByteSource {
     bytes() is @byte;
 }
@@ -4898,7 +4898,7 @@ role Writing {
 автоматического `.string()`:
 
 <!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
-```okkama
+```typescript okkama
 let value is int = 42;
 out <- "value is " <- value.string() <- "\n";
 ```
@@ -4906,7 +4906,7 @@ out <- "value is " <- value.string() <- "\n";
 Справа можно явно распаковать результат выражения-массива:
 
 <!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
-```okkama
+```typescript okkama
 out <- @string(1, 2, 3)... <- "\n"; // 123 и перевод строки
 ```
 
@@ -4920,7 +4920,7 @@ out <- @string(1, 2, 3)... <- "\n"; // 123 и перевод строки
 Цепочка левосторонняя:
 
 <!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
-```okkama
+```typescript okkama
 out <- "hello" <- " world" <- "\n";
 ```
 
@@ -4939,7 +4939,7 @@ out <- "hello" <- " world" <- "\n";
 Пользовательский источник:
 
 <!-- check: decls decl="import \"io/stream\" take ByteSource;" -->
-```okkama
+```typescript okkama
 object Packet does ByteSource {
     has payload is @byte;
     Packet(:payload);
@@ -4954,7 +4954,7 @@ object Packet does ByteSource {
 
 Стандартные потоки представлены обычными объектами:
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdin" take Stdin, EndOfInput;
@@ -4999,7 +4999,7 @@ main() is int {
 на уровне модуля, явно типизированные, без тела, завершаются `;`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 module runtime/time v1.0.0;
 
 native wall_clock() is int;
@@ -5030,7 +5030,7 @@ ABI позиционный, типизированный и основан на 
 типизированный перехватываемый канал:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 try {
     open(path, 1, 0);
 }
@@ -5088,7 +5088,7 @@ catch failure is NativeFailure {
 Использование выглядит как любой другой импорт:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 import "runtime/time" take monotonic_clock, sleep_nanoseconds;
 import "io/stdout" take Stdout;
 
@@ -5114,7 +5114,7 @@ async main() is int {
 что внутри, с отступами по вложенности:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 import "debug/dumper" take Dumper;
 
 let values is @int = [1..10];
@@ -5242,7 +5242,7 @@ Enum, которые `Error`, попадают в ERRORS.
 - Комментарий, отделённый пустой строкой ото всего, не описывает ничего.
 
 <!-- check: check -->
-```okkama
+```typescript okkama
 module shop/cart v1.0.0;
 
 // Корзина покупок: строки товаров и их сумма.
@@ -5312,7 +5312,7 @@ HTML из комментариев экранируется. JSON содержи
 После запускаемого примера нужен соседний блок `output` с точным stdout:
 
 <!-- check: run -->
-````okkama
+````typescript okkama
 module example;
 
 // ```okkama,run
@@ -5395,7 +5395,7 @@ Alias imports и named construction реализованы. Десятичног
 заново предоставляя его:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 object StoredInvoice does PayableInvoice {
     has origin is PayableInvoice;
     has storage is InvoiceStorage;
@@ -5423,7 +5423,7 @@ object StoredInvoice does PayableInvoice {
 Внешний объект выражает изменение состояния делегированием и подготовкой:
 
 <!-- check: decls with=package,bottle22 -->
-```okkama
+```typescript okkama
 object Water {
     has bottle is Package = Bottle();
 
@@ -5445,7 +5445,7 @@ object Water {
 перехватывайте варианты, которые вызывающий умеет обработать:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 enum CashError is Error = (invalid_cents(cents is int), negative(digit is int));
 
 object Cash {
@@ -5494,7 +5494,7 @@ catch e is CashError { e.text(); };
 `hidden` складываются в паттерн, где недопустимый переход не компилируется.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 // 1. Роль на каждое состояние: состояние показывает только допустимое в нём.
 role Created    { id() is string; authorize(approve is bool) is Authorization; }
 role Authorized { id() is string; capture() is ^Captured; }
@@ -5574,7 +5574,7 @@ match Payments().open("p-1").authorize(true) {
 точные теги коллекций.
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let ints = [1, 2, 3];                        // точный @int
 let rows = [[1, 2], [3, 4]];                 // точный @@int
 let names = ["first": "Ada", "last": "L"];   // точный %string:string
@@ -5629,7 +5629,7 @@ worker transport сохраняют эти типы. Объекты-значен
 модули `regex/*`, написанные на Okkama поверх этих примитивов:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 import "regex/pattern" take Regex, RegexFlag;
 
 let pattern = Regex("([a-z]+)");
@@ -5679,7 +5679,7 @@ Regex("OK", [RegexFlag.ignore_case]).found("okkama");   // true
 ленивый `Future<T>`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 async loaded(service is Service) is string {
     let prefix = "loaded: ";
     let value = await service.load();
@@ -5750,7 +5750,7 @@ permit — значит сделать её готовой. Готовые за�
 worker-процессе:
 
 <!-- check: decls decl="object Worker { has seed is int; Worker(:seed); work(input is int) is int { seed + input; } }" exit=42 -->
-```okkama
+```typescript okkama
 async main() is int {
     let first is Future<int> =
         spawn Worker(seed: 7).work(input: 13);
@@ -5803,7 +5803,7 @@ POSIX-семантика `fork` в язык не выставляется.
 `Sending` и `Receiving` — узкие capability над одним общим состоянием канала:
 
 <!-- check: body async -->
-```okkama
+```typescript okkama
 import "async/channel" take Channel, Sending, Receiving;
 
 let channel is Channel<int> = Channel(capacity: 16);
@@ -5852,7 +5852,7 @@ stop-протокол и ожидают Future владельца. Исполн�
 текста или целого, с явным округлением из `math/rounding`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
 
@@ -6062,7 +6062,7 @@ parse/AST-print и REPL есть в Rust-инструментах (`okkama ast`,
 ## Приложение C. Краткая справочная карточка
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 // ---- форма модуля ----
 module app v1.0.0;
 import "io/stdout" take Stdout;

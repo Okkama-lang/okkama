@@ -205,7 +205,7 @@ Windows делала то же: программа держала процесс
   также массивы и словари из них. Объекты, Future, замыкания и native-handles
   не пересекают. Результат или отказ воркера возвращается в Future.
 
-```okkama
+```typescript okkama
 async main() is int {
     let left is Future<int> = spawn Worker(seed: 7).calculate(input: 20);
     let right is Future<int> = spawn Worker(seed: 9).calculate(input: 6);

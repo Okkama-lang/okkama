@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L11.sqlite.default-journal-keeps-wal",
+  "title": "default_mode keeps the journal mode of an existing file",
+  "purpose": "A WAL database opened with SqliteOptions() stays in WAL (#1505); an explicit journal mode still switches it.",
+  "level": "L11",
+  "contracts": [
+    {
+      "contract": "STD.DB.SQLITE",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout",
+      "sqlite",
+      "filesystem"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "new file: rollback\nwal: wal\ndefault beside wal: wal\ndefault alone: wal rows 2\ndelete_mode: rollback\n"
+    }
+  },
+  "spec_refs": [
+    "std/db/sqlite.ok"
+  ],
+  "budget": {
+    "timeout_s": 60
+  },
+  "provenance": {
+    "origin": "authored for #1505 from the db/sqlite module docs",
+    "expected_basis": "std/db/sqlite.ok: default_mode sets no journal mode; a new file gets SQLite's rollback journal, an existing file keeps its mode, WAL included; delete_mode sets DELETE."
+  },
+  "status": "mandatory"
+}

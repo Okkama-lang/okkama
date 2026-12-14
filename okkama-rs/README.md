@@ -112,7 +112,7 @@ cargo build --offline --release -p sparrow-cli
 Команда `ir <FILE|-> [--format text]` принимает полный исходник Okkama.
 Например:
 
-```okkama
+```typescript
 module app v1.0.0;
 main() is int {
     1 + 1;

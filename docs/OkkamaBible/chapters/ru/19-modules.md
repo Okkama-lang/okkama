@@ -50,7 +50,7 @@
 
 Каждый исходный файл Okkama начинается с объявления модуля:
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 module money/cash v1.0.0;
 module money/cash;
@@ -142,7 +142,7 @@ take *`, ни питоновского `from money import *`, ни джавов�
 Голое имя объявляется в области видимости файла один раз. Взять одно и то же
 имя из двух модулей — ошибка, в которой названы оба:
 
-```okkama
+```typescript okkama
 import "shop/money" take Money;
 import "bank/money" take Money;
 ```
@@ -500,7 +500,7 @@ env = {}
 [dependencies]
 ```
 
-```okkama
+```typescript okkama
 module demo;
 
 import "io/stdout" take Stdout;
@@ -631,7 +631,7 @@ json = { git = "https://example.org/okkama/json", version = "1.4.0" }
 Зависимости попадают в `pkg/<name>/` корня проекта, и проект импортирует их
 по этому пути, вместе с `src/`:
 
-```okkama
+```typescript okkama
 import "pkg/json/src/json/parser" take Parser;
 ```
 

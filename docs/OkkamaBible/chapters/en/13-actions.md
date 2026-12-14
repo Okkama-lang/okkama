@@ -19,7 +19,7 @@ The program keeps a bar tab:
 
 ## 13.1 An action is a typed request
 
-```okkama
+```typescript okkama
 summary() is string {
     items.string() + " items, " + total.string() + …;
 }
@@ -34,7 +34,7 @@ back without reading the body.
 The value of an action is its final expression. `return value;` leaves
 earlier:
 
-```okkama
+```typescript okkama
 first_negative(values is @int) is int {
     for values -> value {
         if value < 0 { return value; }
@@ -206,7 +206,7 @@ result type is `^Type`.
 
 {{figure:successor|Figure 13.1. A successor is a new object. The original stays as it was, and both can be used.}}
 
-```okkama
+```typescript okkama
 ordered(price is int) is ^Tab {
     confirm open else throw TabError.closed;
     confirm total + price <= limit else throw TabError.over_limit(total + price);
@@ -283,7 +283,7 @@ is about the result being *looked at*, not about it being used once.
 A loop that advances a value needs a name that moves with it. A bare
 `name = expr;` without `let` rebinds an existing local:
 
-```okkama
+```typescript okkama
 let tab = Tab(limit: 100);
 for [10, 20, 30] -> price {
     tab = tab.ordered(price);
@@ -380,7 +380,7 @@ everything the change does not touch is shared.
 A successor can be hidden. Then it is a transition only the object's own
 actions take through `self`:
 
-```okkama
+```typescript okkama
 object Door {
     has open is bool = false;
     Door();
@@ -403,7 +403,7 @@ headers gathered while reading. `reduce` covers most accumulations. Where
 it reads badly, the standard library has an explicit mutable container for synchronous locals,
 `Cell` from the module `cell`:
 
-```okkama
+```typescript okkama
 let lengths = Cell(0);
 for ["ab", "cde", "f"] -> word {
     lengths.replace(lengths.value() + word.length());
@@ -455,7 +455,7 @@ that depends only on an object's fields cannot change while the object
 lives, so the object can keep it. `once let` says so in the action that
 computes it:
 
-```okkama
+```typescript okkama
 hidden values() is @int {
     once let kept = source.items();   // read once per object
     kept;

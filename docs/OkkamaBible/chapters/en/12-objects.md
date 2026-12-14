@@ -21,7 +21,7 @@ The rest of the chapter takes that program apart:
 
 ## 12.1 Declaring an object
 
-```okkama
+```typescript okkama
 object Cash {
     has digit is int;
     has cents is int = 0;
@@ -62,7 +62,7 @@ to a contract.
 
 `has` is the only way to declare state.
 
-```okkama
+```typescript okkama
 has digit is int;                 // required: a constructor must bind it
 has cents is int = 0;             // optional: a default
 has given, family is string;      // several names, one type
@@ -117,7 +117,7 @@ but not the caller's locals and not other fields of the object being built.
 Every object declares at least one constructor, even an object without
 fields. None is generated from the fields:
 
-```okkama
+```typescript okkama
 object Marker {
     Marker();
 }
@@ -133,7 +133,7 @@ A **full constructor** has parameters and a body. The body binds fields, with
 `field = value;` or `self.field = value;`, and may use local bindings,
 control flow and validation. A direct `return` and `once let` are forbidden:
 
-```okkama
+```typescript okkama
 Cash(digit is int, cents is int) {
     self.digit = digit;
     self.cents = cents;
@@ -161,7 +161,7 @@ Cash(digit is int, cents is int) {
 Most constructors only copy their arguments into fields. The shorthand says
 so in one line:
 
-```okkama
+```typescript okkama
 Cash(:digit, :currency);
 ```
 
@@ -216,7 +216,7 @@ object's actions, including hidden ones (§12.10).
 An object should not exist in an invalid state. The constructor is the only
 place that can guarantee it, so validation goes there:
 
-```okkama
+```typescript okkama
 confirm digit * 100 + cents >= 0 else throw InvalidCash.negative(digit * 100 + cents);
 ```
 

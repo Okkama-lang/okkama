@@ -50,7 +50,7 @@ becomes an action, which gives it a name, a type and a test.
 
 `let` binds a name to a value, with an optional declared type:
 
-```okkama
+```typescript okkama
 let limit = 60;                 // inferred: int
 let names is @string = [];      // declared: a typed boundary (Chapter 4)
 ```
@@ -191,7 +191,7 @@ A `match` case can give its value in one line instead of a block:
 `case pattern: value;`. The two forms mix in one `match`, and `case _` stands
 for the remainder, like `else`:
 
-```okkama
+```typescript okkama
 let greeting = match users.find(1) {
     case Maybe.some(name): "hello, " + name;
     case Maybe.none: "hello, stranger";

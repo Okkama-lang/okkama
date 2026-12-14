@@ -80,7 +80,7 @@ Three operations — `map`, `filter` and `reduce` — work on arrays, ranges,
 maps and any object that performs the `Iterating` role. They are written with
 a dedicated block syntax:
 
-```okkama
+```typescript okkama
 let squares = (1..=5).map() -> n { n * n; };
 let odd = squares.filter() -> n { n % 2 == 1; };
 let total = squares.reduce(0) -> sum, n { sum + n; };
@@ -207,7 +207,7 @@ One idiom rebuilds the whole array: it makes a new array with `map` at each
 step, and each step visits every element, so growing a collection this way
 does quadratic total work:
 
-```okkama
+```typescript okkama
 let following = (0..old.size() + 1).map() -> index {
     if index < old.size() { old[index]; } else { item; }
 };
@@ -222,7 +222,7 @@ not a mutable entity.
 `for` walks arrays, ranges, maps' keys through `keys()`, and any object that
 performs the standard `Iterating<T>` role from `collections/iteration`:
 
-```okkama
+```typescript okkama
 role Cursor<T> {
     available() is bool;
     item() is T;
@@ -244,7 +244,7 @@ right method names is not enough.
 A source that is consumed as it is read — a file, a socket — performs
 `Batching<T>` instead, from the same module:
 
-```okkama
+```typescript okkama
 role Batching<T> {
     batch() is @T;      // the next batch; [] ends the source
 }

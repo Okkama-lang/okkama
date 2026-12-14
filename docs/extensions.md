@@ -479,7 +479,7 @@ rm -rf native/target
 On Linux the library is `libgreet_native.so`. `okkama ext declare` printed
 this `greet/src/native.ok`, used unedited:
 
-```okkama
+```typescript
 module greet/native;
 
 native object Text;
@@ -516,7 +516,7 @@ crate = "native"
 
 A wrapper owns the native state, `greet/src/greet.ok`:
 
-```okkama
+```typescript
 module greet/greet;
 
 import "native" take Text, text, shout, release;
@@ -557,7 +557,7 @@ allow = ["greet"]
 
 `hello/src/main.ok`:
 
-```okkama
+```typescript
 module hello;
 
 import "io/stdout" take Stdout;
@@ -838,7 +838,7 @@ The following declaration/wrapper fragment needs the matching native library to 
 `okkama ext declare` gives a skeleton; a module can also be written by hand. For
 a library exporting `create`, `uppercase` and `release` over a shared `Text`:
 
-```okkama
+```typescript
 module small/native;
 
 // Native storage, owned by TextOwner.

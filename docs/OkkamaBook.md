@@ -253,7 +253,7 @@ Every Okkama source file starts with a module declaration, and every
 executable module declares `main`:
 
 <!-- check: run exit=42 -->
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 main() is int {
@@ -297,7 +297,7 @@ statement's value remains the result in actions, `main`, branches and blocks.
 ### 2.2 A real program
 
 <!-- check: run -->
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 object Bottle {
@@ -338,7 +338,7 @@ Everything essential about Okkama is already visible here:
 Okkama supports line comments and (non-nesting) block comments:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 // a line comment runs to the end of the line
 
 /* a block comment
@@ -386,7 +386,7 @@ design review.
 The runtime-supported literals are:
 
 <!-- check: fragment -->
-````okkama
+````typescript okkama
 10          // int
 3.14        // float
 1.5e-3      // float, with an exponent
@@ -408,7 +408,7 @@ a trailing lone backslash are lexer errors.
 Three backticks provide a fenced raw spelling for the same `string` type:
 
 <!-- check: body -->
-````okkama
+````typescript okkama
 let document = ```
 {
     "name": "Ada",
@@ -465,7 +465,7 @@ strict category checking for built-in values: `int`, `float`, `rat` and
 spellings you can write in source are:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 int          // integer
 byte         // integer restricted to 0..255, a distinct category
 float        // floating point
@@ -549,7 +549,7 @@ The supported targets are `int`, `float`, `byte`, and `string`; a scalar
 cast also has `char`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let label is string = string(101);        // "101"
 let whole is int = int(-3.9);             // -3
 let fraction is float = float(101);       // float
@@ -593,7 +593,7 @@ unboxed, and object methods are not invoked. For an existing array use an
 explicit `map`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let source is @int = [1, 2, 3];
 let packet is @byte = source.map() -> item { byte(item); };
 ```
@@ -637,7 +637,7 @@ exists for binary data — file contents, network payloads, raw paths — and it
 is deliberately *not* a small `int`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let zero is byte = byte(0);
 let maximum is byte = byte(255);
 let payload is @byte = @byte(0, 127, maximum);
@@ -690,7 +690,7 @@ between digits. Bitwise `int` operands must fit signed 64-bit range, so
 `0x8000_0000_0000_0000 & 1` fails at run time. These rules do not redefine overflow for ordinary arithmetic.
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let enabled = 0b1010 | (1 << 2);        // 14
 let cleared = enabled & ~(1 << 2);     // 10
 let toggled = enabled ^ (1 << 2);      // 10
@@ -716,7 +716,7 @@ value. They are separate categories: `'a' == "a"` is a compile-time error.
 Strings concatenate with `+`, and only with other strings:
 
 <!-- check: error "Operator + cannot be applied to string and int" wrap=body -->
-```okkama
+```typescript okkama
 "foo" + "bar";   // "foobar"
 "n = " + 1;      // compile-time error: no implicit stringification
 ```
@@ -727,7 +727,7 @@ no interpolation in 1.0.
 Portable builtin behaviors are available on every string (Chapter 10):
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 "héllo".length();      // 5 — counts Unicode code points, not bytes
 "hello".slice(1, 3);   // "el" — end-exclusive, code-point indexed
 "a,b,".split(",");     // ["a", "b", ""]
@@ -749,7 +749,7 @@ text, and `char(1046)` the character back — a value outside the Unicode scalar
 values (above `0x10FFFF` or a surrogate) is a runtime error:
 
 <!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
-```okkama
+```typescript okkama
 for "Жук".characters() -> letter {
     out.writeln(letter.string() + " " + letter.code().string());
 }
@@ -796,7 +796,7 @@ spell or store that value; it is not a language-level null.
 ### 8.1 Arrays
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let xs = [1, 2, 3];
 let typed is @int = [1, 2, 3,];   // trailing comma allowed
 let empty = [];
@@ -815,7 +815,7 @@ let empty = [];
 Map literals use **brackets**, not braces, and the keys are *expressions*:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let prices is %string:int = ["apple": 120, "pear": 140];
 let empty_map = [:];
 ```
@@ -855,7 +855,7 @@ let empty_map = [:];
   declaration order:
 
   <!-- check: mixed decl="enum Suit = (hearts, spades);" -->
-  ```okkama
+  ```typescript okkama
   object Card {
       has rank is int;
       has suit is Suit;
@@ -875,7 +875,7 @@ let empty_map = [:];
   as well. The compiler checks it:
 
   <!-- check: error "Generic parameter \"T\" for object \"Index\" is a map key" wrap=mixed -->
-  ```okkama
+  ```typescript okkama
   object Index<T> {
       has entries is %T:int;
       Index() { let empty is %T:int = [:]; entries = empty; }
@@ -897,7 +897,7 @@ let empty_map = [:];
 Arrays and maps of exactly the same type combine with `+` and `-`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let all = [1, 2] + [3] + [4, 5];          // [1, 2, 3, 4, 5]
 let rest = [1, 2, 3, 2] - [2];            // [1, 3]: every equal element goes
 let merged = ["a": 1] + ["a": 2, "b": 3]; // ["a": 2, "b": 3]: the right value wins
@@ -929,7 +929,7 @@ first boundary establishes its type.
 ### 8.4 Ranges
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 1..5     // exclusive: 1, 2, 3, 4
 1..=5    // inclusive: 1, 2, 3, 4, 5
 ```
@@ -974,7 +974,7 @@ native handles, and for anything that holds one at a statically visible depth
 argument. The message names the path to the leaf:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role Pricing { price() is int; }
 
 object Order {
@@ -998,7 +998,7 @@ takes any `T`, but a call of `compare_and_replace` needs a comparable one.
 *not* a switch to dynamic typing:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let value is any = 42;
 let values is @any = [1, "two", 3.0];
 let row is %string:any = ["id": 7, "name": "Ada"];
@@ -1045,7 +1045,7 @@ provider.
 Supported:
 
 <!-- check: body pre="let prices is %string:int = [\"apple\": 120];" -->
-```okkama
+```typescript okkama
 [1, 2, 3].size();            // 3
 [1, 2, 3, 4].slice(1, 3);    // [2, 3]        end-exclusive
 [10, 20, 30].replaced(1, 99); // [10, 99, 30]  a new array; the original stays
@@ -1190,7 +1190,7 @@ decide the result.
 ### 11.4 Calls
 
 <!-- check: body decl="object Cash { Cash(); total() is int { 1; } add_bonus(bonus is int) is int { bonus; } }" pre="let cash = Cash();" -->
-```okkama
+```typescript okkama
 cash.total();
 cash.add_bonus(10);
 cash.add_bonus(bonus: 10);
@@ -1218,7 +1218,7 @@ cash.add_bonus(bonus: 10);
 ### 11.5 Indexing with fallback
 
 <!-- check: body decl="enum Missing is Error = (item(name is string));" pre="let xs = [1, 2, 3];\nlet prices is %string:string = [\"apple\": \"green\"];\nlet name = \"apple\";" -->
-```okkama
+```typescript okkama
 xs[2];
 prices["apple"];
 prices["missing"] else "fallback";
@@ -1236,7 +1236,7 @@ only on the missing path.
 the branch's last statement is its value:
 
 <!-- check: body pre="let ready = true;\nlet n = 3;" -->
-```okkama
+```typescript okkama
 let value = if ready { 1; } else { 0; };
 let size = if n > 5 { "large" } else if n > 2 { "medium" } else { "small" };
 ```
@@ -1248,7 +1248,7 @@ When each branch is a single expression, the compact form spells the same
 `if` with colons:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let x = if ready: 1 else: 0;
 let label = if active: "Active" else: "Inactive";
 let size = if n > 5: "large" else: if n > 2: "medium" else: "small";
@@ -1274,7 +1274,7 @@ match statement (Chapter 12).
 ### 12.1 `let`
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let x = 10;           // inferred
 let y is int = 10;    // checked against the declared type
 ```
@@ -1291,7 +1291,7 @@ A bare `name = expr;` (no `let`) rebinds an existing local instead of
 declaring a new one:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let counter = Counter(value: 0);
 counter = counter.increment();
 ```
@@ -1322,7 +1322,7 @@ is accumulating across loop iterations, where each iteration runs in its own
 fresh child scope:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 object Counter {
     has value is int;
     Counter(:value);
@@ -1351,7 +1351,7 @@ A bare block is a statement, creates a nested environment, and its bindings
 do not leak:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 {
     let local = 1;
 }   // local is gone; objects owned here run destroy (Chapter 20)
@@ -1360,7 +1360,7 @@ do not leak:
 ### 12.3 `if` statements
 
 <!-- check: body pre="let a = false;\nlet b = true;" -->
-```okkama
+```typescript okkama
 if a {
     1;
 } else if b {
@@ -1375,7 +1375,7 @@ The condition must be `bool`. `else if` chains are supported.
 ### 12.4 `match`
 
 <!-- check: body decl="enum Status = (ready, failed, done, paused);" pre="let status = Status.paused;" -->
-```okkama
+```typescript okkama
 match status {
     case Status.ready {
         1;
@@ -1411,7 +1411,7 @@ match status {
   a guarded remainder, so a scalar `match` reads its subject in the guard:
 
   <!-- check: body pre="let n = -3;" -->
-  ```okkama
+  ```typescript okkama
   let sign = match n {
       case 0: "zero";
       case _ if n < 0: "negative";
@@ -1425,7 +1425,7 @@ match status {
 ### 12.5 `for`
 
 <!-- check: body decl="object User { User(); name() is string { \"Ada\"; } }" pre="let users = [User()];" -->
-```okkama
+```typescript okkama
 for users -> user {
     user.name();
 }
@@ -1446,7 +1446,7 @@ User-defined collections expose an immutable cursor. The two roles live in
 Iterating;`):
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role Cursor<T> {
     available() is bool;
     item() is T;
@@ -1470,7 +1470,7 @@ A consumable source — a file, a socket, anything that is read as it goes —
 does `Batching<T>` from the same module (#465):
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role Batching<T> {
     batch() is @T;      // the next batch; [] when the source is exhausted
 }
@@ -1518,7 +1518,7 @@ not a value-producing loop.
 explicitly by `last value`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 integer() is int {
     loop {
         let text = input.prompt("Enter an integer:");
@@ -1544,7 +1544,7 @@ error because a variable cannot be initialized with no value.
 ### 12.7 `next` and `last`
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 next;                  // skip to the next iteration
 last;                  // exit the loop
 next if should_skip;   // postfix form
@@ -1557,7 +1557,7 @@ Postfix `if` also works on ordinary expression statements, `return` and
 `throw`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 counter.bump() if enabled;
 return found if done;          // leave the action with a value
 return if done;                // a void action: the bare form
@@ -1586,7 +1586,7 @@ written with a dedicated block syntax. `map`, `filter` and `reduce` walk the
 whole source eagerly; `any`, `all` and `find` stop early (below):
 
 <!-- check: body pre="let values = [1, -2, 3];" -->
-```okkama
+```typescript okkama
 let doubled = values.map() -> value {
     value * 2;
 };
@@ -1603,7 +1603,7 @@ let total = values.reduce(0) -> accumulator, value {
 They chain naturally:
 
 <!-- check: body pre="let values = [1, -2, 3];" -->
-```okkama
+```typescript okkama
 let total = values
     .filter() -> value { value.greater(0); }
     .map() -> value { value * 2; }
@@ -1614,7 +1614,7 @@ The `-> bindings { ... }` part belongs to its call like a further member
 call, so a functional expression is an ordinary operand:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let shipped = base + orders.reduce(0) -> sum, order { sum + order.count(); };
 if names.filter() -> name { name == wanted; }.size() > 0 { ... }
 ```
@@ -1646,7 +1646,7 @@ Semantics:
   stops with them; an empty source gives `false`, `true` and `Maybe.none`:
 
   <!-- check: fragment -->
-  ```okkama
+  ```typescript okkama
   let late = orders.any() -> order { order.overdue(); };
   let first = users.find() -> user { user.admin(); };  // Maybe<User>
   ```
@@ -1663,7 +1663,7 @@ Semantics:
   accumulator grows in place from `[:]` by literal entries:
 
   <!-- check: body pre="let n = 3;\nlet words = [\"a\", \"bb\"];" -->
-  ```okkama
+  ```typescript okkama
   let squares = (1..=n).reduce(@int()) -> acc, i { acc + [i * i]; };
   let lengths is %string:int = words.reduce([:]) -> acc, w { acc + [w: w.length()]; };
   ```
@@ -1685,7 +1685,7 @@ An identity map with a direct target is the general linear materialization
 idiom for a custom collection:
 
 <!-- check: body pre="let values = [1, 2];" -->
-```okkama
+```typescript okkama
 let materialized is @int = values.map() -> value { value; };
 ```
 
@@ -1718,7 +1718,7 @@ clean up.
 ### 14.1 `confirm`
 
 <!-- check: body decl="enum Invariant is Error = (broken);" pre="let condition = true;" -->
-```okkama
+```typescript okkama
 confirm condition;                             // uncatchable on failure
 confirm condition else throw Invariant.broken; // expected typed failure (an error enum case)
 confirm condition else panic "Invariant lost"; // uncatchable emergency
@@ -1739,7 +1739,7 @@ The preferred way to declare errors is an **error enum**: an enum marked
 `is Error` whose cases are the failures and whose payloads carry context.
 
 <!-- check: error "DbError.query(\"select 1\", 42)" wrap=mixed -->
-```okkama
+```typescript okkama
 enum DbError is Error = (
     connection(host is string),
     query(sql is string, code is int),
@@ -1772,7 +1772,7 @@ throw DbError.query("select 1", 42);
   `DbError: DbError.query("select 1", 42)`.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 throw DbError.closed;
 throw;                  // rethrow — lexically inside a catch body only
 panic "Unreachable";   // exact string, never catchable
@@ -1792,7 +1792,7 @@ participates in catch matching.
 ### 14.3 `try` / `catch`
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let message is string = try {
     operation();
     "accepted";
@@ -1822,7 +1822,7 @@ Rules:
   error types.
 
   <!-- check: fragment -->
-  ```okkama
+  ```typescript okkama
   try { repo.find(id); }
   catch RepoError.missing(missing_id) { report(missing_id); }   // one case, payload bound
   catch DbError.closed, DbError.connection(_) { reconnect(); }  // several cases
@@ -1864,7 +1864,7 @@ For a cause that must travel as an ordinary application value, make it a
 payload: an error enum may carry another error enum.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 enum InvoiceError is Error = (unpaid(id is string), storage(cause is DbError));
 
 catch e is DbError { throw InvoiceError.storage(e); }   // text(): InvoiceError.storage(DbError.closed)
@@ -1890,7 +1890,7 @@ original failure and the `catch` rules do not change.
 ### 14.5 `try?` and `try!`
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let rows = try? db.query(sql) else 0;       // Maybe<int>, then a fallback
 let text = match try? fetch(url) {
     case Maybe.some(body): body;
@@ -1920,7 +1920,7 @@ let config = try! Config.parse(source);     // "cannot fail" → panic if it doe
 ## Chapter 15. `defer`
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 defer cleanup();
 ```
 
@@ -1970,7 +1970,7 @@ and the cancellation cases under `L08-async-and-concurrency` pin this behaviour.
 ### 16.1 Declaring an object
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Cash {
     has digit is int;
     has cents is int = 0;
@@ -2000,7 +2000,7 @@ only through `self`.
 `has` is the **only** way to declare object state:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 has digit is int;              // required: must be bound by construction
 has cents is int = 0;          // optional: default value
 has digit, cents is int;       // several names may share one declaration
@@ -2037,7 +2037,7 @@ something derived from state, the object exposes a *behavior* (`total_cents()`)
 An object may declare a named contract of synchronous computed fields:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Customer {
     has given_name, family_name is string;
     Customer(:given_name, :family_name);
@@ -2050,7 +2050,7 @@ object Customer {
 A cap may also be declared at module scope for an object owned by that module:
 
 <!-- check: decls decl="object Customer { has given_name is string; has family_name is string; Customer(:given_name, :family_name); }" -->
-```okkama
+```typescript okkama
 cap Customer::BusinessCard {
     full_name is string { Customer::given_name + " " + Customer::family_name; }
 }
@@ -2113,7 +2113,7 @@ generated from `has` fields — an object without one is a registration error
 even if never constructed. A stateless object still writes one:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Marker {
     Marker() {}
 }
@@ -2127,7 +2127,7 @@ construction block: `Cash { digit = 1; }` is a syntax error.
 A full constructor has typed parameters and a body of field binds:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 Cash(value is int) {
     self.digit = value;
     self.cents = 0;
@@ -2157,7 +2157,7 @@ An object may expose selected typed fields as a **named-only** construction
 allow-list:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 object Member {
     has name is string;
     has id is int;
@@ -2184,7 +2184,7 @@ let member = Member(name: "Alice", id: 7);
   overwrite a bound one:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 Member(:id, :name) {
     self.internal = id + 1;
 }
@@ -2203,7 +2203,7 @@ A full constructor may declare one variadic parameter as its unique final
 parameter, exactly like a variadic action tail (Chapter 18):
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Min<T> {
     has first is T;
     has rest is @T;
@@ -2230,7 +2230,7 @@ object Min<T> {
 ### 17.5 Constructor validation
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 enum InvalidScore is Error = (negative(value is int));
 object Score {
     has value is int;
@@ -2275,7 +2275,7 @@ The `#projected` directives, their aliases and prefix projections have been
 removed. Taking an object's result is an ordinary action call:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 object Celsius {
     has degrees is float;
     Celsius(:degrees);
@@ -2298,7 +2298,7 @@ unwrapping.
 Actions define behavior:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 total_cents() is int {
     digit * 100 + cents;
 }
@@ -2355,7 +2355,7 @@ Anonymous actions cannot be async; an action that awaits is a named `async` acti
 Explicit receiver result:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 touch() is Cash {
     self;
 }
@@ -2374,7 +2374,7 @@ Implicit final-expression results remain supported. The module entry point
 can return only an `int` in `0..255`; other actions follow their declared types.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 first_positive(values is @int) is int {
     for values -> value {
         if value > 0 { return value; }
@@ -2413,7 +2413,7 @@ pending meanwhile.
 `hidden` before an action keeps it out of the object's public contract:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Cash {
     has digit is int;
 
@@ -2464,7 +2464,7 @@ Actions overload by arity **and** parameter types. A variadic tail counts
 as one parameter, and `...int` is a different type from `int`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 print(value is int) is int { 1; }
 print(value is string) is int { 2; }
 print(value is any) is int { 3; }
@@ -2497,7 +2497,7 @@ Resolution:
    `f(xs is ...string)`; declare `f()` to give it a meaning.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 total(values is ...int) is int { 0; }
 total(a is int) is int { a; }      // total(1) — this one; total(), total(1, 2) — the tail
 ```
@@ -2510,7 +2510,7 @@ An action (or role signature) may declare one typed variadic tail after any
 fixed prefix:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 format(pattern is string, values is ...any) is string {
     let materialized is @any = values...;
     pattern;
@@ -2529,7 +2529,7 @@ format(pattern is string, values is ...any) is string {
   constructor:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let checked is @int = values...;
 
 for values... -> value {
@@ -2554,7 +2554,7 @@ spread of @any is not converted, so its elements must already be string`
 (#970).
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 out.writeln("count: ", 5, ", ready: ", true);       // count: 5, ready: true
 out.writeln(Formatted("{} version {}", id, id.version()));
 ```
@@ -2562,7 +2562,7 @@ out.writeln(Formatted("{} version {}", id, id.version()));
 `name...` accepts an array or a real variadic binding and expands one level:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let nums is @int = [1, 2, 3, 4, 5];
 let bytes = @byte(nums...);
 let framed = @byte(0, nums..., 255);
@@ -2592,7 +2592,7 @@ with the action name omitted. Its parameters are explicitly typed, and its
 result is mandatory, including `is void` for an effect-only action.
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let answer = () is int { 42; };
 let double = (value is int) is int { value * 2; };
 let add = (left is int, right is int) is int { left + right; };
@@ -2610,7 +2610,7 @@ the visible bindings referenced freely in the body, including nested actions.
 That environment makes anonymous actions lexical closures:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let make_adder is (int) is (int) is int = (amount is int) is (int) is int {
     (value is int) is int { value + amount; };
 };
@@ -2646,7 +2646,7 @@ values declared before them; use named object actions for recursion.
 The public type of an action value is its exact signature:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 () is int
 (int) is int
 (int, int) is int
@@ -2658,7 +2658,7 @@ an object or role action parameter, or a declared action result checks that
 signature:
 
 <!-- check: mixed id=apply -->
-```okkama
+```typescript okkama
 object Apply {
     has input is int;
     Apply(:input);
@@ -2681,7 +2681,7 @@ participate in overload selection; parameter/result variance is not added.
 Pass anonymous actions as ordinary arguments, including named arguments:
 
 <!-- check: mixed with=apply -->
-```okkama
+```typescript okkama
 Apply(input: 21).value(operation: (value is int) is int { value * 2; });
 ```
 
@@ -2717,7 +2717,7 @@ time the statement runs, the value is computed and stored in a hidden slot of
 immutable, so a value that depends only on them stays right:
 
 <!-- check: decls decl="role Source { items() is @int; }" -->
-```okkama
+```typescript okkama
 object Stats {
     has source is Source;
     Stats(:source);
@@ -2767,7 +2767,7 @@ the next call computes again.
 contracts can be sketched before every action is implemented (#1402):
 
 <!-- check: run -->
-```okkama
+```typescript okkama
 module shop;
 
 import "io/stdout" take Stdout;
@@ -2826,7 +2826,7 @@ Objects are immutable after construction. The *only* way to express a state
 change is a **successor action** — an action whose return type is `^Type`:
 
 <!-- check: decls id=bottle19 -->
-```okkama
+```typescript okkama
 enum BottleError is Error = (already_opened);
 
 object Bottle {
@@ -2865,7 +2865,7 @@ Semantics:
 because the caller would silently keep operating on stale state:
 
 <!-- check: error "Successor action result must be used" wrap=mixed with=bottle19 -->
-```okkama
+```typescript okkama
 let bottle = Bottle();
 bottle.open();               // error: successor result must be used
 let opened = bottle.open();
@@ -2875,7 +2875,7 @@ let saved = [opened];        // storing in an aggregate consumes it
 Successor actions chain, since each returns a real object:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let closed = Bottle().open().close();
 let saved = [closed];
 ```
@@ -2919,7 +2919,7 @@ These checks concern language-level consumption, not persistence or business
 usefulness; they do not forbid using an already consumed object again.
 
 <!-- check: decls exit=2 -->
-```okkama
+```typescript okkama
 object Counter {
     has n is int;
     Counter(:n);
@@ -2967,7 +2967,7 @@ actions call through `self`. It keeps the must-use obligation and cannot
 implement a role action:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object Door {
     has open is bool = false;
     Door();
@@ -2989,7 +2989,7 @@ headers gathered while reading. `reduce` covers most accumulations; where it
 reads badly, `cell::Cell` is the one explicit mutable container:
 
 <!-- check: body decl="object Item { Item(); price() is int { 3; } }" pre="let items = [Item(), Item()];" -->
-```okkama
+```typescript okkama
 import "cell" take Cell;
 
 let total = Cell(0);
@@ -3013,7 +3013,7 @@ total.value();
 ### 20.1 `destroy` blocks
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 object File {
     has path is string;
 
@@ -3051,7 +3051,7 @@ declares `async destroy` (#154). It is awaited where its owner's scope ends,
 in the same reverse order, also on `return` and on a failure:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 object Connection {
     has socket is Socket;
     Connection(:socket);
@@ -3173,7 +3173,7 @@ the runtime environment of its caller. The boundaries:
 So this fails — and that is the point:
 
 <!-- check: error "Undefined variable \"leaked\"" wrap=decls -->
-```okkama
+```typescript okkama
 object Reader {
     Reader() {}
 
@@ -3192,7 +3192,7 @@ Data crosses a declaration boundary only through explicit arguments,
 construction fields, and receiver fields. Pass what you need:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let amount = 42;
 Sink().push(amount);
 ```
@@ -3206,7 +3206,7 @@ Sink().push(amount);
 Roles are Okkama's contracts — nominal, explicit, and behavioral:
 
 <!-- check: decls id=package -->
-```okkama
+```typescript okkama
 role Package {
     open() is ^Package;
     close() is ^Package;
@@ -3217,7 +3217,7 @@ An object implements a role explicitly with `does` (multiple roles are
 comma-separated):
 
 <!-- check: decls with=package id=bottle22 -->
-```okkama
+```typescript okkama
 object Bottle does Package {
     has opened is bool = false;
 
@@ -3265,7 +3265,7 @@ A role type restricts what its holder can do, not only what is checked at the
 boundary:
 
 <!-- check: error "Role \"Presentation\" has no action \"id\"" wrap=mixed -->
-```okkama
+```typescript okkama
 role Presentation { label() is string; }
 
 object Customer does Presentation {
@@ -3334,7 +3334,7 @@ second the result:
 | `Negating<R>` | `negated() is R` | `-a` |
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 import "operators" take Adding, Subtracting;
 import "compare" take Comparing, Order;
 
@@ -3391,7 +3391,7 @@ Elegant Objects argues that an interface should ship its own fake so tests
 never build ad-hoc mocks. Okkama builds that into the role:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role Package {
     open() is ^Package;
 
@@ -3427,7 +3427,7 @@ construction its own state. Ordinary test objects use the same containers.
 Test blocks are declared at module, object, or role level:
 
 <!-- check: test wrap=decls with=package,bottle22 -->
-```okkama
+```typescript okkama
 test "open then close returns original" {
     let bottle = Bottle();
     test.is(bottle.open().close(), bottle);
@@ -3437,7 +3437,7 @@ test "open then close returns original" {
 Use explicit `async test` when the body needs `await`:
 
 <!-- check: test wrap=decls -->
-```okkama
+```typescript okkama
 object Worker {
     Worker();
     async value() is int { 7; }
@@ -3520,7 +3520,7 @@ an import in one file does not become visible to a test in another file.
 Every running test receives an automatic `test` binding—no import:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 test.ok(condition);
 test.is(actual, expected);
 test.isnt(actual, expected);
@@ -3558,7 +3558,7 @@ unless the block throws a `Type` (an error type, enum or role, as after
 `catch e is`), and its value is the caught error, for further checks:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let refused = test.throws(Refused) { Gate().check(0); };
 test.is(refused, Refused.because("non-positive"));
 ```
@@ -3570,7 +3570,7 @@ catch e is Refused { e; }`; another error still propagates and fails the test.
 report (#809):
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 test "postage at every boundary" {
     for cases -> row {
         test.case(row.name()) {
@@ -3599,7 +3599,7 @@ Checks beyond `test.ok`, `test.is` and `test.isnt` are objects from
 `testing/check`, each run with `.check()` inside a test:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 import "testing/check" take CloseTo, TextEquals;
 
 test "total" {
@@ -3618,7 +3618,7 @@ cannot run outside a running test.
 ## Chapter 24. Enums
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 enum Status = (ready, failed, done);
 ```
 
@@ -3633,7 +3633,7 @@ enum Status = (ready, failed, done);
 - Enum values work directly in `match` cases:
 
 <!-- check: body decl="enum Status = (ready, failed, done);" pre="let status = Status.done;" -->
-```okkama
+```typescript okkama
 match status {
     case Status.ready  { "go"; }
     case Status.failed { "stop"; }
@@ -3650,7 +3650,7 @@ A case may carry typed payload fields, given positionally in declaration order
 when constructing and matching:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 enum Reading<T> = (empty, value(item is T), pair(left is T, right is T));
 
 let reading = Reading.pair(20, 22);
@@ -3698,7 +3698,7 @@ omit the argument: `let name is Maybe<string> = Maybe.none;`. An empty
 string, zero, `false` and an empty collection are present values.
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 object User {
     User();
     name() is Maybe<string> { Maybe.some("Anton"); }
@@ -3727,7 +3727,7 @@ distinction must be explicit: `patch.name().fold() else "anonymous"`.
 The last expression of a block may omit `;`:
 
 <!-- check: decls exit=1 -->
-```okkama
+```typescript okkama
 main() is int { if true { 1 } else { 0 }; }
 ```
 
@@ -3744,7 +3744,7 @@ expressions. The formatter keeps the chosen spelling.
 statements; a compact case gives one expression as the case's value:
 
 <!-- check: body decl="enum Result = (success(value is string), failure(code is int), timeout);" pre="let result = Result.failure(7);\nlet option is Maybe<int> = Maybe.some(3);" -->
-```okkama
+```typescript okkama
 let message = match result {
     case Result.success(value): value;
     case Result.failure(code): "Error: " + code.string();
@@ -3758,7 +3758,7 @@ Both forms mix in one `match`, and `case _` is the remainder, another spelling
 of `else` (`case _: value;` or `case _ { … }`):
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let shown = match order.status() {
     case Status.paid(amount): "paid " + amount.string();
     case Status.refunded(amount) {
@@ -3795,7 +3795,7 @@ Chapter 16 of the Bible walks through enums with runnable programs.
 Objects and roles may declare ordered type parameters:
 
 <!-- check: decls id=box -->
-```okkama
+```typescript okkama
 object Box<T> {
     has value is T;
     Box(:value);
@@ -3847,7 +3847,7 @@ constructors both participate; variadic constructors run inference across
 prefix and tail):
 
 <!-- check: body with=box decl="object Bucket<T> { has values is @T; Bucket(:values); }" -->
-```okkama
+```typescript okkama
 let box = Box(value: 7);                      // Box<int>
 let bucket is Bucket<int> = Bucket(values: []); // target supplies T for []
 ```
@@ -3911,7 +3911,7 @@ successors, lifecycle bodies, typed variables, and imports.
 Role conformance is exact and substituted:
 
 <!-- check: decls with=box -->
-```okkama
+```typescript okkama
 object EchoBox<T> does Echo<T> {
     EchoBox();
     echo(value is T) is T { value; }
@@ -3929,7 +3929,7 @@ satisfies a signature written with `T`. Since a fake has no constructor
 arguments to infer from, a declared target supplies the specialization:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 let echo is Echo<int> = Echo.fake();
 ```
 
@@ -3944,7 +3944,7 @@ Without a target, fake construction fails rather than guessing.
 ### 26.1 Import forms
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 import "money";                         // a module money.ok of your own: money.Cash(...)
 import "money" take Cash;               // the bare name Cash
 import "io/stdout" as out;                // the module under out: out.Stdout()
@@ -4099,7 +4099,7 @@ sources; past a bound, the import that crosses it is a compile-time error.
 ### 26.3.1 Hidden declarations
 
 <!-- check: check -->
-```okkama
+```typescript okkama
 module payments v1.0.0;
 
 role Created { id() is string; }
@@ -4149,7 +4149,7 @@ the action inside its object (18.2): one meaning, not part of the public contrac
 ### 26.3.2 Module constants
 
 <!-- check: check -->
-```okkama
+```typescript okkama
 module settings v1.0.0;
 
 const LANG = "en";
@@ -4642,7 +4642,7 @@ resolves by RFC 3986, and `ParsedQuery(text).parameters()` reads a query. A URL
 is also built from its parts, and each change returns a new validated value:
 
 <!-- check: body decl="import \"url/value\" take UrlParts;\nimport \"url/query\" take QueryParameters, QueryParameter;" -->
-```okkama
+```typescript okkama
 let base = UrlParts(scheme: "https", host: Maybe.some("api.example.org"));
 let destination = base.joined("items", "tea/coffee").query_replaced(parameters:
     QueryParameters(QueryParameter(name: "q", value: "a+b & café")));
@@ -4656,7 +4656,7 @@ builds a URL this way). `http/cookie_jar` keeps cookies with
 an explicit clock and an explicit browsing context:
 
 <!-- check: run -->
-```okkama
+```typescript okkama
 module app v1.0.0;
 import "http/cookie_jar" take MemoryCookieJar;
 import "http/cookie_policy" take CookieContext;
@@ -4688,7 +4688,7 @@ The left-associative operator `<-` writes a byte source into a sink object.
 One nominal protocol, declared by the module `io/stream`, stands behind it:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 role ByteSource {
     bytes() is @byte;
 }
@@ -4705,7 +4705,7 @@ source, encoded strictly as UTF-8, and `@byte` is passed unchanged. There is no
 automatic `.string()` for `int`, `float`, `bool`, enums or other objects:
 
 <!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
-```okkama
+```typescript okkama
 let value is int = 42;
 out <- "value is " <- value.string() <- "\n";
 ```
@@ -4713,7 +4713,7 @@ out <- "value is " <- value.string() <- "\n";
 The result of an array expression may be spread on the right:
 
 <!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
-```okkama
+```typescript okkama
 out <- @string(1, 2, 3)... <- "\n"; // 123 and a newline
 ```
 
@@ -4726,7 +4726,7 @@ of the chain; the prefix already written stays. An awaited source is written as
 The chain is left-associative:
 
 <!-- check: body decl="import \"io/stdout\" take Stdout;" pre="let out = Stdout();" -->
-```okkama
+```typescript okkama
 out <- "hello" <- " world" <- "\n";
 ```
 
@@ -4745,7 +4745,7 @@ looser.
 A source of your own:
 
 <!-- check: decls decl="import \"io/stream\" take ByteSource;" -->
-```okkama
+```typescript okkama
 object Packet does ByteSource {
     has payload is @byte;
     Packet(:payload);
@@ -4760,7 +4760,7 @@ computes (26.3.2), not objects.
 
 The standard streams are ordinary objects:
 
-```okkama
+```typescript okkama
 module app v1.0.0;
 
 import "io/stdin" take Stdin, EndOfInput;
@@ -4806,7 +4806,7 @@ A runtime substrate module declares required host functions with `native` —
 module-scoped, explicitly typed, bodyless, semicolon-terminated:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 module runtime/time v1.0.0;
 
 native wall_clock() is int;
@@ -4834,7 +4834,7 @@ Expected host failures cross as a normalized value: a provider returns
 `operation` and raises it through the ordinary typed catchable channel:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 try {
     open(path, 1, 0);
 }
@@ -4890,7 +4890,7 @@ holds about sixty, one under each family of the standard library.
 Usage looks like any other import:
 
 <!-- check: decls -->
-```okkama
+```typescript okkama
 import "runtime/time" take monotonic_clock, sleep_nanoseconds;
 import "io/stdout" take Stdout;
 
@@ -4915,7 +4915,7 @@ leaking through, and runtime-owned resource lifecycles.
 everything inside, indented by nesting:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 import "debug/dumper" take Dumper;
 
 let values is @int = [1..10];
@@ -5044,7 +5044,7 @@ Where a comment belongs:
 - A comment that a blank line separates from everything documents nothing.
 
 <!-- check: check -->
-```okkama
+```typescript okkama
 module shop/cart v1.0.0;
 
 // A shopping cart: lines of goods and their total.
@@ -5113,7 +5113,7 @@ not run unless it has the explicit `okkama,run` tag.
 A runnable example needs an adjacent `output` fence with its exact stdout:
 
 <!-- check: run -->
-````okkama
+````typescript okkama
 module example;
 
 // ```okkama,run
@@ -5189,7 +5189,7 @@ Without inheritance, Okkama programs grow by **wrapping**. The idioms:
 Add behavior around an existing contract by holding it and re-exposing it:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 object StoredInvoice does PayableInvoice {
     has origin is PayableInvoice;
     has storage is InvoiceStorage;
@@ -5216,7 +5216,7 @@ object's successor becomes the wrapper's staged field update.
 An outer object exposes a state change by delegating and staging:
 
 <!-- check: decls with=package,bottle22 -->
-```okkama
+```typescript okkama
 object Water {
     has bottle is Package = Bottle();
 
@@ -5238,7 +5238,7 @@ Declare the failures of a component as one error enum, put the context into
 payloads, and catch the cases a caller can handle:
 
 <!-- check: mixed -->
-```okkama
+```typescript okkama
 enum CashError is Error = (invalid_cents(cents is int), negative(digit is int));
 
 object Cash {
@@ -5285,7 +5285,7 @@ guarded by status checks at runtime. In Okkama roles, successors, enums and
 `hidden` compose into a pattern where an invalid transition does not compile.
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 // 1. One role per state: a state exposes only what is valid in it.
 role Created    { id() is string; authorize(approve is bool) is Authorization; }
 role Authorized { id() is string; capture() is ^Captured; }
@@ -5364,7 +5364,7 @@ bindings give the same generic and native evidence. Runtime dispatch still uses
 the `array`/`map` category; this does not erase exact collection tags.
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 let ints = [1, 2, 3];                        // exact @int
 let rows = [[1, 2], [3, 4]];                 // exact @@int
 let names = ["first": "Ada", "last": "L"];   // exact %string:string
@@ -5417,7 +5417,7 @@ host engine objects and no capture globals visible to Okkama code — and the
 `regex/*` modules written in Okkama over those primitives:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 import "regex/pattern" take Regex, RegexFlag;
 
 let pattern = Regex("([a-z]+)");
@@ -5466,7 +5466,7 @@ An async action declares its eventual result `T`, while a call returns a lazy
 `Future<T>`:
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 async loaded(service is Service) is string {
     let prefix = "loaded: ";
     let value = await service.load();
@@ -5524,7 +5524,7 @@ other tasks run.
 process and returns `Future<T>`:
 
 <!-- check: decls decl="object Worker { has seed is int; Worker(:seed); work(input is int) is int { seed + input; } }" exit=42 -->
-```okkama
+```typescript okkama
 async main() is int {
     let first is Future<int> =
         spawn Worker(seed: 7).work(input: 13);
@@ -5580,7 +5580,7 @@ language. This is process isolation, not exposed POSIX `fork` semantics.
 state:
 
 <!-- check: body async -->
-```okkama
+```typescript okkama
 import "async/channel" take Channel, Sending, Receiving;
 
 let channel is Channel<int> = Channel(capacity: 16);
@@ -5627,7 +5627,7 @@ arithmetic is the library object `Decimal` from `math/decimal`, made from
 text or an integer, with explicit rounding from `math/rounding`:
 
 <!-- check: body -->
-```okkama
+```typescript okkama
 import "math/decimal" take Decimal;
 import "math/rounding" take Rounding;
 
@@ -5826,7 +5826,7 @@ mode. Native extensions (`--ext`) load trusted libraries through a C ABI.
 ## Appendix C. Quick Reference Card
 
 <!-- check: fragment -->
-```okkama
+```typescript okkama
 // ---- module shape ----
 module app v1.0.0;
 import "io/stdout" take Stdout;

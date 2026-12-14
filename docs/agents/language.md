@@ -28,7 +28,7 @@ written from habit fails:
 - **Resources are released by scope.** `destroy` runs when the owning scope
   ends, `defer` when the current block ends.
 
-```okkama,run
+```typescript okkama,run
 module hello;
 
 import "io/stdout" take Stdout;
@@ -56,7 +56,7 @@ A comment above the `module` line is not documentation. In a doc comment a fence
 `okkama` must compile, `okkama,run` runs and must print the `output` fence
 after it, and `okkama,ignore` is only shown; `okkama run -t` checks them.
 
-```okkama
+```typescript okkama
 module docs/price;
 
 // A price in whole cents.
@@ -97,7 +97,7 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 
 `byte` and `rat` have no literals: write `byte(255)`, `1 / 3`, `rat(1, 3)`.
 
-```okkama,run
+```typescript okkama,run
 module lexical;
 
 import "io/stdout" take Stdout;
@@ -141,7 +141,7 @@ There is no wildcard import, no re-export (a module exports only what it
 declares) and no import cycle. A std declaration can also be named in place
 by a `std.` path (`std` is reserved).
 
-```okkama,run
+```typescript okkama,run
 module modules;
 
 import "strings/buffer";
@@ -199,7 +199,7 @@ A constructor has the object's name; none is generated.
 - Constructors overload by parameter count and types. A call is positional
   or named, never mixed.
 
-```okkama,run
+```typescript okkama,run
 module cash;
 
 import "io/stdout" take Stdout;
@@ -238,7 +238,7 @@ true
 Objects compare **structurally**, field by field; there is no reference
 equality. Typical mistakes, each reported:
 
-```okkama,fail
+```typescript okkama,fail
 module mistakes;
 
 import "cell" take Cell;
@@ -284,7 +284,7 @@ for an action called for its effect. The value is the last expression.
   stack. An action whose every path calls itself is a compile error.
 - Returning the receiver is written `same() is Name { self; }`.
 
-```okkama,run
+```typescript okkama,run
 module actions;
 
 import "io/stdout" take Stdout;
@@ -331,7 +331,7 @@ body see its old values. The body's last expression is discarded.
 - A failing successor produces nothing; the receiver stays as it was.
 - Name it after the event (`ordered`), not as a setter; `with…` is rejected.
 
-```okkama,run
+```typescript okkama,run
 module tab;
 
 import "io/stdout" take Stdout;
@@ -365,7 +365,7 @@ main() is int {
 3 items, 60; still 0 items, 0
 ```
 
-```okkama,fail
+```typescript okkama,fail
 module unused;
 
 object Tab {
@@ -403,7 +403,7 @@ payloads that hold one. Compare what the role answers (`a.area() ==
 b.area()`) or a canonical value chosen for the purpose. A payload-free
 constructor on either side stays a tag test: `found == Maybe<Shape>.none`.
 
-```okkama,run
+```typescript okkama,run
 module roles;
 
 import "io/stdout" take Stdout;
@@ -445,7 +445,7 @@ Order`). An object has no operator it does not declare; `==` is always
 structural. The right operand has exactly the operand type of a declared
 role instance: it is not wrapped into a role or boxed into `any`.
 
-```okkama,run
+```typescript okkama,run
 module money;
 
 import "io/stdout" take Stdout;
@@ -472,7 +472,7 @@ main() is int {
 350 true
 ```
 
-```okkama,fail
+```typescript okkama,fail
 module nominal;
 
 role Labelled {
@@ -527,7 +527,7 @@ covered only by `_` or a name, a bool by `true` and `false`, an enum by its
 cases. A gap is named by a witness (`_` for an uncovered int, string or
 char), and a case earlier cases cover is an error:
 
-```okkama,run
+```typescript okkama,run
 module eval;
 
 import "io/stdout" take Stdout;
@@ -558,7 +558,7 @@ main() is int {
 7
 ```
 
-```okkama,fail
+```typescript okkama,fail
 module gaps;
 
 enum Pair = (both(first is Maybe<int>, second is int), none);
@@ -577,7 +577,7 @@ example.ok:9:14: semantic error: Unreachable case: earlier cases already cover P
 example.ok:7:5: semantic error: Non-exhaustive match: missing Pair.both(Maybe.none, _)
 ```
 
-```okkama,run
+```typescript okkama,run
 module enums;
 
 import "io/stdout" take Stdout;
@@ -624,7 +624,7 @@ rejected. Constants are public unless `hidden const`. There is no
 module-level `let`, static field or singleton: build shared objects in
 `main` and pass them in.
 
-```okkama,run
+```typescript okkama,run
 module limits;
 
 import "io/stdout" take Stdout;
@@ -651,7 +651,7 @@ action body, reads fields, `self`, constants and earlier `once let`s (no
 parameters), and must be free of effects (no clock, files, `Cell`, `await`).
 If it throws, the next call tries again; a successor computes its own.
 
-```okkama,run
+```typescript okkama,run
 module once;
 
 import "io/stdout" take Stdout;
@@ -692,7 +692,7 @@ arguments only.
 - A **bound action** `object.action` (without a call) carries its receiver;
   it is allowed only where its action type is written.
 
-```okkama,run
+```typescript okkama,run
 module closures;
 
 import "io/stdout" take Stdout;
@@ -749,7 +749,7 @@ main() is int {
 - State shared between tasks is `async/atomic`'s `Atomic<T>`; channels,
   events, locks and groups live under `async/`.
 
-```okkama,run
+```typescript okkama,run
 module bakery;
 
 import "io/stdout" take Stdout;
@@ -785,7 +785,7 @@ baking wheat
 rye bread, wheat bread
 ```
 
-```okkama,run
+```typescript okkama,run
 module exporter;
 
 import "io/stdout" take Stdout;
@@ -837,7 +837,7 @@ only, one per parameter) is what lets the body call `order` on a `T`; an
 unbounded `T` answers no action, not even `string()`. `Box<Square>` is not a
 `Box<Shape>`.
 
-```okkama,run
+```typescript okkama,run
 module generics;
 
 import "io/stdout" take Stdout;
@@ -886,7 +886,7 @@ block is a working implementation, made with `Role.fake()` in any build
 (tests and production code alike); its fields need defaults, and changing
 state lives in an `Atomic`.
 
-```okkama,test
+```typescript okkama,test
 module library;
 
 import "async/atomic" take Atomic;
@@ -941,7 +941,7 @@ A cap is a named, read-only view of computed fields that an object grants:
 `Object::Card`) and `card::name` reads a field. A cap body reads the owner's
 fields but has no `self` and calls no owner action. A cap has no equality.
 
-```okkama,run
+```typescript okkama,run
 module caps;
 
 import "io/stdout" take Stdout;
@@ -995,7 +995,7 @@ compile error everywhere, comparisons included.
 `string(x)`, `char(n)` and `rat(a, b)`. Text becomes a number through
 `strings/parse`: `Number(text).int()` is strict and throws `InvalidInteger`.
 
-```okkama,run
+```typescript okkama,run
 module numbers;
 
 import "io/stdout" take Stdout;
@@ -1044,7 +1044,7 @@ offers; it never widens or casts back. **Equality** is by value everywhere:
 Comparing two different concrete types is a compile error, not `false`.
 Roles do not compare, nor does anything that holds one (3.5).
 
-```okkama,fail
+```typescript okkama,fail
 module types;
 
 object Box<T> {
@@ -1113,7 +1113,7 @@ guard reads the subject itself: `case _ if n < 0`. A `match` used as a value,
 or over a variant, must cover every case or have a remainder; `true` and
 `false` cover a bool.
 
-```okkama,run
+```typescript okkama,run
 module choosing;
 
 import "io/stdout" take Stdout;
@@ -1172,7 +1172,7 @@ hold `next`/`last`, and `return` in one leaves the enclosing action. No
 other name is accepted. A functional call as a `for` source needs
 parentheses.
 
-```okkama,run
+```typescript okkama,run
 module loops;
 
 import "io/stdout" take Stdout;
@@ -1216,7 +1216,7 @@ a1 b2
 2 1 six at 2
 ```
 
-```okkama,fail
+```typescript okkama,fail
 module habits;
 
 main() is int {
@@ -1237,7 +1237,7 @@ example.ok:5:5: syntax error at "while": Okkama has no `while`: write `loop { la
 mutable container of synchronous code, never a field and never in async
 code; and `async/atomic.Atomic<T>` for state that objects or tasks share.
 
-```okkama,run
+```typescript okkama,run
 module cells;
 
 import "io/stdout" take Stdout;
@@ -1265,7 +1265,7 @@ an index or a key is lazy and has the payload's type; its right side may be
 `throw …` or `panic "…"`, never `return`, `next` or `last`. Fallbacks chain:
 `a else b else c`. Inside a branch of a compact `if`, write `(x else y)`.
 
-```okkama,run
+```typescript okkama,run
 module absence;
 
 import "io/stdout" take Stdout;
@@ -1335,7 +1335,7 @@ source: `Refused.short(50, 80)`. The built-in role `Error` is also done by
 - An error raised in a `catch` keeps the handled one as its cause in the
   report; a failure during cleanup is attached as a secondary.
 
-```okkama,run
+```typescript okkama,run
 module errors;
 
 import "io/stdout" take Stdout;
@@ -1393,7 +1393,7 @@ Stack trace (most recent call first):
   at main (errors.ok:32:5)
 ```
 
-```okkama,fail
+```typescript okkama,fail
 module catchall;
 
 main() is int {
@@ -1420,7 +1420,7 @@ error: `let x = ...;`, `book(...);`, `defer ...;`, a compact `if` branch
 of an expression statement: it may be left out before the block's `}` and is
 needed before another statement.
 
-```okkama,run
+```typescript okkama,run
 module shop;
 
 import "io/stdout" take Stdout;
@@ -1483,7 +1483,7 @@ unimplemented at "shop.ok" line 13
 unimplemented at "shop.ok" line 20
 ```
 
-```okkama,fail
+```typescript okkama,fail
 module stub;
 
 main() is int {
@@ -1531,7 +1531,7 @@ The rules follow objects, not names:
   `async destroy` may await and is owned only in async code. Std resources
   also offer an idempotent `close()` for early release.
 
-```okkama,run
+```typescript okkama,run
 module owners;
 
 import "io/stdout" take Stdout;
@@ -1594,7 +1594,7 @@ end of main
   `writeln(…)` take any number of values with `string()`, and the stream
   operator `Stdout() <- "text" <- endl`.
 
-```okkama
+```typescript okkama
 module tool;
 
 import "io/stdout" take Stdout, Stderr;

@@ -14,6 +14,57 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   in tests; its body is parsed and checked in every build, and a stub in it warns at every launch. A role without a
   `fake` block has none: `Role "Clock" has no fake`. Tests stay test-only.
 
+## [0.8.2] — 2026-12-14
+
+Fixes of the stable line, most of them found by applications written in Okkama (Renewal, RoomBook, TaskRunner).
+Nothing a program may write changes; one default behaves as it was documented to (`SqliteJournal.default_mode`).
+
+### Documentation
+
+- **web: the reference matches the code (#1504).** Route examples write parameters as `:id` (the `{id}` they showed
+  is a literal segment and never matched); `RequestJson.text()` and `get(name)` answer 422, as JSON reading
+  failures always do, not 400; a `RequestJsonOptional` is made by `optional(name)`; and `request.path().int()` says
+  that an `int` has no fixed width, so a store with 64-bit integers needs its own bound.
+- **fs: `FileEntry.stat()` says it follows a symbolic link (#1508)**, as it always did: a link to a file reads as the
+  file and a broken link is `FileError.not_found`; `SymbolicLink` reads the link itself. Its comment said the
+  opposite.
+- **SQLite concurrency in `okkama man db/sqlite` (#1505).** One user per connection (`DbBusy` at once, from any
+  task), SQLite's locks and the busy timeout, why a read transaction that then writes is refused at once, DEFERRED
+  against IMMEDIATE transactions (a pool begins DEFERRED ones), journal modes on an existing file, and the cleanup
+  pattern; which guarantee is Okkama's and which SQLite's. `DbBusy` and the `db/pool` transactions say the same.
+- **What a SQLite connection refuses, in `okkama man db/sqlite` (#1498).** The authorizer deliberately refuses
+  PRAGMA (also as a table-valued function), ATTACH and DETACH, BEGIN/COMMIT/END/ROLLBACK and
+  SAVEPOINT/RELEASE/ROLLBACK TO, with a `DbFailure` of kind permission, "SQLITE_23", "not authorized". The page
+  names the alternatives: `SqliteOptions` for connection settings, the transaction objects for transactions, and a
+  schema-version table of the application's own instead of `PRAGMA user_version`.
+
+### Fixed
+
+- **Binding the result of `Future.cancel()` is a semantic error, not an internal compiler error (#1506).** `cancel()`
+  produces no value: `let g = f.cancel();` now says `Expression does not produce a value` at its place, and the
+  reference shows `cancel() is void` (it showed `Future<T>`). The statement `f.cancel();` is unchanged.
+- **ISO and RFC 3339 parsing refuse an impossible date or time with their documented errors (#1497).**
+  `IsoText("2026-02-30").date()` threw the date's `InvalidDate` instead of `InvalidIsoDate`; `local_date_time()`
+  let `InvalidIsoDate` and `InvalidTimeOfDay` through instead of `InvalidIsoLocalDateTime`, and `Rfc3339` parsing
+  likewise. Each now throws its own error, with the calendar failure kept as its cause in the report.
+- **`SqliteJournal.default_mode` keeps the journal mode of an existing file (#1505).** It was documented to leave
+  the journal mode as SQLite has it, but a file connection set the rollback journal (DELETE): opening a WAL database
+  with `SqliteOptions()` turned it back into a rollback journal, and failed with busy while another connection had
+  it open in WAL. It now sets no mode: a new file still gets SQLite's DELETE journal, a memory database MEMORY, and
+  `delete_mode`, `wal` and `memory` still set theirs.
+- **An `Around` no longer hides a table's exceptions from its `ExceptionScope` (#1503).** In `web/routing`, a
+  table-level `ExceptionScope` stood outside the table's Arounds, and an `Around` answers every `Exception` from
+  further in with its problem reply, so adding even a pass-through `Around` disabled the table's mapping (a scope
+  that turned std's 422 into 400 answered 422). Now, at each level (the table, a `Scope`), the level's exception
+  scope stands inside its Arounds, nearer the endpoint: it sees the exception, and the Arounds see the reply it made,
+  the one the client gets. Levels still nest outer before inner, and Arounds keep their written order. The module
+  reference (`okkama man web/routing`), the `Surrounding` doc and Bible §24.6–24.7 state the order with an example.
+- `WebApplication.listen()` returns when SIGTERM or SIGINT finds a request still in flight after the drain's ten
+  seconds, as documented: the request is cut off and the program goes on. Before, the drain's `TimedOut` escaped
+  `listen()`, and with a request logger the cut-off request's cancellation was reported after `main` returned, so the
+  process ended with 1 (#1509).
+
+
 ## [0.8.1] — 2026-12-13
 
 The first fixes-only release of the stable line (0.8.x on `main`; new features go to the unstable 0.9 on `develop`,
@@ -6233,7 +6284,7 @@ documentation for all of std.
   - New module `web/around`: `AccessLog(out)` writes one line per request,
     `BearerAuth(token:)` lets through only `Authorization: Bearer <token>`.
 
-  ```okkama
+  ```typescript
   WebRoutes(
       Around(AccessLog(Stdout())),
       Resource("/notes", Get(notes.list), Post(notes.add)),
@@ -6250,7 +6301,7 @@ documentation for all of std.
   cookies by name and type; a missing or malformed value is a 400 that names
   it ("query parameter page must be an integer"):
 
-  ```okkama
+  ```typescript
   let id = request.path().int("id");
   let page = request.query().maybe("page").int() else 1;
   let trace = request.header().maybe("X-Request-Id").text() else "";
@@ -6276,7 +6327,7 @@ documentation for all of std.
   `delete`, `post`, `put`, `patch` and `response(request)` like
   `HttpClient`, and answers the same `ClientResponse`:
 
-  ```okkama
+  ```typescript
   let page = await WebTestClient(routes).get("/notes/7");
   test.is(page::Head::code, 200);
   test.is((await page.json()).text("title"), "Tea");
@@ -6295,7 +6346,7 @@ documentation for all of std.
   `WebSocketConnection` gained `next()` (none once the connection has
   closed), `send_text`, `send_bytes` and `send_json`, and a message `json()`:
 
-  ```okkama
+  ```typescript
   for await connection -> message {
       await connection.send_json(Json(JsonField("text", "you said: " + message.json().text("text"))));
   }
@@ -6959,7 +7010,7 @@ documentation for all of std.
 
     The TLS policy follows from `trust` and `protocols`.
 
-    ```okkama
+    ```typescript
     let client = HttpClient();
     let page = await client.get("https://example.com/");
     let created = await client.post(url: "https://api.example.com/orders", body: JsonBody(order));

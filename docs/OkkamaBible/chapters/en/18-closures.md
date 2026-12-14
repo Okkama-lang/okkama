@@ -25,7 +25,7 @@ This chapter covers the syntax and types of anonymous actions, captures, equalit
 An anonymous action uses the declaration syntax of a named action with the
 name left out:
 
-```okkama
+```typescript okkama
 () is int { 42; }
 (value is int) is int { value * 2; }
 (left is int, right is int) is int { left + right; }
@@ -40,7 +40,7 @@ group expressions, so `(value)` and `(a + b)` mean what they always did.
 
 The type of an anonymous action is its signature without the names:
 
-```okkama
+```typescript okkama
 () is int
 (int) is int
 (int, int) is string
@@ -428,7 +428,7 @@ A failure raised inside an anonymous action is reported like any other
 (Chapter 10). Here `main` hands a checking closure to `Runner.run`, which
 calls it:
 
-```okkama
+```typescript okkama
 module bible/closure_report v1.0.0;
 
 enum Bad is Error = (too_big(value is int));
