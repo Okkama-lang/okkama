@@ -19,6 +19,16 @@ the session's memory; older rulings live in the commits and tickets named.
   in the file). The okkama-docs design note `docs/std/db-sqlite.md` still says "verified DELETE journal for files";
   it predates this and the std docs are the contract.
 
+## web/routing: a level's exception scope stands inside its Arounds (#1503, 2026-12-14; owner)
+
+- Owner: a table-level `ExceptionScope` sees an exception before an `Around` in the same table turns it into a
+  reply. Chain per route, outer to inner: table Arounds (written order), table scope, then per `Scope` its Arounds
+  and its scope, then the `Resource`'s Arounds, then the endpoint. An Around sees the reply the scopes of its level
+  and the levels inside made. No API change.
+- Consequence kept (no API change possible): an Around of an inner level answers an Exception with its problem
+  reply before any outer level's scope sees it. Putting every scope inside every Around would need the chain to
+  carry Arounds and scopes apart, i.e. a change of the public `WebRouting.routes(prefix, scopes)`; owner's call.
+
 ## A directly constructed CancellationToken is never requested (#1481, 2026-12-13; settled by me)
 
 - std/async/cancellation.ok already declared the intended behaviour on the declarations: `CancellationToken()` is
