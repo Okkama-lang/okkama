@@ -46,6 +46,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   scope stands inside its Arounds, nearer the endpoint: it sees the exception, and the Arounds see the reply it made,
   the one the client gets. Levels still nest outer before inner, and Arounds keep their written order. The module
   reference (`okkama man web/routing`), the `Surrounding` doc and Bible §24.6–24.7 state the order with an example.
+- `WebApplication.listen()` returns when SIGTERM or SIGINT finds a request still in flight after the drain's ten
+  seconds, as documented: the request is cut off and the program goes on. Before, the drain's `TimedOut` escaped
+  `listen()`, and with a request logger the cut-off request's cancellation was reported after `main` returned, so the
+  process ended with 1 (#1509).
 
 
 ## [0.8.1] — 2026-12-13

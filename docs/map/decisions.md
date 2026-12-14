@@ -29,6 +29,17 @@ the session's memory; older rulings live in the commits and tickets named.
   reply before any outer level's scope sees it. Putting every scope inside every Around would need the chain to
   carry Arounds and scopes apart, i.e. a change of the public `WebRouting.routes(prefix, scopes)`; owner's call.
 
+## Running out of the shutdown drain is not a failure of listen() (#1509, 2026-12-14; settled by me)
+
+- `WebApplication.listen()`'s SIGTERM/SIGINT drain that runs out of its 10 seconds ends serving as a full drain
+  does: the requests still in flight are cancelled and settled with the server (ServerDrain's cleanup closes and
+  settles it), the logger drains, and `listen()` returns. Only the drain's `TimedOut` is absorbed, in the hidden
+  `AppStopping.drained`; other failures, cancellations of the caller and panics still propagate.
+  `HttpServer.drain(limit:)`, the public primitive, keeps throwing `TimedOut` when its limit runs out.
+- std code that catches `Error` around work that can be cancelled and rethrows it uses bare `throw;`: `throw e` of a
+  caught `Cancelled` is a new thrown failure, not a cancellation, and if no awaiter receives it (its awaiter was
+  cancelled itself) it is reported at the end of the program. The runtime rule is unchanged.
+
 ## A directly constructed CancellationToken is never requested (#1481, 2026-12-13; settled by me)
 
 - std/async/cancellation.ok already declared the intended behaviour on the declarations: `CancellationToken()` is
