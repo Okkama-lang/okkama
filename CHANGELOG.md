@@ -11,6 +11,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **Binding the result of `Future.cancel()` is a semantic error, not an internal compiler error (#1506).** `cancel()`
   produces no value: `let g = f.cancel();` now says `Expression does not produce a value` at its place, and the
   reference shows `cancel() is void` (it showed `Future<T>`). The statement `f.cancel();` is unchanged.
+- **ISO and RFC 3339 parsing refuse an impossible date or time with their documented errors (#1497).**
+  `IsoText("2026-02-30").date()` threw the date's `InvalidDate` instead of `InvalidIsoDate`; `local_date_time()`
+  let `InvalidIsoDate` and `InvalidTimeOfDay` through instead of `InvalidIsoLocalDateTime`, and `Rfc3339` parsing
+  likewise. Each now throws its own error, with the calendar failure kept as its cause in the report.
 
 ## [0.8.1] — 2026-12-13
 
