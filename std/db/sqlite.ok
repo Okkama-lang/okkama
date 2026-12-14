@@ -106,6 +106,34 @@ module db/sqlite v1.0.0;
 // connection. close() rolls back a transaction still open and revokes its rows,
 // statements and BLOBs; settled() waits until the worker has finished, so the
 // file is free when it returns. Defers run last first: close, then settled.
+//
+// # Statements a program may not run
+//
+// Okkama gives every connection an authorizer that refuses, on purpose, the
+// statements that would change the connection behind db/sqlite's back:
+//
+// - PRAGMA, also as a table-valued function (pragma_table_info);
+// - ATTACH and DETACH;
+// - transaction control: BEGIN, COMMIT, END and ROLLBACK;
+// - SAVEPOINT, RELEASE and ROLLBACK TO.
+//
+// None of them runs, in a script either: the statement fails with a DbFailure
+// of kind permission, code "SQLITE_23" and message "not authorized"; its
+// DbOperation is what was being done (preparing a query, executing, a script).
+// load_extension() is off as well. Instead:
+//
+// - the connection settings come from SqliteOptions: read-only, creating the
+//   file, foreign keys, the busy timeout and the journal mode;
+// - transactions come from transaction(options) or transaction(options, mode)
+//   and end with commit() or rollback(); there are no savepoints;
+// - a schema version lives in a table of the application's own, not in
+//   PRAGMA user_version.
+//
+// A schema version table:
+//
+//     await db.execution("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)");
+//     let version = (await db.query("SELECT coalesce(max(version), 0) AS v FROM schema_version").one()).int("v");
+//     await db.execution("INSERT INTO schema_version(version) VALUES (?)", DbInteger(version + 1));
 
 import "runtime/database" as sqlite;
 import "runtime/db" as native_db;
@@ -2607,4 +2635,100 @@ async test "default_mode keeps the journal of an existing file, WAL included" {
     rollback.close();
     await rollback.settled();
     test.is(scratch.journal(), "rollback");
+}
+
+hidden object SqliteRefusal {
+    has db is SqliteConnection;
+
+    SqliteRefusal(db is SqliteConnection) {
+        self.db = db;
+    }
+
+    // "refused" for the authorizer's refusal, else what happened.
+    async outcome(sql is string) is string {
+        try {
+            await db.execution(sql);
+            "ran";
+        }
+        catch DbFailure.detailed(kind, _, code, message) {
+            if kind == DbFailureKind.permission
+                && code == "SQLITE_23"
+                && message == "not authorized" {
+                "refused";
+            }
+            else {
+                code + " " + message;
+            }
+        };
+    }
+}
+
+async test "PRAGMA, ATTACH, DETACH, transaction control and savepoints are refused" {
+    let db = await SqliteMemory().connection();
+    defer await db.settled();
+    defer db.close();
+    let refusal = SqliteRefusal(db);
+    for [
+        "PRAGMA user_version",
+        "PRAGMA user_version = 3",
+        "PRAGMA journal_mode = wal",
+        "ATTACH DATABASE ':memory:' AS other",
+        "DETACH DATABASE other",
+        "BEGIN",
+        "BEGIN IMMEDIATE",
+        "COMMIT",
+        "END",
+        "ROLLBACK",
+        "SAVEPOINT step",
+        "RELEASE step",
+        "ROLLBACK TO step"
+    ] -> sql {
+        test.is(sql + ": " + await refusal.outcome(sql), sql + ": refused");
+    }
+    let listed = try {
+        await db.query("SELECT name FROM pragma_table_list").all(10);
+        "ran";
+    }
+    catch DbFailure.detailed(kind, _, code, _) {
+        if kind == DbFailureKind.permission && code == "SQLITE_23" {
+            "refused";
+        }
+        else {
+            code;
+        }
+    };
+    test.is(listed, "refused");
+    test.throws(DbFailure) {
+        await SqliteScript(
+            origin: db,
+            source: "CREATE TABLE t(x INTEGER); PRAGMA user_version = 2;"
+        )
+            .executions();
+    };
+}
+
+async test "a schema version lives in a table of the application's own" {
+    let db = await SqliteMemory().connection();
+    defer await db.settled();
+    defer db.close();
+    await db.execution("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)");
+    let version = (await db.query("SELECT coalesce(max(version), 0) AS v FROM schema_version")
+        .one())
+        .int("v");
+    test.is(version, 0);
+    let change = await db.transaction(
+        options: TransactionOptions(),
+        mode: SqliteTransactionMode.immediate
+    );
+    await change.execution("CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT)");
+    await change.execution(
+        "INSERT INTO schema_version(version) VALUES (?)",
+        DbInteger(version + 1)
+    );
+    await change.commit();
+    test.is(
+        (await db.query("SELECT coalesce(max(version), 0) AS v FROM schema_version").one())
+            .int("v"),
+        1
+    );
 }

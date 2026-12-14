@@ -20,6 +20,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   task), SQLite's locks and the busy timeout, why a read transaction that then writes is refused at once, DEFERRED
   against IMMEDIATE transactions (a pool begins DEFERRED ones), journal modes on an existing file, and the cleanup
   pattern; which guarantee is Okkama's and which SQLite's. `DbBusy` and the `db/pool` transactions say the same.
+- **What a SQLite connection refuses, in `okkama man db/sqlite` (#1498).** The authorizer deliberately refuses
+  PRAGMA (also as a table-valued function), ATTACH and DETACH, BEGIN/COMMIT/END/ROLLBACK and
+  SAVEPOINT/RELEASE/ROLLBACK TO, with a `DbFailure` of kind permission, "SQLITE_23", "not authorized". The page
+  names the alternatives: `SqliteOptions` for connection settings, the transaction objects for transactions, and a
+  schema-version table of the application's own instead of `PRAGMA user_version`.
 
 ## [0.8.1] — 2026-12-13
 
