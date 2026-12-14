@@ -1,6 +1,16 @@
 # State (update at the end of every task)
 
 
+## #1505 workstream A + #1498 — feature/1505 (2026-12-14, ready for review; base release/082)
+
+Worktree f1505, target t-1505. All five RoomBook observations reproduced on the tree (DbBusy on a shared connection,
+waiting within the busy timeout without blocking tasks, immediate refusal of a read-to-write upgrade, SQLITE_517 on a
+stale WAL snapshot, DEFERRED pooled transactions, default_mode leaving WAL). default_mode fixed to set no journal mode
+(std/db/sqlite.ok + native_sqlite.rs). Docs: db/sqlite module and declarations, DbBusy (db/error), db/pool
+"Transactions". Tests: 5 inline tests in std/db/sqlite.ok, native `sqlite_default_journal_keeps_the_mode_of_the_file`,
+OCS `L11.sqlite.default-journal-keeps-wal`. #1498: the authorizer's refusals and their alternatives documented in
+db/sqlite, inline test. Pooled IMMEDIATE transactions → #1510 (0.9).
+
 ## Release 0.8.1 (2026-12-13) — release/081
 
 The first fixes-only release of the stable line (#1493: 0.8.x on main, unstable 0.9 on develop). Fixes #1481

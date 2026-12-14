@@ -507,7 +507,13 @@ impl Engine {
             if seen != foreign {
                 return Err(self.raise("unsupported", "SQLITE_FOREIGN_KEYS"));
             }
+            // "default" (SqliteJournal.default_mode) sets nothing: a new file
+            // gets SQLite's rollback journal and an existing one keeps its
+            // mode, WAL included (#1505).
             let mode = self.options.journal.clone();
+            if mode == "default" {
+                return Ok(());
+            }
             let reply = self.rows_sql(&format!("PRAGMA journal_mode={mode}"), &[])?;
             let actual = self.fetch(reply.id.unwrap_or(0), 1)?;
             self.release(reply.id.unwrap_or(0))?;
@@ -2134,7 +2140,7 @@ impl Heap {
                     || path.contains(&0)
                     || busy.is_none()
                     || (read_only && create)
-                    || !matches!(journal.as_str(), "delete" | "wal" | "memory");
+                    || !matches!(journal.as_str(), "default" | "delete" | "wal" | "memory");
                 if invalid {
                     return Err(ProviderError::Native(fail(
                         n,
@@ -3247,6 +3253,42 @@ mod pool_tests {
         writer.close();
         other.close();
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// #1505: the "default" journal (SqliteJournal.default_mode) sets no
+    /// mode: a new file gets SQLite's rollback journal, and a WAL file stays
+    /// WAL, also while another connection has it open.
+    #[test]
+    fn sqlite_default_journal_keeps_the_mode_of_the_file() {
+        let pool = pool(4, Duration::from_secs(5));
+        let path = temporary("journal");
+        let with = |journal: &str| Options { journal: journal.into(), ..options(&path, true) };
+        let journal = |session: &Session| {
+            session.run(|engine| {
+                engine.authorizer.configuration.set(true);
+                let mode = engine.library.as_ref().expect("library").query_row("PRAGMA journal_mode", [], |row| row.get::<_, String>(0));
+                engine.authorizer.configuration.set(false);
+                mode.expect("journal mode")
+            })
+        };
+        let fresh = Session::open(pool, with("default"));
+        assert_eq!(journal(&fresh), "delete", "a new file gets SQLite's default journal");
+        fresh.close();
+        let wal = Session::open(pool, with("wal"));
+        assert_eq!(journal(&wal), "wal");
+        let beside = Session::open(pool, with("default"));
+        assert_eq!(journal(&beside), "wal", "default leaves an open WAL database in WAL");
+        beside.close();
+        wal.close();
+        let alone = Session::open(pool, with("default"));
+        assert_eq!(journal(&alone), "wal", "WAL is stored in the file");
+        alone.close();
+        let delete = Session::open(pool, with("delete"));
+        assert_eq!(journal(&delete), "delete", "an explicit mode still switches it");
+        delete.close();
+        for file in [path.clone(), format!("{path}-wal"), format!("{path}-shm")] {
+            let _ = std::fs::remove_file(file);
+        }
     }
 
     #[test]

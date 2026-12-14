@@ -15,6 +15,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **fs: `FileEntry.stat()` says it follows a symbolic link (#1508)**, as it always did: a link to a file reads as the
   file and a broken link is `FileError.not_found`; `SymbolicLink` reads the link itself. Its comment said the
   opposite.
+- **SQLite concurrency in `okkama man db/sqlite` (#1505).** One user per connection (`DbBusy` at once, from any
+  task), SQLite's locks and the busy timeout, why a read transaction that then writes is refused at once, DEFERRED
+  against IMMEDIATE transactions (a pool begins DEFERRED ones), journal modes on an existing file, and the cleanup
+  pattern; which guarantee is Okkama's and which SQLite's. `DbBusy` and the `db/pool` transactions say the same.
+- **What a SQLite connection refuses, in `okkama man db/sqlite` (#1498).** The authorizer deliberately refuses
+  PRAGMA (also as a table-valued function), ATTACH and DETACH, BEGIN/COMMIT/END/ROLLBACK and
+  SAVEPOINT/RELEASE/ROLLBACK TO, with a `DbFailure` of kind permission, "SQLITE_23", "not authorized". The page
+  names the alternatives: `SqliteOptions` for connection settings, the transaction objects for transactions, and a
+  schema-version table of the application's own instead of `PRAGMA user_version`.
 
 ### Fixed
 
@@ -25,6 +34,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `IsoText("2026-02-30").date()` threw the date's `InvalidDate` instead of `InvalidIsoDate`; `local_date_time()`
   let `InvalidIsoDate` and `InvalidTimeOfDay` through instead of `InvalidIsoLocalDateTime`, and `Rfc3339` parsing
   likewise. Each now throws its own error, with the calendar failure kept as its cause in the report.
+- **`SqliteJournal.default_mode` keeps the journal mode of an existing file (#1505).** It was documented to leave
+  the journal mode as SQLite has it, but a file connection set the rollback journal (DELETE): opening a WAL database
+  with `SqliteOptions()` turned it back into a rollback journal, and failed with busy while another connection had
+  it open in WAL. It now sets no mode: a new file still gets SQLite's DELETE journal, a memory database MEMORY, and
+  `delete_mode`, `wal` and `memory` still set theirs.
+
 
 ## [0.8.1] — 2026-12-13
 

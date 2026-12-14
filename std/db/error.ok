@@ -115,7 +115,10 @@ enum AffectedRowsUnknown is Error = (unknown);
 // The connection was used after close().
 enum DbClosed is Error = (closed);
 
-// The connection is busy with another operation.
+// The connection is in use: a transaction, rows or a BLOB of it are open, and
+// only they may use it until they end. Thrown at once, without waiting; give
+// each concurrent task a connection of its own. A lock held by another
+// connection is a DbFailure of kind busy instead.
 enum DbBusy is Error = (busy);
 
 // The transaction was used after commit or rollback.
