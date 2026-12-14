@@ -117,11 +117,11 @@ role WebRouting {
     slashes() is Maybe<http_routing.SlashPolicy>;
 }
 
-// A route for GET requests: `Get(path: "/notes/{id}", endpoint: notes.show)`.
+// A route for GET requests: `Get(path: "/notes/:id", endpoint: notes.show)`.
 object Get does WebRouting {
     has origin is MethodRoute;
 
-    // GET on path to endpoint; {name} parts of path become route parameters,
+    // GET on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Get(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -163,11 +163,11 @@ object Get does WebRouting {
     }
 }
 
-// A route for POST requests: `Post(path: "/notes/{id}", endpoint: notes.show)`.
+// A route for POST requests: `Post(path: "/notes/:id", endpoint: notes.show)`.
 object Post does WebRouting {
     has origin is MethodRoute;
 
-    // POST on path to endpoint; {name} parts of path become route parameters,
+    // POST on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Post(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -209,11 +209,11 @@ object Post does WebRouting {
     }
 }
 
-// A route for PUT requests: `Put(path: "/notes/{id}", endpoint: notes.show)`.
+// A route for PUT requests: `Put(path: "/notes/:id", endpoint: notes.show)`.
 object Put does WebRouting {
     has origin is MethodRoute;
 
-    // PUT on path to endpoint; {name} parts of path become route parameters,
+    // PUT on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Put(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -255,12 +255,12 @@ object Put does WebRouting {
     }
 }
 
-// A route for PATCH requests: `Patch(path: "/notes/{id}", endpoint:
+// A route for PATCH requests: `Patch(path: "/notes/:id", endpoint:
 // notes.show)`.
 object Patch does WebRouting {
     has origin is MethodRoute;
 
-    // PATCH on path to endpoint; {name} parts of path become route parameters,
+    // PATCH on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Patch(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -302,12 +302,12 @@ object Patch does WebRouting {
     }
 }
 
-// A route for DELETE requests: `Delete(path: "/notes/{id}", endpoint:
+// A route for DELETE requests: `Delete(path: "/notes/:id", endpoint:
 // notes.show)`.
 object Delete does WebRouting {
     has origin is MethodRoute;
 
-    // DELETE on path to endpoint; {name} parts of path become route parameters,
+    // DELETE on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Delete(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(

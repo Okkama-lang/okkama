@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Documentation
+
+- **web: the reference matches the code (#1504).** Route examples write parameters as `:id` (the `{id}` they showed
+  is a literal segment and never matched); `RequestJson.text()` and `get(name)` answer 422, as JSON reading
+  failures always do, not 400; a `RequestJsonOptional` is made by `optional(name)`; and `request.path().int()` says
+  that an `int` has no fixed width, so a store with 64-bit integers needs its own bound.
+
 ### Fixed
 
 - **Binding the result of `Future.cancel()` is a semantic error, not an internal compiler error (#1506).** `cancel()`
