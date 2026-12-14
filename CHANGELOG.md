@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **An `Around` no longer hides a table's exceptions from its `ExceptionScope` (#1503).** In `web/routing`, a
+  table-level `ExceptionScope` stood outside the table's Arounds, and an `Around` answers every `Exception` from
+  further in with its problem reply, so adding even a pass-through `Around` disabled the table's mapping (a scope
+  that turned std's 422 into 400 answered 422). Now, at each level (the table, a `Scope`), the level's exception
+  scope stands inside its Arounds, nearer the endpoint: it sees the exception, and the Arounds see the reply it made,
+  the one the client gets. Levels still nest outer before inner, and Arounds keep their written order. The module
+  reference (`okkama man web/routing`), the `Surrounding` doc and Bible §24.6–24.7 state the order with an example.
+
 ## [0.8.1] — 2026-12-13
 
 The first fixes-only release of the stable line (0.8.x on `main`; new features go to the unstable 0.9 on `develop`,

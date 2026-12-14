@@ -8,6 +8,13 @@ The first fixes-only release of the stable line (#1493: 0.8.x on main, unstable 
 case with an exit), #1489 (#[cold]), #1490 (trace line cut), #1492 (--stats hinted room); #1310 was already fixed in
 0.7.3. Docs: SDK 0.1.1 on crates.io, CHANGELOG 0.8.0 wording, Bible §16 (compact case), Book (trace cut). Local: OCS
 1843/1843 on both engines, t/, examples, micro, std tests, docs checks, Bible rebuilt.
+## #1503 — feature/1503 (2026-12-14, ready for review; base release/082 = main d65cba2df)
+
+Worktree f1503, target t-1503. std/web/routing.ok: at each level (table, Scope) the level's exception scope now
+stands inside its Arounds (`WebRouteTable.routes`, `Scope.routes`), so a table scope sees exceptions even with an
+Around in the table; levels still nest outer before inner. Module header, `Surrounding` doc, Bible §24.6–24.7 EN/RU
+rewritten; three inline tests. Left for the owner: an Around of an inner level still answers before an outer level's
+scope (decisions.md, #1503).
 ## #1481 — feature/1481 (2026-12-13, ready for review; base release/081 = main 8ff446cee)
 
 Worktree f1481, target t-1481. `CancellationToken()` built directly no longer fails the run: the runtime's `TokenNew`
