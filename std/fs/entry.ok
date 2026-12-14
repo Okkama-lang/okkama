@@ -53,8 +53,11 @@ object FileEntry {
         }
     }
 
-    // Its metadata, without following a link; FileError.not_found when nothing
-    // is there.
+    // Its metadata. A symbolic link is followed: a link to a file reads as the
+    // file, a link to a directory as the directory, and a link whose target is
+    // gone is FileError.not_found, as a path with nothing there is (#1508).
+    // SymbolicLink (fs/link) reads the link itself; a DirectoryEntry's stat()
+    // never follows one.
     stat() is FileStat {
         try {
             FileStatFromMap(origin: stat(path_encode(origin.string()))).stat();

@@ -12,6 +12,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   is a literal segment and never matched); `RequestJson.text()` and `get(name)` answer 422, as JSON reading
   failures always do, not 400; a `RequestJsonOptional` is made by `optional(name)`; and `request.path().int()` says
   that an `int` has no fixed width, so a store with 64-bit integers needs its own bound.
+- **fs: `FileEntry.stat()` says it follows a symbolic link (#1508)**, as it always did: a link to a file reads as the
+  file and a broken link is `FileError.not_found`; `SymbolicLink` reads the link itself. Its comment said the
+  opposite.
 
 ### Fixed
 

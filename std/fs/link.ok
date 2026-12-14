@@ -5,6 +5,7 @@ import "fs/entry" take FileEntry;
 import "fs/file" take File, FileMode;
 import "fs/error" take FileError, FileFailure;
 import "fs/path" take Path;
+import "fs/stat" take FileKind;
 import "fs/temp" take TemporaryDirectory;
 import "runtime/fs" take path_encode, path_decode, lstat, unlink, link, symlink, readlink;
 
@@ -151,6 +152,33 @@ test "a symbolic link stores its target as given; a broken one still exists" {
     catch FileError.not_symbolic_link(failed) {
         failed == current.path().string();
     });
+    scratch.close();
+}
+
+// #1508: FileEntry.stat() reads through a link; SymbolicLink reads the link itself.
+test "a file entry's stat follows a symbolic link; a broken one is not found" {
+    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-link-stat-test-");
+    let root = scratch.path();
+    let target = scratch.file();
+    let to_file = SymbolicLink(path: root.child("to-file"));
+    to_file.create(Path(target.path().name()));
+    test.is(FileEntry(path: root.child("to-file")).stat()::Shape::kind, FileKind.file);
+    let to_directory = SymbolicLink(path: root.child("to-directory"));
+    to_directory.create(Path("."));
+    test.is(FileEntry(path: root.child("to-directory")).stat()::Shape::kind, FileKind.directory);
+    let broken = SymbolicLink(path: root.child("broken"));
+    broken.create(Path("nothing-here"));
+    test.ok(broken.existence());
+    test.ok(try {
+        FileEntry(path: root.child("broken")).stat();
+        false;
+    }
+    catch FileError.not_found(failed) {
+        true;
+    });
+    to_file.remove();
+    to_directory.remove();
+    broken.remove();
     scratch.close();
 }
 
