@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **Binding the result of `Future.cancel()` is a semantic error, not an internal compiler error (#1506).** `cancel()`
+  produces no value: `let g = f.cancel();` now says `Expression does not produce a value` at its place, and the
+  reference shows `cancel() is void` (it showed `Future<T>`). The statement `f.cancel();` is unchanged.
+
 ## [0.8.1] — 2026-12-13
 
 The first fixes-only release of the stable line (0.8.x on `main`; new features go to the unstable 0.9 on `develop`,
