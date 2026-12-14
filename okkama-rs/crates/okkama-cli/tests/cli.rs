@@ -2586,7 +2586,7 @@ fn man_lists_the_actions_of_a_builtin_type() {
     assert!(page.contains("With a block:\n") && page.contains("    find() -> item { … }"), "{page}");
     assert_eq!(stdout(&man(&["@Reading"])), page);
     assert_eq!(stdout(&man(&["map"])), stdout(&man(&["%K:V"])));
-    assert!(stdout(&man(&["Future"])).contains("    cancel() is Future<T>"));
+    assert!(stdout(&man(&["Future"])).contains("    cancel() is void"));
     let one = stdout(&man(&["string", "slice"]));
     assert!(one.contains("slice(from is int, to is int) is string") && !one.contains("length()"), "{one}");
     let output = man(&["string", "size"]);

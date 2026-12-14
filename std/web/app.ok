@@ -59,11 +59,12 @@ import "crypto/x509/trust" take PemTrustStore;
 // listen() serves until SIGTERM or SIGINT: then the server stops accepting,
 // gives the requests in flight 10 seconds to finish, closes, and listen()
 // drains its logger (StderrLogs waits at most two seconds) and returns. A
-// second signal ends the process at once. The address is an IP literal; no
-// name resolution happens here. server() binds and returns the std
-// HttpServer without serving, for callers that own the lifetime themselves:
-// port 0 picks a free port, local_endpoint() reports it, and server.drain(limit:)
-// drains it.
+// request still in flight after the 10 seconds is cut off (a logger logs it
+// as dropped), and listen() returns all the same. A second signal ends the
+// process at once. The address is an IP literal; no name resolution happens
+// here. server() binds and returns the std HttpServer without serving, for
+// callers that own the lifetime themselves: port 0 picks a free port,
+// local_endpoint() reports it, and server.drain(limit:) drains it.
 
 // A route table served on an address and port. Pass logger: to log every
 // request, including 404s and fallbacks; the default logs nothing. The line
@@ -188,7 +189,10 @@ object WebApplication does Handling {
         }
         catch failure is Error {
             watcher.failed(failure);
-            throw failure;
+            // The failure itself goes on, not a new throw of it: a handler a
+            // drain cancels stays a cancellation the server settles, never a
+            // failure left for the end of the program (#1509).
+            throw;
         };
     }
 
@@ -401,7 +405,10 @@ hidden object AppLogging {
 // comes as soon as the port accepts is not missed. On the signal the server
 // stops accepting, the requests in flight get 10 seconds, and the server
 // closes, which ends serve(); a second signal ends the process at once.
-// close() gives the signals their earlier actions back if none came.
+// Running out of the 10 seconds is how such a drain ends, not a failure: the
+// requests still in flight are cancelled and settled with the server, and
+// serving ends as after a full drain (#1509). close() gives the signals their
+// earlier actions back if none came.
 hidden object AppStopping {
     has interruption is Interruption;
     has signals is FutureGroup<CaughtSignal>;
@@ -426,7 +433,10 @@ hidden object AppStopping {
 
     async drained(server is HttpServer) is bool {
         await signals.wait();
-        await server.drain(limit: Duration(seconds: 10.rat()));
+        try {
+            await server.drain(limit: Duration(seconds: 10.rat()));
+        }
+        catch e is TimedOut {}
         true;
     }
 

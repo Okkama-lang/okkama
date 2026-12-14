@@ -107,7 +107,9 @@ object WebRequest {
 
     // Route parameters by name, read in the json style (#79):
     // request.path().int("id"). A malformed value is 400; a name the route's
-    // pattern does not declare is a server bug, MissingRouteParameter.
+    // pattern does not declare is a server bug, MissingRouteParameter. An int
+    // has no fixed width, so "9223372036854775808" reads as that number: bound
+    // it yourself before it reaches a store with 64-bit integers, such as SQLite.
     path() is RequestValues {
         PathValues(details.parameters());
     }
@@ -677,7 +679,7 @@ object RequestJson {
         origin.pointer();
     }
 
-    // This string; a 400 reply when it is not one.
+    // This string; a 422 reply when it is not one.
     text() is string {
         try {
             origin.text();
@@ -781,7 +783,7 @@ object RequestJson {
         }
     }
 
-    // The member called name; a 400 reply when absent.
+    // The member called name; a 422 reply when absent.
     get(name is string) is RequestJson {
         try {
             RequestJson(origin.get(name));
@@ -837,7 +839,7 @@ object RequestJson {
 object RequestJsonOptional {
     has origin is JsonMaybeReader;
 
-    // Made by RequestJson.maybe(name); not constructed directly.
+    // Made by RequestJson.optional(name); not constructed directly.
     RequestJsonOptional(origin is JsonMaybeReader) {
         self.origin = origin;
     }

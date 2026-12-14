@@ -1,6 +1,24 @@
 # State (update at the end of every task)
 
 
+
+## Release 0.8.2 (2026-12-14) — release/082
+
+Fixes of the stable line found by Renewal, RoomBook and TaskRunner: #1506 (Future.cancel() binding ICE → void),
+#1497 (ISO/RFC 3339 errors), #1509 (listen() drain deadline, logged Cancelled after main), #1503 (exception scope
+inside its level's Arounds; cross-level follow-up #1512 in 0.9), #1505 A (SqliteJournal.default_mode keeps WAL;
+SQLite concurrency docs), #1498 (authorizer docs), #1504 (web docs), #1508 (FileEntry.stat follows links). Local:
+OCS 1844/1844 on both engines, crate tests incl. signals, t/, examples, micro, std tests, docs, Bible rebuilt.
+## #1505 workstream A + #1498 — feature/1505 (2026-12-14, ready for review; base release/082)
+
+Worktree f1505, target t-1505. All five RoomBook observations reproduced on the tree (DbBusy on a shared connection,
+waiting within the busy timeout without blocking tasks, immediate refusal of a read-to-write upgrade, SQLITE_517 on a
+stale WAL snapshot, DEFERRED pooled transactions, default_mode leaving WAL). default_mode fixed to set no journal mode
+(std/db/sqlite.ok + native_sqlite.rs). Docs: db/sqlite module and declarations, DbBusy (db/error), db/pool
+"Transactions". Tests: 5 inline tests in std/db/sqlite.ok, native `sqlite_default_journal_keeps_the_mode_of_the_file`,
+OCS `L11.sqlite.default-journal-keeps-wal`. #1498: the authorizer's refusals and their alternatives documented in
+db/sqlite, inline test. Pooled IMMEDIATE transactions → #1510 (0.9).
+
 ## Release 0.8.1 (2026-12-13) — release/081
 
 The first fixes-only release of the stable line (#1493: 0.8.x on main, unstable 0.9 on develop). Fixes #1481
@@ -8,6 +26,27 @@ The first fixes-only release of the stable line (#1493: 0.8.x on main, unstable 
 case with an exit), #1489 (#[cold]), #1490 (trace line cut), #1492 (--stats hinted room); #1310 was already fixed in
 0.7.3. Docs: SDK 0.1.1 on crates.io, CHANGELOG 0.8.0 wording, Bible §16 (compact case), Book (trace cut). Local: OCS
 1843/1843 on both engines, t/, examples, micro, std tests, docs checks, Bible rebuilt.
+## #1503 — feature/1503 (2026-12-14, ready for review; base release/082 = main d65cba2df)
+
+Worktree f1503, target t-1503. std/web/routing.ok: at each level (table, Scope) the level's exception scope now
+stands inside its Arounds (`WebRouteTable.routes`, `Scope.routes`), so a table scope sees exceptions even with an
+Around in the table; levels still nest outer before inner. Module header, `Surrounding` doc, Bible §24.6–24.7 EN/RU
+rewritten; three inline tests. Left for the owner: an Around of an inner level still answers before an outer level's
+scope (decisions.md, #1503).
+
+## #1509 — feature/1509 (2026-12-14, ready for review; base release/082 = main d65cba2df)
+
+Worktree f1509, target t-1509. `WebApplication.listen()` returns when the SIGTERM drain runs out of its 10 seconds
+with a request still in flight, with or without a logger (std/web/app.ok only). Two causes:
+`AppStopping.drained` let `TimedOut` from `server.drain(limit:)` (ServerDrain's `Within`) reach `close()`'s
+`draining.wait()`, out of `listen()`; and `WebApplication.handling` (logger on) rethrew the cut-off handler's
+`Cancelled` by value (`throw failure`), a new thrown failure, not a cancellation: the peer's own await ended as its
+cancellation, nobody received the handler's failure, and the end of the program reported it (exit 1). Now
+`catch e is TimedOut {}` in `drained` and a bare `throw;`. `HttpServer.drain(limit:)` still throws `TimedOut`
+(public contract unchanged). Tests: okkama-cli tests/signals.rs + tests/signals/drain.ok (nothing in flight,
+finished during the drain, cut off at the deadline; source and bytecode, JIT and interpreter, with and without
+the logger). No OCS case: the behaviour needs a process signal.
+
 ## #1481 — feature/1481 (2026-12-13, ready for review; base release/081 = main 8ff446cee)
 
 Worktree f1481, target t-1481. `CancellationToken()` built directly no longer fails the run: the runtime's `TokenNew`

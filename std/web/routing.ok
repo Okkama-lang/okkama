@@ -66,12 +66,34 @@ import "web/exception" take Exception, ProblemReply;
 // is "" (the scope or resource itself, only inside one) or starts with "/". The
 // full pattern is the concatenation of prefixes and the route path.
 //
-// Around a route run the exception scopes and the Arounds of the table, the
-// Scopes and the Resource it stands in: outer before inner, and within one of
-// them in the order they are written. An ExceptionScope translates the errors
-// it knows into replies; unknown errors propagate to the next outer scope.
-// After all of them, the framework itself answers: a thrown Exception becomes
-// its problem reply. Request bodies are read through web/request.RequestJson,
+// Around a route run the Arounds and the exception scopes of the levels it
+// stands in: the table, each Scope, the Resource. The levels nest outer before
+// inner. Within one level its Arounds come first, in the order they are
+// written, and its exception scope stands inside them, nearer the endpoint
+// (#1503):
+//
+//     WebRoutes(AppErrors(),
+//         Around(AccessLog(Stdout())),
+//         Around(Metrics()),
+//         Scope("/api", ApiErrors(),
+//             Around(BearerAuth(token: secret)),
+//             Get(path: "/notes", endpoint: notes.list),
+//         ),
+//     )
+//
+// A request to /api/notes passes AccessLog, Metrics, AppErrors, BearerAuth,
+// ApiErrors and reaches notes.list. What notes.list throws meets ApiErrors
+// first. An ExceptionScope translates the errors it knows into replies; unknown
+// errors propagate outwards. At each Around, an Exception still thrown becomes
+// its problem reply, so an Around sees the reply the scopes of its own level
+// and of the levels inside made: the reply the client gets. Adding an Around
+// to a level does not take the exceptions away from that level's scope. A
+// scope of an outer level sees the exceptions of an inner level only while no
+// Around of the inner level stands between them: above, an Exception that
+// ApiErrors does not know reaches AppErrors as BearerAuth's problem reply. Put
+// a mapping on the level of the Arounds it must stand inside, or deeper. An
+// Exception thrown past every scope and Around, or by the outermost Around,
+// gets its problem reply from the framework itself. Request bodies are read through web/request.RequestJson,
 // which raises its own 422 Exception; JSON errors from server-side data are not
 // translated. Any other error propagates to the std HttpServer, which answers
 // 500 without a body; cancellation and timeouts keep their std meaning.
@@ -86,7 +108,9 @@ role ExceptionScope {
 // authentication, headers for every reply. around() gets the request and the
 // rest of the chain as inner. It may answer by itself without calling inner,
 // as a refused login does, or call inner and work with its reply. An Exception
-// thrown further in reaches it as its problem reply; other errors pass through.
+// thrown further in reaches it as a reply: the one an exception scope of its
+// level, or of a level inside, made for it, or else its problem reply, so it
+// sees what the client gets (#1503). Other errors pass through.
 //
 // request.route() tells it which route matched (#1268), so one Around at the
 // top of the table can label metrics and logs by route:
@@ -117,11 +141,11 @@ role WebRouting {
     slashes() is Maybe<http_routing.SlashPolicy>;
 }
 
-// A route for GET requests: `Get(path: "/notes/{id}", endpoint: notes.show)`.
+// A route for GET requests: `Get(path: "/notes/:id", endpoint: notes.show)`.
 object Get does WebRouting {
     has origin is MethodRoute;
 
-    // GET on path to endpoint; {name} parts of path become route parameters,
+    // GET on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Get(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -163,11 +187,11 @@ object Get does WebRouting {
     }
 }
 
-// A route for POST requests: `Post(path: "/notes/{id}", endpoint: notes.show)`.
+// A route for POST requests: `Post(path: "/notes/:id", endpoint: notes.show)`.
 object Post does WebRouting {
     has origin is MethodRoute;
 
-    // POST on path to endpoint; {name} parts of path become route parameters,
+    // POST on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Post(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -209,11 +233,11 @@ object Post does WebRouting {
     }
 }
 
-// A route for PUT requests: `Put(path: "/notes/{id}", endpoint: notes.show)`.
+// A route for PUT requests: `Put(path: "/notes/:id", endpoint: notes.show)`.
 object Put does WebRouting {
     has origin is MethodRoute;
 
-    // PUT on path to endpoint; {name} parts of path become route parameters,
+    // PUT on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Put(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -255,12 +279,12 @@ object Put does WebRouting {
     }
 }
 
-// A route for PATCH requests: `Patch(path: "/notes/{id}", endpoint:
+// A route for PATCH requests: `Patch(path: "/notes/:id", endpoint:
 // notes.show)`.
 object Patch does WebRouting {
     has origin is MethodRoute;
 
-    // PATCH on path to endpoint; {name} parts of path become route parameters,
+    // PATCH on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Patch(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -302,12 +326,12 @@ object Patch does WebRouting {
     }
 }
 
-// A route for DELETE requests: `Delete(path: "/notes/{id}", endpoint:
+// A route for DELETE requests: `Delete(path: "/notes/:id", endpoint:
 // notes.show)`.
 object Delete does WebRouting {
     has origin is MethodRoute;
 
-    // DELETE on path to endpoint; {name} parts of path become route parameters,
+    // DELETE on path to endpoint; :name parts of path become route parameters (*name the rest),
     // and name lets WebLinks build the path.
     Delete(path is string, endpoint is async (WebRequest) is Responding, name is string = "") {
         origin = MethodRoute(
@@ -721,7 +745,8 @@ object Scope does WebRouting {
                     "Slashes belongs to WebRoutes, not to the scope " + prefix
                 );
         }
-        let inner = scopes + own + WebArounds(routings).scopes();
+        // This level's exception scopes stand inside its Arounds (#1503).
+        let inner = scopes + WebArounds(routings).scopes() + own;
         let empty is @http_routing.Route = [];
         routings.reduce(empty) -> all, routing {
             all + routing.routes(outer + prefix, inner);
@@ -893,7 +918,8 @@ hidden object WebRouteTable {
     // The routes are compiled once, and once more when some are named: then
     // every endpoint's chain starts with the table's links (#106).
     routes() is http_routing.Routes {
-        let plain = scopes + WebArounds(routings).scopes();
+        // The table's exception scopes stand inside its Arounds (#1503).
+        let plain = WebArounds(routings).scopes() + scopes;
         let first = self.compiled(plain);
         let named = first.filter() -> route {
             route.name() != "";
@@ -1863,4 +1889,184 @@ async test "a Surrounding wraps the endpoint, and an ExceptionScope answers what
     );
     test.is(await table.answer(Method.get, "/boom"), "409");
     test.is(trace.value().join(" "), "log> <log 409");
+}
+
+// Throws Exception.status(code), or an error the framework does not know.
+hidden object ThrowingProbe {
+    has code is int;
+
+    ThrowingProbe(code is int) {
+        self.code = code;
+    }
+
+    async answer(request is WebRequest) is Responding {
+        throw Exception.status(code, "thrown " + code.string());
+    }
+
+    async broken(request is WebRequest) is Responding {
+        throw InvalidWebRoute.because("broken");
+    }
+}
+
+// Writes what it saw into the trace and turns the Exception with status from
+// into to: a reply, or, when rethrows, an Exception again. Others pass on.
+hidden object StatusRemap does ExceptionScope {
+    has name is string;
+    has from is int;
+    has to is int;
+    has trace is Atomic<@string>;
+    has rethrows is bool;
+
+    StatusRemap(
+        name is string,
+        from is int,
+        to is int,
+        trace is Atomic<@string>,
+        rethrows is bool = false
+    ) {
+        self.name = name;
+        self.from = from;
+        self.to = to;
+        self.trace = trace;
+        self.rethrows = rethrows;
+    }
+
+    async scoped(
+        request is WebRequest,
+        endpoint is async (WebRequest) is Responding
+    ) is Responding {
+        let answer is Responding = try {
+            await endpoint(request);
+        }
+        catch Exception.status(code, detail) {
+            trace.replace(trace.value() + [name + " " + code.string()]);
+            if code != from {
+                throw;
+            }
+            if rethrows {
+                throw Exception.status(to, detail);
+            }
+            ProblemReply(status: StatusCode(to).status(), detail: detail);
+        };
+        answer;
+    }
+}
+
+async test "a table's exception scope sees an exception before the table's Arounds (#1503)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let invalid = ThrowingProbe(422);
+    let bare = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Get(path: "/rooms", endpoint: invalid.answer)
+        )
+    );
+    test.is(await bare.answer(Method.get, "/rooms"), "400");
+    test.is(trace.value().join(" "), "table 422");
+    trace.replace(empty);
+    // A pass-through Around in the same table neither hides the exception
+    // from the scope nor sees anything but the translated reply.
+    let wrapped = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Around(TraceAround(name: "log", trace: trace)),
+            Get(path: "/rooms", endpoint: invalid.answer)
+        )
+    );
+    test.is(await wrapped.answer(Method.get, "/rooms"), "400");
+    test.is(trace.value().join(" "), "log> table 422 <log 400");
+    trace.replace(empty);
+    let nested = RoutingDispatch(
+        WebRoutes(
+            Around(TraceAround(name: "log", trace: trace)),
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 422, to: 400, trace: trace),
+                Get(path: "/rooms", endpoint: invalid.answer)
+            )
+        )
+    );
+    test.is(await nested.answer(Method.get, "/api/rooms"), "400");
+    test.is(trace.value().join(" "), "log> api 422 <log 400");
+    trace.replace(empty);
+    // The same holds inside a Scope that has an Around of its own.
+    let guarded = RoutingDispatch(
+        WebRoutes(
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 422, to: 400, trace: trace),
+                Around(TraceAround(name: "auth", trace: trace)),
+                Get(path: "/rooms", endpoint: invalid.answer)
+            )
+        )
+    );
+    test.is(await guarded.answer(Method.get, "/api/rooms"), "400");
+    test.is(trace.value().join(" "), "auth> api 422 <auth 400");
+}
+
+async test "errors a scope does not know pass it on their way out (#1503)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let taken = ThrowingProbe(409);
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Around(TraceAround(name: "log", trace: trace)),
+            Get(path: "/taken", endpoint: taken.answer),
+            Get(path: "/broken", endpoint: taken.broken)
+        )
+    );
+    test.is(await table.answer(Method.get, "/taken"), "409");
+    test.is(trace.value().join(" "), "log> table 409 <log 409");
+    trace.replace(empty);
+    let propagated = try {
+        await table.answer(Method.get, "/broken");
+        false;
+    }
+    catch failure is InvalidWebRoute {
+        failure == InvalidWebRoute.because("broken");
+    };
+    test.ok(propagated);
+    test.is(trace.value().join(" "), "log>");
+}
+
+async test "Arounds and exception scopes keep their written order, level by level (#1503)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let teapot = ThrowingProbe(418);
+    let invalid = ThrowingProbe(422);
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Around(TraceAround(name: "a", trace: trace)),
+            Around(TraceAround(name: "b", trace: trace)),
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 409, to: 422, trace: trace, rethrows: true),
+                Scope(
+                    "/v1",
+                    StatusRemap(name: "v1", from: 418, to: 409, trace: trace, rethrows: true),
+                    Get(path: "/x", endpoint: teapot.answer)
+                )
+            ),
+            Scope(
+                "/admin",
+                Around(TraceAround(name: "c", trace: trace)),
+                Get(path: "/y", endpoint: invalid.answer)
+            )
+        )
+    );
+    // Inner scope first, each passing its translation outwards; the Arounds
+    // see the final reply.
+    test.is(await table.answer(Method.get, "/api/v1/x"), "400");
+    test.is(trace.value().join(" "), "a> b> v1 418 api 409 table 422 <b 400 <a 400");
+    trace.replace(empty);
+    // An Around of an inner level answers the exception before an outer
+    // level's scope: the table's scope sees c's problem reply.
+    test.is(await table.answer(Method.get, "/admin/y"), "422");
+    test.is(trace.value().join(" "), "a> b> c> <c 422 <b 422 <a 422");
 }

@@ -10,16 +10,130 @@ module db/sqlite v1.0.0;
 //     let change = await db.transaction(options: TransactionOptions(), mode: SqliteTransactionMode.immediate);
 //
 // By default a file is created when missing, foreign keys are on, there is no
-// busy timeout and the journal mode is SQLite's own. A connection is also a
-// DbConnection, so portable code and pools (through SqliteConnector or
-// SqliteAcquiring) take it. The work runs on a native worker; calls never block
-// the event loop. BLOB streaming, scripts and backups are in the submodules.
+// busy timeout and the journal mode is the one the file already has. A
+// connection is also a DbConnection, so portable code and pools (through
+// SqliteConnector or SqliteAcquiring) take it. The work runs on a native
+// worker; calls never block the event loop. BLOB streaming, scripts and backups
+// are in the submodules.
 //
 // A refusal is a DbFailure with SQLite's extended result code ("SQLITE_1",
 // "SQLITE_2067") and SQLite's own message ("no such table: notes"). Plain
 // SQLITE_ERROR covers many failures, so its kind follows the message: a
 // statement that does not compile is syntax, a limit is resource, an integer
 // overflow is data, the rest unexpected.
+//
+// # One connection, one user at a time
+//
+// A SqliteConnection is one SQLite connection with a worker thread of its own.
+// Okkama runs its requests one after another and gives it one user at a time:
+// while a transaction is open, only that transaction may use the connection,
+// and while rows or a BLOB are open, nothing else runs on it. A call that
+// breaks this, from any task, throws DbBusy.busy without waiting for the
+// transaction or the rows to end. That is Okkama's rule, not a lock of
+// SQLite's. Tasks that work at the same time need a connection each: open one
+// per task or per operation, or lease them from a DbPool.
+//
+// # Locks and the busy timeout
+//
+// Everything about two connections to the same file comes from SQLite: many
+// connections may read, one may write at a time. When another connection holds
+// a lock a statement needs, SQLite answers SQLITE_BUSY ("SQLITE_5", or
+// "SQLITE_517" for a stale WAL snapshot), and the statement throws a DbFailure
+// of kind busy. That is not DbBusy, which only ever means the same connection
+// is in use.
+//
+// The busy timeout (busy_timeout in SqliteOptions, 0 by default) is SQLite's
+// busy handler: SQLite retries a lock for up to that long before it answers
+// SQLITE_BUSY. The connection's worker thread does the waiting; the awaiting
+// task is suspended and every other task keeps running. With 0, a locked
+// database is refused at once.
+//
+// SQLite does not always wait. A transaction that has read and then writes
+// must turn its read lock into the write lock. If another connection holds the
+// write lock, or has committed since the read (the WAL snapshot is then
+// stale), SQLite refuses at once and ignores the busy timeout: waiting could
+// deadlock, or could not help. Running the statement again does not help
+// either; roll back and run the whole transaction again, or begin it
+// IMMEDIATE.
+//
+// # Deferred and IMMEDIATE transactions
+//
+// transaction(options) begins a DEFERRED transaction, as the portable roles
+// require: it locks nothing until its first read, and takes the write lock at
+// its first write. transaction(options, mode) chooses the mode:
+// SqliteTransactionMode.immediate takes the write lock at BEGIN, waiting for
+// it within the busy timeout, so a transaction that reads, checks and then
+// writes cannot fail on the upgrade; exclusive takes it the same way and, with
+// a rollback journal, keeps readers out as well. SqliteTransactions gives
+// transactions of one mode on a connection.
+//
+//     let change = await db.transaction(options: TransactionOptions(), mode: SqliteTransactionMode.immediate);
+//
+// Everything that sees only DbConnection or DbPreparedOpening, so a DbPool or
+// DbPreparedPool over SqliteConnector or SqliteAcquiring, begins DEFERRED
+// transactions. For IMMEDIATE ones, use a SqliteConnection of your own.
+//
+// # Journal mode
+//
+// SqliteJournal picks the journal when a connection opens. wal, delete_mode
+// and memory set that mode (SQLite's journal_mode), and the opening fails with
+// "SQLITE_JOURNAL" when SQLite does not take it. default_mode sets nothing: a
+// new file gets SQLite's rollback journal (DELETE), an existing file keeps the
+// mode it has, and a memory database uses MEMORY.
+//
+// WAL is stored in the database file (SQLite): once a file is in WAL mode,
+// every connection uses WAL until one sets another mode, and SQLite can only
+// leave WAL while no other connection has the file open. So opening a WAL file
+// with delete_mode turns it back into a rollback journal, or fails with busy
+// while another connection has it open. Give every connection of a WAL
+// database wal or default_mode.
+//
+// # Cleanup
+//
+//     let db = await SqliteDatabase(path: Path("app.db"), options: SqliteOptions()).connection();
+//     defer await db.settled();
+//     defer db.close();
+//     let change = await db.transaction(options: TransactionOptions(), mode: SqliteTransactionMode.immediate);
+//     try {
+//         await change.execution("INSERT INTO notes(title) VALUES (?)", DbText("hello"));
+//         await change.commit();
+//     }
+//     catch failure is DbFailure {
+//         await change.rollback();
+//     }
+//
+// End every transaction with commit or rollback before the next use of its
+// connection. close() rolls back a transaction still open and revokes its rows,
+// statements and BLOBs; settled() waits until the worker has finished, so the
+// file is free when it returns. Defers run last first: close, then settled.
+//
+// # Statements a program may not run
+//
+// Okkama gives every connection an authorizer that refuses, on purpose, the
+// statements that would change the connection behind db/sqlite's back:
+//
+// - PRAGMA, also as a table-valued function (pragma_table_info);
+// - ATTACH and DETACH;
+// - transaction control: BEGIN, COMMIT, END and ROLLBACK;
+// - SAVEPOINT, RELEASE and ROLLBACK TO.
+//
+// None of them runs, in a script either: the statement fails with a DbFailure
+// of kind permission, code "SQLITE_23" and message "not authorized"; its
+// DbOperation is what was being done (preparing a query, executing, a script).
+// load_extension() is off as well. Instead:
+//
+// - the connection settings come from SqliteOptions: read-only, creating the
+//   file, foreign keys, the busy timeout and the journal mode;
+// - transactions come from transaction(options) or transaction(options, mode)
+//   and end with commit() or rollback(); there are no savepoints;
+// - a schema version lives in a table of the application's own, not in
+//   PRAGMA user_version.
+//
+// A schema version table:
+//
+//     await db.execution("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)");
+//     let version = (await db.query("SELECT coalesce(max(version), 0) AS v FROM schema_version").one()).int("v");
+//     await db.execution("INSERT INTO schema_version(version) VALUES (?)", DbInteger(version + 1));
 
 import "runtime/database" as sqlite;
 import "runtime/db" as native_db;
@@ -58,9 +172,13 @@ import "db/sqlite/script" take SqliteScript;
 import "db/sqlite/backup" take SqliteBackup;
 import "fs/temp" take TemporaryDirectory;
 import "fs/directory" take Directory;
-import "time/clock" take SystemClock;
+import "time/clock" take SystemClock, MonotonicInstant;
+import "fs/file" take File;
+import "db/pool" take DbPreparedPool, PoolOptions;
 
-// The journal mode; default_mode leaves SQLite's.
+// The journal mode a connection sets when it opens: default_mode sets none (a
+// new file gets SQLite's rollback journal, an existing file keeps its mode, WAL
+// included); delete_mode, wal and memory set that mode.
 enum SqliteJournal = (default_mode, delete_mode, wal, memory);
 
 // How a SQLite database is opened.
@@ -100,7 +218,9 @@ object SqliteOptions {
         self.journal = journal;
     }
 
-    // How long to wait for a lock held by another connection.
+    // How long SQLite waits for a lock held by another connection before it
+    // answers busy (SQLITE_BUSY). A read transaction that turns into a write one
+    // is refused at once instead; see the module.
     busy_timeout() is Duration {
         busy;
     }
@@ -180,6 +300,7 @@ object SqliteMemory {
 
 // Explicit adapter preserves concrete SQLite acquisition for backend-specific
 // collaborators while giving a pool only the portable connection capability.
+// Transactions through it are DEFERRED.
 object SqliteConnector does DbConnecting {
     has origin is SqliteDatabase;
 
@@ -194,7 +315,8 @@ object SqliteConnector does DbConnecting {
     }
 }
 
-// A SQLite database as a DbAcquiring, for prepared pools.
+// A SQLite database as a DbAcquiring, for prepared pools. Transactions through
+// it are DEFERRED.
 object SqliteAcquiring does DbAcquiring {
     has origin is SqliteDatabase;
 
@@ -232,7 +354,7 @@ object SqliteOpening {
                     "memory";
                 }
                 else {
-                    "delete";
+                    "default";
                 }
             }
             case SqliteJournal.delete_mode {
@@ -335,7 +457,9 @@ hidden object SqliteTaskCleanup<T> {
     }
 }
 
-// A connection to a SQLite database.
+// A connection to a SQLite database. One user at a time: while a transaction,
+// rows or a BLOB of it are open, any other call throws DbBusy.busy at once, so
+// concurrent tasks need a connection each.
 object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedOpening,
     SqliteBlobOpening, SqliteScripting, SqliteBackupMaking, Closing {
     has origin is SqliteSession;
@@ -355,7 +479,9 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
         await self.origin.rows(origin);
     }
 
-    // Begins a deferred transaction.
+    // Begins a DEFERRED transaction: the write lock comes with its first write,
+    // and is refused at once (busy) when it has read and another connection
+    // writes meanwhile.
     async transaction(options is TransactionOptions) is Transaction {
         await origin.begin(options, SqliteTransactionMode.deferred);
     }
@@ -365,7 +491,7 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
         await origin.prepare(text);
     }
 
-    // Begins a transaction that can prepare statements.
+    // Begins a DEFERRED transaction that can prepare statements.
     async prepared_transaction(options is TransactionOptions) is DbPreparedTransaction {
         let transaction = await origin.begin(options, SqliteTransactionMode.deferred);
         DbPreparedTransaction(origin: transaction, preparation: transaction);
@@ -417,7 +543,8 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
         origin.close();
     }
 
-    // Begins a transaction in mode.
+    // Begins a transaction in mode; immediate waits within the busy timeout for
+    // the write lock at BEGIN.
     async transaction(
         options is TransactionOptions,
         mode is SqliteTransactionMode
@@ -1581,7 +1708,9 @@ hidden object SqliteNativeError {
 // Options that cannot be used together.
 enum InvalidSqliteOptions is Error = (invalid);
 
-// BEGIN DEFERRED, IMMEDIATE or EXCLUSIVE.
+// BEGIN DEFERRED (locks at the first read or write), IMMEDIATE (the write lock
+// at BEGIN) or EXCLUSIVE (IMMEDIATE that also keeps readers out of a rollback
+// journal).
 enum SqliteTransactionMode = (deferred, immediate, exclusive);
 
 hidden object SqliteOrigin {
@@ -1599,7 +1728,8 @@ hidden object SqliteOrigin {
     }
 }
 
-// Transactions of one mode on a connection.
+// Transactions of one mode on a connection:
+// SqliteTransactions(db, SqliteTransactionMode.immediate).
 object SqliteTransactions {
     has origin is SqliteOrigin;
     has mode is SqliteTransactionMode;
@@ -2237,4 +2367,368 @@ async test "the opening, acquiring and transaction objects of a memory database"
     acquired.connection().close();
     await acquired.connection().settled();
     scratch.close();
+}
+
+// A file database for the lock and journal tests (#1505).
+hidden object SqliteLockScratch {
+    has directory is TemporaryDirectory;
+
+    SqliteLockScratch() {
+        directory = TemporaryDirectory(
+            parent: Directory(path: Path(".")),
+            prefix: "db-sqlite-test-"
+        );
+    }
+
+    database(journal is SqliteJournal, busy_ms is int) is SqliteDatabase {
+        SqliteDatabase(
+            path: directory.path().child("locks.db"),
+            options: SqliteOptions(
+                read_only: false,
+                create: true,
+                foreign_keys: true,
+                busy_timeout: Duration(seconds: rat(busy_ms, 1000)),
+                journal: journal
+            )
+        );
+    }
+
+    async created(journal is SqliteJournal) is void {
+        let setup = await self.database(journal, 0).connection();
+        defer await setup.settled();
+        defer setup.close();
+        await setup.execution("CREATE TABLE t(x INTEGER)");
+        await setup.execution("INSERT INTO t(x) VALUES (1)");
+    }
+
+    // The outcome of one INSERT on a new connection of database.
+    async written(database is SqliteDatabase) is string {
+        let other = await database.connection();
+        defer await other.settled();
+        defer other.close();
+        try {
+            await other.execution("INSERT INTO t(x) VALUES (2)");
+            "written";
+        }
+        catch DbFailure.detailed(kind, _, code, _) {
+            if kind == DbFailureKind.busy {
+                "busy " + code;
+            }
+            else {
+                "not busy " + code;
+            }
+        };
+    }
+
+    // The journal in the file header: bytes 18 and 19 are 2 in WAL mode, 1
+    // with a rollback journal.
+    journal() is string {
+        let file = File(path: directory.path().child("locks.db"));
+        defer file.close();
+        let header = file.binary().bytes(20);
+        if header[18].int() == 2 && header[19].int() == 2 {
+            "wal";
+        }
+        else {
+            "rollback";
+        }
+    }
+
+    close() is void {
+        directory.close();
+    }
+}
+
+// One INSERT on a new connection and the moment it was written.
+hidden object SqliteLockWaiter {
+    has scratch is SqliteLockScratch;
+    has database is SqliteDatabase;
+    has clock is SystemClock;
+
+    SqliteLockWaiter(
+        scratch is SqliteLockScratch,
+        database is SqliteDatabase,
+        clock is SystemClock
+    ) {
+        self.scratch = scratch;
+        self.database = database;
+        self.clock = clock;
+    }
+
+    async written_at() is MonotonicInstant {
+        confirm (await scratch.written(database)) == "written" else panic "not written";
+        clock.monotonic_instant();
+    }
+}
+
+hidden object SqliteSecondUser {
+    has connection is SqliteConnection;
+
+    SqliteSecondUser(connection is SqliteConnection) {
+        self.connection = connection;
+    }
+
+    async outcome() is string {
+        try {
+            await connection.execution("INSERT INTO t(x) VALUES (3)");
+            "ran";
+        }
+        catch e is DbBusy {
+            "DbBusy";
+        };
+    }
+}
+
+async test "a connection has one user at a time: another task gets DbBusy at once" {
+    let db = await SqliteMemory().connection();
+    defer await db.settled();
+    defer db.close();
+    await db.execution("CREATE TABLE t(x INTEGER)");
+    let change = await db.transaction(TransactionOptions());
+    let second = SqliteSecondUser(db);
+    let use is async () is string = second.outcome;
+    let other = spawn use();
+    test.is(await other, "DbBusy");
+    test.throws(DbBusy) {
+        await db.transaction(TransactionOptions());
+    };
+    await change.commit();
+    test.is(await SqliteSecondUser(db).outcome(), "ran");
+}
+
+async test "another connection waits for the write lock within the busy timeout" {
+    let scratch = SqliteLockScratch();
+    defer scratch.close();
+    await scratch.created(SqliteJournal.wal);
+    let clock = SystemClock();
+    let holder = await scratch.database(SqliteJournal.wal, 0).connection();
+    defer await holder.settled();
+    defer holder.close();
+    let change = await holder.transaction(
+        options: TransactionOptions(),
+        mode: SqliteTransactionMode.immediate
+    );
+    test.is(await scratch.written(scratch.database(SqliteJournal.wal, 0)), "busy SQLITE_5");
+    let patient = SqliteLockWaiter(scratch, scratch.database(SqliteJournal.wal, 10000), clock);
+    let wait is async () is MonotonicInstant = patient.written_at;
+    let waiting = spawn wait();
+    // Other tasks keep running while it waits.
+    for 0..10 -> tick {
+        await clock.wait(Duration(seconds: rat(10, 1000)));
+    }
+    let committed = clock.monotonic_instant();
+    await change.commit();
+    test.ok(await waiting >= committed);
+}
+
+async test "a read transaction that then writes is refused at once, despite the busy timeout" {
+    let scratch = SqliteLockScratch();
+    defer scratch.close();
+    await scratch.created(SqliteJournal.wal);
+    let holder = await scratch.database(SqliteJournal.wal, 0).connection();
+    defer await holder.settled();
+    defer holder.close();
+    let patient = await scratch.database(SqliteJournal.wal, 10000).connection();
+    defer await patient.settled();
+    defer patient.close();
+    let read = await patient.transaction(TransactionOptions());
+    await read.query("SELECT count(*) AS n FROM t").one();
+    let hold = await holder.transaction(
+        options: TransactionOptions(),
+        mode: SqliteTransactionMode.immediate
+    );
+    let clock = SystemClock();
+    let before = clock.monotonic_instant();
+    let refused = try {
+        await read.execution("INSERT INTO t(x) VALUES (4)");
+        "written";
+    }
+    catch DbFailure.detailed(kind, _, code, _) {
+        if kind == DbFailureKind.busy {
+            "busy " + code;
+        }
+        else {
+            "not busy " + code;
+        }
+    };
+    test.is(refused, "busy SQLITE_5");
+    test.ok(clock.monotonic_instant().minus(before)::Span::seconds < 5.rat());
+    await read.rollback();
+    await hold.commit();
+
+    let stale = await patient.transaction(TransactionOptions());
+    await stale.query("SELECT count(*) AS n FROM t").one();
+    await holder.execution("INSERT INTO t(x) VALUES (5)");
+    let outdated = try {
+        await stale.execution("INSERT INTO t(x) VALUES (6)");
+        "written";
+    }
+    catch DbFailure.detailed(kind, _, code, _) {
+        if kind == DbFailureKind.busy {
+            "busy " + code;
+        }
+        else {
+            "not busy " + code;
+        }
+    };
+    test.is(outdated, "busy SQLITE_517");
+    await stale.rollback();
+
+    let queued = await patient.transaction(
+        options: TransactionOptions(),
+        mode: SqliteTransactionMode.immediate
+    );
+    await queued.query("SELECT count(*) AS n FROM t").one();
+    await queued.execution("INSERT INTO t(x) VALUES (7)");
+    await queued.commit();
+    test.is((await patient.query("SELECT count(*) AS n FROM t").one()).int("n"), 3);
+}
+
+async test "a pooled SQLite transaction is DEFERRED" {
+    let scratch = SqliteLockScratch();
+    defer scratch.close();
+    await scratch.created(SqliteJournal.wal);
+    let pool = DbPreparedPool(
+        SqliteAcquiring(scratch.database(SqliteJournal.wal, 0)),
+        PoolOptions(
+            minimum: 0,
+            maximum: 1,
+            idle_timeout: Duration(seconds: 0.rat()),
+            lifetime: Duration(seconds: 0.rat()),
+            acquisition_timeout: Duration(seconds: 5.rat())
+        ),
+        SystemClock()
+    );
+    defer await pool.settled();
+    defer pool.close();
+    let lease = await pool.connection();
+    defer lease.close();
+    let change = await lease.prepared_transaction(TransactionOptions());
+    test.is(await scratch.written(scratch.database(SqliteJournal.wal, 0)), "written");
+    await change.execution("INSERT INTO t(x) VALUES (8)");
+    test.is(await scratch.written(scratch.database(SqliteJournal.wal, 0)), "busy SQLITE_5");
+    await change.rollback();
+}
+
+async test "default_mode keeps the journal of an existing file, WAL included" {
+    let scratch = SqliteLockScratch();
+    defer scratch.close();
+    await scratch.created(SqliteJournal.default_mode);
+    test.is(scratch.journal(), "rollback");
+    let wal = await scratch.database(SqliteJournal.wal, 0).connection();
+    test.is(scratch.journal(), "wal");
+    let beside = await scratch.database(SqliteJournal.default_mode, 0).connection();
+    test.is((await beside.query("SELECT count(*) AS n FROM t").one()).int("n"), 1);
+    beside.close();
+    await beside.settled();
+    wal.close();
+    await wal.settled();
+    let plain = await SqliteDatabase(
+        path: Path(scratch.database(SqliteJournal.wal, 0).path().string()),
+        options: SqliteOptions()
+    ).connection();
+    await plain.execution("INSERT INTO t(x) VALUES (9)");
+    plain.close();
+    await plain.settled();
+    test.is(scratch.journal(), "wal");
+    let rollback = await scratch.database(SqliteJournal.delete_mode, 0).connection();
+    rollback.close();
+    await rollback.settled();
+    test.is(scratch.journal(), "rollback");
+}
+
+hidden object SqliteRefusal {
+    has db is SqliteConnection;
+
+    SqliteRefusal(db is SqliteConnection) {
+        self.db = db;
+    }
+
+    // "refused" for the authorizer's refusal, else what happened.
+    async outcome(sql is string) is string {
+        try {
+            await db.execution(sql);
+            "ran";
+        }
+        catch DbFailure.detailed(kind, _, code, message) {
+            if kind == DbFailureKind.permission
+                && code == "SQLITE_23"
+                && message == "not authorized" {
+                "refused";
+            }
+            else {
+                code + " " + message;
+            }
+        };
+    }
+}
+
+async test "PRAGMA, ATTACH, DETACH, transaction control and savepoints are refused" {
+    let db = await SqliteMemory().connection();
+    defer await db.settled();
+    defer db.close();
+    let refusal = SqliteRefusal(db);
+    for [
+        "PRAGMA user_version",
+        "PRAGMA user_version = 3",
+        "PRAGMA journal_mode = wal",
+        "ATTACH DATABASE ':memory:' AS other",
+        "DETACH DATABASE other",
+        "BEGIN",
+        "BEGIN IMMEDIATE",
+        "COMMIT",
+        "END",
+        "ROLLBACK",
+        "SAVEPOINT step",
+        "RELEASE step",
+        "ROLLBACK TO step"
+    ] -> sql {
+        test.is(sql + ": " + await refusal.outcome(sql), sql + ": refused");
+    }
+    let listed = try {
+        await db.query("SELECT name FROM pragma_table_list").all(10);
+        "ran";
+    }
+    catch DbFailure.detailed(kind, _, code, _) {
+        if kind == DbFailureKind.permission && code == "SQLITE_23" {
+            "refused";
+        }
+        else {
+            code;
+        }
+    };
+    test.is(listed, "refused");
+    test.throws(DbFailure) {
+        await SqliteScript(
+            origin: db,
+            source: "CREATE TABLE t(x INTEGER); PRAGMA user_version = 2;"
+        )
+            .executions();
+    };
+}
+
+async test "a schema version lives in a table of the application's own" {
+    let db = await SqliteMemory().connection();
+    defer await db.settled();
+    defer db.close();
+    await db.execution("CREATE TABLE IF NOT EXISTS schema_version(version INTEGER NOT NULL)");
+    let version = (await db.query("SELECT coalesce(max(version), 0) AS v FROM schema_version")
+        .one())
+        .int("v");
+    test.is(version, 0);
+    let change = await db.transaction(
+        options: TransactionOptions(),
+        mode: SqliteTransactionMode.immediate
+    );
+    await change.execution("CREATE TABLE notes(id INTEGER PRIMARY KEY, title TEXT)");
+    await change.execution(
+        "INSERT INTO schema_version(version) VALUES (?)",
+        DbInteger(version + 1)
+    );
+    await change.commit();
+    test.is(
+        (await db.query("SELECT coalesce(max(version), 0) AS v FROM schema_version").one())
+            .int("v"),
+        1
+    );
 }

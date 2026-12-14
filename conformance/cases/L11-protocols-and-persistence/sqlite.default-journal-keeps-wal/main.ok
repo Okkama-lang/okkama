@@ -1,0 +1,93 @@
+module app v1.0.0;
+
+// #1505: SqliteJournal.default_mode sets no journal mode, so a WAL database
+// opened with SqliteOptions() stays in WAL, also while another connection has
+// it open; delete_mode still switches it back to a rollback journal.
+
+import "io/stdout" take Stdout;
+import "db/sqlite" take SqliteDatabase, SqliteOptions, SqliteJournal;
+import "fs/temp" take TemporaryDirectory;
+import "fs/path" take Path;
+import "fs/file" take File;
+import "time/duration" take Duration;
+
+// The journal in the file header: bytes 18 and 19 are 2 in WAL mode, 1 with a
+// rollback journal (sqlite.org/fileformat.html).
+object Header {
+    has path is Path;
+
+    Header(path is Path) {
+        self.path = path;
+    }
+
+    journal() is string {
+        let file = File(path: path);
+        defer file.close();
+        let header = file.binary().bytes(20);
+        if header[18].int() == 2 && header[19].int() == 2 {
+            "wal";
+        }
+        else {
+            "rollback";
+        }
+    }
+}
+
+object Opened {
+    has path is Path;
+
+    Opened(path is Path) {
+        self.path = path;
+    }
+
+    in(journal is SqliteJournal) is SqliteDatabase {
+        SqliteDatabase(
+            path: path,
+            options: SqliteOptions(
+                read_only: false,
+                create: true,
+                foreign_keys: true,
+                busy_timeout: Duration(seconds: 0.rat()),
+                journal: journal
+            )
+        );
+    }
+}
+
+async main() is int {
+    let out = Stdout();
+    let scratch = TemporaryDirectory(prefix: "ocs-sqlite-journal-");
+    defer scratch.close();
+    let path = scratch.path().child("journal.db");
+    let header = Header(path);
+    let opened = Opened(path);
+
+    let fresh = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+    await fresh.execution("CREATE TABLE t(x INTEGER)");
+    fresh.close();
+    await fresh.settled();
+    out.writeln("new file: ", header.journal());
+
+    let wal = await opened.in(SqliteJournal.wal).connection();
+    out.writeln("wal: ", header.journal());
+    let beside = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+    await beside.execution("INSERT INTO t(x) VALUES (1)");
+    beside.close();
+    await beside.settled();
+    out.writeln("default beside wal: ", header.journal());
+    wal.close();
+    await wal.settled();
+
+    let alone = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+    await alone.execution("INSERT INTO t(x) VALUES (2)");
+    let count = (await alone.query("SELECT count(*) AS n FROM t").one()).int("n");
+    alone.close();
+    await alone.settled();
+    out.writeln("default alone: ", header.journal(), " rows ", count);
+
+    let rollback = await opened.in(SqliteJournal.delete_mode).connection();
+    rollback.close();
+    await rollback.settled();
+    out.writeln("delete_mode: ", header.journal());
+    0;
+}

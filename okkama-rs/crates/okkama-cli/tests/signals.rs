@@ -3,8 +3,12 @@
 //! goes on and ends with code 0; a second signal during the drain ends the
 //! process at once; an HTTPS application stops the same way, also while TLS
 //! handshakes are still in flight (#1000, #1021), and drains its request in
-//! flight (#1226). Runs `tests/signals/serve.ok` with `okkama run`, and
-//! `tests/signals/fetch.ok` as its HTTPS client.
+//! flight (#1226). A request still in flight when the drain's ten seconds run
+//! out is cut off, and `listen()` still returns: nothing fails, then or after
+//! `main` returns, with or without a request logger (#1509). Runs
+//! `tests/signals/serve.ok` with `okkama run`, `tests/signals/fetch.ok` as its
+//! HTTPS client, and `tests/signals/drain.ok` from source and from bytecode, on
+//! the JIT and on the interpreter.
 #![cfg(unix)]
 mod tree;
 
@@ -13,7 +17,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{JoinHandle, sleep, spawn};
 use std::time::{Duration, Instant};
 
@@ -78,6 +82,25 @@ impl App {
         if tls {
             command.arg("tls");
         }
+        App::launch(command, port)
+    }
+
+    /// Start `drain.ok` as `way` runs it, with a request logger when `logged`, and wait until it accepts
+    /// connections (#1509).
+    fn drain(way: Way, logged: bool) -> App {
+        let port = free_port();
+        let mut command = tree::okkama();
+        match way.form {
+            Form::Source => command.arg("run").arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/signals/drain.ok")),
+            Form::Bytecode => command.arg("exec").arg(drain_bytecode()),
+        };
+        command.arg(port.to_string()).arg(if logged { "logged" } else { "plain" });
+        command.env("SPARROW_CORE_INTERPRET", if way.interpreted { "1" } else { "" });
+        App::launch(command, port)
+    }
+
+    /// Spawn `command`, which serves on `port`, and wait until it accepts connections.
+    fn launch(mut command: Command, port: u16) -> App {
         let mut child = spawned(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()))
             .expect("start okkama");
         let stderr = Arc::new(Mutex::new(String::new()));
@@ -165,11 +188,27 @@ impl App {
     /// Wait until the slow request is being handled, not just connected (#556):
     /// a fixed sleep let the signal win the race on a loaded machine.
     fn slow_started(&self, limit: Duration) {
+        self.said("slow started", limit);
+    }
+
+    /// Wait until the program has said `text` on stderr.
+    fn said(&self, text: &str, limit: Duration) {
         let deadline = Instant::now() + limit;
-        while !self.stderr.lock().expect("stderr").contains("slow started") {
-            assert!(Instant::now() < deadline, "/slow never started");
+        while !self.stderr.lock().expect("stderr").contains(text) {
+            assert!(Instant::now() < deadline, "the program never said {text:?}");
             sleep(Duration::from_millis(50));
         }
+    }
+
+    /// POST to /notes the head and the first part of a JSON body, `{"name":`, as the program reads it; the
+    /// connection waits for the rest (#1509).
+    fn partial_note(&self) -> TcpStream {
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).expect("connect");
+        stream.set_read_timeout(Some(Duration::from_secs(60))).expect("read timeout");
+        stream
+            .write_all(b"POST /notes HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"name\":")
+            .expect("send the head and part of the body");
+        stream
     }
 
     /// Whether the program stops accepting connections within `limit`. A
@@ -322,4 +361,109 @@ fn an_https_application_stops_on_sigterm_during_tls_handshakes() {
     assert_eq!(ended.status.code(), Some(0), "{}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
     assert_eq!(ended.stdout, "stopped\n", "{}", ended.stderr);
     drop((silent, partial, hanging_up, refused));
+}
+
+/// How a drain test runs `drain.ok` (#1509): from source or from bytecode, on the JIT or on the interpreter.
+#[derive(Clone, Copy, Debug)]
+struct Way {
+    form: Form,
+    interpreted: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Form {
+    Source,
+    Bytecode,
+}
+
+/// Every way, each with and without the request logger.
+const WAYS: [Way; 4] = [
+    Way { form: Form::Source, interpreted: false },
+    Way { form: Form::Source, interpreted: true },
+    Way { form: Form::Bytecode, interpreted: false },
+    Way { form: Form::Bytecode, interpreted: true },
+];
+
+/// `drain.ok` built once into bytecode, for every test that execs it.
+fn drain_bytecode() -> &'static Path {
+    static BUILT: OnceLock<std::path::PathBuf> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let path = std::env::temp_dir().join(format!("okkama-signals-drain-{}.spb", std::process::id()));
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/signals/drain.ok");
+        let output = tree::okkama().arg("build").arg(&source).arg("-o").arg(&path).output().expect("okkama build");
+        assert!(output.status.success(), "build drain.ok: {}", String::from_utf8_lossy(&output.stderr));
+        path
+    })
+}
+
+/// Run `case` for every way, with and without the logger, at once: the cut-off case waits out the drain's ten
+/// seconds, and so does each of them in parallel instead of in turn.
+fn every_way(case: fn(Way, bool)) {
+    let runs: Vec<_> = WAYS
+        .iter()
+        .flat_map(|&way| [false, true].map(|logged| (way, logged)))
+        .map(|(way, logged)| (way, logged, spawn(move || case(way, logged))))
+        .collect();
+    let failed: Vec<String> = runs
+        .into_iter()
+        .filter_map(|(way, logged, run)| run.join().err().map(|_| format!("{way:?}, logged: {logged}")))
+        .collect();
+    assert!(failed.is_empty(), "failed: {failed:?}");
+}
+
+/// `listen()` returned and the program ended with 0, having said nothing of a timeout or a cancellation of its own:
+/// a log line may name the cancellation as the cause of a dropped request, the runtime reports none (#1509).
+fn stopped_cleanly(ended: &Ended, way: Way, logged: bool) {
+    let context = format!("{way:?}, logged: {logged}: {}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
+    assert_eq!(ended.status.code(), Some(0), "{context}");
+    assert_eq!(ended.stdout, "stopped\n", "{context}");
+    assert!(!ended.stderr.contains("TimedOut"), "{context}");
+    assert!(!ended.stderr.lines().any(|line| line.trim_start().starts_with("Cancelled")), "{context}");
+}
+
+/// No request in flight: SIGTERM ends serving at once and the program ends with 0.
+#[test]
+fn sigterm_with_nothing_in_flight_ends_listen() {
+    every_way(|way, logged| {
+        let app = App::drain(way, logged);
+        app.signal("TERM");
+        let ended = app.ended(Duration::from_secs(60));
+        stopped_cleanly(&ended, way, logged);
+    });
+}
+
+/// A request whose body is still coming when SIGTERM arrives finishes during the drain: it gets its whole answer,
+/// and the program ends with 0.
+#[test]
+fn a_request_that_finishes_during_the_drain_is_answered() {
+    every_way(|way, logged| {
+        let mut app = App::drain(way, logged);
+        let mut note = app.partial_note();
+        app.said("notes started", Duration::from_secs(60));
+        app.signal("TERM");
+        assert!(app.refusing(Duration::from_secs(30)), "still accepting after SIGTERM; {}", app.state());
+        note.write_all(b"\"ab\"}").expect("send the rest of the body");
+        let mut answer = String::new();
+        note.read_to_string(&mut answer).unwrap_or_else(|error| panic!("the answer: {error}; {}", app.state()));
+        assert!(answer.starts_with("HTTP/1.1 200") && answer.ends_with("{\"name\":\"ab\"}"), "{answer}");
+        let ended = app.ended(Duration::from_secs(60));
+        stopped_cleanly(&ended, way, logged);
+    });
+}
+
+/// A request still in flight when the drain's ten seconds run out is cut off: running out is how the drain ends,
+/// not a failure, so `listen()` returns, and nothing fails after `main` returns, with the logger too (#1509).
+#[test]
+fn a_request_cut_off_at_the_drain_deadline_lets_listen_return() {
+    every_way(|way, logged| {
+        let app = App::drain(way, logged);
+        let note = app.partial_note();
+        app.said("notes started", Duration::from_secs(60));
+        let signalled = Instant::now();
+        app.signal("TERM");
+        let ended = app.ended(Duration::from_secs(60));
+        assert!(signalled.elapsed() >= Duration::from_secs(9), "the drain ended early: {:?}", signalled.elapsed());
+        stopped_cleanly(&ended, way, logged);
+        drop(note);
+    });
 }
