@@ -8,6 +8,19 @@ The first fixes-only release of the stable line (#1493: 0.8.x on main, unstable 
 case with an exit), #1489 (#[cold]), #1490 (trace line cut), #1492 (--stats hinted room); #1310 was already fixed in
 0.7.3. Docs: SDK 0.1.1 on crates.io, CHANGELOG 0.8.0 wording, Bible §16 (compact case), Book (trace cut). Local: OCS
 1843/1843 on both engines, t/, examples, micro, std tests, docs checks, Bible rebuilt.
+## #1509 — feature/1509 (2026-12-14, ready for review; base release/082 = main d65cba2df)
+
+Worktree f1509, target t-1509. `WebApplication.listen()` returns when the SIGTERM drain runs out of its 10 seconds
+with a request still in flight, with or without a logger (std/web/app.ok only). Two causes:
+`AppStopping.drained` let `TimedOut` from `server.drain(limit:)` (ServerDrain's `Within`) reach `close()`'s
+`draining.wait()`, out of `listen()`; and `WebApplication.handling` (logger on) rethrew the cut-off handler's
+`Cancelled` by value (`throw failure`), a new thrown failure, not a cancellation: the peer's own await ended as its
+cancellation, nobody received the handler's failure, and the end of the program reported it (exit 1). Now
+`catch e is TimedOut {}` in `drained` and a bare `throw;`. `HttpServer.drain(limit:)` still throws `TimedOut`
+(public contract unchanged). Tests: okkama-cli tests/signals.rs + tests/signals/drain.ok (nothing in flight,
+finished during the drain, cut off at the deadline; source and bytecode, JIT and interpreter, with and without
+the logger). No OCS case: the behaviour needs a process signal.
+
 ## #1481 — feature/1481 (2026-12-13, ready for review; base release/081 = main 8ff446cee)
 
 Worktree f1481, target t-1481. `CancellationToken()` built directly no longer fails the run: the runtime's `TokenNew`

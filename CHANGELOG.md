@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `WebApplication.listen()` returns when SIGTERM or SIGINT finds a request still in flight after the drain's ten
+  seconds, as documented: the request is cut off and the program goes on. Before, the drain's `TimedOut` escaped
+  `listen()`, and with a request logger the cut-off request's cancellation was reported after `main` returned, so the
+  process ended with 1 (#1509).
+
 ## [0.8.1] — 2026-12-13
 
 The first fixes-only release of the stable line (0.8.x on `main`; new features go to the unstable 0.9 on `develop`,
