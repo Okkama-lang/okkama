@@ -157,7 +157,10 @@ test "a symbolic link stores its target as given; a broken one still exists" {
 
 // #1508: FileEntry.stat() reads through a link; SymbolicLink reads the link itself.
 test "a file entry's stat follows a symbolic link; a broken one is not found" {
-    let scratch = TemporaryDirectory(parent: Directory(path: Path(".")), prefix: "fs-link-stat-test-");
+    let scratch = TemporaryDirectory(
+        parent: Directory(path: Path(".")),
+        prefix: "fs-link-stat-test-"
+    );
     let root = scratch.path();
     let target = scratch.file();
     let to_file = SymbolicLink(path: root.child("to-file"));

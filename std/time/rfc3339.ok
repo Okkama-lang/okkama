@@ -183,8 +183,13 @@ test "RFC 3339 text reads an instant and keeps its offset" {
     test.is(utc.string(), "2026-08-11T07:30:45.125Z");
     test.is(Rfc3339("1970-01-01T00:00:00Z").instant().unix_duration()::Span::seconds.string(), "0");
     // #1497: an impossible date or time of day is invalid RFC 3339 text too.
-    for ["2026-08-11t12:30:45Z", "2026-08-11T12:30:45", "2026-08-11T12:30:45+5:00", "2026-02-30T12:00:00Z",
-        "2026-08-11T25:00:00+01:00"] -> bad {
+    for [
+        "2026-08-11t12:30:45Z",
+        "2026-08-11T12:30:45",
+        "2026-08-11T12:30:45+5:00",
+        "2026-02-30T12:00:00Z",
+        "2026-08-11T25:00:00+01:00"
+    ] -> bad {
         test.is(
             try {
                 Rfc3339(bad).instant();

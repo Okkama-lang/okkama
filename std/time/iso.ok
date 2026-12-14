@@ -131,7 +131,15 @@ enum InvalidIsoLocalDateTime is Error = (origin(origin is string));
 // #1497: a well-formed text with an impossible calendar value is refused with the documented error.
 test "ISO text refuses impossible dates and times with its own errors" {
     test.is(IsoDate(origin: IsoText("2024-02-29").date()).string(), "2024-02-29");
-    for ["2026-02-30", "2025-02-29", "2026-13-01", "2026-00-10", "2026-04-31", "0000-01-01", "2026-x1-01"] -> bad {
+    for [
+        "2026-02-30",
+        "2025-02-29",
+        "2026-13-01",
+        "2026-00-10",
+        "2026-04-31",
+        "0000-01-01",
+        "2026-x1-01"
+    ] -> bad {
         test.is(
             try {
                 IsoText(bad).date();
@@ -143,8 +151,16 @@ test "ISO text refuses impossible dates and times with its own errors" {
             bad
         );
     }
-    test.is(IsoLocalDateTime(origin: IsoText("2024-02-29T23:59:59").local_date_time()).string(), "2024-02-29T23:59:59");
-    for ["2026-02-30T10:00:00", "2026-08-11T24:00:00", "2026-08-11T12:60:00", "2026-08-11T12:00:61"] -> bad {
+    test.is(
+        IsoLocalDateTime(origin: IsoText("2024-02-29T23:59:59").local_date_time()).string(),
+        "2024-02-29T23:59:59"
+    );
+    for [
+        "2026-02-30T10:00:00",
+        "2026-08-11T24:00:00",
+        "2026-08-11T12:60:00",
+        "2026-08-11T12:00:61"
+    ] -> bad {
         test.is(
             try {
                 IsoText(bad).local_date_time();
