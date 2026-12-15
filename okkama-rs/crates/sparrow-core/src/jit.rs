@@ -1395,6 +1395,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
             small: general_code,
             facts: range_facts::Facts::default(),
             repeating: false,
+            loops: None,
             entry_args: Vec::new(),
             restart: None,
             seal_early: seal_policy == seal::SealPolicy::Early && !source.is_async,
@@ -1863,6 +1864,8 @@ struct Emitter<'a, 'b> {
     facts: range_facts::Facts,
     /// #1526: emitting a loop's test again at its back edge (`repeat_test`).
     repeating: bool,
+    /// #1528: the compiled function's loops, as ranges of instructions, once `in_loop` was asked.
+    loops: Option<Vec<std::ops::RangeInclusive<usize>>>,
     /// The entry's argument values, which a restart passes on unchanged.
     entry_args: Vec<Value>,
     restart: Option<Block>,
@@ -2370,6 +2373,90 @@ impl Emitter<'_, '_> {
             && self.inlined + source.code.len() <= INLINE_TOTAL
             && !source.code.iter().any(|instruction| matches!(instruction, I::Catch { .. }) || suspends(instruction))
             && !has_loop(source)
+    }
+
+    /// #1528: the implementers of a role's slot, as (object, function), when there are at most `ROLE_INLINES` and the
+    /// code of each can be inlined at its call; otherwise none. A tiered run compiles hot functions only, so it inlines
+    /// any of them; else only short methods of arithmetic and field reads, called in a loop: the cursors of the
+    /// collections cost a start more than their calls return (06-collections +12%, the CLI fixture +5%).
+    fn role_inlines(&mut self, pc: usize, role: okkama_sparrow::RoleRef, slot: u32, args: usize) -> Vec<(usize, usize)> {
+        const ROLE_INLINES: usize = 4;
+        let tiered = self.jit.cold.tiered;
+        if self.inline.is_some() || !(tiered || self.in_loop(pc)) {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        let mut instructions = 0;
+        for (object, declaration) in self.loaded.program.objects.iter().enumerate() {
+            let Some(witness) = declaration.does.iter().find(|witness| witness.role == role) else { continue };
+            let function = witness.slots[slot as usize].0 as usize;
+            instructions += self.loaded.program.functions[function].code.len();
+            if found.len() == ROLE_INLINES || !(tiered || short_leaf(&self.loaded.program.functions[function])) || !self.inlinable(function, args) || self.inlined + instructions > INLINE_TOTAL {
+                return Vec::new();
+            }
+            found.push((object, function));
+        }
+        found
+    }
+
+    /// Is instruction `pc` of the compiled function between a back edge's target and the back edge?
+    fn in_loop(&mut self, pc: usize) -> bool {
+        let source = &self.loaded.program.functions[self.function];
+        let loops = self.loops.get_or_insert_with(|| {
+            let mut loops = Vec::new();
+            for (from, instruction) in source.code.iter().enumerate() {
+                instruction.visit(&mut |access| {
+                    if let okkama_sparrow::Access::Target(target) = access
+                        && target.pc as usize <= from
+                    {
+                        loops.push(target.pc as usize..=from);
+                    }
+                });
+            }
+            loops
+        });
+        loops.iter().any(|turn| turn.contains(&pc))
+    }
+
+    /// A role call with the methods of its `implementers` inlined, each behind a test of the receiver's object. Any
+    /// other receiver (an object loaded after this code) is dispatched through the role's table.
+    fn role_call_inline(
+        &mut self,
+        pc: usize,
+        implementers: &[(usize, usize)],
+        table: i64,
+        descriptor: Value,
+        receiver: okkama_sparrow::Register,
+        args: &[okkama_sparrow::Register],
+    ) -> Result<Value, Error> {
+        let merge = self.builder.create_block();
+        self.builder.append_block_param(merge, types::I64);
+        self.hold(merge);
+        let registers: Vec<_> = std::iter::once(receiver).chain(args.iter().copied()).collect();
+        for (index, &(object, function)) in implementers.iter().enumerate() {
+            let (own, next) = (self.builder.create_block(), self.builder.create_block());
+            let same = self.builder.ins().icmp_imm_u(IntCC::Equal, descriptor, object as i64);
+            self.builder.ins().brif(same, own, &[], next, &[]);
+            self.builder.switch_to_block(own);
+            let result = self.inline_call(pc, function, &registers)?;
+            self.builder.ins().jump(merge, &[result.into()]);
+            self.builder.switch_to_block(next);
+            if index + 1 == implementers.len() {
+                self.builder.set_cold_block(next);
+            }
+        }
+        let offset = self.builder.ins().ishl_imm_u(descriptor, 3);
+        let base = self.iconst(table);
+        let entry = self.builder.ins().iadd(base, offset);
+        let function = self.builder.ins().load(types::I64, MEMORY, entry, 0);
+        let values: Vec<Value> = registers.iter().map(|register| self.word(register)).collect();
+        let result = self.call(pc, CallTarget::Dynamic(function), &values);
+        self.builder.ins().jump(merge, &[result.into()]);
+        if self.seal_early {
+            self.seal(merge);
+        }
+        self.builder.switch_to_block(merge);
+        Ok(self.builder.block_params(merge)[0])
     }
 
     /// The body of `callee` in place of its call at `pc` (#926, #927). Its entry is a step; its registers are
@@ -3701,6 +3788,14 @@ impl Emitter<'_, '_> {
                 let object = self.get(receiver);
                 let header = self.builder.ins().load(types::I64, MEMORY, object, 0);
                 let descriptor = self.builder.ins().ushr_imm_u(header, 32);
+                let implementers = self.role_inlines(pc, *role, *slot, args.len() + 1);
+                if !implementers.is_empty() {
+                    let result = self.role_call_inline(pc, &implementers, table, descriptor, *receiver, args)?;
+                    if let Some(dst) = dst {
+                        self.set_word(&dst.0, result);
+                    }
+                    return Ok(false);
+                }
                 let offset = self.builder.ins().ishl_imm_u(descriptor, 3);
                 let base = self.iconst(table);
                 let entry = self.builder.ins().iadd(base, offset);
@@ -5266,6 +5361,21 @@ fn accessor(function: &okkama_sparrow::Function) -> Option<(usize, u32)> {
         }
         _ => None,
     }
+}
+
+/// #1528: a few instructions of arithmetic, comparisons and field reads: code not much larger than a call of it.
+fn short_leaf(function: &okkama_sparrow::Function) -> bool {
+    const SHORT: usize = 12;
+    function.code.len() <= SHORT
+        && function.code.iter().all(|instruction| {
+            matches!(
+                instruction,
+                I::Const { .. } | I::Move { .. } | I::ObjGet { .. }
+                    | I::IntAdd { .. } | I::IntSub { .. } | I::IntMul { .. } | I::IntMod { .. } | I::IntCmp { .. }
+                    | I::FloatAdd { .. } | I::FloatSub { .. } | I::FloatMul { .. } | I::FloatDiv { .. } | I::FloatCmp { .. }
+                    | I::BoolNot { .. } | I::BoolCmp { .. } | I::Jump { .. } | I::Branch { .. } | I::Return { .. }
+            )
+        })
 }
 
 /// Atomic operations compiled inline (see `Emitter::atomic`).

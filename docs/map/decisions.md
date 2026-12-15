@@ -4296,6 +4296,15 @@ every declaration is open (#1005, owner decision).
   accepts an array that is no longer one.
 - Rejected with numbers: the range check as `v ^ (v << 1) < 0` (same instruction count, a bare `loop` 40% slower).
 
+## Role methods inlined behind a type test (#1528, 2026-12-16)
+
+- A `call.role` inlines its implementers' methods, each behind a compare of the receiver's descriptor, when there are at
+  most four, all inlinable (#927), and the call is in a loop of short arithmetic leaves (`short_leaf`), or the run is
+  tiered (hot functions only). Any other receiver goes through the dispatch table, so a session's later objects work.
+- Why not every small method: in an untiered run the collections' cursors cost a start more than their calls return
+  (06-collections cold +12%, the CLI fixture +5%). With the tier on by default (#1519) the restriction falls away.
+- Not done: the code address in the dispatch table (about 5 of 126 instructions a turn).
+
 ## OIR inlining and scalar replacement (#1112, 2026-11-27; owner revisited "inlining lives in the JIT"; design Fable)
 
 - `inline` takes direct callees that cannot fail: no loop in their blocks, no unwind, terminators br/cond/ret,

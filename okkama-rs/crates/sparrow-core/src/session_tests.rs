@@ -210,6 +210,12 @@ fn a_tiered_session_extends_as_on_the_jit() {
         assert_eq!(number(&mut runtime, 11, &[]), 42, "a new function calls an old one");
     }
     assert_ne!(runtime.invocations[11].code, 0, "compiled at its second call");
+    // #1528: the old role call has the one implementer it knew inlined; a new one goes through the table.
+    assert_ne!(runtime.invocations[1].code, 0, "compiled before the new object is seen");
+    let nine = keep(&mut runtime, 8);
+    for shape in [nine, seven, nine] {
+        assert_eq!(number(&mut runtime, 1, &[shape]), if shape == nine { 9 } else { 7 });
+    }
     runtime.extend(program(&[BASE, SECOND, THIRD])).unwrap();
     for _ in 0..3 {
         assert_eq!(number(&mut runtime, 12, &[]), 9);

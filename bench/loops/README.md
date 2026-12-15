@@ -36,5 +36,8 @@ Apple M2 Max, macOS 27.2.1, Go 1.26.1, plain release builds, nanoseconds per ste
 | role call (`role`) | 1.60 | 4.62 | 4.58 | 2.9× | 23.4, 127.0, 125.4 |
 | 1M small objects (`alloc`) | 20.76 | 8.06 | 8.01 | 0.4× | 930.7, 217.6, 210.3 |
 
+After #1528 (short role methods inlined in loops) the role call takes 3.42 ns and 98.0 instructions, 2.1× Go; the
+other kernels are as above.
+
 The instruction counts take in process start, spread over all steps. Go's ints wrap silently at 64 bits; Okkama's grow, so one
 check per new number stays.

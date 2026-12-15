@@ -22,6 +22,9 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   for overflow, an index below the array's length is not checked against its bounds, and the array's header is read once
   for the whole loop. Nothing changes in results: an int that outgrows a machine word sends the call to the general
   version, as before. Numbers: `bench/loops/README.md`.
+- **A loop that calls short methods through a role is up to 30% faster (#1528).** When a role has at most four
+  implementers and the method is a few instructions of arithmetic and field reads, the loop tests the object's type
+  and runs the method in place of a call. An object loaded later is still called through the role's table.
 
 ### Runtime
 
