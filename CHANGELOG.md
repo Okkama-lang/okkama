@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **Connections that open a new SQLite file in WAL at the same moment all open it (#1511).** SQLite refuses a
+  concurrent switch to WAL at once, whatever the busy timeout, so a server whose workers opened a fresh database
+  together could fail to connect with `SQLITE_5`. The switch is now repeated within the busy timeout of
+  `SqliteOptions`; with a timeout of 0 it is still refused at once, as before.
+
 ### Compiler
 
 - **A repeated enum case no longer breaks the cases after it (#1521).** With a case declared twice and a case with a
