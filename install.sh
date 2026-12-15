@@ -105,6 +105,24 @@ for tool in okkama sparrow blade; do
     mv -f "$BIN/.$tool.tmp" "$BIN/$tool"
 done
 
+# Файлы, которые ставили прежние версии и которые больше не нужны (#1501): install.sh версий 0.1.0–0.5.8 клал сюда
+# библиотеку хостовой криптографии, с 0.6.0 она встроена в Sparrow. Удаляются только эти имена, затем пустые каталоги;
+# чужие файлы и ссылки остаются, а неудача не мешает установке.
+for platform in macos-aarch64 macos-x86_64 linux-aarch64 linux-x86_64; do
+    old="$LIB/native/$platform"
+    [[ -L "$LIB/native" || -L "$old" || ! -d "$old" ]] && continue
+    for file in libokkama_native.dylib libokkama_native.so libokkama_native.dylib.tmp libokkama_native.so.tmp; do
+        [[ -f "$old/$file" && ! -L "$old/$file" ]] || continue
+        if rm -f "$old/$file" 2>/dev/null; then
+            say "removed $old/$file (installed by Okkama 0.5.8 or older, no longer used)"
+        else
+            warn "$old/$file is no longer used and could not be removed"
+        fi
+    done
+    rmdir "$old" 2>/dev/null || true
+done
+[[ -L "$LIB/native" ]] || rmdir "$LIB/native" 2>/dev/null || true
+
 if [[ $MAN_PAGES -eq 1 ]]; then
     bash "$ROOT/tools/install-man.sh" "$BIN/okkama" "$LIB/std" "$PREFIX"
 fi

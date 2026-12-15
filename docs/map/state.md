@@ -13,6 +13,12 @@ as a parameter about 1.05x. Micro pair `cap-read`/`accessor-read`.
 timeout; the failure reproduced in the first round of 8 connections before the fix. Only for wal: another explicit mode
 fails while a connection holds the file, and waiting would not help.
 
+## #1501 — feature/1501 (2026-12-16; base release/083)
+
+install.sh removes by name what install.sh 0.1.0–0.5.8 put into lib/okkama/native (checked tag by tag; nothing reads it
+since 0.6.0); tests in tools/test_install.py (stub binaries, temporary prefixes). The archive's installer replaces
+lib/okkama whole, so it never left the file.
+
 ## #1521 — feature/1521 (2026-12-16, ready; base main v0.8.2)
 
 Compiler panic found by the scheduled Fuzz (red on main since 2026-12-13): a repeated enum case left `EnumInfo::cases`
