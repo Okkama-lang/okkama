@@ -2412,6 +2412,22 @@ fn repeated_enum_cases_are_reported_in_order_at_the_repetition() {
     assert!(messages(&format!("enum W = ({}); main() is int {{ let w = W.c2999; 0; }}", wide.join(", "))).is_empty());
 }
 
+/// #1521: the cases after a repeated one keep their own payloads, so the repetition is the only error: comparing the
+/// enum (a panic before), making such a case and reading its payload.
+#[test]
+fn a_repeated_enum_case_does_not_shift_the_payloads_after_it() {
+    for (cases, body) in [
+        ("red, red, other(code is int)", "let same = E.red == E.red; 0;"),
+        ("red, red, other(code is int)", "match E.other(7) { case E.red { 0; } case E.other(code) { code; } }"),
+        ("red(x is int), red(y is string), other(code is int)", "match E.other(7) { case E.red(x) { x; } case E.other(code) { code; } }"),
+    ] {
+        assert_eq!(messages(&format!("enum E = ({cases}); main() is int {{ {body} }}")), ["Enum \"E\" already has case \"red\""], "{cases}: {body}");
+    }
+    // A type error in the repetition's payload is still reported.
+    let found = messages("enum E = (red, red(x is Missing)); main() is int { 0; }");
+    assert_eq!(found.len(), 2, "{found:?}");
+}
+
 /// #955: a `match` over a subject that is not an enum cannot cover every
 /// value with cases, so used as a value without `else` it says so at the
 /// match and names the remainder branch; over bool it names the missing value.

@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1521 — feature/1521 (2026-12-16, ready; base main v0.8.2)
+
+Compiler panic found by the scheduled Fuzz (red on main since 2026-12-13): a repeated enum case left `EnumInfo::cases`
+shorter than `payloads`. `collect_enum_payloads` now keeps them parallel. For the next 0.8.x and, through it or by a
+merge, develop. No release opened for it yet.
+
 
 
 ## Release 0.8.2 (2026-12-14) — release/082

@@ -2396,13 +2396,17 @@ impl<'a> Registry<'a> {
                 .zip(&params)
                 .map(|(g, p)| (g.name.text.clone(), *p))
                 .collect();
-            let mut payloads = Vec::new();
-            for fields in &decl.payloads {
+            // Parallel to `EnumInfo::cases`: a repeated case, refused when the enum was registered, is not in them (#1521).
+            let mut payloads = Vec::with_capacity(decl.cases.len());
+            let mut seen: HashSet<&str> = HashSet::with_capacity(decl.cases.len());
+            for (case, fields) in decl.cases.iter().zip(&decl.payloads) {
                 let (fields, variadic) = self.signature_params(fields, &names, Some("Enum payloads"));
                 if variadic {
                     self.error(decl.span, "Variant payloads cannot be variadic");
                 }
-                payloads.push(fields);
+                if seen.insert(case.text.as_str()) {
+                    payloads.push(fields);
+                }
             }
             self.enums[id.0].payloads = payloads;
         }

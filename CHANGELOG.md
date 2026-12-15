@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Compiler
+
+- **A repeated enum case no longer breaks the cases after it (#1521).** With a case declared twice and a case with a
+  payload after it, comparing the enum's values made the compiler panic; now the repetition is reported, and nothing
+  else.
+
 ## [0.8.2] — 2026-12-14
 
 Fixes of the stable line, most of them found by applications written in Okkama (Renewal, RoomBook, TaskRunner).
