@@ -4,8 +4,9 @@
 
 Owner (2026-12-16): base things must be fast; an immutable number is checked once, at birth; all of it in 0.9. Design
 review by Fable (report in okkama-docs/runtime/loops-vs-go-2026-12-16/). Done: #1525 (range loops and array reads in
-small-int versions), #1526 (one branch a turn, range facts, header read once). Benchmark: `bench/loops` (README has the
-numbers). Next: #1528 roles inlined behind a type test; #1527 functions with effects (`map`, `filter`, roles): leave at the
+small-int versions), #1526 (one branch a turn, range facts, header read once). #1528 (feature/1528: role methods inlined;
+08-roles steady −30%, cold −20%, the others unchanged). Benchmark: `bench/loops` (README has the
+numbers). Next: #1527 functions with effects (`map`, `filter`, roles): leave at the
 exact instruction through `Entry::Resume(pc)`, the forced-exit test switch first; #1529 `SPARROW_CORE_SEAL=early` (`map`
 +24%, `filter` and the chain −13%). Known cost: a trie that flattens in the middle of one call keeps going through the
 helper until that call ends.
