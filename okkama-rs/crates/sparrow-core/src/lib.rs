@@ -58,6 +58,7 @@ pub(crate) mod host;
 pub mod io;
 pub mod intrinsics;
 mod interp;
+pub use interp::Tier;
 mod literals;
 #[cfg(feature = "jit")]
 pub mod jit;
@@ -165,6 +166,9 @@ pub enum Engine {
     #[cfg(feature = "jit")]
     Jit,
     Interpreter,
+    /// #1515: the interpreter, with hot code compiled.
+    #[cfg(feature = "jit")]
+    Tiered(Tier),
 }
 
 /// What a run shows, to compare Sparrow's engines (#1121): `main`'s result, or the report and the uncaught failure

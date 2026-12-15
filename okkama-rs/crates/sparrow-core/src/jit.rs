@@ -116,6 +116,7 @@ helpers! {
     float = runtime::rt_float as (ctx, op: u64, left: u64, right: u64) -> u64; [Allocates, Fails];
     exec = crate::ops::rt_exec as (ctx, function: u64, pc: u64, uses: *const Word, registers: *const okkama_sparrow::Register, count: u64) -> Word; [Allocates, Collects, Reenters, Fails];
     call_closure = runtime::rt_call_closure as (ctx, closure: Word, arguments: *const Word, count: u64) -> Word; [Allocates, Collects, Reenters, Fails];
+    call_cold = runtime::rt_call_cold as (ctx, function: u64, arguments: *const Word, count: u64) -> Word; [Allocates, Collects, Reenters, Fails];
     map_find = runtime::rt_map_find as (ctx, function: u64, pc: u64, map: Word, key: Word) -> u64; [];
     intrinsic = crate::intrinsics::rt_intrinsic as (ctx, function: u64, arguments: *const Word, count: u64) -> Word; [Allocates, Collects, Reenters, Fails];
     failure_op = crate::failures::rt_failure_op as (ctx, function: u64, pc: u64, uses: *const Word) -> Word; [Allocates, Collects, Reenters, Fails];
@@ -184,10 +185,6 @@ pub struct Jit {
     ranges: Vec<(u64, u64)>,
     /// (role, slot) → function index by object descriptor (u64::MAX: none).
     dispatch: BTreeMap<(u32, u32), Box<[u64]>>,
-    /// #588: the object capacity of a session runtime. Machine code embeds a dispatch table's address and indexes
-    /// it by descriptor, so a session's tables are this long from the start and an extension fills new entries in
-    /// place; 0 outside a session.
-    pub(crate) object_capacity: usize,
     /// The registers each `rt_exec` call site passes, in visit order: the
     /// helper reads them instead of visiting the instruction on every call
     /// (#325). Machine code holds their addresses, so they live as long.
@@ -365,6 +362,18 @@ impl Jit {
         Self::with_code_shift(shift.unwrap_or(0))
     }
 
+    /// The closure entry of `function` for `captures` captures, or 0.
+    pub(crate) fn closure_code(&self, function: usize, captures: usize) -> u64 {
+        self.closure_entries.get(&(function, captures)).map_or(0, |slot| **slot)
+    }
+
+    /// The JIT of a run that interprets code until it is hot (#1515), or compiles everything at its first call.
+    pub(crate) fn for_run(tiered: bool) -> Result<Self, Error> {
+        let mut jit = Self::new()?;
+        jit.cold.tiered = tiered;
+        Ok(jit)
+    }
+
     /// A JIT whose functions start `shift` bytes past their pages (#933).
     pub(crate) fn with_code_shift(shift: usize) -> Result<Self, Error> {
         let isa = target("speed")?;
@@ -421,6 +430,8 @@ impl Jit {
                 builder_hints: crate::env_switch::enabled_or("SPARROW_CORE_BUILDER_HINTS", true),
                 builder_sites: BTreeMap::new(),
                 hints: vec![0],
+                tiered: false,
+                object_capacity: 0,
             }),
             isa: jit_isa,
             pool: None,
@@ -430,7 +441,6 @@ impl Jit {
             maps: Vec::new(),
             ranges: Vec::new(),
             dispatch: BTreeMap::new(),
-            object_capacity: 0,
             operands: Vec::new(),
             helper_counts: vec![0; HELPERS.len()].into_boxed_slice(),
             largest_frame: 0,
@@ -688,6 +698,30 @@ pub fn compile(runtime: &mut Runtime, function: usize) -> Result<u64, Error> {
     Ok(address)
 }
 
+/// #1517: may closures of `source` with captures get a closure entry (#1110)?
+pub(crate) fn has_closure_entry(source: &okkama_sparrow::Function) -> bool {
+    !source.is_async && source.native.is_none() && source.intrinsic.is_none() && source.code.len() <= CLOSURE_ENTRY_INSTRUCTIONS
+}
+
+/// #1517: the closure entry of `function` for `captures` captures, compiled unless it is.
+pub(crate) fn compile_closure(runtime: &mut Runtime, function: usize, captures: usize) -> Result<u64, Error> {
+    compile_entry(runtime, function, Some(captures), Version::Ordinary)
+}
+
+/// #1515: an OSR entry at loop header `pc` is kept among the closure entries, under `OSR + pc` captures.
+const OSR: usize = 1 << 40;
+
+/// #1515: has `function` a loop that its small-int version (#1113) runs?
+pub(crate) fn small_loop(loaded: &crate::program::Loaded, function: usize) -> bool {
+    has_loop(&loaded.program.functions[function]) && small_eligible(loaded, function)
+}
+
+/// #1515: the code that takes the registers of an interpreted activation of synchronous `function` and goes on at loop
+/// header `pc`.
+pub(crate) fn compile_osr(runtime: &mut Runtime, function: usize, pc: usize) -> Result<u64, Error> {
+    compile_entry(runtime, function, Some(OSR + pc), Version::Ordinary)
+}
+
 /// The largest function, in instructions, that gets a closure entry of its own (#1110): a second compilation of
 /// its body.
 const CLOSURE_ENTRY_INSTRUCTIONS: usize = 400;
@@ -812,6 +846,12 @@ pub(crate) struct Cold {
     builder_sites: BTreeMap<(usize, usize), u32>,
     /// Index 0 is no site.
     pub(crate) hints: Vec<u32>,
+    /// #1515: functions may have no code and be interpreted (`Interp::tier`).
+    pub(crate) tiered: bool,
+    /// #588: the object capacity of a session runtime. Machine code embeds a dispatch table's address and indexes
+    /// it by descriptor, so a session's tables are this long from the start and an extension fills new entries in
+    /// place; 0 outside a session.
+    pub(crate) object_capacity: usize,
 }
 
 impl Cold {
@@ -904,12 +944,13 @@ fn take_parked(runtime: &mut Runtime, function: usize, background: bool) -> Resu
 fn background_allowed(runtime: &Runtime) -> bool {
     let jit = &runtime.jit;
     jit.compile_threads > 0
+        && !jit.cold.tiered
         && runtime.stats.is_none()
         && jit.profile.is_none()
         && !jit.dump.any()
         && runtime.limits.memory.is_none()
         && !runtime.polled()
-        && jit.object_capacity == 0
+        && jit.cold.object_capacity == 0
 }
 
 /// The unit emitted ahead for `function`, compiled and installed; None when there is none, or it is stale (a
@@ -1209,6 +1250,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
     // An async body takes its frame (see `tasks`); a closure entry the arguments after its captures, then the
     // closure (#1110).
     let params = match captures {
+        Some(captures) if captures >= OSR => 1,
         Some(captures) => source.params.len() - captures + 1,
         None if source.is_async => 1,
         None => source.params.len(),
@@ -1320,6 +1362,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, captures: Option<usize>, ve
             fail_return: None,
             lazy: Vec::new(),
             closure_captures: captures,
+            osr_registers: None,
             small: general_code,
             entry_args: Vec::new(),
             restart: None,
@@ -1780,6 +1823,8 @@ struct Emitter<'a, 'b> {
     fail_return: Option<Option<Block>>,
     /// #1110: compiling the closure entry for this many captures: they come from the trailing closure argument.
     closure_captures: Option<usize>,
+    /// #1515: where an OSR entry keeps the address of the interpreted activation's registers.
+    osr_registers: Option<cranelift_codegen::ir::StackSlot>,
     /// #1113: compiling the small-int version: the slot of the general version's code, which its restart calls
     /// (compiling it the first time).
     small: Option<u64>,
@@ -1835,7 +1880,7 @@ fn reload_policy() -> ReloadPolicy {
 /// Does `source` jump backwards (a loop)? Such a callee is not inlined: its loop amortizes the call, and moved into
 /// a bigger caller it competes for the caller's registers (0.6.1 micro `float`: 9.4 -> 15.5 ns on Linux when
 /// `Bench.run`'s loop was inlined into `main`).
-fn has_loop(source: &okkama_sparrow::Function) -> bool {
+pub(crate) fn has_loop(source: &okkama_sparrow::Function) -> bool {
     let mut backwards = false;
     for (pc, instruction) in source.code.iter().enumerate() {
         instruction.visit(&mut |access| {
@@ -2145,6 +2190,10 @@ impl Emitter<'_, '_> {
         // unwound through a suspended settle recorded the body twice.
         let mut frame = match self.frame {
             Some(frame) if self.inline.is_none() => self.builder.use_var(frame),
+            // #1515: an activation that came from the interpreter keeps the name it had there.
+            None if self.inline.is_none() && self.osr_registers.is_some() => {
+                self.builder.ins().stack_load(types::I64, types::I64, self.osr_registers.expect("an OSR entry"), 0)
+            }
             _ => self.builder.ins().get_frame_pointer(types::I64),
         };
         if let Some(inline) = &self.inline {
@@ -2542,6 +2591,35 @@ impl Emitter<'_, '_> {
             let offset = self.builder.ins().imul_imm_u(function, std::mem::size_of::<runtime::Invocation>() as i64);
             let entry = self.builder.ins().iadd(base, offset);
             let code = self.builder.ins().load(types::I64, MEMORY, entry, std::mem::offset_of!(runtime::Invocation, code) as i32);
+            if self.jit.cold.tiered {
+                // A callee without code goes through the helper, which interprets or compiles it.
+                let (direct, cold, merge) = (self.builder.create_block(), self.builder.create_block(), self.builder.create_block());
+                self.builder.set_cold_block(cold);
+                self.builder.append_block_param(merge, types::I64);
+                self.builder.ins().brif(code, direct, &[], cold, &[]);
+                self.builder.switch_to_block(direct);
+                let signature = self.jit.signature(args.len());
+                let signature = self.builder.import_signature(signature);
+                let mut values = vec![ctx];
+                values.extend_from_slice(args);
+                let call = self.builder.ins().call_indirect(signature, code, &values);
+                self.report_roots(call);
+                let result = self.builder.inst_results(call)[0];
+                self.builder.ins().jump(merge, &[result.into()]);
+                self.builder.switch_to_block(cold);
+                let slot = self.builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, args.len().max(1) as u32 * 8, 3));
+                for (i, value) in args.iter().enumerate() {
+                    self.builder.ins().stack_store(types::I64, *value, slot, (i * 8) as i32);
+                }
+                let address = self.builder.ins().stack_addr(types::I64, slot, 0);
+                let count = self.iconst(args.len() as i64);
+                let result = self.helper(|h| h.call_cold, &[ctx, function, address, count]).expect("result");
+                self.builder.ins().jump(merge, &[result.into()]);
+                self.builder.switch_to_block(merge);
+                let result = self.builder.block_params(merge)[0];
+                self.check(pc);
+                return result;
+            }
             let ready = self.builder.create_block();
             let compile = self.builder.create_block();
             self.builder.set_cold_block(compile);
@@ -2598,6 +2676,13 @@ impl Emitter<'_, '_> {
         let result = self.call(pc, CallTarget::Code(entry), &values);
         self.builder.ins().jump(merge, &[result.into()]);
         self.builder.switch_to_block(resolve);
+        if self.jit.cold.tiered {
+            // #1517: the helper interprets or compiles the function and gives the closure its entry.
+            let result = self.closure_call_slow(pc, callee, args);
+            self.builder.ins().jump(merge, &[result.into()]);
+            self.builder.switch_to_block(merge);
+            return self.builder.block_params(merge)[0];
+        }
         let header = self.builder.ins().load(types::I64, MEMORY, closure, 0);
         let function = self.builder.ins().ushr_imm_u(header, 32);
         let base = self.iconst(self.invocations.as_ptr() as i64);
@@ -2763,6 +2848,15 @@ impl Emitter<'_, '_> {
             }
             self.builder.def_var(frame, value);
             self.frame = Some(frame);
+        } else if self.closure_captures.is_some_and(|captures| captures >= OSR) {
+            let regs = self.builder.block_params(entry)[1];
+            let slot = self.builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
+            self.builder.ins().stack_store(types::I64, regs, slot, 0);
+            self.osr_registers = Some(slot);
+            for register in 0..self.kinds.len() {
+                let value = self.builder.ins().load(types::I64, MEMORY, regs, register as i32 * 8);
+                self.set_word(&okkama_sparrow::Register(register as u32), value);
+            }
         } else {
             let captured = self.closure_captures.unwrap_or(0);
             let closure = self.closure_captures.map(|_| self.builder.block_params(entry)[1 + source.params.len() - captured]);
@@ -2825,7 +2919,11 @@ impl Emitter<'_, '_> {
         );
         let low = self.builder.ins().icmp(IntCC::UnsignedLessThan, sp, limit);
         let overflow = self.builder.create_block();
-        let start = if source.is_async { self.builder.create_block() } else { self.block(0) };
+        let start = if source.is_async {
+            self.builder.create_block()
+        } else {
+            self.block(self.closure_captures.filter(|captures| *captures >= OSR).map_or(0, |captures| captures - OSR))
+        };
         let entered = if self.polled { self.builder.create_block() } else { start };
         self.builder.ins().brif(low, overflow, &[], entered, &[]);
         if self.polled {
@@ -3475,7 +3573,7 @@ impl Emitter<'_, '_> {
                 self.set(&dst.0, value);
             }
             I::CallRole { dst, receiver, role, slot, args } => {
-                let objects = program.objects.len().max(self.jit.object_capacity);
+                let objects = program.objects.len().max(self.jit.cold.object_capacity);
                 let table = self.jit.dispatch.entry((role.0, *slot)).or_insert_with(|| dispatch_table(program, role.0, *slot, objects));
                 debug_assert_eq!(table.len(), objects);
                 let table = table.as_ptr() as i64;
@@ -4574,7 +4672,7 @@ impl Emitter<'_, '_> {
             let entry = &self.invocations[function] as *const runtime::Invocation as i64;
             entry + std::mem::offset_of!(runtime::Invocation, code) as i64
         } else {
-            if source.native.is_some() || source.intrinsic.is_some() || source.code.len() > CLOSURE_ENTRY_INSTRUCTIONS {
+            if !has_closure_entry(source) {
                 return self.iconst(0);
             }
             let slot = self.jit.closure_entries.entry((function, captures)).or_insert_with(|| Box::new(0));
@@ -4583,8 +4681,11 @@ impl Emitter<'_, '_> {
                 return self.iconst(code as i64);
             }
             let cell = &**slot as *const u64 as i64;
-            okkama_devtrace::event!("jit", "closure entry requested", source = self.function, function = function, captures = captures);
-            self.jit.closure_requests.push((function, captures));
+            // #1517: a tiered run compiles it when calls of these closures make it hot.
+            if !self.jit.cold.tiered {
+                okkama_devtrace::event!("jit", "closure entry requested", source = self.function, function = function, captures = captures);
+                self.jit.closure_requests.push((function, captures));
+            }
             cell
         };
         let cell = self.iconst(cell);

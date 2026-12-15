@@ -1,6 +1,30 @@
 # State (update at the end of every task)
 
+## #1515 tier: the switch and the closure fix (#1516, #1517) — feature/1517 (2026-12-15, not merged; base develop 9e613b87a)
 
+Worktree f1517, target t-1517. Epic #1515 (owner, 2026-12-15): start in the interpreter, compile hot code; sub-issues #1516
+(switch), #1517 (closures), #1518 (correctness), #1519 (thresholds, ladder, default). `SPARROW_CORE_TIER=CALLS,EDGES`, off by
+default; working value 50,5000. Fable's prototype made a per-runtime setting (`Engine::Tiered`, `Interp::tier`,
+`Jit.cold.tiered`). #1517: `Runtime::closure_target` counts closure calls, compiles the closure entry and records it in
+closures made before it. Found by running the two-engine tests tiered and fixed: an activation recorded twice in a trace
+after it moved to compiled code (async resumption, OSR); counters not grown by a session's extension.
+Non-PGO, against develop: 09-closures cold 27.7 → 21.9 ms (prototype 36.9), steady −16%; owner's script 6.95 → 3.76, CLI
+fixture 33.7 → 6.1, n = 100 000 +7%; no ladder program over +0.4% cold. Switch off: instructions within 0.1% on the ladder.
+Tiered `2,2`: OCS 1845/1845, t/ 51 363 checks with and without GC stress, examples 78, 751 crate unit tests; `50,5000`: micro
+779 programs. Off: OCS 1845/1845.
+Open: steady 11-ownership +5.7% (+3.7% instructions) and 06-collections +3.4%, both in the prototype already (#1519); OSR
+entries are still keyed as closure entries with `OSR + pc` captures (`jit.rs`), Linux, Miri, long-loop polling (#1516, #1518).
+Benchmarks: okkama-work/tier-prototype (`ab.py`, `steady.py`, `instr.py`).
+
+## Research: a tiny script against Perl (2026-12-15) — no code changed
+
+Owner's question: two-pointer pair search on 6 elements + `debug/dumper`, `time sparrow` about equal to Perl. M2 Max, PGO
+0.9.0-dev 9e613b87a, perl 5.42.2, medians of interleaved runs. Sparrow 6.7–7.0 ms, interpreter 3.8–4.0, Perl 8.1 (without
+the dumper 5.0 / 3.5 / 4.15); `okkama sum.ok` from source 10.3. `--stats` (no background codegen): compile 5.08 of 5.54 ms,
+Dumper 2.61, main 0.84, Sum.search 0.66, Stdout.writeln 0.62. Process start: `sparrow --version` 2.8, `perl -v` 2.7, own
+minimal C binary 1.6. Crossover (one search over n elements): JIT overtakes the interpreter between n = 10 000 and 30 000;
+at 100 000: JIT 5.8, interpreter 10.6, Perl 24.4 ms. Existing switches give at most 5% (CHEAP_CODEGEN=300); CODE_BATCH=page
+is 30% slower. Lever: the tier of #1404 (`okkama-docs/docs/design/1404-tier-design.md`); no open ticket carries it yet.
 
 ## Release 0.8.2 (2026-12-14) — release/082
 

@@ -53,6 +53,11 @@ pub(crate) struct Interp {
     /// Entries from Rust ([`invoke`], [`resume`]) now nested, and how many may nest (#1122, [`REENTRIES`]).
     depth: u32,
     reentries: u32,
+    /// #1515: the thresholds of a run that compiles its hot code; `None` for the interpreter alone.
+    pub(crate) tier: Option<Tier>,
+    /// Calls and back edges of each function without code; [`REFUSED`] once the JIT could not compile it.
+    calls: Vec<u32>,
+    edges: Vec<u32>,
 }
 
 impl std::fmt::Debug for Interp {
@@ -62,6 +67,37 @@ impl std::fmt::Debug for Interp {
             .field("activations", &self.activations.len())
             .field("stack words", &self.stack.live)
             .finish_non_exhaustive()
+    }
+}
+
+/// #1515: when a run that starts in the interpreter compiles a function: at its call number `calls`, or at back edge
+/// number `edges` of its loops, entering the compiled code at the loop's header (OSR).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tier {
+    pub calls: u32,
+    pub edges: u32,
+}
+
+/// A counter of a function the JIT could not compile: it stays in the interpreter and is not tried again.
+const REFUSED: u32 = u32::MAX;
+
+impl Tier {
+    /// `SPARROW_CORE_TIER=CALLS,EDGES`, off when unset or empty; a value it cannot read is an error.
+    pub(crate) fn from_env() -> Result<Option<Self>, String> {
+        const NAME: &str = "SPARROW_CORE_TIER";
+        match std::env::var_os(NAME).filter(|value| !value.is_empty()) {
+            Some(value) => {
+                let text = value.to_string_lossy();
+                Self::parse(&text).map(Some).ok_or_else(|| format!("{NAME}: expected CALLS,EDGES, two counts from 1, got {text:?}"))
+            }
+            None => Ok(None),
+        }
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        let (calls, edges) = text.split_once(',')?;
+        let count = |text: &str| text.parse::<u32>().ok().filter(|&count| count > 0 && count < REFUSED);
+        Some(Self { calls: count(calls)?, edges: count(edges)? })
     }
 }
 
@@ -190,7 +226,56 @@ impl Interp {
             table_of: std::collections::HashMap::new(),
             depth: 0,
             reentries: REENTRIES,
+            tier: None,
+            calls: vec![0; functions],
+            edges: vec![0; functions],
         }
+    }
+
+    /// Count a call of `function`, which has no code: is it the one to compile it at? A loop that has no OSR entry
+    /// (an async body's) or would lose its small-int version by one (#1113) is compiled at its first call.
+    #[cfg(feature = "jit")]
+    pub(crate) fn hot_call(&mut self, loaded: &crate::program::Loaded, function: usize) -> bool {
+        if self.tier.is_none() {
+            return false;
+        }
+        let source = &loaded.program.functions[function];
+        self.hot_closure_call(function)
+            || (self.calls[function] == 1
+                && (crate::jit::small_loop(loaded, function) || (source.is_async && crate::jit::has_loop(source))))
+    }
+
+    /// Count a call of `function` through a closure with captures (#1517): is it the one to compile its closure
+    /// entry at?
+    #[cfg(feature = "jit")]
+    pub(crate) fn hot_closure_call(&mut self, function: usize) -> bool {
+        let Some(tier) = self.tier else { return false };
+        let calls = &mut self.calls[function];
+        if *calls == REFUSED {
+            return false;
+        }
+        *calls = (*calls + 1).min(REFUSED - 1);
+        *calls >= tier.calls
+    }
+
+    /// The JIT could not compile `function` (too large): the interpreter keeps it.
+    #[cfg(feature = "jit")]
+    pub(crate) fn refuse(&mut self, function: usize) {
+        okkama_devtrace::event!("jit", "tier: function refused", function = function);
+        self.calls[function] = REFUSED;
+        self.edges[function] = REFUSED;
+    }
+
+    /// Count a back edge of `function`: is it time to enter compiled code at the loop's header?
+    #[cfg(feature = "jit")]
+    fn hot_edge(&mut self, function: usize) -> bool {
+        let Some(tier) = self.tier else { return false };
+        let edges = &mut self.edges[function];
+        if *edges == REFUSED {
+            return false;
+        }
+        *edges = (*edges + 1).min(REFUSED - 1);
+        *edges >= tier.edges
     }
 
     /// The register stack takes at most `bytes` (a run's stack size; under a memory budget, capped by it).
@@ -201,6 +286,8 @@ impl Interp {
     /// #588: a session's extension added functions; the role tables are made again for its objects.
     pub(crate) fn extend(&mut self, functions: usize) {
         self.plans.resize_with(functions, || None);
+        self.calls.resize(functions, 0);
+        self.edges.resize(functions, 0);
         self.tables.clear();
         self.table_of.clear();
         for plan in self.plans.iter_mut() {
@@ -665,8 +752,10 @@ fn unwind(ctx: *mut Ctx, interp: *mut Interp, base: usize, pc: usize) -> bool {
         let top = it!().activations.len() - 1;
         it!().activations[top].pc = pc as u32;
         for index in (base..=top).rev() {
-            let Activation { function, pc, regs, .. } = it!().activations[index];
-            runtime::rt_trace(ctx, u64::from(function), u64::from(pc), regs as u64);
+            let Activation { function, pc, regs, frame, .. } = it!().activations[index];
+            // #1515: an async body may go on in compiled code at its next resumption: both name it by its heap frame.
+            let activation = if frame != 0 { frame } else { regs as u64 };
+            runtime::rt_trace(ctx, u64::from(function), u64::from(pc), activation);
             let source: *const okkama_sparrow::Function = unsafe { &(&(*runtime).loaded.program.functions)[function as usize] };
             // SAFETY: the code and handlers are never mutated while they run (as for `rt_exec`).
             let source = unsafe { &*source };
@@ -796,6 +885,19 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
             continue;
         }};
     }
+    #[cfg(feature = "jit")]
+    macro_rules! define_result {
+        ($value:expr) => {{
+            let dst = match &code[pc] {
+                I::Call { dst, .. } | I::CallRole { dst, .. } | I::CallFn { dst, .. } => *dst,
+                I::CallCap { dst, .. } => Some(*dst),
+                other => unreachable!("a return into {}", other.mnemonic()),
+            };
+            if let Some(dst) = dst {
+                set!(dst.0, $value);
+            }
+        }};
+    }
     // Take an edge: a back-edge is a step; the moves read every source before they write.
     macro_rules! jump {
         ($target:expr) => {{
@@ -814,12 +916,63 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     }
                 }
             }
+            #[cfg(feature = "jit")]
+            if (target.pc as usize) <= pc && this == 0 && it!().hot_edge(function) {
+                // A collection while it compiles sees this activation's registers.
+                let entry = crate::jit::compile_osr(rt!(), function, target.pc as usize);
+                if entry.is_err() {
+                    it!().refuse(function);
+                }
+                if let Ok(entry) = entry {
+                    // The next call of this function takes its ordinary code.
+                    let hot = it!().tier.map_or(0, |tier| tier.calls);
+                    it!().calls[function] = it!().calls[function].max(hot);
+                    let activation = it!().activations.pop().expect("an activation");
+                    // Its registers stay on the register stack until it returns: their address names the activation in
+                    // traces (`rt_trace`) before and after the transfer, so no other activation may have it meanwhile.
+                    // SAFETY: an OSR entry takes the registers' address.
+                    let value = unsafe { crate::jit::invoke(entry, ctx, &[activation.regs as u64]) };
+                    it!().stack.pop(activation.mark, activation.count);
+                    if it!().activations.len() == base {
+                        return value;
+                    }
+                    load!();
+                    pc = it!().activations.last().expect("an activation").pc as usize;
+                    check!();
+                    define_result!(value);
+                    pc += 1;
+                    continue;
+                }
+            }
             pc = target.pc as usize;
             continue;
         }};
     }
     // Call body `callee` with `$words` (gathered): a new activation, or the failure of this instruction.
     macro_rules! call_body {
+        ($callee:expr, $words:expr) => {{
+            it!().activations.last_mut().expect("an activation").pc = pc as u32;
+            #[cfg(feature = "jit")]
+            if it!().tier.is_some() && let Some(entry) = rt!().promoted($callee) {
+                call_code!(entry, $words);
+            }
+            call_frame!($callee, $words)
+        }};
+    }
+    // Call compiled code from the interpreter; its result or failure is this instruction's.
+    #[cfg(feature = "jit")]
+    macro_rules! call_code {
+        ($entry:expr, $words:expr) => {{
+            // SAFETY: a published entry takes the context and these words.
+            let value = unsafe { crate::jit::invoke($entry, ctx, $words) };
+            check!();
+            define_result!(value);
+            pc += 1;
+            continue;
+        }};
+    }
+    // Interpret body `callee` in a new activation.
+    macro_rules! call_frame {
         ($callee:expr, $words:expr) => {{
             it!().activations.last_mut().expect("an activation").pc = pc as u32;
             match enter(ctx, interp, $callee, $words) {
@@ -1175,8 +1328,28 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     fail!();
                 };
                 long.clear();
+                // #1517: a hot closure is called through its entry, as from compiled code.
+                #[cfg(feature = "jit")]
+                let mut interpret = false;
+                #[cfg(feature = "jit")]
+                if it!().tier.is_some() && !entry.is_async {
+                    it!().activations.last_mut().expect("an activation").pc = pc as u32;
+                    match rt!().closure_target(closure, target, captured) {
+                        runtime::ClosureTarget::Entry(code) => {
+                            long.extend(args.iter().map(|arg| get!(arg)));
+                            long.push(closure);
+                            call_code!(code, &long);
+                        }
+                        runtime::ClosureTarget::Interpret => interpret = true,
+                        runtime::ClosureTarget::Function => {}
+                    }
+                }
                 long.extend((0..captured).map(|i| rt!().heap.capture(closure, i)));
                 long.extend(args.iter().map(|arg| get!(arg)));
+                #[cfg(feature = "jit")]
+                if interpret {
+                    call_frame!(target, &long);
+                }
                 if entry.is_async {
                     // Calling an async action makes its cold Future.
                     let future = rt!().future_new(target, &long);

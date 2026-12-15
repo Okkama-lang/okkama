@@ -492,6 +492,21 @@ the session's memory; older rulings live in the commits and tickets named.
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 
+## Tiered runs: start in the interpreter, compile hot code (#1515, 2026-12-15; owner approved the epic, design Fable)
+
+- `SPARROW_CORE_TIER=CALLS,EDGES`, off by default; the owner decides the default on the epic's go/no-go numbers (#1519).
+- One way only: a live activation moves from the interpreter to compiled code, never back (the engines represent a region
+  that was not made differently).
+- OSR is part of the first version: a static choice (functions with loops compiled at once) gained 4% on a small script and
+  made the CLI fixture slower than the JIT.
+- No per-function trampolines: compiled code reaches a function without code through `rt_call_cold`. The roots of a mixed
+  stack are the union of both engines' walks.
+- An activation keeps one name in traces on both engines: an async body its heap frame, an OSR activation its interpreter
+  register base, whose registers stay on the register stack until it returns.
+- A closure's entry word (#1110) may be 0 when its function has no code yet; in a tiered run `closure_target` fills it at a
+  call. Closure entries are compiled by hotness, not requested by the code that makes the closure.
+- A function the JIT cannot compile stays interpreted and is not tried again.
+
 ## Startup attribution and tier scope (#1404, 2026-12-12; owner D-1404(a), Fable §11/§17)
 
 - 0.7.10 delivers attribution, a release retrospective and cheap no-compromise fixes plus a tier design;

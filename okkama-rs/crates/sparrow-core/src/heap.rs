@@ -2721,6 +2721,13 @@ impl Heap {
         self.field(closure, index + 1)
     }
 
+    /// #1517: record the machine code `closure` is called through (#1110), for one made before that code was.
+    #[cfg(feature = "jit")]
+    pub(crate) fn set_closure_entry(&mut self, closure: Word, code: u64) {
+        debug_assert_eq!(kind(self.header_of(closure)), CLOSURE);
+        self.set_field(closure, 0, code);
+    }
+
     pub fn closure_new(&mut self, function: u32, captures: &[Word]) -> Word {
         let words = self.layouts.closures[function as usize].len();
         debug_assert!(captures.len() < words);
