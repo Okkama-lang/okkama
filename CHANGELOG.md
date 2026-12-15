@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Tools
+
+- **`make install` removes the library older versions left behind (#1501).** `install.sh` up to 0.5.8 installed
+  `lib/okkama/native/<os>-<arch>/libokkama_native.*`, which nothing has used since 0.6.0. An upgrade now removes
+  exactly these files and their empty directories; other files in the prefix stay. `docs/install.md` describes what an
+  upgrade replaces.
+
 ### Compiler
 
 - **A repeated enum case no longer breaks the cases after it (#1521).** With a case declared twice and a case with a
