@@ -2265,6 +2265,28 @@ impl Emitter<'_, '_> {
         }
     }
 
+    /// A call at `pc` of the synchronous Okkama function `function`: its field load (#541), its body (#926) or the call.
+    fn static_call(&mut self, pc: usize, function: usize, args: &[okkama_sparrow::Register]) -> Result<Value, Error> {
+        let callee = &self.loaded.program.functions[function];
+        if let Some((param, field)) = accessor(callee).filter(|&(param, field)| !self.plain && !self.stub_field(callee, param, field)) {
+            // #541: a field accessor is its load. Its entry stays a
+            // step, and it cannot fail, allocate or reach a safepoint,
+            // so no failure, trace or root differs from the call. A
+            // field a stub may reach is checked, so it can fail: that
+            // accessor stays a call (#1076).
+            if self.polled {
+                self.poll();
+            }
+            let pointer = self.get(&args[param]);
+            return Ok(self.builder.ins().load(types::I64, MEMORY, pointer, ((field + 1) * 8) as i32));
+        }
+        if self.inlinable(function, args.len()) {
+            return self.inline_call(pc, function, args);
+        }
+        let values: Vec<Value> = args.iter().map(|arg| self.word(arg)).collect();
+        Ok(self.call(pc, CallTarget::Static(function), &values))
+    }
+
     /// Can the static call of `callee` with `args` arguments be inlined here (#927)? A small synchronous Okkama
     /// function without handlers, into a synchronous caller that keeps Cranelift's stack maps, one level deep.
     fn inlinable(&self, callee: usize, args: usize) -> bool {
@@ -3534,26 +3556,8 @@ impl Emitter<'_, '_> {
                     .expect("result");
                     self.check(pc);
                     result
-                } else if let Some((param, field)) = accessor(callee).filter(|&(param, field)| !self.plain && !self.stub_field(callee, param, field)) {
-                    // #541: a field accessor is its load. Its entry stays a
-                    // step, and it cannot fail, allocate or reach a safepoint,
-                    // so no failure, trace or root differs from the call. A
-                    // field a stub may reach is checked, so it can fail: that
-                    // accessor stays a call (#1076).
-                    if self.polled {
-                        self.poll();
-                    }
-                    let pointer = self.get(&args[param]);
-                    self.builder.ins().load(types::I64, MEMORY, pointer, ((field + 1) * 8) as i32)
-                } else if self.inlinable(function.0 as usize, args.len()) {
-                    self.inline_call(pc, function.0 as usize, args)?
                 } else {
-                    let mut values = Vec::with_capacity(args.len());
-                    for arg in args {
-                        let value = self.word(arg);
-                        values.push(value);
-                    }
-                    self.call(pc, CallTarget::Static(function.0 as usize), &values)
+                    self.static_call(pc, function.0 as usize, args)?
                 };
                 if let Some(dst) = dst {
                     self.set_word(&dst.0, result);
@@ -3574,8 +3578,8 @@ impl Emitter<'_, '_> {
                     self.check(pc);
                     future
                 } else {
-                    let receiver = self.word(cap);
-                    self.call(pc, CallTarget::Static(function as usize), &[receiver])
+                    // #1514: a cap is its owner's word, so reading one is a call of an ordinary action on the owner.
+                    self.static_call(pc, function as usize, std::slice::from_ref(cap))?
                 };
                 self.set_word(&dst.0, result);
             }

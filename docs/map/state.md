@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1514 — feature/1514 (2026-12-16; base release/083)
+
+Pass `caps` (ir/caps.rs, before `inline`): a `call.cap` of a cap made in the same function is the direct call of its
+projection on the value the cap was made from. The JIT compiles the remaining `call.cap` through `Emitter::static_call`,
+as any static call (accessor load, inline, call). Reproducer 2.13–2.16x → 0.98–1.02x of the accessor form; a cap passed
+as a parameter about 1.05x. Micro pair `cap-read`/`accessor-read`.
+
 ## #1521 — feature/1521 (2026-12-16, ready; base main v0.8.2)
 
 Compiler panic found by the scheduled Fuzz (red on main since 2026-12-13): a repeated enum case left `EnumInfo::cases`
@@ -195,7 +202,7 @@ Worktree p-0710-1459, target t-0710-1459, base ff1dd47de. No commit or push; mea
 - Session merges retain old stub sites and match fresh occurrences, preserving multiple stubs on one line.
   The REPL warns after a successful load; a new input warns even when its file/line matches an earlier cell.
 - Map-key refusal names variants. All listed comments, LSP help and the SDK type-name inventory are reviewed
-  and updated; micro inventory is 70 language programs and 709 std/builtin programs.
+  and updated; micro inventory is 72 language programs and 709 std/builtin programs.
 - Build skips source maps for existing non-regular outputs (following symlinks), writes maps before SPB files,
   and retains compiler warnings on I/O failures. Contract-cell choices propagate env-switch errors.
 - Pass profiling preserves unavailable counters, including missing child intervals, and emits `no counter`

@@ -6,6 +6,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Performance
+
+- **Reading an object through a cap costs what its accessors cost (#1514).** A cap read where it was made is now the
+  direct call of its projection, so the compiler inlines it and keeps an object that never leaves the action in
+  registers, as it did for accessor actions. The two-pointer search of the report was 2.1 times slower with a cap than
+  with accessors on an Apple M2 Max and now takes the same time. A cap that comes from elsewhere, a parameter or a
+  field, is also read without a call where the projection is a field or small enough to inline.
+
 ### Compiler
 
 - **A repeated enum case no longer breaks the cases after it (#1521).** With a case declared twice and a case with a

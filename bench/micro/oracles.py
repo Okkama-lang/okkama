@@ -151,6 +151,7 @@ def contribution(name, i):
     if name=='event-many-waiters':return sum((i+k)%7 for k in range(8))
     if name=='filter-map':return (10+(2*i if i>1 else 0))%7
     if name=='float':return (3*i)%7
+    if name in {'accessor-read','cap-read'}:return 8 if i%3<2 else 9
     if name in {'for-loop','method-call'}:return i%7
     if name=='int-big':return ((2*(9223372036854775807+i))%1000)%7
     if name=='int-big-add':return (8*18446744073709551557**64+i)%7
