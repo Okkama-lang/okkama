@@ -4281,6 +4281,20 @@ every declaration is open (#1005, owner decision).
 - Inside, ints are untagged; add/sub check the range by `(v << 1) >> 1 == v`, mul also the i64 overflow, mod
   restarts on divisors 0 and −1. Tagged small ints (the first variant) gave baseline −46%, untagged −60%.
 - Off while the runtime polls (budgets): a restart would count the entry and loop steps again.
+- #1525 (2026-12-16): array reads (`arr.len`, `arr.get`) and `trap` are admitted: arrays are immutable, and a failure
+  leaves at the same instruction in both versions. A big element restarts, late in a loop too: the work before it is
+  repeated once per call.
+- #1526: no register of a small-int version has a stack map: no safepoint follows while a reference is used (a trap, an
+  index failure or a restart leaves with the entry's arguments). An instruction with a safepoint must not be admitted
+  without giving the maps back (#1527).
+- #1526: `jit/range_facts.rs` is a forward must-analysis of what comparisons prove: a small-int version's ints are all in
+  the small range, so `l < r` makes `l + 1` and `r - 1` safe, and a natural counter below an array's length is inside. A
+  wrong fact reads out of bounds: every fact dies with any register it names, and the negative cases are unit tests.
+- #1526: a back edge repeats the header's test (`repeat_test`) instead of jumping to it. Branches, not instructions, bound
+  a small loop on Apple M2: `if i % 3 == 0` went from 1.69 to 0.81 ns a turn by this alone.
+- #1526: the array header is a movable read-only load there. A trie flattens itself as it is read, so `rt_trie_get`
+  accepts an array that is no longer one.
+- Rejected with numbers: the range check as `v ^ (v << 1) < 0` (same instruction count, a bare `loop` 40% slower).
 
 ## OIR inlining and scalar replacement (#1112, 2026-11-27; owner revisited "inlining lives in the JIT"; design Fable)
 

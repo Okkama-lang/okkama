@@ -122,3 +122,93 @@ fn float_functions_get_small_int_versions_with_the_general_versions_results() {
     assert!(small.2.contains("at F.blow"), "the float overflow fails in blow: {}", small.2);
     assert_eq!(run_program(FLOATS, "floats", false), small, "small versions on and off agree");
 }
+
+/// #1525: range loops and array reads are in the small-int version. Each program prints what the general version
+/// prints: the last element or the sum leaves the small range after 999 turns (the restart repeats them), the
+/// elements are big from the start, the array is a view (`append` chain, `slice`) or a trie (`replaced` in a large
+/// array; one flattens itself in the middle of the loops that read it, #1526), and the reader is asked for an index or
+/// a range it must refuse.
+const LOOPS: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+object Sum {
+    has total is int;
+    Sum(:total);
+    plus(x is int) is ^Sum { ^total = total + x; }
+    total() is int { total; }
+}
+object L {
+    L();
+    range(from is int, to is int, start is int) is int {
+        let sum = Sum(total: start);
+        for from..to -> i { sum = sum.plus(i); }
+        sum.total();
+    }
+    each(a is @int) is int { let sum = Sum(total: 0); for a -> x { sum = sum.plus(x); } sum.total(); }
+    indexed(a is @int, to is int) is int { let sum = Sum(total: 0); for 0..to -> i { sum = sum.plus(a[i]); } sum.total(); }
+    count(a is @bool, b is @string) is int { let sum = Sum(total: 0); for 0..a.size() -> i { if a[i] { sum = sum.plus(i + b.size()); } } sum.total(); }
+    at(a is @int, i is int) is int { a[i + 1 - 1]; }
+    from(a is @int, start is int) is int { let sum = Sum(total: 0); for start..a.size() -> i { sum = sum.plus(a[i]); } sum.total(); }
+    beside(a is @int, b is @int) is int { let sum = Sum(total: 0); for 0..a.size() -> i { sum = sum.plus(b[i]); } sum.total(); }
+    often(a is @int, rounds is int) is int {
+        let sum = Sum(total: 0);
+        for 0..rounds -> r { for 0..a.size() -> i { sum = sum.plus(a[i]); } }
+        sum.total();
+    }
+}
+main() is int {
+    let l = L();
+    let out = Stdout();
+    let big = 4611686018427387903;
+    let flat = (0..1000).map() -> n { n * 2; };
+    out.writeln(l.range(0, 1000, 0).string(), " ", l.range(-5, 5, 0).string(), " ", l.range(3, 3, 7).string());
+    out.writeln(l.range(0, 1000, big - 499499).string(), " ", l.range(0, 1000, big - 499500).string(), " ", l.range(0, 1000, big - 499000).string());
+    out.writeln(l.range(big - 3, big, 0).string(), " ", l.range(big - 1, big + 2, 0).string());
+    out.writeln(l.each(flat).string(), " ", l.indexed(flat, 1000).string(), " ", l.each([]).string());
+    let tail = flat.replaced(999, big + 1);
+    out.writeln(l.each(tail).string(), " ", l.indexed(tail, 1000).string(), " ", l.at(tail, 999).string(), " ", l.at(tail, 0).string());
+    let bigs = (0..10).map() -> n { big * 1000 + n; };
+    out.writeln(l.each(bigs).string(), " ", l.indexed(bigs, 10).string());
+    let chain = (0..200).reduce([1, 2, 3]) -> all, n { all + [n]; };
+    out.writeln(l.each(chain).string(), " ", l.indexed(chain, 203).string(), " ", l.indexed(chain.slice(100, 203), 103).string());
+    let trie = (0..5000).map() -> n { n; }.replaced(7, 1000000).replaced(4999, big + 1).replaced(8, 0);
+    out.writeln(l.each(trie).string(), " ", l.indexed(trie, 4999).string(), " ", l.at(trie, 7).string(), " ", l.at(trie, 4999).string());
+    out.writeln(l.count([true, false, true], ["a", "b"]).string());
+    out.writeln(l.from(flat, 990).string(), " ", l.from(flat, 1000).string(), " ", l.beside([1, 2], flat).string());
+    let turning = (0..2000).map() -> n { n; }.replaced(0, 5);
+    out.writeln(l.often(turning, 5).string(), " ", l.often(turning, 1).string());
+    PROBE
+    0;
+}
+"#;
+
+#[test]
+fn range_loops_and_array_reads_in_small_int_versions_agree_with_the_general_version() {
+    const OUT: &str = "499500 -5 7
+4611686018427387904 4611686018427387903 4611686018427388403
+13835058055282163703 13835058055282163709
+999000 999000 0
+4611686018428384906 4611686018428384906 4611686018427387904 0
+46116860184273879030045 46116860184273879030045
+19906 19906 15244
+4611686018440880390 13492486 1000000 4611686018427387904
+6
+19890 0 2
+9995025 1999005
+";
+    for (name, probe, failure) in [
+        ("past", "out.writeln(l.indexed(flat, 1001).string());", "at L.indexed"),
+        ("below", "out.writeln(l.at(flat, -1).string());", "at L.at"),
+        ("far", "out.writeln(l.at(flat, big * 4).string());", "at L.at"),
+        ("down", "out.writeln(l.range(5, 3, 0).string());", "at L.range"),
+        ("negative", "out.writeln(l.from(flat, -1).string());", "at L.from"),
+        ("shorter", "out.writeln(l.beside(flat, [1, 2]).string());", "at L.beside"),
+        ("trie", "out.writeln(l.indexed(trie, 5001).string());", "at L.indexed"),
+    ] {
+        let program = LOOPS.replace("PROBE", probe);
+        let small = run_program(&program, name, true);
+        assert_eq!(run_program(&program, name, false), small, "{name}: small versions on and off agree");
+        assert_eq!(small.1, OUT, "{name}: {}", small.2);
+        assert_eq!(small.0, Some(1), "{name}: {}", small.2);
+        assert!(small.2.contains(failure), "{name}: {}", small.2);
+    }
+}

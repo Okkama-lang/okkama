@@ -1,0 +1,332 @@
+// The kernels of `compare.py` (#1524): each action is the twin of one in main.go and returns the same number.
+module loops v1.0.0;
+
+import "cli/arguments" take ProcessArguments;
+
+object Pointers {
+    has left, right is int;
+
+    Pointers(:left, :right);
+
+    advanced() is ^Pointers {
+        ^left = left + 1;
+    }
+
+    retreated() is ^Pointers {
+        ^right = right - 1;
+    }
+
+    left() is int {
+        left;
+    }
+
+    right() is int {
+        right;
+    }
+
+    crossed() is bool {
+        left >= right;
+    }
+}
+
+object Counter {
+    has total is int;
+
+    Counter(:total);
+
+    plus(value is int) is ^Counter {
+        ^total = total + value;
+    }
+
+    total() is int {
+        total;
+    }
+}
+
+role Shape {
+    area(k is int) is int;
+}
+
+object Square does Shape {
+    has side is int;
+
+    Square(:side);
+
+    area(k is int) is int {
+        side * side + k;
+    }
+}
+
+object Rect does Shape {
+    has a, b is int;
+
+    Rect(:a, :b);
+
+    area(k is int) is int {
+        a * b + k;
+    }
+}
+
+object Bench {
+    Bench();
+
+    loop_sum(n is int) is int {
+        let acc = Counter(total: 0);
+        for 0..n -> i {
+            acc = acc.plus(i);
+        }
+        acc.total();
+    }
+
+    bare_loop(n is int) is int {
+        let acc = Counter(total: 0);
+        let at = Counter(total: 0);
+        loop {
+            last acc.total() if at.total() >= n;
+            acc = acc.plus(at.total());
+            at = at.plus(1);
+        };
+    }
+
+    for_array(a is @int, rounds is int) is int {
+        let acc = Counter(total: 0);
+        for 0..rounds -> r {
+            for a -> x {
+                acc = acc.plus(x);
+            }
+        }
+        acc.total();
+    }
+
+    reduced(a is @int, rounds is int) is int {
+        (0..rounds).reduce(0) -> all, r {
+            all + a.reduce(0) -> acc, x {
+                acc + x;
+            };
+        };
+    }
+
+    mapped(a is @int, rounds is int) is int {
+        let acc = Counter(total: 0);
+        for 0..rounds -> r {
+            acc = acc.plus(a.map() -> x {
+                x + r;
+            }[r]);
+        }
+        acc.total();
+    }
+
+    filtered(a is @int, rounds is int) is int {
+        let acc = Counter(total: 0);
+        for 0..rounds -> r {
+            acc = acc.plus(a.filter() -> x {
+                x % 3 == 0;
+            }.size());
+        }
+        acc.total();
+    }
+
+    chained(a is @int, rounds is int) is int {
+        let acc = Counter(total: 0);
+        for 0..rounds -> r {
+            acc = acc.plus(a.map() -> x {
+                x + r;
+            }.filter() -> x {
+                x % 3 == 0;
+            }.reduce(0) -> t, x {
+                t + x;
+            });
+        }
+        acc.total();
+    }
+
+    branches(n is int) is int {
+        let acc = Counter(total: 0);
+        for 0..n -> i {
+            if i % 3 == 0 {
+                acc = acc.plus(1);
+            }
+            else if i % 5 == 0 {
+                acc = acc.plus(2);
+            }
+            else if i > 1000 {
+                acc = acc.plus(3);
+            }
+            else {
+                acc = acc.plus(4);
+            }
+        }
+        acc.total();
+    }
+
+    fib(n is int) is int {
+        if n < 2 {
+            n;
+        }
+        else {
+            self.fib(n - 1) + self.fib(n - 2);
+        }
+    }
+
+    array_sum(a is @int, rounds is int) is int {
+        let acc = Counter(total: 0);
+        for 0..rounds -> r {
+            for 0..a.size() -> i {
+                acc = acc.plus(a[i]);
+            }
+        }
+        acc.total();
+    }
+
+    search(array is @int, target is int) is int {
+        let p = Pointers(left: 0, right: array.size() - 1);
+        loop {
+            last 0 - 1 if p.crossed();
+            let total = array[p.left()] + array[p.right()];
+            if total == target {
+                return p.left();
+            }
+            else if total < target {
+                p = p.advanced();
+            }
+            else {
+                p = p.retreated();
+            }
+        };
+    }
+
+    searches(a is @int, rounds is int) is int {
+        let acc = Counter(total: 0);
+        for 0..rounds -> r {
+            acc = acc.plus(self.search(a, a.size() + 1 + r * 2));
+        }
+        acc.total();
+    }
+
+    shapes(s is @Shape, n is int) is int {
+        let acc = Counter(total: 0);
+        for 0..n -> i {
+            acc = acc.plus(s[i % 4].area(i));
+        }
+        acc.total();
+    }
+
+    alloc(n is int) is int {
+        (0..n).map() -> i {
+            Pointers(left: i, right: i + 1);
+        }.reduce(0) -> acc, p {
+            acc + p.right();
+        };
+    }
+
+    plain(n is int) is int {
+        let acc = Counter(total: 0);
+        for 0..n -> i {
+            acc = acc.plus(3);
+        }
+        acc.total();
+    }
+
+    branch(n is int) is int {
+        let acc = Counter(total: 0);
+        for 0..n -> i {
+            if acc.total() > i + i {
+                acc = acc.plus(1);
+            }
+            else {
+                acc = acc.plus(3);
+            }
+        }
+        acc.total();
+    }
+
+    rem(n is int) is int {
+        let acc = Counter(total: 0);
+        for 0..n -> i {
+            acc = acc.plus(i % 3);
+        }
+        acc.total();
+    }
+
+    divisible(n is int) is int {
+        let acc = Counter(total: 0);
+        for 0..n -> i {
+            if i % 3 == 0 {
+                acc = acc.plus(1);
+            }
+            else {
+                acc = acc.plus(2);
+            }
+        }
+        acc.total();
+    }
+}
+
+main() is int {
+    let only = ProcessArguments().strings();
+    let b = Bench();
+    let a = (0..100000).map() -> n {
+        n * 2;
+    };
+    let s is @Shape = [Square(side: 3), Rect(a: 2, b: 5), Square(side: 4), Rect(a: 1, b: 7)];
+    let clock = std.time.clock.SystemClock();
+    let out = std.io.stdout.Stdout();
+    for only -> name {
+        for 0..5 -> r {
+            let t = clock.monotonic_instant();
+            let v = if name == "for-range" {
+                b.loop_sum(20000000);
+            }
+            else if name == "loop" {
+                b.bare_loop(20000000);
+            }
+            else if name == "for-array" {
+                b.for_array(a, 100);
+            }
+            else if name == "map" {
+                b.mapped(a, 100);
+            }
+            else if name == "filter" {
+                b.filtered(a, 100);
+            }
+            else if name == "chain" {
+                b.chained(a, 100);
+            }
+            else if name == "reduce" {
+                b.reduced(a, 100);
+            }
+            else if name == "branches" {
+                b.branches(10000000);
+            }
+            else if name == "fib" {
+                b.fib(32);
+            }
+            else if name == "array-index" {
+                b.array_sum(a, 100);
+            }
+            else if name == "search" {
+                b.searches(a, 100);
+            }
+            else if name == "plain" {
+                b.plain(20000000);
+            }
+            else if name == "branch" {
+                b.branch(20000000);
+            }
+            else if name == "rem" {
+                b.rem(20000000);
+            }
+            else if name == "divisible" {
+                b.divisible(20000000);
+            }
+            else if name == "role" {
+                b.shapes(s, 10000000);
+            }
+            else {
+                b.alloc(1000000);
+            };
+            out.writeln(name, " ", clock.monotonic_instant().minus(t).nanoseconds(), " ", v);
+        }
+    }
+    0;
+}

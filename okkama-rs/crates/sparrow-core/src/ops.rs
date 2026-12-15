@@ -1540,6 +1540,10 @@ pub extern "C" fn rt_builder_push(ctx: *mut Ctx, builder: Word, item: Word) -> W
 #[inline(never)]
 pub extern "C" fn rt_trie_get(ctx: *mut Ctx, array: Word, position: u64) -> Word {
     let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
+    // #1526: a loop that read the header before it goes on calling after the trie has flattened itself.
+    if runtime.heap.header_of(array) & crate::heap::TRIE == 0 {
+        return runtime.heap.elements(array)[position as usize];
+    }
     if flattening_tries() {
         runtime.heap.trie_read(array, position as usize)
     } else {

@@ -285,6 +285,8 @@ mod passes;
 mod seal;
 #[path = "jit/float_group.rs"]
 mod float_group;
+#[path = "jit/range_facts.rs"]
+mod range_facts;
 use float_group::FloatGroups;
 
 /// The target for compiled code, at a Cranelift optimization level.
@@ -766,16 +768,17 @@ enum Version {
 
 /// #1113: does `function` get a small-int version? A synchronous Okkama function whose registers are ints, raw
 /// words (bool, char, enum), floats (#1178) and references and whose instructions are only small-int arithmetic and
-/// comparisons, float arithmetic and comparisons, moves, small constants, branches and returns: it has no effect, so a restart from its entry in the general version, when an
-/// int leaves the tagged-small range, repeats nothing observable. Its ints then are untagged machine words: no tag
-/// checks or conversions, no stack maps.
+/// comparisons, float arithmetic and comparisons, array reads and traps (#1525), moves, small constants, branches and
+/// returns: it has no effect, so a restart from its entry in the general version, when an int leaves the tagged-small
+/// range, repeats nothing observable. Its ints then are untagged machine words: no tag checks or conversions, no
+/// stack maps. An int enters checked (a parameter, an array element, an arithmetic result) and is not checked again.
 fn small_eligible(loaded: &crate::program::Loaded, function: usize) -> bool {
     let source = &loaded.program.functions[function];
     if source.is_async || source.native.is_some() || source.intrinsic.is_some() || !source.handlers.is_empty() {
         return false;
     }
     let kinds = &loaded.functions[function].kinds;
-    // A reference (a receiver) is only passed on: nothing reads it, and no safepoint follows while it lives.
+    // A reference is passed on or is an array being read; no safepoint follows while it is used.
     // #1178: floats too: their arithmetic is pure, so a restart repeats nothing observable, and a float failure
     // fails this call at the same instruction as the general version would.
     if !kinds.iter().all(|kind| matches!(kind, Kind::Int | Kind::Raw | Kind::Ref | Kind::Float)) {
@@ -795,6 +798,10 @@ fn small_eligible(loaded: &crate::program::Loaded, function: usize) -> bool {
             true
         }
         I::Move { .. } | I::BoolNot { .. } | I::BoolCmp { .. } | I::Jump { .. } | I::Branch { .. } | I::Return { .. } => true,
+        // #1525: a range's check, say. It fails the call at the same instruction as the general version would.
+        I::Trap { .. } => true,
+        // #1525: arrays are immutable, so reading one again observes the same.
+        I::ArrayLen { .. } | I::ArrayGet { .. } => true,
         _ => false,
     });
     eligible && arithmetic
@@ -1386,6 +1393,8 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
             entry,
             osr_registers: None,
             small: general_code,
+            facts: range_facts::Facts::default(),
+            repeating: false,
             entry_args: Vec::new(),
             restart: None,
             seal_early: seal_policy == seal::SealPolicy::Early && !source.is_async,
@@ -1850,6 +1859,10 @@ struct Emitter<'a, 'b> {
     /// #1113: compiling the small-int version: the slot of the general version's code, which its restart calls
     /// (compiling it the first time).
     small: Option<u64>,
+    /// #1526: the checks of the small-int version that cannot fail.
+    facts: range_facts::Facts,
+    /// #1526: emitting a loop's test again at its back edge (`repeat_test`).
+    repeating: bool,
     /// The entry's argument values, which a restart passes on unchanged.
     entry_args: Vec<Value>,
     restart: Option<Block>,
@@ -1965,6 +1978,11 @@ struct Roots {
 
 
 const MEMORY: MemFlagsData = MemFlagsData::trusted();
+
+/// #1526: an array's header in a small-int version. Nothing there changes what it says of an array (no safepoint
+/// while the array is used), but for a trie that flattens itself as it is read, which `rt_trie_get` allows for. So
+/// Cranelift may read it once, before a loop.
+const ARRAY_HEADER: MemFlagsData = MemFlagsData::trusted().with_readonly().with_can_move();
 
 /// A constant table index is not enough: only the bytecode's static call
 /// instructions establish the ordinary entry ABI. Role targets stay dynamic.
@@ -2455,11 +2473,43 @@ impl Emitter<'_, '_> {
         for ((dst, _), value) in target.moves.iter().zip(values) {
             self.set(dst, value);
         }
+        if self.repeat_test(target.pc as usize) {
+            return;
+        }
         let block = self.block(target.pc as usize);
         if self.refuse_sealed_leader(target.pc as usize, block) {
             return;
         }
         self.builder.ins().jump(block, &[]);
+    }
+
+    /// #1526: at the back edge of a small-int version's loop, emit the loop's test again instead of a jump to it, so
+    /// that a turn takes one branch and not two. The test is the header's block when that is a few pure instructions
+    /// and an int comparison's branch. True when it is emitted (the block is ended).
+    fn repeat_test(&mut self, header: usize) -> bool {
+        const LONGEST: usize = 4;
+        if self.small.is_none() || self.repeating || self.seal_early || header > self.pc {
+            return false;
+        }
+        let code = &self.loaded.program.functions[self.function].code;
+        let mut end = header;
+        loop {
+            match &code[end] {
+                I::Branch { .. } if end > header => break,
+                I::Const { value: Constant::Int(_), .. } | I::Move { .. } | I::ArrayLen { .. } | I::IntCmp { .. } | I::BoolNot { .. }
+                    if end - header < LONGEST && self.blocks[end + 1].is_none() => end += 1,
+                _ => return false,
+            }
+        }
+        let latch = std::mem::replace(&mut self.pc, header);
+        self.repeating = true;
+        for pc in header..=end {
+            self.pc = pc;
+            self.instruction(pc).expect("a loop's test was emitted at its header");
+        }
+        self.repeating = false;
+        self.pc = latch;
+        true
     }
 
     /// Inline allocation of `words` words from the free list of their class.
@@ -2790,10 +2840,11 @@ impl Emitter<'_, '_> {
         let mut next = 0u32;
         for (register, kind) in self.kinds.iter().enumerate() {
             let var = self.builder.declare_var(if *kind == Kind::Float { types::F64 } else { types::I64 });
-            // #1113: a small-int version's ints are never pointers.
+            // #1113: a small-int version's ints are never pointers. #1526: nor does it need a map for its
+            // references: no safepoint follows while one is used (a trap or a restart leaves with the arguments).
             let traced = kind.traced()
                 && !self.loaded.functions[self.function].pointer_free[register]
-                && !(self.small.is_some() && *kind == Kind::Int);
+                && self.small.is_none();
             mapped.push(traced && !explicit);
             if traced && explicit {
                 words.push(Some(next));
@@ -2930,6 +2981,9 @@ impl Emitter<'_, '_> {
             }
         }
         let leaders = leaders(source);
+        if self.small.is_some() {
+            self.facts = range_facts::facts(source, &leaders);
+        }
         self.blocks = leaders.iter().map(|&leader| leader.then(|| self.builder.create_block())).collect();
         self.seal_plan = self.plan_leaders(source, &leaders, &mapped);
         // R2: stack exhaustion is a typed failure.
@@ -3202,6 +3256,7 @@ impl Emitter<'_, '_> {
                 // outside it, a divisor 0 or −1, restarts the call in the general version.
                 let (l, r) = (self.get(left), self.get(right));
                 let restart = self.restart();
+                let proven = self.facts.stays_small(pc);
                 let value = match instruction {
                     I::IntAdd { .. } => self.builder.ins().iadd(l, r),
                     I::IntSub { .. } => self.builder.ins().isub(l, r),
@@ -3221,8 +3276,9 @@ impl Emitter<'_, '_> {
                         self.builder.ins().srem(l, r)
                     }
                 };
-                if !matches!(instruction, I::IntMod { .. }) {
-                    // In range when dropping the top bit keeps the value.
+                if !proven && !matches!(instruction, I::IntMod { .. }) {
+                    // In range when dropping the top bit keeps the value. (#1525: `value ^ value << 1 < 0` is as many
+                    // instructions and 40% slower in a bare loop on Apple M2.)
                     let doubled = self.builder.ins().ishl_imm_u(value, 1);
                     let back = self.builder.ins().sshr_imm_u(doubled, 1);
                     let outside = self.builder.ins().icmp(IntCC::NotEqual, back, value);
@@ -3446,11 +3502,48 @@ impl Emitter<'_, '_> {
             }
             I::ArrayLen { dst, array } => {
                 let array = self.get(array);
-                let header = self.builder.ins().load(types::I64, MEMORY, array, 0);
+                let flags = if self.small.is_some() { ARRAY_HEADER } else { MEMORY };
+                let header = self.builder.ins().load(types::I64, flags, array, 0);
                 let length = self.builder.ins().ushr_imm_u(header, 32);
+                if self.small.is_some() {
+                    self.set(&dst.0, length);
+                    return Ok(false);
+                }
                 let doubled = self.builder.ins().ishl_imm_u(length, 1);
                 let tagged = self.builder.ins().bor_imm_u(doubled, 1);
                 self.set(&dst.0, tagged);
+            }
+            I::ArrayGet { dst, array, index } if self.small.is_some() => {
+                let array_register = *array;
+                let (array, position) = (self.get(array), self.get(index));
+                let header = self.builder.ins().load(types::I64, ARRAY_HEADER, array, 0);
+                if !self.facts.stays_inside(pc) {
+                    let length = self.builder.ins().ushr_imm_u(header, 32);
+                    let inside = self.builder.ins().icmp(IntCC::UnsignedLessThan, position, length);
+                    let load = self.builder.create_block();
+                    let outside = self.builder.create_block();
+                    self.builder.set_cold_block(outside);
+                    self.builder.ins().brif(inside, load, &[], outside, &[]);
+                    self.builder.switch_to_block(outside);
+                    let doubled = self.builder.ins().ishl_imm_u(position, 1);
+                    let tagged = self.builder.ins().bor_imm_u(doubled, 1);
+                    self.helper(|h| h.index_trap, &[ctx, tagged, length]);
+                    self.check(pc);
+                    self.exit_fail();
+                    self.builder.switch_to_block(load);
+                }
+                let value = self.element(array, header, position, self.bytes_array(array_register));
+                if self.kinds[dst.0.0 as usize] == Kind::Int {
+                    let small = self.builder.ins().band_imm_u(value, 1);
+                    let next = self.builder.create_block();
+                    let restart = self.restart();
+                    self.builder.ins().brif(small, next, &[], restart, &[]);
+                    self.builder.switch_to_block(next);
+                    let raw = self.builder.ins().sshr_imm_u(value, 1);
+                    self.set(&dst.0, raw);
+                } else {
+                    self.set_word(&dst.0, value);
+                }
             }
             I::ArrayGet { dst, array, index } => {
                 let array_register = *array;
@@ -4621,6 +4714,10 @@ impl Emitter<'_, '_> {
             self.builder.create_block(),
             self.builder.create_block(),
         );
+        // #1525: a flat array's read falls through; a view or a trie is the rare layout.
+        for block in [other, view, trie] {
+            self.builder.set_cold_block(block);
+        }
         self.builder.append_block_param(done, types::I64);
         self.builder.ins().brif(special, other, &[], flat, &[]);
         self.builder.switch_to_block(flat);
