@@ -2428,6 +2428,20 @@ fn a_repeated_enum_case_does_not_shift_the_payloads_after_it() {
     assert_eq!(found.len(), 2, "{found:?}");
 }
 
+/// #1530: an enum declared again keeps the cases and payloads of its first declaration, so the repetition is the only
+/// error: comparing the enum and matching it (both panics before), in either order and with type parameters.
+#[test]
+fn a_repeated_enum_keeps_its_first_declaration() {
+    for (first, second, body) in [
+        ("enum E = (a);", "enum E = (a, b(x is any));", "let same = E.a == E.a; 0;"),
+        ("enum E = (b, c(x is int));", "enum E = (a);", "match E.c(1) { case E.b { 0; } case E.c(x) { x; } }"),
+        ("enum E = (b, c(x is int));", "enum E<T> = (a(x is T));", "match E.c(1) { case E.b { 0; } case E.c(x) { x; } }"),
+        ("enum E<T> = (b, c(x is T));", "enum E = (a(x is string));", "match E.c(1) { case E.b { 0; } case E.c(x) { x; } }"),
+    ] {
+        assert_eq!(messages(&format!("{first} {second} main() is int {{ {body} }}")), ["Enum \"E\" is already declared"], "{first} {second} {body}");
+    }
+}
+
 /// #955: a `match` over a subject that is not an enum cannot cover every
 /// value with cases, so used as a value without `else` it says so at the
 /// match and names the remainder branch; over bool it names the missing value.

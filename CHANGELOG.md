@@ -38,6 +38,9 @@ database in WAL survives a concurrent cold start. Nothing a program may write ch
 - **A repeated enum case no longer breaks the cases after it (#1521).** With a case declared twice and a case with a
   payload after it, comparing the enum's values made the compiler panic; now the repetition is reported, and nothing
   else.
+- **An enum declared twice is an error, not a panic (#1530).** The second declaration replaced the payloads of the
+  first, so `==` or `match` on the enum could make the compiler panic. The first declaration now stays as it is and the
+  repetition is reported.
 
 ## [0.8.2] — 2026-12-14
 

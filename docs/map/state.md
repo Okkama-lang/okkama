@@ -4,7 +4,7 @@
 
 The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start
 of a WAL database), #1501 (install.sh removes the native library of 0.5.8 and older), #1521 (compiler panic on a
-repeated enum case, found by Fuzz). Found on the way: #1522 (cancelling a SQLite lock wait), 0.9.
+repeated enum case, found by Fuzz), #1530 (the same of an enum declared twice). Found on the way: #1522 (cancelling a SQLite lock wait), 0.9.
 
 ## #1514 — feature/1514 (2026-12-16; base release/083)
 
@@ -24,6 +24,11 @@ fails while a connection holds the file, and waiting would not help.
 install.sh removes by name what install.sh 0.1.0–0.5.8 put into lib/okkama/native (checked tag by tag; nothing reads it
 since 0.6.0); tests in tools/test_install.py (stub binaries, temporary prefixes). The archive's installer replaces
 lib/okkama whole, so it never left the file.
+
+## #1530 — feature/1530 (2026-12-16; base release/083)
+
+Fuzz on the release branch: the second declaration of an enum, refused at registration, replaced the payloads of the
+first in `collect_enum_payloads` (objects, roles and natives already compared the declarations). Once per enum now.
 
 ## #1521 — feature/1521 (2026-12-16, ready; base main v0.8.2)
 
