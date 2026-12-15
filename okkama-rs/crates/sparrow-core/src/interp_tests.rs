@@ -2016,3 +2016,140 @@ fn a_tier_is_two_counts() {
         assert_eq!(Tier::parse(wrong), None, "{wrong:?}");
     }
 }
+
+/// #1520: an activation that waits for other code keeps only what it still needs, as the JIT's stack maps do: the big
+/// strings `main` is done with (one of them handed over as a call's argument) are freed while its next call runs. The interpreter alone keeps dead registers (it is the oracle) and needs more memory, which
+/// shows that the program tells the two apart.
+#[cfg(feature = "jit")]
+#[test]
+fn a_waiting_activation_lets_go_of_what_it_no_longer_needs() {
+    for hand_over in [false, true] {
+        let pass = if hand_over { "call r1, f6, [r0]" } else { "call r1, f6, [r2]" };
+        let source = program("", "", &format!(r#"
+function f4 "big" {{
+    registers [t1, t1, t0, t0, t0, t4]
+    params []
+    result t1
+    0: const r0, str "0123456789abcdef"
+    1: const r2, int 0
+    2: const r3, int 1
+    3: const r4, int 16
+    4: str.concat r1, r0, r0
+    5: move r0, r1
+    6: int.add r2, r2, r3
+    7: int.cmp lt, r5, r2, r4
+    8: br r5, @4, @9
+    9: ret r0
+}}
+function f5 "size" {{
+    registers [t1, t0]
+    params [r0]
+    result t0
+    0: str.len r1, r0
+    1: ret r1
+}}
+function f6 "next" {{
+    registers [t1, t0, t1, t0]
+    params [r0]
+    result t0
+    0: call r1, f5, [r0]
+    1: call r2, f4, []
+    2: call r3, f5, [r2]
+    3: int.add r3, r3, r1
+    4: ret r3
+}}
+function f7 "main" {{
+    registers [t1, t0, t1, t1, t1, t1]
+    params []
+    result t0
+    0: call r3, f4, []
+    1: call r4, f4, []
+    2: call r5, f4, []
+    3: call r0, f4, []
+    4: const r2, str "x"
+    5: {pass}
+    6: call _, f1, [r1]
+    7: const r1, int 0
+    8: ret r1
+}}
+entry f7
+"#));
+        let expected = if hand_over { "2097152\n" } else { "1048577\n" };
+        // The smallest budget, in steps of 128 KiB, the program runs in.
+        let need = |engine: Engine| {
+            (1..128).find(|steps| {
+                let limits = Limits { memory: Some(steps << 17), memory_scope: crate::budget::MemoryScope::Runtime, ..Limits::default() };
+                let outcome = run(&source, engine, false, limits);
+                assert!(outcome.result.is_err() || outcome.output == expected, "{engine:?}: {outcome:?}");
+                outcome.result.is_ok()
+            }).expect("16 MiB are enough")
+        };
+        let (jit, tiered, interpreted) = (need(Engine::Jit), need(Engine::Tiered), need(Engine::Interpreter));
+        assert!(tiered <= jit + 1, "the tier needs {tiered} steps, the JIT {jit} (hand over: {hand_over})");
+        assert!(interpreted >= tiered + 6, "the interpreter needs {interpreted} steps, the tier {tiered}: nothing is tested");
+    }
+}
+
+/// #1520: what an activation waiting for a callee or a helper keeps, by instruction: the arguments of a call go with
+/// it unless something reads them later, the handler's reads stay, and a helper's operands stay.
+#[cfg(feature = "jit")]
+#[test]
+fn a_waiting_activation_keeps_what_its_continuation_reads() {
+    let source = program("type t5 failure", "", r#"
+function f4 "two" {
+    registers [t1, t1, t0]
+    params [r0, r1]
+    result t0
+    0: str.len r2, r0
+    1: ret r2
+}
+function f5 "main" {
+    registers [t1, t1, t1, t0, t5]
+    params []
+    result t0
+    handler 3 4 @8 r4
+    0: const r0, str "argument"
+    1: const r1, str "argument and read later"
+    2: const r2, str "read by the handler"
+    3: call r3, f4, [r0, r1]
+    4: call _, f1, [r3]
+    5: str.len r3, r1
+    6: call _, f1, [r3]
+    7: ret r3
+    8: call _, f2, [r2]
+    9: raise r4
+}
+entry f5
+"#);
+    assert_eq!(engines(&source).output, "8\n23\n");
+    let mut runtime = Runtime::new(Loaded::verified(okkama_sparrow::assemble(&source).unwrap()).unwrap()).unwrap();
+    runtime.use_engine(Engine::Tiered.chosen());
+    let interp = runtime.interp.as_ref().unwrap().ptr();
+    let plan = plan(&mut runtime, interp, 5).unwrap();
+    let source = &runtime.loaded.program.functions[5];
+    let kept = |pc: u32, waiting: Waiting| {
+        let wait = plan.wait(source, pc, waiting);
+        let live: Vec<u32> = wait.live.iter().map(|&(register, _)| register).collect();
+        assert!(wait.dead.iter().all(|register| !live.contains(register)));
+        assert_eq!(live.len() + wait.dead.len(), plan.traced.len(), "every traced register is one or the other");
+        live
+    };
+    assert_eq!(kept(3, Waiting::Callee), vec![1, 2], "r0 goes with the call, r1 is read later, r2 by the handler");
+    assert_eq!(kept(3, Waiting::Helper), vec![0, 1, 2], "a helper's operands stay");
+    assert_eq!(kept(4, Waiting::Callee), vec![1], "outside the handler");
+    assert_eq!(kept(6, Waiting::Callee), vec![3], "the result, an int that may be big");
+    // The walk reports the kept registers and clears the others: later, running again, the activation roots every
+    // register, and one of them must not name an object freed meanwhile.
+    let mut regs: Vec<Word> = vec![8, 16, 24, 32, 40];
+    let state = unsafe { &mut *interp };
+    let mark = Mark { chunk: state.stack.chunk, top: state.stack.top };
+    let mut waits = |waiting| Activation { function: 5, pc: 3, regs: regs.as_mut_ptr(), count: 5, mark, frame: 0, waiting };
+    let (waiting, running) = (waits(Waiting::Callee), waits(Waiting::No));
+    for (activation, expected) in [(waiting, vec![16, 24]), (running, vec![0, 16, 24, 0, 0])] {
+        state.activations.push(activation);
+        let mut visited = Vec::new();
+        state.roots(&runtime.loaded.program.functions, &mut |word, _| visited.push(word));
+        state.activations.pop();
+        assert_eq!(visited, expected);
+    }
+}

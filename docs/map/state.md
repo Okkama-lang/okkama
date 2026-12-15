@@ -12,7 +12,15 @@ Non-PGO, against develop: 09-closures cold 27.7 → 21.9 ms (prototype 36.9), st
 fixture 33.7 → 6.1, n = 100 000 +7%; no ladder program over +0.4% cold. Switch off: instructions within 0.1% on the ladder.
 Tiered `2,2`: OCS 1845/1845, t/ 51 363 checks with and without GC stress, examples 78, 751 crate unit tests; `50,5000`: micro
 779 programs. Off: OCS 1845/1845.
-Open: steady 11-ownership +5.7% (+3.7% instructions) and 06-collections +3.4%, both in the prototype already (#1519); OSR
+#1519, the two steady losses explained: 11-ownership was still warming up in the N = 4..12 window (warm, N = 40..100:
+instructions −0.4%, time +0.7%; late iterations over 13 code placements −0.9%); 06-collections is code placement (the warm
+time alternates between 5.63 and 5.77 ms with the 64-byte phase of `SPARROW_CORE_CODE_SHIFT`, the JIT the other way round;
+both phases weighted equally +0.7%), instructions +0.2%. Measure steady on N = 40..100 (`steady-warm.py`, `late.py`).
+#1520 (found on the way, fixed here): an interpreted activation kept its dead registers' values alive for the whole run
+(a table `main` was done with: 154 MB, JIT 88; now 88, also async and handed over as an argument). 06's higher peak (26-28
+MB, JIT 21) is not that: it levels off after 4 iterations and moves both ways with the thresholds (when collections fall).
+After #1520, tiered `2,2`: OCS 1845/1845 also under GC stress, t/, examples, micro; 753 crate unit tests; cold ladder same.
+Open: OSR
 entries are still keyed as closure entries with `OSR + pc` captures (`jit.rs`), Linux, Miri, long-loop polling (#1516, #1518).
 Benchmarks: okkama-work/tier-prototype (`ab.py`, `steady.py`, `instr.py`).
 

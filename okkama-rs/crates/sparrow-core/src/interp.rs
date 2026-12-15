@@ -14,6 +14,7 @@
 //! - **Roots are every register by its declared kind** (`Kind::traced`), with neither liveness nor the
 //!   pointer-free proofs: the oracle must not depend on the analyses it checks. A dead register keeps an old value
 //!   alive a little longer; nothing else differs.
+//!   A tiered run (#1515) is no oracle: there an activation waiting for other code keeps only live values (#1520).
 //! - **Dispatch is a `match` over the decoded `Instruction`**, with a plan per function made at its first call:
 //!   the registers' initial words, the traced registers, and per instruction what its execution needs that the
 //!   program says statically (a constant's word, the uses of a helper's instruction, a dispatch table).
@@ -113,6 +114,19 @@ struct Activation {
     mark: Mark,
     /// #1122: the heap frame (the Future) of an async body, whose registers `regs` are; 0 for a synchronous call.
     frame: Word,
+    waiting: Waiting,
+}
+
+/// #1520: what an activation waits for, while other code runs above it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Waiting {
+    /// Nothing known: it is running, or in a helper. Every register may be needed.
+    No,
+    /// The callee of the call at `pc`, which has its arguments: it needs the registers live after the call.
+    Callee,
+    /// A helper that runs other code for the instruction at `pc` (an intrinsic, an await): it needs the registers live
+    /// before the instruction, its operands among them.
+    Helper,
 }
 
 /// What a function's execution needs that its code says statically, made at its first call.
@@ -124,6 +138,55 @@ struct Plan {
     traced: Box<[(u32, Repr)]>,
     /// Per instruction.
     prep: Box<[Prep]>,
+    /// #1520, a tiered run only: the registers live before each instruction (`None` inside: too large to know), made
+    /// when first asked for, and by instruction the traced registers an activation waiting there keeps and drops.
+    live: std::cell::OnceCell<Option<okkama_sparrow::LiveSets>>,
+    waits: std::cell::RefCell<std::collections::HashMap<(u32, Waiting), Wait>>,
+}
+
+/// #1520: the traced registers a waiting activation needs, and the dead ones.
+#[derive(Debug, Clone, Default)]
+struct Wait {
+    live: std::rc::Rc<[(u32, Repr)]>,
+    dead: std::rc::Rc<[u32]>,
+}
+
+impl Plan {
+    /// Is `register` live before instruction `pc` of `source`? True when the analysis is too large.
+    fn live_before(&self, source: &okkama_sparrow::Function, pc: usize, register: usize) -> bool {
+        let sets = self.live.get_or_init(|| okkama_sparrow::live_sets(source));
+        sets.as_ref().is_none_or(|sets| pc >= source.code.len() || sets[pc][register / 64] >> (register % 64) & 1 != 0)
+    }
+
+    /// What an activation waiting at `pc` keeps. For a callee: the registers its continuation reads, after the call and
+    /// in the handler that takes its failure, but not the arguments only the callee needs now, nor the result.
+    fn wait(&self, source: &okkama_sparrow::Function, pc: u32, waiting: Waiting) -> Wait {
+        if let Some(wait) = self.waits.borrow().get(&(pc, waiting)) {
+            return wait.clone();
+        }
+        let mut defined = Vec::new();
+        source.code[pc as usize].visit(&mut |access| {
+            if let okkama_sparrow::Access::Def(register) = access {
+                defined.push(register.0);
+            }
+        });
+        let handler = source.handler_at(pc);
+        let (live, dead): (Vec<_>, Vec<_>) = self.traced.iter().partition(|(register, _)| {
+            if waiting == Waiting::Helper {
+                return self.live_before(source, pc as usize, *register as usize);
+            }
+            let after = !defined.contains(register) && self.live_before(source, pc as usize + 1, *register as usize);
+            after || handler.is_some_and(|handler| {
+                let moves = &handler.target.moves;
+                let written = handler.failure.0 == *register || moves.iter().any(|(to, _)| to.0 == *register);
+                moves.iter().any(|(_, from)| from.0 == *register)
+                    || (!written && self.live_before(source, handler.target.pc as usize, *register as usize))
+            })
+        });
+        let wait = Wait { live: live.into(), dead: dead.into_iter().map(|(register, _)| register).collect() };
+        self.waits.borrow_mut().insert((pc, waiting), wait.clone());
+        wait
+    }
 }
 
 /// The static part of one instruction's execution.
@@ -298,10 +361,25 @@ impl Interp {
         }
     }
 
-    /// The roots of every active frame: each traced register, whatever its liveness.
-    pub(crate) fn roots(&self, visit: &mut dyn FnMut(Word, Repr)) {
+    /// The roots of every active frame: each traced register, whatever its liveness. In a tiered run (#1520) an
+    /// activation that waits for other code roots only what it needs afterwards, as the JIT's stack maps do: a function
+    /// called once may wait for the rest of the run. Its dead registers are cleared: nothing visits a freed object when
+    /// it goes on.
+    pub(crate) fn roots(&self, functions: &[okkama_sparrow::Function], visit: &mut dyn FnMut(Word, Repr)) {
         for activation in &self.activations {
             let Some(plan) = &self.plans[activation.function as usize] else { continue };
+            if activation.waiting != Waiting::No && self.tier.is_some() {
+                let wait = plan.wait(&functions[activation.function as usize], activation.pc, activation.waiting);
+                for &register in wait.dead.iter() {
+                    // SAFETY: as below; the activation reads none of them before it writes them.
+                    unsafe { *activation.regs.add(register as usize) = crate::word::UNBOUND };
+                }
+                for &(register, repr) in wait.live.iter() {
+                    // SAFETY: as below.
+                    visit(unsafe { *activation.regs.add(register as usize) }, repr);
+                }
+                continue;
+            }
             for &(register, repr) in plan.traced.iter() {
                 // SAFETY: a live frame of `count` registers; traced indices are below it.
                 visit(unsafe { *activation.regs.add(register as usize) }, repr);
@@ -428,7 +506,7 @@ pub(crate) fn resume(ctx: *mut Ctx, function: usize, frame: Word) -> bool {
     let base = unsafe { (*interp).activations.len() };
     let mark = unsafe { Mark { chunk: (*interp).stack.chunk, top: (*interp).stack.top } };
     let regs = (frame + crate::tasks::REGISTERS) as *mut Word;
-    unsafe { (*interp).activations.push(Activation { function: function as u32, pc: 0, regs, count: 0, mark, frame }) };
+    unsafe { (*interp).activations.push(Activation { function: function as u32, pc: 0, regs, count: 0, mark, frame, waiting: Waiting::No }) };
     if step(ctx) {
         unsafe { (*interp).pop_to(base) };
         return false;
@@ -477,7 +555,7 @@ fn enter(ctx: *mut Ctx, interp: *mut Interp, function: usize, words: &[Word]) ->
             *regs.add(param.0 as usize) = word;
         }
     }
-    interp.activations.push(Activation { function: function as u32, pc: 0, regs, count: count as u32, mark, frame: 0 });
+    interp.activations.push(Activation { function: function as u32, pc: 0, regs, count: count as u32, mark, frame: 0, waiting: Waiting::No });
     if step(ctx) {
         return Entered::Stopped;
     }
@@ -611,7 +689,7 @@ fn make_plan(runtime: &mut Runtime, interp: &mut Interp, function: usize) -> Res
             _ => Prep::None,
         });
     }
-    Ok(Plan { init, traced, prep: prep.into_boxed_slice() })
+    Ok(Plan { init, traced, prep: prep.into_boxed_slice(), live: Default::default(), waits: Default::default() })
 }
 
 /// The words of `registers` in `short`, or in `long` past its length.
@@ -775,6 +853,7 @@ fn unwind(ctx: *mut Ctx, interp: *mut Interp, base: usize, pc: usize) -> bool {
             }
             unsafe { *regs.add(handler.failure.0 as usize) = (*ctx).failure };
             it!().activations[index].pc = target.pc;
+            it!().activations[index].waiting = Waiting::No;
             return true;
         }
     }
@@ -853,11 +932,31 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
             }
         };
     }
+    // #1520: a helper that runs other code for this instruction, maybe for long: the activation waits meanwhile.
+    macro_rules! waits {
+        ($helper:expr) => {{
+            let activation = it!().activations.last_mut().expect("an activation");
+            activation.pc = pc as u32;
+            activation.waiting = Waiting::Helper;
+            let result = $helper;
+            it!().activations.last_mut().expect("an activation").waiting = Waiting::No;
+            result
+        }};
+    }
     // After an await-like helper: pending leaves the async body (the base) to resume at this instruction; ready
     // defines `$dst` from `scratch`.
     macro_rules! suspend_unless_ready {
         ($outcome:expr, $dst:expr) => {{
             if $outcome == crate::tasks::AWAIT_PENDING {
+                if it!().tier.is_some() {
+                    // #1520: a suspended body keeps what its continuation reads, as the JIT's does.
+                    let source = &rt!().loaded.program.functions[function];
+                    let plan = it!().plans[function].as_ref().expect("a plan");
+                    for register in (0..source.registers.len()).filter(|&register| !plan.live_before(source, pc, register)) {
+                        // SAFETY: a register of the frame.
+                        unsafe { *regs.add(register) = 0 };
+                    }
+                }
                 crate::tasks::set(this, crate::tasks::RESUME, pc as u64 + 1);
                 it!().pop_to(base);
                 return 1;
@@ -936,6 +1035,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     if it!().activations.len() == base {
                         return value;
                     }
+                    it!().activations.last_mut().expect("an activation").waiting = Waiting::No;
                     load!();
                     pc = it!().activations.last().expect("an activation").pc as usize;
                     check!();
@@ -964,7 +1064,9 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
     macro_rules! call_code {
         ($entry:expr, $words:expr) => {{
             // SAFETY: a published entry takes the context and these words.
+            it!().activations.last_mut().expect("an activation").waiting = Waiting::Callee;
             let value = unsafe { crate::jit::invoke($entry, ctx, $words) };
+            it!().activations.last_mut().expect("an activation").waiting = Waiting::No;
             check!();
             define_result!(value);
             pc += 1;
@@ -977,6 +1079,9 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
             it!().activations.last_mut().expect("an activation").pc = pc as u32;
             match enter(ctx, interp, $callee, $words) {
                 Entered::Frame => {
+                    // The callee has the arguments in its registers.
+                    let caller = it!().activations.len() - 2;
+                    it!().activations[caller].waiting = Waiting::Callee;
                     load!();
                     pc = 0;
                     continue;
@@ -998,7 +1103,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                 let result = if source.native.is_some() {
                     runtime::rt_native(ctx, callee as u64, words.as_ptr(), words.len() as u64)
                 } else {
-                    crate::intrinsics::rt_intrinsic(ctx, callee as u64, words.as_ptr(), words.len() as u64)
+                    waits!(crate::intrinsics::rt_intrinsic(ctx, callee as u64, words.as_ptr(), words.len() as u64))
                 };
                 check!();
                 if let Some(dst) = $dst {
@@ -1249,7 +1354,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                     Callee::Body => call_body!(callee, words),
                     Callee::Future => crate::tasks::rt_future_new(ctx, callee as u64, words.as_ptr(), words.len() as u64),
                     Callee::Native => runtime::rt_native(ctx, callee as u64, words.as_ptr(), words.len() as u64),
-                    Callee::Intrinsic => crate::intrinsics::rt_intrinsic(ctx, callee as u64, words.as_ptr(), words.len() as u64),
+                    Callee::Intrinsic => waits!(crate::intrinsics::rt_intrinsic(ctx, callee as u64, words.as_ptr(), words.len() as u64)),
                 };
                 check!();
                 if let Some(dst) = dst {
@@ -1373,6 +1478,7 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
                 if it!().activations.len() == base {
                     return value;
                 }
+                it!().activations.last_mut().expect("an activation").waiting = Waiting::No;
                 load!();
                 pc = it!().activations.last().expect("an activation").pc as usize;
                 let dst = match &code[pc] {
@@ -1440,31 +1546,31 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
             // (the status), or pending: the body records where to resume, this very instruction, and leaves.
             I::Await { dst, future } | I::AwaitTake { dst, future } => {
                 let outcome = if matches!(instruction, I::AwaitTake { .. }) {
-                    crate::tasks::rt_await_take(ctx, this, get!(future))
+                    waits!(crate::tasks::rt_await_take(ctx, this, get!(future)))
                 } else {
-                    crate::tasks::rt_await(ctx, this, get!(future))
+                    waits!(crate::tasks::rt_await(ctx, this, get!(future)))
                 };
                 check!();
                 suspend_unless_ready!(outcome, *dst);
             }
             I::RegionSettle { region, keep } => {
                 let keep = keep.map_or(word::UNBOUND, |keep| get!(keep));
-                let outcome = crate::tasks::rt_region_settle(ctx, this, get!(region), keep, word::UNBOUND);
+                let outcome = waits!(crate::tasks::rt_region_settle(ctx, this, get!(region), keep, word::UNBOUND));
                 check!();
                 suspend_unless_ready!(outcome, None::<okkama_sparrow::Dst>);
             }
             I::RegionSettleUnwind { dst, region, failure } => {
-                let outcome = crate::tasks::rt_region_settle(ctx, this, get!(region), word::UNBOUND, get!(failure));
+                let outcome = waits!(crate::tasks::rt_region_settle(ctx, this, get!(region), word::UNBOUND, get!(failure)));
                 check!();
                 suspend_unless_ready!(outcome, Some(*dst));
             }
             I::ResourceSettle { value } => {
-                let outcome = crate::tasks::rt_resource_settle(ctx, this, get!(value), word::UNBOUND);
+                let outcome = waits!(crate::tasks::rt_resource_settle(ctx, this, get!(value), word::UNBOUND));
                 check!();
                 suspend_unless_ready!(outcome, None::<okkama_sparrow::Dst>);
             }
             I::ResourceSettleUnwind { dst, value, failure } => {
-                let outcome = crate::tasks::rt_resource_settle(ctx, this, get!(value), get!(failure));
+                let outcome = waits!(crate::tasks::rt_resource_settle(ctx, this, get!(value), get!(failure)));
                 check!();
                 suspend_unless_ready!(outcome, Some(*dst));
             }

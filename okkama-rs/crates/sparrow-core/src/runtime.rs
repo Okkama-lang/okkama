@@ -648,6 +648,7 @@ impl Runtime {
         kept.extend(self.pin_roots());
         // #1250: kept packets live while their token or a member does.
         let packets = &self.resources.packets;
+        let functions = &self.loaded.program.functions;
         self.heap.collect_with(|visit| {
             // A group's tasks are kept only while the group is reachable some
             // other way (#503); running and parked tasks are roots of their own.
@@ -659,7 +660,7 @@ impl Runtime {
             match interp {
                 // #1120: the interpreter's active frames are its register stack; `frame` is a Rust frame.
                 Some(interp) => {
-                    interp.roots(visit);
+                    interp.roots(functions, visit);
                     // #1515: a mixed stack's roots are both engines' frames; each walk skips the other's.
                     #[cfg(feature = "jit")]
                     if interp.tier.is_some() {

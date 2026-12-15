@@ -506,6 +506,10 @@ the session's memory; older rulings live in the commits and tickets named.
 - A closure's entry word (#1110) may be 0 when its function has no code yet; in a tiered run `closure_target` fills it at a
   call. Closure entries are compiled by hotness, not requested by the code that makes the closure.
 - A function the JIT cannot compile stays interpreted and is not tried again.
+- #1520: in a tiered run an activation waiting for other code roots only what it needs afterwards (`Plan::wait`): live after
+  the call for a callee, live before the instruction for a helper that runs other code (intrinsics, awaits, settles); the
+  dead registers are cleared. A suspended body clears them as the JIT's does. The interpreter alone keeps rooting every
+  register: it is the oracle and must not depend on the liveness analysis.
 
 ## Startup attribution and tier scope (#1404, 2026-12-12; owner D-1404(a), Fable §11/§17)
 
