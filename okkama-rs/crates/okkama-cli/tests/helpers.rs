@@ -1,5 +1,5 @@
 //! Every runtime helper of the Sparrow core runs in a test (H-06, #23): four
-//! programs reach all of them, and `--stats` counts each helper call.
+//! programs, some in several modes, reach all of them, and `--stats` counts each helper call.
 mod tree;
 
 use std::collections::BTreeSet;
@@ -61,6 +61,10 @@ fn every_runtime_helper_runs() {
     let (calls, _, _) = helpers_with("main", &[], &[("OKKAMA_DEV", "jit-calls"), ("OKKAMA_DEV_OUT", calls_out.to_str().unwrap())]);
     let _ = std::fs::remove_dir_all(&calls_out);
     seen.extend(calls);
+    // #1515: only a tiered run has functions without code for compiled code to call (`call_cold`); it behaves the same.
+    let (tiered, tiered_stdout, status) = helpers_with("main", &[], &[("SPARROW_CORE_TIER", "2,2")]);
+    assert_eq!((tiered_stdout, status), (stdout, Some(1)));
+    seen.extend(tiered);
     let missing: Vec<&str> = sparrow_core::jit::HELPERS
         .iter()
         .map(|(name, _)| *name)

@@ -117,7 +117,11 @@ fn work(parent: &Runtime, limit: u64, function: usize, types: &[TypeRef], result
         Ok(runtime) => Box::new(runtime),
         Err(error) => return report(Err(error.0), Vec::new(), Vec::new()),
     };
-    if parent.interp.is_some() {
+    #[cfg(feature = "jit")]
+    if let Some(tier) = parent.tier() {
+        runtime.use_engine(crate::Engine::Tiered(tier));
+    }
+    if parent.interprets_only() {
         runtime.use_engine(crate::Engine::Interpreter);
     }
     // #1141: a worker's own workers are emulated too, as its parent's are (the flag is only set on a runtime that

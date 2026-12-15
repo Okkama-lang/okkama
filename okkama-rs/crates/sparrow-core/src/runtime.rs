@@ -302,10 +302,21 @@ impl Runtime {
         runtime.invocations = invocations.into_boxed_slice();
         #[cfg(feature = "jit")]
         {
-            runtime.jit.object_capacity = capacities.objects;
+            runtime.jit.cold.object_capacity = capacities.objects;
         }
         runtime.capacities = Some(capacities);
         Ok(runtime)
+    }
+
+    /// Does this runtime run everything in the interpreter (it never compiles hot code, #1515)?
+    pub(crate) fn interprets_only(&self) -> bool {
+        self.tier().is_none() && self.interp.is_some()
+    }
+
+    /// #1515: the thresholds of a run that compiles its hot code.
+    pub(crate) fn tier(&self) -> Option<crate::Tier> {
+        // SAFETY: the interpreter's state lives as long as the runtime; a copy is read.
+        self.interp.as_ref().and_then(|interp| unsafe { (*interp.ptr()).tier })
     }
 
     /// #1121: run on `engine` from now on, whatever `SPARROW_CORE_INTERPRET` said; before anything ran (a runtime
@@ -314,8 +325,22 @@ impl Runtime {
         debug_assert!(self.invocations.iter().all(|entry| entry.code == 0), "an engine is chosen before code runs");
         self.interp = match engine {
             #[cfg(feature = "jit")]
-            crate::Engine::Jit => None,
+            crate::Engine::Jit => {
+                self.jit.cold.tiered = false;
+                None
+            }
+            #[cfg(feature = "jit")]
+            crate::Engine::Tiered(tier) => {
+                self.jit.cold.tiered = true;
+                let mut interp = crate::interp::Interp::new(self.loaded.program.functions.len());
+                interp.tier = Some(tier);
+                Some(crate::interp::Owned::new(interp))
+            }
             crate::Engine::Interpreter => {
+                #[cfg(feature = "jit")]
+                {
+                    self.jit.cold.tiered = false;
+                }
                 // #1122: its frames trace every register; nothing has been allocated with the old layouts' frames.
                 self.loaded.without_pointer_free();
                 self.heap.relayout(self.loaded.layouts());
@@ -404,8 +429,9 @@ impl Runtime {
         program.verify().map_err(|error| Error(error.to_string()))?;
         let mut loaded = Loaded::new(program);
         // #1122: the interpreter's runtime loaded without the pointer-free proofs, and so does its extension, or
-        // its function metadata and frame layouts would differ from the published ones in every function.
-        if self.interp.is_some() {
+        // its function metadata and frame layouts would differ from the published ones in every function. #1515: a run
+        // that compiles its hot code keeps the proofs.
+        if self.interprets_only() {
             loaded.without_pointer_free();
         }
         loaded.check_every_field();
@@ -490,6 +516,8 @@ impl Runtime {
     fn assemble(mut loaded: Loaded) -> Result<Self, Error> {
         // #1124: a build without the JIT has only the interpreter.
         let interpret = !cfg!(feature = "jit") || crate::env_switch::enabled("SPARROW_CORE_INTERPRET");
+        // #1515: hot code of an interpreted run is compiled.
+        let tier = if interpret { None } else { crate::interp::Tier::from_env().map_err(Error)? };
         if interpret {
             loaded.without_pointer_free();
         }
@@ -553,10 +581,14 @@ impl Runtime {
             limits: crate::budget::Limits::default(),
             poisoned: false,
             budget: Budget::default(),
-            interp: interpret.then(|| crate::interp::Owned::new(crate::interp::Interp::new(loaded.program.functions.len()))),
+            interp: (interpret || tier.is_some()).then(|| {
+                let mut interp = crate::interp::Interp::new(loaded.program.functions.len());
+                interp.tier = tier;
+                crate::interp::Owned::new(interp)
+            }),
             heap,
             #[cfg(feature = "jit")]
-            jit: crate::jit::Jit::new()?,
+            jit: crate::jit::Jit::for_run(tier.is_some())?,
             invocations,
             capacities: None,
             session: (None, None),
@@ -616,6 +648,7 @@ impl Runtime {
         kept.extend(self.pin_roots());
         // #1250: kept packets live while their token or a member does.
         let packets = &self.resources.packets;
+        let functions = &self.loaded.program.functions;
         self.heap.collect_with(|visit| {
             // A group's tasks are kept only while the group is reachable some
             // other way (#503); running and parked tasks are roots of their own.
@@ -626,7 +659,15 @@ impl Runtime {
             }
             match interp {
                 // #1120: the interpreter's active frames are its register stack; `frame` is a Rust frame.
-                Some(interp) => interp.roots(visit),
+                Some(interp) => {
+                    interp.roots(functions, visit);
+                    // #1515: a mixed stack's roots are both engines' frames; each walk skips the other's.
+                    #[cfg(feature = "jit")]
+                    if interp.tier.is_some() {
+                        // SAFETY: as below.
+                        unsafe { jit.frame_roots(frame, ctx.entry_frame, visit) };
+                    }
+                }
                 // SAFETY: frame records above a helper called from machine code
                 // lead through JIT frames to the Rust entry.
                 #[cfg(feature = "jit")]
@@ -1520,15 +1561,80 @@ impl Runtime {
         Ok(self.lend_open(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, &[frame]) }) != 0)
     }
 
+    /// #1515: the code to call `function` by in a run that may interpret it: its published code, or the code made now
+    /// when this call makes it hot; `None`: interpret this call (also a function the JIT could not compile).
+    #[cfg(feature = "jit")]
+    pub(crate) fn promoted(&mut self, function: usize) -> Option<u64> {
+        let code = self.invocations[function].code;
+        if code != 0 {
+            return Some(code);
+        }
+        let interp = self.interp.as_ref()?.ptr();
+        // SAFETY: the interpreter's state lives as long as the runtime; no reference into it is held here.
+        if !unsafe { (*interp).hot_call(&self.loaded, function) } {
+            return None;
+        }
+        let code = crate::jit::compile(self, function).ok();
+        if code.is_none() {
+            // SAFETY: as above.
+            unsafe { (*interp).refuse(function) };
+        }
+        code
+    }
+
+    /// #1517: how to call `closure` (of synchronous `function`, with `captured` captures) in a tiered run. A closure
+    /// made before its function was hot has no entry (the interpreter writes none, and compiled code writes what is
+    /// there when it makes the closure): the entry is recorded in the closure here once it exists, so compiled code
+    /// calls the closure directly from then on. A closure entry is compiled when the function's closure calls make it
+    /// hot, without the function's ordinary code, which closures with captures do not use.
+    #[cfg(feature = "jit")]
+    pub(crate) fn closure_target(&mut self, closure: Word, function: usize, captured: usize) -> ClosureTarget {
+        if captured == 0 {
+            // A function of the arguments alone: its ordinary code is the entry (#1110).
+            let code = self.invocations[function].code;
+            if code != 0 {
+                self.heap.set_closure_entry(closure, code);
+            }
+            return ClosureTarget::Function;
+        }
+        if !crate::jit::has_closure_entry(&self.loaded.program.functions[function]) {
+            return ClosureTarget::Function;
+        }
+        let mut code = self.jit.closure_code(function, captured);
+        if code == 0 && let Some(interp) = self.interp.as_ref().map(crate::interp::Owned::ptr) {
+            // SAFETY: the interpreter's state lives as long as the runtime; no reference into it is held here.
+            if unsafe { (*interp).hot_closure_call(function) } {
+                match crate::jit::compile_closure(self, function, captured) {
+                    Ok(compiled) => code = compiled,
+                    // SAFETY: as above.
+                    Err(_) => unsafe { (*interp).refuse(function) },
+                }
+            }
+        }
+        if code != 0 {
+            okkama_devtrace::count!("jit", "tier: closures given their entry");
+            self.heap.set_closure_entry(closure, code);
+            ClosureTarget::Entry(code)
+        } else if self.invocations[function].code != 0 {
+            ClosureTarget::Function
+        } else {
+            ClosureTarget::Interpret
+        }
+    }
+
     /// A function without code: the interpreter runs it, or the JIT compiles it first.
     #[cfg(feature = "jit")]
     #[cold]
     #[inline(never)]
     fn invoke_cold(&mut self, ctx: *mut Ctx, function: usize, words: &[Word]) -> Result<Word, Error> {
-        if self.interp.is_some() {
-            return Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::invoke(ctx, function, words)));
-        }
-        let code = crate::jit::compile(self, function)?;
+        let code = if self.interp.is_some() {
+            match self.promoted(function) {
+                Some(code) => code,
+                None => return Ok(self.lend_to_ctx(ctx, |ctx| crate::interp::invoke(ctx, function, words))),
+            }
+        } else {
+            crate::jit::compile(self, function)?
+        };
         // SAFETY: compiled functions take the context and their parameters. #1332: machine code and its helpers
         // reach the runtime through `ctx`, so it holds this frame's reference while they run.
         Ok(self.lend_to_ctx(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, words) }))
@@ -1538,10 +1644,14 @@ impl Runtime {
     #[cold]
     #[inline(never)]
     fn resume_cold(&mut self, ctx: *mut Ctx, function: usize, frame: Word) -> Result<bool, Error> {
-        if self.interp.is_some() {
-            return Ok(self.lend_open(ctx, |ctx| crate::interp::resume(ctx, function, frame)));
-        }
-        let code = crate::jit::compile(self, function)?;
+        let code = if self.interp.is_some() {
+            match self.promoted(function) {
+                Some(code) => code,
+                None => return Ok(self.lend_open(ctx, |ctx| crate::interp::resume(ctx, function, frame))),
+            }
+        } else {
+            crate::jit::compile(self, function)?
+        };
         // SAFETY: async bodies take their frame.
         Ok(self.lend_open(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, &[frame]) }) != 0)
     }
@@ -1700,7 +1810,47 @@ pub extern "C" fn rt_call_closure(ctx: *mut Ctx, closure: Word, arguments: *cons
         // Calling an async action makes its cold Future.
         return runtime.future_new(function, &words[..params]);
     }
+    #[cfg(feature = "jit")]
+    if runtime.jit.cold.tiered && !runtime.closure_bridge_reference {
+        match runtime.closure_target(closure, function, captured) {
+            ClosureTarget::Entry(code) => {
+                // The arguments, then the closure: at most `params` words, since it has a capture.
+                words.copy_within(captured..params, 0);
+                words[count as usize] = closure;
+                let words = &words[..count as usize + 1];
+                // SAFETY: a closure entry takes these words. #1332: as `invoke`.
+                return runtime.lend_to_ctx(ctx, |ctx| unsafe { crate::jit::invoke(code, ctx, words) });
+            }
+            ClosureTarget::Interpret => {
+                return runtime.lend_to_ctx(ctx, |ctx| crate::interp::invoke(ctx, function, &words[..params]));
+            }
+            ClosureTarget::Function => {}
+        }
+    }
     match runtime.invoke(ctx, function, &words[..params]) {
+        Ok(result) => result,
+        Err(error) => fatal(ctx_ref, runtime, error.0),
+    }
+}
+
+/// #1517: how [`Runtime::closure_target`] answers.
+#[cfg(feature = "jit")]
+pub(crate) enum ClosureTarget {
+    /// Through this entry: the arguments, then the closure.
+    Entry(u64),
+    /// As any call of the function, with the captures before the arguments.
+    Function,
+    /// The same, interpreted; the call is counted.
+    Interpret,
+}
+
+/// #1515: compiled code of a tiered run calls a function that has no code: interpret it, or compile it now.
+#[cfg(feature = "jit")]
+#[inline(never)]
+pub extern "C" fn rt_call_cold(ctx: *mut Ctx, function: u64, arguments: *const Word, count: u64) -> Word {
+    let (ctx_ref, runtime, _held) = unsafe { runtime(ctx) };
+    let words = unsafe { std::slice::from_raw_parts(arguments, count as usize) };
+    match runtime.invoke(ctx, function as usize, words) {
         Ok(result) => result,
         Err(error) => fatal(ctx_ref, runtime, error.0),
     }
@@ -1922,6 +2072,53 @@ mod embedding_tests {
             assert_eq!(ctx.status, FATAL);
             assert_eq!(runtime.fatal.as_deref(), Some(expected));
         }
+    }
+
+    /// #1517: a closure made before its function's closure entry gets it: the one whose call makes the function hot, and
+    /// one made earlier at its next call. The function's ordinary code is not compiled for them.
+    #[cfg(feature = "jit")]
+    #[test]
+    fn closure_tier_gives_an_early_closure_its_entry() {
+        let mut runtime = bridge_runtime();
+        runtime.use_engine(crate::Engine::Tiered(crate::Tier { calls: 2, edges: 2 }));
+        let small = |n: i64| crate::word::small(n).unwrap();
+        let (first, second) = (runtime.heap.closure_new(0, &[small(7)]), runtime.heap.closure_new(0, &[small(8)]));
+        let mut ctx = bridge_context(&mut runtime);
+        let argument = [small(1)];
+        let mut call = |runtime: &mut Runtime, closure| {
+            ctx.runtime = runtime;
+            let result = rt_call_closure(&mut ctx, closure, argument.as_ptr(), 1);
+            assert_eq!(ctx.status, OK);
+            result
+        };
+        assert_eq!(call(&mut runtime, first), small(7));
+        assert_eq!(runtime.heap.field(first, 0), 0, "interpreted: no entry yet");
+        assert_eq!(call(&mut runtime, first), small(7));
+        let entry = runtime.heap.field(first, 0);
+        assert_ne!(entry, 0, "the call that makes it hot records the entry");
+        assert_eq!(runtime.heap.field(second, 0), 0);
+        assert_eq!(call(&mut runtime, second), small(8), "its own capture");
+        assert_eq!(runtime.heap.field(second, 0), entry);
+        assert_eq!(runtime.heap.capture(second, 0), small(8), "the capture is kept");
+        assert_eq!(runtime.invocations[0].code, 0, "no ordinary code for closure calls");
+    }
+
+    /// #1515: a function the JIT cannot compile stays interpreted, and is tried once.
+    #[cfg(feature = "jit")]
+    #[test]
+    fn closure_tier_interprets_what_cannot_be_compiled() {
+        let mut runtime = bridge_runtime();
+        runtime.use_engine(crate::Engine::Tiered(crate::Tier { calls: 1, edges: 1 }));
+        runtime.limits.memory = Some(1);
+        let small = |n: i64| crate::word::small(n).unwrap();
+        let closure = runtime.heap.closure_new(0, &[small(7)]);
+        let mut ctx = bridge_context(&mut runtime);
+        assert_eq!(rt_call_closure(&mut ctx, closure, [small(1)].as_ptr(), 1), small(7));
+        assert_eq!(ctx.status, OK);
+        runtime.limits = Limits::default();
+        ctx.runtime = &mut *runtime;
+        assert_eq!(rt_call_closure(&mut ctx, closure, [small(1)].as_ptr(), 1), small(7));
+        assert_eq!(runtime.heap.field(closure, 0), 0, "refused for good");
     }
 
     #[cfg(feature = "jit")]

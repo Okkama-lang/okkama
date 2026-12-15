@@ -14,6 +14,21 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   in tests; its body is parsed and checked in every build, and a stub in it warns at every launch. A role without a
   `fake` block has none: `Role "Clock" has no fake`. Tests stay test-only.
 
+### Performance
+
+- **Number loops run up to 3.6 times faster (#1525, #1526; epic #1524).** A `for` over a range and an action that
+  reads an array now get the fast version of a function that a `loop` already had: an int is checked once, when it is
+  made, and not at each use. In that version a turn takes one jump and not two, a counter below its limit is not checked
+  for overflow, an index below the array's length is not checked against its bounds, and the array's header is read once
+  for the whole loop. Nothing changes in results: an int that outgrows a machine word sends the call to the general
+  version, as before. Numbers: `bench/loops/README.md`.
+
+### Runtime
+
+- **A run can start in the interpreter and compile only what is hot (#1515), off by default.**
+  `SPARROW_CORE_TIER=50,5000` compiles a function after 50 calls or 5 000 loop turns, and moves a running loop to
+  compiled code. A short program starts about twice as fast. The default is decided in #1519.
+
 ## [0.8.2] — 2026-12-14
 
 Fixes of the stable line, most of them found by applications written in Okkama (Renewal, RoomBook, TaskRunner).

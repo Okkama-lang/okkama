@@ -614,7 +614,7 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
 #[test]
 fn a_compiled_unit_keeps_its_code_and_drops_its_context() {
     let mut runtime = runtime(STALE, false);
-    let Emitted::Unit(mut unit) = emit_unit(&mut runtime, 0, None, Version::Ordinary).unwrap() else { panic!("g is not compiled yet") };
+    let Emitted::Unit(mut unit) = emit_unit(&mut runtime, 0, Entry::Body, Version::Ordinary).unwrap() else { panic!("g is not compiled yet") };
     let symbol = unit.symbol.clone();
     assert!(unit.context.func.dfg.num_insts() > 0);
     codegen(&runtime.jit, &mut unit, &symbol).unwrap();

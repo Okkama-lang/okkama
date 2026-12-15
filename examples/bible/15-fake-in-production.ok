@@ -1,0 +1,21 @@
+module bible/fake_production v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Clock {
+    now() is int;
+    fake {
+        now() is int { 1700000000; }
+    }
+}
+
+object Stamp {
+    has clock is Clock;
+    Stamp(:clock);
+    line() is string { "at " + clock.now().string(); }
+}
+
+main() is int {
+    Stdout().writeln(Stamp(clock: Clock.fake()).line());
+    0;
+}

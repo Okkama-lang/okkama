@@ -492,6 +492,27 @@ the session's memory; older rulings live in the commits and tickets named.
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 
+## Tiered runs: start in the interpreter, compile hot code (#1515, 2026-12-15; owner approved the epic, design Fable)
+
+- `SPARROW_CORE_TIER=CALLS,EDGES`, off by default; the owner decides the default on the epic's go/no-go numbers (#1519).
+- One way only: a live activation moves from the interpreter to compiled code, never back (the engines represent a region
+  that was not made differently).
+- OSR is part of the first version: a static choice (functions with loops compiled at once) gained 4% on a small script and
+  made the CLI fixture slower than the JIT.
+- No per-function trampolines: compiled code reaches a function without code through `rt_call_cold`. The roots of a mixed
+  stack are the union of both engines' walks.
+- An activation keeps one name in traces on both engines: an async body its heap frame, an OSR activation its interpreter
+  register base, whose registers stay on the register stack until it returns.
+- A closure's entry word (#1110) may be 0 when its function has no code yet; in a tiered run `closure_target` fills it at a
+  call. Closure entries are compiled by hotness, not requested by the code that makes the closure.
+- A function the JIT cannot compile stays interpreted and is not tried again.
+- #1516: a function's code has three entries (`jit::Entry`): the body, a closure entry, an OSR entry at a loop header. An
+  OSR entry does not poll at its start: the back edge it comes from was the step.
+- #1520: in a tiered run an activation waiting for other code roots only what it needs afterwards (`Plan::wait`): live after
+  the call for a callee, live before the instruction for a helper that runs other code (intrinsics, awaits, settles); the
+  dead registers are cleared. A suspended body clears them as the JIT's does. The interpreter alone keeps rooting every
+  register: it is the oracle and must not depend on the liveness analysis.
+
 ## Startup attribution and tier scope (#1404, 2026-12-12; owner D-1404(a), Fable §11/§17)
 
 - 0.7.10 delivers attribution, a release retrospective and cheap no-compromise fixes plus a tier design;
@@ -4260,6 +4281,20 @@ every declaration is open (#1005, owner decision).
 - Inside, ints are untagged; add/sub check the range by `(v << 1) >> 1 == v`, mul also the i64 overflow, mod
   restarts on divisors 0 and −1. Tagged small ints (the first variant) gave baseline −46%, untagged −60%.
 - Off while the runtime polls (budgets): a restart would count the entry and loop steps again.
+- #1525 (2026-12-16): array reads (`arr.len`, `arr.get`) and `trap` are admitted: arrays are immutable, and a failure
+  leaves at the same instruction in both versions. A big element restarts, late in a loop too: the work before it is
+  repeated once per call.
+- #1526: no register of a small-int version has a stack map: no safepoint follows while a reference is used (a trap, an
+  index failure or a restart leaves with the entry's arguments). An instruction with a safepoint must not be admitted
+  without giving the maps back (#1527).
+- #1526: `jit/range_facts.rs` is a forward must-analysis of what comparisons prove: a small-int version's ints are all in
+  the small range, so `l < r` makes `l + 1` and `r - 1` safe, and a natural counter below an array's length is inside. A
+  wrong fact reads out of bounds: every fact dies with any register it names, and the negative cases are unit tests.
+- #1526: a back edge repeats the header's test (`repeat_test`) instead of jumping to it. Branches, not instructions, bound
+  a small loop on Apple M2: `if i % 3 == 0` went from 1.69 to 0.81 ns a turn by this alone.
+- #1526: the array header is a movable read-only load there. A trie flattens itself as it is read, so `rt_trie_get`
+  accepts an array that is no longer one.
+- Rejected with numbers: the range check as `v ^ (v << 1) < 0` (same instruction count, a bare `loop` 40% slower).
 
 ## OIR inlining and scalar replacement (#1112, 2026-11-27; owner revisited "inlining lives in the JIT"; design Fable)
 

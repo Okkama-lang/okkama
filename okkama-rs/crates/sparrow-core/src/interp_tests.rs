@@ -19,6 +19,24 @@ struct Outcome {
 enum Engine {
     Jit,
     Interpreter,
+    /// #1515.
+    #[cfg(feature = "jit")]
+    Tiered,
+}
+
+impl Engine {
+    /// The runtime's engine (#1122: `use_engine` loads the interpreter's way too, without pointer-free proofs).
+    fn chosen(self) -> crate::Engine {
+        match self {
+            Engine::Interpreter => crate::Engine::Interpreter,
+            #[cfg(feature = "jit")]
+            Engine::Jit => crate::Engine::Jit,
+            #[cfg(feature = "jit")]
+            Engine::Tiered => crate::Engine::Tiered(crate::Tier { calls: 2, edges: 2 }),
+            #[cfg(not(feature = "jit"))]
+            Engine::Jit => unreachable!("a build without the JIT"),
+        }
+    }
 }
 
 /// The machine stack a run may use; its thread has twice as much.
@@ -37,14 +55,7 @@ fn run_on(source: &str, engine: Engine, stress: bool, limits: Limits, stack: u64
         .spawn(move || {
             let program = okkama_sparrow::assemble(&source).unwrap_or_else(|error| panic!("{error}\n{source}"));
             let mut runtime = Box::new(Runtime::new(Loaded::verified(program).unwrap()).unwrap());
-            // #1122: `use_engine` loads the interpreter's way too (no pointer-free proofs in frame layouts).
-            match engine {
-                Engine::Interpreter => runtime.use_engine(crate::Engine::Interpreter),
-                #[cfg(feature = "jit")]
-                Engine::Jit => runtime.use_engine(crate::Engine::Jit),
-                #[cfg(not(feature = "jit"))]
-                Engine::Jit => unreachable!("a build without the JIT"),
-            }
+            runtime.use_engine(engine.chosen());
             runtime.heap.set_stress(stress);
             runtime.limits = limits;
             // Workers run in this instance (#1127), as without the host: no process starts (#1144).
@@ -79,6 +90,9 @@ fn engines_with(source: &str, limits: Limits) -> Outcome {
     for &stress in stresses {
         let interpreted = run(source, Engine::Interpreter, stress, limits.clone());
         assert_eq!(interpreted, jit, "the interpreter (GC stress: {stress}) differs from the JIT\n{source}");
+        // #1515: and the interpreter with its hot code compiled, at the second call or back edge.
+        #[cfg(feature = "jit")]
+        assert_eq!(run(source, Engine::Tiered, stress, limits.clone()), jit, "the tier (GC stress: {stress}) differs from the JIT\n{source}");
     }
     jit
 }
@@ -784,7 +798,7 @@ function f5 "main" {
 }
 entry f5
 "#);
-    for (steps, printed) in [(1, 0), (2, 0), (3, 1), (4, 1), (7, 2), (100, 33), (1001, 333)] {
+    for (steps, printed) in [(1, 0), (2, 0), (3, 1), (4, 1), (7, 2), (9, 3), (100, 33), (1001, 333)] {
         let outcome = engines_with(&source, Limits { steps: Some(steps), ..Limits::default() });
         assert!(outcome.result.as_ref().unwrap_err().contains("Execution budget exhausted: steps"), "{outcome:?}");
         // main's entry, then per line: tick's entry, print's entry, the back-edge.
@@ -823,8 +837,11 @@ entry f5
     let jit = run_on(&source, Engine::Jit, false, Limits::default(), stack);
     let interpreted = run_on(&source, Engine::Interpreter, false, Limits::default(), stack);
     #[cfg(not(feature = "jit"))]
-    let jit = interpreted.clone();
-    for outcome in [&jit, &interpreted] {
+    let (jit, tiered) = (interpreted.clone(), interpreted.clone());
+    // #1515: from an interpreted main through the first interpreted calls into compiled ones.
+    #[cfg(feature = "jit")]
+    let tiered = run_on(&source, Engine::Tiered, false, Limits::default(), stack);
+    for outcome in [&jit, &interpreted, &tiered] {
         assert!(outcome.result.as_ref().unwrap_err().contains("Stack overflow"), "{outcome:?}");
         let sites = sites(outcome);
         // The innermost activation is recorded at its call, the outermost is main's.
@@ -832,6 +849,84 @@ entry f5
     }
     let message = |outcome: &Outcome| outcome.uncaught.as_ref().map(|uncaught| (uncaught.category, uncaught.message.clone()));
     assert_eq!(message(&interpreted), message(&jit));
+    assert_eq!(message(&tiered), message(&jit));
+}
+
+/// #1518: a recursion whose every other activation is interpreted, because the JIT refuses its function: each level
+/// enters the interpreter from compiled code again, so it takes the machine stack and the register stack together.
+/// It returns through both engines, and without an end it is the same stack overflow, caught or not; the run goes on
+/// after it. Every activation is in the trace once, in turn. A thousand levels fit a debug build too, whose interpreter
+/// takes some fifty kilobytes of the machine stack for a pair.
+#[cfg(feature = "jit")]
+#[test]
+fn a_recursion_through_both_engines_returns_and_overflows() {
+    let source = program("type t5 failure", "", r#"
+function f4 "ping" {
+    registers [t0, t0, t4]
+    params [r0]
+    result t0
+    0: const r1, int 0
+    1: int.cmp eq, r2, r0, r1
+    2: br r2, @3, @4
+    3: ret r0
+    4: const r1, int 1
+    5: int.sub r0, r0, r1
+    6: call r0, f5, [r0]
+    7: const r1, int 1
+    8: int.add r0, r0, r1
+    9: ret r0
+}
+function f5 "pong" {
+    registers [t0, t0]
+    params [r0]
+    result t0
+    0: const r1, int 1
+    1: int.sub r0, r0, r1
+    2: call r0, f4, [r0]
+    3: int.add r0, r0, r1
+    4: ret r0
+}
+function f6 "main" {
+    registers [t0, t0, t5]
+    params []
+    result t0
+    handler 4 5 @6 r2
+    0: const r0, int 1000
+    1: const r1, int -1
+    2: call r0, f4, [r0]
+    3: call _, f1, [r0]
+    4: call _, f4, [r1]
+    5: ret r0
+    6: call r0, f4, [r0]
+    7: call _, f1, [r0]
+    8: call r0, f4, [r1]
+    9: ret r0
+}
+entry f6
+"#);
+    let outcome = std::thread::Builder::new()
+        .stack_size((STACK as usize) * 2)
+        .spawn(move || {
+            let mut runtime = Box::new(Runtime::new(Loaded::verified(okkama_sparrow::assemble(&source).unwrap()).unwrap()).unwrap());
+            runtime.use_engine(Engine::Tiered.chosen());
+            runtime.jit.refuse(5);
+            let (result, output) = okkama_runtime_core::stdout::capture(|| runtime.run_entry(STACK));
+            assert!(runtime.invocations[4].code != 0 && runtime.invocations[5].code == 0, "ping is compiled, pong interpreted");
+            Outcome { result: result.map_err(|error| error.0), output: String::from_utf8(output).unwrap(), uncaught: runtime.uncaught.take() }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(outcome.result.as_ref().unwrap_err().contains("Stack overflow"), "{:?}", outcome.result);
+    assert_eq!(outcome.output, "1000\n1000\n");
+    let sites = sites(&outcome);
+    assert_eq!(*sites.last().unwrap(), (6, 8));
+    // About a million innermost activations are kept, then the outermost few thousand.
+    for pair in sites[..1000].windows(2).chain(sites[sites.len() - 1000..sites.len() - 1].windows(2)) {
+        assert!(matches!(pair, [(4, _), (5, _)] | [(5, _), (4, _)]), "{pair:?}");
+    }
+    let levels = sites.len() as u64 + outcome.uncaught.as_ref().unwrap().trace_omitted;
+    assert!(levels < STACK / 100, "{levels} levels: pong did not enter the interpreter from compiled code");
 }
 
 /// #1141: a memory budget caps the stack of a run, so a recursion deeper than the budget exhausts it, under a
@@ -1039,6 +1134,49 @@ entry f5
     assert_eq!(outcome.output, "4\n");
     assert!(outcome.result.as_ref().unwrap_err().contains("Modulo by zero"), "{outcome:?}");
     assert_eq!(sites(&outcome), vec![(4, 1), (5, 1)]);
+}
+
+/// #1515: an activation keeps its name in traces when it goes on in compiled code: a failure caught by the interpreted
+/// part, raised again after its loop was entered by OSR, reports the activation once.
+#[test]
+fn an_activation_entered_by_osr_is_recorded_once() {
+    let outcome = engines(&program("type t5 failure", "", r#"
+function f4 "inner" {
+    registers [t0, t0, t0]
+    params [r0]
+    result t0
+    0: const r1, int 0
+    1: int.mod r2, r0, r1
+    2: ret r2
+}
+function f5 "looping" {
+    registers [t0, t0, t5, t0, t0, t4, t0]
+    params [r0]
+    result t0
+    handler 1 2 @3 r2
+    0: const r1, int 0
+    1: call r6, f4, [r0]
+    2: ret r1
+    3: const r3, int 6
+    4: const r4, int 1
+    5: int.add r1, r1, r4
+    6: call _, f1, [r1]
+    7: int.cmp lt, r5, r1, r3
+    8: br r5, @5, @9
+    9: raise r2
+}
+function f6 "main" {
+    registers [t0, t0]
+    params []
+    result t0
+    0: const r0, int 4
+    1: call r1, f5, [r0]
+    2: ret r1
+}
+entry f6
+"#));
+    assert_eq!(outcome.output, lines(&["1", "2", "3", "4", "5", "6"]));
+    assert_eq!(sites(&outcome), vec![(4, 1), (5, 1), (6, 1)]);
 }
 
 /// #1121: a handler's edge moves read the registers as they were, the failure is written last, and an edge that goes
@@ -1387,10 +1525,7 @@ fn evaluate_twice(source: &str, engine: Engine, first: Limits, second: Limits) -
         .spawn(move || {
             let program = okkama_sparrow::assemble(&source).unwrap();
             let mut runtime = Box::new(Runtime::new(Loaded::verified(program).unwrap()).unwrap());
-            runtime.use_engine(match engine {
-                Engine::Jit => crate::Engine::Jit,
-                Engine::Interpreter => crate::Engine::Interpreter,
-            });
+            runtime.use_engine(engine.chosen());
             let mut evaluate = |limits: Limits| {
                 runtime.limits = limits;
                 let (result, output) = okkama_runtime_core::stdout::capture(|| runtime.run_entry(STACK));
@@ -1717,13 +1852,7 @@ entry f13
     let engines_list: &[Engine] = if cfg!(feature = "jit") { &[Engine::Jit, Engine::Interpreter] } else { &[Engine::Interpreter] };
     for &engine in engines_list {
         let mut runtime = Box::new(Runtime::new(Loaded::verified(okkama_sparrow::assemble(&program_text).unwrap()).unwrap()).unwrap());
-        match engine {
-            Engine::Interpreter => runtime.use_engine(crate::Engine::Interpreter),
-            #[cfg(feature = "jit")]
-            Engine::Jit => runtime.use_engine(crate::Engine::Jit),
-            #[cfg(not(feature = "jit"))]
-            Engine::Jit => unreachable!(),
-        }
+        runtime.use_engine(engine.chosen());
         // Two values while the first is still live; for a shared one, a third after a collection without roots
         // (the heap keeps its shared instances itself).
         fn twice(runtime: &mut Box<Runtime>, function: usize) -> (u64, u64) {
@@ -1842,6 +1971,55 @@ fn closure_entries_call_with_a_trailing_closure_past_the_register_arguments() {
     assert_eq!(run(&source, Engine::Jit, true, Limits::default()), outcome);
 }
 
+/// #1517: closures with one and two captures made by the interpreter, then called again and again from code that is
+/// compiled meanwhile: each gets its function's closure entry when that exists, and the results stay the same.
+#[test]
+fn closures_made_before_their_code_are_called_through_it() {
+    let source = program("type t5 fn [t0] -> t0", "", r#"
+function f4 "add" {
+    registers [t0, t0, t0]
+    params [r0, r1]
+    result t0
+    0: int.add r2, r0, r1
+    1: ret r2
+}
+function f5 "compose" {
+    registers [t5, t5, t0, t0]
+    params [r0, r1, r2]
+    result t0
+    0: call.fn r3, r0, [r2]
+    1: call.fn r3, r1, [r3]
+    2: ret r3
+}
+function f6 "apply" {
+    registers [t5, t0, t0]
+    params [r0, r1]
+    result t0
+    0: call.fn r2, r0, [r1]
+    1: ret r2
+}
+function f7 "main" {
+    registers [t0, t0, t5, t5, t5, t0]
+    params []
+    result t0
+    0: const r0, int 5
+    1: const r1, int 70
+    2: fn.closure r2, f4, [r0]
+    3: fn.closure r3, f4, [r1]
+    4: fn.closure r4, f5, [r2, r3]
+    5: const r5, int 1
+CALLS    LAST: ret r0
+}
+entry f7
+"#);
+    let calls: Vec<String> = (0..8).flat_map(|_| ["call r5, f6, [r4, r5]".to_string(), "call _, f1, [r5]".to_string()]).collect();
+    let body: String = calls.iter().enumerate().map(|(i, line)| format!("    {}: {line}\n", i + 6)).collect();
+    let source = source.replace("CALLS", &body).replace("LAST", &(6 + calls.len()).to_string());
+    let expected: Vec<String> = (1..=8).map(|i| (1 + 75 * i).to_string()).collect();
+    let outcome = engines(&source);
+    assert_eq!(outcome.output, lines(&expected.iter().map(String::as_str).collect::<Vec<_>>()));
+}
+
 /// #1111: an empty builder finishes as the shared empty array of its representation, the same one `[]` is
 /// (#1168), on both engines, for an int array and a byte array; a builder that got items still makes a fresh array.
 #[test]
@@ -1899,13 +2077,7 @@ entry f9
     let engines_list: &[Engine] = if cfg!(feature = "jit") { &[Engine::Jit, Engine::Interpreter] } else { &[Engine::Interpreter] };
     for &engine in engines_list {
         let mut runtime = Box::new(Runtime::new(Loaded::verified(okkama_sparrow::assemble(&source).unwrap()).unwrap()).unwrap());
-        match engine {
-            Engine::Interpreter => runtime.use_engine(crate::Engine::Interpreter),
-            #[cfg(feature = "jit")]
-            Engine::Jit => runtime.use_engine(crate::Engine::Jit),
-            #[cfg(not(feature = "jit"))]
-            Engine::Jit => unreachable!(),
-        }
+        runtime.use_engine(engine.chosen());
         let mut call = |function: usize| runtime.run_function_with(function, &[], STACK).unwrap();
         let (built, literal) = (call(4), call(5));
         assert_eq!(built, literal, "{engine:?}: an empty int builder is the shared []");
@@ -1913,5 +2085,152 @@ entry f9
         assert_eq!(bytes, byte_literal, "{engine:?}: an empty byte builder is the shared packed []");
         assert_ne!(bytes, built, "{engine:?}: representations keep their own empty array");
         assert_ne!(call(8), call(8), "{engine:?}: a builder with items makes a fresh array");
+    }
+}
+
+/// #1515: `SPARROW_CORE_TIER` takes two counts from 1; anything else is refused, not ignored.
+#[test]
+fn a_tier_is_two_counts() {
+    use crate::Tier;
+    assert_eq!(Tier::parse("50,5000"), Some(Tier { calls: 50, edges: 5000 }));
+    for wrong in ["", "50", "50,", ",5000", "0,5000", "50,0", "a,b", "50,5000,1", "-1,5", "4294967295,1"] {
+        assert_eq!(Tier::parse(wrong), None, "{wrong:?}");
+    }
+}
+
+/// #1520: an activation that waits for other code keeps only what it still needs, as the JIT's stack maps do: the big
+/// strings `main` is done with (one of them handed over as a call's argument) are freed while its next call runs. The interpreter alone keeps dead registers (it is the oracle) and needs more memory, which
+/// shows that the program tells the two apart.
+#[cfg(feature = "jit")]
+#[test]
+fn a_waiting_activation_lets_go_of_what_it_no_longer_needs() {
+    for hand_over in [false, true] {
+        let pass = if hand_over { "call r1, f6, [r0]" } else { "call r1, f6, [r2]" };
+        let source = program("", "", &format!(r#"
+function f4 "big" {{
+    registers [t1, t1, t0, t0, t0, t4]
+    params []
+    result t1
+    0: const r0, str "0123456789abcdef"
+    1: const r2, int 0
+    2: const r3, int 1
+    3: const r4, int 16
+    4: str.concat r1, r0, r0
+    5: move r0, r1
+    6: int.add r2, r2, r3
+    7: int.cmp lt, r5, r2, r4
+    8: br r5, @4, @9
+    9: ret r0
+}}
+function f5 "size" {{
+    registers [t1, t0]
+    params [r0]
+    result t0
+    0: str.len r1, r0
+    1: ret r1
+}}
+function f6 "next" {{
+    registers [t1, t0, t1, t0]
+    params [r0]
+    result t0
+    0: call r1, f5, [r0]
+    1: call r2, f4, []
+    2: call r3, f5, [r2]
+    3: int.add r3, r3, r1
+    4: ret r3
+}}
+function f7 "main" {{
+    registers [t1, t0, t1, t1, t1, t1]
+    params []
+    result t0
+    0: call r3, f4, []
+    1: call r4, f4, []
+    2: call r5, f4, []
+    3: call r0, f4, []
+    4: const r2, str "x"
+    5: {pass}
+    6: call _, f1, [r1]
+    7: const r1, int 0
+    8: ret r1
+}}
+entry f7
+"#));
+        let expected = if hand_over { "2097152\n" } else { "1048577\n" };
+        // The smallest budget, in steps of 128 KiB, the program runs in.
+        let need = |engine: Engine| {
+            (1..128).find(|steps| {
+                let limits = Limits { memory: Some(steps << 17), memory_scope: crate::budget::MemoryScope::Runtime, ..Limits::default() };
+                let outcome = run(&source, engine, false, limits);
+                assert!(outcome.result.is_err() || outcome.output == expected, "{engine:?}: {outcome:?}");
+                outcome.result.is_ok()
+            }).expect("16 MiB are enough")
+        };
+        let (jit, tiered, interpreted) = (need(Engine::Jit), need(Engine::Tiered), need(Engine::Interpreter));
+        assert!(tiered <= jit + 1, "the tier needs {tiered} steps, the JIT {jit} (hand over: {hand_over})");
+        assert!(interpreted >= tiered + 6, "the interpreter needs {interpreted} steps, the tier {tiered}: nothing is tested");
+    }
+}
+
+/// #1520: what an activation waiting for a callee or a helper keeps, by instruction: the arguments of a call go with
+/// it unless something reads them later, the handler's reads stay, and a helper's operands stay.
+#[cfg(feature = "jit")]
+#[test]
+fn a_waiting_activation_keeps_what_its_continuation_reads() {
+    let source = program("type t5 failure", "", r#"
+function f4 "two" {
+    registers [t1, t1, t0]
+    params [r0, r1]
+    result t0
+    0: str.len r2, r0
+    1: ret r2
+}
+function f5 "main" {
+    registers [t1, t1, t1, t0, t5]
+    params []
+    result t0
+    handler 3 4 @8 r4
+    0: const r0, str "argument"
+    1: const r1, str "argument and read later"
+    2: const r2, str "read by the handler"
+    3: call r3, f4, [r0, r1]
+    4: call _, f1, [r3]
+    5: str.len r3, r1
+    6: call _, f1, [r3]
+    7: ret r3
+    8: call _, f2, [r2]
+    9: raise r4
+}
+entry f5
+"#);
+    assert_eq!(engines(&source).output, "8\n23\n");
+    let mut runtime = Runtime::new(Loaded::verified(okkama_sparrow::assemble(&source).unwrap()).unwrap()).unwrap();
+    runtime.use_engine(Engine::Tiered.chosen());
+    let interp = runtime.interp.as_ref().unwrap().ptr();
+    let plan = plan(&mut runtime, interp, 5).unwrap();
+    let source = &runtime.loaded.program.functions[5];
+    let kept = |pc: u32, waiting: Waiting| {
+        let wait = plan.wait(source, pc, waiting);
+        let live: Vec<u32> = wait.live.iter().map(|&(register, _)| register).collect();
+        assert!(wait.dead.iter().all(|register| !live.contains(register)));
+        assert_eq!(live.len() + wait.dead.len(), plan.traced.len(), "every traced register is one or the other");
+        live
+    };
+    assert_eq!(kept(3, Waiting::Callee), vec![1, 2], "r0 goes with the call, r1 is read later, r2 by the handler");
+    assert_eq!(kept(3, Waiting::Helper), vec![0, 1, 2], "a helper's operands stay");
+    assert_eq!(kept(4, Waiting::Callee), vec![1], "outside the handler");
+    assert_eq!(kept(6, Waiting::Callee), vec![3], "the result, an int that may be big");
+    // The walk reports the kept registers and clears the others: later, running again, the activation roots every
+    // register, and one of them must not name an object freed meanwhile.
+    let mut regs: Vec<Word> = vec![8, 16, 24, 32, 40];
+    let state = unsafe { &mut *interp };
+    let mark = Mark { chunk: state.stack.chunk, top: state.stack.top };
+    let mut waits = |waiting| Activation { function: 5, pc: 3, regs: regs.as_mut_ptr(), count: 5, mark, frame: 0, waiting };
+    let (waiting, running) = (waits(Waiting::Callee), waits(Waiting::No));
+    for (activation, expected) in [(waiting, vec![16, 24]), (running, vec![0, 16, 24, 0, 0])] {
+        state.activations.push(activation);
+        let mut visited = Vec::new();
+        state.roots(&runtime.loaded.program.functions, &mut |word, _| visited.push(word));
+        state.activations.pop();
+        assert_eq!(visited, expected);
     }
 }
