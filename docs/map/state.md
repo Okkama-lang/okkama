@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## Release 0.8.3 (2026-12-16) — release/083
+
+The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start
+of a WAL database), #1501 (install.sh removes the native library of 0.5.8 and older), #1521 (compiler panic on a
+repeated enum case, found by Fuzz). Found on the way: #1522 (cancelling a SQLite lock wait), 0.9.
+
 ## #1514 — feature/1514 (2026-12-16; base release/083)
 
 Pass `caps` (ir/caps.rs, before `inline`): a `call.cap` of a cap made in the same function is the direct call of its
@@ -22,8 +28,7 @@ lib/okkama whole, so it never left the file.
 ## #1521 — feature/1521 (2026-12-16, ready; base main v0.8.2)
 
 Compiler panic found by the scheduled Fuzz (red on main since 2026-12-13): a repeated enum case left `EnumInfo::cases`
-shorter than `payloads`. `collect_enum_payloads` now keeps them parallel. For the next 0.8.x and, through it or by a
-merge, develop. No release opened for it yet.
+shorter than `payloads`. `collect_enum_payloads` now keeps them parallel. Goes to develop with the merge of main.
 
 
 

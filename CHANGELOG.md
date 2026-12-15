@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.8.3] — 2026-12-16
+
+Fixes of the stable line. Reading an object through a cap is now as fast as through accessor actions, and a SQLite
+database in WAL survives a concurrent cold start. Nothing a program may write changes.
+
 ### Performance
 
 - **Reading an object through a cap costs what its accessors cost (#1514).** A cap read where it was made is now the
@@ -11183,7 +11188,7 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...HEAD
 [0.8.0]: https://github.com/Okkama-lang/okkama/compare/v0.7.10...v0.8.0
 [0.7.10]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...v0.7.9
