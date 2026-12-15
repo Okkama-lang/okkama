@@ -111,7 +111,7 @@ fn unread_undef(function: &Function) -> impl Fn(&Inst) -> bool {
 
 /// The values `function` reads: operands of its instructions and terminators, and the arguments it passes to its
 /// blocks and unwind targets.
-fn read_values(function: &Function) -> Vec<bool> {
+pub(crate) fn read_values(function: &Function) -> Vec<bool> {
     let mut read = vec![false; function.values.len()];
     for block in &function.blocks {
         for operand in block.insts.iter().flat_map(|inst| inst.kind.operands()).chain(block.term.kind.operands()) {
