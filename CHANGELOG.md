@@ -16,7 +16,7 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 
 ### Performance
 
-- **Number loops run two to four times faster (#1525, #1526; epic #1524).** A `for` over a range and an action that
+- **Number loops run up to 3.6 times faster (#1525, #1526; epic #1524).** A `for` over a range and an action that
   reads an array now get the fast version of a function that a `loop` already had: an int is checked once, when it is
   made, and not at each use. In that version a turn takes one jump and not two, a counter below its limit is not checked
   for overflow, an index below the array's length is not checked against its bounds, and the array's header is read once
