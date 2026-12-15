@@ -7,6 +7,12 @@ projection on the value the cap was made from. The JIT compiles the remaining `c
 as any static call (accessor load, inline, call). Reproducer 2.13–2.16x → 0.98–1.02x of the accessor form; a cap passed
 as a parameter about 1.05x. Micro pair `cap-read`/`accessor-read`.
 
+## #1511 — feature/1511 (2026-12-16; base release/083)
+
+`Engine::entered_wal` (native_sqlite.rs) repeats `PRAGMA journal_mode=wal` while it answers busy, within the busy
+timeout; the failure reproduced in the first round of 8 connections before the fix. Only for wal: another explicit mode
+fails while a connection holds the file, and waiting would not help.
+
 ## #1521 — feature/1521 (2026-12-16, ready; base main v0.8.2)
 
 Compiler panic found by the scheduled Fuzz (red on main since 2026-12-13): a repeated enum case left `EnumInfo::cases`
