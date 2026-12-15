@@ -41,6 +41,9 @@ database in WAL survives a concurrent cold start. Nothing a program may write ch
 - **An enum declared twice is an error, not a panic (#1530).** The second declaration replaced the payloads of the
   first, so `==` or `match` on the enum could make the compiler panic. The first declaration now stays as it is and the
   repetition is reported.
+- **`panic` as an operand compiles (#1531).** An arithmetic operator, a comparison or a concatenation with `panic` on
+  either side gave an internal compiler error. The operands run from left to right and the panic ends the action, as it
+  already did in an argument or after `&&`.
 
 ## [0.8.2] — 2026-12-14
 

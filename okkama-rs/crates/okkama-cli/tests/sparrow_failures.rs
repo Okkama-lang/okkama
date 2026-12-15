@@ -66,6 +66,26 @@ fn program_errors_unwind_and_panic_bypasses_error_catches() {
 
 }
 
+/// #1531: an operand that does not return ends the operator (an internal compiler error before): the operands before it
+/// have run, those after it have not, for arithmetic, comparisons and concatenation alike.
+#[test]
+fn an_operand_that_panics_ends_the_operator() {
+    for body in [
+        "let a = 1 + panic \"x\"; a;",
+        "let a = (panic \"x\") * 2; a;",
+        "if 1 > panic \"x\" { 1; } else { 0; }",
+        "confirm (panic \"x\") == 1; 0;",
+        "let a = [1] + panic \"x\"; 0;",
+        "let a = \"a\" + panic \"x\"; 0;",
+        "let a = 1.5 - panic \"x\"; 0;",
+        "confirm 1 > 0 && 1 > panic \"x\"; 0;",
+        "1 + (panic \"x\") + Worker().fail(\"right\");",
+    ] {
+        support::assert_panic(&lower(body), "x");
+    }
+    support::assert_panic(&lower("Worker().fail(\"left\") + panic \"x\";"), "left");
+}
+
 /// A repeated variant key in a map literal is named as the source writes it, enum and case, never by the case's
 /// internal layout object (`$variant_Reading_0.value`, #1463); a generic variant without its arguments.
 #[test]
