@@ -372,6 +372,13 @@ impl Jit {
         self.entries.get(&(function, entry)).map_or(0, |slot| **slot)
     }
 
+    /// Tests: refuse `function` as too large, and inline nothing, so that its callers call it.
+    #[cfg(test)]
+    pub(crate) fn refuse(&mut self, function: usize) {
+        self.cold.refused.insert(function);
+        self.no_inline = Chosen { all: true, ..Chosen::default() };
+    }
+
     /// The JIT of a run that interprets code until it is hot (#1515), or compiles everything at its first call.
     pub(crate) fn for_run(tiered: bool) -> Result<Self, Error> {
         let mut jit = Self::new()?;

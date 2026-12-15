@@ -77,7 +77,9 @@ def config_env(config, base):
 # engine without stress 16-19 s) and ran out of 240 s on CI at 520 of 618 checks; a slow runner adds up to x1.86
 # (#843), so ten times, 600 s, was the first guess; t/gen/persistence/06, the heaviest, still ran out of it on the
 # Wave, so twenty, 1200 s: the whole suite stays in the Wave and the gate, and only a hang waits that long.
-TIMEOUT_SCALE = {"sparrow-interp-gc-stress": 20}
+# The tier under GC stress is as slow as the JIT under it (t/lang/recursive-keys 88 s locally on that adapter), past the
+# 60 s of one: ten.
+TIMEOUT_SCALE = {"sparrow-interp-gc-stress": 20, "sparrow-tier-gc-stress": 10}
 
 
 def exceptions():

@@ -837,8 +837,11 @@ entry f5
     let jit = run_on(&source, Engine::Jit, false, Limits::default(), stack);
     let interpreted = run_on(&source, Engine::Interpreter, false, Limits::default(), stack);
     #[cfg(not(feature = "jit"))]
-    let jit = interpreted.clone();
-    for outcome in [&jit, &interpreted] {
+    let (jit, tiered) = (interpreted.clone(), interpreted.clone());
+    // #1515: from an interpreted main through the first interpreted calls into compiled ones.
+    #[cfg(feature = "jit")]
+    let tiered = run_on(&source, Engine::Tiered, false, Limits::default(), stack);
+    for outcome in [&jit, &interpreted, &tiered] {
         assert!(outcome.result.as_ref().unwrap_err().contains("Stack overflow"), "{outcome:?}");
         let sites = sites(outcome);
         // The innermost activation is recorded at its call, the outermost is main's.
@@ -846,6 +849,84 @@ entry f5
     }
     let message = |outcome: &Outcome| outcome.uncaught.as_ref().map(|uncaught| (uncaught.category, uncaught.message.clone()));
     assert_eq!(message(&interpreted), message(&jit));
+    assert_eq!(message(&tiered), message(&jit));
+}
+
+/// #1518: a recursion whose every other activation is interpreted, because the JIT refuses its function: each level
+/// enters the interpreter from compiled code again, so it takes the machine stack and the register stack together.
+/// It returns through both engines, and without an end it is the same stack overflow, caught or not; the run goes on
+/// after it. Every activation is in the trace once, in turn. A thousand levels fit a debug build too, whose interpreter
+/// takes some fifty kilobytes of the machine stack for a pair.
+#[cfg(feature = "jit")]
+#[test]
+fn a_recursion_through_both_engines_returns_and_overflows() {
+    let source = program("type t5 failure", "", r#"
+function f4 "ping" {
+    registers [t0, t0, t4]
+    params [r0]
+    result t0
+    0: const r1, int 0
+    1: int.cmp eq, r2, r0, r1
+    2: br r2, @3, @4
+    3: ret r0
+    4: const r1, int 1
+    5: int.sub r0, r0, r1
+    6: call r0, f5, [r0]
+    7: const r1, int 1
+    8: int.add r0, r0, r1
+    9: ret r0
+}
+function f5 "pong" {
+    registers [t0, t0]
+    params [r0]
+    result t0
+    0: const r1, int 1
+    1: int.sub r0, r0, r1
+    2: call r0, f4, [r0]
+    3: int.add r0, r0, r1
+    4: ret r0
+}
+function f6 "main" {
+    registers [t0, t0, t5]
+    params []
+    result t0
+    handler 4 5 @6 r2
+    0: const r0, int 1000
+    1: const r1, int -1
+    2: call r0, f4, [r0]
+    3: call _, f1, [r0]
+    4: call _, f4, [r1]
+    5: ret r0
+    6: call r0, f4, [r0]
+    7: call _, f1, [r0]
+    8: call r0, f4, [r1]
+    9: ret r0
+}
+entry f6
+"#);
+    let outcome = std::thread::Builder::new()
+        .stack_size((STACK as usize) * 2)
+        .spawn(move || {
+            let mut runtime = Box::new(Runtime::new(Loaded::verified(okkama_sparrow::assemble(&source).unwrap()).unwrap()).unwrap());
+            runtime.use_engine(Engine::Tiered.chosen());
+            runtime.jit.refuse(5);
+            let (result, output) = okkama_runtime_core::stdout::capture(|| runtime.run_entry(STACK));
+            assert!(runtime.invocations[4].code != 0 && runtime.invocations[5].code == 0, "ping is compiled, pong interpreted");
+            Outcome { result: result.map_err(|error| error.0), output: String::from_utf8(output).unwrap(), uncaught: runtime.uncaught.take() }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(outcome.result.as_ref().unwrap_err().contains("Stack overflow"), "{:?}", outcome.result);
+    assert_eq!(outcome.output, "1000\n1000\n");
+    let sites = sites(&outcome);
+    assert_eq!(*sites.last().unwrap(), (6, 8));
+    // About a million innermost activations are kept, then the outermost few thousand.
+    for pair in sites[..1000].windows(2).chain(sites[sites.len() - 1000..sites.len() - 1].windows(2)) {
+        assert!(matches!(pair, [(4, _), (5, _)] | [(5, _), (4, _)]), "{pair:?}");
+    }
+    let levels = sites.len() as u64 + outcome.uncaught.as_ref().unwrap().trace_omitted;
+    assert!(levels < STACK / 100, "{levels} levels: pong did not enter the interpreter from compiled code");
 }
 
 /// #1141: a memory budget caps the stack of a run, so a recursion deeper than the budget exhausts it, under a

@@ -42,7 +42,7 @@ jobs:
         # wasm: Sparrow without its default features (the interpreter and the pure providers) for wasm32, next to the
         # playground compiler's crates and its runtime (sparrow-wasm, #1125) as CI's wasm job builds them, its suite
         # natively, the jit-only and host-only builds clean (#1124), and that suite on i686 too, the 32-bit check (#1131).
-        part: [compiler, sparrow, cli, rest, clippy, debug, wasm]
+        part: [compiler, sparrow, cli, tier, rest, clippy, debug, wasm]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -70,6 +70,16 @@ jobs:
             compiler) cargo test $gate -p okkama-compiler ;;
             sparrow) cargo test $gate -p okkama-sparrow -p sparrow-core ;;
             cli) cargo test $gate -p okkama-cli ;;
+            # The command line and a native extension with Sparrow starting in the interpreter (#1515). Three tests ask
+            # for what only the JIT from the start gives: devtrace counters by compiled site, the refusal of a function
+            # too large to compile (it now runs interpreted) and the list of helpers compiled code calls.
+            tier)
+              cargo fetch --locked --manifest-path ../examples/extensions/imagekit/native/Cargo.toml
+              cargo build $gate -p okkama-cli -p blade-cli
+              SPARROW_CORE_TIER=2,2 cargo test $gate -p okkama-cli --no-fail-fast -- \
+                --skip devtrace_counts_ownership_by_site_and_function \
+                --skip functions_with_huge_frames_are_refused_by_sparrow --skip every_runtime_helper_runs
+              SPARROW_CORE_TIER=2,2 SPARROW_CORE_GC_STRESS=1 cargo test $gate -p blade --test extension_example ;;
             rest)
               cargo fetch --locked --manifest-path ../examples/extensions/imagekit/native/Cargo.toml
               cargo build $gate -p okkama-cli -p blade-cli

@@ -24,7 +24,13 @@ After #1520, tiered `2,2`: OCS 1845/1845 also under GC stress, t/, examples, mic
 table (`Jit::entries`); an OSR entry no longer counts a step of its own (the back edge was one): a step budget stopped one
 step early. The Wave runs conformance and the corpora on `sparrow-tier` (`2,2`), t/ also under GC stress; `tools/t/run.py`
 has the configurations `sparrow-tier` and `sparrow-tier-gc-stress`. Design document updated (as built).
-Open: Linux arm64, Miri, sessions, extensions, stack limits (#1518); thresholds, PGO ladder, default (#1519).
+#1518 (2026-12-16): Wave 49626388533 ran OCS 1845/1845 on all three engines on Linux x86_64 and Miri was green; its failures
+were a helper the runtime list did not see (`call_cold`), the t/ time limit under tiered GC stress, and a Bible example
+replaced by #1494. Locally tiered `2,2`: okkama-cli 707 tests but three that ask for JIT-only facts, blade, sessions. A
+recursion alternating between both engines returns and overflows as one stack (about 1.5 KB of machine stack a pair,
+optimized). The Wave has a part `tier` (command line, extension under GC stress).
+Under the tier, `--stats` allocation sites and devtrace counters do not count interpreted code: note for #1519.
+Open: Linux arm64 (#1518); thresholds, PGO ladder, default (#1519).
 Benchmarks: okkama-work/tier-prototype (`ab.py`, `steady.py`, `instr.py`).
 
 ## Research: a tiny script against Perl (2026-12-15) — no code changed
