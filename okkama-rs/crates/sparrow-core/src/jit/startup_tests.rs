@@ -51,11 +51,11 @@ fn a_speculated_unit_asks_for_its_closure_entries_only_when_installed() {
         runtime.jit.cold.startup.held_closures = held;
         compile(&mut runtime, 2).unwrap();
         assert_eq!(runtime.jit.pending.keys().copied().collect::<Vec<_>>(), vec![1], "make emitted ahead");
-        let entry = runtime.jit.closure_entries.get(&(0, 1)).map_or(0, |slot| **slot);
+        let entry = runtime.jit.entries.get(&(0, Entry::Closure(1))).map_or(0, |slot| **slot);
         assert_eq!(entry == 0, held, "held {held}");
         assert!(runtime.jit.closure_requests.is_empty());
         assert_eq!(runtime.run_function_with(2, &[word::small(21).unwrap()], 2 << 20).unwrap(), word::small(42).unwrap());
-        assert!(runtime.jit.closure_entries[&(0, 1)].ne(&Box::new(0)), "installed, make's request is compiled, held {held}");
+        assert!(runtime.jit.entries[&(0, Entry::Closure(1))].ne(&Box::new(0)), "installed, make's request is compiled, held {held}");
     }
 }
 
@@ -65,7 +65,7 @@ fn a_synchronous_compile_still_compiles_its_closure_entries() {
     let mut runtime = runtime(CLOSURE);
     runtime.jit.compile_threads = 0;
     compile(&mut runtime, 1).unwrap();
-    assert!(runtime.jit.closure_entries[&(0, 1)].ne(&Box::new(0)));
+    assert!(runtime.jit.entries[&(0, Entry::Closure(1))].ne(&Box::new(0)));
     assert!(runtime.jit.closure_requests.is_empty());
 }
 
@@ -77,7 +77,7 @@ fn reused_contexts_compile_the_same_code() {
     runtime.jit.compile_threads = 0;
     runtime.jit.cold.startup.reuse_contexts = true;
     for function in [1, 2, 0, 1] {
-        let Emitted::Unit(mut unit) = emit_unit(&mut runtime, function, None, Version::Ordinary).unwrap() else { panic!("published") };
+        let Emitted::Unit(mut unit) = emit_unit(&mut runtime, function, Entry::Body, Version::Ordinary).unwrap() else { panic!("published") };
         assert!(unit.reuse);
         let mut fresh = cranelift_codegen::Context::for_function(unit.context.func.clone());
         let isa = runtime.jit.module.isa();
@@ -376,10 +376,10 @@ fn a_parked_rider_asks_for_its_closure_entries_when_it_is_published() {
     runtime.jit.cold.batching = Batching::Page;
     compile(&mut runtime, 2).unwrap();
     assert_eq!(runtime.jit.cold.parked.keys().copied().collect::<Vec<_>>(), vec![1], "make rides, parked");
-    assert_eq!(runtime.jit.closure_entries.get(&(0, 1)).map_or(0, |slot| **slot), 0, "not asked for while parked");
+    assert_eq!(runtime.jit.entries.get(&(0, Entry::Closure(1))).map_or(0, |slot| **slot), 0, "not asked for while parked");
     assert_eq!(runtime.run_function_with(2, &[word::small(21).unwrap()], 2 << 20).unwrap(), word::small(42).unwrap());
     assert!(runtime.jit.cold.parked.is_empty());
-    assert!(runtime.jit.closure_entries[&(0, 1)].ne(&Box::new(0)), "published, make's closure entry is compiled");
+    assert!(runtime.jit.entries[&(0, Entry::Closure(1))].ne(&Box::new(0)), "published, make's closure entry is compiled");
 }
 
 /// Calls of the lazy-compile helper in `function`'s last emitted code.

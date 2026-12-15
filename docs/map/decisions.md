@@ -506,6 +506,8 @@ the session's memory; older rulings live in the commits and tickets named.
 - A closure's entry word (#1110) may be 0 when its function has no code yet; in a tiered run `closure_target` fills it at a
   call. Closure entries are compiled by hotness, not requested by the code that makes the closure.
 - A function the JIT cannot compile stays interpreted and is not tried again.
+- #1516: a function's code has three entries (`jit::Entry`): the body, a closure entry, an OSR entry at a loop header. An
+  OSR entry does not poll at its start: the back edge it comes from was the step.
 - #1520: in a tiered run an activation waiting for other code roots only what it needs afterwards (`Plan::wait`): live after
   the call for a callee, live before the instruction for a helper that runs other code (intrinsics, awaits, settles); the
   dead registers are cleared. A suspended body clears them as the JIT's does. The interpreter alone keeps rooting every

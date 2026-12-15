@@ -1,6 +1,6 @@
 # State (update at the end of every task)
 
-## #1515 tier: the switch and the closure fix (#1516, #1517) — feature/1517 (2026-12-15, not merged; base develop 9e613b87a)
+## #1515 tier: the switch and the closure fix (#1516, #1517) — feature/1517, wave/1515-tier (2026-12-16, not merged; base develop 9e613b87a)
 
 Worktree f1517, target t-1517. Epic #1515 (owner, 2026-12-15): start in the interpreter, compile hot code; sub-issues #1516
 (switch), #1517 (closures), #1518 (correctness), #1519 (thresholds, ladder, default). `SPARROW_CORE_TIER=CALLS,EDGES`, off by
@@ -20,8 +20,11 @@ both phases weighted equally +0.7%), instructions +0.2%. Measure steady on N = 4
 (a table `main` was done with: 154 MB, JIT 88; now 88, also async and handed over as an argument). 06's higher peak (26-28
 MB, JIT 21) is not that: it levels off after 4 iterations and moves both ways with the thresholds (when collections fall).
 After #1520, tiered `2,2`: OCS 1845/1845 also under GC stress, t/, examples, micro; 753 crate unit tests; cold ladder same.
-Open: OSR
-entries are still keyed as closure entries with `OSR + pc` captures (`jit.rs`), Linux, Miri, long-loop polling (#1516, #1518).
+#1516 finished (2026-12-16): the JIT's entries are one type, `jit::Entry` {Body, Closure(captures), Osr(header)}, with one
+table (`Jit::entries`); an OSR entry no longer counts a step of its own (the back edge was one): a step budget stopped one
+step early. The Wave runs conformance and the corpora on `sparrow-tier` (`2,2`), t/ also under GC stress; `tools/t/run.py`
+has the configurations `sparrow-tier` and `sparrow-tier-gc-stress`. Design document updated (as built).
+Open: Linux arm64, Miri, sessions, extensions, stack limits (#1518); thresholds, PGO ladder, default (#1519).
 Benchmarks: okkama-work/tier-prototype (`ab.py`, `steady.py`, `instr.py`).
 
 ## Research: a tiny script against Perl (2026-12-15) — no code changed

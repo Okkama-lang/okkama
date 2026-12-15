@@ -798,7 +798,7 @@ function f5 "main" {
 }
 entry f5
 "#);
-    for (steps, printed) in [(1, 0), (2, 0), (3, 1), (4, 1), (7, 2), (100, 33), (1001, 333)] {
+    for (steps, printed) in [(1, 0), (2, 0), (3, 1), (4, 1), (7, 2), (9, 3), (100, 33), (1001, 333)] {
         let outcome = engines_with(&source, Limits { steps: Some(steps), ..Limits::default() });
         assert!(outcome.result.as_ref().unwrap_err().contains("Execution budget exhausted: steps"), "{outcome:?}");
         // main's entry, then per line: tick's entry, print's entry, the back-edge.

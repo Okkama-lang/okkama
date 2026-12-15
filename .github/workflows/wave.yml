@@ -117,10 +117,13 @@ jobs:
         # difference from the JIT explained by okkama-rs/tools/engines/interp-exceptions.txt or a defect (#1123).
         # Blocking since #1122 (design #1079, decision 11: report-only until a green run, 986/1075 with every
         # failure an async refusal; async runs now).
-        engine: [sparrow, sparrow-interp]
+        # sparrow-tier: Sparrow starting in the interpreter (#1515), compiling at the second call or back edge, so
+        # that most programs run on both engines; off by default, and it must behave as the JIT does.
+        engine: [sparrow, sparrow-interp, sparrow-tier]
     env:
       # Empty is off (the switch rule): the JIT's branch runs as before.
       SPARROW_CORE_INTERPRET: ${{ matrix.engine == 'sparrow-interp' && '1' || '' }}
+      SPARROW_CORE_TIER: ${{ matrix.engine == 'sparrow-tier' && '2,2' || '' }}
     # SQLite 3.41+ for std db/sqlite.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -153,6 +156,8 @@ jobs:
           engine=()
           if [ -n "$SPARROW_CORE_INTERPRET" ]; then
             engine=(--adapter-env SPARROW_CORE_INTERPRET=1 --timeout-scale 4)
+          elif [ -n "$SPARROW_CORE_TIER" ]; then
+            engine=(--adapter-env "SPARROW_CORE_TIER=$SPARROW_CORE_TIER")
           fi
           CARGO_NET_OFFLINE=true ./ocs run --adapter "$adapter" --profile full-release -j 4 --quiet "${engine[@]}" \
             --out "$GITHUB_WORKSPACE/out/${{ matrix.engine }}" | tee ocs.log
@@ -185,6 +190,8 @@ jobs:
             # The interpreter's branch compares its TAP with the JIT's, file by file. GC stress runs in its own
             # job (gc-stress below), in parallel, so this step is not the wave's critical path.
             t="--configs sparrow,sparrow-interp --okkama $bin"
+          elif [ -n "$SPARROW_CORE_TIER" ]; then
+            t="--configs sparrow-tier,sparrow-tier-gc-stress --okkama $bin"
           fi
           status=0
           run() {
