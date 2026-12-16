@@ -130,7 +130,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1439 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 87 files, 47475 lines
+## sparrow — 87 files, 47489 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -144,7 +144,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/interp.rs` 1372 — Sparrow's interpreter (#1120; design `okkama-docs/runtime/sparrow-interpreter-1079.md`): the same runtime as
 - `sparrow-core/src/intrinsics.rs` 1214 — Runtime-provided functions (SPB `intrinsic`). Synchronous ones run here;
 - `sparrow-core/src/io.rs` 328 — External waits: native I/O requests (Rust futures of the providers) and
-- `sparrow-core/src/jit.rs` 4846 — Whole-function compilation to machine code (Cranelift), lazily on first call.
+- `sparrow-core/src/jit.rs` 4849 — Whole-function compilation to machine code (Cranelift), lazily on first call.
 - `sparrow-core/src/lib.rs` 919 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
 - `sparrow-core/src/literals.rs` 45 — #1222: a literal of the loaded program is one heap value per runtime, named by the `(function, pc)` of the
 - `sparrow-core/src/maps.rs` 466 — The entries of a map value (#252–#254): a persistent B+ tree whose nodes
@@ -217,7 +217,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/jit/float_group.rs` 223 — #1184: one finiteness test per group of float operations, on the group's sinks, with an exact replay in the co
 - `sparrow-core/src/jit/passes.rs` 65 — #1404 (Part B): Cranelift's own passes in retired instructions, for the attribution of codegen. Under
 - `sparrow-core/src/jit/range_facts.rs` 298 — #1526: what the comparisons of a small-int version (#1113) already prove about its ints.
-- `sparrow-core/src/jit/seal.rs` 337 — #1182 (design Fable, architecture note §10): blocks are sealed as soon as their last predecessor is emitted
+- `sparrow-core/src/jit/seal.rs` 348 — #1182 (design Fable, architecture note §10): blocks are sealed as soon as their last predecessor is emitted
 - `sparrow-core/src/jit/small.rs` 179 — Which functions get a small-int version (#1113): their ints are untagged machine words, checked once, where th
 
 ## devtrace — 3 files, 514 lines

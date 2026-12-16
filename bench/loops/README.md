@@ -54,5 +54,10 @@ The same machine, best of 15, measured together. The other kernels are as above.
 A function calls its own code directly, and a frame moves the stack pointer once. `fib`: 1.34 → 1.20 ns, 38.4 → 34.2 instructions
 (Go 0.93, 16.1). The other kernels do not change.
 
+### Early sealing by default (#1529)
+
+`map` 1.22 → 1.10 ns (Go 0.70), `filter` 1.40 → 1.27 (Go 1.67), map → filter → reduce 2.99 → 2.81 (Go 2.67). The other kernels stay
+within 4%.
+
 The instruction counts take in process start, spread over all steps. Go's ints wrap silently at 64 bits; Okkama's grow, so one
 check per new number stays.

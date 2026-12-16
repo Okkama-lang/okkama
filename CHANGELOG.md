@@ -34,6 +34,8 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 - **Some functions no longer stall on entry and exit on Apple processors (#1532).** Compiled code saved and restored its
   registers by a chain of steps that an M2 can wait on for a long time; it is one step now. Most programs do not change;
   a program of closures (`09-closures`) is 17% faster.
+- **Programs that walk collections are faster (#1529).** Compiled code stores less to the stack in loops: `06-collections` is
+  15% faster, `map` and `filter` about 10%. `SPARROW_CORE_SEAL=late` turns it off for a comparison.
 - **A loop that calls short methods through a role is up to 30% faster (#1528).** When a role has at most four
   implementers and the method is a few instructions of arithmetic and field reads, the loop tests the object's type
   and runs the method in place of a call. An object loaded later is still called through the role's table.

@@ -10,8 +10,8 @@ versions; map 2.5 → 1.2 ns, filter 2.6 → 1.4, role 3.4 → 1.9; 08-roles ste
 #1527 part two (merged): a recursive function calls its own code directly (fib 1.34 → 1.20); a small-int version
 of `fib` gave 3% more and was dropped, so `Entry::Resume(pc)` is not needed. #1532 (merged): vendored
 `cranelift-codegen`, SP moves once per prologue and epilogue on arm64 (09-closures −17% steady).
-Benchmark: `bench/loops` (README has the numbers). Next: #1529 `SPARROW_CORE_SEAL=early` (measure again: its gain was in
-the loops that #1527 made small). Known cost: a trie that flattens in the middle of one call keeps going through the
+Benchmark: `bench/loops` (README has the numbers). #1529 (feature/1529): early sealing is the default
+(06-collections −15% steady). Known cost: a trie that flattens in the middle of one call keeps going through the
 helper until that call ends.
 
 ## #1515 tier: the switch and the closure fix (#1516, #1517) — feature/1517, wave/1515-tier (2026-12-16, not merged; base develop 9e613b87a)

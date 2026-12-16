@@ -1888,7 +1888,7 @@ struct Emitter<'a, 'b> {
     /// #1527: the function whose body this unit is, and its code: a call of it is direct. `function` names the callee
     /// inside an inline site, whose own code may not exist.
     own: Option<(usize, FuncId)>,
-    /// #1182: blocks are sealed as their last predecessor is emitted (`SPARROW_CORE_SEAL=early`, synchronous only).
+    /// #1182: blocks are sealed as their last predecessor is emitted (unless `SPARROW_CORE_SEAL=late`; synchronous only).
     seal_early: bool,
     /// #1182: when each block was sealed early, and where each instruction's CLIF starts (the end-of-emission check).
     seals: seal::Seals,
@@ -2688,20 +2688,11 @@ impl Emitter<'_, '_> {
     /// that a turn takes one branch and not two. The test is the header's block when that is a few pure instructions
     /// and an int comparison's branch. True when it is emitted (the block is ended).
     fn repeat_test(&mut self, header: usize) -> bool {
-        const LONGEST: usize = 4;
-        if self.small.is_none() || self.repeating || self.seal_early || header > self.pc {
+        if self.small.is_none() || self.repeating || header > self.pc {
             return false;
         }
         let code = &self.loaded.program.functions[self.function].code;
-        let mut end = header;
-        loop {
-            match &code[end] {
-                I::Branch { .. } if end > header => break,
-                I::Const { value: Constant::Int(_), .. } | I::Move { .. } | I::ArrayLen { .. } | I::IntCmp { .. } | I::BoolNot { .. }
-                    if end - header < LONGEST && self.blocks[end + 1].is_none() => end += 1,
-                _ => return false,
-            }
-        }
+        let Some(end) = repeated_test(code, |pc| self.blocks[pc].is_some(), header) else { return false };
         let latch = std::mem::replace(&mut self.pc, header);
         self.repeating = true;
         for pc in header..=end {
@@ -5583,6 +5574,21 @@ fn accessor(function: &okkama_sparrow::Function) -> Option<(usize, u32)> {
             function.params.iter().position(|param| param == object).map(|param| (param, *field))
         }
         _ => None,
+    }
+}
+
+/// #1526: the branch that ends the test of the loop at `header`, when a small-int version emits that test again at the
+/// loop's back edges: a few pure instructions of the header's own block and an int comparison.
+fn repeated_test(code: &[I], leader: impl Fn(usize) -> bool, header: usize) -> Option<usize> {
+    const LONGEST: usize = 4;
+    let mut end = header;
+    loop {
+        match &code[end] {
+            I::Branch { .. } if end > header => return Some(end),
+            I::Const { value: Constant::Int(_), .. } | I::Move { .. } | I::ArrayLen { .. } | I::IntCmp { .. } | I::BoolNot { .. }
+                if end - header < LONGEST && !leader(end + 1) => end += 1,
+            _ => return None,
+        }
     }
 }
 
