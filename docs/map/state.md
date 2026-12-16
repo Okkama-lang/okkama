@@ -1,6 +1,6 @@
 # State (update at the end of every task)
 
-## Release 0.8.3 (2026-12-16) — release/083
+## Release 0.8.3 (2026-12-16) — released, v0.8.3 = 823d5144360f (PR #1523), merged into develop
 
 The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start
 of a WAL database), #1501 (install.sh removes the native library of 0.5.8 and older), #1521 (compiler panic on a
@@ -51,11 +51,11 @@ versions; map 2.5 → 1.2 ns, filter 2.6 → 1.4, role 3.4 → 1.9; 08-roles ste
 #1527 part two (merged): a recursive function calls its own code directly (fib 1.34 → 1.20); a small-int version
 of `fib` gave 3% more and was dropped, so `Entry::Resume(pc)` is not needed. #1532 (merged): vendored
 `cranelift-codegen`, SP moves once per prologue and epilogue on arm64 (09-closures −17% steady).
-Benchmark: `bench/loops` (README has the numbers). #1529 (feature/1529): early sealing is the default
+Benchmark: `bench/loops` (README has the numbers). #1529 (merged): early sealing is the default
 (06-collections −15% steady). Known cost: a trie that flattens in the middle of one call keeps going through the
 helper until that call ends.
 
-## #1515 tier: the switch and the closure fix (#1516, #1517) — feature/1517, wave/1515-tier (2026-12-16, not merged; base develop 9e613b87a)
+## #1515 tier: the switch and the closure fix (#1516, #1517) — merged into develop; the switch is off
 
 Worktree f1517, target t-1517. Epic #1515 (owner, 2026-12-15): start in the interpreter, compile hot code; sub-issues #1516
 (switch), #1517 (closures), #1518 (correctness), #1519 (thresholds, ladder, default). `SPARROW_CORE_TIER=CALLS,EDGES`, off by
