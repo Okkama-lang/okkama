@@ -449,6 +449,8 @@ impl Jit {
                 builder_sites: BTreeMap::new(),
                 hints: vec![0],
                 tiered: false,
+                promoting: std::collections::BTreeSet::new(),
+                promote_behind: crate::env_switch::enabled_or("SPARROW_CORE_PROMOTE_BEHIND", true),
                 object_capacity: 0,
             }),
             isa: jit_isa,
@@ -700,9 +702,9 @@ pub fn compile(runtime: &mut Runtime, function: usize) -> Result<u64, Error> {
     let address = if function as u64 & GENERAL_VERSION != 0 {
         // #1113: a small-int version's first restart.
         compile_entry(runtime, (function as u64 & !GENERAL_VERSION) as usize, Entry::Body, Version::General)?
-    } else if runtime.invocations[function].code == 0 && runtime.jit.small_ints && !runtime.polled() && small_eligible(runtime, function) {
-        // #1113: the small-int version as the code; its general version waits for a restart.
-        runtime.jit.general.entry(function).or_default();
+    } else if let Some(address) = finish_promotion(runtime, (function, Entry::Body))? {
+        address
+    } else if first_version(runtime, function) == Version::Small {
         compile_entry(runtime, function, Entry::Body, Version::Small)?
     } else {
         compile_ordinary(runtime, function)?
@@ -718,14 +720,86 @@ pub fn compile(runtime: &mut Runtime, function: usize) -> Result<u64, Error> {
     Ok(address)
 }
 
+/// The version a function's first code is. #1113: a small-int one's general version waits for a restart.
+fn first_version(runtime: &mut Runtime, function: usize) -> Version {
+    if runtime.invocations[function].code == 0 && runtime.jit.small_ints && !runtime.polled() && small_eligible(runtime, function) {
+        runtime.jit.general.entry(function).or_default();
+        return Version::Small;
+    }
+    Version::Ordinary
+}
+
+/// #1519: what a tiered run does with a function or loop that has become hot.
+pub(crate) enum Promotion {
+    /// Its code.
+    Code(u64),
+    /// A worker makes the code: interpret meanwhile.
+    Later,
+}
+
+/// #1519: code for hot `function`, entered by `entry`. The unit is emitted here, which reads the runtime's state, and a
+/// worker turns it into machine code while the interpreter goes on; a later call or back edge installs it. Where
+/// background codegen is not possible the code is made now.
+fn promote(runtime: &mut Runtime, function: usize, entry: Entry) -> Result<Promotion, Error> {
+    if !runtime.jit.cold.promote_behind || !background_possible(runtime) {
+        return match entry {
+            Entry::Body => compile(runtime, function),
+            entry => compile_entry(runtime, function, entry, Version::Ordinary),
+        }
+        .map(Promotion::Code);
+    }
+    let key = (function, entry);
+    if runtime.jit.cold.promoting.contains(&key) {
+        return match runtime.jit.workers().finished(key) {
+            None => Ok(Promotion::Later),
+            Some(unit) => {
+                runtime.jit.cold.promoting.remove(&key);
+                okkama_devtrace::count!("jit", "tier: units made behind");
+                unit.and_then(|unit| install(runtime, unit)).map(Promotion::Code)
+            }
+        };
+    }
+    let version = if entry == Entry::Body { first_version(runtime, function) } else { Version::Ordinary };
+    match emit_unit(runtime, function, entry, version)? {
+        Emitted::Published(address) => Ok(Promotion::Code(address)),
+        Emitted::Unit(unit) => {
+            runtime.jit.cold.promoting.insert(key);
+            runtime.jit.workers().submit(key, unit);
+            Ok(Promotion::Later)
+        }
+    }
+}
+
+/// #1519: the code of an entry a worker is making, needed now: waited for (made here when no worker has started).
+fn finish_promotion(runtime: &mut Runtime, key: background::Key) -> Result<Option<u64>, Error> {
+    if !runtime.jit.cold.promoting.remove(&key) {
+        return Ok(None);
+    }
+    let unit = match runtime.jit.workers().take(key) {
+        None => return Ok(None),
+        Some(background::Taken::Done(unit)) => unit?,
+        Some(background::Taken::Queued(mut unit)) => {
+            let symbol = unit.symbol.clone();
+            codegen(&runtime.jit, &mut unit, &symbol)?;
+            unit
+        }
+    };
+    install(runtime, unit).map(Some)
+}
+
+/// #1515: a hot function's ordinary code.
+pub(crate) fn promote_body(runtime: &mut Runtime, function: usize) -> Result<Promotion, Error> {
+    promote(runtime, function, Entry::Body)
+}
+
 /// #1517: may closures of `source` with captures get a closure entry (#1110)?
 pub(crate) fn has_closure_entry(source: &okkama_sparrow::Function) -> bool {
     !source.is_async && source.native.is_none() && source.intrinsic.is_none() && source.code.len() <= CLOSURE_ENTRY_INSTRUCTIONS
 }
 
-/// #1517: the closure entry of `function` for `captures` captures, compiled unless it is.
-pub(crate) fn compile_closure(runtime: &mut Runtime, function: usize, captures: usize) -> Result<u64, Error> {
-    compile_entry(runtime, function, Entry::Closure(captures), Version::Ordinary)
+/// #1517: the closure entry of hot `function` for `captures` captures.
+pub(crate) fn promote_closure(runtime: &mut Runtime, function: usize, captures: usize) -> Result<Promotion, Error> {
+    promote(runtime, function, Entry::Closure(captures))
 }
 
 /// #1515: has `function` a loop that its small-int version (#1113) runs? Only a version of plain instructions: a loop
@@ -736,8 +810,8 @@ pub(crate) fn small_loop(loaded: &crate::program::Loaded, function: usize) -> bo
 
 /// #1515: the code that takes the registers of an interpreted activation of synchronous `function` and goes on at loop
 /// header `pc`.
-pub(crate) fn compile_osr(runtime: &mut Runtime, function: usize, pc: usize) -> Result<u64, Error> {
-    compile_entry(runtime, function, Entry::Osr(pc), Version::Ordinary)
+pub(crate) fn promote_loop(runtime: &mut Runtime, function: usize, pc: usize) -> Result<Promotion, Error> {
+    promote(runtime, function, Entry::Osr(pc))
 }
 
 /// The largest function, in instructions, that gets a closure entry of its own (#1110): a second compilation of
@@ -762,7 +836,7 @@ enum Entry {
 }
 
 /// Which code of a function `compile_entry` makes (#1113).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Version {
     /// The only version: the function's code.
     Ordinary,
@@ -854,6 +928,10 @@ pub(crate) struct Cold {
     pub(crate) hints: Vec<u32>,
     /// #1515: functions may have no code and be interpreted (`Interp::tier`).
     pub(crate) tiered: bool,
+    /// #1519: promoted entries whose code a worker makes while the interpreter goes on
+    /// (`SPARROW_CORE_PROMOTE_BEHIND=0` compiles them on the VM thread, which waits).
+    promoting: std::collections::BTreeSet<background::Key>,
+    promote_behind: bool,
     /// #588: the object capacity of a session runtime. Machine code embeds a dispatch table's address and indexes
     /// it by descriptor, so a session's tables are this long from the start and an extension fills new entries in
     /// place; 0 outside a session.
@@ -948,9 +1026,12 @@ fn take_parked(runtime: &mut Runtime, function: usize, background: bool) -> Resu
 /// Background codegen only where nothing measures or bounds the compile: no statistics, profile or dump, no memory
 /// budget, no polling, no session (a session's tables grow in place).
 fn background_allowed(runtime: &Runtime) -> bool {
+    !runtime.jit.cold.tiered && background_possible(runtime)
+}
+
+fn background_possible(runtime: &Runtime) -> bool {
     let jit = &runtime.jit;
     jit.compile_threads > 0
-        && !jit.cold.tiered
         && runtime.stats.is_none()
         && jit.profile.is_none()
         && !jit.dump.any()
@@ -964,7 +1045,7 @@ fn background_allowed(runtime: &Runtime) -> bool {
 /// failed (compiled now, the error comes again).
 fn take_pending(runtime: &mut Runtime, function: usize, batch: bool) -> Result<Option<u64>, Error> {
     let Some(lazy) = runtime.jit.pending.remove(&function) else { return Ok(None) };
-    let taken = runtime.jit.pool.as_ref().and_then(|pool| pool.take(function));
+    let taken = runtime.jit.pool.as_ref().and_then(|pool| pool.take((function, Entry::Body)));
     let stale = lazy.iter().any(|&callee| runtime.invocations[callee].code != 0);
     let unit = match taken {
         None => return Ok(None),
@@ -1040,10 +1121,7 @@ fn speculate(runtime: &mut Runtime, compiling: usize, caller: usize, callees: &[
         okkama_devtrace::event!("jit", "unit speculated", function = callee, caller = caller, depth = depth,
             lazy = format!("{lazy:?}"));
         runtime.jit.pending.insert(callee, lazy.clone());
-        let jit = &mut runtime.jit;
-        let (threads, isa, unoptimized, cheap) =
-            (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.cold.startup.cheap_isa.clone());
-        jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized, cheap)).submit(callee, unit);
+        runtime.jit.workers().submit((callee, Entry::Body), unit);
         if depth + 1 < SPECULATION_DEPTH {
             speculate(runtime, compiling, callee, &lazy, depth + 1);
         }
@@ -1111,7 +1189,7 @@ fn cancel_stale(runtime: &mut Runtime, published: usize) {
     let Some(pool) = jit.pool.as_ref() else { return };
     let stale: Vec<usize> = jit.pending.iter().filter(|(_, lazy)| lazy.contains(&published)).map(|(&function, _)| function).collect();
     for function in stale {
-        if pool.cancel(function) {
+        if pool.cancel((function, Entry::Body)) {
             okkama_devtrace::count!("jit", "speculation: queued units cancelled, stale");
             jit.pending.remove(&function);
         }
@@ -1122,6 +1200,9 @@ fn cancel_stale(runtime: &mut Runtime, published: usize) {
 /// one can run elsewhere); `version` says which version of a function with a small-int one it is (#1113), and is
 /// `Ordinary` for an entry that is not the body.
 fn compile_entry(runtime: &mut Runtime, function: usize, entry: Entry, version: Version) -> Result<u64, Error> {
+    if version != Version::General && let Some(address) = finish_promotion(runtime, (function, entry))? {
+        return Ok(address);
+    }
     match emit_unit(runtime, function, entry, version)? {
         Emitted::Published(address) => Ok(address),
         Emitted::Unit(mut unit) => {
@@ -1608,6 +1689,20 @@ fn define(jit: &mut Jit, unit: &Unit, alignment: u64) -> Result<(), Error> {
         .map_err(|e| Error(format!("{}: {e:?}", unit.symbol)))
 }
 
+impl Jit {
+    /// Tests: wait until the workers have made every unit submitted.
+    #[cfg(test)]
+    pub(crate) fn settle(&mut self) {
+        self.workers().settle();
+    }
+
+    /// The compile workers, started at the first unit.
+    fn workers(&mut self) -> &mut background::Pool {
+        let (threads, isa, unoptimized, cheap) = (self.compile_threads, &self.isa, &self.unoptimized_isa, &self.cold.startup.cheap_isa);
+        self.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa.clone(), unoptimized.clone(), cheap.clone()))
+    }
+}
+
 /// The alignment a unit's code is placed at.
 fn code_alignment(jit: &Jit, unit: &Unit) -> u64 {
     let compiled = unit.compiled();
@@ -1711,7 +1806,7 @@ fn gather(runtime: &mut Runtime, function: usize, lazy: &[usize]) -> Vec<Unit> {
 /// #457: a speculation's unit out of the pool for a batch (compiled here when still queued); None when there is none
 /// or its codegen failed: then it no longer waits, and its first call compiles it (the error comes again there).
 fn take_unit(runtime: &mut Runtime, function: usize) -> Option<Unit> {
-    let taken = runtime.jit.pool.as_ref().and_then(|pool| pool.take(function));
+    let taken = runtime.jit.pool.as_ref().and_then(|pool| pool.take((function, Entry::Body)));
     let unit = match taken {
         Some(background::Taken::Queued(mut unit)) => {
             let symbol = unit.symbol.clone();
@@ -1730,9 +1825,7 @@ fn take_unit(runtime: &mut Runtime, function: usize) -> Option<Unit> {
 fn give_back(runtime: &mut Runtime, unit: Unit) {
     let jit = &mut runtime.jit;
     jit.pending.insert(unit.function, unit.lazy.clone());
-    let (threads, isa, unoptimized, cheap) =
-        (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.cold.startup.cheap_isa.clone());
-    jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized, cheap)).give_back(unit.function, unit);
+    jit.workers().give_back((unit.function, Entry::Body), unit);
 }
 
 /// Register a compiled function's stack maps and code range (#1108). A function's code is one range that no other

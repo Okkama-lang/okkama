@@ -42,9 +42,13 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 
 ### Runtime
 
-- **A run can start in the interpreter and compile only what is hot (#1515), off by default.**
-  `SPARROW_CORE_TIER=50,5000` compiles a function after 50 calls or 5 000 loop turns, and moves a running loop to
-  compiled code. A short program starts about twice as fast. The default is decided in #1519.
+- **A run starts in the interpreter and compiles only what is hot (#1515, #1519).** A function is compiled at its 50th
+  call, and a running loop moves to compiled code at its 5 000th turn. The compiler works on a thread of its own while
+  the program goes on. A short program no longer pays for code it runs once: on an Apple M2 Max a tool that reads its
+  options and a JSON file takes 6 ms instead of 33, a small search with a data dump 3.7 instead of 6.8, and an empty
+  program 3.4 instead of 4.5. Long-running programs reach the same speed as before.
+  A function too large to compile now runs interpreted where it was refused before. `SPARROW_CORE_TIER=0` compiles every
+  function at its first call, as before; runs with `--stats` do so too.
 
 ## [0.8.3] — 2026-12-16
 

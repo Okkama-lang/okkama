@@ -85,7 +85,11 @@ replaced by #1494. Locally tiered `2,2`: okkama-cli 707 tests but three that ask
 recursion alternating between both engines returns and overflows as one stack (about 1.5 KB of machine stack a pair,
 optimized). The Wave has a part `tier` (command line, extension under GC stress).
 Under the tier, `--stats` allocation sites and devtrace counters do not count interpreted code: note for #1519.
-Open: Linux arm64 (#1518); thresholds, PGO ladder, default (#1519).
+#1518 done: Wave 49699268859 green on Linux arm64 (runtime, command line, tiered command line, conformance and corpora on
+`sparrow` and `sparrow-tier`); the Wave keeps these jobs.
+#1519 (feature/1518): the tier is the default at 50,5000, hot code is made on a worker while the interpreter goes on.
+Non-PGO, JIT from the start / tier, cold ms: hello 4.47 / 3.46, CLI 33.1 / 5.81, sum 6.79 / 3.67, n = 100 000 5.37 / 5.88,
+08-roles 16.7 / 17.4, 06 and 04 level, the other ladder programs 4-20% faster; warm -2.8%..+2.1%, instructions level or fewer.
 Benchmarks: okkama-work/tier-prototype (`ab.py`, `steady.py`, `instr.py`).
 
 ## Research: a tiny script against Perl (2026-12-15) — no code changed
