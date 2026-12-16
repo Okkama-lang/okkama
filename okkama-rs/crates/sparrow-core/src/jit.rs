@@ -132,6 +132,7 @@ helpers! {
     builder_new = crate::ops::rt_builder_new as (ctx, repr: u64) -> Word; [Allocates, Collects];
     builder_learned = crate::ops::rt_builder_learned as (ctx, repr: u64, site: u64) -> Word; [Allocates, Collects];
     builder_sized = crate::ops::rt_builder_sized as (ctx, repr: u64, count: Word) -> Word; [Allocates, Collects];
+    builder_copy = crate::ops::rt_builder_copy as (ctx, builder: Word) -> Word; [Allocates, Collects];
     builder_finish = crate::ops::rt_builder_finish as (ctx, builder: Word, packed: u64) -> Word; [Allocates, Collects, Fails];
     rat_new = crate::ops::rt_rat_new as (ctx, left: Word, right: Word) -> Word; [Allocates, Collects, Fails];
     map_len = crate::ops::rt_map_len as (ctx, map: Word) -> Word; [Allocates, Collects];
@@ -162,8 +163,9 @@ pub struct Jit {
     /// #1113: the general version of each function that got a small-int version (the published code), which
     /// the small version restarts in when an int leaves the tagged-small range.
     /// Compiled at the first restart (0 until then): a call that stays small never compiles it.
-    general: BTreeMap<usize, Box<General>>,
-    general_ids: BTreeMap<usize, FuncId>,
+    /// #1519: also of each loop entry whose code is a small-int version.
+    general: BTreeMap<(usize, Entry), Box<General>>,
+    general_ids: BTreeMap<(usize, Entry), FuncId>,
     /// #457, #1186: the JIT's cold state (boxed, and `compile_threads` a byte: the JIT lies inline in the runtime's
     /// hot part, whose layout is pinned, `runtime::layout_tests`), in the slot `compile_threads` had: code batches and
     /// the learned builder sizes.
@@ -449,6 +451,8 @@ impl Jit {
                 builder_sites: BTreeMap::new(),
                 hints: vec![0],
                 tiered: false,
+                promoting: std::collections::BTreeSet::new(),
+                promote_behind: crate::env_switch::enabled_or("SPARROW_CORE_PROMOTE_BEHIND", true),
                 object_capacity: 0,
             }),
             isa: jit_isa,
@@ -699,10 +703,11 @@ pub fn compile(runtime: &mut Runtime, function: usize) -> Result<u64, Error> {
     okkama_devtrace::event!("jit", "unit demanded", function = function as u64 & !GENERAL_VERSION);
     let address = if function as u64 & GENERAL_VERSION != 0 {
         // #1113: a small-int version's first restart.
-        compile_entry(runtime, (function as u64 & !GENERAL_VERSION) as usize, Entry::Body, Version::General)?
-    } else if runtime.invocations[function].code == 0 && runtime.jit.small_ints && !runtime.polled() && small_eligible(runtime, function) {
-        // #1113: the small-int version as the code; its general version waits for a restart.
-        runtime.jit.general.entry(function).or_default();
+        let (function, entry) = general_requested(function as u64);
+        compile_entry(runtime, function, entry, Version::General)?
+    } else if let Some(address) = finish_promotion(runtime, (function, Entry::Body))? {
+        address
+    } else if first_version(runtime, function) == Version::Small {
         compile_entry(runtime, function, Entry::Body, Version::Small)?
     } else {
         compile_ordinary(runtime, function)?
@@ -718,14 +723,153 @@ pub fn compile(runtime: &mut Runtime, function: usize) -> Result<u64, Error> {
     Ok(address)
 }
 
+/// The version a function's first code is. #1113: a small-int one's general version waits for a restart.
+fn first_version(runtime: &mut Runtime, function: usize) -> Version {
+    if runtime.invocations[function].code == 0 && runtime.jit.small_ints && !runtime.polled() && small_eligible(runtime, function) {
+        runtime.jit.general.entry((function, Entry::Body)).or_default();
+        return Version::Small;
+    }
+    Version::Ordinary
+}
+
+/// #1519: the version of the code a running loop is entered in at header `pc`: the small-int one where the function has
+/// it, so that a loop which began in the interpreter runs as fast as one compiled from its call. It restarts from the
+/// registers the interpreter left, in the general code of the same entry.
+fn loop_version(runtime: &mut Runtime, function: usize, pc: usize) -> Version {
+    if runtime.jit.small_ints
+        && !runtime.polled()
+        && small_eligible(runtime, function)
+        && small::loop_entry(&runtime.loaded, function, pc)
+    {
+        runtime.jit.general.entry((function, Entry::Osr(pc))).or_default();
+        return Version::Small;
+    }
+    Version::Ordinary
+}
+
+/// The version of the code `entry` is first entered in.
+fn entry_version(runtime: &mut Runtime, function: usize, entry: Entry) -> Version {
+    match entry {
+        Entry::Body => first_version(runtime, function),
+        Entry::Closure(_) => Version::Ordinary,
+        Entry::Osr(pc) => loop_version(runtime, function, pc),
+    }
+}
+
+/// #1519: what a tiered run does with a function or loop that has become hot.
+pub(crate) enum Promotion {
+    /// Its code.
+    Code(u64),
+    /// A worker makes the code: interpret meanwhile.
+    Later,
+}
+
+/// #1519: code for hot `function`, entered by `entry`. The unit is emitted here, which reads the runtime's state, and a
+/// worker turns it into machine code while the interpreter goes on; a later call or back edge installs it. Where
+/// background codegen is not possible the code is made now.
+fn promote(runtime: &mut Runtime, function: usize, entry: Entry) -> Result<Promotion, Error> {
+    if !runtime.jit.cold.promote_behind || !background_possible(runtime) {
+        return match entry {
+            Entry::Body => compile(runtime, function),
+            entry => {
+                let version = entry_version(runtime, function, entry);
+                compile_entry(runtime, function, entry, version)
+            }
+        }
+        .map(Promotion::Code);
+    }
+    let key = (function, entry);
+    if runtime.jit.cold.promoting.contains(&key) {
+        return match runtime.jit.workers().finished(key) {
+            None => Ok(Promotion::Later),
+            Some(unit) => {
+                runtime.jit.cold.promoting.remove(&key);
+                okkama_devtrace::count!("jit", "tier: units made behind");
+                unit.and_then(|unit| install(runtime, unit)).map(Promotion::Code)
+            }
+        };
+    }
+    // Its callees first: code made while a callee has none reaches it through the helper for good, so what the worker
+    // is making is waited for, and the calls are as direct as when nothing is made behind.
+    let mut waiting = false;
+    for callee in callees_behind(runtime, function) {
+        waiting |= matches!(promote(runtime, callee, Entry::Body), Ok(Promotion::Later));
+    }
+    if waiting {
+        okkama_devtrace::count!("jit", "tier: promotions put off for a callee");
+        return Ok(Promotion::Later);
+    }
+    let version = entry_version(runtime, function, entry);
+    match emit_unit(runtime, function, entry, version)? {
+        Emitted::Published(address) => Ok(Promotion::Code(address)),
+        Emitted::Unit(unit) => {
+            runtime.jit.cold.promoting.insert(key);
+            runtime.jit.workers().submit(key, unit);
+            Ok(Promotion::Later)
+        }
+    }
+}
+
+/// #1519: the functions whose code a worker is making that `function` calls statically, itself or in a callee that may be
+/// inlined in it.
+fn callees_behind(runtime: &Runtime, function: usize) -> Vec<usize> {
+    let promoting = &runtime.jit.cold.promoting;
+    let mut behind = Vec::new();
+    if promoting.is_empty() {
+        return behind;
+    }
+    let functions = &runtime.loaded.program.functions;
+    let mut look = |caller: usize, inlined: &mut Vec<usize>| {
+        for instruction in &functions[caller].code {
+            if let I::Call { function: callee, .. } = instruction {
+                let callee = callee.0 as usize;
+                if callee != function && promoting.contains(&(callee, Entry::Body)) && !behind.contains(&callee) {
+                    behind.push(callee);
+                }
+                if inline_candidate(&functions[callee]) && !inlined.contains(&callee) {
+                    inlined.push(callee);
+                }
+            }
+        }
+    };
+    let mut inlined = Vec::new();
+    look(function, &mut inlined);
+    for callee in inlined {
+        look(callee, &mut Vec::new());
+    }
+    behind
+}
+
+/// #1519: the code of an entry a worker is making, needed now: waited for (made here when no worker has started).
+fn finish_promotion(runtime: &mut Runtime, key: background::Key) -> Result<Option<u64>, Error> {
+    if !runtime.jit.cold.promoting.remove(&key) {
+        return Ok(None);
+    }
+    let unit = match runtime.jit.workers().take(key) {
+        None => return Ok(None),
+        Some(background::Taken::Done(unit)) => unit?,
+        Some(background::Taken::Queued(mut unit)) => {
+            let symbol = unit.symbol.clone();
+            codegen(&runtime.jit, &mut unit, &symbol)?;
+            unit
+        }
+    };
+    install(runtime, unit).map(Some)
+}
+
+/// #1515: a hot function's ordinary code.
+pub(crate) fn promote_body(runtime: &mut Runtime, function: usize) -> Result<Promotion, Error> {
+    promote(runtime, function, Entry::Body)
+}
+
 /// #1517: may closures of `source` with captures get a closure entry (#1110)?
 pub(crate) fn has_closure_entry(source: &okkama_sparrow::Function) -> bool {
     !source.is_async && source.native.is_none() && source.intrinsic.is_none() && source.code.len() <= CLOSURE_ENTRY_INSTRUCTIONS
 }
 
-/// #1517: the closure entry of `function` for `captures` captures, compiled unless it is.
-pub(crate) fn compile_closure(runtime: &mut Runtime, function: usize, captures: usize) -> Result<u64, Error> {
-    compile_entry(runtime, function, Entry::Closure(captures), Version::Ordinary)
+/// #1517: the closure entry of hot `function` for `captures` captures.
+pub(crate) fn promote_closure(runtime: &mut Runtime, function: usize, captures: usize) -> Result<Promotion, Error> {
+    promote(runtime, function, Entry::Closure(captures))
 }
 
 /// #1515: has `function` a loop that its small-int version (#1113) runs? Only a version of plain instructions: a loop
@@ -736,8 +880,8 @@ pub(crate) fn small_loop(loaded: &crate::program::Loaded, function: usize) -> bo
 
 /// #1515: the code that takes the registers of an interpreted activation of synchronous `function` and goes on at loop
 /// header `pc`.
-pub(crate) fn compile_osr(runtime: &mut Runtime, function: usize, pc: usize) -> Result<u64, Error> {
-    compile_entry(runtime, function, Entry::Osr(pc), Version::Ordinary)
+pub(crate) fn promote_loop(runtime: &mut Runtime, function: usize, pc: usize) -> Result<Promotion, Error> {
+    promote(runtime, function, Entry::Osr(pc))
 }
 
 /// The largest function, in instructions, that gets a closure entry of its own (#1110): a second compilation of
@@ -746,6 +890,60 @@ const CLOSURE_ENTRY_INSTRUCTIONS: usize = 400;
 
 /// `rt_compile`'s request for the general version of a function with a small-int one (#1113).
 pub(crate) const GENERAL_VERSION: u64 = 1 << 63;
+
+/// The request for the general version of `entry` of `function`: the function in the low half, above it 0 for its body
+/// or the loop header after one (#1519).
+fn general_request(function: usize, entry: Entry) -> u64 {
+    let header = match entry {
+        Entry::Osr(pc) => pc as u64 + 1,
+        _ => 0,
+    };
+    GENERAL_VERSION | header << 32 | function as u64
+}
+
+/// The registers of `source` that hold one scalar constant wherever they hold a value, each with a `const` that sets
+/// it: nothing else writes them.
+fn constant_registers(source: &okkama_sparrow::Function) -> Vec<(okkama_sparrow::Register, usize)> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Holds {
+        Nothing,
+        Constant(usize),
+        Anything,
+    }
+    let mut holds = vec![Holds::Nothing; source.registers.len()];
+    for param in &source.params {
+        holds[param.0 as usize] = Holds::Anything;
+    }
+    for (pc, instruction) in source.code.iter().enumerate() {
+        for register in okkama_sparrow::written(source, pc) {
+            let slot = &mut holds[register.0 as usize];
+            *slot = match (instruction, *slot) {
+                (I::Const { dst, value: Constant::Str(_) }, _) if dst.0 == register => Holds::Anything,
+                (I::Const { dst, .. }, Holds::Nothing) if dst.0 == register => Holds::Constant(pc),
+                (I::Const { dst, value }, Holds::Constant(first))
+                    if dst.0 == register && matches!(&source.code[first], I::Const { value: other, .. } if other == value) =>
+                {
+                    Holds::Constant(first)
+                }
+                _ => Holds::Anything,
+            };
+        }
+    }
+    let constant = |(register, holds): (usize, Holds)| match holds {
+        Holds::Constant(pc) => Some((okkama_sparrow::Register(register as u32), pc)),
+        _ => None,
+    };
+    holds.into_iter().enumerate().filter_map(constant).collect()
+}
+
+/// The function and the entry a [`general_request`] names.
+fn general_requested(request: u64) -> (usize, Entry) {
+    let entry = match (request & !GENERAL_VERSION) >> 32 {
+        0 => Entry::Body,
+        header => Entry::Osr(header as usize - 1),
+    };
+    (request as u32 as usize, entry)
+}
 
 /// How the code `compile_entry` makes is entered: every entry is a compilation of the whole body with a prologue of
 /// its own.
@@ -762,7 +960,7 @@ enum Entry {
 }
 
 /// Which code of a function `compile_entry` makes (#1113).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Version {
     /// The only version: the function's code.
     Ordinary,
@@ -854,6 +1052,10 @@ pub(crate) struct Cold {
     pub(crate) hints: Vec<u32>,
     /// #1515: functions may have no code and be interpreted (`Interp::tier`).
     pub(crate) tiered: bool,
+    /// #1519: promoted entries whose code a worker makes while the interpreter goes on
+    /// (`SPARROW_CORE_PROMOTE_BEHIND=0` compiles them on the VM thread, which waits).
+    promoting: std::collections::BTreeSet<background::Key>,
+    promote_behind: bool,
     /// #588: the object capacity of a session runtime. Machine code embeds a dispatch table's address and indexes
     /// it by descriptor, so a session's tables are this long from the start and an extension fills new entries in
     /// place; 0 outside a session.
@@ -948,9 +1150,12 @@ fn take_parked(runtime: &mut Runtime, function: usize, background: bool) -> Resu
 /// Background codegen only where nothing measures or bounds the compile: no statistics, profile or dump, no memory
 /// budget, no polling, no session (a session's tables grow in place).
 fn background_allowed(runtime: &Runtime) -> bool {
+    !runtime.jit.cold.tiered && background_possible(runtime)
+}
+
+fn background_possible(runtime: &Runtime) -> bool {
     let jit = &runtime.jit;
     jit.compile_threads > 0
-        && !jit.cold.tiered
         && runtime.stats.is_none()
         && jit.profile.is_none()
         && !jit.dump.any()
@@ -964,7 +1169,7 @@ fn background_allowed(runtime: &Runtime) -> bool {
 /// failed (compiled now, the error comes again).
 fn take_pending(runtime: &mut Runtime, function: usize, batch: bool) -> Result<Option<u64>, Error> {
     let Some(lazy) = runtime.jit.pending.remove(&function) else { return Ok(None) };
-    let taken = runtime.jit.pool.as_ref().and_then(|pool| pool.take(function));
+    let taken = runtime.jit.pool.as_ref().and_then(|pool| pool.take((function, Entry::Body)));
     let stale = lazy.iter().any(|&callee| runtime.invocations[callee].code != 0);
     let unit = match taken {
         None => return Ok(None),
@@ -1040,10 +1245,7 @@ fn speculate(runtime: &mut Runtime, compiling: usize, caller: usize, callees: &[
         okkama_devtrace::event!("jit", "unit speculated", function = callee, caller = caller, depth = depth,
             lazy = format!("{lazy:?}"));
         runtime.jit.pending.insert(callee, lazy.clone());
-        let jit = &mut runtime.jit;
-        let (threads, isa, unoptimized, cheap) =
-            (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.cold.startup.cheap_isa.clone());
-        jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized, cheap)).submit(callee, unit);
+        runtime.jit.workers().submit((callee, Entry::Body), unit);
         if depth + 1 < SPECULATION_DEPTH {
             speculate(runtime, compiling, callee, &lazy, depth + 1);
         }
@@ -1111,7 +1313,7 @@ fn cancel_stale(runtime: &mut Runtime, published: usize) {
     let Some(pool) = jit.pool.as_ref() else { return };
     let stale: Vec<usize> = jit.pending.iter().filter(|(_, lazy)| lazy.contains(&published)).map(|(&function, _)| function).collect();
     for function in stale {
-        if pool.cancel(function) {
+        if pool.cancel((function, Entry::Body)) {
             okkama_devtrace::count!("jit", "speculation: queued units cancelled, stale");
             jit.pending.remove(&function);
         }
@@ -1122,6 +1324,9 @@ fn cancel_stale(runtime: &mut Runtime, published: usize) {
 /// one can run elsewhere); `version` says which version of a function with a small-int one it is (#1113), and is
 /// `Ordinary` for an entry that is not the body.
 fn compile_entry(runtime: &mut Runtime, function: usize, entry: Entry, version: Version) -> Result<u64, Error> {
+    if version != Version::General && let Some(address) = finish_promotion(runtime, (function, entry))? {
+        return Ok(address);
+    }
     match emit_unit(runtime, function, entry, version)? {
         Emitted::Published(address) => Ok(address),
         Emitted::Unit(mut unit) => {
@@ -1218,7 +1423,7 @@ fn codegen_with(isa: &dyn cranelift_codegen::isa::TargetIsa, unit: &mut Unit, sy
 
 fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Version) -> Result<Emitted, Error> {
     let published = match (entry, version) {
-        (_, Version::General) => runtime.jit.general.get(&function).map_or(0, |slot| slot.code),
+        (_, Version::General) => runtime.jit.general.get(&(function, entry)).map_or(0, |slot| slot.code),
         (Entry::Body, _) => runtime.invocations[function].code,
         (entry, _) => runtime.jit.entry_code(function, entry),
     };
@@ -1229,7 +1434,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
     let _span = okkama_devtrace::span!("jit", "compile");
     okkama_devtrace::count!("jit", "functions compiled");
     let closure_reference = runtime.closure_bridge_reference;
-    let general_code = (version == Version::Small).then(|| &*runtime.jit.general[&function] as *const General as u64);
+    let general_code = (version == Version::Small).then(|| &*runtime.jit.general[&(function, entry)] as *const General as u64);
     // #1129: the polling of this runtime's code, as the interpreter reads it.
     let polled = runtime.polled();
     let Runtime { heap, loaded, jit, invocations, constants, literals, limits, budget, stats, .. } = runtime;
@@ -1259,7 +1464,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
         Entry::Osr(_) => 1,
     };
     let known = match (entry, version) {
-        (_, Version::General) => jit.general_ids.get(&function).copied(),
+        (_, Version::General) => jit.general_ids.get(&(function, entry)).copied(),
         (Entry::Body, _) => jit.ids.get(&function).copied(),
         (entry, _) => jit.entry_ids.get(&(function, entry)).copied(),
     };
@@ -1268,6 +1473,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
         None => {
             let signature = jit.signature(params);
             let name = match (entry, version) {
+                (Entry::Osr(pc), Version::General) => format!("f{function}o{pc}g"),
                 (_, Version::General) => format!("f{function}g"),
                 (Entry::Body, _) => format!("f{function}"),
                 (Entry::Closure(captures), _) => format!("f{function}c{captures}"),
@@ -1278,7 +1484,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
                 .declare_function(&name, Linkage::Local, &signature)
                 .map_err(|e| Error(format!("JIT declare: {e}")))?;
             match (entry, version) {
-                (_, Version::General) => jit.general_ids.insert(function, id),
+                (_, Version::General) => jit.general_ids.insert((function, entry), id),
                 (Entry::Body, _) => jit.ids.insert(function, id),
                 (entry, _) => jit.entry_ids.insert((function, entry), id),
             };
@@ -1374,6 +1580,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
             small_safepoints: version == Version::Small && small::has_safepoints(source),
             kept: Vec::new(),
             entry_args: Vec::new(),
+            left: Vec::new(),
             restart: None,
             counted_restart: None,
             counts_restarts: version == Version::Small && has_loop(source),
@@ -1537,7 +1744,7 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     // Publish only after finalization and registration of maps/ranges. All
     // static/role/async/closure users read this same stable record; a closure entry its own slot (#1110).
     match (entry, version) {
-        (_, Version::General) => jit.general.entry(function).or_default().code = address,
+        (_, Version::General) => jit.general.entry((function, entry)).or_default().code = address,
         (Entry::Body, _) => invocations[function].code = address,
         (entry, _) => **jit.entries.entry((function, entry)).or_insert_with(|| Box::new(0)) = address,
     }
@@ -1606,6 +1813,20 @@ fn define(jit: &mut Jit, unit: &Unit, alignment: u64) -> Result<(), Error> {
     jit.module
         .define_function_bytes(unit.id, alignment, compiled.code_buffer(), &unit.relocs())
         .map_err(|e| Error(format!("{}: {e:?}", unit.symbol)))
+}
+
+impl Jit {
+    /// Tests: wait until the workers have made every unit submitted.
+    #[cfg(test)]
+    pub(crate) fn settle(&mut self) {
+        self.workers().settle();
+    }
+
+    /// The compile workers, started at the first unit.
+    fn workers(&mut self) -> &mut background::Pool {
+        let (threads, isa, unoptimized, cheap) = (self.compile_threads, &self.isa, &self.unoptimized_isa, &self.cold.startup.cheap_isa);
+        self.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa.clone(), unoptimized.clone(), cheap.clone()))
+    }
 }
 
 /// The alignment a unit's code is placed at.
@@ -1711,7 +1932,7 @@ fn gather(runtime: &mut Runtime, function: usize, lazy: &[usize]) -> Vec<Unit> {
 /// #457: a speculation's unit out of the pool for a batch (compiled here when still queued); None when there is none
 /// or its codegen failed: then it no longer waits, and its first call compiles it (the error comes again there).
 fn take_unit(runtime: &mut Runtime, function: usize) -> Option<Unit> {
-    let taken = runtime.jit.pool.as_ref().and_then(|pool| pool.take(function));
+    let taken = runtime.jit.pool.as_ref().and_then(|pool| pool.take((function, Entry::Body)));
     let unit = match taken {
         Some(background::Taken::Queued(mut unit)) => {
             let symbol = unit.symbol.clone();
@@ -1730,9 +1951,7 @@ fn take_unit(runtime: &mut Runtime, function: usize) -> Option<Unit> {
 fn give_back(runtime: &mut Runtime, unit: Unit) {
     let jit = &mut runtime.jit;
     jit.pending.insert(unit.function, unit.lazy.clone());
-    let (threads, isa, unoptimized, cheap) =
-        (jit.compile_threads, jit.isa.clone(), jit.unoptimized_isa.clone(), jit.cold.startup.cheap_isa.clone());
-    jit.pool.get_or_insert_with(|| background::Pool::new(threads.into(), isa, unoptimized, cheap)).give_back(unit.function, unit);
+    jit.workers().give_back((unit.function, Entry::Body), unit);
 }
 
 /// Register a compiled function's stack maps and code range (#1108). A function's code is one range that no other
@@ -1882,6 +2101,8 @@ struct Emitter<'a, 'b> {
     /// then is in a variable with stack maps.
     entry_args: Vec<EntryArg>,
     restart: Option<Block>,
+    /// #1519: the live references of an interpreted activation, by register: a restart reads them again.
+    left: Vec<(usize, cranelift_frontend::Variable)>,
     /// #1527: the way to `restart` that counts, and whether there is one.
     counted_restart: Option<Block>,
     counts_restarts: bool,
@@ -3175,15 +3396,19 @@ impl Emitter<'_, '_> {
             }
             self.builder.def_var(frame, value);
             self.frame = Some(frame);
-        } else if let Entry::Osr(_) = self.entry {
+        } else if let Entry::Osr(header) = self.entry {
             let regs = self.builder.block_params(entry)[1];
             let slot = self.builder.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8, 3));
             self.builder.ins().stack_store(types::I64, regs, slot, 0);
             self.osr_registers = Some(slot);
             for register in 0..self.kinds.len() {
                 let value = self.builder.ins().load(types::I64, MEMORY, regs, register as i32 * 8);
-                self.set_word(&okkama_sparrow::Register(register as u32), value);
+                self.set_raw_word(&okkama_sparrow::Register(register as u32), value);
             }
+            if self.small.is_some() {
+                self.enter_small_loop(header, entry);
+            }
+            self.enter_constants()?;
         } else {
             let (captured, closure) = match self.entry {
                 Entry::Closure(captured) => (captured, Some(self.builder.block_params(entry)[1 + source.params.len() - captured])),
@@ -3314,7 +3539,7 @@ impl Emitter<'_, '_> {
             self.builder.ins().brif(code, ready, &[code.into()], compile, &[]);
             self.builder.switch_to_block(compile);
             let ctx = self.ctx();
-            let request = self.iconst((GENERAL_VERSION | self.function as u64) as i64);
+            let request = self.iconst(general_request(self.function, self.entry) as i64);
             let compiled = self.helper(|h| h.compile, &[ctx, request]).expect("result");
             let compiled_ok = self.builder.create_block();
             self.return_unless_ok(compiled_ok);
@@ -3323,6 +3548,14 @@ impl Emitter<'_, '_> {
             let code = self.builder.block_params(ready)[0];
             let signature = self.jit.signature(self.entry_args.len() - 1);
             let signature = self.builder.import_signature(signature);
+            // #1519: the references an interpreted activation left stay alive up to here: the general code reads them.
+            if let Entry::Osr(_) = self.entry {
+                let regs = self.entry_regs();
+                for (register, var) in std::mem::take(&mut self.left) {
+                    let value = self.builder.use_var(var);
+                    self.builder.ins().store(MEMORY, value, regs, register as i32 * 8);
+                }
+            }
             let args: Vec<Value> = std::mem::take(&mut self.entry_args)
                 .into_iter()
                 .map(|arg| match arg {
@@ -3335,6 +3568,99 @@ impl Emitter<'_, '_> {
             self.builder.ins().return_(&[result]);
         }
         Ok(())
+    }
+
+    /// The value the `const` at `pc` gives its register.
+    fn constant(&mut self, pc: usize, value: &Constant) -> Result<Value, Error> {
+        Ok(match value {
+            // #1113: the small-int version's ints are untagged (eligibility saw that it fits).
+            Constant::Int(text) if self.small.is_some() => {
+                let n: i64 = text.parse().map_err(|_| Error("invalid integer constant".into()))?;
+                self.iconst(n)
+            }
+            Constant::Int(text) => {
+                let n: num_bigint::BigInt = text.parse().map_err(|_| Error("invalid integer constant".into()))?;
+                let word = self.literals.int(self.heap, self.constants, self.function, pc, n);
+                self.iconst(word as i64)
+            }
+            Constant::Bool(b) => self.iconst(i64::from(*b)),
+            Constant::Byte(b) => self.iconst(i64::from(*b)),
+            Constant::Char(c) => self.iconst(i64::from(u32::from(*c))),
+            Constant::Float(bits) => self.builder.ins().f64const(f64::from_bits(*bits)),
+            Constant::Str(text) => self.literal_text(pc, text),
+        })
+    }
+
+    /// #1519: a loop entered from the interpreter knows the constants set before it, as code compiled from the call
+    /// does: a division by 7 is a multiplication, not a division by a register.
+    fn enter_constants(&mut self) -> Result<(), Error> {
+        let source = &self.loaded.program.functions[self.function];
+        for (register, pc) in constant_registers(source) {
+            let I::Const { value, .. } = &source.code[pc] else { continue };
+            let value = self.constant(pc, value)?;
+            self.set(&register, value);
+        }
+        Ok(())
+    }
+
+    /// The address of the registers an interpreted activation left.
+    fn entry_regs(&mut self) -> Value {
+        let slot = self.osr_registers.expect("a loop entry");
+        self.builder.ins().stack_load(types::I64, types::I64, slot, 0)
+    }
+
+    /// #1519: enter a small-int version at loop `header` with the registers of an interpreted activation, loaded as
+    /// words. Its live ints are untagged; with a big one among them the general code is entered instead. A restart
+    /// begins again at `header` from the same registers, so what they hold stays as it was: the references are kept
+    /// alive, and the builders, the only values changed in place, go on as copies.
+    fn enter_small_loop(&mut self, header: usize, entry: Block) {
+        let source = &self.loaded.program.functions[self.function];
+        let live = small::live_at(source, header).expect("live sets of a small-int loop entry");
+        let (ctx, regs) = (self.builder.block_params(entry)[0], self.builder.block_params(entry)[1]);
+        self.entry_args = vec![EntryArg::Value(ctx), EntryArg::Value(regs)];
+        let registers: Vec<okkama_sparrow::Register> = (0..self.kinds.len() as u32).map(okkama_sparrow::Register).collect();
+        let mut words: Option<Value> = None;
+        for register in &registers {
+            let index = register.0 as usize;
+            if live[index] && self.traced(self.function, index, self.kinds[index]) {
+                let var = self.builder.declare_var(types::I64);
+                self.builder.declare_var_needs_stack_map(var);
+                let value = self.get(register);
+                self.builder.def_var(var, value);
+                self.left.push((index, var));
+            }
+            if live[index] && self.kinds[index] == Kind::Int {
+                let value = self.raw_word(register);
+                words = Some(match words {
+                    Some(all) => self.builder.ins().band(all, value),
+                    None => value,
+                });
+            }
+        }
+        if let Some(all) = words {
+            let small = self.builder.ins().band_imm_u(all, 1);
+            let next = self.builder.create_block();
+            let leave = self.leave();
+            self.builder.ins().brif(small, next, &[], leave, &[]);
+            self.builder.switch_to_block(next);
+        }
+        self.leave_when_worn();
+        for register in &registers {
+            if self.kinds[register.0 as usize] == Kind::Int {
+                let word = self.raw_word(register);
+                let raw = self.builder.ins().sshr_imm_u(word, 1);
+                self.set(register, raw);
+            }
+        }
+        for register in registers.iter().filter(|register| live[register.0 as usize]) {
+            if let Some(Type::Builder(_)) = self.register_type(register) {
+                let builder = self.get(register);
+                let copy = self.helper(|h| h.builder_copy, &[ctx, builder]).expect("result");
+                self.check(header);
+                self.set(register, copy);
+                self.keep_new_builder(register, copy);
+            }
+        }
     }
 
     /// #1113: the small-int version's restart in the general version (cold, made once). #1527: in a function with a
@@ -3538,26 +3864,8 @@ impl Emitter<'_, '_> {
             return Ok(false);
         }
         match instruction {
-            I::Const { dst, value: Constant::Int(text) } if self.small.is_some() => {
-                // #1113: the small-int version's ints are untagged (eligibility saw that it fits).
-                let n: i64 = text.parse().map_err(|_| Error("invalid integer constant".into()))?;
-                let value = self.iconst(n);
-                self.set(&dst.0, value);
-            }
             I::Const { dst, value } => {
-                let value = match value {
-                    Constant::Int(text) => {
-                        let n: num_bigint::BigInt =
-                            text.parse().map_err(|_| Error("invalid integer constant".into()))?;
-                        let word = self.literals.int(self.heap, self.constants, self.function, pc, n);
-                        self.iconst(word as i64)
-                    }
-                    Constant::Bool(b) => self.iconst(i64::from(*b)),
-                    Constant::Byte(b) => self.iconst(i64::from(*b)),
-                    Constant::Char(c) => self.iconst(i64::from(u32::from(*c))),
-                    Constant::Float(bits) => self.builder.ins().f64const(f64::from_bits(*bits)),
-                    Constant::Str(text) => self.literal_text(pc, text),
-                };
+                let value = self.constant(pc, value)?;
                 self.set(&dst.0, value);
             }
             I::Move { dst, source } => {

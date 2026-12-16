@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (152)
+## Tags in one layer (153)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -91,7 +91,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_CODE_SHIFT — sparrow: `jit.rs`
 - SPARROW_CORE_COMPILE_THREADS — sparrow: `jit.rs`
 - SPARROW_CORE_CONTRACT_CELLS — sparrow: `contracts.rs`
-- SPARROW_CORE_DUMP — sparrow: `jit.rs`
+- SPARROW_CORE_DUMP — sparrow: `interp.rs`, `jit.rs`
 - SPARROW_CORE_END_MEMO — ownership-runtime: `tasks.rs`
 - SPARROW_CORE_FLOAT_GROUPS — sparrow: `jit/float_group.rs`
 - SPARROW_CORE_FRONTEND_MAPS — sparrow: `jit.rs`
@@ -109,7 +109,8 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_PACKETS — ownership-runtime: `failures.rs`
 - SPARROW_CORE_PLAIN — sparrow: `jit.rs`
 - SPARROW_CORE_POINTER_FREE — sparrow: `program.rs`
-- SPARROW_CORE_PROFILE_COMPILE — sparrow: `jit.rs`, `program.rs`
+- SPARROW_CORE_PROFILE_COMPILE — sparrow: `interp.rs`, `jit.rs`, `program.rs`
+- SPARROW_CORE_PROMOTE_BEHIND — sparrow: `jit.rs`
 - SPARROW_CORE_RELOADS — sparrow: `jit.rs`
 - SPARROW_CORE_REUSE_CONTEXTS — sparrow: `jit.rs`
 - SPARROW_CORE_SEAL — sparrow: `jit/seal.rs`
@@ -120,7 +121,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_SMALL_VALUES — sparrow: `jit.rs`
 - SPARROW_CORE_SQLITE_COMPACT_JOBS — sparrow: `host/native_sqlite.rs`
 - SPARROW_CORE_SQLITE_INTEGER_WIDTH — sparrow: `host/native_sqlite.rs`
-- SPARROW_CORE_STATS — sparrow: `runtime.rs`
+- SPARROW_CORE_STATS — sparrow: `interp.rs`, `runtime.rs`
 - SPARROW_CORE_TIER — sparrow: `interp.rs`
 - SPARROW_CORE_UNOPTIMIZED — sparrow: `jit.rs`
 - SPARROW_CORE_VERIFY — sparrow: `jit.rs`

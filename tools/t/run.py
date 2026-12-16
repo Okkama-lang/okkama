@@ -5,7 +5,8 @@
 
 Every file under t/ (or the ones given) runs on every configuration:
 
-    sparrow         okkama run
+    sparrow         okkama run with SPARROW_CORE_TIER=0: every function is
+                    compiled at its first call (so do the next two)
     sparrow-passes-off Sparrow with OKKAMA_IR_PASSES=none
     sparrow-gc-stress  Sparrow with SPARROW_CORE_GC_STRESS=1 (a collection
                     at every safepoint, freed cells poisoned)
@@ -50,9 +51,11 @@ CAGE = os.path.join(ROOT, "okkama-rs", "tools", "new-runtime", "caged.py")
 
 # configuration: (engine, environment, binary option)
 CONFIGS = {
-    "sparrow": ("sparrow", {}, "okkama"),
-    "sparrow-passes-off": ("sparrow", {"OKKAMA_IR_PASSES": "none"}, "okkama"),
-    "sparrow-gc-stress": ("sparrow", {"SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
+    # `sparrow` compiles every function at its first call and `sparrow-tier` starts in the interpreter; a run without
+    # the variable is between the two (50,5000, #1519).
+    "sparrow": ("sparrow", {"SPARROW_CORE_TIER": "0"}, "okkama"),
+    "sparrow-passes-off": ("sparrow", {"SPARROW_CORE_TIER": "0", "OKKAMA_IR_PASSES": "none"}, "okkama"),
+    "sparrow-gc-stress": ("sparrow", {"SPARROW_CORE_TIER": "0", "SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
     "sparrow-interp": ("sparrow", {"SPARROW_CORE_INTERPRET": "1"}, "okkama"),
     "sparrow-interp-gc-stress": ("sparrow", {"SPARROW_CORE_INTERPRET": "1", "SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
     "sparrow-tier": ("sparrow", {"SPARROW_CORE_TIER": "2,2"}, "okkama"),

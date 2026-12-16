@@ -79,20 +79,50 @@ pub struct Tier {
     pub edges: u32,
 }
 
+/// Whether a call makes its function compiled (#1519).
+#[cfg(feature = "jit")]
+pub(crate) enum Hot {
+    No,
+    /// Compile it; the interpreter may run this call meanwhile.
+    Soon,
+    /// This call must run compiled.
+    Now,
+}
+
+/// How many back edges later a loop whose code a worker makes looks for it again.
+#[cfg(feature = "jit")]
+const LOOK_AGAIN: u32 = 64;
+
+const TIER: &str = "SPARROW_CORE_TIER";
+
 /// A counter of a function the JIT could not compile: it stays in the interpreter and is not tried again.
 const REFUSED: u32 = u32::MAX;
 
 impl Tier {
-    /// `SPARROW_CORE_TIER=CALLS,EDGES`, off when unset or empty; a value it cannot read is an error.
+    /// #1519: a run's thresholds unless `SPARROW_CORE_TIER` says otherwise.
+    const DEFAULT: Self = Self { calls: 50, edges: 5000 };
+
+    /// `SPARROW_CORE_TIER=CALLS,EDGES`; `0` compiles every function at its first call. Unset or empty, the default,
+    /// but a run that reports on compiled code (`SPARROW_CORE_STATS`, `_DUMP`, `_PROFILE_COMPILE`, `OKKAMA_DEV`)
+    /// compiles all of it, since interpreted code is not in those reports. A value it cannot read is an error.
     pub(crate) fn from_env() -> Result<Option<Self>, String> {
-        const NAME: &str = "SPARROW_CORE_TIER";
-        match std::env::var_os(NAME).filter(|value| !value.is_empty()) {
-            Some(value) => {
-                let text = value.to_string_lossy();
-                Self::parse(&text).map(Some).ok_or_else(|| format!("{NAME}: expected CALLS,EDGES, two counts from 1, got {text:?}"))
-            }
-            None => Ok(None),
+        let Some(value) = Self::chosen() else {
+            let reports = crate::env_switch::enabled("SPARROW_CORE_STATS")
+                || crate::env_switch::enabled("SPARROW_CORE_PROFILE_COMPILE")
+                || std::env::var_os("SPARROW_CORE_DUMP").is_some_and(|value| !value.is_empty())
+                || okkama_devtrace::active();
+            return Ok((!reports).then_some(Self::DEFAULT));
+        };
+        let text = value.to_string_lossy();
+        if text == "0" {
+            return Ok(None);
         }
+        Self::parse(&text).map(Some).ok_or_else(|| format!("{TIER}: expected CALLS,EDGES, two counts from 1, or 0, got {text:?}"))
+    }
+
+    /// What `SPARROW_CORE_TIER` says, if anything.
+    pub(crate) fn chosen() -> Option<std::ffi::OsString> {
+        std::env::var_os(TIER).filter(|value| !value.is_empty())
     }
 
     fn parse(text: &str) -> Option<Self> {
@@ -298,14 +328,18 @@ impl Interp {
     /// Count a call of `function`, which has no code: is it the one to compile it at? A loop that has no OSR entry
     /// (an async body's) or would lose its small-int version by one (#1113) is compiled at its first call.
     #[cfg(feature = "jit")]
-    pub(crate) fn hot_call(&mut self, loaded: &crate::program::Loaded, function: usize) -> bool {
+    pub(crate) fn hot_call(&mut self, loaded: &crate::program::Loaded, function: usize) -> Hot {
         if self.tier.is_none() {
-            return false;
+            return Hot::No;
         }
         let source = &loaded.program.functions[function];
-        self.hot_closure_call(function)
-            || (self.calls[function] == 1
-                && (crate::jit::small_loop(loaded, function) || (source.is_async && crate::jit::has_loop(source))))
+        let hot = self.hot_closure_call(function);
+        if self.calls[function] == 1
+            && (crate::jit::small_loop(loaded, function) || (source.is_async && crate::jit::has_loop(source)))
+        {
+            return Hot::Now;
+        }
+        if hot { Hot::Soon } else { Hot::No }
     }
 
     /// Count a call of `function` through a closure with captures (#1517): is it the one to compile its closure
@@ -339,6 +373,14 @@ impl Interp {
         }
         *edges = (*edges + 1).min(REFUSED - 1);
         *edges >= tier.edges
+    }
+
+    /// The code of `function`'s loop is being made: count some back edges before looking for it again.
+    #[cfg(feature = "jit")]
+    fn look_again(&mut self, function: usize) {
+        if let Some(tier) = self.tier {
+            self.edges[function] = tier.edges.saturating_sub(LOOK_AGAIN);
+        }
     }
 
     /// The register stack takes at most `bytes` (a run's stack size; under a memory budget, capped by it).
@@ -1018,11 +1060,18 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
             #[cfg(feature = "jit")]
             if (target.pc as usize) <= pc && this == 0 && it!().hot_edge(function) {
                 // A collection while it compiles sees this activation's registers.
-                let entry = crate::jit::compile_osr(rt!(), function, target.pc as usize);
-                if entry.is_err() {
-                    it!().refuse(function);
-                }
-                if let Ok(entry) = entry {
+                let entry = match crate::jit::promote_loop(rt!(), function, target.pc as usize) {
+                    Ok(crate::jit::Promotion::Code(entry)) => Some(entry),
+                    Ok(crate::jit::Promotion::Later) => {
+                        it!().look_again(function);
+                        None
+                    }
+                    Err(_) => {
+                        it!().refuse(function);
+                        None
+                    }
+                };
+                if let Some(entry) = entry {
                     // The next call of this function takes its ordinary code.
                     let hot = it!().tier.map_or(0, |tier| tier.calls);
                     it!().calls[function] = it!().calls[function].max(hot);

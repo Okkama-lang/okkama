@@ -1970,6 +1970,22 @@ impl Heap {
         builder
     }
 
+    /// #1519: a builder with the elements, the room and the site of `builder`, which stays as it is.
+    pub fn copy_builder(&mut self, builder: Word) -> Word {
+        let (length, capacity, buffer) = Self::builder_parts(builder);
+        let copy = self.allocate_builder_at(element_repr(self.header_of(builder)), capacity, self.builder_site(builder));
+        if length > 0 {
+            let (_, room, copied) = Self::builder_parts(copy);
+            assert!(length <= room, "a builder's copy has its room");
+            // SAFETY: both buffers hold `length` elements; distinct cells.
+            unsafe {
+                std::ptr::copy_nonoverlapping((buffer + 8) as *const u64, (copied + 8) as *mut u64, length);
+                *((copy + BUILDER_LENGTH as Word) as *mut u64) = length as u64;
+            }
+        }
+        copy
+    }
+
     /// A buffer cell with room for `capacity` elements: length 0, so the collector marks it without tracing it.
     fn allocate_builder_buffer(&mut self, capacity: usize) -> Word {
         self.counted("builder buffer", 0, capacity + 1);

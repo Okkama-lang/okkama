@@ -1571,15 +1571,20 @@ impl Runtime {
         }
         let interp = self.interp.as_ref()?.ptr();
         // SAFETY: the interpreter's state lives as long as the runtime; no reference into it is held here.
-        if !unsafe { (*interp).hot_call(&self.loaded, function) } {
-            return None;
+        let made = match unsafe { (*interp).hot_call(&self.loaded, function) } {
+            crate::interp::Hot::No => return None,
+            crate::interp::Hot::Soon => crate::jit::promote_body(self, function),
+            crate::interp::Hot::Now => crate::jit::compile(self, function).map(crate::jit::Promotion::Code),
+        };
+        match made {
+            Ok(crate::jit::Promotion::Code(code)) => Some(code),
+            Ok(crate::jit::Promotion::Later) => None,
+            Err(_) => {
+                // SAFETY: as above.
+                unsafe { (*interp).refuse(function) };
+                None
+            }
         }
-        let code = crate::jit::compile(self, function).ok();
-        if code.is_none() {
-            // SAFETY: as above.
-            unsafe { (*interp).refuse(function) };
-        }
-        code
     }
 
     /// #1517: how to call `closure` (of synchronous `function`, with `captured` captures) in a tiered run. A closure
@@ -1604,8 +1609,9 @@ impl Runtime {
         if code == 0 && let Some(interp) = self.interp.as_ref().map(crate::interp::Owned::ptr) {
             // SAFETY: the interpreter's state lives as long as the runtime; no reference into it is held here.
             if unsafe { (*interp).hot_closure_call(function) } {
-                match crate::jit::compile_closure(self, function, captured) {
-                    Ok(compiled) => code = compiled,
+                match crate::jit::promote_closure(self, function, captured) {
+                    Ok(crate::jit::Promotion::Code(compiled)) => code = compiled,
+                    Ok(crate::jit::Promotion::Later) => {}
                     // SAFETY: as above.
                     Err(_) => unsafe { (*interp).refuse(function) },
                 }
@@ -1963,10 +1969,11 @@ mod layout_tests {
     }
 
     // #1404: +8 (5944 → 5952, 6296 → 6304) for the `dev_call` helper's id in `Helpers` (Phase A's jit-calls entries).
+    // #1519: +8 for the `builder_copy` helper's id.
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_COLD: usize = 5952;
+    const PINNED_COLD: usize = 5960;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6304;
+    const PINNED_SIZE: usize = 6312;
 }
 
 #[cfg(test)]
@@ -2093,14 +2100,37 @@ mod embedding_tests {
         };
         assert_eq!(call(&mut runtime, first), small(7));
         assert_eq!(runtime.heap.field(first, 0), 0, "interpreted: no entry yet");
+        assert_eq!(call(&mut runtime, first), small(7), "interpreted while a worker makes the entry (#1519)");
+        runtime.jit.settle();
         assert_eq!(call(&mut runtime, first), small(7));
         let entry = runtime.heap.field(first, 0);
-        assert_ne!(entry, 0, "the call that makes it hot records the entry");
+        assert_ne!(entry, 0, "the first call after the entry is made records it");
         assert_eq!(runtime.heap.field(second, 0), 0);
         assert_eq!(call(&mut runtime, second), small(8), "its own capture");
         assert_eq!(runtime.heap.field(second, 0), entry);
         assert_eq!(runtime.heap.capture(second, 0), small(8), "the capture is kept");
         assert_eq!(runtime.invocations[0].code, 0, "no ordinary code for closure calls");
+    }
+
+    /// #1519: code a worker is making that is needed at once (here, asked for by `compile`) is waited for and
+    /// published once; without workers the call that makes a function hot compiles it.
+    #[cfg(feature = "jit")]
+    #[test]
+    fn tier_code_made_behind_is_published_once() {
+        let tier = crate::Engine::Tiered(crate::Tier { calls: 1, edges: 1 });
+        let mut runtime = bridge_runtime();
+        runtime.use_engine(tier);
+        assert_eq!(runtime.promoted(1), None, "a worker makes it");
+        let code = crate::jit::compile(&mut runtime, 1).unwrap();
+        assert_eq!(runtime.invocations[1].code, code);
+        assert_eq!(runtime.promoted(1), Some(code));
+        runtime.jit.settle();
+        assert_eq!(crate::jit::compile(&mut runtime, 1).unwrap(), code);
+
+        let mut runtime = bridge_runtime();
+        runtime.use_engine(tier);
+        runtime.limits.memory = Some(1 << 30);
+        assert_eq!(runtime.promoted(1), Some(runtime.invocations[1].code).filter(|&code| code != 0), "made in the call");
     }
 
     /// #1515: a function the JIT cannot compile stays interpreted, and is tried once.
