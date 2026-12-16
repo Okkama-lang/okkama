@@ -6561,21 +6561,25 @@
      "cases": [
       "L01.gram.precedence.bitwise-vs-comparison",
       "L01.gram.precedence.shift-after-capitalised-binding",
-      "L01.gram.precedence.stream-and-range"
+      "L01.gram.precedence.stream-and-range",
+      "L03.compare.chain"
      ],
      "mandatory_cases": [
       "L01.gram.precedence.bitwise-vs-comparison",
       "L01.gram.precedence.shift-after-capitalised-binding",
-      "L01.gram.precedence.stream-and-range"
+      "L01.gram.precedence.stream-and-range",
+      "L03.compare.chain"
      ],
      "requirement": "required"
     },
     "invalid": {
      "cases": [
+      "L01.gram.precedence.chained-comparison",
       "L01.gram.precedence.chained-range",
       "L01.gram.precedence.maybe-fallback-is-loosest"
      ],
      "mandatory_cases": [
+      "L01.gram.precedence.chained-comparison",
       "L01.gram.precedence.chained-range",
       "L01.gram.precedence.maybe-fallback-is-loosest"
      ],
@@ -6584,13 +6588,17 @@
     "normal": {
      "cases": [
       "L01.gram.precedence.arithmetic",
+      "L01.gram.precedence.chained-comparison.control",
       "L01.gram.precedence.chained-range.control",
-      "L01.gram.precedence.maybe-fallback-is-loosest.control"
+      "L01.gram.precedence.maybe-fallback-is-loosest.control",
+      "L03.compare.chain"
      ],
      "mandatory_cases": [
       "L01.gram.precedence.arithmetic",
+      "L01.gram.precedence.chained-comparison.control",
       "L01.gram.precedence.chained-range.control",
-      "L01.gram.precedence.maybe-fallback-is-loosest.control"
+      "L01.gram.precedence.maybe-fallback-is-loosest.control",
+      "L03.compare.chain"
      ],
      "requirement": "required"
     }
@@ -35303,5 +35311,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "faf804101f016510511bf9e4ff9b99c8da74e461289dce6fac2df09885273b03"
+ "suite_tree_sha256": "ab96709cbe73d8d48c66b3d6362c63df063e26f7ffde590c1da1d8a46e5eaa42"
 }

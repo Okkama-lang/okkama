@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 38 files, 25747 lines
+## front — 38 files, 25837 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1128 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 110 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -16,7 +16,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/collections.rs` 663 — Обходы: `for` и функциональные операции `map`/`filter`/`reduce` (§6.8, §9.9).
 - `okkama-compiler/src/analysis/check/comparable.rs` 293 — Compositional static equality and finite declaration summaries (#1349).
 - `okkama-compiler/src/analysis/check/consts.rs` 364 — `const NAME = value;` модуля (#153): значение вычисляет компилятор.
-- `okkama-compiler/src/analysis/check/expr.rs` 1965 — Выражения: литералы, имена, операторы, условные и составные формы.
+- `okkama-compiler/src/analysis/check/expr.rs` 2042 — Выражения: литералы, имена, операторы, условные и составные формы.
 - `okkama-compiler/src/analysis/check/frame.rs` 265 — Local non-escaping Cell actions (#957). One lexical walk per body, with
 - `okkama-compiler/src/analysis/check/generics.rs` 395 — Вывод аргументов generic-объекта на месте конструирования (§6.5).
 - `okkama-compiler/src/analysis/check/mod.rs` 1041 — Проверка тел: имена, типы, вызовы, управление потоком.
@@ -27,13 +27,13 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/mod.rs` 64 — The syntactic front end: tokens, lexer, AST, parser, pruning, printers.
 - `okkama-compiler/src/syntax/prune.rs` 242 — Production pruning: removing test-only declarations from a parsed tree.
 - `okkama-compiler/src/syntax/token.rs` 437 — Tokens produced by the lexer.
-- `okkama-compiler/src/syntax/ast/expr.rs` 327 — Expressions.
+- `okkama-compiler/src/syntax/ast/expr.rs` 334 — Expressions.
 - `okkama-compiler/src/syntax/ast/mod.rs` 281 — The typed abstract syntax tree.
 - `okkama-compiler/src/syntax/ast/stmt.rs` 120 — Statements and blocks.
 - `okkama-compiler/src/syntax/ast/types.rs` 45 — Type expressions and action result specifications.
 - `okkama-compiler/src/syntax/lexer/mod.rs` 679 — The Okkama lexer.
 - `okkama-compiler/src/syntax/parser/decl.rs` 867 — Module items and object/role members.
-- `okkama-compiler/src/syntax/parser/expr.rs` 1057 — Expressions.
+- `okkama-compiler/src/syntax/parser/expr.rs` 1063 — Expressions.
 - `okkama-compiler/src/syntax/parser/mod.rs` 553 — The Okkama parser.
 - `okkama-compiler/src/syntax/parser/stmt.rs` 572 — Blocks and statements.
 - `okkama-compiler/src/syntax/parser/types.rs` 195 — Type expressions, result specifications and generic parameter lists.

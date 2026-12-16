@@ -40,6 +40,15 @@ main() is int {
     );
 }
 
+/// #1536.
+#[test]
+fn a_chain_of_comparisons_keeps_its_form() {
+    let formatted = fmt("module app v1.0.0;\nmain() is int {\nlet x=5;\nreturn 1 if 0<x<=f(x)<10;\nreturn 2 if (0<x)==true;\n0;\n}\n");
+    assert!(formatted.contains("    return 1 if 0 < x <= f(x) < 10;\n"), "{formatted}");
+    assert!(formatted.contains("    return 2 if (0 < x) == true;\n"), "{formatted}");
+    assert_eq!(fmt(&formatted), formatted);
+}
+
 /// #1535.
 #[test]
 fn a_postfix_if_on_an_assignment_keeps_its_form() {

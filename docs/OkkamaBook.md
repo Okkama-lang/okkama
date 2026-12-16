@@ -1187,6 +1187,12 @@ numeric category on both sides too: `1 < 2.5` is an error; write
 `&&` and `||` evaluate their right operand only when the left one does not
 decide the result.
 
+Comparisons chain (#1536): `0 < x < 10` is `0 < x && x < 10`, and
+`10 > x > 0` is the same condition from the other end. A chain may have any
+length. Each operand is evaluated once, left to right, up to the first false
+comparison. A chain goes one way (`<` with `<=`, or `>` with `>=`), so
+`a < b > c` is a syntax error; `==` and `!=` do not chain.
+
 ### 11.4 Calls
 
 <!-- check: body decl="object Cash { Cash(); total() is int { 1; } add_bonus(bonus is int) is int { bonus; } }" pre="let cash = Cash();" -->

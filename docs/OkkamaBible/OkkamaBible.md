@@ -5644,6 +5644,14 @@ The table departs from C in two places:
 - **Writing to a stream has its own operator**, `<-`. As a result `<<` is
   always a shift.
 
+Comparisons chain, as in mathematics: `0 < x < 10` means `0 < x && x < 10`,
+and `10 > x > 0` means the same thing read from the other end. A chain may be
+longer, `low <= a < b <= high`. Each operand is evaluated once, left to right,
+and nothing after the first false comparison is evaluated. A chain goes one way:
+`<` and `<=` together, or `>` and `>=`. `a < b > c` is a syntax error, because
+it says nothing about `a` and `c`. `==` and `!=` do not chain, and parentheses
+end a chain: `(a < b) < c` compares a `bool`, which is an error.
+
 Every operator requires operands of the right category and converts nothing:
 
 - `&&`, `||`, `!` and every condition take a `bool`. That includes the
@@ -27431,6 +27439,10 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 
 These levels have some consequences:
 
+- A comparison whose left operand is a comparison without parentheses is a
+  chain: `a < b <= c` is `a < b && b <= c` with `b` evaluated once. The
+  operators of a chain are `<` and `<=`, or `>` and `>=` ("A chain of
+  comparisons goes one way: < and <= together, or > and >=.").
 - Comparisons are looser than bitwise operators, so `a & 3 == 1` is
   `(a & 3) == 1`.
 - `1..n + 1` is `1..(n + 1)`.

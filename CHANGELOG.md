@@ -17,6 +17,10 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   `if total < target { pointers = …; }`: the condition comes first, and when it is false the value is not evaluated and
   the name keeps its object. The same for `^field = v if c;` and for a field in a constructor. `let` takes none, and says
   why.
+- **Comparisons chain (#1536).** `if 0 < x < 10` means `0 < x && x < 10`, and `10 > x > 0` the same from the other end.
+  A chain may be longer (`low <= a < b <= high`), each operand is evaluated once, and nothing after the first false
+  comparison is. It goes one way: `a < b > c` is a syntax error. Objects that do `Comparing` chain too. It was a type
+  error before (`Operator < cannot be applied to bool and int`).
 
 ### Performance
 

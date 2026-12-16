@@ -54,8 +54,15 @@ fn comparison_equality_and_logic_levels() {
     assert_eq!(expr_sexpr("a == b != c"), "(!= (== a b) c)");
     assert_eq!(expr_sexpr("a || b || c"), "(|| (|| a b) c)");
     assert_eq!(expr_sexpr("a && b || c && d"), "(|| (&& a b) (&& c d))");
-    // Comparisons chain left-associatively in the grammar.
-    assert_eq!(expr_sexpr("a < b < c"), "(< (< a b) c)");
+    // #1536: a chain is a comparison on the left of a comparison; the checker gives it its meaning.
+    assert_eq!(expr_sexpr("a < b <= c < d"), "(< (<= (< a b) c) d)");
+    assert_eq!(expr_sexpr("a >= b > c"), "(> (>= a b) c)");
+    assert_eq!(expr_sexpr("a < b == c > d >= e"), "(== (< a b) (>= (> c d) e))");
+    for mixed in ["a < b > c", "a >= b <= c", "a < b < c >= d"] {
+        assert_rejects(&format!("module app v1.0.0;
+main() is int {{ {mixed}; }}
+"), "A chain of comparisons goes one way: < and <= together, or > and >=.");
+    }
 }
 
 #[test]

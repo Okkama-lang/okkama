@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Comparisons chain (#1536, 2026-12-16; owner)
+
+- `a < b < c` is `a < b && b < c`, at any length, one way (`<`/`<=` or `>`/`>=`); the middle operand runs once. `==` and
+  `!=` do not chain. Parentheses end a chain.
+- The tree keeps what was written (a `Binary` on the left of a `Binary`, no node of its own), so the formatter prints the
+  chain; the checker's `comparison_chain` gives it its meaning. A middle operand that is a name or a literal is read
+  twice, any other is a local of the chain, and the operand before it too, to keep the order.
+
 ## An assignment takes a postfix `if` (#1535, 2026-12-16; owner)
 
 - `x = v if c;`, `^field = v if c;` and a constructor's `field = v if c;` are `if c { … }` around the assignment: the

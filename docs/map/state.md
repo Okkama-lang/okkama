@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1536 — feature/1536 (2026-12-16; on feature/1535, 0.9)
+
+Chained comparisons: the direction check in the parser's `binary`, the meaning in `check/expr.rs::comparison_chain`. OCS
+`L03.compare.chain`, `L01.gram.precedence.chained-comparison`; Bible 9.3 and A.4, OkkamaBook, agents/language.md.
+
 ## #1535 — feature/1535 (2026-12-16; base develop, 0.9)
 
 A postfix `if` on the three assignments (`name = v`, `self.name = v`, `^name = v`): `condition` on their AST nodes, the

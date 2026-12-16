@@ -1086,7 +1086,9 @@ block may shadow it.
 **Operators**, loosest first: `else` (fallback), `||`, `&&`, `<-` (write to a
 stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
 `* / %`, prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
-`...`. Bitwise operators bind tighter than comparisons. Conditions must be
+`...`. Bitwise operators bind tighter than comparisons. Comparisons chain one
+way: `0 < x <= 9` is `0 < x && x <= 9` with `x` evaluated once, at any length;
+`a < b > c` is a syntax error, and `==`/`!=` do not chain. Conditions must be
 `bool`. Operands and arguments are evaluated left to right as written (named
 arguments too, then left-out defaults in declaration order), once; only `&&`
 and `||` short-circuit.
