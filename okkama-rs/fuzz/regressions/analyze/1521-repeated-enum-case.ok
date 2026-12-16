@@ -1,0 +1,8 @@
+module dup v1.0.0;
+
+enum Colour = (red, red, other(code is int));
+
+main() is int {
+    let same = Colour.red == Colour.red;
+    0;
+}

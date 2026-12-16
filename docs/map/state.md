@@ -1,5 +1,46 @@
 # State (update at the end of every task)
 
+## Release 0.8.3 (2026-12-16) — released, v0.8.3 = 823d5144360f (PR #1523), merged into develop
+
+The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start
+of a WAL database), #1501 (install.sh removes the native library of 0.5.8 and older), #1521 (compiler panic on a
+repeated enum case, found by Fuzz), #1530 (the same of an enum declared twice), #1531 (internal error on an
+operand that panics). Found on the way: #1522 (cancelling a SQLite lock wait), 0.9.
+
+## #1514 — feature/1514 (2026-12-16; base release/083)
+
+Pass `caps` (ir/caps.rs, before `inline`): a `call.cap` of a cap made in the same function is the direct call of its
+projection on the value the cap was made from. The JIT compiles the remaining `call.cap` through `Emitter::static_call`,
+as any static call (accessor load, inline, call). Reproducer 2.13–2.16x → 0.98–1.02x of the accessor form; a cap passed
+as a parameter about 1.05x. Micro pair `cap-read`/`accessor-read`.
+
+## #1511 — feature/1511 (2026-12-16; base release/083)
+
+`Engine::entered_wal` (native_sqlite.rs) repeats `PRAGMA journal_mode=wal` while it answers busy, within the busy
+timeout; the failure reproduced in the first round of 8 connections before the fix. Only for wal: another explicit mode
+fails while a connection holds the file, and waiting would not help.
+
+## #1501 — feature/1501 (2026-12-16; base release/083)
+
+install.sh removes by name what install.sh 0.1.0–0.5.8 put into lib/okkama/native (checked tag by tag; nothing reads it
+since 0.6.0); tests in tools/test_install.py (stub binaries, temporary prefixes). The archive's installer replaces
+lib/okkama whole, so it never left the file.
+
+## #1531 — feature/1531 (2026-12-16; base release/083)
+
+Local Fuzz: `binary_values_selected` gave `Unreachable` for a diverging operand, which lowering refuses as an internal
+error. Now a diverged `Binary` with both operands: lowering stops at the one that does not return.
+
+## #1530 — feature/1530 (2026-12-16; base release/083)
+
+Fuzz on the release branch: the second declaration of an enum, refused at registration, replaced the payloads of the
+first in `collect_enum_payloads` (objects, roles and natives already compared the declarations). Once per enum now.
+
+## #1521 — feature/1521 (2026-12-16, ready; base main v0.8.2)
+
+Compiler panic found by the scheduled Fuzz (red on main since 2026-12-13): a repeated enum case left `EnumInfo::cases`
+shorter than `payloads`. `collect_enum_payloads` now keeps them parallel. Goes to develop with the merge of main.
+
 ## Epic #1524: loops, branches and role calls close to Go — feature/1525 (2026-12-16)
 
 Owner (2026-12-16): base things must be fast; an immutable number is checked once, at birth; all of it in 0.9. Design
@@ -10,11 +51,11 @@ versions; map 2.5 → 1.2 ns, filter 2.6 → 1.4, role 3.4 → 1.9; 08-roles ste
 #1527 part two (merged): a recursive function calls its own code directly (fib 1.34 → 1.20); a small-int version
 of `fib` gave 3% more and was dropped, so `Entry::Resume(pc)` is not needed. #1532 (merged): vendored
 `cranelift-codegen`, SP moves once per prologue and epilogue on arm64 (09-closures −17% steady).
-Benchmark: `bench/loops` (README has the numbers). Next: #1529 `SPARROW_CORE_SEAL=early` (measure again: its gain was in
-the loops that #1527 made small). Known cost: a trie that flattens in the middle of one call keeps going through the
+Benchmark: `bench/loops` (README has the numbers). #1529 (merged): early sealing is the default
+(06-collections −15% steady). Known cost: a trie that flattens in the middle of one call keeps going through the
 helper until that call ends.
 
-## #1515 tier: the switch and the closure fix (#1516, #1517) — feature/1517, wave/1515-tier (2026-12-16, not merged; base develop 9e613b87a)
+## #1515 tier: the switch and the closure fix (#1516, #1517) — merged into develop; the switch is off
 
 Worktree f1517, target t-1517. Epic #1515 (owner, 2026-12-15): start in the interpreter, compile hot code; sub-issues #1516
 (switch), #1517 (closures), #1518 (correctness), #1519 (thresholds, ladder, default). `SPARROW_CORE_TIER=CALLS,EDGES`, off by
@@ -256,7 +297,7 @@ Worktree p-0710-1459, target t-0710-1459, base ff1dd47de. No commit or push; mea
 - Session merges retain old stub sites and match fresh occurrences, preserving multiple stubs on one line.
   The REPL warns after a successful load; a new input warns even when its file/line matches an earlier cell.
 - Map-key refusal names variants. All listed comments, LSP help and the SDK type-name inventory are reviewed
-  and updated; micro inventory is 70 language programs and 709 std/builtin programs.
+  and updated; micro inventory is 72 language programs and 709 std/builtin programs.
 - Build skips source maps for existing non-regular outputs (following symlinks), writes maps before SPB files,
   and retains compiler warnings on I/O failures. Contract-cell choices propagate env-switch errors.
 - Pass profiling preserves unavailable counters, including missing child intervals, and emits `no counter`

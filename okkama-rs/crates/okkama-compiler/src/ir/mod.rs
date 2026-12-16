@@ -10,6 +10,7 @@
 //! `okkama-docs/docs/compiler/OIR-1.md`), текстовая форма (§18)
 //! выводится через `Display` у [`Module`].
 
+pub mod caps;
 pub mod cfg;
 pub mod fold;
 pub mod hoist;

@@ -514,10 +514,8 @@ impl Engine {
             if mode == "default" {
                 return Ok(());
             }
-            let reply = self.rows_sql(&format!("PRAGMA journal_mode={mode}"), &[])?;
-            let actual = self.fetch(reply.id.unwrap_or(0), 1)?;
-            self.release(reply.id.unwrap_or(0))?;
-            if first_cell(&actual) != mode {
+            let actual = if mode == "wal" { self.entered_wal()? } else { self.journal_mode(&mode)? };
+            if actual != mode {
                 return Err(self.raise("unsupported", "SQLITE_JOURNAL"));
             }
             Ok(())
@@ -528,6 +526,42 @@ impl Engine {
             return Err(error);
         }
         Ok(())
+    }
+
+    /// Set the journal mode and return the one SQLite reports.
+    fn journal_mode(&mut self, mode: &str) -> Done<String> {
+        let reply = self.rows_sql(&format!("PRAGMA journal_mode={mode}"), &[])?;
+        let actual = self.fetch(reply.id.unwrap_or(0), 1)?;
+        self.release(reply.id.unwrap_or(0))?;
+        Ok(first_cell(&actual).to_owned())
+    }
+
+    /// `journal_mode("wal")`, repeated while the file is busy, within the busy timeout (#1511). The connections that
+    /// open a fresh file at once all switch it to WAL; the switch upgrades a read lock, and SQLite refuses that at once,
+    /// without its busy handler. Nothing has been read or written here, so the refused switch can simply run again.
+    fn entered_wal(&mut self) -> Done<String> {
+        let allowed = std::time::Duration::from_millis(self.options.busy_ms.max(0) as u64);
+        let started = std::time::Instant::now();
+        let mut pause = std::time::Duration::from_millis(1);
+        let outcome = loop {
+            let outcome = self.journal_mode("wal");
+            let left = allowed.saturating_sub(started.elapsed());
+            if !matches!(outcome, Err(Stop::Sqlite { kind: "busy", .. })) || left.is_zero() {
+                break outcome;
+            }
+            if self.shared.cancelled.load(Ordering::SeqCst) {
+                break Err(self.raise("cancelled", "SQLITE_9"));
+            }
+            std::thread::sleep(pause.min(left));
+            pause = (pause * 2).min(std::time::Duration::from_millis(25));
+            // What SQLite itself waits for a lock counts against the same timeout.
+            let left = allowed.saturating_sub(started.elapsed());
+            // SAFETY: the open connection of this thread.
+            unsafe { ffi::sqlite3_busy_timeout(self.db, left.as_millis() as c_int) };
+        };
+        // SAFETY: as above.
+        unsafe { ffi::sqlite3_busy_timeout(self.db, self.options.busy_ms) };
+        outcome
     }
 
     fn ready(&self) -> Done<()> {
@@ -3289,6 +3323,63 @@ mod pool_tests {
         for file in [path.clone(), format!("{path}-wal"), format!("{path}-shm")] {
             let _ = std::fs::remove_file(file);
         }
+    }
+
+    /// #1511: connections that open a fresh file in WAL at once all open it: SQLite refuses the switch to WAL without
+    /// calling its busy handler, so `open` repeats it within the busy timeout.
+    #[test]
+    fn sqlite_concurrent_cold_start_in_wal_waits_within_the_busy_timeout() {
+        const CONNECTIONS: usize = 8;
+        let pool = pool(CONNECTIONS, Duration::from_secs(5));
+        for round in 0..40 {
+            let path = temporary(&format!("cold-{round}"));
+            let start = Arc::new(std::sync::Barrier::new(CONNECTIONS));
+            let sessions: Vec<_> = (0..CONNECTIONS).map(|_| {
+                let shared = Arc::new(Shared::default());
+                let options = Options { journal: "wal".into(), busy_ms: 5000, ..options(&path, true) };
+                let (jobs, exited) = pool.assign(options, shared.clone()).expect("worker");
+                let session = Session { jobs: Some(jobs), exited, shared };
+                let (reply, replied) = mpsc::channel();
+                let start = start.clone();
+                let job: Job = Box::new(move |engine| {
+                    start.wait();
+                    let _ = reply.send(engine.open().map_err(|stop| format!("{stop:?}")));
+                });
+                session.jobs.as_ref().expect("open session").send(job).expect("worker queue");
+                (session, replied)
+            }).collect();
+            let opened: Vec<_> = sessions.iter().map(|(_, replied)| replied.recv_timeout(Duration::from_secs(20)).expect("reply")).collect();
+            for (session, _) in sessions {
+                session.close();
+            }
+            for file in [path.clone(), format!("{path}-wal"), format!("{path}-shm")] {
+                let _ = std::fs::remove_file(file);
+            }
+            assert!(opened.iter().all(Result::is_ok), "round {round}: {opened:?}");
+        }
+    }
+
+    /// The other side of #1511: a lock that stays held is refused, at once without a busy timeout and after it with one.
+    #[test]
+    fn sqlite_opening_in_wal_under_a_held_lock_ends_with_the_busy_timeout() {
+        let path = temporary("cold-held");
+        let holder = rusqlite::Connection::open(&path).expect("holder");
+        holder.execute_batch("CREATE TABLE t(x); BEGIN EXCLUSIVE").expect("lock");
+        let pool = pool(1, Duration::from_secs(5));
+        for (busy_ms, least, most) in [(0, 0, 2000), (300, 250, 2300)] {
+            let shared = Arc::new(Shared::default());
+            let options = Options { journal: "wal".into(), busy_ms, ..options(&path, true) };
+            let (jobs, exited) = pool.assign(options, shared.clone()).expect("worker");
+            let session = Session { jobs: Some(jobs), exited, shared };
+            let started = Instant::now();
+            let refused = session.run(|engine| matches!(engine.open(), Err(Stop::Sqlite { kind: "busy", .. })));
+            let took = started.elapsed();
+            session.close();
+            assert!(refused, "busy timeout {busy_ms} ms");
+            assert!((Duration::from_millis(least)..Duration::from_millis(most)).contains(&took), "{took:?} with a busy timeout of {busy_ms} ms");
+        }
+        drop(holder);
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

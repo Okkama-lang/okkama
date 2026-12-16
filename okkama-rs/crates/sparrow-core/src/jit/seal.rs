@@ -1,5 +1,5 @@
 //! #1182 (design Fable, architecture note §10): blocks are sealed as soon as their last predecessor is emitted
-//! (`SPARROW_CORE_SEAL=early`), instead of all at the end of emission (`late`, the default until the quiet-window A/B).
+//! (the default, #1529), instead of all at the end of emission (`SPARROW_CORE_SEAL=late`).
 //!
 //! Cranelift's frontend (Braun's construction) gives a block parameter to a variable used in an unsealed block and
 //! resolves it when the block is sealed, but it never looks again at a parameter it kept. Sealed in creation order at
@@ -38,8 +38,8 @@ pub(super) fn read_policy() -> Result<SealPolicy, Error> {
         return Ok(*policy);
     }
     let policy = match crate::env_switch::choice("SPARROW_CORE_SEAL", &["early", "late"]).map_err(Error)? {
-        Some(0) => SealPolicy::Early,
-        _ => SealPolicy::Late,
+        Some(1) => SealPolicy::Late,
+        _ => SealPolicy::Early,
     };
     let _ = SEAL.set(policy);
     Ok(policy)
@@ -62,15 +62,28 @@ pub(super) struct SealPlan {
 impl SealPlan {
     /// `mapped`: the registers with stack maps, the only ones looked up at loop headers (any other parameter the
     /// frontend keeps is no store, and codegen's constant-phi pass removes a trivial one).
-    pub(super) fn new(source: &okkama_sparrow::Function, leaders: &[bool], mapped: &[bool]) -> Self {
+    /// `repeats`: a small-int version, whose back edges repeat the loop's test (#1526): they jump where the test does,
+    /// into the body or out of the loop, and not to the header.
+    pub(super) fn new(source: &okkama_sparrow::Function, leaders: &[bool], mapped: &[bool], repeats: bool) -> Self {
         let mut last_jump = vec![None; source.code.len()];
+        let mut jump = |pc: usize, target: usize| {
+            debug_assert!(leaders.get(target).copied().unwrap_or(false), "@{target} is a target but not a leader");
+            if let Some(last) = last_jump.get_mut(target) {
+                *last = Some(last.map_or(pc, |last: usize| last.max(pc)));
+            }
+        };
         for (pc, instruction) in source.code.iter().enumerate() {
             instruction.visit(&mut |access| {
                 if let okkama_sparrow::Access::Target(target) = access {
                     let target = target.pc as usize;
-                    debug_assert!(leaders.get(target).copied().unwrap_or(false), "@{target} is a target but not a leader");
-                    if let Some(last) = last_jump.get_mut(target) {
-                        *last = Some(last.map_or(pc, |last: usize| last.max(pc)));
+                    let leader = |pc: usize| leaders.get(pc).copied().unwrap_or(false);
+                    match (repeats && target <= pc).then(|| repeated_test(&source.code, leader, target)).flatten() {
+                        Some(end) => source.code[end].visit(&mut |access| {
+                            if let okkama_sparrow::Access::Target(target) = access {
+                                jump(pc, target.pc as usize);
+                            }
+                        }),
+                        None => jump(pc, target),
                     }
                 }
             });
@@ -210,7 +223,7 @@ impl Emitter<'_, '_> {
         for block in self.blocks.iter().flatten().copied().collect::<Vec<_>>() {
             self.open.insert(block);
         }
-        SealPlan::new(source, leaders, mapped)
+        SealPlan::new(source, leaders, mapped, self.small.is_some())
     }
 
     /// Emission arrived at the leader at `pc`, after the fall-through jump into it.

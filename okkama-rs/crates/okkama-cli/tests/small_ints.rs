@@ -298,10 +298,10 @@ fn loops_that_make_values_in_small_int_versions_agree_with_the_general_version()
         &[("SPARROW_CORE_SMALL_VALUES", "0")],
         &[("SPARROW_CORE_NO_INLINE", "*")],
         &[("SPARROW_CORE_PLAIN", "*")],
-        &[("SPARROW_CORE_SEAL", "early")],
+        &[("SPARROW_CORE_SEAL", "late")],
         &[("SPARROW_CORE_RELOADS", "always")],
         &[("SPARROW_CORE_GC_STRESS", "1")],
-        &[("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_SEAL", "early")],
+        &[("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_SEAL", "late")],
         &[("SPARROW_CORE_TIER", "2,2")],
     ] {
         assert_eq!(run_with(VALUES, "values", settings), reference, "{settings:?}");

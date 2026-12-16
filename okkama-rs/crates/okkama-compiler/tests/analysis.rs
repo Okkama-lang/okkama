@@ -2412,6 +2412,36 @@ fn repeated_enum_cases_are_reported_in_order_at_the_repetition() {
     assert!(messages(&format!("enum W = ({}); main() is int {{ let w = W.c2999; 0; }}", wide.join(", "))).is_empty());
 }
 
+/// #1521: the cases after a repeated one keep their own payloads, so the repetition is the only error: comparing the
+/// enum (a panic before), making such a case and reading its payload.
+#[test]
+fn a_repeated_enum_case_does_not_shift_the_payloads_after_it() {
+    for (cases, body) in [
+        ("red, red, other(code is int)", "let same = E.red == E.red; 0;"),
+        ("red, red, other(code is int)", "match E.other(7) { case E.red { 0; } case E.other(code) { code; } }"),
+        ("red(x is int), red(y is string), other(code is int)", "match E.other(7) { case E.red(x) { x; } case E.other(code) { code; } }"),
+    ] {
+        assert_eq!(messages(&format!("enum E = ({cases}); main() is int {{ {body} }}")), ["Enum \"E\" already has case \"red\""], "{cases}: {body}");
+    }
+    // A type error in the repetition's payload is still reported.
+    let found = messages("enum E = (red, red(x is Missing)); main() is int { 0; }");
+    assert_eq!(found.len(), 2, "{found:?}");
+}
+
+/// #1530: an enum declared again keeps the cases and payloads of its first declaration, so the repetition is the only
+/// error: comparing the enum and matching it (both panics before), in either order and with type parameters.
+#[test]
+fn a_repeated_enum_keeps_its_first_declaration() {
+    for (first, second, body) in [
+        ("enum E = (a);", "enum E = (a, b(x is any));", "let same = E.a == E.a; 0;"),
+        ("enum E = (b, c(x is int));", "enum E = (a);", "match E.c(1) { case E.b { 0; } case E.c(x) { x; } }"),
+        ("enum E = (b, c(x is int));", "enum E<T> = (a(x is T));", "match E.c(1) { case E.b { 0; } case E.c(x) { x; } }"),
+        ("enum E<T> = (b, c(x is T));", "enum E = (a(x is string));", "match E.c(1) { case E.b { 0; } case E.c(x) { x; } }"),
+    ] {
+        assert_eq!(messages(&format!("{first} {second} main() is int {{ {body} }}")), ["Enum \"E\" is already declared"], "{first} {second} {body}");
+    }
+}
+
 /// #955: a `match` over a subject that is not an enum cannot cover every
 /// value with cases, so used as a value without `else` it says so at the
 /// match and names the remainder branch; over bool it names the missing value.

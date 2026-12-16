@@ -1,0 +1,2 @@
+module m v1.0.0;
+enum E = (a); enum E = (a, b(x is any)); main() is int { if E.a == E.a { 1; } else { 0; } }

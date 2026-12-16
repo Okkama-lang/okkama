@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Caps cost what accessors cost; the verifier stays as it is (#1514, 2026-12-16; the owner asked for the fix, the way is mine)
+
+- A cap is the language's idiom for showing facts, so reading through one must not be slower than an accessor action.
+  Local caps are resolved in OIR (`caps`), caps from elsewhere in the JIT.
+- A cap is its owner's word at run time, but the Sparrow verifier does not let bytecode move a cap back to its object.
+  That is a boundary of the language and is not loosened for speed: the compiler reads the owner's value, which it has.
+
 ## SqliteJournal.default_mode sets no journal mode; SQLite concurrency documented (#1505 workstream A, 2026-12-14; settled by me under the coordinator's A3 rule)
 
 - `default_mode` was declared "leaves SQLite's" and the module said "the journal mode is SQLite's own", while a
@@ -274,7 +281,7 @@ the session's memory; older rulings live in the commits and tickets named.
   covers the rules.
 ## JIT block sealing: as the last predecessor is emitted (#1182, 2026-12-12; design Fable §10, CP0 verdict and additions)
 
-- `SPARROW_CORE_SEAL=early|late` (read once by the first JIT; default `late` until the quiet-window A/B). `early` in
+- `SPARROW_CORE_SEAL=early|late` (read once by the first JIT; default `early` since #1529). `early` in
   synchronous functions; async bodies stay late (resume dispatch reaches every leader; explicit roots).
 - Schedule: an instruction's own blocks after it, topologically (`seal_order`; a cycle's outside entry last); a
   leader on arrival when nothing at or after it jumps to it, else after its last jump (inner header first); open to
@@ -4295,6 +4302,15 @@ every declaration is open (#1005, owner decision).
 - #1526: the array header is a movable read-only load there. A trie flattens itself as it is read, so `rt_trie_get`
   accepts an array that is no longer one.
 - Rejected with numbers: the range check as `v ^ (v << 1) < 0` (same instruction count, a bare `loop` 40% slower).
+
+## Early sealing is the default (#1529, 2026-12-16)
+
+- `SPARROW_CORE_SEAL=early` (#1182) lost to `late` only because it switched the repeated loop test of #1526 off: simple
+  loops took one branch more a turn (0.60 → 0.86 ns over an array, 07-objects +13%). Now `SealPlan::new(repeats)` knows that a
+  small-int version's back edge jumps where the loop's test does, so the body waits for the edge and not the header;
+  `repeated_test` decides it for the plan and for the emission alike.
+- Measured early against late in one binary: 06-collections −14% steady, 10-app −5%, `map` 1.23 → 1.10 ns, the other
+  kernels and 07-objects level. So `early` is the default and `late` stays for comparison; `small_ints.rs` runs both.
 
 ## A function's call of itself; one SP adjustment per frame (#1527, #1532, 2026-12-16)
 
