@@ -21,6 +21,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 /// A statement and its streaming rows are confined to the connection worker.
 /// Rows must be dropped before the boxed statement, and the statement before
@@ -237,8 +238,65 @@ struct Options {
 struct Shared {
     autocommit: AtomicBool,
     broken: AtomicBool,
-    cancelled: AtomicBool,
+    /// #1522: the number of the last operation submitted, and of the last one cancelled. An operation asks for its own
+    /// number, so a cancellation that comes before its worker starts is not lost and one that comes late cancels nothing.
+    submitted: AtomicU64,
+    cancelled: Mutex<u64>,
+    cancelling: std::sync::Condvar,
     interrupt: Mutex<Option<Arc<rusqlite::InterruptHandle>>>,
+}
+
+/// The number of an operation nobody can cancel.
+const UNCANCELLABLE: u64 = u64::MAX;
+
+impl Shared {
+    fn submit(&self) -> u64 {
+        self.submitted.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn cancel(&self, operation: u64) {
+        *self.cancelled.lock().expect("SQLite cancellation lock") = operation;
+        self.cancelling.notify_all();
+    }
+
+    fn cancelled(&self, operation: u64) -> bool {
+        *self.cancelled.lock().expect("SQLite cancellation lock") == operation
+    }
+
+    /// Sleep for `pause`, at most until `operation` is cancelled: is it?
+    fn pause(&self, operation: u64, pause: Duration) -> bool {
+        let cancelled = self.cancelled.lock().expect("SQLite cancellation lock");
+        let (cancelled, _) =
+            self.cancelling.wait_timeout_while(cancelled, pause, |cancelled| *cancelled != operation).expect("SQLite cancellation lock");
+        *cancelled == operation
+    }
+}
+
+/// #1522: how a connection waits for a lock. SQLite's own busy handler (`sqlite3_busy_timeout`) sleeps through
+/// `sqlite3_interrupt`, so a cancelled operation was answered only when its busy timeout ended.
+struct Waits {
+    shared: Arc<Shared>,
+    /// The operation the worker runs.
+    operation: std::cell::Cell<u64>,
+    allowed: std::cell::Cell<Duration>,
+    started: std::cell::Cell<Instant>,
+}
+
+/// SQLite calls it while a lock is held: 1 to try again, 0 to answer SQLITE_BUSY. `tried` counts the calls for one lock.
+unsafe extern "C" fn wait_for_lock(user: *mut c_void, tried: c_int) -> c_int {
+    // The pauses of SQLite's own handler, in milliseconds.
+    const PAUSES: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
+    // SAFETY: allocated apart from the engine, whose `close` ends the connection before it is dropped.
+    let waits = unsafe { &*(user as *const Waits) };
+    if tried == 0 {
+        waits.started.set(Instant::now());
+    }
+    let left = waits.allowed.get().saturating_sub(waits.started.get().elapsed());
+    if left.is_zero() {
+        return 0;
+    }
+    let pause = Duration::from_millis(PAUSES[usize::try_from(tried).unwrap_or(0).min(PAUSES.len() - 1)]);
+    c_int::from(!waits.shared.pause(waits.operation.get(), pause.min(left)))
 }
 
 struct Engine {
@@ -253,6 +311,7 @@ struct Engine {
     blobs: Vec<(i64, *mut ffi::sqlite3_blob, c_int, bool)>,
     backup: Option<(*mut ffi::sqlite3_backup, *mut ffi::sqlite3, i64)>,
     authorizer: Box<Authorization>,
+    waits: Box<Waits>,
 }
 
 #[derive(Default)]
@@ -376,6 +435,12 @@ impl Engine {
             db: std::ptr::null_mut(),
             library: None,
             classes: HashMap::new(),
+            waits: Box::new(Waits {
+                shared: shared.clone(),
+                operation: std::cell::Cell::new(UNCANCELLABLE),
+                allowed: std::cell::Cell::new(Duration::ZERO),
+                started: std::cell::Cell::new(Instant::now()),
+            }),
             shared,
             options,
             serial: 0,
@@ -385,6 +450,22 @@ impl Engine {
             backup: None,
             authorizer: Box::default(),
         }
+    }
+
+    /// Wait up to `allowed` for a lock from now on; without a wait SQLite answers at once.
+    fn allow_waiting(&self, allowed: Duration) {
+        self.waits.allowed.set(allowed);
+        let handler = (!allowed.is_zero()).then_some(wait_for_lock as unsafe extern "C" fn(*mut c_void, c_int) -> c_int);
+        // SAFETY: the open connection of this thread; `waits` outlives it, as the authorizer's policy does.
+        unsafe { ffi::sqlite3_busy_handler(self.db, handler, (&*self.waits as *const Waits).cast_mut().cast()) };
+    }
+
+    fn busy_timeout(&self) -> Duration {
+        Duration::from_millis(self.options.busy_ms.max(0) as u64)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.shared.cancelled(self.waits.operation.get())
     }
 
     fn autocommit(&self) -> bool {
@@ -483,7 +564,7 @@ impl Engine {
             for (limit, value) in [(0, 8_388_608), (1, 1_048_576), (2, 1024), (9, 1024)] {
                 ffi::sqlite3_limit(self.db, limit, value);
             }
-            ffi::sqlite3_busy_timeout(self.db, self.options.busy_ms);
+            self.allow_waiting(self.busy_timeout());
             ffi::sqlite3_set_authorizer(
                 self.db,
                 Some(authorize),
@@ -540,27 +621,23 @@ impl Engine {
     /// open a fresh file at once all switch it to WAL; the switch upgrades a read lock, and SQLite refuses that at once,
     /// without its busy handler. Nothing has been read or written here, so the refused switch can simply run again.
     fn entered_wal(&mut self) -> Done<String> {
-        let allowed = std::time::Duration::from_millis(self.options.busy_ms.max(0) as u64);
-        let started = std::time::Instant::now();
-        let mut pause = std::time::Duration::from_millis(1);
+        let allowed = self.busy_timeout();
+        let started = Instant::now();
+        let mut pause = Duration::from_millis(1);
         let outcome = loop {
             let outcome = self.journal_mode("wal");
             let left = allowed.saturating_sub(started.elapsed());
             if !matches!(outcome, Err(Stop::Sqlite { kind: "busy", .. })) || left.is_zero() {
                 break outcome;
             }
-            if self.shared.cancelled.load(Ordering::SeqCst) {
-                break Err(self.raise("cancelled", "SQLITE_9"));
+            if self.shared.pause(self.waits.operation.get(), pause.min(left)) {
+                break outcome;
             }
-            std::thread::sleep(pause.min(left));
-            pause = (pause * 2).min(std::time::Duration::from_millis(25));
+            pause = (pause * 2).min(Duration::from_millis(25));
             // What SQLite itself waits for a lock counts against the same timeout.
-            let left = allowed.saturating_sub(started.elapsed());
-            // SAFETY: the open connection of this thread.
-            unsafe { ffi::sqlite3_busy_timeout(self.db, left.as_millis() as c_int) };
+            self.allow_waiting(allowed.saturating_sub(started.elapsed()));
         };
-        // SAFETY: as above.
-        unsafe { ffi::sqlite3_busy_timeout(self.db, self.options.busy_ms) };
+        self.allow_waiting(allowed);
         outcome
     }
 
@@ -1250,7 +1327,7 @@ impl Engine {
         if !(1..=256).contains(&pages) {
             return Err(self.raise("data", "SQLITE_BACKUP_PAGES"));
         }
-        if self.shared.cancelled.load(Ordering::SeqCst) {
+        if self.cancelled() {
             return Err(self.raise("cancelled", "SQLITE_9"));
         }
         // SAFETY: the open backup of this connection.
@@ -1637,12 +1714,25 @@ fn next_job<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
     }
 }
 
-fn perform(engine: &mut Engine, operation: impl FnOnce(&mut Engine) -> Done<Data>) -> (bool, Data) {
+/// Run an operation, `number` from `Shared::submit` (or `UNCANCELLABLE`).
+fn perform(engine: &mut Engine, number: u64, operation: impl FnOnce(&mut Engine) -> Done<Data>) -> (bool, Data) {
     let _audit = crate::sqlite_audit::enter(9);
     okkama_devtrace::count!("runtime", "sqlite jobs performed");
-    engine.shared.cancelled.store(false, Ordering::SeqCst);
-    let (ok, data) = match operation(engine) {
+    engine.waits.operation.set(number);
+    let outcome = operation(engine);
+    let (ok, data) = match outcome {
         Ok(data) => (true, data),
+        // #1522: the cancellation ended the wait for a lock, which SQLite reports as busy.
+        Err(Stop::Sqlite { kind: "busy", autocommit, .. }) if engine.cancelled() => (
+            false,
+            Data {
+                kind: Some("cancelled".into()),
+                code: Some("SQLITE_9".into()),
+                message: Some(sqlite_message(std::ptr::null_mut(), 9)),
+                autocommit: Some(autocommit),
+                ..Data::default()
+            },
+        ),
         Err(Stop::Sqlite {
             kind,
             code,
@@ -1667,6 +1757,7 @@ fn perform(engine: &mut Engine, operation: impl FnOnce(&mut Engine) -> Done<Data
             },
         ),
     };
+    engine.waits.operation.set(UNCANCELLABLE);
     if let Some(autocommit) = data.autocommit {
         engine.shared.autocommit.store(autocommit, Ordering::SeqCst);
     }
@@ -1708,7 +1799,7 @@ where F: FnOnce(&mut Engine) -> Done<Data> + Send + 'static,
     let job: Job = {
         let _audit = crate::sqlite_audit::enter(4);
         Box::new(move |engine| {
-            if !perform(engine, operation).0 {
+            if !perform(engine, UNCANCELLABLE, operation).0 {
                 shared.broken.store(true, Ordering::SeqCst);
             }
         })
@@ -1900,10 +1991,11 @@ impl Heap {
             let _audit = crate::sqlite_audit::enter(5);
             tokio::sync::oneshot::channel::<(bool, Data)>()
         };
+        let number = shared.submit();
         let job: Job = {
             let _audit = crate::sqlite_audit::enter(4);
             Box::new(move |engine| {
-                let result = perform(engine, operation);
+                let result = perform(engine, number, operation);
                 let _audit = crate::sqlite_audit::enter(14);
                 okkama_devtrace::count!("runtime", "sqlite replies posted");
                 let _ = reply.send(result);
@@ -1947,7 +2039,7 @@ impl Heap {
         let _cancel_audit = crate::sqlite_audit::enter(7);
         let cancel: CancelHook = Box::new(move || {
             Box::pin(async move {
-                shared.cancelled.store(true, Ordering::SeqCst);
+                shared.cancel(number);
                 let handle = shared
                     .interrupt
                     .lock()
@@ -2928,14 +3020,14 @@ mod pool_tests {
             engine.open().map_err(|_| ()).expect("open");
             let sql = String::from("BEGIN IMMEDIATE");
             let operation = move |engine: &mut Engine| engine.execution(&sql, &[], true);
-            let (ok, data) = if boxed { perform(&mut engine, Box::new(operation) as Operation) }
-                             else { perform(&mut engine, operation) };
+            let (ok, data) = if boxed { perform(&mut engine, UNCANCELLABLE, Box::new(operation) as Operation) }
+                             else { perform(&mut engine, UNCANCELLABLE, operation) };
             assert!(ok);
             assert_eq!(data.autocommit, Some(false));
             assert!(!engine.shared.autocommit.load(Ordering::SeqCst));
             let operation = |engine: &mut Engine| engine.execution("SELEC 1", &[], false);
-            let (ok, data) = if boxed { perform(&mut engine, Box::new(operation) as Operation) }
-                             else { perform(&mut engine, operation) };
+            let (ok, data) = if boxed { perform(&mut engine, UNCANCELLABLE, Box::new(operation) as Operation) }
+                             else { perform(&mut engine, UNCANCELLABLE, operation) };
             assert!(!ok);
             assert_eq!((kind(&data), data.code.as_deref(), data.autocommit),
                        ("syntax", Some("SQLITE_1"), Some(false)));
@@ -3009,7 +3101,7 @@ mod pool_tests {
 
         /// One operation as `sqlite_request` performs it (kind on failure).
         fn perform(&self, operation: impl FnOnce(&mut Engine) -> Done<Data> + Send + 'static) -> (bool, Data) {
-            self.run(move |engine| perform(engine, Box::new(operation)))
+            self.run(move |engine| perform(engine, UNCANCELLABLE, Box::new(operation)))
         }
 
         fn count(&self, sql: &'static str) -> i64 {
@@ -3379,6 +3471,78 @@ mod pool_tests {
             assert!((Duration::from_millis(least)..Duration::from_millis(most)).contains(&took), "{took:?} with a busy timeout of {busy_ms} ms");
         }
         drop(holder);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// #1522: a cancelled operation stops waiting for a lock at once, whatever its busy timeout: opening in WAL, a
+    /// statement, and an operation cancelled before the worker took it. The connection stays usable, the next operation
+    /// waits again, and a late cancellation of a finished operation cancels nothing.
+    #[test]
+    fn sqlite_cancellation_ends_the_wait_for_a_lock() {
+        const TIMEOUT: c_int = 20_000;
+        let prompt = Duration::from_secs(5);
+        let path = temporary("cancel-wait");
+        let holder = rusqlite::Connection::open(&path).expect("holder");
+        holder.execute_batch("CREATE TABLE t(x); BEGIN EXCLUSIVE").expect("lock");
+        let pool = pool(2, Duration::from_secs(5));
+        let started = |journal: &str| {
+            let shared = Arc::new(Shared::default());
+            let options = Options { journal: journal.into(), busy_ms: TIMEOUT, ..options(&path, true) };
+            let (jobs, exited) = pool.assign(options, shared.clone()).expect("worker");
+            Session { jobs: Some(jobs), exited, shared }
+        };
+        // Cancelled `after` (before it starts: `None`).
+        let cancelled = |session: &Session, after: Option<Duration>, operation: Operation| {
+            let number = session.shared.submit();
+            let canceller = match after {
+                None => {
+                    session.shared.cancel(number);
+                    None
+                }
+                Some(after) => {
+                    let shared = session.shared.clone();
+                    Some(std::thread::spawn(move || {
+                        std::thread::sleep(after);
+                        shared.cancel(number);
+                    }))
+                }
+            };
+            let start = Instant::now();
+            let (ok, data) = session.run(move |engine| perform(engine, number, operation));
+            let took = start.elapsed();
+            if let Some(canceller) = canceller {
+                canceller.join().expect("canceller");
+            }
+            assert!(!ok);
+            assert_eq!((kind(&data), data.code.as_deref(), data.message.as_deref()), ("cancelled", Some("SQLITE_9"), Some("interrupted")));
+            assert!(took < prompt, "{took:?}");
+            number
+        };
+        let soon = Some(Duration::from_millis(100));
+
+        let opening = started("wal");
+        cancelled(&opening, soon, Box::new(|engine| engine.open().map(|()| Data::default())));
+        opening.close();
+
+        let session = started("default");
+        session.run(|engine| engine.open().map_err(|_| ()).expect("open"));
+        cancelled(&session, soon, Box::new(|engine| engine.execution("INSERT INTO t VALUES (1)", &[], false)));
+        let last = cancelled(&session, None, Box::new(|engine| engine.execution("INSERT INTO t VALUES (2)", &[], false)));
+
+        // The next operation waits for the lock again, and gets it; `last` is over, so cancelling it changes nothing.
+        let number = session.shared.submit();
+        let shared = session.shared.clone();
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            shared.cancel(last);
+            std::thread::sleep(Duration::from_millis(100));
+            holder.execute_batch("COMMIT").expect("unlock");
+        });
+        let (ok, data) = session.run(move |engine| perform(engine, number, |engine: &mut Engine| engine.execution("INSERT INTO t VALUES (3)", &[], false)));
+        releaser.join().expect("releaser");
+        assert!(ok, "{:?}", data.message);
+        assert_eq!(session.count("SELECT count(*) FROM t"), 1);
+        session.close();
         let _ = std::fs::remove_file(&path);
     }
 
