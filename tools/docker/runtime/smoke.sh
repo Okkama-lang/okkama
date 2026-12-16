@@ -4,7 +4,7 @@
 #     tools/docker/runtime/smoke.sh IMAGE VERSION [EXTENSION]
 #
 # IMAGE is a local tag or a pulled reference (repository@sha256:…). Checks the platform, the non-root user,
-# `okkama -v`, hello and a std-heavy example from the repository, the JIT (machine code for a hot action), the
+# `okkama --version`, hello and a std-heavy example from the repository, the JIT (machine code for a hot action), the
 # license in the image, and TLS to a public site against the image's CA roots. EXTENSION, a Linux x86_64 build of the
 # CLI tests' C sample (okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c with -DSAMPLE_ABI=1), also checks
 # native extension loading with `--ext`. Exits non-zero on the first failure.
@@ -24,7 +24,8 @@ check user "10001:10001" "$(docker image inspect "$IMAGE" --format '{{.Config.Us
 check entrypoint "[okkama]" "$(docker image inspect "$IMAGE" --format '{{.Config.Entrypoint}}')"
 check label-version "$VERSION" \
     "$(docker image inspect "$IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')"
-check version "okkama $VERSION" "$(run "$IMAGE" -v)"
+# The first line of --version is the same in every release; -v is only in 0.10.0 and later (#1500).
+check version "okkama $VERSION" "$(run "$IMAGE" --version | sed -n 1p)"
 check license "GNU GENERAL PUBLIC LICENSE" \
     "$(run --entrypoint sh "$IMAGE" -c 'head -1 /usr/share/doc/okkama/LICENSE | sed "s/^ *//"')"
 examples="$ROOT/okkama-rs/examples"

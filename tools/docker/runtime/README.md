@@ -30,7 +30,7 @@ tools/docker/runtime/smoke.sh okkama:0.7.3 0.7.3 [sample.so]
 The Dockerfile pins one release: `OKKAMA_VERSION`, the archive's `OKKAMA_SHA256` and `OKKAMA_REVISION`, the commit of
 its tag. The build verifies the archive against the pinned checksum before extracting it and requires the release's
 own `.sha256` asset to match it; a missing asset or a mismatch fails the build. The smoke checks the platform, the
-non-root user and the labels, `okkama -v`, the license, a mounted hello and a std example, the JIT (the stats
+non-root user and the labels, `okkama --version`, the license, a mounted hello and a std example, the JIT (the stats
 of `smoke/jit.ok` show machine code for its hot action), TLS to a public site, and, given the CLI tests' C sample built
 for Linux x86_64, native extension loading with `--ext`.
 
