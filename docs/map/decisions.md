@@ -515,6 +515,13 @@ the session's memory; older rulings live in the commits and tickets named.
   interpreter alone. t/'s `sparrow` configuration does the same; `sparrow-tier` (`2,2`) mixes the engines.
 - One way only: a live activation moves from the interpreter to compiled code, never back (the engines represent a region
   that was not made differently).
+- **Priority (owner, 2026-12-16): the steady speed of compiled code comes first.** The interpreter and the compiler are
+  improved only where Sparrow's compiled code loses nothing by it.
+- So code entered at a loop header is as good as code compiled from the call (#1519): it has a small-int version too
+  (`loop_version`, `enter_small_loop`), and it knows the function's constants (`constant_registers`; without them `i % 7`
+  was a division). A restart of the small-int version enters the general code of the same entry, from the registers the
+  interpreter left: the small-int version never writes them, keeps their references alive, and goes on with copies of the
+  live builders, the only values changed in place.
 - OSR is part of the first version: a static choice (functions with loops compiled at once) gained 4% on a small script and
   made the CLI fixture slower than the JIT.
 - No per-function trampolines: compiled code reaches a function without code through `rt_call_cold`. The roots of a mixed

@@ -90,6 +90,9 @@ Under the tier, `--stats` allocation sites and devtrace counters do not count in
 #1519 (feature/1518): the tier is the default at 50,5000, hot code is made on a worker while the interpreter goes on.
 Non-PGO, JIT from the start / tier, cold ms: hello 4.47 / 3.46, CLI 33.1 / 5.81, sum 6.79 / 3.67, n = 100 000 5.37 / 5.88,
 08-roles 16.7 / 17.4, 06 and 04 level, the other ladder programs 4-20% faster; warm -2.8%..+2.1%, instructions level or fewer.
+Steady speed of loops that run once (micro programs, all of them such loops): some were 12-146% slower when entered from the
+interpreter (no small-int version, constants unknown). Fixed both; `lang.match` (+8%, 0.4 ns) and `lang.byte` (+5%, 0.15 ns)
+remain, register allocation. Measured by `steady_all.py` (one binary, `SPARROW_CORE_TIER=0` against the default).
 Benchmarks: okkama-work/tier-prototype (`ab.py`, `steady.py`, `instr.py`).
 
 ## Research: a tiny script against Perl (2026-12-15) — no code changed

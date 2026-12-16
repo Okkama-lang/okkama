@@ -177,22 +177,51 @@ pub(super) fn has_safepoints(source: &Function) -> bool {
     })
 }
 
+/// #1519: may a small-int version of `function` be entered at loop header `pc` with the registers of an interpreted
+/// activation? Its builders are copied there, so each must be held by one register.
+pub(super) fn loop_entry(loaded: &Loaded, function: usize, pc: usize) -> bool {
+    let source = &loaded.program.functions[function];
+    let Some(live) = live_at(source, pc) else { return false };
+    let builders = builders(loaded, function);
+    !live.iter().zip(&builders).any(|(live, builder)| *live && builder.is_some()) || linear(source, &builders)
+}
+
+/// The registers of `source` live at instruction `pc`.
+pub(super) fn live_at(source: &Function, pc: usize) -> Option<Vec<bool>> {
+    let live = okkama_sparrow::live_sets(source)?;
+    Some((0..source.registers.len()).map(|register| live[pc][register / 64] >> (register % 64) & 1 != 0).collect())
+}
+
+/// Per register, whether it holds a builder, and then whether of elements without pointers.
+fn builders(loaded: &Loaded, function: usize) -> Vec<Option<bool>> {
+    loaded.program.functions[function]
+        .registers
+        .iter()
+        .map(|&ty| match loaded.program.ty(ty) {
+            Some(Type::Builder(element)) => Some(Kind::of(&loaded.program, *element) != Kind::Ref),
+            _ => None,
+        })
+        .collect()
+}
+
 /// #1527: the registers of `function` whose builder's length, capacity and buffer a small-int version may keep in
 /// machine registers while it is filled (a length read back from memory makes every push wait for the one before).
 /// Those that hold elements without pointers, so that the collector misses nothing in a builder whose length in memory
 /// is behind; and only when no builder is used again after the push, the move or the finish that took it.
 pub(super) fn kept_builders(loaded: &Loaded, function: usize) -> Vec<bool> {
     let source = &loaded.program.functions[function];
-    let builder = |register: Register| match loaded.program.ty(source.registers[register.0 as usize]) {
-        Some(Type::Builder(element)) => Some(Kind::of(&loaded.program, *element) != Kind::Ref),
-        _ => None,
-    };
-    let registers: Vec<Option<bool>> = (0..source.registers.len() as u32).map(|register| builder(Register(register))).collect();
-    let none = Vec::new();
-    if !registers.contains(&Some(true)) {
-        return none;
+    let registers = builders(loaded, function);
+    if registers.contains(&Some(true)) && linear(source, &registers) {
+        registers.into_iter().map(|kept| kept == Some(true)).collect()
+    } else {
+        Vec::new()
     }
-    let Some(live) = okkama_sparrow::live_sets(source) else { return none };
+}
+
+/// Is no builder of `source` (`registers` says which hold one) used again after the push, the move or the finish that
+/// took it?
+fn linear(source: &Function, registers: &[Option<bool>]) -> bool {
+    let Some(live) = okkama_sparrow::live_sets(source) else { return false };
     let lives = |pc: usize, register: Register| live[pc][register.0 as usize / 64] >> (register.0 % 64) & 1 != 0;
     let is_builder = |register: &Register| registers[register.0 as usize].is_some();
     let moved = |target: &Target| {
@@ -202,7 +231,7 @@ pub(super) fn kept_builders(loaded: &Loaded, function: usize) -> Vec<bool> {
                     && (!lives(target.pc as usize, *from) || target.moves.iter().any(|(dst, _)| dst == from)))
         })
     };
-    let linear = source.code.iter().enumerate().all(|(pc, instruction)| {
+    source.code.iter().enumerate().all(|(pc, instruction)| {
         let taken = |from: &Register, dst: &Register| from == dst || !lives(pc + 1, *from);
         match instruction {
             I::BuilderPush { dst, builder, value } => !is_builder(value) && taken(builder, &dst.0),
@@ -218,6 +247,5 @@ pub(super) fn kept_builders(loaded: &Loaded, function: usize) -> Vec<bool> {
                 fine
             }
         }
-    });
-    if linear { registers.into_iter().map(|kept| kept == Some(true)).collect() } else { none }
+    })
 }

@@ -1969,10 +1969,11 @@ mod layout_tests {
     }
 
     // #1404: +8 (5944 → 5952, 6296 → 6304) for the `dev_call` helper's id in `Helpers` (Phase A's jit-calls entries).
+    // #1519: +8 for the `builder_copy` helper's id.
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_COLD: usize = 5952;
+    const PINNED_COLD: usize = 5960;
     #[cfg(all(feature = "jit", feature = "host", target_os = "macos", target_arch = "aarch64"))]
-    const PINNED_SIZE: usize = 6304;
+    const PINNED_SIZE: usize = 6312;
 }
 
 #[cfg(test)]
