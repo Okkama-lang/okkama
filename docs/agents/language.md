@@ -685,7 +685,11 @@ arguments only.
 
 - It captures the **values** it uses, as a snapshot, and `self` when it reads
   a field. Rebinding a captured name inside it is an error.
-- It cannot be `async` or variadic, take defaults or recurse by name;
+- `async (value is int) is int { … }` is an async one (0.9): its body may
+  `await`, its type is `async (int) is int`, a call gives a lazy `Future`
+  (3.10). It cannot capture a `Cell`. A synchronous and an async action never
+  convert into each other.
+- It cannot be variadic, take defaults or recurse by name;
   `next`/`last` cannot leave a loop around it.
 - Action types are exact (no variance) and never go into `any`. Two action
   values are equal only when they are the same value.
@@ -1687,7 +1691,7 @@ postfix     = primary { "." name | "::" name | "[" expression "]" [ "else" fallb
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
 primary     = literal | NAME | "self" | "(" expression ")"
-            | "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
+            | [ "async" ] "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
             | "[" [ expression { "," expression } ] "]"
             | "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } "]"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;

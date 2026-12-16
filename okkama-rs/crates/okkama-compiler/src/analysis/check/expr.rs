@@ -266,10 +266,11 @@ impl Checker<'_, '_> {
             ast::ExprKind::Await { value } => self.await_expr(value, want, span),
             ast::ExprKind::Spawn { call } => self.spawn(call, span),
             ast::ExprKind::AnonymousAction {
+                is_async,
                 params,
                 result,
                 body,
-            } => self.closure(params, result, body, span),
+            } => self.closure(*is_async, params, result, body, span),
             ast::ExprKind::StreamWrite { sink, source, .. } => {
                 self.stream_write(sink, source, span)
             }

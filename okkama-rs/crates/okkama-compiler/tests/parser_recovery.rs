@@ -179,10 +179,10 @@ fn damaged_input_always_terminates() {
     }
 }
 
-/// An async anonymous action is one error at `async`; the statement is
-/// skipped past its braces and the next declarations parse (#323).
+/// A wrong async anonymous action is one error; the statement is skipped
+/// past its braces and the next declarations parse (#323, #1499).
 #[test]
-fn an_async_anonymous_action_costs_one_error() {
+fn a_wrong_async_anonymous_action_costs_one_error() {
     let text = format!(
         "{MODULE}
 object Clean {{
@@ -190,7 +190,7 @@ object Clean {{
 }}
 
 async main() is int {{
-    let later = async () is int {{ 1; }};
+    let later = async () is ^int {{ 1; }};
     let fine = 2;
     0;
 }}
@@ -201,6 +201,6 @@ object Later {{
 "
     );
     let (kept, errors) = recover(&text);
-    assert_eq!(errors, ["8: Anonymous actions cannot be async; declare a named async action instead."]);
+    assert_eq!(errors, ["8: Anonymous actions cannot declare successor results."]);
     assert_eq!(kept, ["Clean", "Later"]);
 }

@@ -21,6 +21,10 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   A chain may be longer (`low <= a < b <= high`), each operand is evaluated once, and nothing after the first false
   comparison is. It goes one way: `a < b > c` is a syntax error. Objects that do `Comparing` chain too. It was a type
   error before (`Operator < cannot be applied to bool and int`).
+- **Anonymous actions may be async (#1499).** `async (id is int) is string { prefix + await table.fetch(id); }` is a value
+  of type `async (int) is string`. It captures what its body uses, as a synchronous one does, and goes wherever a bound
+  async action went: to a retry policy, a transaction, `spawn`. Each call gives a lazy `Future` of its own. It cannot
+  capture a `Cell`, and a synchronous and an async action do not convert into each other. It was a syntax error before.
 - **An error thrown in a worker process keeps its type (#1507).** `await` of a `spawn` of a synchronous action throws the
   error the action threw, with its payload, so `catch e is Refused` and `catch e is Error` take it. It used to be a runtime
   failure with the error's text, which no `catch` takes. A worker that panics, hits a runtime failure or dies now throws a

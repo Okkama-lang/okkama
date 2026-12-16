@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1499 — feature/1499 (2026-12-16; on feature/1507, 0.9)
+
+Async anonymous actions: parser, formatter, printer (`is_async`), checker, lowering. No engine change. Cases
+`L08.anonymous.async`, `L08.anonymous.await-in-sync-rejected` (and control) replace `L03.anonymous.async-rejected`.
+Bible 18.7, 20.11, A.4; Book 18.5. `examples/bible` copied again from the Bible (it lagged by 17 files).
+Next: #1534 (folder import).
+
 ## #1507 — feature/1507 (2026-12-16; on feature/wave-1216, 0.9)
 
 Typed failures of process workers: `worker_wire.rs` writes and reads the reply, `Runtime::run_to_stop` gives the failure

@@ -16276,11 +16276,11 @@ exactly that ability and no other. This is the object-capability pattern of
 Miller's thesis, where a reference is the only way to an effect [[Miller 2006](#ref-miller2006)];
 in Okkama a closure is one more kind of reference.
 
-### Behaviour that waits needs an object
+### Behaviour that waits says `async`
 
-An anonymous action is always synchronous. It cannot be declared `async`
-(since 0.4.2 the parser says so at the `async`, #323), and an `await` inside
-it is rejected even when the closure is created inside an async action:
+An anonymous action is synchronous unless it says otherwise, and an `await`
+inside a synchronous one is rejected even when the closure is created inside
+an async action:
 
 ```typescript okkama
 module bible/closure_await_rejected v1.0.0;
@@ -16304,9 +16304,59 @@ The compiler answers:
 ```
 
 The closure is an action of its own, and a synchronous one, so the `await`
-has no async action around it. Behaviour that has to wait is therefore
-passed through a named async action, either on an object doing a role or as
-an async bound-action value (Section 18.5). Anonymous closures stay synchronous:
+has no async action around it. Written `async () is int { … }`, the same
+closure may wait (since 0.9, #1499):
+
+```typescript okkama
+module bible/closure_waits v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Table {
+    Table();
+
+    async fetch(id is int) is string {
+        "item " + id.string();
+    }
+}
+
+object Loader {
+    has source is async (int) is string;
+
+    Loader(:source);
+
+    async load(id is int) is string {
+        "[" + await source(id) + "]";
+    }
+}
+
+async main() is int {
+    let table = Table();
+    let prefix = "#";
+    let loader = Loader(source: async (id is int) is string {
+        prefix + await table.fetch(id);
+    });
+    Stdout().writeln(await loader.load(7));
+    0;
+}
+```
+
+Output:
+
+```text
+[#item 7]
+```
+
+Its type carries the word too: `async (int) is string`. That is the type a
+bound async action has (Section 18.5), so `Loader` takes a closure here and
+could take `table.fetch` just as well. A call gives a `Future`, and the body
+starts when something awaits it (Chapter 20). Capturing follows the rules of
+Section 18.2 with one addition: an async closure cannot capture a `Cell`,
+because a cell stays in synchronous code (Chapter 13).
+
+The two kinds do not convert into each other. Where `() is int` is wanted, an
+`async () is int` is a type error, and the other way round. A synchronous
+closure remains welcome in async code:
 
 ```typescript okkama
 module bible/closure_async v1.0.0;
@@ -16344,19 +16394,19 @@ Output:
 #item 7
 ```
 
-`Loader` takes both kinds. Its source is a `Fetching`, a role with an async
+This `Loader` takes a role and a closure. Its source is a `Fetching`, with an async
 `fetch`; its label is a plain `(string) is string`. In `load` the closure
 runs after the `await`, with the immutable string `prefix` it captured in
 `main`. That string stays the same during the wait. A closure capturing an
 `Atomic` or a resource still needs to account for changes made through that
 shared authority by other tasks.
 
-Explicit `await` belongs to a named async action or an `async destroy`;
-scope exit can also wait implicitly for async cleanup (Chapter 20).
-A type such as `(int) is int` promises that calling the value does not
-suspend. Kotlin draws the same line in its types with `suspend`
-function types, and JavaScript with `async` functions, but both also allow
-anonymous functions that suspend; Okkama does not.
+Explicit `await` belongs to an async action, named or anonymous, or to an
+`async destroy`; scope exit can also wait implicitly for async cleanup
+(Chapter 20). A type such as `(int) is int` promises that calling the value
+does not suspend. Kotlin draws the same line with `suspend` function types.
+JavaScript has `async` arrow functions, but nothing at the call says whether
+the function passed in is one of them.
 
 ## 18.8 Resources and failure reports
 
@@ -16470,9 +16520,8 @@ signature, and nothing converts it to a role or to a wider function type.
   values" (issue #958).
 - **No currying or partial application.** `make_adder` has to be written
   out.
-- **No async anonymous actions.** An action that awaits must be a named
-  `async` action. It travels as a bound action of type `async (…) is R`
-  (Section 18.5) or as an object that does a role.
+- **No conversion between synchronous and async actions.** `() is R` and
+  `async () is R` are different types (Section 18.7).
 - **No `any`, no native ABI, no conversion to a role.**
 
 ## 18.12 What this design costs
@@ -19694,35 +19743,84 @@ that object's fields. The attempt number is an argument because the endpoint
 is immutable and has nowhere to count. One `Retry` value serves both
 endpoints.
 
-Anonymous actions cannot be async:
+An anonymous action may be async too (since 0.9, #1499), and what the work
+needs is then captured on the spot:
 
 ```typescript okkama
-module bible/closure v1.0.0;
+module bible/async_closure v1.0.0;
 
+import "async/event" take Event;
 import "io/stdout" take Stdout;
 
+enum Busy is Error = (at(attempt is int));
+
+object Retry<T> {
+    has work is async (int) is T;
+    has attempts is int;
+
+    Retry(:work, :attempts);
+
+    async run(attempt is int = 1) is T {
+        try {
+            await work(attempt);
+        }
+        catch e is Busy {
+            throw e if attempt == attempts;
+            await self.run(attempt + 1);
+        };
+    }
+}
+
 async main() is int {
-    let base = 41;
-    let work is async () is int = async () is int { base + 1; };
-    Stdout().writeln((await work()).string());
+    let out = Stdout();
+    let user = "ann";
+    let retry = Retry(
+        work: async (attempt is int) is string {
+            throw Busy.at(attempt) if attempt < 3;
+            user + " after " + attempt.string();
+        },
+        attempts: 3,
+    );
+    out.writeln(await retry.run());
+
+    let opened = Event();
+    let greet = async (name is string) is string {
+        out.writeln("waiting: " + name);
+        await opened.wait();
+        "hello, " + name;
+    };
+    let first = spawn greet("bob");
+    let second = greet("eve");
+    out.writeln("called twice");
+    opened.set();
+    out.writeln(await first);
+    out.writeln(await second);
     0;
 }
 ```
 
-The compiler answers:
+Output:
 
 ```text
-20-async-closure-rejected.ok:7:35: syntax error at "async": Anonymous actions cannot be async; declare a named async action instead.
-  |
-7 |     let work is async () is int = async () is int { base + 1; };
-  |                                   ^^^^^
+ann after 3
+waiting: bob
+called twice
+hello, bob
+waiting: eve
+hello, eve
 ```
 
-The compiler names the way out: a named async action. A small object with one
-async action takes the place of an async closure, and its fields are what
-the closure would have captured, written down where a reader sees them. A
-synchronous anonymous action may still be passed to async code and called
-there; only its body cannot suspend.
+`greet` is a value; calling it starts nothing. Each call makes a future of its
+own with its own run of the body, and that run begins at the first `await` or
+at `spawn`, as with a named async action. Two runs of one closure may overlap:
+they share the captured values, which are immutable, and have separate
+locals. Cancelling a run unwinds the closure's body, with its `defer` and
+`destroy`, and an error thrown in the body comes out of the `await` with its
+type. When the behaviour has a name in the domain, a named object still reads
+better (Section 18.7).
+
+The blocks of `map`, `for` and other operations on collections are not
+anonymous actions, and this section changes nothing about them.
 
 ### Time in tests
 
@@ -27480,7 +27578,7 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
@@ -27489,8 +27587,10 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 - A `(` starts an anonymous action when it is followed by `)` or by
   `name is` / `a, b is`; otherwise it is a grouping.
-- Anonymous actions cannot be `async`, variadic or successors, and their
-  parameters take no defaults (a syntax error, #958).
+- `async` right before such a `(` makes the action async (#1499); before any
+  other `(` it is an ordinary name.
+- Anonymous actions cannot be variadic or successors, and their parameters
+  take no defaults (a syntax error, #958).
 - A range inside an array literal is spread: `[0, 1..=3, 9]` holds five
   numbers.
 - Casts such as `int(x)`, `float(n)` and `byte(n)` are ordinary calls;
@@ -28435,8 +28535,8 @@ becomes the owner and destroys the object when it returns, unless it returns
 it (§11.5).
 
 **anonymous action** — An action written in place as a value,
-`(value is int) is int { value * 2; }`. It captures values, not variables,
-and cannot be async (§18.1).
+`(value is int) is int { value * 2; }`. It captures values, not variables
+(§18.1), and may be async (§18.7).
 
 **any** — An opaque common type for admissible values (excluding direct
 action values, futures, caps and native handles). A value put into `any`

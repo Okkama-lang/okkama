@@ -755,13 +755,18 @@ fn lower_worker_bind(
 fn lower_closure(ctx: &mut Ctx<'_, '_>, symbol: String, index: usize) -> Result<ir::Function> {
     let task = ctx.closures[index].clone();
     let span = task.body.span;
+    // #1499: the value's type answers with the Future; the body returns what the Future holds.
+    let result = match &task.sig.result {
+        ResultType::Value(Type::Future(result)) if task.body.is_async => (**result).clone(),
+        result => result.clone(),
+    };
     let mut lowerer = lowerer_for(
         ctx,
         task.body,
         task.env.clone(),
         Kind::Method,
         task.object,
-        task.sig.result.clone(),
+        result,
     );
     if task.self_capture {
         let object = task.object.expect("a self capture has an object");
@@ -787,10 +792,13 @@ fn lower_closure(ctx: &mut Ctx<'_, '_>, symbol: String, index: usize) -> Result<
     lowerer.open_root(span);
     lowerer.body_block()?;
     let captures = usize::from(task.self_capture) + task.captures.len();
-    let attrs = vec![ir::Attr::Lambda {
+    let mut attrs = vec![ir::Attr::Lambda {
         captures,
         owner: task.object,
     }];
+    if task.body.is_async {
+        attrs.push(ir::Attr::Async);
+    }
     finish(lowerer, symbol, attrs, span)
 }
 

@@ -439,7 +439,7 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
@@ -448,8 +448,10 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 - `(` начинает анонимное действие, если за ней идёт `)` либо `name is` /
   `a, b is`; иначе это группировка.
-- Анонимное действие не может быть `async`, вариативным или преемником, и
-  у его параметров нет умолчаний (синтаксическая ошибка, #958).
+- `async` прямо перед такой `(` делает действие асинхронным (#1499); перед
+  любой другой `(` это обычное имя.
+- Анонимное действие не может быть вариативным или преемником, и у его
+  параметров нет умолчаний (синтаксическая ошибка, #958).
 - Диапазон внутри литерала массива разворачивается: в `[0, 1..=3, 9]` пять
   чисел.
 - Приведения `int(x)`, `float(n)`, `byte(n)` — обычные вызовы; `@int(…)` —

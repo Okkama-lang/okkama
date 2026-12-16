@@ -763,11 +763,12 @@ impl Parser<'_> {
                 self.if_expression(start)
             }
             TokenKind::Match => self.match_expression(start),
-            // `async` before an anonymous action signature: the action would
-            // read as a call of a name `async` and fail later, at `is` (#323).
-            TokenKind::Async if self.starts_anonymous_action(self.pos + 1) => Err(self.error_here(
-                "Anonymous actions cannot be async; declare a named async action instead.",
-            )),
+            // Only before an anonymous action's signature: elsewhere `async(` is a call of a name (#323, #1499).
+            TokenKind::Async if self.starts_anonymous_action(self.pos + 1) => {
+                self.advance();
+                self.advance();
+                self.anonymous_action(start, true)
+            }
             // `Name<…>` is a type with arguments when what follows `<` parses
             // as type arguments closed by `>`; otherwise `<` compares, as it
             // does for a constant (`LIMIT < x`) and for a binding of any case
@@ -927,7 +928,7 @@ impl Parser<'_> {
             || self.nth(1).kind == TokenKind::Is
             || Self::group_ends_in_is(&self.tokens, self.pos)
         {
-            return self.anonymous_action(start);
+            return self.anonymous_action(start, false);
         }
         let inner = self.expression()?;
         let close = self.consume(TokenKind::RightParen, "Expect \")\" after expression.")?;
@@ -956,7 +957,7 @@ impl Parser<'_> {
     }
 
     /// After `(`: `params? ")" "is" result block`.
-    fn anonymous_action(&mut self, start: Span) -> PResult<Expr> {
+    fn anonymous_action(&mut self, start: Span, is_async: bool) -> PResult<Expr> {
         let mut params = Vec::new();
         if !self.check(TokenKind::RightParen) {
             'params: loop {
@@ -1017,6 +1018,7 @@ impl Parser<'_> {
         Ok(Expr {
             span: start.to(body.span),
             kind: ExprKind::AnonymousAction {
+                is_async,
                 params,
                 result,
                 body,

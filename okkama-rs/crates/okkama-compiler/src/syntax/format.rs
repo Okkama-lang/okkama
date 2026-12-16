@@ -1647,10 +1647,14 @@ impl<'s> Printer<'s> {
                 self.word("...");
             }
             ExprKind::AnonymousAction {
+                is_async,
                 params,
                 result,
                 body,
             } => {
+                if *is_async {
+                    self.word("async ");
+                }
                 self.params(params, body.span.start);
                 self.header_comments(match result {
                     ActionResult::Void(span) => span.start,

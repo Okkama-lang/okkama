@@ -1183,6 +1183,7 @@ Program
             name: callback
             type: (none)
             value: AnonymousAction
+              is_async: false
               params:
                 - Param
                   name: value
@@ -1212,6 +1213,7 @@ Program
             name: maker
             type: (none)
             value: AnonymousAction
+              is_async: false
               params: []
               result: ActionType
                 async: false
@@ -1226,6 +1228,7 @@ Program
                 statements:
                   - ExpressionStatement
                     expression: AnonymousAction
+                      is_async: false
                       params:
                         - Param
                           name: x
@@ -1243,6 +1246,36 @@ Program
                             expression: NameExpression
                               name: x
                             condition: (none)
+                    condition: (none)
+          - LetStatement
+            name: waiter
+            type: ActionType
+              async: true
+              params:
+                - NamedType
+                  path: [int]
+                  args: []
+              result: NamedType
+                path: [int]
+                args: []
+            value: AnonymousAction
+              is_async: true
+              params:
+                - Param
+                  name: x
+                  variadic: false
+                  type: NamedType
+                    path: [int]
+                    args: []
+                  default: (none)
+              result: NamedType
+                path: [int]
+                args: []
+              body: Block
+                statements:
+                  - ExpressionStatement
+                    expression: NameExpression
+                      name: x
                     condition: (none)
           - LetStatement
             name: chosen
