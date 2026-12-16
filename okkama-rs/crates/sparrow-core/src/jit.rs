@@ -759,6 +759,16 @@ fn promote(runtime: &mut Runtime, function: usize, entry: Entry) -> Result<Promo
             }
         };
     }
+    // Its callees first: code made while a callee has none reaches it through the helper for good, so what the worker
+    // is making is waited for, and the calls are as direct as when nothing is made behind.
+    let mut waiting = false;
+    for callee in callees_behind(runtime, function) {
+        waiting |= matches!(promote(runtime, callee, Entry::Body), Ok(Promotion::Later));
+    }
+    if waiting {
+        okkama_devtrace::count!("jit", "tier: promotions put off for a callee");
+        return Ok(Promotion::Later);
+    }
     let version = if entry == Entry::Body { first_version(runtime, function) } else { Version::Ordinary };
     match emit_unit(runtime, function, entry, version)? {
         Emitted::Published(address) => Ok(Promotion::Code(address)),
@@ -768,6 +778,36 @@ fn promote(runtime: &mut Runtime, function: usize, entry: Entry) -> Result<Promo
             Ok(Promotion::Later)
         }
     }
+}
+
+/// #1519: the functions whose code a worker is making that `function` calls statically, itself or in a callee that may be
+/// inlined in it.
+fn callees_behind(runtime: &Runtime, function: usize) -> Vec<usize> {
+    let promoting = &runtime.jit.cold.promoting;
+    let mut behind = Vec::new();
+    if promoting.is_empty() {
+        return behind;
+    }
+    let functions = &runtime.loaded.program.functions;
+    let mut look = |caller: usize, inlined: &mut Vec<usize>| {
+        for instruction in &functions[caller].code {
+            if let I::Call { function: callee, .. } = instruction {
+                let callee = callee.0 as usize;
+                if callee != function && promoting.contains(&(callee, Entry::Body)) && !behind.contains(&callee) {
+                    behind.push(callee);
+                }
+                if inline_candidate(&functions[callee]) && !inlined.contains(&callee) {
+                    inlined.push(callee);
+                }
+            }
+        }
+    };
+    let mut inlined = Vec::new();
+    look(function, &mut inlined);
+    for callee in inlined {
+        look(callee, &mut Vec::new());
+    }
+    behind
 }
 
 /// #1519: the code of an entry a worker is making, needed now: waited for (made here when no worker has started).

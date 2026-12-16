@@ -506,7 +506,9 @@ the session's memory; older rulings live in the commits and tickets named.
   1000..20000 turns differ by a few percent on the ladder.
 - Hot code is made behind (#1519): the VM thread emits the unit, a worker runs Cranelift, the interpreter goes on, and a
   later call or back edge installs it (`promote`, `finish_promotion`). Code needed at once (an async body with a loop, a
-  small-int loop, `compile`) is waited for. Under a budget, polling or a session the VM thread makes it.
+  small-int loop, `compile`) is waited for. A hot function is emitted only when no callee of it is being made
+  (`callees_behind`): its calls are then direct, and how fast the code is does not depend on the worker's timing (11-ownership
+  ran 7% slower without it). Under a budget, polling or a session the VM thread makes it.
 - A run that reports on compiled code (`--stats`, a dump, `SPARROW_CORE_PROFILE_COMPILE`, `OKKAMA_DEV`) compiles all of
   it unless the switch says otherwise: interpreted code is not in those reports.
 - `cargo test` sets `SPARROW_CORE_TIER=0` (`.cargo/config.toml`): the suites run most code once and would test the
