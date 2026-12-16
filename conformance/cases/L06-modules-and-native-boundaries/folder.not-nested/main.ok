@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+import "shop/*";
+
+main() is int {
+    let far = shop.Far();
+    0;
+}

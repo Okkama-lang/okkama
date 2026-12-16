@@ -16,8 +16,10 @@
 //!
 //! On a terminal, input is line-edited (arrows, history in `~/.okkama_history`). Without one, stdin is read line
 //! by line and nothing but the program's output goes to stdout.
-use super::{lower_source, pinned_icu};
+use super::pinned_icu;
 use okkama_compiler::codegen;
+use okkama_compiler::commands;
+use okkama_compiler::lowering::ModuleLoader;
 use okkama_compiler::source::SourceFile;
 use okkama_compiler::syntax::{self, ParseOptions, ast};
 use sparrow_core::program::Loaded;
@@ -286,7 +288,7 @@ impl Session {
 
     /// The first line of an input file: the module and the imports (each file keeps its own).
     fn header(&self) -> String {
-        let mut header = String::from("module repl v1.0.0;");
+        let mut header = String::from("module repl;");
         for import in &self.imports {
             header.push(' ');
             header.push_str(import);
@@ -298,7 +300,7 @@ impl Session {
     /// error nothing changes: the published program and the runtime stay as they were.
     fn load(&mut self, input: Option<&str>) -> Result<(), String> {
         let mut decls = String::from(
-            "module repl v1.0.0;\nimport \"debug/dumper\" as repl_dumper;\nimport \"io/stdout\" as repl_io;\n",
+            "module repl;\nimport \"debug/dumper\" as repl_dumper;\nimport \"io/stdout\" as repl_io;\n",
         );
         for import in &self.imports {
             decls.push_str(import);
@@ -321,9 +323,25 @@ impl Session {
         if let Some(input) = input {
             sources.push(SourceFile::new(INPUT, input).map_err(|error| format!("{error}\n"))?);
         }
-        let (module, _) = lower_source(&sources, false).map_err(|outcome| shift_input_lines(&outcome.stderr))?;
+        let files = std::rc::Rc::default();
+        let mut kin = |tests| {
+            let mut loader = crate::loader(tests);
+            loader.files = Some(std::rc::Rc::clone(&files));
+            loader
+        };
+        let (module, _) = commands::lower(&sources, false, &mut kin).map_err(|report| shift_input_lines(&crate::report_failure(report).stderr))?;
         let fresh = codegen::sparrow::generate(&module).map_err(|error| format!("okkama: {error}\n"))?;
-        let origins = type_origins(&module);
+        let mut origins = type_origins(&module);
+        // A module is imported by its file, which need not be where its name says: `app/shop/item` of a project is
+        // the file `shop/item.ok` (#1538).
+        let mut loader = crate::loader(false);
+        for path in origins.values_mut() {
+            let files = files.borrow();
+            let Some(file) = files.get(path) else { continue };
+            if loader.resolve(path, "<repl>").ok().flatten().as_ref() != Some(file) {
+                *path = file.strip_suffix(".ok").unwrap_or(file).to_string();
+            }
+        }
         let published_sites = self.runtime.as_ref().map_or(0, |runtime| runtime.loaded.program.unimplemented.len());
         // A new input file can put another stub at a previous cell's file/line.
         let input_sites: Vec<_> = fresh.unimplemented.iter().filter(|site| site.file == INPUT).cloned().collect();
@@ -542,7 +560,7 @@ struct Shape {
 impl Shape {
     /// `None`: the input does not parse (the cell's compilation reports it).
     fn of(body: &str) -> Option<Self> {
-        let prefix = "module repl v1.0.0;\nmain() is int {\n";
+        let prefix = "module repl;\nmain() is int {\n";
         let source = SourceFile::new("<shape>", format!("{prefix}{body}\n}}\n")).ok()?;
         let program = syntax::parse(&source, &ParseOptions::default()).ok()?;
         let Some(ast::Item::Action(main)) = program.items.first() else {

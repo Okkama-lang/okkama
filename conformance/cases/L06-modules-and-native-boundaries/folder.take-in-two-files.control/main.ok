@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+import "shop/money" take Label;
+
+main() is int {
+    let label = Label();
+    0;
+}

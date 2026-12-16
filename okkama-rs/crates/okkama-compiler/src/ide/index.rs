@@ -13,6 +13,7 @@ use super::{
 use crate::analysis::registry::{CtorShape, Registry, TypeRef};
 use crate::analysis::thir::{self, Body, BodyOwner, Callee, ExprKind, StmtKind};
 use crate::analysis::ty::{EnumId, ObjectId, RoleId, Ty};
+use crate::lowering::NameKind;
 use crate::source::{SourceFile, Span};
 use crate::syntax::{ast, lexer, token::TokenKind};
 
@@ -57,6 +58,7 @@ pub fn build(registry: &Registry<'_>, bodies: &[Body], files: &[SourceFile], roo
     builder.declarations();
     builder.tokens();
     let globals = builder.globals();
+    builder.folders(loader);
     Index {
         diagnostics,
         symbols: builder.symbols,
@@ -499,27 +501,67 @@ impl<'r, 'a> Builder<'r, 'a> {
             }
         }
         for (alias, namespace) in &module.namespaces {
-            let names = self.module_names(namespace.module, namespace.only.as_ref());
+            // A folder's names are `folders`' (#1534): the modules here are only those the file uses.
+            let names = namespace.modules.iter().flat_map(|file| self.module_names(*file, namespace.only.as_ref())).collect();
             self.members.insert(format!("namespace:{alias}"), names);
             out.push(Completion {
                 label: alias.clone(),
                 kind: CompletionKind::Module,
-                detail: format!(
-                    "import \"{}\"",
-                    self.registry.modules[namespace.module].name
-                ),
-                documentation: self.docs.modules[namespace.module].overview.as_ref().map(|overview| overview.markdown()).unwrap_or_default(),
+                detail: match &namespace.folder {
+                    Some(folder) => format!("import \"{folder}\""),
+                    None => format!("import \"{}\"", self.registry.modules[namespace.modules[0]].name),
+                },
+                documentation: match (&namespace.folder, &namespace.modules[..]) {
+                    (None, [file]) => self.docs.modules[*file].overview.as_ref().map(|overview| overview.markdown()).unwrap_or_default(),
+                    _ => String::new(),
+                },
                 insert: alias.clone(),
                 snippet: false,
             });
         }
-        for (dependency, import) in &module.imports {
+        for (dependency, import) in module.imports.iter().filter(|(_, import)| import.folder().is_none()) {
             let names = self.module_names(*dependency, None);
             self.members
                 .insert(format!("module:{}", import.path.literal.value), names);
         }
         out.sort_by(|a, b| a.label.cmp(&b.label));
         out
+    }
+
+    /// The names of each imported folder (#1534): those the file uses as the analysis has them, the others from the
+    /// tokens of their files, which nothing has parsed.
+    fn folders(&mut self, loader: &mut dyn crate::lowering::ModuleLoader) {
+        let module = &self.registry.modules[self.root];
+        for import in &module.program.imports {
+            let Some(folder) = import.folder() else { continue };
+            let used = module.imports.iter().filter(|(_, from)| std::ptr::eq(*from, import));
+            let mut names: Vec<Completion> = used.flat_map(|(file, _)| self.module_names(*file, None)).collect();
+            for (name, kind, file) in crate::lowering::folder_names(folder, self.files[self.root].name(), loader) {
+                if names.iter().any(|known| known.label == name) {
+                    continue;
+                }
+                let (kind, what) = match kind {
+                    NameKind::Object => (CompletionKind::Object, "object"),
+                    NameKind::Role => (CompletionKind::Role, "role"),
+                    NameKind::Enum => (CompletionKind::Enum, "enum"),
+                    NameKind::Native => (CompletionKind::Function, "native action"),
+                    NameKind::Const => (CompletionKind::Variable, "const"),
+                };
+                names.push(Completion {
+                    label: name.clone(),
+                    kind,
+                    detail: format!("{what} of \"{file}\""),
+                    documentation: String::new(),
+                    insert: name,
+                    snippet: false,
+                });
+            }
+            names.sort_by(|a, b| a.label.cmp(&b.label));
+            if import.take.is_empty() {
+                self.members.insert(format!("namespace:{}", import.namespace()), names.clone());
+            }
+            self.members.insert(format!("module:{}", import.path.literal.value), names);
+        }
     }
 
     // ---- тела ----
@@ -1219,19 +1261,8 @@ impl<'r, 'a> Builder<'r, 'a> {
     fn resolve_type(&self, name: &str, qualifier: Option<&str>) -> Option<TypeRef> {
         let module = &self.registry.modules[self.root];
         if let Some(alias) = qualifier
-            && let Some(namespace) = module.namespaces.get(alias) {
-                if self.registry.modules[namespace.module].hidden.contains(name) {
-                    return None;
-                }
-                if let Some(only) = &namespace.only
-                    && !only.iter().any(|taken| taken == name) {
-                        return None;
-                    }
-                return self.registry.modules[namespace.module]
-                    .own
-                    .types
-                    .get(name)
-                    .copied();
+            && module.namespaces.contains_key(alias) {
+                return self.registry.find_qualified(self.root, alias, name);
             }
         if !name.starts_with(|ch: char| ch.is_ascii_uppercase()) {
             return None;

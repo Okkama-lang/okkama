@@ -1,0 +1,9 @@
+module shop/deep/far v1.0.0;
+
+object Far {
+    Far();
+
+    text() is string {
+        "far";
+    }
+}

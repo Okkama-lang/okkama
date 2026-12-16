@@ -7,8 +7,9 @@
 //! Perl. Связанная программа становится одним модулем OIR: объявления
 //! импортированных модулей квалифицированы (`io.stdout::Stdout`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::folders::Folders;
 use super::{LinkError, LoweringError};
 use crate::analysis::SourceModule;
 use crate::source::SourceFile;
@@ -47,6 +48,18 @@ pub trait ModuleLoader {
     /// Загрузчик без отдельного поиска std ищет его, как обычный импорт.
     fn load_std(&mut self, path: &str, importer: &str) -> Result<Option<LoadedModule>, String> {
         self.load(path, importer)
+    }
+
+    /// The files directly in `folder` as `importer` sees them (#1534), by name without `.ok`, each with the id that
+    /// [`Self::resolve`] gives for `folder/name`: those of every directory an exact import would look in, the first
+    /// one of a name, without the importer itself. `None`: no such directory has the folder.
+    fn folder(&mut self, _folder: &str, _importer: &str) -> Option<BTreeMap<String, String>> {
+        None
+    }
+
+    /// The text of the file with id `id` (as [`Self::resolve`] gives it), unparsed; `None` when it cannot be read.
+    fn read(&mut self, _id: &str) -> Option<String> {
+        None
     }
 
     /// Разрешён ли импорт `path` из файла `importer` до поиска файла
@@ -94,7 +107,12 @@ pub(super) fn load_graph(
         active: Vec::new(),
         on_path: HashSet::new(),
         bytes: 0,
+        folders: Folders::default(),
+        root_ids: HashSet::new(),
     };
+    if roots.iter().any(|(program, ..)| program.imports.iter().any(|import| import.folder().is_some())) {
+        walk.root_ids = roots.iter().map(|(_, name, _)| walk.loader.identity(name)).collect();
+    }
     let mut root_imports = Vec::new();
     for (program, name, source) in roots {
         walk.unversioned(program, name, *source)?;
@@ -144,6 +162,9 @@ struct Walk<'l> {
     /// id модулей `active`: проверка цикла без линейного поиска.
     on_path: HashSet<String>,
     bytes: usize,
+    folders: Folders,
+    /// The program's own files, one module: none of them imports another through a folder (#1534).
+    root_ids: HashSet<String>,
 }
 
 /// Программа, импорты которой обходятся: файл корня или загруженный модуль.
@@ -157,6 +178,8 @@ enum Owner<'a> {
 struct Frame<'a> {
     owner: Owner<'a>,
     next: usize,
+    /// The files still to load for the folder import before `next` (#1534), the first one last.
+    files: Vec<String>,
     result: Vec<(usize, usize)>,
     /// Номер `import` в программе родителя, который привёл сюда.
     parent_import: usize,
@@ -228,12 +251,14 @@ impl Walk<'_> {
         let mut stack = vec![Frame {
             owner: Owner::Root(program, name, source),
             next: 0,
+            files: Vec::new(),
             result: Vec::new(),
             parent_import: 0,
         }];
         loop {
             let frame = stack.last_mut().expect("root frame");
-            if frame.next == frame.program().imports.len() {
+            let file = frame.files.pop();
+            if file.is_none() && frame.next == frame.program().imports.len() {
                 let done = stack.pop().expect("frame");
                 let Owner::Loaded(module) = done.owner else {
                     return Ok(done.result);
@@ -247,11 +272,15 @@ impl Walk<'_> {
                 stack.last_mut().expect("parent frame").result.push((position, done.parent_import));
                 continue;
             }
-            let index = frame.next;
-            frame.next += 1;
+            if file.is_none() {
+                frame.next += 1;
+            }
+            let index = frame.next - 1;
             let frame = stack.last().expect("frame");
             let import = &frame.program().imports[index];
-            let (path, path_span, span) = (import.path.literal.value.clone(), import.path.span, import.span);
+            let folder = if file.is_none() { import.folder().map(str::to_string) } else { None };
+            let path = file.unwrap_or_else(|| import.path.literal.value.clone());
+            let (path_span, span) = (import.path.span, import.span);
             let name = frame.name().to_string();
             let fail = |stack: &[Frame<'_>], span, message: String| LinkError::Lowering {
                 source: stack.last().expect("frame").source(),
@@ -262,6 +291,21 @@ impl Walk<'_> {
                 && let Err(message) = self.loader.check_import(&path, &name) {
                     return Err(fail(&stack, path_span, message));
                 }
+            if let Some(folder) = folder {
+                let taken = !import.take.is_empty();
+                let wanted = if taken { import.take.iter().map(|name| name.text.clone()).collect() } else { import.uses.clone() };
+                let none = HashSet::new();
+                let skip = if matches!(frame.owner, Owner::Root(..)) { &self.root_ids } else { &none };
+                let needed = self.folders.needed(&folder, &name, &wanted, taken, skip, self.loader).map_err(LinkError::Load)?;
+                match needed {
+                    None => return Err(fail(&stack, path_span, format!("Import \"{path}\" not found: no import directory has the folder \"{folder}\""))),
+                    Some(mut files) => {
+                        files.reverse();
+                        stack.last_mut().expect("frame").files = files;
+                        continue;
+                    }
+                }
+            }
             // A module loaded already (or on the current path) is known by
             // its id before it is read and parsed again (#51).
             let resolved = match std_module {
@@ -329,6 +373,7 @@ impl Walk<'_> {
             stack.push(Frame {
                 owner: Owner::Loaded(module),
                 next: 0,
+                files: Vec::new(),
                 result: Vec::new(),
                 parent_import: index,
             });

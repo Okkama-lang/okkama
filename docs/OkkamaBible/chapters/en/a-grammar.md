@@ -128,6 +128,9 @@ import_decl = "import" STRING [ "as" LOWER_NAME ] [ "take" name { "," name } ] "
 ```
 
 A module segment may be a keyword-shaped lower-case word (`module test/more`).
+In an import path `*` stands only as the whole last part, after a folder:
+`"io/*"` (#1534). `"./*"` and `"../*"` need `as` or `take`: they give no name
+for a namespace.
 Imports must come before the first declaration ("Imports must appear before
 module declarations."). A standard-library path such as
 `std.io.stdout.Stdout()` is an ordinary expression (A.4), not an import form.

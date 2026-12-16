@@ -1159,6 +1159,9 @@ struct FileLoader {
     /// names them by their canonical path: the language server, whose names are files' URIs, and
     /// `okkama man`, whose export records them.
     base: Option<String>,
+    /// Where the modules read by this loader and its kin came from, by the module's declared name, for a caller that
+    /// asks (the REPL, #1538).
+    files: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, String>>>>,
 }
 
 impl FileLoader {
@@ -1177,6 +1180,7 @@ impl FileLoader {
             test_mode: false,
             overlay: std::collections::HashMap::new(),
             base: current_dir(),
+            files: None,
         }
     }
 
@@ -1199,6 +1203,43 @@ impl ModuleLoader for FileLoader {
 
     fn resolve_std(&mut self, path: &str, _importer: &str) -> Result<Option<String>, String> {
         Ok(locate(&format!("{path}.ok"), std::slice::from_ref(&self.stdlib)).map(|found| found.display().to_string()))
+    }
+
+    fn folder(&mut self, folder: &str, importer: &str) -> Option<std::collections::BTreeMap<String, String>> {
+        let itself = std::fs::canonicalize(importer_path(importer)).ok();
+        let mut files: Option<std::collections::BTreeMap<String, String>> = None;
+        for dir in self.search_dirs(&format!("{folder}/file"), importer) {
+            let Ok(dir) = std::fs::canonicalize(dir.join(folder)) else { continue };
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            let files = files.get_or_insert_default();
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(name) = name.to_str().and_then(|name| name.strip_suffix(".ok")) else { continue };
+                if name.is_empty() || name.starts_with('.') || files.contains_key(name) {
+                    continue;
+                }
+                // `dir` is canonical: only a link names another file.
+                let file = match entry.file_type() {
+                    Ok(kind) if kind.is_file() => entry.path(),
+                    Ok(kind) if kind.is_symlink() => match std::fs::canonicalize(entry.path()) {
+                        Ok(file) if file.is_file() => file,
+                        _ => continue,
+                    },
+                    _ => continue,
+                };
+                if itself.as_ref() != Some(&file) {
+                    files.insert(name.to_string(), file.display().to_string());
+                }
+            }
+        }
+        files
+    }
+
+    fn read(&mut self, id: &str) -> Option<String> {
+        match self.overlay.get(Path::new(id)) {
+            Some(text) => Some(text.to_string()),
+            None => std::fs::read_to_string(id).ok(),
+        }
     }
 
     /// В blade-проекте `pkg/…` — только прямые зависимости пакета, которому
@@ -1328,7 +1369,12 @@ impl FileLoader {
                 None => std::fs::read_to_string(&canonical)
                     .map_err(|error| format!("okkama: cannot read import `{name}`: {error}\n"))?,
             };
-            return commands::module(id, name, text, self.test_mode).map(Some);
+            let module = commands::module(id, name, text, self.test_mode)?;
+            if let Some(files) = &self.files {
+                let path: Vec<&str> = module.program.module.path.iter().map(|part| part.text.as_str()).collect();
+                files.borrow_mut().insert(path.join("/"), module.id.clone());
+            }
+            return Ok(Some(module));
         }
         Ok(None)
     }

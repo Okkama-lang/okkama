@@ -68,10 +68,7 @@ pub fn file_header(source: &SourceFile) -> Option<FileHeader> {
     let mut local: HashSet<&str> = declares.iter().map(String::as_str).collect();
     for import in &program.imports {
         local.extend(import.take.iter().map(|name| name.text.as_str()));
-        match &import.alias {
-            Some(alias) => local.insert(alias.text.as_str()),
-            None => local.insert(import.path.literal.value.rsplit('/').next().unwrap_or_default()),
-        };
+        local.insert(import.namespace());
     }
     let text = source.text();
     let mut needs = BTreeSet::new();

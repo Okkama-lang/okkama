@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.folder.unused-trouble",
+  "title": "trouble in a folder that the program does not touch",
+  "purpose": "A name of two files that nobody uses, and a file that does not parse, do not matter to a program that uses neither.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.FOLDER",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "shop/money.ok",
+    "shop/basket.ok",
+    "shop/deep/far.ok",
+    "shop/broken.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "12\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1534",
+    "expected_basis": "the owner's decision in the ticket: `\"DIR/*\"` gives a name exactly as the import of the one file that declares it would; only the files whose names are used are loaded"
+  },
+  "status": "mandatory"
+}

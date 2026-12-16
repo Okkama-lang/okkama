@@ -132,6 +132,26 @@
       "family": "Modules and native boundaries"
     },
     {
+      "id": "MOD.FOLDER",
+      "title": "import \"DIR/*\" is the folder as one module: it gives a name exactly as the import of the one file that declares it would",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#2",
+        "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "discrepancies": [
+        "D-008"
+      ],
+      "family": "Modules and native boundaries"
+    },
+    {
       "id": "MOD.NO-REEXPORT",
       "title": "A module's own imports are not re-exported",
       "scope": "language",

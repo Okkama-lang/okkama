@@ -1745,6 +1745,35 @@ fn blade_project_imports_resolve_from_package_roots_and_lib() {
     }
 }
 
+/// #1534: the folder of a package, a folder of the project that std has too, and a folder of std; from the source and
+/// from the bytecode. A package that is not a dependency is refused as for one file.
+#[test]
+fn folders_of_packages_the_project_and_std_are_imported() {
+    let project = blade_project("folders");
+    let write = |file: &str, text: &str| {
+        let file = project.path(file);
+        std::fs::create_dir_all(std::path::Path::new(&file).parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        file
+    };
+    write("src/io/mine.ok", "module app/io/mine;\nobject Mine { Mine(); text() is string { \"mine\"; } }\n");
+    let main = write(
+        "src/folders.ok",
+        "module app;\nimport \"io/*\";\nimport \"pkg/web/*\";\nimport \"pkg/web/*\" take Path;\n\
+         main() is int { io.Stdout().writeln(io.Mine().text(), \" \", web.Router().route(), \" \", Path().text()); 0; }\n",
+    );
+    let output = in_dir(&project.path(""), &["run", &main]);
+    assert_eq!((stdout(&output).as_str(), stderr(&output).as_str()), ("mine web+json web\n", ""));
+    let built = project.path("folders.spb");
+    let output = in_dir(&project.path(""), &["build", &main, "-o", &built]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stdout(&in_dir(&project.path(""), &["exec", &built])), "mine web+json web\n");
+
+    let undeclared = write("src/undeclared.ok", "module app;\nimport \"pkg/json/*\" take Codec;\nmain() is int { 0; }\n");
+    let text = stderr(&in_dir(&project.path(""), &["check", &undeclared]));
+    assert!(text.contains(":2:8: semantic error: \"json\" is not a dependency"), "{text}");
+}
+
 #[test]
 fn blade_project_rejects_undeclared_dependencies_and_file_versions() {
     let project = blade_project("reject");

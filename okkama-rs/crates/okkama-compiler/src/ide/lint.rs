@@ -385,20 +385,24 @@ impl Linter<'_, '_> {
             // #1336: a standard declaration a builtin form of this file rested on (`ordering` on `Comparing`)
             // is used without being named, when this import is what loads its module: no name of the import
             // is used otherwise, and no other import of the file reaches the module.
-            let imported = self.registry.modules[root]
+            // A folder (#1534) may bring several modules.
+            let mut imported: Vec<usize> = self.registry.modules[root]
                 .imports
                 .iter()
-                .find(|(_, decl)| std::ptr::eq(*decl, import))
-                .map(|(module, _)| *module);
-            let loads_it = imported.is_some_and(|module| {
-                !import.take.iter().any(|name| used.contains(name.text.as_str()))
-                    && !self.loaded_without(root, import).contains(&module)
-            });
+                .filter(|(_, decl)| std::ptr::eq(*decl, import))
+                .map(|(module, _)| *module)
+                .collect();
+            if import.take.iter().any(|name| used.contains(name.text.as_str())) {
+                imported.clear();
+            } else if !imported.is_empty() {
+                let others = self.loaded_without(root, import);
+                imported.retain(|module| !others.contains(module));
+            }
             let relied = |name: &str| {
-                loads_it
-                    && imported
-                        .and_then(|module| self.registry.modules[module].own.types.get(name))
-                        .is_some_and(|decl| self.registry.relied.contains(&(root, *decl)))
+                imported
+                    .iter()
+                    .filter_map(|module| self.registry.modules[*module].own.types.get(name))
+                    .any(|decl| self.registry.relied.contains(&(root, *decl)))
             };
             for name in &import.take {
                 if !used.contains(name.text.as_str()) && !relied(&name.text) {

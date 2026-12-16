@@ -4,6 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A folder is imported as one module (#1534, 2026-12-16; owner; only 0.9)
+
+- The law: `"DIR/*"` gives a name exactly as the import of the one file that declares it would. So the import walk
+  (`lowering/modules.rs`, `lowering/folders.rs`) turns it into imports of the files whose names the importing file uses:
+  the `take` list, or every `NAME` the parser saw as `namespace.NAME` (`ImportDecl::uses`). The graph keeps one
+  `(dependency, import)` pair per file; `Namespace` holds several modules.
+- No index of std is kept: a file's names are read from its tokens, and only when its text has a wanted name. 79 files of
+  `http/` add 4.5 ms to a check.
+- A loader gives a folder with `ModuleLoader::folder` (names and ids over all import places, the first file of a name, not
+  the importer itself) and a text with `read`. The program's own files are left out when one of them imports their folder.
+- A name nothing declares: files that mention it are parsed, so that a syntax error in the file that would declare it is
+  what the user sees. An unused broken file is not reported.
+- Blade's stamp adds the names declared in the imported folders (`folder_names`): a file the build did not read can come
+  to declare a name that the program uses.
+
 ## Anonymous actions may be async (#1499, 2026-12-16; owner; only 0.9; supersedes #323's refusal)
 
 - `async (…) is T { … }` is an anonymous action of type `async (…) is T`. `async` is taken as the keyword only right before

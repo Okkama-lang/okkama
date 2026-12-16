@@ -136,8 +136,15 @@ standard library.
 | `import "shop/money" as cash;` | namespace `cash` |
 | `import "shop/money" take Money, RATE;` | the bare names, no namespace |
 | `import "io/stdout" as out take Stdout;` | namespace `out` holding only `Stdout` |
+| `import "io/*";` | a folder as one module (0.9): `io.Stdout()`, `io.Stdin()`; `as` and `take` work as above |
 
-There is no wildcard import, no re-export (a module exports only what it
+`"DIR/*"` gives a name exactly as the import of the one file that declares it
+would. It sees only the files directly in the folder, of every place the
+lookup has (your `db/` does not hide std's); a name two files declare is an
+error where it is used; only the files whose names are used are loaded. `*` is
+only the whole last part of a path.
+
+There is no `take *`, no re-export (a module exports only what it
 declares) and no import cycle. A std declaration can also be named in place
 by a `std.` path (`std` is reserved).
 

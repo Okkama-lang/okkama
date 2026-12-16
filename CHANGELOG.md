@@ -21,6 +21,11 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   A chain may be longer (`low <= a < b <= high`), each operand is evaluated once, and nothing after the first false
   comparison is. It goes one way: `a < b > c` is a syntax error. Objects that do `Comparing` chain too. It was a type
   error before (`Operator < cannot be applied to bool and int`).
+- **`import "DIR/*"` imports a folder as one module (#1534).** `import "io/*";` gives `io.Stdout()` and `io.Stdin()`;
+  `as` and `take` work as for a file. A name means exactly what the import of the one file that declares it would make it
+  mean. The folder is looked up in every place an import is, so a project's own `db/` does not hide `db` of the standard
+  library. A name that two files declare is an error where it is used, with both files named. Only the files whose names
+  are used are loaded. Blade rebuilds when a name appears in an imported folder, and the editor offers every name of it.
 - **Anonymous actions may be async (#1499).** `async (id is int) is string { prefix + await table.fetch(id); }` is a value
   of type `async (int) is string`. It captures what its body uses, as a synchronous one does, and goes wherever a bound
   async action went: to a retry policy, a transaction, `spawn`. Each call gives a lazy `Future` of its own. It cannot
@@ -65,6 +70,11 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   exchange: the new `ExchangeEnd.shutdown`, over HTTP/1.1 and HTTP/2. The request log writes it at info with
   `end=shutdown` and no cause; it used to be an error with "Operation was cancelled". A `match` over `ExchangeEnd`
   needs the new case. A response that had begun is still `cut` with its status.
+
+### Tools
+
+- **`okkama repl` works inside a Blade project (#1538).** Every input was refused with "Module version v1.0.0 is not allowed
+  in a blade project". A variable may also keep a value of one of the project's own types between inputs.
 
 ### Runtime
 
