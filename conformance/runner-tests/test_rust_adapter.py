@@ -48,8 +48,9 @@ class ProbeCacheTests(unittest.TestCase):
         with patch.dict(adapter.os.environ, {"OCS_RUST_TARGET_DIR": "/t/base"}):
             self.assertEqual(adapter.target_dir("sparrow"), "/t/base")
             self.assertEqual(adapter.target_dir(), "/t/base")
-        self.assertEqual(adapter.build_command("sparrow"), ["cargo", "build", "--quiet", "--offline"])
-        self.assertEqual(adapter.ENGINES["sparrow"]["profile"], "debug")
+        self.assertEqual(adapter.build_command("sparrow"),
+                         ["cargo", "build", "--quiet", "--offline", "--profile", "checked", "-p", "okkama-cli"])
+        self.assertEqual(adapter.ENGINES["sparrow"]["profile"], "checked")
         self.assertIsNone(adapter.binary_env("sparrow"))
 
     def _probe(self, directory, uncached):
@@ -60,16 +61,19 @@ class ProbeCacheTests(unittest.TestCase):
                 patch.object(adapter, "probe_uncached", side_effect=uncached) as build:
             return adapter.probe(), build
 
-    def test_an_entry_from_before_builds_were_recorded_is_reused(self):
+    def test_an_entry_of_another_build_is_not_reused(self):
+        # #1450: a debug binary of the same sources, with its build command or from before commands were recorded.
         with tempfile.TemporaryDirectory() as directory:
             target = os.path.join(directory, "t")
             os.makedirs(target)
             legacy = {"fingerprint": "same-source", "engine": "sparrow", "build_exit": 0, "binary": "/old"}
-            with open(os.path.join(target, "ocs-probe.json"), "w") as fh:
-                json.dump({"engines": {"sparrow": legacy}}, fh)
+            debug = {**legacy, "build_command": ["cargo", "build", "--quiet", "--offline"], "target_dir": target}
             fresh = lambda engine="sparrow": {"build_exit": 0, "modes": ["run"], "binary": "/new"}  # noqa: E731
-            ev, build = self._probe(directory, fresh)
-            self.assertEqual((ev["binary"], build.call_count), ("/old", 0))
+            for entry in (legacy, debug):
+                with open(os.path.join(target, "ocs-probe.json"), "w") as fh:
+                    json.dump({"engines": {"sparrow": entry}}, fh)
+                ev, build = self._probe(directory, fresh)
+                self.assertEqual((ev["binary"], build.call_count), ("/new", 1))
 
     def test_failed_build_is_not_cached(self):
         with tempfile.TemporaryDirectory() as directory:

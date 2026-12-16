@@ -187,7 +187,7 @@ conformance sparrow --adapter-env OCS_RUST_ENGINE=sparrow
 # Sparrow also runs OIR with the passes off: a second configuration
 # shows a pass that changes meaning (#29).
 # Without the passes tail calls are real calls: L03.recursion.tail-constant-stack
-# makes 10^7 of them in the adapter's debug build, past its budget on CI.
+# makes 10^7 of them, past its budget on CI.
 conformance sparrow-passes-off --timeout-scale 4 --adapter-env OCS_RUST_ENGINE=sparrow --adapter-env OKKAMA_IR_PASSES=none
 # Sparrow collects at every safepoint and poisons freed cells: a lost or
 # wrong root fails at once (#356; it found #355).

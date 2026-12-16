@@ -122,12 +122,13 @@ summary.
 - **Heavy runs on GitHub's runners.** The repository is public, so Actions
   minutes are free. Push a branch named `wave/<name>` at the commit to test.
   The `Wave` workflow (`.github/workflows/wave.yml`) runs every test target
-  of every crate in the gate profile, the tests of okkama-compiler and
-  okkama-cli in the dev profile too (part `debug`: the checks that run only
-  with debug assertions, such as the ownership linearity check; CI's job
-  "Tests (debug)" runs the same, #1100), conformance (a failing case fails
+  of every crate in the gate profile, those of okkama-compiler and
+  okkama-cli on x64 in the checked profile (#1450: the gate profile with
+  debug assertions and overflow checks, so that the ownership linearity
+  check and the runtime's own checks run; CI's job "Tests (debug)" and the
+  gate run the real debug build, #1100), conformance (a failing case fails
   the job) and the corpora (t/, micro programs, examples, the Bible's
-  examples) on Sparrow, and checks the code maps. After a fast-forward, also check the release
+  examples) on Sparrow, also on a checked binary, and checks the code maps. After a fast-forward, also check the release
   branch's own `CI` run: it is the release gate, and a red one is fixed
   before the next ticket. Delete the `wave/*` branch afterwards. Timing runs stay local: the runners are
   bimodal.
