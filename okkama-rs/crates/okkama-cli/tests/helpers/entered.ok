@@ -1,0 +1,11 @@
+module app;
+
+// #1519: one call of `map` is entered as a loop from the interpreter, and its small-int version fills a builder that
+// the interpreter made: it copies the builder first (`builder_copy`).
+import "io/stdout" take Stdout;
+
+main() is int {
+    let doubled = (0..20000).map() -> n { n * 2; };
+    Stdout().writeln((doubled[0] + doubled[19999]).string(), " ", doubled.size().string());
+    0;
+}
