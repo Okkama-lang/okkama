@@ -29,7 +29,7 @@ env:
 
 jobs:
   tests:
-    name: Tests (${{ matrix.part }})
+    name: Tests (${{ matrix.part }}${{ matrix.arch && format(', {0}', matrix.arch) }})
     if: inputs.suites != 'conformance'
     strategy:
       fail-fast: false
@@ -43,7 +43,14 @@ jobs:
         # playground compiler's crates and its runtime (sparrow-wasm, #1125) as CI's wasm job builds them, its suite
         # natively, the jit-only and host-only builds clean (#1124), and that suite on i686 too, the 32-bit check (#1131).
         part: [compiler, sparrow, cli, tier, rest, clippy, debug, wasm]
-    runs-on: ubuntu-24.04
+        arch: [""]
+        # The JIT has its own code for arm64 (calls, frames, the vendored prologue of #1532): the runtime's suite and
+        # the command line, tiered and not, on Linux arm64 too (#1518).
+        include:
+          - { part: sparrow, arch: arm64 }
+          - { part: cli, arch: arm64 }
+          - { part: tier, arch: arm64 }
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -59,7 +66,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: okkama-rs -> target
-          shared-key: wave-${{ matrix.part }}
+          shared-key: wave-${{ matrix.part }}${{ matrix.arch }}
       - name: Run
         working-directory: okkama-rs
         run: |
@@ -118,7 +125,7 @@ jobs:
           esac
 
   conformance:
-    name: Conformance (${{ matrix.engine }})
+    name: Conformance (${{ matrix.engine }}${{ matrix.arch && format(', {0}', matrix.arch) }})
     if: inputs.suites != 'tests'
     strategy:
       fail-fast: false
@@ -130,12 +137,17 @@ jobs:
         # sparrow-tier: Sparrow starting in the interpreter (#1515), compiling at the second call or back edge, so
         # that most programs run on both engines; off by default, and it must behave as the JIT does.
         engine: [sparrow, sparrow-interp, sparrow-tier]
+        arch: [""]
+        # Both kinds of run on Linux arm64 (#1518).
+        include:
+          - { engine: sparrow, arch: arm64 }
+          - { engine: sparrow-tier, arch: arm64 }
     env:
       # Empty is off (the switch rule): the JIT's branch runs as before.
       SPARROW_CORE_INTERPRET: ${{ matrix.engine == 'sparrow-interp' && '1' || '' }}
       SPARROW_CORE_TIER: ${{ matrix.engine == 'sparrow-tier' && '2,2' || '' }}
     # SQLite 3.41+ for std db/sqlite.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -149,10 +161,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             conformance/adapters/rust/.target
-          key: wave-ocs-${{ matrix.engine }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
+          key: wave-${{ matrix.arch }}ocs-${{ matrix.engine }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
           restore-keys: |
-            wave-ocs-${{ matrix.engine }}-
-            wave-ocs-
+            wave-${{ matrix.arch }}ocs-${{ matrix.engine }}-
+            wave-${{ matrix.arch }}ocs-
       - name: Fetch crates
         working-directory: okkama-rs
         run: cargo fetch --locked
@@ -186,7 +198,7 @@ jobs:
           test -f "$GITHUB_WORKSPACE/out/${{ matrix.engine }}/results.jsonl"
       - uses: actions/upload-artifact@v5
         with:
-          name: conformance-${{ matrix.engine }}
+          name: conformance-${{ matrix.engine }}${{ matrix.arch }}
           path: out/${{ matrix.engine }}/
       # More code on the binary conformance built (#894, owner 2026-11-20): the t/ suite (#245, ~50k
       # generated checks), the micro-benchmark programs against their oracles (bench/micro, no timing),
@@ -209,7 +221,7 @@ jobs:
             started=$SECONDS
             "$@" > out/corpora/$name.txt 2>&1 || status=1
             {
-              echo "### $name on ${{ matrix.engine }}: $((SECONDS - started)) s"
+              echo "### $name on ${{ matrix.engine }} ${{ matrix.arch }}: $((SECONDS - started)) s"
               echo '```'
               sed -n '/^Failures by reason:/,/^$/p' out/corpora/$name.txt | head -40
               tail -2 out/corpora/$name.txt
@@ -232,7 +244,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: corpora-${{ matrix.engine }}
+          name: corpora-${{ matrix.engine }}${{ matrix.arch }}
           path: out/corpora/
       - name: Conformance verdict
         if: always()
