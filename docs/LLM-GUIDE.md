@@ -159,6 +159,7 @@ okkama-new/
 │   │   ├── okkama-sparrow      SPB format: Program, Instruction, encode/decode, assembler
 │   │   ├── sparrow-core        Sparrow, THE runtime (version Tweed): JIT (Cranelift), heap, GC, async, natives
 │   │   ├── sparrow-cli         binary `sparrow` (Tweed)
+│   │   ├── okkama-build-info   what a binary was built from (commit, tree, profile, rustc): `--version`
 │   │   ├── okkama-native       host cryptography (Rust API, built into Sparrow)
 │   │   └── blade, blade-cli    project manager: new/add/sync/update/remove/build/run;
 │   │                           git packages, minimum versions, blade.lock (install.rs)

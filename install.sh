@@ -127,7 +127,7 @@ if [[ $MAN_PAGES -eq 1 ]]; then
     bash "$ROOT/tools/install-man.sh" "$BIN/okkama" "$LIB/std" "$PREFIX"
 fi
 
-VERSION="$("$BIN/okkama" --version | awk '{print $2}')"
+VERSION="$("$BIN/okkama" --version | awk 'NR == 1 {print $2}')"
 printf '%s\n' "$VERSION" > "$LIB/VERSION"
 
 cat > "$LIB/uninstall.sh" <<EOF

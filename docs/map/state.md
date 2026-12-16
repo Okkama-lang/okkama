@@ -1,6 +1,12 @@
 # State (update at the end of every task)
 
-## #1450 — feature/1450 (2026-12-16; base develop, 0.9)
+## #1500 — feature/1500 (2026-12-16; base develop, 0.9)
+
+New crate `okkama-build-info`: its build.rs records commit, tree, profile, PGO and rustc; `okkama`, `sparrow` and `blade`
+print them by `--version`, the version alone by `-v`. `okkama --version` adds the std digest (okkama-cli/src/version.rs).
+packages.yml checks the three binaries of every package against the commit.
+
+## #1450 — merged af2b86d2f (2026-12-16; 0.9)
 
 Faster checks, the owner's four points: `differ.py` fails on a timeout and asks the listed servers once; the cargo
 profile `checked` for conformance, the corpora, GC stress and the Wave's compiler and CLI tests; no separate debug part

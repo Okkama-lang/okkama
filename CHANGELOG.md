@@ -87,6 +87,12 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 
 ### Tools
 
+- **`--version` says what a program was built from (#1500).** `okkama`, `sparrow` and `blade` print the commit, whether
+  the sources were as committed, the build profile with PGO, the Rust compiler and the platform; `okkama` adds its
+  standard library with a digest, so that two installations can be compared. A build without Git metadata says
+  `unknown`. `-v` prints the version alone.
+  **Breaking for scripts:** `--version` and `-V` print several lines now; the first one is `okkama 0.10.0`, as before. Use
+  `-v` where one line is wanted. `blade` printed the bare number and now prints `blade 0.10.0`.
 - **`okkama repl` works inside a Blade project (#1538).** Every input was refused with "Module version v1.0.0 is not allowed
   in a blade project". A variable may also keep a value of one of the project's own types between inputs.
 - **The VS Code extension has one identity, `Okkama-lang.okkama-vscode` (#1540).** The Marketplace had that name, while

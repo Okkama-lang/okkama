@@ -25,7 +25,7 @@ USAGE:
     sparrow --assemble <FILE.spa> -o <FILE.spb>
     sparrow --disassemble <FILE.spb> [-o <FILE.spa>]
     sparrow --native-capabilities
-    sparrow --version
+    sparrow -v | --version
 
 run          Verify and execute bytecode; ARGS are the program's arguments.
              main's integer result in 0..255 becomes the exit status; an
@@ -225,8 +225,12 @@ fn run() -> Result<u8, Failure> {
             print!("{}", help());
             Ok(0)
         }
+        "-v" => {
+            print!("{}", okkama_build_info::short("sparrow"));
+            Ok(0)
+        }
         "--version" | "-V" => {
-            println!("sparrow {}", env!("CARGO_PKG_VERSION"));
+            print!("{}", okkama_build_info::full("sparrow"));
             Ok(0)
         }
         "--native-capabilities" if rest.is_empty() => Ok(capabilities()),
