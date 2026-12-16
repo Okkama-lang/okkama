@@ -81,6 +81,10 @@ module db/sqlite v1.0.0;
 // new file gets SQLite's rollback journal (DELETE), an existing file keeps the
 // mode it has, and a memory database uses MEMORY.
 //
+// Several connections may open a new file with wal at the same moment: the first
+// one switches the file, and the others wait for it within the busy timeout.
+// With a busy timeout of 0 they may be refused as busy instead.
+//
 // WAL is stored in the database file (SQLite): once a file is in WAL mode,
 // every connection uses WAL until one sets another mode, and SQLite can only
 // leave WAL while no other connection has the file open. So opening a WAL file

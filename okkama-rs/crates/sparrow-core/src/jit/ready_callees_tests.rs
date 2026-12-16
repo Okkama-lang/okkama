@@ -388,6 +388,7 @@ function f1 "caller" {
     assert_eq!(compiles(&runtime, 1), 0);
 }
 
+// The projection is no bare accessor: reading one is a load (#1514), and no call is left to dispatch.
 #[test]
 fn cap_fields_prove_the_target_and_use_the_ordinary_receiver_abi() {
     let text = r#"
@@ -399,11 +400,12 @@ type t2 cap cap0
 object obj0 "Owner" { field "value" t0 }
 cap cap0 "Value" obj0 { field "value" f0 }
 function f0 "get" {
- registers [t1, t0]
+ registers [t1, t0, t0]
  params [r0]
  result t0
  0: obj.get r1, r0, 0
- 1: ret r1
+ 1: move r2, r1
+ 2: ret r2
 }
 
 function f1 "caller" {

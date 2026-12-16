@@ -1,0 +1,61 @@
+module caps_passed v1.0.0;
+
+// #1514: a cap made here is read by direct calls of its projections, a cap from elsewhere by `call.cap`.
+object Pair {
+    has left, right is int;
+
+    Pair(:left, :right);
+
+    stepped() is ^Pair {
+        ^left = left + 1;
+        ^right = right - 1;
+    }
+
+    cap View {
+        left is int {
+            left
+        }
+
+        sum is int {
+            left + right
+        }
+
+        crossed is bool {
+            left >= right
+        }
+
+        ratio is int {
+            left % right
+        }
+    }
+}
+
+object Reader {
+    Reader();
+
+    view(pair is Pair) is Pair::View {
+        let view = pair::View;
+        std.io.stdout.Stdout().writeln("made ", view::left);
+        view;
+    }
+
+    ratio(view is Pair::View) is int {
+        view::ratio + 1;
+    }
+}
+
+main() is int {
+    let out = std.io.stdout.Stdout();
+    let pair = Pair(left: 0, right: 5);
+    let first = pair::View;
+    let steps = loop {
+        let view = pair::View;
+        last view::left if view::crossed;
+        pair = pair.stepped();
+    };
+    out.writeln(steps, " ", first::left, " ", first::sum, " ", pair::View::sum);
+    let reader = Reader();
+    out.writeln(reader.ratio(reader.view(pair)));
+    let zero = Pair(left: 1, right: 0);
+    reader.ratio(zero::View);
+}

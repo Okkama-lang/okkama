@@ -602,7 +602,11 @@ function values when no closure captures a non-plain value — and region ops
 on plain values are dropped, #292; then regions that own nothing are not
 opened; first, so that an empty `region.leave` does not hide a tail call,
 #285), `tail-calls` (self tail calls become loops; needs calls in tail
-position, empty trampolines allowed), `fold` (exact constant arithmetic and
+position, empty trampolines allowed), `caps` (a read of a cap made in the same
+function is the direct call of its projection on the owner, before `inline`, so
+that a cap costs what accessors cost, #1514), `inline` and `scalars` (small
+leaf callees inlined, objects that never leave a function replaced by their
+fields, #1112), `fold` (exact constant arithmetic and
 comparisons; never what may fail), `hoist` (loop-invariant constants to the
 entry block), `undef` (unread `undef` removed), `jumps` (empty trampoline
 blocks are skipped; after `undef`, which empties the blocks of elided
