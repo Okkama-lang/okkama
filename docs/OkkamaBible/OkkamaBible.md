@@ -23976,8 +23976,11 @@ own deadline cancelled, and over HTTP/1.1 the server's own statuses for a
 broken or too large request (400, 408, 413, 431). When no whole response
 went out, the `end` field says how the exchange ended: `cut` when the
 response began and did not finish, `reset` when an HTTP/2 stream was reset
-without a status, and `dropped` when nothing went out at all, for example
-because the client went away; the status is then `-`. Without `logger:`, the
+without a status, `dropped` when nothing went out at all, for example
+because the client went away, and `shutdown` when the server stopped before
+it answered; the status is then `-`. A request that the server cut off as it
+stopped is no failure of the handler: its line stays at info and names no
+cause. Without `logger:`, the
 application logs nothing. `AccessLog` remains available for an explicit text
 destination or a route-local log, keeping its address-first format.
 `WebTestClient(application)` tests the application's logging without sockets.

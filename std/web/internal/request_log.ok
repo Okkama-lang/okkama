@@ -166,6 +166,9 @@ hidden object RequestLogEnd {
             case ExchangeEnd.dropped {
                 "-";
             }
+            case ExchangeEnd.shutdown {
+                "-";
+            }
         }
     }
 
@@ -194,6 +197,9 @@ hidden object RequestLogEnd {
             }
             case ExchangeEnd.dropped {
                 "dropped";
+            }
+            case ExchangeEnd.shutdown {
+                "shutdown";
             }
         }
     }

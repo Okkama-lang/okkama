@@ -411,14 +411,19 @@ fn every_way(case: fn(Way, bool)) {
     assert!(failed.is_empty(), "failed: {failed:?}");
 }
 
-/// `listen()` returned and the program ended with 0, having said nothing of a timeout or a cancellation of its own:
-/// a log line may name the cancellation as the cause of a dropped request, the runtime reports none (#1509).
+/// `listen()` returned and the program ended with 0, having said nothing of a timeout or a cancellation (#1509):
+/// the runtime reports none, and the log does not name one as the cause of a request the server cut off (#1533).
 fn stopped_cleanly(ended: &Ended, way: Way, logged: bool) {
     let context = format!("{way:?}, logged: {logged}: {}; stdout: {}; stderr: {}", ended.status, ended.stdout, ended.stderr);
     assert_eq!(ended.status.code(), Some(0), "{context}");
     assert_eq!(ended.stdout, "stopped\n", "{context}");
     assert!(!ended.stderr.contains("TimedOut"), "{context}");
-    assert!(!ended.stderr.lines().any(|line| line.trim_start().starts_with("Cancelled")), "{context}");
+    assert!(!ended.stderr.to_lowercase().contains("cancelled"), "{context}");
+}
+
+/// The log lines about `POST /notes`.
+fn note_lines(ended: &Ended) -> Vec<&str> {
+    ended.stderr.lines().filter(|line| line.contains("POST /notes")).collect()
 }
 
 /// No request in flight: SIGTERM ends serving at once and the program ends with 0.
@@ -464,6 +469,37 @@ fn a_request_cut_off_at_the_drain_deadline_lets_listen_return() {
         let ended = app.ended(Duration::from_secs(60));
         assert!(signalled.elapsed() >= Duration::from_secs(9), "the drain ended early: {:?}", signalled.elapsed());
         stopped_cleanly(&ended, way, logged);
+        // The server says itself that it cut the request off, and that is no failure of the handler (#1533).
+        let lines = note_lines(&ended);
+        if logged {
+            assert!(lines.len() == 1 && lines[0].to_lowercase().contains("info") && lines[0].contains("shutdown"), "{way:?}: {}", ended.stderr);
+        } else {
+            assert!(lines.is_empty(), "{way:?}: {}", ended.stderr);
+        }
         drop(note);
+    });
+}
+
+/// A handler that fails by itself during the drain is answered with 500 and logged at error with its cause, as at
+/// any other time: only the server's own cut is `shutdown` (#1533).
+#[test]
+fn a_request_that_fails_during_the_drain_is_logged_with_its_cause() {
+    every_way(|way, logged| {
+        let mut app = App::drain(way, logged);
+        let mut note = app.partial_note();
+        app.said("notes started", Duration::from_secs(60));
+        app.signal("TERM");
+        assert!(app.refusing(Duration::from_secs(30)), "still accepting after SIGTERM; {}", app.state());
+        note.write_all(b"\"no\"}").expect("send the rest of the body");
+        let mut answer = String::new();
+        note.read_to_string(&mut answer).unwrap_or_else(|error| panic!("the answer: {error}; {}", app.state()));
+        assert!(answer.starts_with("HTTP/1.1 500"), "{answer}");
+        let ended = app.ended(Duration::from_secs(60));
+        stopped_cleanly(&ended, way, logged);
+        if logged {
+            let lines = note_lines(&ended);
+            assert!(lines.len() == 1 && lines[0].to_lowercase().contains("error") && lines[0].contains(" 500 "), "{way:?}: {}", ended.stderr);
+            assert!(ended.stderr.contains("unwanted") && !ended.stderr.contains("shutdown"), "{way:?}: {}", ended.stderr);
+        }
     });
 }

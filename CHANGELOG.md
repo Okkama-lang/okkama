@@ -40,6 +40,15 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   implementers and the method is a few instructions of arithmetic and field reads, the loop tests the object's type
   and runs the method in place of a call. An object loaded later is still called through the role's table.
 
+### Standard library
+
+- **Cancelling a SQLite operation that waits for a lock ends the wait at once (#1522).** The operation used to be answered
+  only when its busy timeout ended, up to 60 s later.
+- **A request cut off when the server stops is logged as such (#1533).** The server says itself that it ended the
+  exchange: the new `ExchangeEnd.shutdown`, over HTTP/1.1 and HTTP/2. The request log writes it at info with
+  `end=shutdown` and no cause; it used to be an error with "Operation was cancelled". A `match` over `ExchangeEnd`
+  needs the new case. A response that had begun is still `cut` with its status.
+
 ### Runtime
 
 - **A run can start in the interpreter and compile only what is hot (#1515), off by default.**

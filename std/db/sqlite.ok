@@ -45,8 +45,9 @@ module db/sqlite v1.0.0;
 // The busy timeout (busy_timeout in SqliteOptions, 0 by default) is SQLite's
 // busy handler: SQLite retries a lock for up to that long before it answers
 // SQLITE_BUSY. The connection's worker thread does the waiting; the awaiting
-// task is suspended and every other task keeps running. With 0, a locked
-// database is refused at once.
+// task is suspended and every other task keeps running. Cancelling the awaited
+// operation ends the wait at once. With 0, a locked database is refused at
+// once.
 //
 // SQLite does not always wait. A transaction that has read and then writes
 // must turn its read lock into the write lock. If another connection holds the

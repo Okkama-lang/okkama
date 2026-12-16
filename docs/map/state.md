@@ -1,5 +1,18 @@
 # State (update at the end of every task)
 
+## #1533 — feature/1533 (2026-12-16; stacked on feature/1522)
+
+`HttpServerPeer.close()` reports `ExchangeEnd.shutdown` before it cancels the peer's work; for HTTP/2 it closes the
+peer's `Http2ServerSession` first, whose `close()` tells every active stream (`Http2ServerState.stop`). Request logs:
+info, `end=shutdown`, no cause. Tests: std/http/server.ok (both protocols), okkama-cli `signals` (every way).
+
+## #1522 — feature/1522 (2026-12-16; base develop)
+
+A cancelled SQLite operation stops waiting for a lock: `native_sqlite.rs` installs its own busy handler
+(`wait_for_lock`, SQLite's pauses, a condition variable in `Shared`) instead of `sqlite3_busy_timeout`. Operations are
+numbered (`Shared::submit`, `cancel`), so a cancellation before the worker starts is kept and a late one cancels nothing.
+Unit test `sqlite_cancellation_ends_the_wait_for_a_lock`, OCS case `L11.sqlite.cancel-lock-wait` (62 s before the fix).
+
 ## Release 0.8.3 (2026-12-16) — released, v0.8.3 = 823d5144360f (PR #1523), merged into develop
 
 The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start
