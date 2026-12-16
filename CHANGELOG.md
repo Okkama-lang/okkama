@@ -14,6 +14,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **The VS Code extension has one identity, `Okkama-lang.okkama-vscode` (#1540).** The Marketplace had that name, while
   releases and `make install` installed `local.okkama-vscode`, another extension to VS Code, which never updated from
   the Marketplace. `make install` removes the old copy, and the extension (0.13.1) offers to.
+- **Cancelling a SQLite operation that waits for a lock ends the wait at once (#1522).** The operation used to be answered
+  only when its busy timeout ended, up to 60 s later.
 
 ## [0.8.3] — 2026-12-16
 

@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1522 — fix/1522-084 (2026-12-17; base release/084, for 0.8.4; in 0.9 since dfc61727a)
+
+A cancelled SQLite operation stops waiting for a lock: `native_sqlite.rs` installs its own busy handler
+(`wait_for_lock`, SQLite's pauses, a condition variable in `Shared`) instead of `sqlite3_busy_timeout`. Operations are
+numbered (`Shared::submit`, `cancel`), so a cancellation before the worker starts is kept and a late one cancels nothing.
+Unit test `sqlite_cancellation_ends_the_wait_for_a_lock`, OCS case `L11.sqlite.cancel-lock-wait` (62 s before the fix).
+
 ## #1540 — fix/vscode-identity (2026-12-16; base release/084)
 
 Extension 0.13.1, publisher `Okkama-lang` in the manifest, the checker, the docs. When `local.okkama-vscode` is

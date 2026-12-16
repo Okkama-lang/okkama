@@ -14462,10 +14462,12 @@
     "interaction": {
      "cases": [
       "L11.sqlite.cancel-close-race",
+      "L11.sqlite.cancel-lock-wait",
       "L11.sqlite.transaction-rollback-commit"
      ],
      "mandatory_cases": [
       "L11.sqlite.cancel-close-race",
+      "L11.sqlite.cancel-lock-wait",
       "L11.sqlite.transaction-rollback-commit"
      ],
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
@@ -14482,10 +14484,12 @@
     "normal": {
      "cases": [
       "L11.sqlite.cancel-close-race",
+      "L11.sqlite.cancel-lock-wait",
       "L11.sqlite.round-trip"
      ],
      "mandatory_cases": [
       "L11.sqlite.cancel-close-race",
+      "L11.sqlite.cancel-lock-wait",
       "L11.sqlite.round-trip"
      ],
      "requirement": "required"
@@ -35297,5 +35301,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "32aa0964b2f52a8678ee8fc8ad5bcd5c41d7e9086f88ad84f5712c827a12c1b8"
+ "suite_tree_sha256": "f4f84b7b0e5d7700926d5fd9098a1ebca6232d18fe5d47929bee9341689e07f1"
 }

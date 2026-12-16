@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L11.sqlite.cancel-lock-wait",
+  "title": "cancelling a statement that waits for a lock ends the wait",
+  "purpose": "#1522: a cancelled operation stops waiting for a lock at once, whatever its busy timeout, and leaves the connection usable.",
+  "level": "L11",
+  "contracts": [
+    {
+      "contract": "STD.DB.SQLITE",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout",
+      "sqlite"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "cancelled: yes\nnext: inserted\nrows: 1\n"
+    }
+  },
+  "spec_refs": [
+    "std/db/sqlite.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1522",
+    "expected_basis": "std/db/sqlite.ok: the busy timeout bounds the wait for a lock (60 s here, above the case's time limit), and a cancelled operation stops waiting. The cancelled insert writes nothing; the next one waits until the other connection commits."
+  },
+  "status": "mandatory"
+}
