@@ -1,0 +1,67 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Refused is Error = (range(value is int));
+
+object Percent {
+    has value is int;
+
+    Percent(value is int) {
+        confirm 0 <= value <= 100;
+        self.value = value;
+    }
+
+    text() is string {
+        value.string();
+    }
+}
+
+object Gate {
+    has out is Stdout;
+
+    Gate(:out);
+
+    seen(value is int) is int {
+        out.writeln("saw " + value.string());
+        value;
+    }
+
+    digit(value is int) is int {
+        confirm 0 < self.seen(value) < 10 else throw Refused.range(value);
+        value;
+    }
+
+    falling(value is int) is int {
+        confirm 10 > value > 0 else throw Refused.range(value);
+        value;
+    }
+
+    between(value is int, pair is @int) is int {
+        confirm pair[0] <= value < pair[1] else panic "outside the pair";
+        value;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let gate = Gate(out: out);
+    for [0, 5, 10] -> value {
+        out.writeln(try {
+            gate.digit(value).string();
+        }
+        catch Refused.range(bad) {
+            "refused " + bad.string();
+        });
+        out.writeln(try {
+            gate.falling(value).string();
+        }
+        catch Refused.range(bad) {
+            "refused " + bad.string();
+        });
+    }
+    out.writeln(Percent(100).text());
+    out.writeln(gate.between(3, [1, 4]).string());
+    out.writeln(gate.between(4, [1, 4]).string());
+    0;
+}

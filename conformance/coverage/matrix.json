@@ -4441,10 +4441,12 @@
     },
     "interaction": {
      "cases": [
+      "L03.compare.chain-confirm",
       "L07.confirm.else-panic",
       "L07.confirm.index-else-panic"
      ],
      "mandatory_cases": [
+      "L03.compare.chain-confirm",
       "L07.confirm.else-panic",
       "L07.confirm.index-else-panic"
      ],
@@ -4461,9 +4463,11 @@
     },
     "normal": {
      "cases": [
+      "L03.compare.chain-confirm",
       "L07.confirm.lazy-else"
      ],
      "mandatory_cases": [
+      "L03.compare.chain-confirm",
       "L07.confirm.lazy-else"
      ],
      "requirement": "required"
@@ -6578,13 +6582,15 @@
       "L01.gram.precedence.bitwise-vs-comparison",
       "L01.gram.precedence.shift-after-capitalised-binding",
       "L01.gram.precedence.stream-and-range",
-      "L03.compare.chain"
+      "L03.compare.chain",
+      "L03.compare.chain-confirm"
      ],
      "mandatory_cases": [
       "L01.gram.precedence.bitwise-vs-comparison",
       "L01.gram.precedence.shift-after-capitalised-binding",
       "L01.gram.precedence.stream-and-range",
-      "L03.compare.chain"
+      "L03.compare.chain",
+      "L03.compare.chain-confirm"
      ],
      "requirement": "required"
     },
@@ -35417,5 +35423,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "7cb5b718769f09f53ec33543981530a596c0fee72e55d519d765876d807199bb"
+ "suite_tree_sha256": "5bbd61ba7f953921e6ffd250513a8c4ba0fbf8cbf91ef95fe5743832579126c9"
 }
