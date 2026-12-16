@@ -115,10 +115,12 @@ with `okkama: Test run requires at least one test` (status 4).
 The [`vscode-okkama`](../vscode-okkama/) extension (VS Code 1.91+)
 provides highlighting and the
 `okkama lsp` language server — diagnostics, completion, signatures,
-references, rename and formatting. Each GitHub release carries it as
-`okkama-vscode-<version>.vsix` (**Extensions: Install from VSIX…**, or
-`code --install-extension FILE.vsix --force`); it does not include Okkama, which
-the release's packages install. From a checkout, `make vscode` packages and
+references, rename and formatting. Install it from the
+[Marketplace](https://marketplace.visualstudio.com/items?itemName=Okkama-lang.okkama-vscode)
+(`code --install-extension Okkama-lang.okkama-vscode`). Each GitHub release also
+carries it as `okkama-vscode-<version>.vsix` (**Extensions: Install from
+VSIX…**, or `code --install-extension FILE.vsix --force`). It does not include
+Okkama, which the release's packages install. From a checkout, `make vscode` packages and
 installs it when the VS Code CLI is available (requires Node.js 22.12+ and npm);
 otherwise install the generated VSIX manually. Set `okkama.serverPath` to the
 executable if automatic discovery selects another installation, and `okkama.stdlibPath` to

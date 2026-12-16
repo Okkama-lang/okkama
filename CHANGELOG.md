@@ -76,6 +76,9 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 
 - **`okkama repl` works inside a Blade project (#1538).** Every input was refused with "Module version v1.0.0 is not allowed
   in a blade project". A variable may also keep a value of one of the project's own types between inputs.
+- **The VS Code extension has one identity, `Okkama-lang.okkama-vscode` (#1540).** The Marketplace had that name, while
+  releases and `make install` installed `local.okkama-vscode`, another extension to VS Code, which never updated from
+  the Marketplace. `make install` removes the old copy, and the extension (0.13.1) offers to.
 
 ### Runtime
 

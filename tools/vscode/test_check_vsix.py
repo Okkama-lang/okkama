@@ -19,7 +19,7 @@ spec.loader.exec_module(check_vsix)
 SOURCE = check_vsix.ROOT / "vscode-okkama"
 
 
-def manifest(version, publisher="local", ident="okkama-vscode"):
+def manifest(version, publisher="Okkama-lang", ident="okkama-vscode"):
     return (f'<?xml version="1.0" encoding="utf-8"?><PackageManifest Version="2.0.0"><Metadata>'
             f'<Identity Language="en-US" Id="{ident}" Version="{version}" Publisher="{publisher}" />'
             f'</Metadata></PackageManifest>').encode()
@@ -65,7 +65,7 @@ class CheckVsix(unittest.TestCase):
     def test_the_identity_and_version_are_the_sources(self):
         entries = dict(self.entries, **{"extension.vsixmanifest": manifest("0.0.1")})
         self.assert_fails(entries, "vsixmanifest identity")
-        entries = dict(self.entries, **{"extension.vsixmanifest": manifest(self.version, publisher="okkama")})
+        entries = dict(self.entries, **{"extension.vsixmanifest": manifest(self.version, publisher="local")})
         self.assert_fails(entries, "vsixmanifest identity")
 
     def test_the_grammar_and_client_are_the_sources_bytes(self):

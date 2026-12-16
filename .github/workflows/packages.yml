@@ -188,6 +188,9 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write # starts marketplace.yml
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -214,6 +217,15 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
           --title "Okkama ${GITHUB_REF_NAME#v}" --notes-file notes/release-notes.md --generate-notes --verify-tag
+      # The stable line's extension goes to the VS Code Marketplace (#1542), in a run of its own: its failure does not
+      # touch the release and it can be repeated.
+      - name: Marketplace
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          minor="$(cut -d. -f2 <<< "$version")"
+          if (( minor % 2 != 0 )); then echo "$version is of the unstable line"; exit 0; fi
+          gh workflow run marketplace.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f version="$version"
       # Trunk-based flow (owner, 2026-11-27): a merge into develop is a nightly build, one pre-release per day,
       # okkama-nightly-YYYY-MM-DD; a second merge the same day replaces that day's; the last 14 are kept.
       - name: Nightly
