@@ -6,9 +6,14 @@ use std::process::{Command, Stdio};
 
 /// Run `okkama repl` on `lines`; (stdout, stderr).
 fn repl(lines: &[&str]) -> (String, String) {
+    repl_in(std::path::Path::new("."), lines)
+}
+
+fn repl_in(dir: &std::path::Path, lines: &[&str]) -> (String, String) {
     // #1396: every memo hit of a cell's end is checked by its full walk (on in a debug build only).
     let mut child = tree::okkama()
         .arg("repl")
+        .current_dir(dir)
         .env("SPARROW_CORE_CHECK_END", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -332,4 +337,17 @@ fn an_inputs_stub_is_named_at_the_line_the_user_typed() {
         assert!(err.contains(&format!("Panic: {site}\n")), "{err}");
         assert!(!err.contains("line 2"), "{err}");
     }
+}
+
+/// #1538: in a Blade project the module of a cell carries no version, as no file there does; the project's own
+/// files are imported, also as a folder (#1534).
+#[test]
+fn a_session_in_a_blade_project_imports_its_files() {
+    let dir = std::env::temp_dir().join(format!("okkama-repl-project-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("shop")).unwrap();
+    std::fs::write(dir.join("blade.toml"), "[module]\nname = \"app\"\nversion = \"1.0.0\"\n").unwrap();
+    std::fs::write(dir.join("shop/item.ok"), "module app/shop/item;\nobject Item { Item(); n() is int { 41; } }\n").unwrap();
+    let (out, err) = repl_in(&dir, &["import \"shop/*\";", "let item = shop.Item()", "item.n() + 1", "import \"io/*\" take Stdout;", "Stdout().writeln(\"x\")"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!((out.as_str(), err.as_str()), ("42 (int)\nx\n", ""));
 }

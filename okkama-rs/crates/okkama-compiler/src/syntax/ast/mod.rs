@@ -103,7 +103,27 @@ pub struct ImportDecl {
     pub path: StringLit,
     pub alias: Option<Name>,
     pub take: Vec<Name>,
+    /// For a folder (`"DIR/*"`, #1534) without `take`: every `NAME` the file writes as `namespace.NAME`. The walk of
+    /// the imports loads the folder's files that declare them.
+    pub uses: Vec<String>,
     pub span: Span,
+}
+
+impl ImportDecl {
+    /// `DIR` of `import "DIR/*"` (#1534); `None` for the import of one file.
+    pub fn folder(&self) -> Option<&str> {
+        self.path.literal.value.strip_suffix("/*")
+    }
+
+    /// The name its declarations are written with: the alias, or the last part of the path.
+    pub fn namespace(&self) -> &str {
+        if let Some(alias) = &self.alias {
+            return &alias.text;
+        }
+        let path = self.path.literal.value.as_str();
+        let path = self.folder().or_else(|| path.strip_suffix(".ok")).unwrap_or(path);
+        path.rsplit('/').next().unwrap_or(path)
+    }
 }
 
 /// A module-scope declaration.

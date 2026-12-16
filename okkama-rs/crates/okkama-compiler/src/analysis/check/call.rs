@@ -873,7 +873,7 @@ impl Checker<'_, '_> {
         }
         let message = self
             .reg
-            .hidden_qualified(self.module, space, &name.text)
+            .refused_qualified(self.module, space, &name.text)
             .unwrap_or_else(|| format!("Namespace \"{space}\" has no declaration \"{}\"", name.text));
         self.error(name.span, message);
         Self::poisoned(span)
@@ -1916,7 +1916,7 @@ impl Checker<'_, '_> {
                 if self.reg.is_namespace(self.module, &space.text) {
                     let message = self
                         .reg
-                        .hidden_qualified(self.module, &space.text, &name.text)
+                        .refused_qualified(self.module, &space.text, &name.text)
                         .unwrap_or_else(|| {
                             format!(
                                 "\"{}.{}\" is not a value; call it or use it as a type",

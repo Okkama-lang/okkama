@@ -106,6 +106,15 @@ pub(crate) fn pkg_completions(text: &str, offset: u32, file: &Path) -> Option<Ve
         })
         .collect();
     out.sort_by(|a, b| a.label.cmp(&b.label));
+    // The folder as one module (#1534).
+    if out.iter().any(|found| found.kind == PathKind::Module) {
+        out.push(PathCompletion {
+            label: "*".to_string(),
+            kind: PathKind::Module,
+            detail: "every module of the folder".to_string(),
+            insert: "*".to_string(),
+        });
+    }
     Some(out)
 }
 
@@ -179,10 +188,10 @@ mod tests {
         let modules = at("import \"pkg/web/").unwrap();
         assert_eq!(
             modules.iter().map(|m| m.label.as_str()).collect::<Vec<_>>(),
-            ["http/", "router"]
+            ["http/", "router", "*"]
         );
         assert_eq!(modules[1].detail, "module web/router");
-        assert_eq!(labels(at("import \"pkg/web/http/")), ["client"]);
+        assert_eq!(labels(at("import \"pkg/web/http/")), ["client", "*"]);
         // Не зависимость, закрытая строка, не импорт, файл вне проекта.
         assert!(at("import \"pkg/other/").is_none());
         assert!(at("import \"pkg/web/\" take ").is_none());

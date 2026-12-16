@@ -21,6 +21,16 @@ impl ModuleLoader for Memory {
             source,
         }))
     }
+
+    fn folder(&mut self, folder: &str, _importer: &str) -> Option<std::collections::BTreeMap<String, String>> {
+        let inside = self.0.keys().filter_map(|path| path.strip_prefix(folder)?.strip_prefix('/'));
+        let files = inside.filter(|name| !name.contains('/')).map(|name| (name.to_string(), format!("/lib/{folder}/{name}.ok")));
+        Some(files.collect()).filter(|files: &std::collections::BTreeMap<_, _>| !files.is_empty())
+    }
+
+    fn read(&mut self, id: &str) -> Option<String> {
+        self.0.get(id.strip_prefix("/lib/")?.strip_suffix(".ok")?).cloned()
+    }
 }
 
 const LIBRARY: &str = r#"module shop/money v1.0.0;
@@ -1287,4 +1297,37 @@ main() is int {
     assert!(relay.hover.contains("let relay is Relay<void>"), "{}", relay.hover);
     let origin = at(&inspection, text, "origin =", 0, 1);
     assert!(origin.hover.contains("let origin is Future<void>"), "{}", origin.hover);
+}
+
+/// `"DIR/*"` in the editor (#1534): every public name of the folder is offered, also of files the program does not load;
+/// a used one has its hover and definition; a name nothing declares leaves the rest of the analysis.
+#[test]
+fn a_folder_import_offers_every_name_of_the_folder() {
+    let folder = [
+        ("shop/money", LIBRARY),
+        ("shop/rate", "module shop/rate;\nconst TOP = 5;\nhidden object Inner { Inner(); }\nrole Rated { rate() is int; }\n"),
+        ("shop/deep/far", "module shop/deep/far;\nobject Far { Far(); }\n"),
+        ("shop/broken", "module shop/broken;\nobject Half { Half( }\n"),
+    ];
+    let look = |text: &str| {
+        let source = SourceFile::new("/app/main.ok", text).unwrap();
+        let mut loader = Memory(folder.iter().map(|(path, text)| (path.to_string(), text.to_string())).collect());
+        lowering::inspect(&source, &mut loader, false)
+    };
+    let text = "module app;\nimport \"shop/*\";\nmain() is int { let m = shop.Money(5); m.cents(); }\n";
+    let found = look(text);
+    assert_eq!(found.diagnostics, Vec::new());
+    let labels = |key: &str| found.members.get(key).map(|names| names.iter().map(|name| name.label.clone()).collect::<Vec<_>>());
+    let all = ["Currency", "Half", "Money", "Rated", "TOP"].map(str::to_string).to_vec();
+    assert_eq!(labels("namespace:shop"), Some(all.clone()));
+    assert_eq!(labels("module:shop/*"), Some(all));
+    let rated = found.members["namespace:shop"].iter().find(|name| name.label == "Rated").unwrap();
+    assert_eq!((rated.kind, rated.detail.as_str()), (CompletionKind::Role, "role of \"shop/rate\""));
+    let money = at(&found, text, "Money(5)", 0, 1);
+    assert_eq!(money.definition.as_ref().unwrap().path, "/lib/shop/money.ok");
+
+    let typed = look("module app;\nimport \"shop/*\" take Mone;\nmain() is int { 0; }\n");
+    let messages: Vec<&str> = typed.diagnostics.iter().map(|found| found.message.as_str()).collect();
+    assert_eq!(messages, ["Import \"shop/*\" has no declaration \"Mone\"", "`Mone` is imported but never used"]);
+    assert_eq!(typed.members["module:shop/*"].len(), 5);
 }

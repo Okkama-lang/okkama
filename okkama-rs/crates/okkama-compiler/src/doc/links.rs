@@ -207,7 +207,8 @@ fn resolve_link(
             if namespace.only.as_ref().is_some_and(|only| !only.iter().any(|name| name == item)) {
                 return None;
             }
-            return public_target(&[&docs[namespace.module]], tail);
+            let files: Vec<&ModuleDoc> = namespace.modules.iter().map(|file| &docs[*file]).collect();
+            return public_target(&files, tail);
         }
         if let Some(owner) = owner(registry, module, head) {
             let path = &docs[owner].path;

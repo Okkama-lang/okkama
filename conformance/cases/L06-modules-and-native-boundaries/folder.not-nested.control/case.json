@@ -1,0 +1,40 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.folder.not-nested.control",
+  "title": "positive control of L06.folder.not-nested",
+  "purpose": "The same program with the import repaired: it is accepted.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.FOLDER",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "shop/money.ok",
+    "shop/basket.ok",
+    "shop/deep/far.ok"
+  ],
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1534",
+    "expected_basis": "the program of L06.folder.not-nested with the import repaired"
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,27 @@
+module shop/basket v1.0.0;
+
+import "./*" as beside;
+
+role Counted {
+    count() is int;
+}
+
+object Basket does Counted {
+    has items is @beside.Money;
+
+    Basket(:items);
+
+    count() is int {
+        items.reduce(0) -> sum, item {
+            sum + item.total();
+        };
+    }
+}
+
+object Label {
+    Label();
+
+    text() is string {
+        "basket";
+    }
+}

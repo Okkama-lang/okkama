@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/*";
+import "shop/*";
+
+main() is int {
+    let basket = shop.Basket(prices: [shop.Money(cents: 250), shop.Money(cents: 1_099)]);
+    io.Stdout().writeln(basket.total().string());
+    0;
+}

@@ -366,6 +366,7 @@ impl<'s> Parser<'s> {
         let keyword = self.previous().span;
         let path_token = self.consume(TokenKind::String, "Expect import path after \"import\".")?;
         let path = self.string_lit(&path_token);
+        self.folder_path(&path.literal.value, &path_token)?;
         let alias = if self.eat(TokenKind::As) {
             Some(self.consume_identifier("Expect import alias after \"as\".")?)
         } else {
@@ -382,12 +383,51 @@ impl<'s> Parser<'s> {
             TokenKind::Semicolon,
             "Expect \";\" after import declaration.",
         )?;
-        Ok(ImportDecl {
+        let mut import = ImportDecl {
             path,
             alias,
             take,
+            uses: Vec::new(),
             span: keyword.to(semicolon.span),
-        })
+        };
+        if import.folder().is_some() && import.take.is_empty() {
+            if import.alias.is_none() && matches!(import.namespace(), "." | "..") {
+                let path = &import.path.literal.value;
+                return Err(self.error_at(&path_token, format!("Import \"{path}\" has no folder name for a namespace: add `as NAME` or `take`.")));
+            }
+            import.uses = self.qualified_names(import.namespace());
+        }
+        Ok(import)
+    }
+
+    /// `*` is the whole last part of an import path, after a folder (#1534).
+    fn folder_path(&self, path: &str, token: &Token) -> PResult<()> {
+        if !path.contains('*') {
+            return Ok(());
+        }
+        let message = match path.strip_suffix('*') {
+            Some("" | "/") => format!("Import \"{path}\" names no folder; `*` follows one: \"io/*\"."),
+            Some(folder) if folder.ends_with('/') && !folder.contains('*') => return Ok(()),
+            _ => format!("Import \"{path}\" has `*` inside a name; it stands only for all files of a folder: \"io/*\"."),
+        };
+        Err(self.error_at(token, message))
+    }
+
+    /// Every `NAME` the file writes as `namespace.NAME`, once, in order.
+    fn qualified_names(&self, namespace: &str) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for (at, three) in self.tokens.windows(3).enumerate() {
+            if three[1].kind == TokenKind::Dot
+                && self.lexeme(&three[0]) == namespace
+                && (at == 0 || self.tokens[at - 1].kind != TokenKind::Dot)
+            {
+                let name = self.lexeme(&three[2]);
+                if !names.iter().any(|known| known == name) {
+                    names.push(name.to_string());
+                }
+            }
+        }
+        names
     }
 
     // ===== token cursor ======================================================

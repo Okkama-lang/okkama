@@ -1,0 +1,55 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L06.folder.forms",
+  "title": "a folder is imported as one module",
+  "purpose": "The four forms of an import take a folder: the namespace of its name, an alias, taken names, and an alias with taken names. Types, enum cases, constants and roles of every file in it are seen; a file of the folder imports the folder itself; a folder of std works the same way.",
+  "level": "L06",
+  "contracts": [
+    {
+      "contract": "MOD.FOLDER",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "GRAM.IMPORT-FORMS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "shop/money.ok",
+    "shop/basket.ok",
+    "shop/deep/far.ok"
+  ],
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "21\n21 9 3\nsilver\nfar\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1534",
+    "expected_basis": "the owner's decision in the ticket: `\"DIR/*\"` gives a name exactly as the import of the one file that declares it would"
+  },
+  "status": "mandatory"
+}

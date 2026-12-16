@@ -4,7 +4,7 @@
 use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader, RootFile};
 use okkama_compiler::source::SourceFile;
 use okkama_compiler::syntax::{self, ParseOptions};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Modules from memory by import path; counts the modules it parses.
 struct Counting {
@@ -26,6 +26,23 @@ impl ModuleLoader for Counting {
 
     fn resolve(&mut self, path: &str, _importer: &str) -> Result<Option<String>, String> {
         Ok((self.resolves && self.modules.contains_key(path)).then(|| format!("/lib/{path}.ok")))
+    }
+
+    fn folder(&mut self, folder: &str, importer: &str) -> Option<BTreeMap<String, String>> {
+        let mut files = None;
+        for path in self.modules.keys() {
+            let Some(rest) = path.strip_prefix(folder).and_then(|rest| rest.strip_prefix('/')) else { continue };
+            let files: &mut BTreeMap<String, String> = files.get_or_insert_default();
+            let id = format!("/lib/{path}.ok");
+            if !rest.contains('/') && id != importer {
+                files.insert(rest.to_string(), id);
+            }
+        }
+        files
+    }
+
+    fn read(&mut self, id: &str) -> Option<String> {
+        self.modules.get(id.strip_prefix("/lib/")?.strip_suffix(".ok")?).cloned()
     }
 }
 
@@ -149,4 +166,114 @@ fn a_program_past_the_module_limit_is_refused() {
     let modules: Vec<(String, String)> = loader.modules.into_iter().collect();
     let modules: Vec<(&str, &str)> = modules.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
     assert!(link_messages(&modules, &root).is_empty());
+}
+
+/// The folder `db` of the tests below (#1534): a name of its own in each file, one in both, a hidden one, a folder in
+/// it, and a file that does not parse.
+const FOLDER: &[(&str, &str)] = &[
+    ("db/a", "module db/a; object Alone { Alone(); } object Same { Same(); } hidden object Secret { Secret(); } const LIMIT = 5;"),
+    ("db/b", "module db/b; object Same { Same(); } enum Kind = (one, two); role Named { name() is string; }"),
+    ("db/broken", "module db/broken; object Lost { Lost( }"),
+    ("db/deep/c", "module db/deep/c; object Deep { Deep(); }"),
+    ("db", "module db; object Whole { Whole(); }"),
+];
+
+/// `"DIR/*"` gives a name as the import of its file would, in every form of the import (#1534).
+#[test]
+fn a_folder_is_imported_as_one_module() {
+    for (import, body) in [
+        ("import \"db/*\";", "let a = db.Alone(); let k is db.Kind = db.Kind.one; let n = db.LIMIT + 1;"),
+        ("import \"db/*\" as data;", "let a = data.Alone(); let k = data.Kind.two;"),
+        ("import \"db/*\" take Alone, Kind, LIMIT;", "let a = Alone(); let k is Kind = Kind.one; let n = LIMIT;"),
+        ("import \"db/*\" as data take Alone;", "let a = data.Alone();"),
+        ("import \"db/*\"; import \"db/a\" take Alone;", "let a is db.Alone = Alone();"),
+        ("import \"db/*\"; import \"db/*\" take Alone;", "let a is db.Alone = Alone();"),
+        ("import \"db/deep/*\";", "let d = deep.Deep();"),
+        ("import \"db/*\"; import \"db\" as whole;", "let a = db.Alone(); let w = whole.Whole();"),
+        // A name of two files and a broken file matter to nobody who does not use them.
+        ("import \"db/*\";", ""),
+    ] {
+        let root = format!("module app; {import} main() is int {{ {body} 0; }}");
+        assert_eq!(link_messages(FOLDER, &root), Vec::<String>::new(), "{root}");
+    }
+}
+
+#[test]
+fn the_names_of_a_folder_are_refused_as_those_of_a_file() {
+    for (import, body, expected) in [
+        ("import \"db/*\";", "let s = db.Same();", "\"Same\" of \"db/*\" is declared in \"/lib/db/a.ok\" and \"/lib/db/b.ok\"; import the file you mean"),
+        ("import \"db/*\";", "let s is Maybe<db.Same> = Maybe<db.Same>.none;", "\"Same\" of \"db/*\" is declared in \"/lib/db/a.ok\" and \"/lib/db/b.ok\"; import the file you mean"),
+        ("import \"db/*\" take Same;", "", "\"Same\" of \"db/*\" is declared in \"/lib/db/a.ok\" and \"/lib/db/b.ok\"; import the file you mean"),
+        ("import \"db/*\";", "let s = db.Secret();", "Type \"db.Secret\" is hidden in module \"db/a\""),
+        ("import \"db/*\" take Secret;", "", "Import \"db/*\" cannot take hidden declaration \"Secret\""),
+        ("import \"db/*\";", "let s = db.Deep();", "Namespace \"db\" has no declaration \"Deep\""),
+        ("import \"db/*\" take Deep;", "", "Import \"db/*\" has no declaration \"Deep\""),
+        ("import \"db/*\" as data take Alone;", "let k = data.Kind.one;", "\"data.Kind\" is not a value; call it or use it as a type"),
+        ("import \"db/*\" take Alone, Alone;", "", "Import \"db/*\" already takes \"Alone\""),
+        ("import \"nope/*\";", "", "Import \"nope/*\" not found: no import directory has the folder \"nope\""),
+        ("import \"db\"; import \"db/*\";", "", "Namespace \"db\" is already declared for module \"db\"; this import names folder \"db/*\""),
+        // A name that nothing else declares may be in the file that does not parse.
+        ("import \"db/*\";", "let l = db.Lost();", "syntax"),
+        ("import \"db/*\" take Lost;", "", "syntax"),
+    ] {
+        let root = format!("module app; {import} main() is int {{ {body} 0; }}");
+        let found = link_messages(FOLDER, &root);
+        assert!(!found.is_empty() && found.iter().all(|message| message == expected), "{root}: {found:?}");
+    }
+}
+
+/// Only the files whose names the importing file uses are read into the program.
+#[test]
+fn a_folder_brings_only_the_files_it_is_used_for() {
+    for (import, body, loaded) in [
+        ("import \"db/*\";", "let a = db.Alone();", vec!["db/a"]),
+        ("import \"db/*\";", "let k = db.Kind.one;", vec!["db/b"]),
+        ("import \"db/*\" take Kind, Alone;", "let k = Kind.one; let a = Alone();", vec!["db/a", "db/b"]),
+        // A value called `db` is not the folder, and its members name nothing in it.
+        ("import \"db/*\";", "let db = \"x\"; let n = db.length();", vec![]),
+    ] {
+        let mut loader = Counting {
+            modules: FOLDER.iter().map(|(path, text)| (path.to_string(), text.to_string())).collect(),
+            parsed: HashMap::new(),
+            resolves: true,
+        };
+        let source = SourceFile::new("/app/main.ok", format!("module app; {import} main() is int {{ {body} 0; }}")).unwrap();
+        let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+        lowering::check_linked_files(&[RootFile { program: &program, source: &source }], &mut loader).expect("links");
+        let mut parsed: Vec<&str> = loader.parsed.keys().map(String::as_str).collect();
+        parsed.sort_unstable();
+        assert_eq!(parsed, loaded, "{import} {body}");
+    }
+}
+
+/// A file that imports its own folder is not among the folder's files, and a cycle is one only through the files used.
+#[test]
+fn a_file_may_import_its_own_folder() {
+    let own = [
+        ("app/a", "module app/a; import \"app/*\"; object A { A(); b() is app.B { app.B(); } }"),
+        ("app/b", "module app/b; import \"app/*\"; object B { B(); n() is int { app.LIMIT; } }"),
+        ("app/c", "module app/c; const LIMIT = 1;"),
+    ];
+    let root = "module root; import \"app/*\"; main() is int { app.A().b().n(); }";
+    assert_eq!(link_messages(&own, root), Vec::<String>::new());
+    let mut cycle = own;
+    cycle[2] = ("app/c", "module app/c; import \"app/*\"; const LIMIT = 1; object C { C(); a() is app.A { app.A(); } }");
+    assert_eq!(link_messages(&cycle, root), ["Import cycle detected: app/a -> app/b -> app/c -> app/a"]);
+}
+
+#[test]
+fn a_star_stands_only_for_all_files_of_a_folder() {
+    for (import, expected) in [
+        ("import \"*\";", "Import \"*\" names no folder; `*` follows one: \"io/*\"."),
+        ("import \"/*\";", "Import \"/*\" names no folder; `*` follows one: \"io/*\"."),
+        ("import \"db/p*\";", "Import \"db/p*\" has `*` inside a name; it stands only for all files of a folder: \"io/*\"."),
+        ("import \"*/pool\";", "Import \"*/pool\" has `*` inside a name; it stands only for all files of a folder: \"io/*\"."),
+        ("import \"db/**\";", "Import \"db/**\" has `*` inside a name; it stands only for all files of a folder: \"io/*\"."),
+        ("import \"db/*.ok\";", "Import \"db/*.ok\" has `*` inside a name; it stands only for all files of a folder: \"io/*\"."),
+        ("import \"./*\";", "Import \"./*\" has no folder name for a namespace: add `as NAME` or `take`."),
+    ] {
+        let source = SourceFile::new("/app/main.ok", format!("module app; {import} main() is int {{ 0; }}")).unwrap();
+        let errors = syntax::parse(&source, &ParseOptions::default()).expect_err(import);
+        assert_eq!(errors[0].message, expected, "{import}");
+    }
 }

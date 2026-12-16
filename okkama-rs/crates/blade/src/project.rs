@@ -413,6 +413,7 @@ fn tree(project: &Project) -> Result<String, String> {
 fn read_by_map(project: &Project) -> Option<String> {
     let text = std::fs::read_to_string(project.map_path()).ok()?;
     let map = okkama_compiler::commands::locations::Locations::parse(&text).ok()?;
+    let mut folders = std::collections::BTreeSet::new();
     for (kind, path, digest) in map.files() {
         if kind == okkama_compiler::commands::locations::FileKind::Std {
             continue; // the toolchain's part of the stamp
@@ -421,8 +422,43 @@ fn read_by_map(project: &Project) -> Option<String> {
         if digest_bytes(&bytes) != digest {
             return None;
         }
+        folders.extend(imported_folders(&bytes));
     }
-    Some(format!("map {}", digest_text(&text)))
+    let read = format!("map {}", digest_text(&text));
+    if folders.is_empty() {
+        return Some(read);
+    }
+    Some(format!("{read}\nfolders {}", folder_names(project, &folders)?))
+}
+
+/// The folders that a source imports whole (`"DIR/*"`, okkama #1534), without the `.` and `..` of their paths.
+fn imported_folders(source: &[u8]) -> Vec<Vec<String>> {
+    let Ok(text) = std::str::from_utf8(source) else { return Vec::new() };
+    if !text.contains("/*\"") {
+        return Vec::new();
+    }
+    let Ok(source) = okkama_compiler::SourceFile::new("source.ok", text) else { return Vec::new() };
+    let program = okkama_compiler::syntax::parse_recovering(&source, &Default::default()).program;
+    let folders = program.iter().flat_map(|program| &program.imports).filter_map(|import| import.folder());
+    folders.map(|folder| folder.split('/').filter(|part| !matches!(*part, "" | "." | "..")).map(str::to_string).collect()).collect()
+}
+
+/// The digest of the names that the files of `folders` declare. A build reads only the files whose names it uses, but
+/// the name it uses may come to be declared in another file of the folder too.
+fn folder_names(project: &Project, folders: &std::collections::BTreeSet<Vec<String>>) -> Option<String> {
+    let mut found = String::new();
+    for file in inputs(project).ok()?.iter().filter(|file| file.ends_with(".ok")) {
+        let dir: Vec<&str> = file.split('/').collect();
+        let dir = &dir[..dir.len() - 1];
+        if !folders.iter().any(|folder| dir.len() >= folder.len() && dir[dir.len() - folder.len()..].iter().eq(folder.iter())) {
+            continue;
+        }
+        let names = okkama_compiler::lowering::Names::of(&std::fs::read_to_string(project.root.join(file)).ok()?);
+        let mut hidden: Vec<&String> = names.hidden.iter().collect();
+        hidden.sort_unstable();
+        found.push_str(&format!("{file} {:?} {hidden:?}\n", names.public));
+    }
+    Some(digest_text(&found))
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
@@ -946,6 +982,19 @@ mod tests {
         assert!(!up_to_date(&a, &tools, &tree(&a).unwrap()).unwrap(), "a file added to the tree");
         std::fs::remove_file(temp.0.join("src/new.ok")).unwrap();
         assert!(up_to_date(&a, &tools, &tree(&a).unwrap()).unwrap());
+        // #1534: a file of an imported folder that the build did not read counts by the names it declares.
+        temp.write("src/cmd/a.ok", "module cmd/a;\nimport \"db/*\";\n");
+        temp.write("src/db/pool.ok", "module db/pool;\nobject Pool { Pool(); }\n");
+        temp.write("target/cmd/a.spb.map", &map.replace(&digest("module cmd/a;\n"), &digest("module cmd/a;\nimport \"db/*\";\n")));
+        let built = tree(&a).unwrap();
+        let read = read_by_map(&a).unwrap();
+        std::fs::write(a.stamp_path(), stamp(&a, &tools, &built, &read).unwrap()).unwrap();
+        assert!(up_to_date(&a, &tools, &built).unwrap());
+        temp.write("src/db/pool.ok", "module db/pool;\nobject Pool { Pool(); size() is int { 1; } }\n");
+        temp.write("src/cmd/b.ok", "module cmd/b;\nobject Pool { Pool(); }\n");
+        assert!(up_to_date(&a, &tools, &built).unwrap(), "no name of the folder changed");
+        temp.write("src/db/pool.ok", "module db/pool;\nobject Pool { Pool(); }\nobject Other { Other(); }\n");
+        assert!(!up_to_date(&a, &tools, &built).unwrap(), "a name declared in the folder");
         temp.write("target/cmd/a.spb.map", "okkama-locations 1\nbroken\n");
         assert!(!up_to_date(&a, &tools, &tree(&a).unwrap()).unwrap(), "a map that does not read");
     }

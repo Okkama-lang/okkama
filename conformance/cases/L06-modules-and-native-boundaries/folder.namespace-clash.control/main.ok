@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+import "shop/deep/far" as shop;
+import "shop/*" as market;
+
+main() is int {
+    0;
+}

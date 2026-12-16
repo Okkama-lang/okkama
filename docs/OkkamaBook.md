@@ -3959,10 +3959,12 @@ import "money";                         // a module money.ok of your own: money.
 import "money" take Cash;               // the bare name Cash
 import "io/stdout" as out;                // the module under out: out.Stdout()
 import "io/stdout" as output take Stdout; // only Stdout, under output: output.Stdout()
+import "io/*";                            // every module of the folder: io.Stdout(), io.Stdin()
 ```
 
 - Imports appear after the module declaration and before other declarations.
-- No wildcard imports.
+- `"DIR/*"` imports a folder as one module (§26.3). `take` always lists its
+  names; there is no `take *`.
 - Alias (`as`) imports replace the basename namespace with the chosen name.
   Combined `as ... take` exposes only selected directly owned declarations in
   that namespace; aliases do not create bare bindings.
@@ -4101,6 +4103,17 @@ sources; past a bound, the import that crosses it is a compile-time error.
   namespace. Missing `take` names are semantic errors, reported before
   execution. Contracts and implementation dependencies are retained privately,
   never as implicit consumer bindings.
+- A **folder import**, `import "DIR/*";`, exposes the public declarations of
+  the `.ok` files directly in the folder, under the folder's name; `as` and
+  `take` work as above. A name means exactly what the import of the one file
+  that declares it would make it mean. The folder is looked up in every place
+  of §26.2, and the files of all of them are seen together; of two files with
+  one path the first found counts, as for an exact import. A name that two
+  files declare is an error where it is used or taken; a folder that no place
+  has is an error at the import. The importing file is not part of its own
+  folder's import. Only the files whose names are used are loaded, so the
+  others can neither break the build nor close a cycle. `*` is the whole last
+  part of the path: `"*"`, `"db/p*"` and `"*/pool"` are syntax errors.
 - **Dependency closure:** selected declarations keep the transitive closure
   needed for registration and execution, but it creates no consumer bindings.
   Constructors, actions, defaults, lifecycle blocks, and role fakes resolve

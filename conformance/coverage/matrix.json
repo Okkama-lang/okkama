@@ -4441,10 +4441,12 @@
     },
     "interaction": {
      "cases": [
+      "L03.compare.chain-confirm",
       "L07.confirm.else-panic",
       "L07.confirm.index-else-panic"
      ],
      "mandatory_cases": [
+      "L03.compare.chain-confirm",
       "L07.confirm.else-panic",
       "L07.confirm.index-else-panic"
      ],
@@ -4461,9 +4463,11 @@
     },
     "normal": {
      "cases": [
+      "L03.compare.chain-confirm",
       "L07.confirm.lazy-else"
      ],
      "mandatory_cases": [
+      "L03.compare.chain-confirm",
       "L07.confirm.lazy-else"
      ],
      "requirement": "required"
@@ -6171,13 +6175,15 @@
       "L01.gram.import.empty-take.control",
       "L01.gram.import.forms",
       "L01.gram.import.take-before-as.control",
-      "L01.gram.import.unquoted-path.control"
+      "L01.gram.import.unquoted-path.control",
+      "L06.folder.forms"
      ],
      "mandatory_cases": [
       "L01.gram.import.empty-take.control",
       "L01.gram.import.forms",
       "L01.gram.import.take-before-as.control",
-      "L01.gram.import.unquoted-path.control"
+      "L01.gram.import.unquoted-path.control",
+      "L06.folder.forms"
      ],
      "requirement": "required"
     }
@@ -6576,13 +6582,15 @@
       "L01.gram.precedence.bitwise-vs-comparison",
       "L01.gram.precedence.shift-after-capitalised-binding",
       "L01.gram.precedence.stream-and-range",
-      "L03.compare.chain"
+      "L03.compare.chain",
+      "L03.compare.chain-confirm"
      ],
      "mandatory_cases": [
       "L01.gram.precedence.bitwise-vs-comparison",
       "L01.gram.precedence.shift-after-capitalised-binding",
       "L01.gram.precedence.stream-and-range",
-      "L03.compare.chain"
+      "L03.compare.chain",
+      "L03.compare.chain-confirm"
      ],
      "requirement": "required"
     },
@@ -9092,6 +9100,92 @@
    ],
    "status": "mandatory",
    "title": "A physical file reached through different spellings is one module; imports are relative to the physical file"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L06.folder.unused-trouble"
+     ],
+     "mandatory_cases": [
+      "L06.folder.unused-trouble"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L06.folder.name-in-two-files"
+     ],
+     "mandatory_cases": [
+      "L06.folder.name-in-two-files"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L06.folder.hidden-name",
+      "L06.folder.missing-name",
+      "L06.folder.name-in-two-files",
+      "L06.folder.namespace-clash",
+      "L06.folder.not-found",
+      "L06.folder.not-nested",
+      "L06.folder.star-alone",
+      "L06.folder.star-in-name",
+      "L06.folder.take-in-two-files"
+     ],
+     "mandatory_cases": [
+      "L06.folder.hidden-name",
+      "L06.folder.missing-name",
+      "L06.folder.name-in-two-files",
+      "L06.folder.namespace-clash",
+      "L06.folder.not-found",
+      "L06.folder.not-nested",
+      "L06.folder.star-alone",
+      "L06.folder.star-in-name",
+      "L06.folder.take-in-two-files"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L06.folder.forms",
+      "L06.folder.hidden-name.control",
+      "L06.folder.missing-name.control",
+      "L06.folder.name-in-two-files.control",
+      "L06.folder.namespace-clash.control",
+      "L06.folder.not-found.control",
+      "L06.folder.not-nested.control",
+      "L06.folder.star-alone.control",
+      "L06.folder.star-in-name.control",
+      "L06.folder.take-in-two-files.control"
+     ],
+     "mandatory_cases": [
+      "L06.folder.forms",
+      "L06.folder.hidden-name.control",
+      "L06.folder.missing-name.control",
+      "L06.folder.name-in-two-files.control",
+      "L06.folder.namespace-clash.control",
+      "L06.folder.not-found.control",
+      "L06.folder.not-nested.control",
+      "L06.folder.star-alone.control",
+      "L06.folder.star-in-name.control",
+      "L06.folder.take-in-two-files.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "MOD.FOLDER",
+   "discrepancies": [
+    "D-008"
+   ],
+   "family": "Modules and native boundaries",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#2",
+    "docs/OkkamaBible/chapters/en/19-modules.md#19.2"
+   ],
+   "status": "mandatory",
+   "title": "import \"DIR/*\" is the folder as one module: it gives a name exactly as the import of the one file that declares it would"
   },
   {
    "aspects": {
@@ -35329,5 +35423,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "82b0c7ad814151bdb78560f68aebb5d2394c931b5d2c37f730fe6ac2a4ffe8bc"
+ "suite_tree_sha256": "c41e2b9156111be1a111884ec53b1a79fffef46ae9e053ec31a2d0c73b642a1c"
 }

@@ -1,11 +1,15 @@
 # State (update at the end of every task)
 
+## #1534, #1538 — feature/1534 (2026-12-16; on feature/1499, 0.9)
+
+Folder imports and the REPL in a Blade project. Contract MOD.FOLDER with the cases `L06.folder.*`; compiler tests
+`imports.rs`, IDE test, Blade stamp test, REPL test. Bible 19.2 and A.2, Book 26, agent reference 2.
+
 ## #1499 — feature/1499 (2026-12-16; on feature/1507, 0.9)
 
 Async anonymous actions: parser, formatter, printer (`is_async`), checker, lowering. No engine change. Cases
 `L08.anonymous.async`, `L08.anonymous.await-in-sync-rejected` (and control) replace `L03.anonymous.async-rejected`.
 Bible 18.7, 20.11, A.4; Book 18.5. `examples/bible` copied again from the Bible (it lagged by 17 files).
-Next: #1534 (folder import).
 
 ## #1507 — feature/1507 (2026-12-16; on feature/wave-1216, 0.9)
 
