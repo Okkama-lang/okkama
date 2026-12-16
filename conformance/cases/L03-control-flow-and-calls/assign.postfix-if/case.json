@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.assign.postfix-if",
+  "title": "an assignment takes a postfix condition",
+  "purpose": "x = v if c, ^field = v if c and a constructor's field = v if c assign only when c holds: the condition is evaluated first and the value only then, a false one leaves the name its object and the successor the old field; the object a rebind lets go of lives to the end of its scope, as after if c {...}; an if right after = stays the value.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "GRAM.POSTFIX-IF",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "SUCC.LOCAL-REBIND",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "condition\ncondition\nvalue\n1 2\n2 9\n-2\n12\n0\nend\ngone first\nend\ngone second\ngone first\n231\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.6",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1535",
+    "expected_basis": "the ticket: x = v if c; is if c { x = v; }"
+  },
+  "status": "mandatory"
+}

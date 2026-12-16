@@ -190,17 +190,23 @@ impl Parser<'_> {
         Ok((Some(value), condition))
     }
 
-    /// `^ name = expr ;`
+    /// The optional postfix condition of an assignment or an expression statement: `if cond`.
+    fn postfix_condition(&mut self) -> PResult<Option<Expr>> {
+        if self.eat(TokenKind::If) { self.expression().map(Some) } else { Ok(None) }
+    }
+
+    /// `^ name = expr (if cond)? ;`
     fn successor_assignment(&mut self) -> PResult<StmtKind> {
         self.advance();
         let name = self.consume_member_identifier("Expect successor field name after \"^\".")?;
         self.consume(TokenKind::Equal, "Expect \"=\" after successor field name.")?;
         let value = self.expression()?;
+        let condition = self.postfix_condition()?;
         self.consume(
             TokenKind::Semicolon,
             "Expect \";\" after successor assignment.",
         )?;
-        Ok(StmtKind::SuccessorAssign { name, value })
+        Ok(StmtKind::SuccessorAssign { name, value, condition })
     }
 
     /// A nested `{ ... }` block statement; the nesting guard bounds depth.
@@ -224,7 +230,7 @@ impl Parser<'_> {
         })
     }
 
-    /// `self . name = expr ;`; any other receiver is rejected because
+    /// `self . name = expr (if cond)? ;`; any other receiver is rejected because
     /// object fields are not mutable.
     fn self_field_bind(&mut self) -> PResult<StmtKind> {
         if !self.check(TokenKind::SelfKw) {
@@ -237,6 +243,7 @@ impl Parser<'_> {
         let name = self.consume_member_identifier("Expect field name after \"self.\".")?;
         self.consume(TokenKind::Equal, "Expect \"=\" after receiver field.")?;
         let value = self.expression()?;
+        let condition = self.postfix_condition()?;
         self.consume(
             TokenKind::Semicolon,
             "Expect \";\" after receiver field bind.",
@@ -245,28 +252,26 @@ impl Parser<'_> {
             receiver,
             name,
             value,
+            condition,
         })
     }
 
-    /// `name = expr ;` — a constructor field bind or a local rebinding. The
+    /// `name = expr (if cond)? ;` — a constructor field bind or a local rebinding. The
     /// name follows the binding rule (`let`, `for`, `catch`): any case, so a
     /// local bound as `let Value` can be rebound (#1471).
     fn field_bind(&mut self) -> PResult<StmtKind> {
         let name = self.consume_binding_name("Expect field name.")?;
         self.consume(TokenKind::Equal, "Expect \"=\" after field name.")?;
         let value = self.expression()?;
-        self.consume(TokenKind::Semicolon, "Expect \";\" after field bind.")?;
-        Ok(StmtKind::FieldBind { name, value })
+        let condition = self.postfix_condition()?;
+        self.consume(TokenKind::Semicolon, "Expect \";\" after assignment.")?;
+        Ok(StmtKind::FieldBind { name, value, condition })
     }
 
     /// `expr ("if" expr)? ;`
     fn expression_statement(&mut self) -> PResult<StmtKind> {
         let expr = self.expression()?;
-        let condition = if self.eat(TokenKind::If) {
-            Some(self.expression()?)
-        } else {
-            None
-        };
+        let condition = self.postfix_condition()?;
         if !self.check(TokenKind::RightBrace) {
             if !self.check(TokenKind::Semicolon)
                 && let Some((name, hint)) = foreign_loop(&expr)
@@ -305,6 +310,12 @@ impl Parser<'_> {
         };
         self.consume(TokenKind::Equal, "Expect \"=\" after variable name.")?;
         let value = self.expression()?;
+        if self.check(TokenKind::If) {
+            // Unlike an assignment (#1535), the name would have no value when the condition is false.
+            return Err(self.error_here(
+                "`let` takes no postfix `if`: the name needs a value either way; write `if … { … } else { … }` as the value.",
+            ));
+        }
         self.consume(TokenKind::Semicolon, "Expect \";\" after let declaration.")?;
         Ok(StmtKind::Let { name, ty, value, once })
     }

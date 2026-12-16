@@ -280,10 +280,15 @@ impl Rewrite {
                 }
                 self.expr(value, false);
             }
-            S::Defer { value } | S::SuccessorAssign { value, .. } | S::FieldBind { value, .. } => {
-                self.expr(value, false)
+            S::Defer { value } => self.expr(value, false),
+            S::SuccessorAssign { value, condition, .. }
+            | S::FieldBind { value, condition, .. }
+            | S::SelfFieldBind { value, condition, .. } => {
+                self.expr(value, false);
+                if let Some(condition) = condition {
+                    self.expr(condition, false);
+                }
             }
-            S::SelfFieldBind { value, .. } => self.expr(value, false),
             S::Try(body) => self.try_body(body),
             S::Throw { value, condition } | S::Return { value, condition } => {
                 if let Some(value) = value {

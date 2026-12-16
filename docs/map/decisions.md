@@ -4,6 +4,11 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## An assignment takes a postfix `if` (#1535, 2026-12-16; owner)
+
+- `x = v if c;`, `^field = v if c;` and a constructor's `field = v if c;` are `if c { … }` around the assignment: the
+  condition first, the value only when it holds, and the same ends of objects. `let` takes none: its name needs a value.
+
 ## Caps cost what accessors cost; the verifier stays as it is (#1514, 2026-12-16; the owner asked for the fix, the way is mine)
 
 - A cap is the language's idiom for showing facts, so reading through one must not be slower than an accessor action.

@@ -6523,10 +6523,12 @@
     },
     "normal": {
      "cases": [
-      "L01.gram.loop.control-forms"
+      "L01.gram.loop.control-forms",
+      "L03.assign.postfix-if"
      ],
      "mandatory_cases": [
-      "L01.gram.loop.control-forms"
+      "L01.gram.loop.control-forms",
+      "L03.assign.postfix-if"
      ],
      "requirement": "required"
     }
@@ -6540,7 +6542,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
    ],
    "status": "mandatory",
-   "title": "postfix `if` on expression statements and loop control"
+   "title": "postfix `if` on expression statements, assignments and loop control"
   },
   {
    "aspects": {
@@ -29877,6 +29879,7 @@
     },
     "normal": {
      "cases": [
+      "L03.assign.postfix-if",
       "L04.harness.all-pass",
       "L04.harness.deliberate-failures",
       "L04.rebind.different-type.control",
@@ -29887,6 +29890,7 @@
       "L04.rebind.undefined.control"
      ],
      "mandatory_cases": [
+      "L03.assign.postfix-if",
       "L04.harness.all-pass",
       "L04.harness.deliberate-failures",
       "L04.rebind.different-type.control",
@@ -35299,5 +35303,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "3cd3dc8b6bc356a2854efcad1cfd6b6eddc1e6c4117e551ece94bd7779e3ba04"
+ "suite_tree_sha256": "faf804101f016510511bf9e4ff9b99c8da74e461289dce6fac2df09885273b03"
 }

@@ -13,6 +13,10 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 - A role's fake works in every build, not only in tests (#1494). `Role.fake()` constructs it in production code as
   in tests; its body is parsed and checked in every build, and a stub in it warns at every launch. A role without a
   `fake` block has none: `Role "Clock" has no fake`. Tests stay test-only.
+- **An assignment takes a postfix `if` (#1535).** `pointers = pointers.advanced_left() if total < target;` means
+  `if total < target { pointers = …; }`: the condition comes first, and when it is false the value is not evaluated and
+  the name keeps its object. The same for `^field = v if c;` and for a field in a constructor. `let` takes none, and says
+  why.
 
 ### Performance
 

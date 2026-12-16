@@ -289,9 +289,9 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
-self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
+rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
+self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
+successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` — синтаксическая ошибка: «Only "self.field" may be

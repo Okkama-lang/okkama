@@ -5966,6 +5966,18 @@ a six after 11 rolls
 (тикет #258). Сразу после `return` запись `if c;` — голая форма с условием, а
 `return if a { 1 } else { 2 };` возвращает выражение `if`.
 
+Постфиксный `if` принимает и присваивание: `x = v if c;` значит
+`if c { x = v; }`. Если условие ложно, значение не вычисляется, а имя держит
+прежний объект; после `^field = v if c;` у преемника остаётся старое поле.
+Строка ниже сдвигает указатель, только если сумма мала:
+
+```okkama
+pointers = pointers.advanced_left() if total < target;
+```
+
+У `let` постфиксного `if` нет: при ложном условии имя осталось бы без значения.
+Здесь нужно выражение `if` с обеими ветвями.
+
 `next` и `last` действуют на ближайший `for` или `loop`; меток нет. Чтобы
 выйти из двух циклов сразу, внутренний цикл выносят в действие и делают из
 него `return` — или делают внутренний цикл `loop`, значение которого говорит
@@ -6085,7 +6097,8 @@ if evaluates one branch:
   `||` могут пропустить правый операнд, как только ответ известен;
 - для `if` и `match` — один раз условие или субъект, затем одна ветвь;
 - для `else` — запасное значение только тогда, когда значения нет;
-- для `last value if c` — сначала `c`, а `value` только если `c` выполнено.
+- для `last value if c` и `x = value if c` — сначала `c`, а `value` только если
+  `c` выполнено.
 
 C оставляет порядок операндов и аргументов неуточнённым. `f() + g()` может
 вызвать любую из функций первой, и программа, вывод которой зависит от этого
@@ -27550,9 +27563,9 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
-self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
+rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
+self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
+successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` — синтаксическая ошибка: «Only "self.field" may be

@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1535 — feature/1535 (2026-12-16; base develop, 0.9)
+
+A postfix `if` on the three assignments (`name = v`, `self.name = v`, `^name = v`): `condition` on their AST nodes, the
+checker's `assignment` inside the existing `guarded`, so lowering and flow see a `Guarded` as for any statement. `let`
+refuses it with its own message. OCS `L03.assign.postfix-if`; Bible 9.6, 9.7 and A.3, OkkamaBook, agents/language.md.
+
 ## Release 0.8.3 (2026-12-16) — released, v0.8.3 = 823d5144360f (PR #1523), merged into develop
 
 The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start

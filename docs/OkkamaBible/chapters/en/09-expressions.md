@@ -274,6 +274,18 @@ A postfix `if` also works on an expression statement,
 (issue #258). Right after `return`, `if c;` is the bare form with a
 condition, while `return if a { 1 } else { 2 };` returns an `if` expression.
 
+An assignment takes a postfix `if` too: `x = v if c;` means
+`if c { x = v; }`. When the condition is false the value is not evaluated, and
+the name keeps its object; after `^field = v if c;` the successor keeps the old
+field. The line below moves one pointer only when the sum is too small:
+
+```okkama
+pointers = pointers.advanced_left() if total < target;
+```
+
+`let` takes no postfix `if`, because the name would have no value when the
+condition is false. Give it an `if` expression with both branches.
+
 `next` and `last` act on the nearest `for` or `loop`; there are no labels. To
 leave two loops at once, move the inner loop into an action and `return` from
 it, or make the inner loop a `loop` whose value tells the outer one what to
@@ -314,7 +326,8 @@ An expression is evaluated by these rules:
   and `||` may skip their right operand, as soon as the answer is known;
 - for `if` and `match`, the condition or subject once, then one branch;
 - for `else`, the fallback only when the value is missing;
-- for `last value if c`, `c` first, and `value` only if `c` holds.
+- for `last value if c` and `x = value if c`, `c` first, and `value` only if
+  `c` holds.
 
 C leaves the order of operands and arguments unspecified. `f() + g()` may call
 either function first, and a program whose output depends on the order is

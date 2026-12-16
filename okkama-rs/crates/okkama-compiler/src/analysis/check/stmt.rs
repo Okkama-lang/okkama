@@ -126,60 +126,14 @@ impl Checker<'_, '_> {
             ast::StmtKind::Last { value, condition } => {
                 self.last(value.as_ref(), condition.as_ref(), span)
             }
-            ast::StmtKind::FieldBind { name, value } => {
-                // В конструкторе имя поля важнее одноимённой локальной привязки.
-                if self.kind == Kind::Ctor
-                    && let Some(field) = self.own_field(&name.text) {
-                        let (kind, flow) = self.bind_field(field, value, false);
-                        return (Stmt { kind, span }, flow);
-                    }
-                self.rebind(name, value)
+            // #1535: the condition first; the value, and the assignment, only when it holds.
+            ast::StmtKind::FieldBind { condition: Some(condition), .. }
+            | ast::StmtKind::SelfFieldBind { condition: Some(condition), .. }
+            | ast::StmtKind::SuccessorAssign { condition: Some(condition), .. } => {
+                self.guarded(condition, "Postfix if condition", span, |checker| checker.assignment(&stmt.kind, span))
             }
-            ast::StmtKind::SelfFieldBind {
-                receiver,
-                name,
-                value,
-            } => {
-                if self.kind != Kind::Ctor {
-                    self.error(*receiver, "Fields can be bound only in constructors");
-                    let _ = self.value(value, None);
-                    (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
-                } else {
-                    match self.own_field(&name.text) {
-                        Some(field) => self.bind_field(field, value, false),
-                        None => {
-                            self.no_field(name);
-                            let _ = self.value(value, None);
-                            (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
-                        }
-                    }
-                }
-            }
-            ast::StmtKind::SuccessorAssign { name, value } => {
-                let allowed = match self.kind {
-                    Kind::Destroy => {
-                        self.error(span, "Successor assignment is not allowed inside destroy");
-                        false
-                    }
-                    Kind::Successor => true,
-                    _ => {
-                        self.error(
-                            span,
-                            "`^field = value` is allowed only in successor actions",
-                        );
-                        false
-                    }
-                };
-                match self.own_field(&name.text) {
-                    Some(field) if allowed => self.bind_field(field, value, true),
-                    found => {
-                        if allowed && found.is_none() {
-                            self.no_field(name);
-                        }
-                        let _ = self.value(value, None);
-                        (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
-                    }
-                }
+            ast::StmtKind::FieldBind { .. } | ast::StmtKind::SelfFieldBind { .. } | ast::StmtKind::SuccessorAssign { .. } => {
+                self.assignment(&stmt.kind, span)
             }
             ast::StmtKind::Defer { value } => {
                 self.deferred += 1;
@@ -457,6 +411,68 @@ impl Checker<'_, '_> {
                 value,
             } => self.object_of(value, local),
             _ => self.successor_of(expr, local),
+        }
+    }
+
+    /// `name = value`, `self.name = value` or `^name = value`, without its postfix condition.
+    fn assignment(&mut self, kind: &ast::StmtKind, span: Span) -> (StmtKind, Flow) {
+        match kind {
+            ast::StmtKind::FieldBind { name, value, .. } => {
+                // В конструкторе имя поля важнее одноимённой локальной привязки.
+                if self.kind == Kind::Ctor
+                    && let Some(field) = self.own_field(&name.text) {
+                        return self.bind_field(field, value, false);
+                    }
+                self.rebind(name, value)
+            }
+            ast::StmtKind::SelfFieldBind {
+                receiver,
+                name,
+                value,
+                ..
+            } => {
+                if self.kind != Kind::Ctor {
+                    self.error(*receiver, "Fields can be bound only in constructors");
+                    let _ = self.value(value, None);
+                    (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
+                } else {
+                    match self.own_field(&name.text) {
+                        Some(field) => self.bind_field(field, value, false),
+                        None => {
+                            self.no_field(name);
+                            let _ = self.value(value, None);
+                            (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
+                        }
+                    }
+                }
+            }
+            ast::StmtKind::SuccessorAssign { name, value, .. } => {
+                let allowed = match self.kind {
+                    Kind::Destroy => {
+                        self.error(span, "Successor assignment is not allowed inside destroy");
+                        false
+                    }
+                    Kind::Successor => true,
+                    _ => {
+                        self.error(
+                            span,
+                            "`^field = value` is allowed only in successor actions",
+                        );
+                        false
+                    }
+                };
+                match self.own_field(&name.text) {
+                    Some(field) if allowed => self.bind_field(field, value, true),
+                    found => {
+                        if allowed && found.is_none() {
+                            self.no_field(name);
+                        }
+                        let _ = self.value(value, None);
+                        (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
+                    }
+                }
+            }
+            _ => unreachable!("an assignment statement"),
         }
     }
 

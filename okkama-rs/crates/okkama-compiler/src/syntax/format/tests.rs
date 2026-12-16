@@ -40,6 +40,17 @@ main() is int {
     );
 }
 
+/// #1535.
+#[test]
+fn a_postfix_if_on_an_assignment_keeps_its_form() {
+    let text = "module app v1.0.0;\nobject P {\nhas n is int;\nP(c is bool) {\nself.n=1 if c;\nn=2 if !c;\n}\nup(c is bool) is ^P {\n^n=n+1   if c;\n}\n}\nmain() is int {\nlet q=P(true);\nq=q.up(true) if 1<2;\n0;\n}\n";
+    let formatted = fmt(text);
+    for line in ["        self.n = 1 if c;\n", "        n = 2 if !c;\n", "        ^n = n + 1 if c;\n", "    q = q.up(true) if 1 < 2;\n"] {
+        assert!(formatted.contains(line), "{line}{formatted}");
+    }
+    assert_eq!(fmt(&formatted), formatted);
+}
+
 #[test]
 fn else_if_in_if_expressions_and_postfix_exits_keep_their_form() {
     let text = "module app v1.0.0;\nmain() is int {\nlet s = if a { 1 } else if b { 2 } else { 3 };\nreturn s if s > 1;\nthrow Bad.x if s == 0;\n0;\n}\n";

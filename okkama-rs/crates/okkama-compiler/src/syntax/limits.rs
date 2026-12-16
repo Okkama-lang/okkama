@@ -282,11 +282,13 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
         }
     };
     match &stmt.kind {
-        StmtKind::Let { value, .. }
-        | StmtKind::Defer { value }
-        | StmtKind::SuccessorAssign { value, .. }
-        | StmtKind::FieldBind { value, .. }
-        | StmtKind::SelfFieldBind { value, .. } => push(Node::Expr(value)),
+        StmtKind::Let { value, .. } | StmtKind::Defer { value } => push(Node::Expr(value)),
+        StmtKind::SuccessorAssign { value, condition, .. }
+        | StmtKind::FieldBind { value, condition, .. }
+        | StmtKind::SelfFieldBind { value, condition, .. } => {
+            push(Node::Expr(value));
+            optional(condition, push);
+        }
         StmtKind::Next { condition: value } => optional(value, push),
         StmtKind::Unimplemented => {}
         StmtKind::Throw { value, condition }
