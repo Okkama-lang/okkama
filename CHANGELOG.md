@@ -11,6 +11,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - **`okkama repl` works inside a Blade project (#1538).** It refused every line there, `1 + 2` too: the module it
   wraps a line in carried a version, which a project sets in `blade.toml`. Types of the project's own modules now
   also carry over from line to line when the module's name is not its file's path.
+- **The VS Code extension has one identity, `Okkama-lang.okkama-vscode` (#1540).** The Marketplace had that name, while
+  releases and `make install` installed `local.okkama-vscode`, another extension to VS Code, which never updated from
+  the Marketplace. `make install` removes the old copy, and the extension (0.13.1) offers to.
 
 ## [0.8.3] — 2026-12-16
 

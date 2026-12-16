@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1540 — fix/vscode-identity (2026-12-16; base release/084)
+
+Extension 0.13.1, publisher `Okkama-lang` in the manifest, the checker, the docs. When `local.okkama-vscode` is
+installed the new copy does not start (both register `okkama.restartServer`) and offers to uninstall it; `make vscode`
+removes it. Left: automatic publication from stable releases, Open VSX.
+
 ## #1538 — fix/1538-repl-08 (2026-12-16; base main v0.8.3, for 0.8.4)
 
 The REPL's module header has no version (`module repl;`), so a cell compiles in a Blade project. `FileLoader::files`

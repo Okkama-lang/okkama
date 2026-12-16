@@ -1146,9 +1146,11 @@ Choices the owner's specification left open, settled in the implementation:
 
 - One platform-independent VSIX per release, built once by `.github/workflows/vscode.yml` (called by packages.yml and
   the Wave), named after the Okkama release: `okkama-vscode-<release version>.vsix` + `.sha256` (tools/package.sh's
-  format), published by the same `publish` job as the packages, nightlies included. No Marketplace, no installer
+  format), published by the same `publish` job as the packages, nightlies included. The Marketplace gets stable
+  versions, by hand so far (#1540); no installer
   touches VS Code.
-- The extension keeps its own version (0.12.0 for 0.7.5) and ID `local.okkama-vscode`. Rule, enforced by
+- The extension keeps its own version (0.12.0 for 0.7.5) and ID `Okkama-lang.okkama-vscode` everywhere (#1540, owner
+  2026-12-16; `local.okkama-vscode` up to 0.13.0). Rule, enforced by
   check-vsix.py against the latest release tag not after the build's version: the version never goes down, and goes
   up whenever `vscode-okkama/` changed since that tag. Grammar/feature changes bump the minor, as before.
 - Pinning: Node 24.11.0 (setup-node; vsce 4 `require`s ES modules, Node 22.12 or later: the first Wave run on
