@@ -2233,9 +2233,10 @@ async test "an inner Around sees the reply an outer scope makes of an error of t
     let trace = Atomic(empty);
     defer trace.close();
     let own = ThrowingProbe(418);
+    let errors is ExceptionScope = OwnErrors("table", trace);
     let table = RoutingDispatch(
         WebRoutes(
-            OwnErrors("table", trace),
+            errors,
             Around(TraceAround(name: "log", trace: trace)),
             Scope(
                 "/api",
