@@ -435,7 +435,7 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
@@ -444,8 +444,10 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 - A `(` starts an anonymous action when it is followed by `)` or by
   `name is` / `a, b is`; otherwise it is a grouping.
-- Anonymous actions cannot be `async`, variadic or successors, and their
-  parameters take no defaults (a syntax error, #958).
+- `async` right before such a `(` makes the action async (#1499); before any
+  other `(` it is an ordinary name.
+- Anonymous actions cannot be variadic or successors, and their parameters
+  take no defaults (a syntax error, #958).
 - A range inside an array literal is spread: `[0, 1..=3, 9]` holds five
   numbers.
 - Casts such as `int(x)`, `float(n)` and `byte(n)` are ordinary calls;

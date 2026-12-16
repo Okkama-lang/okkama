@@ -15,6 +15,16 @@ object Trace {
         value;
     }
     sum(a is int, b is int, c is int) is int { a + b + c; }
+    span(low is int, high is int, step is int = Defaults().step()) is int { (high - low) * step; }
+}
+
+// A default that says when it was evaluated.
+object Defaults {
+    Defaults();
+    step() is int {
+        Stdout().writeln("  default step");
+        1;
+    }
 }
 
 main() is int {
@@ -23,6 +33,9 @@ main() is int {
 
     out.writeln("arguments, left to right:");
     let total = t.sum(t.number("a", 1), t.number("b", 2), t.number("c", 3));
+
+    out.writeln("named arguments as written, then defaults:");
+    let width = t.span(high: t.number("high", 9), low: t.number("low", 2));
 
     out.writeln("operands, left to right:");
     let product = t.number("x", 6) * t.number("y", 7);
@@ -36,7 +49,7 @@ main() is int {
     out.writeln("if evaluates one branch:");
     let chosen = if t.flag("condition", true) { t.number("then", 1); } else { t.number("otherwise", 2); };
 
-    out.writeln(total.string() + " " + product.string() + " "
+    out.writeln(total.string() + " " + width.string() + " " + product.string() + " "
         + (if both { "true"; } else { "false"; }) + " " + (if either { "true"; } else { "false"; }) + " " + chosen.string());
     0;
 }

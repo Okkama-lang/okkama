@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.spawn.worker-failures",
+  "title": "a worker's error is thrown by the await with its type",
+  "purpose": "What a spawned synchronous action throws is thrown by await in the parent: the same case of the same error enum, with every kind of payload (strings, big ints, bytes, floats, rats, bools, nested enums), on every await and through ParallelMapped. A panic or a runtime failure in the worker is a NativeFailure of the domain core.worker, which a catch takes.",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.SPAWN-WORKER",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout",
+      "worker-process"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "fine -> value 7\nplain -> input\nvalues -> ж -1180591620717411303424 7 1.5 -1/3 true\nnested -> true true\nlate -> some error: Late.minutes(7)\npanic -> core.worker panic spawn: boom\nzero -> core.worker runtime spawn: Modulo by zero\nmap -> Late.minutes(1)\nawait 1 -> Late.minutes(9)\nawait 2 -> Late.minutes(9)\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.4",
+    "docs/OkkamaBible/chapters/en/21-processes.md#21.5.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1507",
+    "expected_basis": "the owner's decision in the ticket: await rethrows the worker's failure with its type and payload; what is not the program's own error is a separate error that can be caught"
+  },
+  "status": "mandatory"
+}

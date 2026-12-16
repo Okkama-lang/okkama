@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 38 files, 25837 lines
+## front — 38 files, 25851 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1128 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 110 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -12,38 +12,38 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/thir.rs` 1027 — THIR — типизированное дерево тел после семантического анализа.
 - `okkama-compiler/src/analysis/ty.rs` 345 — Семантические типы Okkama.
 - `okkama-compiler/src/analysis/check/builtin.rs` 988 — Builtin-действия значений (§6.6) и явные приведения (§6.6.1).
-- `okkama-compiler/src/analysis/check/call.rs` 2093 — Вызовы: конструкторы, actions объектов и ролей, natives, action-значения,
+- `okkama-compiler/src/analysis/check/call.rs` 2095 — Вызовы: конструкторы, actions объектов и ролей, natives, action-значения,
 - `okkama-compiler/src/analysis/check/collections.rs` 663 — Обходы: `for` и функциональные операции `map`/`filter`/`reduce` (§6.8, §9.9).
 - `okkama-compiler/src/analysis/check/comparable.rs` 293 — Compositional static equality and finite declaration summaries (#1349).
 - `okkama-compiler/src/analysis/check/consts.rs` 364 — `const NAME = value;` модуля (#153): значение вычисляет компилятор.
-- `okkama-compiler/src/analysis/check/expr.rs` 2042 — Выражения: литералы, имена, операторы, условные и составные формы.
+- `okkama-compiler/src/analysis/check/expr.rs` 2043 — Выражения: литералы, имена, операторы, условные и составные формы.
 - `okkama-compiler/src/analysis/check/frame.rs` 265 — Local non-escaping Cell actions (#957). One lexical walk per body, with
 - `okkama-compiler/src/analysis/check/generics.rs` 395 — Вывод аргументов generic-объекта на месте конструирования (§6.5).
-- `okkama-compiler/src/analysis/check/mod.rs` 1041 — Проверка тел: имена, типы, вызовы, управление потоком.
+- `okkama-compiler/src/analysis/check/mod.rs` 1042 — Проверка тел: имена, типы, вызовы, управление потоком.
 - `okkama-compiler/src/analysis/check/stmt.rs` 786 — Операторы: `let`, связывание полей и rebind, `return`, `confirm`,
 - `okkama-compiler/src/analysis/check/variants.rs` 1086 — Nominal variant construction, pattern bindings, and optional fallback.
-- `okkama-compiler/src/syntax/format.rs` 1769 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
+- `okkama-compiler/src/syntax/format.rs` 1773 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
 - `okkama-compiler/src/syntax/limits.rs` 299 — Бюджет синтаксического дерева (H-03): глубина и число узлов.
 - `okkama-compiler/src/syntax/mod.rs` 64 — The syntactic front end: tokens, lexer, AST, parser, pruning, printers.
 - `okkama-compiler/src/syntax/prune.rs` 242 — Production pruning: removing test-only declarations from a parsed tree.
 - `okkama-compiler/src/syntax/token.rs` 437 — Tokens produced by the lexer.
-- `okkama-compiler/src/syntax/ast/expr.rs` 334 — Expressions.
+- `okkama-compiler/src/syntax/ast/expr.rs` 335 — Expressions.
 - `okkama-compiler/src/syntax/ast/mod.rs` 281 — The typed abstract syntax tree.
 - `okkama-compiler/src/syntax/ast/stmt.rs` 120 — Statements and blocks.
 - `okkama-compiler/src/syntax/ast/types.rs` 45 — Type expressions and action result specifications.
 - `okkama-compiler/src/syntax/lexer/mod.rs` 679 — The Okkama lexer.
 - `okkama-compiler/src/syntax/parser/decl.rs` 867 — Module items and object/role members.
-- `okkama-compiler/src/syntax/parser/expr.rs` 1063 — Expressions.
+- `okkama-compiler/src/syntax/parser/expr.rs` 1066 — Expressions.
 - `okkama-compiler/src/syntax/parser/mod.rs` 553 — The Okkama parser.
 - `okkama-compiler/src/syntax/parser/stmt.rs` 572 — Blocks and statements.
 - `okkama-compiler/src/syntax/parser/types.rs` 195 — Type expressions, result specifications and generic parameter lists.
-- `okkama-compiler/src/syntax/print/build.rs` 574 — Conversion of the typed AST into the printer [`Node`] description.
+- `okkama-compiler/src/syntax/print/build.rs` 576 — Conversion of the typed AST into the printer [`Node`] description.
 - `okkama-compiler/src/syntax/print/json.rs` 189 — The `json` format: deterministic, pretty-printed JSON.
 - `okkama-compiler/src/syntax/print/mod.rs` 92 — AST and token printers.
 - `okkama-compiler/src/syntax/print/tokens.rs` 85 — Token dumps (`okkama tokens`).
 - `okkama-compiler/src/syntax/print/tree.rs` 95 — The `tree` format: an indented tree with node kinds and labelled fields.
 
-## lower — 15 files, 13195 lines
+## lower — 15 files, 13203 lines
 
 - `okkama-compiler/src/lowering/builder.rs` 258 — Построение тела функции OIR.
 - `okkama-compiler/src/lowering/ctx.rs` 1627 — Контекст lowering из THIR: специализации, функции, объявления OIR.
@@ -58,7 +58,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/lowering/body/calls.rs` 913 — Вызовы: actions объектов и ролей, конструкторы, natives, builtins,
 - `okkama-compiler/src/lowering/body/collections.rs` 1808 — Массивы, диапазоны, словари и функциональные операции (§12, §19).
 - `okkama-compiler/src/lowering/body/matching.rs` 1154 — Операторы, `&&`/`||`, `match` и `try`/`catch` (§16, §19.2–19.3).
-- `okkama-compiler/src/lowering/body/mod.rs` 3208 — Lowering тела функции из THIR: SSA-переменные, слияние ветвей, области.
+- `okkama-compiler/src/lowering/body/mod.rs` 3216 — Lowering тела функции из THIR: SSA-переменные, слияние ветвей, области.
 - `okkama-compiler/src/lowering/body/scopes.rs` 473 — Области Okkama: регионы владения, `defer` и выходы (OIR-1 §7, §19.3).
 
 ## ir — 15 files, 8338 lines
@@ -131,7 +131,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1439 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 87 files, 48066 lines
+## sparrow — 87 files, 48264 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -149,22 +149,22 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/lib.rs` 923 — Sparrow execution core (rebuild journal: okkama-docs `runtime/new-runtime/core-rebuild.md`).
 - `sparrow-core/src/literals.rs` 45 — #1222: a literal of the loaded program is one heap value per runtime, named by the `(function, pc)` of the
 - `sparrow-core/src/maps.rs` 466 — The entries of a map value (#252–#254): a persistent B+ tree whose nodes
-- `sparrow-core/src/natives.rs` 353 — The natives the core serves itself, and the dispatch to the host's
+- `sparrow-core/src/natives.rs` 345 — The natives the core serves itself, and the dispatch to the host's
 - `sparrow-core/src/ops.rs` 2372 — Exact semantics of value instructions, where machine code has no inline
 - `sparrow-core/src/pointer_free.rs` 351 — Whole-register proofs for GC root omission (#535/#539), after SPB verification.
 - `sparrow-core/src/primitives.rs` 412 — State of the async primitives (Atomic, Event and Cancellation, Lock and
 - `sparrow-core/src/program.rs` 406 — Static facts about a loaded SPB program: the machine representation of every
 - `sparrow-core/src/reach.rs` 276 — The functions a run of an SPB program can reach (#1135): what the playground warns about is what a run can cal
-- `sparrow-core/src/runtime.rs` 1744 — Runtime state shared with machine code, runtime helpers called from it, and
+- `sparrow-core/src/runtime.rs` 1761 — Runtime state shared with machine code, runtime helpers called from it, and
 - `sparrow-core/src/scalar.rs` 45 — Scalar text forms shared with the previous engine (byte-identical output).
 - `sparrow-core/src/startup.rs` 30 — #1404: native process counters for devtrace. No read or registration when the gate is off.
 - `sparrow-core/src/test_report.rs` 623 — The result of a test run, apart from how it is shown (#339): every test in
 - `sparrow-core/src/texts.rs` 22 — Failure texts of the checks Sparrow's executors make themselves rather than a shared helper (#1120): one text,
 - `sparrow-core/src/word.rs` 119 — One machine word per value. The representation is chosen by the static SPB
-- `sparrow-core/src/worker.rs` 445 — Process workers (`worker.spawn`, `worker.bind`): a synchronous action runs
-- `sparrow-core/src/worker_emulated.rs` 146 — Process workers emulated in the same instance (#1127; owner's decision 8 of the design
+- `sparrow-core/src/worker.rs` 460 — Process workers (`worker.spawn`, `worker.bind`): a synchronous action runs
+- `sparrow-core/src/worker_emulated.rs` 125 — Process workers emulated in the same instance (#1127; owner's decision 8 of the design
 - `sparrow-core/src/worker_process.rs` 771 — One-shot and run-local reusable workers share Tokio process ownership and pipe I/O.
-- `sparrow-core/src/worker_wire.rs` 254 — The values that cross into a worker (OKW2 transfer values, #586): encoded by the static types of the entry's
+- `sparrow-core/src/worker_wire.rs` 449 — The values that cross into a worker (OKW3 transfer values, #586): encoded by the static types of the entry's
 - `sparrow-core/src/host/arena.rs` 78 — Reusable typed storage with generational handles. No per-value ownership walk.
 - `sparrow-core/src/host/file_lock.rs` 164 — Whole-file locks that belong to one open file description, not to the
 - `sparrow-core/src/host/handle.rs` 152 — Typed native state in the engine's generational arena. No legacy Value or

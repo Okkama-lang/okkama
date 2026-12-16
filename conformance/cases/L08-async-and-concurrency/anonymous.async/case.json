@@ -1,0 +1,64 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.anonymous.async",
+  "title": "anonymous actions may be async",
+  "purpose": "An async anonymous action captures values and the receiver's fields, awaits, is called more than once at a time with its own locals in each run, is made by other closures, is cancelled with its defer and destroy, throws typed errors to a generic retry, and gives a Future that runs once.",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "CALL.ANON-ACTIONS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "GRAM.ANON-ACTION",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "ASYNC.AWAIT-CONTEXT",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "ASYNC.FUTURES",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "46\nset\nab1ab2\n3\nown: waiting\ntail: lent\ndeferred\ngone own\ncancelled\nend\ngone tail\ndone3\nFailed.busy(3)\n6\n30\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.9",
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/18-closures.md#18.7",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1499",
+    "expected_basis": "the design in the ticket: captures as in a synchronous closure, a lazy Future for each call, cancellation and failure as in an async action"
+  },
+  "status": "mandatory"
+}

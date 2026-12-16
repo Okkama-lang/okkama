@@ -4,6 +4,28 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Anonymous actions may be async (#1499, 2026-12-16; owner; only 0.9; supersedes #323's refusal)
+
+- `async (…) is T { … }` is an anonymous action of type `async (…) is T`. `async` is taken as the keyword only right before
+  an anonymous action's signature; `async(x)` stays a call of a name.
+- It is an async action in every respect: a call gives a lazy Future that runs once, cancellation unwinds the body, an
+  error leaves through the await. It captures as a synchronous closure does (snapshot of values, `self` for fields), so
+  several runs share the captures and have their own locals. No Cell, captured or local, directly or through a closure.
+- No conversion between synchronous and async action types, in either direction. Blocks of `map`, `for` and the like are not
+  anonymous actions and stay as they are.
+- Lowering: the closure's signature answers with `Future<T>`, its body function returns `T` and carries `Attr::Async` beside
+  `Attr::Lambda` (`lowering/body/mod.rs::lower_closure`). The engine needed nothing new: a bound async action already was
+  such a value.
+
+## A worker's error crosses as itself (#1507, 2026-12-16; owner; supersedes #1141's text)
+
+- `await` of a process-parallel `spawn` throws what the worker threw: type and payload. Payloads are scalars and enums only,
+  so every error can cross. A worker's `NativeFailure` crosses whole, and up to 64 causes follow the failure.
+- No error of the program (panic, runtime failure, dead process, broken reply): a `NativeFailure` of `core.worker`, codes
+  `panic`, `runtime`, `exit`, `transport` (and `cancelled`, `untransferable`, which a checked program does not reach).
+- One reply format (`worker_wire::reply`/`settled`, frame OKW3) for process, pooled and emulated workers. The compiler
+  brings the `NativeFailure` object along with every `spawn`; bytecode built before has none and keeps the runtime failure.
+
 ## Comparisons chain (#1536, 2026-12-16; owner)
 
 - `a < b < c` is `a < b && b < c`, at any length, one way (`<`/`<=` or `>`/`>=`); the middle operand runs once. `==` and

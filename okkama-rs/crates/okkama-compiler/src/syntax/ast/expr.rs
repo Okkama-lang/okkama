@@ -98,6 +98,8 @@ pub enum ExprKind {
     },
     /// `(a is int, b is int) is int { }`
     AnonymousAction {
+        /// `async (…) is T { … }` (#1499).
+        is_async: bool,
         params: Vec<Param>,
         result: ActionResult,
         body: Block,

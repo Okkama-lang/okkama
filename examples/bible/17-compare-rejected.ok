@@ -1,0 +1,24 @@
+module bible/compared v1.0.0;
+
+role Priced {
+    price() is int;
+}
+
+object Book does Priced {
+    has cents is int;
+    Book(:cents);
+    price() is int { cents; }
+}
+
+// The body compares two values of T, so every T must be comparable.
+object Latest<T> {
+    has value is T;
+    Latest(:value);
+    changed(other is T) is bool { value != other; }
+}
+
+main() is int {
+    let count = Latest(value: 3);
+    let item is Latest<Priced> = Latest(value: Book(cents: 1250));
+    0;
+}

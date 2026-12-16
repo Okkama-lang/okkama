@@ -441,7 +441,7 @@ impl Rewrite {
                 }
                 self.block(body);
             }
-            ExprKind::AnonymousAction { params, result, body } => {
+            ExprKind::AnonymousAction { params, result, body, .. } => {
                 self.params(params);
                 self.action_result(result);
                 self.block(body);

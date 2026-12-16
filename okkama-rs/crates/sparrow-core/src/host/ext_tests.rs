@@ -671,9 +671,9 @@ fn ext_load_worker_runtime_receives_registry_and_disable_switch() {
     crate::worker_wire::text(&mut request, "main").unwrap();
     crate::worker_wire::count(&mut request, 0).unwrap();
     let response = crate::run_worker_limited(bytes.clone(), request.clone(), vec![], limits()).unwrap();
-    assert_eq!(&response[..12], b"OKW2\x01\x01\x00\x00\x00\x0246");
+    assert_eq!(&response[..12], b"OKW3\x01\x01\x00\x00\x00\x0246");
     let response = crate::run_worker_limited(bytes, request, vec![], Limits { no_native: true, ..limits() }).unwrap();
-    assert_eq!(&response[..5], b"OKW2\x00");
+    assert_eq!(&response[..5], b"OKW3\x00");
     assert!(String::from_utf8_lossy(&response[9..]).contains("is not registered"));
 }
 

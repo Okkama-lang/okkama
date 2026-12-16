@@ -1,6 +1,6 @@
 //! Process workers (`worker.spawn`, `worker.bind`): a synchronous action runs
 //! in a child `sparrow --worker FILE.spb`; arguments and the result cross as
-//! OKW2 transfer values (the version after the previous engine's OKW1, #586).
+//! OKW3 transfer values (`worker_wire`; OKW2 carried a failure as text, #1507).
 //!
 //! Core words carry no tags, so values are encoded and decoded by the static
 //! types of the entry function's parameters and result. Only primitives and
@@ -14,12 +14,12 @@ use crate::primitives::State;
 use crate::runtime::{Ctx, FailureKind, Runtime};
 use crate::word::{Repr, Word};
 use crate::worker_process::{Failure, Output, Request};
-use crate::worker_wire::{Reader, count, encode, failure_text, text};
+use crate::worker_wire::{Reader, count, encode, failed, refusal, reply, settled, text};
 use okkama_sparrow::TypeRef;
 use std::io::Write;
 use std::rc::Rc;
 
-const FRAME: &[u8; 4] = b"OKW2";
+const FRAME: &[u8; 4] = b"OKW3";
 const TRAILER: &[u8; 4] = b"OKL1";
 /// The receiver fields a bound action (`worker.bind`) passes to its worker
 /// entry ahead of the call's arguments.
@@ -210,24 +210,24 @@ pub fn drive(runtime: &mut Runtime, frame: Word, deliver: bool) -> Step {
         std::task::Poll::Ready(outcome) => outcome,
     };
     runtime.io.requests.remove(&frame);
-    let message = match outcome {
+    let failure = match outcome {
         Err(failure) => match &*failure {
-            Failure::Cancelled => return Step::Failed(runtime.cancelled_failure()),
-            Failure::Process(message) => format!("cannot execute spawn worker: {message}"),
+            Failure::Cancelled => runtime.cancelled_failure(),
+            Failure::Process(message) => failed(runtime, "transport", &format!("cannot execute spawn worker: {message}")),
         },
         Ok(output) => match settle(runtime, &output, result) {
             Ok(value) => return Step::Done(value),
-            Err(message) => message,
+            Err(failure) => failure,
         },
     };
-    Step::Failed(runtime.failure_new(FailureKind::Program(message)))
+    Step::Failed(failure)
 }
 
 /// The child's output: its own stdout before the response frame and its
-/// stderr go to ours; the frame holds the result or the failure text.
-fn settle(runtime: &mut Runtime, output: &Output, result: Option<TypeRef>) -> Result<Word, String> {
+/// stderr go to ours; the frame holds the reply.
+fn settle(runtime: &mut Runtime, output: &Output, result: Option<TypeRef>) -> Result<Word, Word> {
     if !output.success {
-        return Err(if output.stderr.is_empty() {
+        let message = if output.stderr.is_empty() {
             // No exit code: a signal ended the child (SIGKILL, SIGSEGV, the OOM
             // killer), which status 1 would hide (#1009).
             match output.code {
@@ -235,9 +235,18 @@ fn settle(runtime: &mut Runtime, output: &Output, result: Option<TypeRef>) -> Re
                 None => "spawn worker was killed by a signal".into(),
             }
         } else {
-            String::from_utf8_lossy(&output.stderr).trim().into()
-        });
+            String::from_utf8_lossy(&output.stderr).trim().to_owned()
+        };
+        return Err(failed(runtime, "exit", &message));
     }
+    match framed(output) {
+        Ok(reply) => settled(runtime, reply, result),
+        Err(message) => Err(failed(runtime, "transport", &message)),
+    }
+}
+
+/// The reply in the child's output, whose own writes are passed on.
+fn framed(output: &Output) -> Result<&[u8], String> {
     let raw = &output.stdout;
     if raw.len() < 17 || !raw.ends_with(TRAILER) {
         return Err("invalid worker response trailer".into());
@@ -250,39 +259,17 @@ fn settle(runtime: &mut Runtime, output: &Output, result: Option<TypeRef>) -> Re
         .ok_or_else(|| "invalid worker response length".to_owned())?;
     if !raw[start..end].starts_with(FRAME) {
         let found = raw.get(start..start + 4).unwrap_or(&raw[start..end]);
-        return Err(format!("unsupported worker response frame version {} (this runtime reads OKW2)",
+        return Err(format!("unsupported worker response frame version {} (this runtime reads OKW3)",
             String::from_utf8_lossy(found)));
     }
     // The action's output, into the process buffer (#132).
     okkama_runtime_core::stdout::write(&raw[..start]).map_err(|e| e.to_string())?;
     std::io::stderr().write_all(&output.stderr).map_err(|e| e.to_string())?;
-    let mut reader = Reader::new(&raw[start + 4..end]);
-    match reader.take(1)?[0] {
-        1 => {
-            let value = match result {
-                Some(ty) => reader.value(runtime, ty)?,
-                None => {
-                    // A void entry answers with an unbound value.
-                    if reader.take(1)?[0] != 0 {
-                        return Err("invalid worker response value".into());
-                    }
-                    crate::word::UNBOUND
-                }
-            };
-            reader.finish()?;
-            Ok(value)
-        }
-        0 => {
-            let message = reader.text()?.to_owned();
-            reader.finish()?;
-            Err(message)
-        }
-        _ => Err("invalid worker response status".into()),
-    }
+    Ok(&raw[start + 4..end])
 }
 
 /// The child side: run the requested entry over the decoded arguments and
-/// frame its result (or failure text) for the parent.
+/// frame its reply for the parent.
 pub fn respond(runtime: &mut Box<Runtime>, request: &[u8], stack: u64) -> Vec<u8> {
     let outcome = (|| -> Result<Vec<u8>, String> {
         let mut reader = Reader::new(request);
@@ -310,27 +297,11 @@ pub fn respond(runtime: &mut Box<Runtime>, request: &[u8], stack: u64) -> Vec<u8
             return Err("worker working directory is not a directory".into());
         }
         okkama_runtime_core::host::set_cwd(path);
-        let value = runtime.run_function_with(entry, &arguments, stack).map_err(|e| failure_text(e.0))?;
-        let mut bytes = Vec::new();
-        match result {
-            Some(ty) => encode(runtime, &mut bytes, value, ty)?,
-            None => bytes.push(0),
-        }
-        Ok(bytes)
+        let value = runtime.run_to_stop(entry, &arguments, stack);
+        Ok(reply(runtime, value, result))
     })();
     let mut response = FRAME.to_vec();
-    match outcome {
-        Ok(value) => {
-            response.push(1);
-            response.extend(value);
-        }
-        Err(message) => {
-            response.push(0);
-            // A failure text longer than the wire allows is cut, not lost.
-            let message: String = message.chars().take(1 << 20).collect();
-            let _ = text(&mut response, &message);
-        }
-    }
+    response.extend(outcome.unwrap_or_else(|message| refusal("transport", &message)));
     let length = response.len() as u64;
     response.extend_from_slice(&length.to_be_bytes());
     response.extend_from_slice(TRAILER);
@@ -397,8 +368,53 @@ mod wire_tests {
         assert_eq!(again, wire);
     }
 
-    /// #1141: the child's response carries its failure as the text the parent reports as its own runtime failure,
-    /// so the parent prints one prefix ("RuntimeError: confirm failed"), not the child's report under a second one.
+    /// #1507: what is not the program's own error is a `NativeFailure` of `core.worker`; one a worker's native raised
+    /// keeps its four fields; a reply that says what this program does not know is a transport failure.
+    #[test]
+    fn a_dead_worker_and_a_broken_reply_are_failures_of_core_worker() {
+        let program = okkama_sparrow::assemble(
+            "sparrow 20\nmodule \"dead\" \"1.0.0\"\ntype t0 int\ntype t1 str\n\
+             object obj0 \"NativeFailure\" builtin {\nfield \"domain\" t1\nfield \"code\" t1\nfield \"operation\" t1\nfield \"message\" t1\n}\n\
+             function f0 \"main\" {\nregisters [t0]\nparams []\nresult t0\n0: const r0, int 0\n1: ret r0\n}\nentry f0\n",
+        )
+        .unwrap();
+        let mut runtime = Runtime::new(crate::program::Loaded::new(program)).unwrap();
+        fn fields(runtime: &Runtime, failure: Word) -> [String; 4] {
+            let FailureKind::Native(object) = runtime.failure(failure).unwrap().kind else { panic!("not native") };
+            [0, 1, 2, 3].map(|index| runtime.heap.text(runtime.heap.field(object, index)).to_owned())
+        }
+        let output = |stdout: &[u8], code| Output { stdout: stdout.to_vec(), stderr: Vec::new(), success: code == Some(0), code };
+        for (output, code, message) in [
+            (output(b"", Some(3)), "exit", "spawn worker exited with status 3"),
+            (output(b"", None), "exit", "spawn worker was killed by a signal"),
+            (output(b"no frame at all here", Some(0)), "transport", "invalid worker response trailer"),
+        ] {
+            let failure = settle(&mut runtime, &output, None).unwrap_err();
+            assert_eq!(fields(&runtime, failure), ["core.worker", code, "spawn", message]);
+        }
+        for (reply, message) in [
+            (&b"\x07"[..], "invalid worker response status"),
+            (b"\x00\x00\x00\x00\x00", "invalid worker response failure"),
+            (b"\x00\x00\x00\x00\x01\x09", "invalid worker response failure"),
+            (b"\x00\x00\x00\x00\x01\x01\x00\x00\x00\x01X\x00\x00\x00\x09", "the worker threw X, which this program does not declare"),
+            (b"\x01\x00\x00", "trailing spawn data"),
+            (b"\x00\x00\x00", "truncated spawn value"),
+        ] {
+            let failure = settled(&mut runtime, reply, None).unwrap_err();
+            assert_eq!(fields(&runtime, failure), ["core.worker", "transport", "spawn", message]);
+        }
+        let own = runtime.native_failure("core.fs", "not_found", "stat", "no such file");
+        let (own, cause) = (runtime.failure_new(own), runtime.failure_new(FailureKind::Panic("first".into())));
+        runtime.heap.payload_mut::<crate::runtime::Failure>(own).unwrap().cause = Some(cause);
+        let sent = reply(&runtime, Err(crate::runtime::Stop::Failure(own, crate::Error(String::new()))), None);
+        let failure = settled(&mut runtime, &sent, None).unwrap_err();
+        assert_eq!(fields(&runtime, failure), ["core.fs", "not_found", "stat", "no such file"]);
+        let cause = runtime.failure(failure).unwrap().cause.unwrap();
+        assert_eq!(fields(&runtime, cause), ["core.worker", "panic", "spawn", "first"]);
+    }
+
+    /// #1141, #1507: a runtime failure of the child reaches the parent as its message, without the child's prefix;
+    /// this program has no `NativeFailure`, so it is a runtime failure there too.
     #[test]
     fn a_worker_failure_reaches_the_parent_as_its_message() {
         std::thread::Builder::new()
@@ -416,7 +432,9 @@ mod wire_tests {
                 count(&mut request, 0).unwrap();
                 let response = respond(&mut runtime, &request, 32 << 20);
                 let output = Output { stdout: response, stderr: Vec::new(), success: true, code: Some(0) };
-                assert_eq!(settle(&mut runtime, &output, None), Err("confirm failed".to_owned()));
+                let failure = settle(&mut runtime, &output, None).unwrap_err();
+                let kind = &runtime.failure(failure).unwrap().kind;
+                assert!(matches!(kind, FailureKind::Program(message) if message == "confirm failed"), "{kind:?}");
             })
             .unwrap()
             .join()

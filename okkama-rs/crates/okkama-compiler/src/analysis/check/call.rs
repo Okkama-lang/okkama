@@ -2148,6 +2148,7 @@ impl Checker<'_, '_> {
     /// `(a is int) is int { … }`: значение с захваченными привязками (§8.10.2).
     pub(super) fn closure(
         &mut self,
+        is_async: bool,
         params: &[ast::Param],
         result: &ast::ActionResult,
         body: &ast::Block,
@@ -2195,6 +2196,7 @@ impl Checker<'_, '_> {
             inner.reg.set_module(module);
             inner.self_ty = self_ty;
             inner.outer = Some(outer);
+            inner.is_async = is_async;
             let mut locals = Vec::new();
             for (param, ty) in params.iter().zip(&param_types) {
                 locals.push(inner.declare(&param.name, ty.clone(), false));
@@ -2209,7 +2211,7 @@ impl Checker<'_, '_> {
         let (body, mut captures, pending) = checked;
         self.resolve_captures(&mut captures, pending);
         let ty = Ty::Action(Box::new(ActionTy {
-            is_async: false,
+            is_async,
             params: param_types,
             result: result_ty,
             written: true,

@@ -2349,7 +2349,7 @@ Returning the receiver requires an explicit result type and `self` expression;
 successor actions retain their existing `^Type` rules.
 
 Action types permit `(T) is void`; anonymous actions declare their own
-result explicitly, for example `(value is T) is void { ... }`. `async ... is void` and `async (T) is void` are supported for named actions,
+result explicitly, for example `(value is T) is void { ... }`. `async ... is void` and `async (T) is void` are supported for named and anonymous actions,
 roles, native declarations and bound callbacks. `void` is a result marker,
 not a type: there is no user-visible `Future<void>`, null or Unit value.
 `await command.commit();` waits for completion without producing a value.
@@ -2359,7 +2359,7 @@ collection or value-returning tail is invalid. Typed throws, panic, cancellation
 A call creates a lazy reusable completion handle: `let pending = command.commit();`
 may be followed by `await pending;` more than once. Its inferred internal
 completion contract has no source-level type spelling. `spawn` starts it eagerly.
-Anonymous actions cannot be async; an action that awaits is a named `async` action.
+An anonymous action may be async as well: `async (value is T) is void { ... }` (§18.5).
 
 Explicit receiver result:
 
@@ -2709,7 +2709,8 @@ Current boundaries are intentionally narrow:
 - action-value calls are positional and exact-arity; named calls are rejected;
 - anonymous parameters require explicit types and cannot be variadic;
 - a trailing comma in an anonymous parameter list is rejected;
-- no implicit currying, partial application, or async anonymous actions;
+- no implicit currying or partial application;
+- no conversion between synchronous and `async` actions: their types differ;
 - no recursion through the `let` that holds the action: the binding is not
   visible in its own initializer (use a named action);
 - action values cannot cross `any` or the native ABI;
@@ -5561,6 +5562,14 @@ primitive values plus recursively transferable
 arrays and maps. Objects, Futures, closures and native handles cannot cross the
 boundary. Workers have no shared mutable state.
 
+`await` throws what the action threw in the worker, with its type and payload,
+so `catch e is Refused` and `catch e is Error` work as for a call in the same
+process (#1507). When the worker ends without an error of the program, `await`
+throws a `NativeFailure` with the domain `core.worker` and the code `panic`,
+`runtime` (a runtime failure, such as a division by zero), `exit` (the process
+was killed or exited without an answer) or `transport` (it could not be started,
+or its answer could not be read).
+
 Cancelling a process worker kills it. Its Future remains pending until the
 child has exited, has been reaped and its streams have closed; only then does
 await observe Cancelled, so the code after that await never runs beside the
@@ -5578,7 +5587,7 @@ absolute in the parent before the worker changes directory, so relative CLI
 source paths work too. An embedder that runs programs which `spawn` must pass
 Sparrow the worker command, and a `spawn` without one fails with
 `process workers require an explicit worker command`. Arguments and results
-cross as binary `OKW2` frames, an implementation detail rather than part of the
+cross as binary `OKW3` frames, an implementation detail rather than part of the
 language. This is process isolation, not exposed POSIX `fork` semantics.
 
 ### 31.5.2 Bounded typed channels

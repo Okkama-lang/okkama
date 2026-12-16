@@ -2341,6 +2341,7 @@
             "type": null,
             "value": {
               "node": "AnonymousAction",
+              "is_async": false,
               "params": [
                 {
                   "node": "Param",
@@ -2400,6 +2401,7 @@
             "type": null,
             "value": {
               "node": "AnonymousAction",
+              "is_async": false,
               "params": [],
               "result": {
                 "node": "ActionType",
@@ -2428,6 +2430,7 @@
                     "node": "ExpressionStatement",
                     "expression": {
                       "node": "AnonymousAction",
+                      "is_async": false,
                       "params": [
                         {
                           "node": "Param",
@@ -2463,6 +2466,69 @@
                           }
                         ]
                       }
+                    },
+                    "condition": null
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "node": "LetStatement",
+            "name": "waiter",
+            "type": {
+              "node": "ActionType",
+              "async": true,
+              "params": [
+                {
+                  "node": "NamedType",
+                  "path": [
+                    "int"
+                  ],
+                  "args": []
+                }
+              ],
+              "result": {
+                "node": "NamedType",
+                "path": [
+                  "int"
+                ],
+                "args": []
+              }
+            },
+            "value": {
+              "node": "AnonymousAction",
+              "is_async": true,
+              "params": [
+                {
+                  "node": "Param",
+                  "name": "x",
+                  "variadic": false,
+                  "type": {
+                    "node": "NamedType",
+                    "path": [
+                      "int"
+                    ],
+                    "args": []
+                  },
+                  "default": null
+                }
+              ],
+              "result": {
+                "node": "NamedType",
+                "path": [
+                  "int"
+                ],
+                "args": []
+              },
+              "body": {
+                "node": "Block",
+                "statements": [
+                  {
+                    "node": "ExpressionStatement",
+                    "expression": {
+                      "node": "NameExpression",
+                      "name": "x"
                     },
                     "condition": null
                   }

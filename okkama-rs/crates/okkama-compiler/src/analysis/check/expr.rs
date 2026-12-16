@@ -266,10 +266,11 @@ impl Checker<'_, '_> {
             ast::ExprKind::Await { value } => self.await_expr(value, want, span),
             ast::ExprKind::Spawn { call } => self.spawn(call, span),
             ast::ExprKind::AnonymousAction {
+                is_async,
                 params,
                 result,
                 body,
-            } => self.closure(params, result, body, span),
+            } => self.closure(*is_async, params, result, body, span),
             ast::ExprKind::StreamWrite { sink, source, .. } => {
                 self.stream_write(sink, source, span)
             }
@@ -2155,7 +2156,7 @@ pub(super) fn float_value(literal: &crate::syntax::token::FloatLiteral) -> Optio
 
 /// Первый тип, не пересекающий границу процесса-воркера (§18.1, Библия
 /// 21.5.1). Пересекают только значения, которые кодирует формат передачи
-/// OKW2 (`sparrow-core/src/worker.rs`): `int`, `float`, `string`, `char`,
+/// OKW3 (`sparrow-core/src/worker_wire.rs`): `int`, `float`, `string`, `char`,
 /// `byte`, `bool` и массивы и словари из них. `rat` неизменяем, но формат
 /// его не кодирует, поэтому он тоже не пересекает границу (#987).
 fn untransferable(ty: &Ty) -> Option<Ty> {

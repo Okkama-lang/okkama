@@ -524,8 +524,10 @@ impl<'r, 'a> Checker<'r, 'a> {
             && let Some(cell) = self.reg.standard.cell
         {
             // A cell stays in synchronous code (#152): one error per async body.
+            // A captured local has no place of its own here (#1499): its first use is shown.
             let local = self.locals.iter().find(|local| local.ty.holds_object(cell)).map(|local| local.span);
-            if let Some(at) = local.or_else(|| super::thir::first_expr(&block, &|expr| expr.ty.as_ref().is_some_and(|ty| ty.holds_object(cell)))) {
+            let used = || super::thir::first_expr(&block, &|expr| expr.ty.as_ref().is_some_and(|ty| ty.holds_object(cell)));
+            if let Some(at) = local.filter(|span| !span.is_empty()).or_else(used).or(local) {
                 self.error(at, "A Cell cannot be used in an async action: a cell stays in synchronous code; share state between tasks with Atomic");
             }
         }

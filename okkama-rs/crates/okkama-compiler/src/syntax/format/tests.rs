@@ -60,6 +60,15 @@ fn a_postfix_if_on_an_assignment_keeps_its_form() {
     assert_eq!(fmt(&formatted), formatted);
 }
 
+/// #1499.
+#[test]
+fn an_async_anonymous_action_keeps_its_async() {
+    let formatted = fmt("module app v1.0.0;\nasync main() is int {\nlet work=async( n is int )is int{await load(n);};\nawait run(async()is void{await work(1);});\n0;\n}\n");
+    assert!(formatted.contains("    let work = async (n is int) is int {\n        await load(n);\n    };\n"), "{formatted}");
+    assert!(formatted.contains("    await run(async () is void {\n        await work(1);\n    });\n"), "{formatted}");
+    assert_eq!(fmt(&formatted), formatted);
+}
+
 #[test]
 fn else_if_in_if_expressions_and_postfix_exits_keep_their_form() {
     let text = "module app v1.0.0;\nmain() is int {\nlet s = if a { 1 } else if b { 2 } else { 3 };\nreturn s if s > 1;\nthrow Bad.x if s == 0;\n0;\n}\n";

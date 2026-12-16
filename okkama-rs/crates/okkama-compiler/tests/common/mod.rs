@@ -191,7 +191,13 @@ pub fn sexpr_node(node: &Node) -> String {
             f("bindings"),
             f("body")
         ),
-        "AnonymousAction" => format!("(fn {} {} {})", f("params"), f("result"), f("body")),
+        "AnonymousAction" => format!(
+            "({} {} {} {})",
+            if matches!(field(node, "is_async"), Value::Bool(true)) { "async-fn" } else { "fn" },
+            f("params"),
+            f("result"),
+            f("body")
+        ),
         "Param" => {
             let variadic = matches!(field(node, "variadic"), Value::Bool(true));
             format!(

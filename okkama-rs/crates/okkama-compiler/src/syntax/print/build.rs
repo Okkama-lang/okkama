@@ -580,10 +580,12 @@ fn expr_node(expr: &Expr) -> Node {
             .field("bindings", names(bindings))
             .field("body", Value::node(block_node(body))),
         ExprKind::AnonymousAction {
+            is_async,
             params,
             result,
             body,
         } => Node::new("AnonymousAction", span)
+            .field("is_async", Value::Bool(*is_async))
             .field("params", list(params, param_node))
             .field("result", Value::node(action_result_node(result)))
             .field("body", Value::node(block_node(body))),

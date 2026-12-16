@@ -387,34 +387,46 @@ exactly that ability and no other. This is the object-capability pattern of
 Miller's thesis, where a reference is the only way to an effect [@miller2006];
 in Okkama a closure is one more kind of reference.
 
-### Behaviour that waits needs an object
+### Behaviour that waits says `async`
 
-An anonymous action is always synchronous. It cannot be declared `async`
-(since 0.4.2 the parser says so at the `async`, #323), and an `await` inside
-it is rejected even when the closure is created inside an async action:
+An anonymous action is synchronous unless it says otherwise, and an `await`
+inside a synchronous one is rejected even when the closure is created inside
+an async action:
 
 {{example:18-await-rejected}}
 
 The closure is an action of its own, and a synchronous one, so the `await`
-has no async action around it. Behaviour that has to wait is therefore
-passed through a named async action, either on an object doing a role or as
-an async bound-action value (Section 18.5). Anonymous closures stay synchronous:
+has no async action around it. Written `async () is int { … }`, the same
+closure may wait (since 0.9, #1499):
+
+{{example:18-async-closure}}
+
+Its type carries the word too: `async (int) is string`. That is the type a
+bound async action has (Section 18.5), so `Loader` takes a closure here and
+could take `table.fetch` just as well. A call gives a `Future`, and the body
+starts when something awaits it (Chapter 20). Capturing follows the rules of
+Section 18.2 with one addition: an async closure cannot capture a `Cell`,
+because a cell stays in synchronous code (Chapter 13).
+
+The two kinds do not convert into each other. Where `() is int` is wanted, an
+`async () is int` is a type error, and the other way round. A synchronous
+closure remains welcome in async code:
 
 {{example:18-async}}
 
-`Loader` takes both kinds. Its source is a `Fetching`, a role with an async
+This `Loader` takes a role and a closure. Its source is a `Fetching`, with an async
 `fetch`; its label is a plain `(string) is string`. In `load` the closure
 runs after the `await`, with the immutable string `prefix` it captured in
 `main`. That string stays the same during the wait. A closure capturing an
 `Atomic` or a resource still needs to account for changes made through that
 shared authority by other tasks.
 
-Explicit `await` belongs to a named async action or an `async destroy`;
-scope exit can also wait implicitly for async cleanup (Chapter 20).
-A type such as `(int) is int` promises that calling the value does not
-suspend. Kotlin draws the same line in its types with `suspend`
-function types, and JavaScript with `async` functions, but both also allow
-anonymous functions that suspend; Okkama does not.
+Explicit `await` belongs to an async action, named or anonymous, or to an
+`async destroy`; scope exit can also wait implicitly for async cleanup
+(Chapter 20). A type such as `(int) is int` promises that calling the value
+does not suspend. Kotlin draws the same line with `suspend` function types.
+JavaScript has `async` arrow functions, but nothing at the call says whether
+the function passed in is one of them.
 
 ## 18.8 Resources and failure reports
 
@@ -528,9 +540,8 @@ signature, and nothing converts it to a role or to a wider function type.
   values" (issue #958).
 - **No currying or partial application.** `make_adder` has to be written
   out.
-- **No async anonymous actions.** An action that awaits must be a named
-  `async` action. It travels as a bound action of type `async (…) is R`
-  (Section 18.5) or as an object that does a role.
+- **No conversion between synchronous and async actions.** `() is R` and
+  `async () is R` are different types (Section 18.7).
 - **No `any`, no native ABI, no conversion to a role.**
 
 ## 18.12 What this design costs
