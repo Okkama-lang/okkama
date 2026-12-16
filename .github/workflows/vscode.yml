@@ -1,8 +1,8 @@
 # The VS Code extension as a release asset (#1398): one platform-independent VSIX built from the calling run's
 # commit, with Node and every npm package pinned (setup-node's exact version, the lockfiles of vscode-okkama and
 # tools/vscode, install scripts off). Runs the editor tests, checks the package (tools/vscode/check-vsix.py: identity
-# local.okkama-vscode, version, grammar and client bytes, bundled packages and their licences) and that its version
-# permits an upgrade from the previous release's, writes and verifies its SHA-256, and fills the release-notes
+# Okkama-lang.okkama-vscode, version, grammar and client bytes, bundled packages and their licences) and that its
+# version permits an upgrade from the previous release's, writes and verifies its SHA-256, and fills the release-notes
 # section (tools/vscode/release-notes.md). packages.yml publishes the artifact `okkama-vscode` with the release and
 # uses `release-notes`; the Wave runs it on candidates.
 name: VS Code extension

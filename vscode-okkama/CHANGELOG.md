@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.13.1
+
+- The extension is `Okkama-lang.okkama-vscode` wherever it comes from: the
+  Marketplace, an Okkama release, or a source install. Copies from a release or
+  from source were `local.okkama-vscode` before, which VS Code treats as another
+  extension and does not update from the Marketplace (#1540).
+- If that older copy is still installed, it keeps running, and this one offers
+  to uninstall it.
+
 ## 0.13.0
 
 - Highlighted the `...` statement stub (#1402) as a keyword-like statement,

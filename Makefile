@@ -72,9 +72,11 @@ reference: build
 $(VSIX): vscode-okkama/package.json vscode-okkama/package-lock.json vscode-okkama/extension.js vscode-okkama/syntaxes/okkama.tmLanguage.json vscode-okkama/language-configuration.json vscode-okkama/README.md vscode-okkama/CHANGELOG.md vscode-okkama/LICENSE tools/vscode/package-lock.json tools/vscode/build-vsix.sh tools/vscode/check-vsix.py
 	tools/vscode/build-vsix.sh $(VSIX)
 
+# Up to 0.13.0 a source install was the extension local.okkama-vscode; VS Code keeps it beside this one, and it wins (#1540).
 vscode: $(VSIX)
 	@code="$$(command -v code || echo '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code')"; \
 	if [ -x "$$code" ]; then "$$code" --install-extension $(VSIX) --force \
+		&& { ! "$$code" --list-extensions | grep -qx 'local\.okkama-vscode' || "$$code" --uninstall-extension local.okkama-vscode; } \
 		&& echo "==> reload every open VS Code window: Cmd+Shift+P, Developer: Reload Window"; \
 	else echo "VS Code CLI not found: install $(VSIX) via Extensions: Install from VSIX"; fi
 
