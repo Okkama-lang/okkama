@@ -84,7 +84,7 @@ Benchmark: `bench/loops` (README has the numbers). #1529 (merged): early sealing
 (06-collections −15% steady). Known cost: a trie that flattens in the middle of one call keeps going through the
 helper until that call ends.
 
-## #1515 tier: the switch and the closure fix (#1516, #1517) — merged into develop; the switch is off
+## #1515 tier (#1516–#1520) — done 2026-12-16, in develop (dfc61727a), the default for every run
 
 Worktree f1517, target t-1517. Epic #1515 (owner, 2026-12-15): start in the interpreter, compile hot code; sub-issues #1516
 (switch), #1517 (closures), #1518 (correctness), #1519 (thresholds, ladder, default). `SPARROW_CORE_TIER=CALLS,EDGES`, off by
