@@ -8006,7 +8006,7 @@
     },
     {
       "id": "STD.WEB.ROUTING",
-      "title": "std web/routing public contract (Any, Around, Delete, ExceptionScope, Fallback, Files, Get, InvalidWebRoute, Patch, Post, Put, Resource, Route, Scope, Slashes, Surrounding, WebRoutes, WebRouting, WebSocket)",
+      "title": "std web/routing public contract (Any, Around, Delete, ExceptionScope, Fallback, Files, Get, InvalidWebRoute, Patch, Post, Put, Resource, Route, RouteChain, Scope, Slashes, Surrounding, WebRoutes, WebRouting, WebSocket)",
       "family": "Standard library: web",
       "spec_refs": [
         "std/web/routing.ok"

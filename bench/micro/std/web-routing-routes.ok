@@ -3,7 +3,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "web/routing" take Get;
+import "web/routing" take Get, RouteChain;
 import "http/routing" take Route, RoutePattern;
 import "web/request" take WebRequest;
 import "http/message" take Responding;
@@ -17,7 +17,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let routes = Get(path:"/a"+x,endpoint:Endpoint().answer).routes("/api",[]);
+        let routes = Get(path:"/a"+x,endpoint:Endpoint().answer).routes("/api",RouteChain());
         let contribution = routes[0].pattern().string().length();
         self.run(i + 1, n, acc + contribution);
     }

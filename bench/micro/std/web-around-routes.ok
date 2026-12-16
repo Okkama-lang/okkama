@@ -4,6 +4,7 @@ module bench/micro v1.0.0;
 import "../support/harness" take Measurement;
 
 import "web/around" take Cors;
+import "web/routing" take RouteChain;
 
 
 
@@ -13,7 +14,7 @@ object Bench {
         if i == n { return acc; }
         let v = i % 251 + 1;
         let x = v.string();
-        let contribution = Cors("https://site"+x+".test").routes("/api",[]).size();
+        let contribution = Cors("https://site"+x+".test").routes("/api",RouteChain()).size();
         self.run(i + 1, n, acc + contribution);
     }
 }

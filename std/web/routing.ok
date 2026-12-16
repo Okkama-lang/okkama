@@ -84,19 +84,21 @@ import "web/exception" take Exception, ProblemReply;
 // A request to /api/notes passes AccessLog, Metrics, AppErrors, BearerAuth,
 // ApiErrors and reaches notes.list. What notes.list throws meets ApiErrors
 // first. An ExceptionScope translates the errors it knows into replies; unknown
-// errors propagate outwards. At each Around, an Exception still thrown becomes
-// its problem reply, so an Around sees the reply the scopes of its own level
-// and of the levels inside made: the reply the client gets. Adding an Around
-// to a level does not take the exceptions away from that level's scope. A
-// scope of an outer level sees the exceptions of an inner level only while no
-// Around of the inner level stands between them: above, an Exception that
-// ApiErrors does not know reaches AppErrors as BearerAuth's problem reply. Put
-// a mapping on the level of the Arounds it must stand inside, or deeper. An
-// Exception thrown past every scope and Around, or by the outermost Around,
-// gets its problem reply from the framework itself. Request bodies are read through web/request.RequestJson,
-// which raises its own 422 Exception; JSON errors from server-side data are not
-// translated. Any other error propagates to the std HttpServer, which answers
-// 500 without a body; cancellation and timeouts keep their std meaning.
+// errors propagate outwards. An Around never takes an error away from a scope,
+// of its own level or of a level outside: before an error reaches an Around, the
+// scopes outside it are asked too, innermost first, and the Around sees the
+// reply the client gets (#1512). Above, an error that ApiErrors does not know
+// and AppErrors does reaches BearerAuth as AppErrors' reply. An Exception no
+// scope answers is the problem reply of its status, at the Around or from the
+// framework itself. A scope outside an inner Around so meets a failed request
+// twice, first the error and then the reply made of it, and an error it does not
+// know once for every Around on the way; a scope translates errors, and code
+// that must run once per request belongs in an Around.
+//
+// Request bodies are read through web/request.RequestJson, which raises its own
+// 422 Exception; JSON errors from server-side data are not translated. Any other
+// error propagates to the std HttpServer, which answers 500 without a body;
+// cancellation and timeouts keep their std meaning.
 
 // Turns the exceptions of endpoints into replies.
 role ExceptionScope {
@@ -107,10 +109,11 @@ role ExceptionScope {
 // Code around endpoints, put into a table with Around (#77): an access log,
 // authentication, headers for every reply. around() gets the request and the
 // rest of the chain as inner. It may answer by itself without calling inner,
-// as a refused login does, or call inner and work with its reply. An Exception
-// thrown further in reaches it as a reply: the one an exception scope of its
-// level, or of a level inside, made for it, or else its problem reply, so it
-// sees what the client gets (#1503). Other errors pass through.
+// as a refused login does, or call inner and work with its reply. An error
+// thrown further in reaches it as a reply: the one an exception scope of the
+// table made for it, on whatever level the scope stands, or else the problem
+// reply of an Exception, so it sees what the client gets (#1503, #1512). Errors
+// no scope knows pass through.
 //
 // request.route() tells it which route matched (#1268), so one Around at the
 // top of the table can label metrics and logs by route:
@@ -124,11 +127,65 @@ role Surrounding {
     async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding;
 }
 
+// The code around the endpoints of one level of a table, outer before inner:
+// Arounds and exception scopes. WebRoutes starts one and gives it to the
+// routes() of its elements; a Scope or a Resource passes on the one it got with
+// its own code added. A WebRouting of your own does the same: it passes chain to
+// the elements it holds, or puts endpoint(...) around an endpoint it serves
+// itself.
+object RouteChain {
+    has links is @ExceptionScope;
+    has exceptions is @ExceptionScope;
+
+    // No code around the endpoints.
+    RouteChain() {
+        let empty is @ExceptionScope = [];
+        links = empty;
+        exceptions = empty;
+    }
+
+    // Only the links of a table, so that endpoints can call request.link (#106).
+    RouteChain(links is WebLinks) {
+        let single is @ExceptionScope = [LinkScope(links)];
+        let empty is @ExceptionScope = [];
+        self.links = single;
+        exceptions = empty;
+    }
+
+    // The chain with origin inside it, nearest to the endpoint. The exception
+    // scopes already in the chain answer what is thrown inside origin before
+    // origin sees the reply (#1512).
+    around(origin is Surrounding) is ^RouteChain {
+        let link is @ExceptionScope = [AroundScope(origin, exceptions)];
+        ^links = links + link;
+    }
+
+    // The chain with scope inside it, nearest to the endpoint.
+    scope(scope is ExceptionScope) is ^RouteChain {
+        let link is @ExceptionScope = [scope];
+        ^links = links + link;
+        ^exceptions = exceptions + link;
+    }
+
+    // True when nothing stands around the endpoints.
+    empty() is bool {
+        links.size() == 0;
+    }
+
+    // origin with the whole chain around it.
+    endpoint(origin is async (WebRequest) is Responding) is async (WebRequest) is Responding {
+        if links.size() == 0 {
+            return origin;
+        }
+        ScopedEndpoint(endpoint: origin, scopes: links, index: 0).call;
+    }
+}
+
 // Something that adds routes to a table: a route, a resource, a scope, a
 // fallback.
 role WebRouting {
-    // The routes it adds under prefix.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route;
+    // The routes it adds under prefix, with chain around each endpoint.
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route;
 
     // The answer for requests no route matches. Only Fallback has one.
     fallback() is Maybe<Fallback>;
@@ -167,8 +224,8 @@ object Get does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
-        origin.routes(prefix, scopes);
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        origin.routes(prefix, chain);
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
@@ -213,8 +270,8 @@ object Post does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
-        origin.routes(prefix, scopes);
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        origin.routes(prefix, chain);
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
@@ -259,8 +316,8 @@ object Put does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
-        origin.routes(prefix, scopes);
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        origin.routes(prefix, chain);
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
@@ -306,8 +363,8 @@ object Patch does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
-        origin.routes(prefix, scopes);
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        origin.routes(prefix, chain);
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
@@ -353,8 +410,8 @@ object Delete does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
-        origin.routes(prefix, scopes);
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        origin.routes(prefix, chain);
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
@@ -399,8 +456,8 @@ object Route does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
-        origin.routes(prefix, scopes);
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        origin.routes(prefix, chain);
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
@@ -442,8 +499,8 @@ object Any does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
-        origin.routes(prefix, scopes);
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
+        origin.routes(prefix, chain);
     }
 
     // The fallback it sets, if any; WebRoutes reads it.
@@ -483,9 +540,9 @@ object Resource does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
         let full = prefix + path;
-        let inner = scopes + WebArounds(routings).scopes();
+        let inner = WebArounds(routings).around(chain);
         let empty is @http_routing.Route = [];
         let all = routings.reduce(empty) -> collected, routing {
             confirm routing.fallback() == Maybe<Fallback>.none
@@ -545,7 +602,7 @@ object Around does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
         let empty is @http_routing.Route = [];
         empty;
     }
@@ -579,7 +636,7 @@ object Slashes does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
         let empty is @http_routing.Route = [];
         empty;
     }
@@ -650,15 +707,14 @@ object Files does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
         let compiled = http_routing.RoutePattern(prefix + path + "/*file");
         [
             http_routing.Route(
                 method: Method.get,
                 pattern: compiled,
                 handling: WebEndpoint(
-                    endpoint: FilesEndpoint(files).answer,
-                    scopes: scopes,
+                    endpoint: chain.endpoint(FilesEndpoint(files).answer),
                     route: WebRoute.template(compiled.string())
                 )
             ),
@@ -734,7 +790,7 @@ object Scope does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(outer is string, scopes is @ExceptionScope) is @http_routing.Route {
+    routes(outer is string, chain is RouteChain) is @http_routing.Route {
         for routings -> routing {
             confirm routing.fallback() == Maybe<Fallback>.none
                 else throw InvalidWebRoute.because(
@@ -746,7 +802,10 @@ object Scope does WebRouting {
                 );
         }
         // This level's exception scopes stand inside its Arounds (#1503).
-        let inner = scopes + WebArounds(routings).scopes() + own;
+        let arounds = WebArounds(routings).around(chain);
+        let inner = own.reduce(arounds) -> kept, exceptions {
+            kept.scope(exceptions);
+        };
         let empty is @http_routing.Route = [];
         routings.reduce(empty) -> all, routing {
             all + routing.routes(outer + prefix, inner);
@@ -780,7 +839,7 @@ object Fallback does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
         let empty is @http_routing.Route = [];
         empty;
     }
@@ -918,18 +977,16 @@ hidden object WebRouteTable {
     // The routes are compiled once, and once more when some are named: then
     // every endpoint's chain starts with the table's links (#106).
     routes() is http_routing.Routes {
-        // The table's exception scopes stand inside its Arounds (#1503).
-        let plain = WebArounds(routings).scopes() + scopes;
+        let plain = self.level(RouteChain());
         let first = self.compiled(plain);
         let named = first.filter() -> route {
             route.name() != "";
         };
-        let chain is @ExceptionScope = if named.size() == 0 {
+        let chain = if named.size() == 0 {
             plain;
         }
         else {
-            let linked is @ExceptionScope = [LinkScope(WebLinks(self.patterns(named)))];
-            linked + plain;
+            self.level(RouteChain(WebLinks(self.patterns(named))));
         };
         let all = if named.size() == 0 {
             first;
@@ -939,13 +996,21 @@ hidden object WebRouteTable {
         };
         http_routing.Routes(
             routes: all,
-            fallback: WebEndpoint(endpoint: fallback, scopes: chain, route: WebRoute.fallback),
+            fallback: WebEndpoint(endpoint: chain.endpoint(fallback), route: WebRoute.fallback),
             rejection: WebRejection(),
             slashes: WebSlashesOf(routings).policy()
         );
     }
 
-    hidden compiled(chain is @ExceptionScope) is @http_routing.Route {
+    // The table's level inside start: its exception scopes stand inside its
+    // Arounds (#1503).
+    hidden level(start is RouteChain) is RouteChain {
+        scopes.reduce(WebArounds(routings).around(start)) -> kept, exceptions {
+            kept.scope(exceptions);
+        };
+    }
+
+    hidden compiled(chain is RouteChain) is @http_routing.Route {
         let empty is @http_routing.Route = [];
         routings.reduce(empty) -> collected, routing {
             collected + routing.routes("", chain);
@@ -1019,7 +1084,7 @@ hidden object LinkScope does ExceptionScope {
     }
 }
 
-// The Arounds among routings, as links of the chain around their routes.
+// The Arounds among routings, added to a chain in the order they are written.
 hidden object WebArounds {
     has routings is @WebRouting;
 
@@ -1027,13 +1092,11 @@ hidden object WebArounds {
         self.routings = routings;
     }
 
-    scopes() is @ExceptionScope {
-        let start is @ExceptionScope = [];
-        routings.reduce(start) -> kept, routing {
+    around(chain is RouteChain) is RouteChain {
+        routings.reduce(chain) -> kept, routing {
             match routing.around() {
                 case Maybe.some(origin) {
-                    let link is @ExceptionScope = [AroundScope(origin)];
-                    kept + link;
+                    kept.around(origin);
                 }
                 else {
                     kept;
@@ -1043,38 +1106,97 @@ hidden object WebArounds {
     }
 }
 
-// An Around as a link of the chain. Its inner answers an Exception thrown further
-// in with the problem reply, so the around-handler sees a reply for each refusal.
+// An Around as a link of the chain. outer are the exception scopes of the
+// levels outside it: its inner shows them what is thrown further in, so the
+// around-handler sees the reply the client gets (#1512).
 hidden object AroundScope does ExceptionScope {
     has origin is Surrounding;
+    has outer is @ExceptionScope;
 
-    AroundScope(origin is Surrounding) {
+    AroundScope(origin is Surrounding, outer is @ExceptionScope) {
         self.origin = origin;
+        self.outer = outer;
     }
 
     async scoped(
         request is WebRequest,
         endpoint is async (WebRequest) is Responding
     ) is Responding {
-        await origin.around(request, ExceptionReplies(endpoint).answer);
+        await origin.around(request, ExceptionReplies(endpoint, outer).answer);
     }
 }
 
+// The rest of the chain inside an Around, with replies in place of errors where
+// one can be made: by the innermost of the outer scopes that knows the error,
+// or else the problem reply of an Exception.
 hidden object ExceptionReplies {
     has endpoint is async (WebRequest) is Responding;
+    has outer is @ExceptionScope;
 
-    ExceptionReplies(endpoint is async (WebRequest) is Responding) {
+    ExceptionReplies(endpoint is async (WebRequest) is Responding, outer is @ExceptionScope) {
         self.endpoint = endpoint;
+        self.outer = outer;
     }
 
     async answer(request is WebRequest) is Responding {
         let answer is Responding = try {
             await endpoint(request);
         }
-        catch Exception.status(code, detail) {
-            ProblemReply(status: StatusCode(code).status(), detail: detail);
+        catch e is Cancelled {
+            throw;
+        }
+        catch failure is Error {
+            match await self.reply(request, failure) {
+                case Maybe.some(reply) {
+                    reply;
+                }
+                else {
+                    throw;
+                }
+            }
         };
         answer;
+    }
+
+    // The reply to failure, or none when no scope knows it and it is not an
+    // Exception: then the error itself goes on.
+    hidden async reply(request is WebRequest, failure is Error) is Maybe<Responding> {
+        let answer is Maybe<Responding> = try {
+            Maybe.some(
+                await ScopedEndpoint(
+                    endpoint: FailedEndpoint(failure).answer,
+                    scopes: outer,
+                    index: 0
+                ).call(request)
+            );
+        }
+        catch Exception.status(code, detail) {
+            let problem is Responding = ProblemReply(
+                status: StatusCode(code).status(),
+                detail: detail
+            );
+            Maybe.some(problem);
+        }
+        catch e is Cancelled {
+            throw;
+        }
+        catch e is Error {
+            Maybe<Responding>.none;
+        };
+        answer;
+    }
+}
+
+// An endpoint that failed already.
+hidden object FailedEndpoint {
+    has failure is Error;
+
+    FailedEndpoint(failure is Error) {
+        self.failure = failure;
+    }
+
+    async answer(request is WebRequest) is Responding {
+        throw failure;
     }
 }
 
@@ -1117,7 +1239,7 @@ hidden object MethodRoute {
         self.name = name;
     }
 
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
         let pattern = prefix + path;
         confirm pattern != ""
             else throw InvalidWebRoute.because(
@@ -1125,8 +1247,7 @@ hidden object MethodRoute {
             );
         let compiled = http_routing.RoutePattern(pattern);
         let handling = WebEndpoint(
-            endpoint: endpoint,
-            scopes: scopes,
+            endpoint: chain.endpoint(endpoint),
             route: WebRoute.template(compiled.string())
         );
         let route = match method {
@@ -1159,7 +1280,7 @@ object WebSocket does WebRouting {
     }
 
     // The routes it adds under prefix; WebRoutes calls this.
-    routes(prefix is string, scopes is @ExceptionScope) is @http_routing.Route {
+    routes(prefix is string, chain is RouteChain) is @http_routing.Route {
         let pattern = prefix + path;
         confirm pattern != ""
             else throw InvalidWebRoute.because(
@@ -1172,7 +1293,7 @@ object WebSocket does WebRouting {
                 pattern: compiled,
                 handling: WebSocketEndpoint(
                     application: application,
-                    scopes: scopes,
+                    chain: chain,
                     route: WebRoute.template(compiled.string())
                 )
             ),
@@ -1200,29 +1321,21 @@ object WebSocket does WebRouting {
 // that answer is sent instead.
 hidden object WebSocketEndpoint does Handling {
     has application is WebSocketHandling;
-    has scopes is @ExceptionScope;
+    has chain is RouteChain;
     has route is WebRoute;
 
-    WebSocketEndpoint(
-        application is WebSocketHandling,
-        scopes is @ExceptionScope,
-        route is WebRoute
-    ) {
+    WebSocketEndpoint(application is WebSocketHandling, chain is RouteChain, route is WebRoute) {
         self.application = application;
-        self.scopes = scopes;
+        self.chain = chain;
         self.route = route;
     }
 
     async handling(request is Request, context is HttpRequestContext) is HandlingResult {
-        if scopes.size() > 0 {
+        if !chain.empty() {
             let passed = Atomic(false);
             defer passed.close();
             let answer is Responding = try {
-                await ScopedEndpoint(
-                    endpoint: WebSocketPass(passed).answer,
-                    scopes: scopes,
-                    index: 0
-                ).call(
+                await chain.endpoint(WebSocketPass(passed).answer)(
                     WebRequest(request: request, context: context, route: route)
                 );
             }
@@ -1278,26 +1391,20 @@ hidden object WebPrefix {
     }
 }
 
-// Adapts one endpoint and its scope chain to std Handling. route is fixed when
+// Adapts one endpoint, its chain around it, to std Handling. route is fixed when
 // the table is built: the route's full pattern, or the fallback (#1268).
 hidden object WebEndpoint does Handling {
     has endpoint is async (WebRequest) is Responding;
-    has scopes is @ExceptionScope;
     has route is WebRoute;
 
-    WebEndpoint(
-        endpoint is async (WebRequest) is Responding,
-        scopes is @ExceptionScope,
-        route is WebRoute
-    ) {
+    WebEndpoint(endpoint is async (WebRequest) is Responding, route is WebRoute) {
         self.endpoint = endpoint;
-        self.scopes = scopes;
         self.route = route;
     }
 
     async handling(request is Request, context is HttpRequestContext) is HandlingResult {
         let answer is Responding = try {
-            await ScopedEndpoint(endpoint: endpoint, scopes: scopes, index: 0).call(
+            await endpoint(
                 WebRequest(request: request, context: context, route: route)
             );
         }
@@ -1496,7 +1603,7 @@ test "routes take one Fallback, and only at the top" {
     test.throws(InvalidWebRoute) {
         WebRoutes(Resource("/a", Get(probe.answer), Fallback(probe.answer)));
     };
-    test.is(Fallback(probe.answer).routes("", []).size(), 0);
+    test.is(Fallback(probe.answer).routes("", RouteChain()).size(), 0);
 }
 
 async test "a resource writes its path once for several methods" {
@@ -1882,7 +1989,6 @@ async test "a Surrounding wraps the endpoint, and an ExceptionScope answers what
     let trace = Atomic(empty);
     defer trace.close();
     let around is Surrounding = TraceAround(name: "log", trace: trace);
-    let scope is ExceptionScope = AroundScope(around);
     let boom = RoutingProbe("boom");
     let table = RoutingDispatch(
         WebRoutes(Get(path: "/boom", endpoint: boom.refusal), Around(around))
@@ -2065,8 +2171,208 @@ async test "Arounds and exception scopes keep their written order, level by leve
     test.is(await table.answer(Method.get, "/api/v1/x"), "400");
     test.is(trace.value().join(" "), "a> b> v1 418 api 409 table 422 <b 400 <a 400");
     trace.replace(empty);
-    // An Around of an inner level answers the exception before an outer
-    // level's scope: the table's scope sees c's problem reply.
-    test.is(await table.answer(Method.get, "/admin/y"), "422");
-    test.is(trace.value().join(" "), "a> b> c> <c 422 <b 422 <a 422");
+    // An Around of an inner level does not hide the exception from an outer
+    // level's scope: c sees the table's reply (#1512).
+    test.is(await table.answer(Method.get, "/admin/y"), "400");
+    test.is(trace.value().join(" "), "a> b> c> table 422 <c 400 <b 400 <a 400");
+}
+
+// Answers InvalidWebRoute, an error of the application's own, with 404, and
+// writes every error it meets into the trace.
+hidden object OwnErrors does ExceptionScope {
+    has name is string;
+    has trace is Atomic<@string>;
+
+    OwnErrors(name is string, trace is Atomic<@string>) {
+        self.name = name;
+        self.trace = trace;
+    }
+
+    async scoped(
+        request is WebRequest,
+        endpoint is async (WebRequest) is Responding
+    ) is Responding {
+        let answer is Responding = try {
+            await endpoint(request);
+        }
+        catch InvalidWebRoute.because(reason) {
+            trace.replace(trace.value() + [name + " own"]);
+            ProblemReply(status: Status.not_found, detail: reason);
+        }
+        catch e is Error {
+            trace.replace(trace.value() + [name + " other"]);
+            throw;
+        };
+        answer;
+    }
+}
+
+// Throws an Exception itself, as a login that refuses by exception does.
+hidden object ThrowingAround does Surrounding {
+    ThrowingAround() {}
+
+    async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
+        throw Exception.status(422, "no token");
+    }
+}
+
+// Ends as a cancelled request does.
+hidden object CancelledProbe {
+    CancelledProbe() {}
+
+    async answer(request is WebRequest) is Responding {
+        let source = Cancellation();
+        source.cancel();
+        source.cancelling().check();
+        Response(status: Status.ok);
+    }
+}
+
+async test "an inner Around sees the reply an outer scope makes of an error of the application (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let own = ThrowingProbe(418);
+    let table = RoutingDispatch(
+        WebRoutes(
+            OwnErrors("table", trace),
+            Around(TraceAround(name: "log", trace: trace)),
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 409, to: 422, trace: trace, rethrows: true),
+                Around(TraceAround(name: "auth", trace: trace)),
+                Resource(
+                    "/notes",
+                    Around(TraceAround(name: "notes", trace: trace)),
+                    Get(own.broken),
+                    Post(own.answer)
+                )
+            )
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/notes"), "404");
+    test.is(
+        trace.value().join(" "),
+        "log> auth> notes> table own <notes 404 <auth 404 <log 404"
+    );
+    trace.replace(empty);
+    // Each scope is asked, innermost first; then the Exception is its problem
+    // reply, and no scope meets the error again.
+    test.is(await table.answer(Method.post, "/api/notes"), "418");
+    test.is(
+        trace.value().join(" "),
+        "log> auth> notes> api 418 table other <notes 418 <auth 418 <log 418"
+    );
+}
+
+async test "outer scopes pass a translation on to each other inside an inner Around (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let taken = ThrowingProbe(409);
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Scope(
+                "/api",
+                StatusRemap(name: "api", from: 409, to: 422, trace: trace, rethrows: true),
+                Scope(
+                    "/v1",
+                    Around(TraceAround(name: "log", trace: trace)),
+                    Get(path: "/x", endpoint: taken.answer)
+                )
+            )
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/v1/x"), "400");
+    test.is(trace.value().join(" "), "log> api 409 table 422 <log 400");
+}
+
+async test "what an inner Around throws itself meets the outer scopes (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let probe = RoutingProbe("notes");
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Scope(
+                "/api",
+                Around(TraceAround(name: "log", trace: trace)),
+                Around(ThrowingAround()),
+                Get(path: "/notes", endpoint: probe.answer)
+            ),
+            Scope("/bare", Around(ThrowingAround()), Get(path: "/notes", endpoint: probe.answer))
+        )
+    );
+    test.is(await table.answer(Method.get, "/api/notes"), "400");
+    test.is(trace.value().join(" "), "log> table 422 <log 400");
+    trace.replace(empty);
+    test.is(await table.answer(Method.get, "/bare/notes"), "400");
+    test.is(trace.value().join(" "), "table 422");
+}
+
+async test "errors no scope knows and cancellations pass an inner Around (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let broken = ThrowingProbe(500);
+    let table = RoutingDispatch(
+        WebRoutes(
+            StatusRemap(name: "table", from: 422, to: 400, trace: trace),
+            Scope(
+                "/api",
+                Around(TraceAround(name: "log", trace: trace)),
+                Get(path: "/broken", endpoint: broken.broken)
+            )
+        )
+    );
+    let caught = try {
+        await table.answer(Method.get, "/api/broken");
+    }
+    catch InvalidWebRoute.because(reason) {
+        reason;
+    };
+    test.is(caught, "broken");
+    test.is(trace.value().join(" "), "log>");
+    trace.replace(empty);
+    // A cancellation is no error to answer: the scope meets it only where it
+    // stands itself.
+    let cancelled = RoutingDispatch(
+        WebRoutes(
+            OwnErrors("table", trace),
+            Scope(
+                "/api",
+                Around(TraceAround(name: "log", trace: trace)),
+                Get(path: "/gone", endpoint: CancelledProbe().answer)
+            )
+        )
+    );
+    let ended = try {
+        await cancelled.answer(Method.get, "/api/gone");
+    }
+    catch e is Cancelled {
+        "cancelled";
+    };
+    test.is(ended, "cancelled");
+    test.is(trace.value().join(" "), "log> table other");
+}
+
+async test "a routing of one's own puts the chain around what it serves (#1512)" {
+    let empty is @string = [];
+    let trace = Atomic(empty);
+    defer trace.close();
+    let chain = RouteChain()
+        .scope(StatusRemap(name: "outer", from: 409, to: 422, trace: trace))
+        .around(TraceAround(name: "log", trace: trace));
+    test.ok(RouteChain().empty());
+    test.ok(!chain.empty());
+    let table = RoutingDispatch(
+        WebRoutes(
+            [Get(path: "/taken", endpoint: chain.endpoint(ThrowingProbe(409).answer))],
+            RoutingProbe("fallback").answer
+        )
+    );
+    test.is(await table.answer(Method.get, "/taken"), "422");
+    test.is(trace.value().join(" "), "log> outer 409 <log 422");
 }

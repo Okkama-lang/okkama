@@ -18,7 +18,7 @@ import "http/static" take StaticFiles, StaticPolicy;
 import "mime/types" take StandardMediaTypes;
 import "random/source" take PcgRandom;
 import "http/message" take Request;
-import "web/routing" take Files;
+import "web/routing" take Files, RouteChain;
 object FixedClock does Timing { FixedClock(); instant() is Instant { Instant(Duration(seconds: 100.rat())); } monotonic_instant() is MonotonicInstant { MonotonicInstant(Duration(seconds: 100.rat())); } async wait(duration is Duration) is void {} }object Context { Context(); value() is HttpRequestContext {
     let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(local:IpEndpoint(IpAddress("127.0.0.1"),80),remote:IpEndpoint(IpAddress("127.0.0.1"),50000));
     HttpRequestContext(details:ExchangeDetails(endpoints:ends,version:HttpVersion.http_1_1),cancellation:Cancellation().cancelling());
@@ -44,7 +44,7 @@ destroy { temporary.close(); }
             let companions = static.companions(["index.html"],"index.html",false,entry.stat(),true);
             let directory = root.entry([]);
             let listing = static.listing(directory,request);
-            let routes = Files("/assets",root).routes("",[]);
+            let routes = Files("/assets",root).routes("",RouteChain());
             let contribution = response.body().length()+handled.response().body().length()+indexes.size()+companions.size()+listing::Head::code+routes.size();
             response.body().reading().close(); handled.response().body().reading().close();
             entry.close(); directory.close(); root.close();

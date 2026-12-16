@@ -76,6 +76,17 @@ the session's memory; older rulings live in the commits and tickets named.
   in the file). The okkama-docs design note `docs/std/db-sqlite.md` still says "verified DELETE journal for files";
   it predates this and the std docs are the contract.
 
+## web/routing: an Around never takes an error away from an exception scope (#1512, 2026-12-16; owner)
+
+- `WebRouting.routes(prefix, chain is RouteChain)`: the chain carries the links and, apart from them, the exception
+  scopes. Each Around holds the scopes outside it and, when something is thrown further in, runs them over the error
+  (innermost first) before the problem reply. Own error types too. A successful request pays nothing.
+- Accepted: an outer scope meets a failed request twice (the error, then the reply). An error no scope answers goes on
+  as the original (`throw;`), and the outer scopes meet it again where they stand. `Cancelled` is never shown.
+- `RouteChain` is public because the role names it; `around`, `scope`, `endpoint`, `empty` are what Scope and Resource
+  themselves need (a public signature cannot name a hidden type, and hidden actions are the object's own).
+- Supersedes the "Consequence kept" of #1503 below, in 0.9 only.
+
 ## web/routing: a level's exception scope stands inside its Arounds (#1503, 2026-12-14; owner)
 
 - Owner: a table-level `ExceptionScope` sees an exception before an `Around` in the same table turns it into a

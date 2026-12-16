@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1512 — feature/1512 (2026-12-16; base develop, 0.9)
+
+`RouteChain` in std/web/routing.ok replaces the `@ExceptionScope` of `WebRouting.routes`; `ExceptionReplies` asks the
+outer scopes. Tests in routing.ok, Bible 24.7.
+
 ## #1540 — fix/vscode-identity (2026-12-16; base release/084)
 
 Extension 0.13.1, publisher `Okkama-lang` in the manifest, the checker, the docs. When `local.okkama-vscode` is

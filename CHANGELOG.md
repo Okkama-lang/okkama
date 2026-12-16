@@ -65,6 +65,14 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 
 ### Standard library
 
+- **An `Around` on any level leaves the errors to every `ExceptionScope` (#1512).** In `web/routing`, an `Around` in a
+  `Scope` or a `Resource` used to answer an `Exception` with its problem reply before the scopes of the outer levels saw
+  it, so `/admin` with an `Around` of its own lost the table's mapping. Now the outer scopes are asked first, innermost
+  first, about errors of the application's own types too, and the `Around` sees their reply: the one the client gets. A
+  scope outside an inner `Around` meets a failed request twice, first the error and then the reply.
+  **Breaking for code that does `WebRouting` itself:** `routes(prefix, scopes is @ExceptionScope)` is
+  `routes(prefix, chain is RouteChain)`. Pass `chain` on to the routings you hold; `chain.endpoint(action)` puts it around
+  an endpoint you serve yourself. Tables made of the routings of std need no change.
 - **Cancelling a SQLite operation that waits for a lock ends the wait at once (#1522).** The operation used to be answered
   only when its busy timeout ended, up to 60 s later.
 - **A request cut off when the server stops is logged as such (#1533).** The server says itself that it ended the
