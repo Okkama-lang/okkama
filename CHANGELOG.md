@@ -65,6 +65,11 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 
 ### Standard library
 
+- **A pool of SQLite connections can begin IMMEDIATE transactions (#1510).**
+  `DbPreparedPool(SqliteAcquiring(database, SqliteTransactionMode.immediate), options, clock)` makes every
+  `transaction(options)` and `prepared_transaction(options)` of its leases take the write lock at `BEGIN`, waiting for it
+  within the busy timeout, so a transaction that reads, checks and then writes is not refused on the way. The same second
+  parameter is on `SqliteConnector`, for `DbPool`. Without it nothing changes: transactions are DEFERRED.
 - **An `Around` on any level leaves the errors to every `ExceptionScope` (#1512).** In `web/routing`, an `Around` in a
   `Scope` or a `Resource` used to answer an `Exception` with its problem reply before the scopes of the outer levels saw
   it, so `/admin` with an `Around` of its own lost the table's mapping. Now the outer scopes are asked first, innermost

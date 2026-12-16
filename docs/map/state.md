@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1510 — feature/1510 (2026-12-16; on feature/1512, 0.9)
+
+A transaction mode on `SqliteAcquiring` and `SqliteConnector`, kept by `SqliteConnection`. Tests in std/db/sqlite.ok: the
+lock at BEGIN, a refused BEGIN, a cancelled wait, the lease back in the pool.
+
 ## #1512 — feature/1512 (2026-12-16; base develop, 0.9)
 
 `RouteChain` in std/web/routing.ok replaces the `@ExceptionScope` of `WebRouting.routes`; `ExceptionReplies` asks the

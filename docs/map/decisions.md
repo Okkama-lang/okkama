@@ -69,12 +69,20 @@ the session's memory; older rulings live in the commits and tickets named.
   no API change: std passes the journal "default" for a file, and the native (`Engine::open`, native_sqlite.rs)
   then issues no journal PRAGMA. A new file still gets DELETE, a memory database still MEMORY; `delete_mode`, `wal`,
   `memory` still set and verify their mode. A separate journal-preserving option is therefore not needed.
-- Pooled IMMEDIATE transactions are new API: #1510 (0.9), not 0.8.x. Today a pool (DbPool/DbPreparedPool over
+- Pooled IMMEDIATE transactions are new API: #1510 (0.9), not 0.8.x. In 0.8.x a pool (DbPool/DbPreparedPool over
   SqliteConnector/SqliteAcquiring) begins DEFERRED transactions; this is documented as the current contract.
 - The db/sqlite module docs state which rules are Okkama's (one user per connection, DbBusy at once, a worker
   thread per connection) and which are SQLite's (locks, busy handler, no wait on a read-to-write upgrade, WAL kept
   in the file). The okkama-docs design note `docs/std/db-sqlite.md` still says "verified DELETE journal for files";
   it predates this and the std docs are the contract.
+
+## A pool's SQLite transaction mode belongs to its connector (#1510, 2026-12-16; owner)
+
+- `SqliteAcquiring(database, mode)` and `SqliteConnector(database, mode)`, default DEFERRED. The mode is kept by the
+  `SqliteConnection` (through `SqliteOpening`), so no wrapper stands between a lease and the connection.
+- Not in `TransactionOptions` nor in the pool: a lock mode is SQLite's, and portable code begins transactions without
+  naming it. One mode per pool; an application that needs both keeps two pools.
+- The journal half of #1510 was done in 0.8.2: `default_mode` sets no journal mode.
 
 ## web/routing: an Around never takes an error away from an exception scope (#1512, 2026-12-16; owner)
 
