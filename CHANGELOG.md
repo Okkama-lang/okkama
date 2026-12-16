@@ -28,6 +28,12 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   `filter` 1.3 instead of 2.6 (Go 1.6), `map`, `filter` and `reduce` in a row 2.9 instead of 7.1 (Go 2.5), a role call
   1.8 instead of 3.4 (Go 1.6). An int that outgrows a machine word still sends the call to the general version; a loop
   that keeps doing so is no longer tried.
+- **Recursion is about 10% faster (#1527).** A function that calls itself jumps straight to its own code and does not look
+  its address up. `fib` takes 1.20 ns a call instead of 1.34 (Go 0.93),
+  and `02-calls` is 11% faster.
+- **Some functions no longer stall on entry and exit on Apple processors (#1532).** Compiled code saved and restored its
+  registers by a chain of steps that an M2 can wait on for a long time; it is one step now. Most programs do not change;
+  a program of closures (`09-closures`) is 17% faster.
 - **A loop that calls short methods through a role is up to 30% faster (#1528).** When a role has at most four
   implementers and the method is a few instructions of arithmetic and field reads, the loop tests the object's type
   and runs the method in place of a call. An object loaded later is still called through the role's table.

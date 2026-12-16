@@ -1,7 +1,7 @@
 //! #926/#927: a small static callee is compiled into its caller (no call left), recursion one level deep; a
 //! callee with a handler and `SPARROW_CORE_NO_INLINE` keep the call.
 use super::*;
-use cranelift_codegen::ir::Opcode;
+use cranelift_codegen::ir::{ExternalName, InstructionData, Opcode};
 
 const PROGRAM: &str = r#"
 sparrow 20
@@ -87,9 +87,17 @@ fn runtime(no_inline: bool) -> Box<Runtime> {
 
 fn calls(runtime: &mut Runtime, function: usize) -> usize {
     compile(runtime, function).unwrap();
+    let own = runtime.jit.ids[&function];
     let func = &runtime.jit.emitted[&function];
     func.layout.blocks().flat_map(|block| func.layout.block_insts(block))
-        .filter(|&inst| func.dfg.insts[inst].opcode() == Opcode::CallIndirect)
+        .filter(|&inst| match func.dfg.insts[inst] {
+            // #1527: a call of the function itself is direct.
+            InstructionData::Call { func_ref, .. } => match &func.dfg.ext_funcs[func_ref].name {
+                ExternalName::User(name) => func.params.user_named_funcs()[*name].index == own.as_u32(),
+                _ => false,
+            },
+            _ => func.dfg.insts[inst].opcode() == Opcode::CallIndirect,
+        })
         .count()
 }
 

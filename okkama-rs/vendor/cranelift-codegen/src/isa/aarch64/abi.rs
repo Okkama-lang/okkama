@@ -1006,6 +1006,10 @@ impl ABIMachineSpec for AArch64MachineDeps {
             }
         }
 
+        if call_conv != isa::CallConv::PreserveAll {
+            adjust_sp_once(&mut insts, frame_layout.clobber_size);
+        }
+
         // Allocate the fixed frame below the clobbers if necessary.
         let stack_size = frame_layout.fixed_frame_storage_size + frame_layout.outgoing_args_size;
         if stack_size > 0 {
@@ -1118,6 +1122,10 @@ impl ABIMachineSpec for AArch64MachineDeps {
                 },
                 flags: MemFlagsData::trusted(),
             });
+        }
+
+        if call_conv != isa::CallConv::PreserveAll {
+            adjust_sp_once(&mut insts, frame_layout.clobber_size);
         }
 
         insts
@@ -1742,4 +1750,62 @@ const fn create_reg_env(enable_pinned_reg: bool) -> MachineEnv {
     }
 
     env
+}
+
+/// Okkama (#1532): the saves (or the restores) of the clobbered registers move SP once and not once per pair. `insts`
+/// holds them as 16-byte pushes from the top of the area down, or as pops from its bottom up.
+fn adjust_sp_once(insts: &mut SmallVec<[Inst; 16]>, size: u32) {
+    let size = i64::from(size);
+    let sp = regs::stack_reg();
+    // The instructions before the first push or pop and after the last stay where they are.
+    let moves = |inst: &Inst| match inst {
+        Inst::Store64 { mem: AMode::SPPreIndexed { .. }, .. }
+        | Inst::FpuStore64 { mem: AMode::SPPreIndexed { .. }, .. }
+        | Inst::StoreP64 { mem: PairAMode::SPPreIndexed { .. }, .. }
+        | Inst::FpuStoreP64 { mem: PairAMode::SPPreIndexed { .. }, .. } => Some(true),
+        Inst::ULoad64 { mem: AMode::SPPostIndexed { .. }, .. }
+        | Inst::FpuLoad64 { mem: AMode::SPPostIndexed { .. }, .. }
+        | Inst::LoadP64 { mem: PairAMode::SPPostIndexed { .. }, .. }
+        | Inst::FpuLoadP64 { mem: PairAMode::SPPostIndexed { .. }, .. } => Some(false),
+        _ => None,
+    };
+    let places: SmallVec<[(usize, bool); 16]> =
+        insts.iter().enumerate().filter_map(|(at, inst)| Some((at, moves(inst)?))).collect();
+    if places.len() < 2 {
+        return;
+    }
+    debug_assert_eq!(size, 16 * places.len() as i64);
+    for (index, &(at, save)) in places.iter().enumerate() {
+        let offset = if save { size - 16 * (index as i64 + 1) } else { 16 * index as i64 };
+        let one = |simm: &mut AMode| {
+            *simm = match (offset, save) {
+                (0, true) => AMode::SPPreIndexed { simm9: SImm9::maybe_from_i64(-size).unwrap() },
+                (0, false) => AMode::SPPostIndexed { simm9: SImm9::maybe_from_i64(size).unwrap() },
+                _ => AMode::SPOffset { off: offset },
+            }
+        };
+        let pair = |simm: &mut PairAMode, ty| {
+            *simm = match (offset, save) {
+                (0, true) => PairAMode::SPPreIndexed { simm7: SImm7Scaled::maybe_from_i64(-size, ty).unwrap() },
+                (0, false) => PairAMode::SPPostIndexed { simm7: SImm7Scaled::maybe_from_i64(size, ty).unwrap() },
+                _ => PairAMode::SignedOffset { reg: sp, simm7: SImm7Scaled::maybe_from_i64(offset, ty).unwrap() },
+            }
+        };
+        match &mut insts[at] {
+            Inst::Store64 { mem, .. } | Inst::FpuStore64 { mem, .. } | Inst::ULoad64 { mem, .. } | Inst::FpuLoad64 { mem, .. } => one(mem),
+            Inst::StoreP64 { mem, .. } | Inst::LoadP64 { mem, .. } => pair(mem, I64),
+            Inst::FpuStoreP64 { mem, .. } | Inst::FpuLoadP64 { mem, .. } => pair(mem, F64),
+            _ => unreachable!(),
+        }
+    }
+    // The save that moves SP is the last push: it goes first. The restore that moves it is the first pop: it goes last.
+    // An unwind note follows the save it describes and names the register's place in the area, so the order is free.
+    let (first, last) = (places[0].0, places[places.len() - 1].0);
+    if places[0].1 {
+        let inst = insts.remove(last);
+        insts.insert(first, inst);
+    } else {
+        let inst = insts.remove(first);
+        insts.insert(last, inst);
+    }
 }

@@ -86,3 +86,4 @@ opt-level = 2
 [patch.crates-io]
 num-bigint = { path = "vendor/num-bigint" }
 cranelift-frontend = { path = "vendor/cranelift-frontend" }
+cranelift-codegen = { path = "vendor/cranelift-codegen" }

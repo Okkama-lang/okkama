@@ -4296,6 +4296,20 @@ every declaration is open (#1005, owner decision).
   accepts an array that is no longer one.
 - Rejected with numbers: the range check as `v ^ (v << 1) < 0` (same instruction count, a bare `loop` 40% slower).
 
+## A function's call of itself; one SP adjustment per frame (#1527, #1532, 2026-12-16)
+
+- `Emitter::own`: the function whose body the unit is, and its module id. A call of it is a direct `call`, not a load from
+  the table, a test and an indirect call. Inside an inline site `self.function` is the callee, whose own code may not exist, so
+  `own` and not `function` decides. Closure, OSR and general entries have no `own`.
+- Dropped with numbers: small-int versions with real calls. On top of the direct call `fib` gained 3%; the design for it
+  (`Entry::Resume(pc)`, an exit at every instruction) is not worth that.
+- Cranelift on arm64 saved callee-saved registers by a chain of pre-indexed pushes and restored them by post-indexed
+  pops. With three of them in one recursive function an M2 Max stalls: 20.2 ms against 8.0 for the same instructions with one
+  SP adjustment, whatever the alignment; fixing only the prologue or only the epilogue is enough. It looked like the
+  register-allocation lottery before (the "+17% on 09-closures' hot closure" of #1147 may be the same thing; not checked).
+  Vendored `cranelift-codegen` 0.137.0 with `adjust_sp_once`; `jit/frame_tests.rs` guards it.
+- `okkama-rs/fuzz/Cargo.lock` has Cranelift 0.137.0 again, as the main lock: 0.137.1 has the same codegen sources.
+
 ## Small-int versions that make values (#1527, 2026-12-16)
 
 - `map` and `filter` are builder loops after the compiler's inlining. A builder, and an object without a resource

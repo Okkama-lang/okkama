@@ -109,7 +109,7 @@ tools/third-party/notices.py from tools/third-party/inventory.json and okkama-rs
   cranelift-bforest 0.137.0: Apache-2.0 WITH LLVM-exception
   cranelift-bitset 0.137.0: Apache-2.0 WITH LLVM-exception
       the package ships no licence file; same bytecodealliance/wasmtime release, same licence
-  cranelift-codegen 0.137.0: Apache-2.0 WITH LLVM-exception
+  cranelift-codegen 0.137.0: Apache-2.0 WITH LLVM-exception (vendored: okkama-rs/vendor)
   cranelift-codegen-shared 0.137.0: Apache-2.0 WITH LLVM-exception
   cranelift-control 0.137.0: Apache-2.0 WITH LLVM-exception
   cranelift-entity 0.137.0: Apache-2.0 WITH LLVM-exception

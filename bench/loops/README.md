@@ -49,5 +49,10 @@ The same machine, best of 15, measured together. The other kernels are as above.
 | role call (`role`) | 1.57 | 3.39 | 1.83 | 1.2× | 23.4, 98.3, 50.3 |
 | 1M small objects (`alloc`) | 20.02 | 7.86 | 6.26 | 0.3× | 932.3, 210.4, 143.4 |
 
+### Recursion (#1527, #1532)
+
+A function calls its own code directly, and a frame moves the stack pointer once. `fib`: 1.34 → 1.20 ns, 38.4 → 34.2 instructions
+(Go 0.93, 16.1). The other kernels do not change.
+
 The instruction counts take in process start, spread over all steps. Go's ints wrap silently at 64 bits; Okkama's grow, so one
 check per new number stays.

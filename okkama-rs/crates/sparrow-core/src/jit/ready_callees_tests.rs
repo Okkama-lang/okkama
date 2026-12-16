@@ -80,7 +80,7 @@ fn ready_static_target_elides_dispatch_but_keeps_the_call_and_status_check() {
 }
 
 #[test]
-fn unresolved_and_self_targets_stay_lazy_even_after_execution() {
+fn an_unresolved_target_stays_lazy_even_after_execution() {
     let mut cold = runtime(PAIR, false);
     let caller = compile(&mut cold, 1).unwrap();
     assert_eq!(cold.invocations[0].code, 0, "emitting a caller must not compile its callee");
@@ -90,11 +90,60 @@ fn unresolved_and_self_targets_stay_lazy_even_after_execution() {
     }
     assert_eq!(compile(&mut cold, 1).unwrap(), caller, "no warm recompilation");
     assert_eq!(compiles(&cold, 1), 1);
+}
+
+/// #1527: a function calls itself directly, without the table of code addresses.
+#[test]
+fn a_function_calls_itself_directly() {
     let text = PAIR.replace("call r1, f0", "call r1, f1");
     let mut recursive = runtime(&text, false);
     compile(&mut recursive, 1).unwrap();
-    assert_eq!(compiles(&recursive, 1), 1);
+    assert_eq!(compiles(&recursive, 1), 0);
+    assert_eq!(opcodes(&recursive, 1, Opcode::CallIndirect), 0);
+    assert_eq!(helper_calls(&recursive, 1, recursive.jit.ids[&1]), 1);
     assert_eq!(recursive.invocations[0].code, 0);
+    let mut old = runtime(&text, true);
+    compile(&mut old, 1).unwrap();
+    assert_eq!(compiles(&old, 1), 1, "the reference dispatch keeps the table");
+}
+
+/// #1527: inlined into another function, a recursive one calls its own code through the table: it may not exist yet.
+#[test]
+fn an_inlined_function_does_not_take_its_caller_for_itself() {
+    let text = r#"
+sparrow 20
+module "inlined-recursion" "1.0.0"
+type t0 int
+type t1 bool
+function f0 "down" {
+ registers [t0, t0, t0, t1]
+ params [r0]
+ result t0
+ 0: const r1, int 1
+ 1: int.cmp lt, r3, r0, r1
+ 2: br r3, @3, @4
+ 3: ret r0
+ 4: int.sub r2, r0, r1
+ 5: call r2, f0, [r2]
+ 6: ret r2
+}
+function f1 "caller" {
+ registers [t0, t0]
+ params [r0]
+ result t0
+ 0: call r1, f0, [r0]
+ 1: ret r1
+}
+"#;
+    let mut runtime = runtime(text, false);
+    runtime.jit.no_inline = Chosen::default();
+    compile(&mut runtime, 1).unwrap();
+    let own = runtime.jit.ids[&1];
+    assert_eq!(helper_calls(&runtime, 1, own), 0, "the caller does not call itself");
+    assert!(compiles(&runtime, 1) > 0, "the inlined callee's call goes through the table");
+    assert_eq!(runtime.run_function_with(1, &[word::small(50).unwrap()], 2 << 20).unwrap(), word::small(0).unwrap());
+    let down = runtime.jit.ids[&0];
+    assert!(helper_calls(&runtime, 0, down) > 0, "its own code calls itself");
 }
 
 #[test]

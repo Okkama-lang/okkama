@@ -1377,6 +1377,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
             restart: None,
             counted_restart: None,
             counts_restarts: version == Version::Small && has_loop(source),
+            own: (entry == Entry::Body && version != Version::General && !source.is_async && !late_bound).then_some((function, id)),
             seal_early: seal_policy == seal::SealPolicy::Early && !source.is_async,
             seals: seal::Seals::default(),
             open: cranelift_codegen::entity::EntitySet::new(),
@@ -1884,6 +1885,9 @@ struct Emitter<'a, 'b> {
     /// #1527: the way to `restart` that counts, and whether there is one.
     counted_restart: Option<Block>,
     counts_restarts: bool,
+    /// #1527: the function whose body this unit is, and its code: a call of it is direct. `function` names the callee
+    /// inside an inline site, whose own code may not exist.
+    own: Option<(usize, FuncId)>,
     /// #1182: blocks are sealed as their last predecessor is emitted (`SPARROW_CORE_SEAL=early`, synchronous only).
     seal_early: bool,
     /// #1182: when each block was sealed early, and where each instruction's CLIF starts (the end-of-emission check).
@@ -2834,6 +2838,20 @@ impl Emitter<'_, '_> {
     /// Resolve the code address; both paths use the same call, roots and check.
     fn call(&mut self, pc: usize, target: CallTarget, args: &[Value]) -> Value {
         let ctx = self.ctx();
+        // #1527: a function's own code has no address yet, but the module can call it.
+        if let CallTarget::Static(function) = target
+            && let Some((_, id)) = self.own.filter(|&(own, _)| own == function)
+        {
+            self.call_sites[0] += 1;
+            let own = self.jit.module.declare_func_in_func(id, self.builder.func);
+            let mut values = vec![ctx];
+            values.extend_from_slice(args);
+            let call = self.builder.ins().call(own, &values);
+            self.report_roots(call);
+            let result = self.builder.inst_results(call)[0];
+            self.check(pc);
+            return result;
+        }
         let address = match target {
             CallTarget::Static(function) => self.ready_static(function, args.len()),
             CallTarget::Dynamic(_) | CallTarget::Code(_) => None,
@@ -5696,6 +5714,9 @@ mod profile_tests {
 
 #[cfg(test)]
 mod ready_callees_tests;
+
+#[cfg(all(test, target_arch = "aarch64"))]
+mod frame_tests;
 #[cfg(test)]
 mod accessor_inline_tests;
 #[cfg(test)]
