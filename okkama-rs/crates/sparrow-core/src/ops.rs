@@ -1481,6 +1481,19 @@ pub extern "C" fn rt_builder_sized(ctx: *mut Ctx, repr: u64, count: Word) -> Wor
     word
 }
 
+/// #1519: a copy of `builder`, for a small-int version that enters a running loop: a restart needs the builder as the
+/// interpreter left it.
+#[inline(never)]
+pub extern "C" fn rt_builder_copy(ctx: *mut Ctx, builder: Word) -> Word {
+    let frame = crate::runtime::frame_pointer!();
+    // #1333: derive (checked and held in debug builds) before the context is borrowed.
+    let (runtime, _held) = unsafe { crate::runtime::derive(ctx) };
+    let ctx = unsafe { &mut *ctx };
+    let word = runtime.heap.copy_builder(builder);
+    runtime.safepoint(frame, ctx, &[(word, Repr::Ref)]);
+    word
+}
+
 #[inline]
 pub(crate) fn builder_finish(runtime: &mut Runtime, object: Word, packed: bool) -> Outcome {
     let length = runtime.heap.builder_length(object);

@@ -210,6 +210,12 @@ fn range_loops_and_array_reads_in_small_int_versions_agree_with_the_general_vers
         assert_eq!(small.1, OUT, "{name}: {}", small.2);
         assert_eq!(small.0, Some(1), "{name}: {}", small.2);
         assert!(small.2.contains(failure), "{name}: {}", small.2);
+        for edges in ["1", "400"] {
+            let tier = format!("1000000,{edges}");
+            let entered = run_with(&program, name, &[("SPARROW_CORE_TIER", &tier), ("SPARROW_CORE_PROMOTE_BEHIND", "0")]);
+            assert_eq!((entered.0, &entered.1), (small.0, &small.1), "{name}: entered at turn {edges}: {}", entered.2);
+            assert!(entered.2.contains(failure), "{name}: {}", entered.2);
+        }
     }
 }
 
@@ -303,6 +309,14 @@ fn loops_that_make_values_in_small_int_versions_agree_with_the_general_version()
         &[("SPARROW_CORE_GC_STRESS", "1")],
         &[("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_SEAL", "late")],
         &[("SPARROW_CORE_TIER", "2,2")],
+        // #1519: each loop is entered from the interpreter: at once, in the middle of its work, where it runs alone, and
+        // without a worker. A restart then goes on from what the interpreter left.
+        &[("SPARROW_CORE_TIER", "1000000,1")],
+        &[("SPARROW_CORE_TIER", "1000000,700"), ("SPARROW_CORE_PROMOTE_BEHIND", "0")],
+        &[("SPARROW_CORE_TIER", "1000000,700"), ("SPARROW_CORE_PROMOTE_BEHIND", "0"), ("SPARROW_CORE_GC_STRESS", "1")],
+        &[("SPARROW_CORE_TIER", "1000000,1"), ("SPARROW_CORE_GC_STRESS", "1")],
+        &[("SPARROW_CORE_TIER", "1000000,30"), ("SPARROW_CORE_PROMOTE_BEHIND", "0"), ("SPARROW_CORE_NO_INLINE", "*")],
+        &[("SPARROW_CORE_TIER", "1000000,30"), ("SPARROW_CORE_PROMOTE_BEHIND", "0"), ("SPARROW_CORE_SMALL_INTS", "0")],
     ] {
         assert_eq!(run_with(VALUES, "values", settings), reference, "{settings:?}");
     }

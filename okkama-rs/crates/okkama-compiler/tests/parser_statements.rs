@@ -268,6 +268,23 @@ fn postfix_if_on_expression_statements() {
     assert_eq!(body_sexpr("log(x) if ready;"), "(call log x) if ready");
 }
 
+/// #1535: every form of an assignment; right after the `=`, an `if` is still an expression.
+#[test]
+fn postfix_if_on_assignments() {
+    assert_eq!(
+        body_sexpr("total = total + 1 if more; self.value = input if given; ^opened = true if c;"),
+        "(FieldBindStatement name=total value=(+ total 1) condition=more); \
+         (SelfFieldBindStatement name=value value=input condition=given); \
+         (SuccessorAssignStatement name=opened value=true condition=c)"
+    );
+    let value = body_sexpr("x = if a { 1; } else { 2; };");
+    assert!(value.starts_with("(FieldBindStatement name=x value=(") && !value.contains("condition="), "{value}");
+    let guarded = body_sexpr("x = if a { 1; } else { 2; } if b;");
+    assert!(guarded.ends_with(" condition=b)"), "{guarded}");
+    assert_rejects(&wrap("let x = 1 if c;"), "`let` takes no postfix `if`");
+    assert_rejects(&wrap("x = 1 2;"), "Expect \";\" after assignment.");
+}
+
 #[test]
 fn postfix_if_on_return_and_throw() {
     assert_eq!(

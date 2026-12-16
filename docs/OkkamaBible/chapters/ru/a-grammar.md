@@ -289,9 +289,9 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
-self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
+rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
+self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
+successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` — синтаксическая ошибка: «Only "self.field" may be
@@ -416,6 +416,10 @@ cannot be chained.»).
 
 Следствия:
 
+- сравнение, слева от которого стоит сравнение без скобок, — цепочка:
+  `a < b <= c` — это `a < b && b <= c`, где `b` вычисляется один раз. В цепочке
+  стоят `<` и `<=` или `>` и `>=` («A chain of comparisons goes one way: < and
+  <= together, or > and >=.»);
 - сравнения слабее побитовых операторов: `a & 3 == 1` — это `(a & 3) == 1`;
 - `1..n + 1` — это `1..(n + 1)`;
 - `await x + 1` — это `(await x) + 1`, а `!a.b()` — это `!(a.b())`;

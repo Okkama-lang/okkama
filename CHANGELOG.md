@@ -13,6 +13,14 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 - A role's fake works in every build, not only in tests (#1494). `Role.fake()` constructs it in production code as
   in tests; its body is parsed and checked in every build, and a stub in it warns at every launch. A role without a
   `fake` block has none: `Role "Clock" has no fake`. Tests stay test-only.
+- **An assignment takes a postfix `if` (#1535).** `pointers = pointers.advanced_left() if total < target;` means
+  `if total < target { pointers = …; }`: the condition comes first, and when it is false the value is not evaluated and
+  the name keeps its object. The same for `^field = v if c;` and for a field in a constructor. `let` takes none, and says
+  why.
+- **Comparisons chain (#1536).** `if 0 < x < 10` means `0 < x && x < 10`, and `10 > x > 0` the same from the other end.
+  A chain may be longer (`low <= a < b <= high`), each operand is evaluated once, and nothing after the first false
+  comparison is. It goes one way: `a < b > c` is a syntax error. Objects that do `Comparing` chain too. It was a type
+  error before (`Operator < cannot be applied to bool and int`).
 
 ### Performance
 
@@ -40,11 +48,24 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   implementers and the method is a few instructions of arithmetic and field reads, the loop tests the object's type
   and runs the method in place of a call. An object loaded later is still called through the role's table.
 
+### Standard library
+
+- **Cancelling a SQLite operation that waits for a lock ends the wait at once (#1522).** The operation used to be answered
+  only when its busy timeout ended, up to 60 s later.
+- **A request cut off when the server stops is logged as such (#1533).** The server says itself that it ended the
+  exchange: the new `ExchangeEnd.shutdown`, over HTTP/1.1 and HTTP/2. The request log writes it at info with
+  `end=shutdown` and no cause; it used to be an error with "Operation was cancelled". A `match` over `ExchangeEnd`
+  needs the new case. A response that had begun is still `cut` with its status.
+
 ### Runtime
 
-- **A run can start in the interpreter and compile only what is hot (#1515), off by default.**
-  `SPARROW_CORE_TIER=50,5000` compiles a function after 50 calls or 5 000 loop turns, and moves a running loop to
-  compiled code. A short program starts about twice as fast. The default is decided in #1519.
+- **A run starts in the interpreter and compiles only what is hot (#1515, #1519).** A function is compiled at its 50th
+  call, and a running loop moves to compiled code at its 5 000th turn. The compiler works on a thread of its own while
+  the program goes on. A short program no longer pays for code it runs once: on an Apple M2 Max a tool that reads its
+  options and a JSON file takes 6 ms instead of 33, a small search with a data dump 3.7 instead of 6.8, and an empty
+  program 3.4 instead of 4.5. Long-running programs reach the same speed as before.
+  A function too large to compile now runs interpreted where it was refused before. `SPARROW_CORE_TIER=0` compiles every
+  function at its first call, as before; runs with `--stats` do so too.
 
 ## [0.8.3] — 2026-12-16
 

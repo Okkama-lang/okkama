@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.precedence.chained-comparison.control",
+  "title": "positive control of L01.gram.precedence.chained-comparison",
+  "purpose": "The fixture of L01.gram.precedence.chained-comparison with its one offending expression repaired (`0 < x <= 3` for `0 < x > 3`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.PRECEDENCE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1536 as the positive control of L01.gram.precedence.chained-comparison",
+    "expected_basis": "the ticket: < and <= form a chain"
+  },
+  "status": "mandatory"
+}

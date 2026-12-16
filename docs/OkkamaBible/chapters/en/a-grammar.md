@@ -287,9 +287,9 @@ one optional `;`.
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
-self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
+rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
+self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
+successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` is a syntax error: "Only "self.field" may be assigned;
@@ -411,6 +411,10 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 
 These levels have some consequences:
 
+- A comparison whose left operand is a comparison without parentheses is a
+  chain: `a < b <= c` is `a < b && b <= c` with `b` evaluated once. The
+  operators of a chain are `<` and `<=`, or `>` and `>=` ("A chain of
+  comparisons goes one way: < and <= together, or > and >=.").
 - Comparisons are looser than bitwise operators, so `a & 3 == 1` is
   `(a & 3) == 1`.
 - `1..n + 1` is `1..(n + 1)`.

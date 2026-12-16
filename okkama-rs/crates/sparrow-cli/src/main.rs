@@ -33,8 +33,11 @@ run          Verify and execute bytecode; ARGS are the program's arguments.
              stack in Sparrow terms (OKKAMA_TRACE=off: without). `--stats` prints
              counts of runtime events at exit (also SPARROW_CORE_STATS=1),
              with the compile time and machine-code size of each function.
-             SPARROW_CORE_INTERPRET=1 runs on Sparrow's interpreter instead of
-             compiling functions to machine code (also for `test`).
+             A run starts in Sparrow's interpreter and compiles the functions
+             and loops that become hot. SPARROW_CORE_TIER=0 compiles every
+             function at its first call, SPARROW_CORE_TIER=CALLS,EDGES sets
+             the two counts (50,5000), and SPARROW_CORE_INTERPRET=1 never
+             compiles (all three also for `test`).
              DEBUGGING the compiled code (SYMBOLS: comma-separated, or *):
                SPARROW_CORE_DUMP=SYMBOLS         CLIF and machine code to stderr
                SPARROW_CORE_UNOPTIMIZED=SYMBOLS  compile without Cranelift's passes

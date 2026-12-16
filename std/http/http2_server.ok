@@ -93,9 +93,10 @@ object Http2ServerSession does Closing {
         state.closed();
     }
 
-    // Closes the connection.
+    // Closes the connection; the requests in flight end as
+    // ExchangeEnd.shutdown.
     close() is void {
-        state.close();
+        state.stop();
     }
 
     // Serves until the connection ends; true when it ended cleanly.
@@ -634,6 +635,17 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         true;
     }
 
+    // The server ends the session (#1533), not the client or a fault: the
+    // streams in flight say so before they are cancelled.
+    stop() is void {
+        if !stopped.ready() {
+            for active.value() -> entry {
+                entry.shut_down();
+            }
+        }
+        self.close();
+    }
+
     close() is void {
         if !stopped.ready() {
             stopped.set();
@@ -799,6 +811,10 @@ hidden object Http2ServerStream {
             reset_sent.set();
             owner.output().frame(Http2ResetFrame(stream: self.stream(), code: code).frame());
         }
+    }
+
+    shut_down() is void {
+        self.report(ExchangeEnd.shutdown);
     }
 
     cancel() is void {

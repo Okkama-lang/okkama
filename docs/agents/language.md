@@ -1086,7 +1086,9 @@ block may shadow it.
 **Operators**, loosest first: `else` (fallback), `||`, `&&`, `<-` (write to a
 stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
 `* / %`, prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
-`...`. Bitwise operators bind tighter than comparisons. Conditions must be
+`...`. Bitwise operators bind tighter than comparisons. Comparisons chain one
+way: `0 < x <= 9` is `0 < x && x <= 9` with `x` evaluated once, at any length;
+`a < b > c` is a syntax error, and `==`/`!=` do not chain. Conditions must be
 `bool`. Operands and arguments are evaluated left to right as written (named
 arguments too, then left-out defaults in declaration order), once; only `&&`
 and `||` short-circuit.
@@ -1161,7 +1163,9 @@ many
   gives the loop a value.
 - `next;` and `last;` act on the nearest loop (no labels) and take a postfix
   condition: `next if x < 0;`, `last found if done;`. A postfix `if` also
-  works on `return`, `throw` and expression statements.
+  works on `return`, `throw`, expression statements and assignments:
+  `x = v if c;` and `^field = v if c;` are `if c { … }` around the assignment.
+  `let` takes none.
 - Every iteration is a scope of its own.
 
 **Functional operations** on arrays, ranges, maps and `Iterating` objects
@@ -1661,9 +1665,9 @@ test        = [ "async" ] "test" STRING block ;
 
 block       = "{" { statement } "}" ;
 statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
-            | name "=" expression ";"              (* successor rebind; field bind in a constructor *)
-            | "self" "." name "=" expression ";"   (* constructors only *)
-            | "^" name "=" expression ";"          (* successors only *)
+            | name "=" expression [ "if" expression ] ";"              (* successor rebind; field bind in a constructor *)
+            | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
+            | "^" name "=" expression [ "if" expression ] ";"          (* successors only *)
             | "for" [ "await" ] expression "->" NAME block
             | "loop" block | if | match | try | block
             | ( "next" | "last" [ expression ] | "return" [ expression ]

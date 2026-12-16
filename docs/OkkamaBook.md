@@ -1187,6 +1187,12 @@ numeric category on both sides too: `1 < 2.5` is an error; write
 `&&` and `||` evaluate their right operand only when the left one does not
 decide the result.
 
+Comparisons chain (#1536): `0 < x < 10` is `0 < x && x < 10`, and
+`10 > x > 0` is the same condition from the other end. A chain may have any
+length. Each operand is evaluated once, left to right, up to the first false
+comparison. A chain goes one way (`<` with `<=`, or `>` with `>=`), so
+`a < b > c` is a syntax error; `==` and `!=` do not chain.
+
 ### 11.4 Calls
 
 <!-- check: body decl="object Cash { Cash(); total() is int { 1; } add_bonus(bonus is int) is int { bonus; } }" pre="let cash = Cash();" -->
@@ -1553,12 +1559,14 @@ last result;           // exit and produce a loop result
 last result if done;   // the result is lazy when the condition is false
 ```
 
-Postfix `if` also works on ordinary expression statements, `return` and
-`throw`:
+Postfix `if` also works on ordinary expression statements, assignments,
+`return` and `throw`:
 
 <!-- check: fragment -->
 ```typescript okkama
 counter.bump() if enabled;
+cursor = cursor.advanced() if more;   // false: the name keeps its object
+^count = count + 1 if counted;        // false: the successor keeps the field
 return found if done;          // leave the action with a value
 return if done;                // a void action: the bare form
 throw Failure.empty if items.size() == 0;
@@ -1570,8 +1578,9 @@ expression, and `last if a { 1; } else { 2; };` leaves the loop with one
 (#303).
 
 The postfix condition must be `bool`, like every condition. It is evaluated
-before a `last`, `return` or `throw` payload; a false condition does not
-evaluate that payload.
+before a `last`, `return` or `throw` payload and before an assigned value; a
+false condition evaluates neither. `let` takes no postfix `if`, because the name
+would have no value when the condition is false (#1535).
 Control targets the nearest `for` or `loop`. A functional
 `map`/`filter`/`reduce` block cannot control an enclosing loop directly, but a
 nested explicit `loop` establishes its own boundary. Placement is checked

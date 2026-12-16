@@ -13,3 +13,9 @@ rustflags = ["-C", "force-frame-pointers=yes"]
 # MACOSX_DEPLOYMENT_TARGET here: it reached host proc-macro dylibs, which a 12.0
 # target links with chained fixups and the CLT linker then fails on (mis-aligned
 # LINKEDIT string pool, #1446). Other crates keep rustc's default target.
+
+# #1519: a run starts in the interpreter and compiles what is hot. The suites run most code once, so the tests cargo
+# runs compile every function at its first call, or they would test the interpreter alone; the Wave runs them with
+# `SPARROW_CORE_TIER=2,2` too. A value in the environment wins.
+[env]
+SPARROW_CORE_TIER = "0"

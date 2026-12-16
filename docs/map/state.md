@@ -1,5 +1,29 @@
 # State (update at the end of every task)
 
+## #1536 — feature/1536 (2026-12-16; on feature/1535, 0.9)
+
+Chained comparisons: the direction check in the parser's `binary`, the meaning in `check/expr.rs::comparison_chain`. OCS
+`L03.compare.chain`, `L01.gram.precedence.chained-comparison`; Bible 9.3 and A.4, OkkamaBook, agents/language.md.
+
+## #1535 — feature/1535 (2026-12-16; base develop, 0.9)
+
+A postfix `if` on the three assignments (`name = v`, `self.name = v`, `^name = v`): `condition` on their AST nodes, the
+checker's `assignment` inside the existing `guarded`, so lowering and flow see a `Guarded` as for any statement. `let`
+refuses it with its own message. OCS `L03.assign.postfix-if`; Bible 9.6, 9.7 and A.3, OkkamaBook, agents/language.md.
+
+## #1533 — feature/1533 (2026-12-16; stacked on feature/1522)
+
+`HttpServerPeer.close()` reports `ExchangeEnd.shutdown` before it cancels the peer's work; for HTTP/2 it closes the
+peer's `Http2ServerSession` first, whose `close()` tells every active stream (`Http2ServerState.stop`). Request logs:
+info, `end=shutdown`, no cause. Tests: std/http/server.ok (both protocols), okkama-cli `signals` (every way).
+
+## #1522 — feature/1522 (2026-12-16; base develop)
+
+A cancelled SQLite operation stops waiting for a lock: `native_sqlite.rs` installs its own busy handler
+(`wait_for_lock`, SQLite's pauses, a condition variable in `Shared`) instead of `sqlite3_busy_timeout`. Operations are
+numbered (`Shared::submit`, `cancel`), so a cancellation before the worker starts is kept and a late one cancels nothing.
+Unit test `sqlite_cancellation_ends_the_wait_for_a_lock`, OCS case `L11.sqlite.cancel-lock-wait` (62 s before the fix).
+
 ## Release 0.8.3 (2026-12-16) — released, v0.8.3 = 823d5144360f (PR #1523), merged into develop
 
 The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start
@@ -85,7 +109,14 @@ replaced by #1494. Locally tiered `2,2`: okkama-cli 707 tests but three that ask
 recursion alternating between both engines returns and overflows as one stack (about 1.5 KB of machine stack a pair,
 optimized). The Wave has a part `tier` (command line, extension under GC stress).
 Under the tier, `--stats` allocation sites and devtrace counters do not count interpreted code: note for #1519.
-Open: Linux arm64 (#1518); thresholds, PGO ladder, default (#1519).
+#1518 done: Wave 49699268859 green on Linux arm64 (runtime, command line, tiered command line, conformance and corpora on
+`sparrow` and `sparrow-tier`); the Wave keeps these jobs.
+#1519 (feature/1518): the tier is the default at 50,5000, hot code is made on a worker while the interpreter goes on.
+Non-PGO, JIT from the start / tier, cold ms: hello 4.47 / 3.46, CLI 33.1 / 5.81, sum 6.79 / 3.67, n = 100 000 5.37 / 5.88,
+08-roles 16.7 / 17.4, 06 and 04 level, the other ladder programs 4-20% faster; warm -2.8%..+2.1%, instructions level or fewer.
+Steady speed of loops that run once (micro programs, all of them such loops): some were 12-146% slower when entered from the
+interpreter (no small-int version, constants unknown). Fixed both; `lang.match` (+8%, 0.4 ns) and `lang.byte` (+5%, 0.15 ns)
+remain, register allocation. Measured by `steady_all.py` (one binary, `SPARROW_CORE_TIER=0` against the default).
 Benchmarks: okkama-work/tier-prototype (`ab.py`, `steady.py`, `instr.py`).
 
 ## Research: a tiny script against Perl (2026-12-15) — no code changed

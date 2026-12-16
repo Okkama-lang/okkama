@@ -159,7 +159,7 @@ pub fn run_described(
 
 
 
-/// The engine of a run, whatever `SPARROW_CORE_INTERPRET` says (#1121: the differential test of the two).
+/// The engine of a run, whatever `SPARROW_CORE_INTERPRET` and `SPARROW_CORE_TIER` say (#1121: the differential test of the two).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Engine {
     /// The JIT, in a build with it (#1124: without it the interpreter is the only engine).
@@ -572,6 +572,11 @@ fn configured_runtime(
     };
     runtime.worker_command = worker_command;
     if stats && runtime.stats.is_none() {
+        // #1519: as under `SPARROW_CORE_STATS`, whose counts are of compiled code.
+        #[cfg(feature = "jit")]
+        if runtime.tier().is_some() && interp::Tier::chosen().is_none() {
+            runtime.use_engine(Engine::Jit);
+        }
         runtime.stats = Some(Box::default());
         runtime.heap.allocations = Some(Box::default());
     }

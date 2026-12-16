@@ -30,8 +30,10 @@ echo "==> training"
 okkama="$work/instrumented/release/okkama"
 export OKKAMA_STDLIB_DIR="$root/std"
 "$okkama" run "$rs/tools/pgo/json.ok" > /dev/null
+# Как обычный запуск (интерпретатор, затем горячий код) и с компиляцией всего сразу (#1519): в профиле нужны оба движка.
 for main in "$rs"/tools/pgo/workloads/[0-9][0-9]-*/main.ok; do
     "$okkama" run "$main" > /dev/null
+    SPARROW_CORE_TIER=0 "$okkama" run "$main" > /dev/null
 done
 for module in json runtime/json strings/parse \
     url/form url/percent template/html template/compile toml/parse plist/parse csv csv/input \

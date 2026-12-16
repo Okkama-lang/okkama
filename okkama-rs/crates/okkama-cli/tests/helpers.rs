@@ -1,4 +1,4 @@
-//! Every runtime helper of the Sparrow core runs in a test (H-06, #23): four
+//! Every runtime helper of the Sparrow core runs in a test (H-06, #23): five
 //! programs, some in several modes, reach all of them, and `--stats` counts each helper call.
 mod tree;
 
@@ -11,11 +11,16 @@ fn helpers_of(name: &str, budget: &[&str]) -> (BTreeSet<String>, String, Option<
 
 /// `helpers_of` with extra environment variables.
 fn helpers_with(name: &str, budget: &[&str], env: &[(&str, &str)]) -> (BTreeSet<String>, String, Option<i32>) {
-    let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/helpers/{name}.ok"));
     // A step budget makes machine code poll, which reaches the poll helper.
+    counted(name, &[&["--max-steps", "1000000000000"], budget].concat(), env)
+}
+
+/// The helpers of `okkama run ARGS name.ok`.
+fn counted(name: &str, args: &[&str], env: &[(&str, &str)]) -> (BTreeSet<String>, String, Option<i32>) {
+    let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/helpers/{name}.ok"));
     let output = tree::okkama()
-        .args(["run", "--max-steps", "1000000000000"])
-        .args(budget)
+        .arg("run")
+        .args(args)
         .arg(&program)
         .env("SPARROW_CORE_STATS", "1")
         .envs(env.iter().copied())
@@ -65,6 +70,15 @@ fn every_runtime_helper_runs() {
     let (tiered, tiered_stdout, status) = helpers_with("main", &[], &[("SPARROW_CORE_TIER", "2,2")]);
     assert_eq!((tiered_stdout, status), (stdout, Some(1)));
     seen.extend(tiered);
+    // #1519: a loop entered from the interpreter with a builder at hand works on a copy of it, in a small-int version,
+    // which a step budget rules out.
+    let (entered, entered_stdout, status) = counted(
+        "entered",
+        &[],
+        &[("SPARROW_CORE_TIER", "50,5000"), ("SPARROW_CORE_PROMOTE_BEHIND", "0")],
+    );
+    assert_eq!((entered_stdout.as_str(), status), ("39998 20000\n", Some(0)));
+    seen.extend(entered);
     let missing: Vec<&str> = sparrow_core::jit::HELPERS
         .iter()
         .map(|(name, _)| *name)

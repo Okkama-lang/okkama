@@ -1,7 +1,8 @@
 //! Expressions.
 //!
 //! Precedence, lowest first. All binary levels are left-associative except
-//! ranges, which do not chain. The binary levels are parsed by precedence
+//! ranges, which do not chain. A comparison with an ungrouped comparison on its
+//! left is a chain, `0 < x < 10` (#1536); the checker gives it its meaning. The binary levels are parsed by precedence
 //! climbing over the table [`LEVELS`]; the other levels are
 //! one function each, mirroring `docs/okkama-grammar-1.0.md`.
 //!
@@ -241,6 +242,13 @@ impl Parser<'_> {
         while let Some((level, operator)) = binary_operator(self.peek_kind()) {
             if level < min {
                 break;
+            }
+            // #1536: a chain of comparisons goes one way.
+            if let (Operator::Binary(op), ExprKind::Binary { op: before, .. }) = (&operator, &left.kind)
+                && let (Some(ascends), Some(before)) = (op.ascends(), before.ascends())
+                && ascends != before
+            {
+                return Err(self.error_here("A chain of comparisons goes one way: < and <= together, or > and >=."));
             }
             self.advance();
             let op_span = self.previous().span;

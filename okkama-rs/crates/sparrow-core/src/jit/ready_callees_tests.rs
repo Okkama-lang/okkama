@@ -660,6 +660,26 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
     }
 }
 
+/// #1519: a hot function waits for the code a worker is making of what it calls, so that its calls are direct whichever
+/// is hot first; a callee nobody calls again is installed by the caller's own wait.
+#[test]
+fn tier_promotes_a_caller_after_the_callee_being_made() {
+    let mut runtime = runtime(PAIR, false);
+    runtime.use_engine(crate::Engine::Tiered(crate::Tier { calls: 1, edges: 1 }));
+    assert!(matches!(promote_body(&mut runtime, 0), Ok(Promotion::Later)), "a worker makes the callee");
+    if matches!(promote_body(&mut runtime, 1), Ok(Promotion::Later)) && runtime.invocations[0].code == 0 {
+        assert!(!runtime.jit.emitted.contains_key(&1), "the caller is not emitted before its callee has code");
+    }
+    for function in [1, 1] {
+        runtime.jit.settle();
+        let _ = promote_body(&mut runtime, function).unwrap();
+    }
+    assert_ne!(runtime.invocations[0].code, 0, "installed by the caller's wait");
+    assert_ne!(runtime.invocations[1].code, 0);
+    assert_eq!(helper_calls(&runtime, 1, runtime.jit.helpers.call_cold), 0, "the call is direct");
+    assert_eq!(runtime.run_function_with(1, &[word::small(5).unwrap()], 2 << 20).unwrap(), word::small(5).unwrap());
+}
+
 /// #1185: a compiled unit keeps its machine code and the names its relocations use, not its CLIF or Cranelift's
 /// scratch; it installs and runs as before.
 #[test]

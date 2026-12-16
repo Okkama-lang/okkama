@@ -6523,10 +6523,12 @@
     },
     "normal": {
      "cases": [
-      "L01.gram.loop.control-forms"
+      "L01.gram.loop.control-forms",
+      "L03.assign.postfix-if"
      ],
      "mandatory_cases": [
-      "L01.gram.loop.control-forms"
+      "L01.gram.loop.control-forms",
+      "L03.assign.postfix-if"
      ],
      "requirement": "required"
     }
@@ -6540,7 +6542,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
    ],
    "status": "mandatory",
-   "title": "postfix `if` on expression statements and loop control"
+   "title": "postfix `if` on expression statements, assignments and loop control"
   },
   {
    "aspects": {
@@ -6559,21 +6561,25 @@
      "cases": [
       "L01.gram.precedence.bitwise-vs-comparison",
       "L01.gram.precedence.shift-after-capitalised-binding",
-      "L01.gram.precedence.stream-and-range"
+      "L01.gram.precedence.stream-and-range",
+      "L03.compare.chain"
      ],
      "mandatory_cases": [
       "L01.gram.precedence.bitwise-vs-comparison",
       "L01.gram.precedence.shift-after-capitalised-binding",
-      "L01.gram.precedence.stream-and-range"
+      "L01.gram.precedence.stream-and-range",
+      "L03.compare.chain"
      ],
      "requirement": "required"
     },
     "invalid": {
      "cases": [
+      "L01.gram.precedence.chained-comparison",
       "L01.gram.precedence.chained-range",
       "L01.gram.precedence.maybe-fallback-is-loosest"
      ],
      "mandatory_cases": [
+      "L01.gram.precedence.chained-comparison",
       "L01.gram.precedence.chained-range",
       "L01.gram.precedence.maybe-fallback-is-loosest"
      ],
@@ -6582,13 +6588,17 @@
     "normal": {
      "cases": [
       "L01.gram.precedence.arithmetic",
+      "L01.gram.precedence.chained-comparison.control",
       "L01.gram.precedence.chained-range.control",
-      "L01.gram.precedence.maybe-fallback-is-loosest.control"
+      "L01.gram.precedence.maybe-fallback-is-loosest.control",
+      "L03.compare.chain"
      ],
      "mandatory_cases": [
       "L01.gram.precedence.arithmetic",
+      "L01.gram.precedence.chained-comparison.control",
       "L01.gram.precedence.chained-range.control",
-      "L01.gram.precedence.maybe-fallback-is-loosest.control"
+      "L01.gram.precedence.maybe-fallback-is-loosest.control",
+      "L03.compare.chain"
      ],
      "requirement": "required"
     }
@@ -14464,10 +14474,12 @@
     "interaction": {
      "cases": [
       "L11.sqlite.cancel-close-race",
+      "L11.sqlite.cancel-lock-wait",
       "L11.sqlite.transaction-rollback-commit"
      ],
      "mandatory_cases": [
       "L11.sqlite.cancel-close-race",
+      "L11.sqlite.cancel-lock-wait",
       "L11.sqlite.transaction-rollback-commit"
      ],
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
@@ -14484,10 +14496,12 @@
     "normal": {
      "cases": [
       "L11.sqlite.cancel-close-race",
+      "L11.sqlite.cancel-lock-wait",
       "L11.sqlite.round-trip"
      ],
      "mandatory_cases": [
       "L11.sqlite.cancel-close-race",
+      "L11.sqlite.cancel-lock-wait",
       "L11.sqlite.round-trip"
      ],
      "requirement": "required"
@@ -29877,6 +29891,7 @@
     },
     "normal": {
      "cases": [
+      "L03.assign.postfix-if",
       "L04.harness.all-pass",
       "L04.harness.deliberate-failures",
       "L04.rebind.different-type.control",
@@ -29887,6 +29902,7 @@
       "L04.rebind.undefined.control"
      ],
      "mandatory_cases": [
+      "L03.assign.postfix-if",
       "L04.harness.all-pass",
       "L04.harness.deliberate-failures",
       "L04.rebind.different-type.control",
@@ -35299,5 +35315,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "3cd3dc8b6bc356a2854efcad1cfd6b6eddc1e6c4117e551ece94bd7779e3ba04"
+ "suite_tree_sha256": "e40480dd3e478246df678dabc2bae81776ff0edfb08ab042fc860e16e96fcdd3"
 }

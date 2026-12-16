@@ -361,7 +361,7 @@
     },
     {
       "id": "GRAM.POSTFIX-IF",
-      "title": "postfix `if` on expression statements and loop control",
+      "title": "postfix `if` on expression statements, assignments and loop control",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#9",
