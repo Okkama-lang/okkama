@@ -317,10 +317,6 @@ callers; unset or empty selects none; read by `Chosen::from_env` in
 `SPARROW_CORE_OLD_DISPATCH=symbol,…|*` (keep reference lazy dispatch
 for selected callers instead of embedding ready static ordinary entries;
 [ABI/lifetime proof and #542 measurement checklist](../okkama-rs/crates/sparrow-core/docs/ready-callees.md)),
-`SPARROW_CORE_CODE_BATCH=callees|page` (#457 prototype, default off: with background codegen a first compile is
-finalized with up to 16 small static callees whose code fits in the room left on its last page; `callees` takes
-only units speculation emitted, `page` also emits callees for the batch; each is published at its first call;
-`bench/jit-pages/pages.py` gives the page counts),
 `SPARROW_CORE_INERT=0` (#1183: no container is made INERT; an empty structure index is a table entry again: the
 single-binary A/B and the bisection switch), `SPARROW_CORE_CHECK_INERT=1` (every INERT container set or skipped is
 checked against a fresh scan; always on in debug builds),

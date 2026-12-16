@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1453 — feature/1453 (2026-12-17; base develop, 0.9)
+
+Removed `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` with their code in
+`jit.rs`, `jit/background.rs` and `code_memory.rs` (`Meter` became `Committed`) and their tests (`jit/batch_tests.rs`).
+`bench/jit-pages/pages.py` prints one row per program and has no `--batch`.
+
 ## #1500 — feature/1500 (2026-12-16; base develop, 0.9)
 
 New crate `okkama-build-info`: its build.rs records commit, tree, profile, PGO and rustc; `okkama`, `sparrow` and `blade`
@@ -538,8 +544,7 @@ samples alternating, first round dropped; traced run per config). Evidence `benc
   origin/release/0710 d1259183c (`jit.batches` → `jit.cold`).
 - Coordinator: quiet-window wall time of the CLI fixture default/worker=0 (base: `SPARROW_CORE_SKIP_STALE=0
   SPARROW_CORE_SKIP_COLD=0 SPARROW_CORE_HELD_CLOSURES=0 SPARROW_CORE_CONTRACT_CELLS=scan` and old std), the ladder
-  warm A/B of the speculation rules, and the owner's decision on `SPARROW_CORE_CHEAP_CODEGEN` and
-  `SPARROW_CORE_REUSE_CONTEXTS`.
+  warm A/B of the speculation rules. (Both codegen switches left open here were removed by #1453.)
 
 ## #1404 Phase A — feature/1404 (2026-12-12, evidence ready; acceptance blocked)
 
@@ -1137,9 +1142,9 @@ Worktree p-0710-457, target t-0710-457, branch feature/457 from release/0710. De
 okkama-docs/docs/design/0710-fable-architecture.md §#457 (Stage A and the Stage B prototype); one deviation below.
 
 - Stage A (always on): devtrace `functions placed`, `code memory: tail bytes`, read-only and data memory apart
-  from code; `--stats` line `machine code, committed bytes` (`code_memory::Meter`); `bench/jit-pages/`
+  from code; `--stats` line `machine code, committed bytes` (now `code_memory::Committed`); `bench/jit-pages/`
   (`chain.py` the 400-method chain, `pages.py` the table, README).
-- Stage B, `SPARROW_CORE_CODE_BATCH=callees|page`, **default off**: with background codegen a first compile
+- Stage B (removed by #1453), `SPARROW_CORE_CODE_BATCH=callees|page`, **default off**: with background codegen a first compile
   (`compile_ordinary`, also through `take_pending`) defines after itself up to 16 riders (static callees left lazy,
   breadth first, ≤64 SPB instructions, 64-byte aligned) while their code fits in the room left on its last page
   (`Meter::room`, from the allocator), then one finalization. `callees` takes only units speculation emitted
