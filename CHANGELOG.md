@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- **`okkama repl` works inside a Blade project (#1538).** It refused every line there, `1 + 2` too: the module it
+  wraps a line in carried a version, which a project sets in `blade.toml`. Types of the project's own modules now
+  also carry over from line to line when the module's name is not its file's path.
+
 ## [0.8.3] — 2026-12-16
 
 Fixes of the stable line. Reading an object through a cap is now as fast as through accessor actions, and a SQLite
