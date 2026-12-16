@@ -1,11 +1,26 @@
 module app;
 
-// #1519: one call of `map` is entered as a loop from the interpreter, and its small-int version fills a builder that
-// the interpreter made: it copies the builder first (`builder_copy`).
 import "io/stdout" take Stdout;
 
+object Scale {
+    has factor is int;
+
+    Scale(:factor);
+
+    // #1519: called once, so its loop is entered from the interpreter; the small-int version goes on with a copy of
+    // the builder that the interpreter made (`builder_copy`).
+    over(values is @int) is @int {
+        values.map() -> value {
+            value * factor;
+        };
+    }
+}
+
 main() is int {
-    let doubled = (0..20000).map() -> n { n * 2; };
-    Stdout().writeln((doubled[0] + doubled[19999]).string(), " ", doubled.size().string());
+    let values = (0..20000).map() -> n {
+        n;
+    };
+    let scaled = Scale(factor: 2).over(values);
+    Stdout().writeln((scaled[0] + scaled[19999]).string(), " ", scaled.size().string());
     0;
 }
