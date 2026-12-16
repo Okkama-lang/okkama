@@ -25,8 +25,8 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
 - **`map`, `filter` and role calls in loops are about twice as fast (#1527).** Loops that fill arrays, make or read
   objects without a `destroy`, and call short methods now keep their ints as bare machine numbers too, and an array being
   filled keeps its length in a register. On an Apple M2 Max a step of `map` takes 1.2 ns instead of 2.5 (Go 0.7),
-  `filter` 1.4 instead of 2.6 (Go 1.7), `map`, `filter` and `reduce` in a row 3.0 instead of 7.2 (Go 2.8), a role call
-  1.9 instead of 3.4 (Go 1.6). An int that outgrows a machine word still sends the call to the general version; a loop
+  `filter` 1.3 instead of 2.6 (Go 1.6), `map`, `filter` and `reduce` in a row 2.9 instead of 7.1 (Go 2.5), a role call
+  1.8 instead of 3.4 (Go 1.6). An int that outgrows a machine word still sends the call to the general version; a loop
   that keeps doing so is no longer tried.
 - **A loop that calls short methods through a role is up to 30% faster (#1528).** When a role has at most four
   implementers and the method is a few instructions of arithmetic and field reads, the loop tests the object's type

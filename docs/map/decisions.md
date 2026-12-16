@@ -4311,7 +4311,7 @@ every declaration is open (#1005, owner decision).
   made every push wait for the one before (map 1.98 → 1.21 ns at the same instruction count). Only for elements without
   pointers, because the collector reads the length in the cell, and only when the builder is used linearly.
 - Restarts in the middle are counted (`General::restarts`); after 64 the small version of a loop leaves at its entry. A late
-  big int cost +40% on every call before, now about nothing.
+  big int cost +40% on every call before, now about +14% (0.07 -> 0.08 s).
 - The tier still compiles at the first call only loops of plain instructions (`small_loop`); the others start interpreted.
 - `SPARROW_CORE_SMALL_VALUES=0` turns all of this off.
 
