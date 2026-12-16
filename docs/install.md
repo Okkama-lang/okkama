@@ -43,6 +43,18 @@ git clone https://github.com/Okkama-lang/okkama.git && cd okkama
 make install                      # into ~/.local; PREFIX=/opt/okkama make install
 ```
 
+**Upgrading** is installing again over the same prefix. `lib/okkama` belongs to Okkama:
+
+- The archive's `install.sh` replaces `lib/okkama` as a whole. The `.deb` and `.rpm` packages are upgraded by the
+  package manager, which removes the files a new version no longer has.
+- `make install` (the repository's `install.sh`) replaces the binaries, the standard library and ICU, and removes by
+  name the files older versions installed and nothing uses now: `lib/okkama/native/<os>-<arch>/libokkama_native.*`
+  of 0.5.8 and older. Other files there stay. A file that cannot be removed is named in a warning, and the installation
+  goes on.
+
+Nothing outside `bin/okkama`, `bin/sparrow`, `bin/blade`, `lib/okkama` and the installed manual pages is touched.
+`lib/okkama/uninstall.sh` removes the installation.
+
 Add `~/.local/bin` (or your prefix's `bin`) to `PATH`:
 
 ```sh

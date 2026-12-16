@@ -44,6 +44,45 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   `SPARROW_CORE_TIER=50,5000` compiles a function after 50 calls or 5 000 loop turns, and moves a running loop to
   compiled code. A short program starts about twice as fast. The default is decided in #1519.
 
+## [0.8.3] — 2026-12-16
+
+Fixes of the stable line. Reading an object through a cap is now as fast as through accessor actions, and a SQLite
+database in WAL survives a concurrent cold start. Nothing a program may write changes.
+
+### Performance
+
+- **Reading an object through a cap costs what its accessors cost (#1514).** A cap read where it was made is now the
+  direct call of its projection, so the compiler inlines it and keeps an object that never leaves the action in
+  registers, as it did for accessor actions. The two-pointer search of the report was 2.1 times slower with a cap than
+  with accessors on an Apple M2 Max and now takes the same time. A cap that comes from elsewhere, a parameter or a
+  field, is also read without a call where the projection is a field or small enough to inline.
+
+### Fixed
+
+- **Connections that open a new SQLite file in WAL at the same moment all open it (#1511).** SQLite refuses a
+  concurrent switch to WAL at once, whatever the busy timeout, so a server whose workers opened a fresh database
+  together could fail to connect with `SQLITE_5`. The switch is now repeated within the busy timeout of
+  `SqliteOptions`; with a timeout of 0 it is still refused at once, as before.
+
+### Tools
+
+- **`make install` removes the library older versions left behind (#1501).** `install.sh` up to 0.5.8 installed
+  `lib/okkama/native/<os>-<arch>/libokkama_native.*`, which nothing has used since 0.6.0. An upgrade now removes
+  exactly these files and their empty directories; other files in the prefix stay. `docs/install.md` describes what an
+  upgrade replaces.
+
+### Compiler
+
+- **A repeated enum case no longer breaks the cases after it (#1521).** With a case declared twice and a case with a
+  payload after it, comparing the enum's values made the compiler panic; now the repetition is reported, and nothing
+  else.
+- **An enum declared twice is an error, not a panic (#1530).** The second declaration replaced the payloads of the
+  first, so `==` or `match` on the enum could make the compiler panic. The first declaration now stays as it is and the
+  repetition is reported.
+- **`panic` as an operand compiles (#1531).** An arithmetic operator, a comparison or a concatenation with `panic` on
+  either side gave an internal compiler error. The operands run from left to right and the panic ends the action, as it
+  already did in an argument or after `&&`.
+
 ## [0.8.2] — 2026-12-14
 
 Fixes of the stable line, most of them found by applications written in Okkama (Renewal, RoomBook, TaskRunner).
@@ -11193,7 +11232,7 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...HEAD
 [0.8.0]: https://github.com/Okkama-lang/okkama/compare/v0.7.10...v0.8.0
 [0.7.10]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...v0.7.9

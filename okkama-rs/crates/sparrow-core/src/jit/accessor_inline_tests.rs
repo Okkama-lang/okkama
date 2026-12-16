@@ -76,3 +76,35 @@ fn an_accessor_call_becomes_its_load_with_the_same_result() {
         assert_eq!(calls(&runtime, 2), if plain { 2 } else { 1 }, "plain {plain}");
     }
 }
+
+/// #1514: a cap is its owner's word, and the projection its type names is a call of an ordinary action: the load of a
+/// field projection, and inlined or called like any other function otherwise.
+#[test]
+fn a_cap_read_is_compiled_like_the_call_of_its_projection() {
+    let caller = PROGRAM.replace("type t1 object obj0\n", "type t1 object obj0\ntype t2 cap cap0\n")
+        .replace("object obj0 \"P\"", "cap cap0 \"P::V\" obj0 { field \"x\" f0 field \"y\" f1 }\nobject obj0 \"P\"");
+    let source = format!("{}{}", &caller[..caller.find("function f2").unwrap()], r#"function f2 "caller" {
+ registers [t0, t0, t1, t0, t0, t0, t2]
+ params []
+ result t0
+ 0: const r0, int 40
+ 1: const r1, int 2
+ 2: obj.new r2, obj0, [r0, r1]
+ 3: move r6, r2
+ 4: call.cap r3, r6, cap0, 0
+ 5: call.cap r4, r6, cap0, 1
+ 6: int.add r5, r3, r4
+ 7: ret r5
+}
+"#);
+    for (plain, no_inline, left) in [(false, true, 1), (false, false, 0), (true, true, 2)] {
+        let program = okkama_sparrow::assemble(&source).unwrap();
+        let mut runtime = Box::new(Runtime::new(crate::program::Loaded::new(program)).unwrap());
+        runtime.jit.plain = Chosen { all: plain, ..Chosen::default() };
+        runtime.jit.no_inline = Chosen { all: no_inline, ..Chosen::default() };
+        compile(&mut runtime, 0).unwrap();
+        compile(&mut runtime, 1).unwrap();
+        assert_eq!(runtime.run_function(2, 2 << 20).unwrap(), word::small(42).unwrap(), "plain {plain}");
+        assert_eq!(calls(&runtime, 2), left, "plain {plain}, no_inline {no_inline}");
+    }
+}

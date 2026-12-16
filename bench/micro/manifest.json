@@ -1,4 +1,12 @@
 {
+  "accessor-read": {
+    "path": "lang/accessor-read.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [],
+    "interpretation": "A loop-carried object read by accessors (#1514), paired with cap-read: the two should cost the same."
+  },
   "array-index": {
     "path": "lang/array-index.ok",
     "unit": "iteration",
@@ -62,6 +70,14 @@
     "allocation_sensitive": false,
     "targets": [],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
+  },
+  "cap-read": {
+    "path": "lang/cap-read.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [],
+    "interpretation": "A loop-carried object read through a cap (#1514), paired with accessor-read: the two should cost the same."
   },
   "cancel": {
     "path": "lang/cancel.ok",

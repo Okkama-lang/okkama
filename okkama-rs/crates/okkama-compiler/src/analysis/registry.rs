@@ -2382,6 +2382,7 @@ impl<'a> Registry<'a> {
     }
 
     fn collect_enum_payloads(&mut self, module: usize) {
+        let mut collected = HashSet::new();
         for item in &self.modules[module].program.items {
             let ast::Item::Enum(decl) = item else {
                 continue;
@@ -2389,6 +2390,10 @@ impl<'a> Registry<'a> {
             let Some(TypeRef::Enum(id)) = self.own_type(module, &decl.name.text) else {
                 continue;
             };
+            // The first declaration of a name is the registered one; its twins were refused there (#1530).
+            if !collected.insert(id.0) {
+                continue;
+            }
             let params = self.enums[id.0].params.clone();
             let names: Vec<_> = decl
                 .generics
@@ -2396,13 +2401,17 @@ impl<'a> Registry<'a> {
                 .zip(&params)
                 .map(|(g, p)| (g.name.text.clone(), *p))
                 .collect();
-            let mut payloads = Vec::new();
-            for fields in &decl.payloads {
+            // Parallel to `EnumInfo::cases`: a repeated case, refused when the enum was registered, is not in them (#1521).
+            let mut payloads = Vec::with_capacity(decl.cases.len());
+            let mut seen: HashSet<&str> = HashSet::with_capacity(decl.cases.len());
+            for (case, fields) in decl.cases.iter().zip(&decl.payloads) {
                 let (fields, variadic) = self.signature_params(fields, &names, Some("Enum payloads"));
                 if variadic {
                     self.error(decl.span, "Variant payloads cannot be variadic");
                 }
-                payloads.push(fields);
+                if seen.insert(case.text.as_str()) {
+                    payloads.push(fields);
+                }
             }
             self.enums[id.0].payloads = payloads;
         }

@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Caps cost what accessors cost; the verifier stays as it is (#1514, 2026-12-16; the owner asked for the fix, the way is mine)
+
+- A cap is the language's idiom for showing facts, so reading through one must not be slower than an accessor action.
+  Local caps are resolved in OIR (`caps`), caps from elsewhere in the JIT.
+- A cap is its owner's word at run time, but the Sparrow verifier does not let bytecode move a cap back to its object.
+  That is a boundary of the language and is not loosened for speed: the compiler reads the owner's value, which it has.
+
 ## SqliteJournal.default_mode sets no journal mode; SQLite concurrency documented (#1505 workstream A, 2026-12-14; settled by me under the coordinator's A3 rule)
 
 - `default_mode` was declared "leaves SQLite's" and the module said "the journal mode is SQLite's own", while a
