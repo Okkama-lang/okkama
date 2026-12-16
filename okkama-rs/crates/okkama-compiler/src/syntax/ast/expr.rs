@@ -215,6 +215,16 @@ pub enum BinaryOp {
 }
 
 impl BinaryOp {
+    /// The operators that form a chain, `0 < x <= 9` (#1536): `Some(true)` for `<` and `<=`, `Some(false)` for `>`
+    /// and `>=`.
+    pub fn ascends(self) -> Option<bool> {
+        match self {
+            BinaryOp::Less | BinaryOp::LessEqual => Some(true),
+            BinaryOp::Greater | BinaryOp::GreaterEqual => Some(false),
+            _ => None,
+        }
+    }
+
     pub fn symbol(self) -> &'static str {
         match self {
             BinaryOp::Or => "||",

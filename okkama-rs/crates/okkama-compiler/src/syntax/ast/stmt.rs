@@ -46,8 +46,12 @@ pub enum StmtKind {
         condition: Expr,
         fallback: Option<ConfirmFallback>,
     },
-    /// `^field = value;`
-    SuccessorAssign { name: Name, value: Expr },
+    /// `^field = value;`, with an optional postfix `if cond` (#1535).
+    SuccessorAssign {
+        name: Name,
+        value: Expr,
+        condition: Option<Expr>,
+    },
     /// A nested `{ ... }` block statement.
     Block(Block),
     /// `if` in statement position (may chain `else if`).
@@ -69,13 +73,19 @@ pub enum StmtKind {
         condition: Option<Expr>,
     },
     /// `name = value;` — constructor field bind or local rebinding (which
-    /// one is decided by semantic analysis).
-    FieldBind { name: Name, value: Expr },
-    /// `self.name = value;`
+    /// one is decided by semantic analysis), with an optional postfix `if
+    /// cond` (#1535).
+    FieldBind {
+        name: Name,
+        value: Expr,
+        condition: Option<Expr>,
+    },
+    /// `self.name = value;`, with an optional postfix `if cond` (#1535).
     SelfFieldBind {
         receiver: Span,
         name: Name,
         value: Expr,
+        condition: Option<Expr>,
     },
     /// `...` (#1402): a stub. It never completes; reaching it panics with its site, and every launch of the
     /// program warns of it first. Its `;` follows the expression statement's rule.

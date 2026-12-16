@@ -1032,6 +1032,17 @@ fn a_captured_local_is_one_symbol_with_its_closure_uses() {
     assert!(found.iter().any(|symbol| symbol.span.start == inside), "the closure's use is an occurrence");
 }
 
+/// #1536: the middle of a chain is one use of its name, whatever the checker makes of it.
+#[test]
+fn the_middle_of_a_chain_is_one_occurrence() {
+    let text = "module app v1.0.0;\nmain() is int {\n    let wide = 5;\n    return 1 if 0 < wide < 10;\n    return 2 if 0 < wide + 1 < 10;\n    0;\n}\n";
+    let inspection = inspect(text);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    assert_eq!(inspection.occurrences(text.find("wide").unwrap() as u32 + 1).len(), 3);
+    assert!(inspection.symbols.iter().all(|symbol| !symbol.hover.contains('$')));
+    assert!(lints(text).is_empty(), "{:?}", lints(text));
+}
+
 /// #1008: same-named types from two modules keep their own members: after
 /// `b.` for a `two.Item`, completion offers `beta`, not `one.Item`'s `alpha`.
 #[test]

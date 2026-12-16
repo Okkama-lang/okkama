@@ -1,0 +1,105 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "compare" take Comparing, Order;
+
+const LOW = 2;
+
+object Weight does Comparing<Weight> {
+    has grams is int;
+
+    Weight(:grams);
+
+    order(other is Weight) is Order {
+        if grams < other::At::grams {
+            Order.less;
+        }
+        else if grams > other::At::grams {
+            Order.greater;
+        }
+        else {
+            Order.equal;
+        }
+    }
+
+    within(low is Weight, high is Weight) is bool {
+        low <= self < high;
+    }
+
+    cap At {
+        grams is int {
+            grams
+        }
+    }
+}
+
+object Crate {
+    has weight is Weight;
+
+    Crate(:weight);
+
+    fits(low is Weight, high is Weight) is bool {
+        low < weight < high;
+    }
+}
+
+object Probe {
+    has out is Stdout;
+
+    Probe(:out);
+
+    seen(value is int) is int {
+        out.writeln("saw " + value.string());
+        value;
+    }
+
+    made(grams is int) is Weight {
+        out.writeln("made " + grams.string());
+        Weight(grams: grams);
+    }
+
+    order() is void {
+        out.writeln((self.seen(0) < self.seen(5) < self.seen(10)).string());
+        out.writeln((self.seen(7) < self.seen(5) < self.seen(10)).string());
+        out.writeln((1 <= self.seen(1) < self.seen(2) <= self.seen(2) < 9).string());
+        out.writeln((self.made(1) < self.made(2) < self.made(3)).string());
+        out.writeln((self.made(1) < self.made(1) < self.made(3)).string());
+        let known = 4;
+        out.writeln((self.seen(3) < known < self.seen(5)).string());
+        let sizes = [2, 4, 6];
+        out.writeln((sizes[0] < sizes[1] < sizes[2] < sizes.size() * 3).string());
+    }
+}
+
+object Span<T: Comparing<T>> {
+    has low, high is T;
+
+    Span(:low, :high);
+
+    holds(value is T) is bool {
+        low <= value <= high;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let x = 5;
+    out.writeln("down") if 10 > x > 0;
+    out.writeln("up") if 0 < x < 10;
+    out.writeln("no") if 0 < x < 5;
+    out.writeln("edge") if 0 < x <= 5;
+    out.writeln("long") if 0 < 1 < LOW <= x <= x < 6;
+    out.writeln("minus") if -10 < -5 < x;
+    out.writeln((1.0 < 2.5 <= 2.5).string() + (1.byte() < 2.byte() < 3.byte()).string());
+    out.writeln((1 < x < 9 && 3 > x > 1 || !(x < 1 < 2)).string());
+    let light = Weight(grams: 1);
+    let heavy = Weight(grams: 9);
+    out.writeln(
+        Weight(grams: 4).within(light, heavy).string() + heavy.within(light, heavy).string()
+    );
+    out.writeln(Crate(weight: Weight(grams: 3)).fits(light, heavy).string());
+    let span = Span(low: light, high: heavy);
+    out.writeln(span.holds(heavy).string() + span.holds(Weight(grams: 10)).string());
+    Probe(out: out).order();
+    0;
+}

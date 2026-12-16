@@ -1,0 +1,135 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+hidden object Tail {
+    has out is Stdout;
+    has name is string;
+
+    Tail(:out, :name);
+
+    destroy {
+        out.writeln("gone " + name);
+    }
+}
+
+object Pointers {
+    has left, right is int;
+
+    Pointers(left is int, right is int) {
+        self.left = left if left > 0;
+        self.left = 0 if left <= 0;
+        self.right = right;
+    }
+
+    moved(step is int, both is bool) is ^Pointers {
+        ^left = left + step;
+        ^right = right - step if both;
+    }
+
+    advanced() is ^Pointers {
+        ^left = left + 1;
+    }
+
+    retreated() is ^Pointers {
+        ^right = right - 1;
+    }
+
+    // An `if` right after `=` is the value, and may carry its own condition.
+    placed(near is bool, taken is bool) is ^Pointers {
+        ^left = if near {
+            2;
+        }
+        else {
+            3;
+        } if taken;
+    }
+
+    cap At {
+        left is int {
+            left
+        }
+
+        right is int {
+            right
+        }
+    }
+}
+
+object Probe {
+    has out is Stdout;
+
+    Probe(:out);
+
+    loud(step is int) is int {
+        out.writeln("value");
+        step;
+    }
+
+    asked(answer is bool) is bool {
+        out.writeln("condition");
+        answer;
+    }
+
+    // The condition first; the value only when it holds.
+    order() is string {
+        let p = Pointers(left: 1, right: 9);
+        p = p.moved(self.loud(1), true) if self.asked(false);
+        let before = p::At::left;
+        p = p.moved(self.loud(1), true) if self.asked(true);
+        before.string() + " " + p::At::left.string();
+    }
+
+    // Rebound in a loop, by one of two lines at most.
+    found(sorted is @int, target is int) is @int {
+        let p = Pointers(left: 0, right: sorted.size() - 1);
+        loop {
+            let at = p::At;
+            last [] if at::left >= at::right;
+            let total = sorted[at::left] + sorted[at::right];
+            last [sorted[at::left], sorted[at::right]] if total == target;
+            p = p.advanced() if total < target;
+            p = p.retreated() if total > target;
+        }
+    }
+
+    // The object a name lets go of lives to the end of the scope, as after `if c { … }`.
+    released(again is bool) is void {
+        let tail = Held(tail: Tail(out: out, name: "first"));
+        tail = tail.other(Tail(out: out, name: "second")) if again;
+        out.writeln("end");
+    }
+
+    chosen(a is bool, b is bool) is int {
+        let p = Pointers(left: 1, right: 1);
+        p = p.placed(a, b);
+        p::At::left;
+    }
+}
+
+hidden object Held {
+    has tail is Tail;
+
+    Held(:tail);
+
+    other(next_tail is Tail) is ^Held {
+        ^tail = next_tail;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let probe = Probe(out: out);
+    out.writeln(probe.order());
+    let kept = Pointers(left: -3, right: 9).moved(2, false);
+    out.writeln(kept::At::left.string() + " " + kept::At::right.string());
+    for probe.found([-2, 0, 5, 7, 12, 15], 10) -> value {
+        out.writeln(value.string());
+    }
+    out.writeln(probe.found([1, 2], 10).size().string());
+    probe.released(false);
+    probe.released(true);
+    let taken = probe.chosen(true, true).string() + probe.chosen(false, true).string();
+    out.writeln(taken + probe.chosen(true, false).string());
+    0;
+}

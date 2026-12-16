@@ -388,11 +388,12 @@ fn stmt_node(stmt: &Stmt) -> Node {
                 .field("condition", Value::node(expr_node(condition)))
                 .field("fallback", fallback)
         }
-        StmtKind::SuccessorAssign { name: field, value } => {
+        StmtKind::SuccessorAssign { name: field, value, condition } => postfix(
             Node::new("SuccessorAssignStatement", span)
                 .field("name", name(field))
-                .field("value", Value::node(expr_node(value)))
-        }
+                .field("value", Value::node(expr_node(value))),
+            condition.as_ref(),
+        ),
         StmtKind::Block(block) => {
             Node::new("BlockStatement", span).field("statements", list(&block.stmts, stmt_node))
         }
@@ -418,23 +419,30 @@ fn stmt_node(stmt: &Stmt) -> Node {
         StmtKind::Last { value, condition } => Node::new("LastStatement", span)
             .field("value", opt_node(value.as_ref(), expr_node))
             .field("condition", opt_node(condition.as_ref(), expr_node)),
-        StmtKind::FieldBind { name: field, value } => Node::new("FieldBindStatement", span)
-            .field("name", name(field))
-            .field("value", Value::node(expr_node(value))),
+        StmtKind::FieldBind { name: field, value, condition } => postfix(
+            Node::new("FieldBindStatement", span)
+                .field("name", name(field))
+                .field("value", Value::node(expr_node(value))),
+            condition.as_ref(),
+        ),
         StmtKind::SelfFieldBind {
             receiver: _,
             name: field,
             value,
-        } => Node::new("SelfFieldBindStatement", span)
-            .field("name", name(field))
-            .field("value", Value::node(expr_node(value))),
+            condition,
+        } => postfix(
+            Node::new("SelfFieldBindStatement", span)
+                .field("name", name(field))
+                .field("value", Value::node(expr_node(value))),
+            condition.as_ref(),
+        ),
         StmtKind::Expr { expr, condition } => Node::new("ExpressionStatement", span)
             .field("expression", Value::node(expr_node(expr)))
             .field("condition", opt_node(condition.as_ref(), expr_node)),
     }
 }
 
-/// A postfix `if` on `return` or `throw`: the field appears only when written,
+/// A postfix `if` on `return`, `throw` or an assignment: the field appears only when written,
 /// so dumps of plain statements keep their shape.
 fn postfix(node: Node, condition: Option<&Expr>) -> Node {
     match condition {

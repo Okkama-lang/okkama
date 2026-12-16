@@ -5644,6 +5644,14 @@ The table departs from C in two places:
 - **Writing to a stream has its own operator**, `<-`. As a result `<<` is
   always a shift.
 
+Comparisons chain, as in mathematics: `0 < x < 10` means `0 < x && x < 10`,
+and `10 > x > 0` means the same thing read from the other end. A chain may be
+longer, `low <= a < b <= high`. Each operand is evaluated once, left to right,
+and nothing after the first false comparison is evaluated. A chain goes one way:
+`<` and `<=` together, or `>` and `>=`. `a < b > c` is a syntax error, because
+it says nothing about `a` and `c`. `==` and `!=` do not chain, and parentheses
+end a chain: `(a < b) < c` compares a `bool`, which is an error.
+
 Every operator requires operands of the right category and converts nothing:
 
 - `&&`, `||`, `!` and every condition take a `bool`. That includes the
@@ -5909,6 +5917,18 @@ A postfix `if` also works on an expression statement,
 (issue #258). Right after `return`, `if c;` is the bare form with a
 condition, while `return if a { 1 } else { 2 };` returns an `if` expression.
 
+An assignment takes a postfix `if` too: `x = v if c;` means
+`if c { x = v; }`. When the condition is false the value is not evaluated, and
+the name keeps its object; after `^field = v if c;` the successor keeps the old
+field. The line below moves one pointer only when the sum is too small:
+
+```okkama
+pointers = pointers.advanced_left() if total < target;
+```
+
+`let` takes no postfix `if`, because the name would have no value when the
+condition is false. Give it an `if` expression with both branches.
+
 `next` and `last` act on the nearest `for` or `loop`; there are no labels. To
 leave two loops at once, move the inner loop into an action and `return` from
 it, or make the inner loop a `loop` whose value tells the outer one what to
@@ -6029,7 +6049,8 @@ An expression is evaluated by these rules:
   and `||` may skip their right operand, as soon as the answer is known;
 - for `if` and `match`, the condition or subject once, then one branch;
 - for `else`, the fallback only when the value is missing;
-- for `last value if c`, `c` first, and `value` only if `c` holds.
+- for `last value if c` and `x = value if c`, `c` first, and `value` only if
+  `c` holds.
 
 C leaves the order of operands and arguments unspecified. `f() + g()` may call
 either function first, and a program whose output depends on the order is
@@ -27297,9 +27318,9 @@ one optional `;`.
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
-self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
+rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
+self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
+successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` is a syntax error: "Only "self.field" may be assigned;
@@ -27421,6 +27442,10 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 
 These levels have some consequences:
 
+- A comparison whose left operand is a comparison without parentheses is a
+  chain: `a < b <= c` is `a < b && b <= c` with `b` evaluated once. The
+  operators of a chain are `<` and `<=`, or `>` and `>=` ("A chain of
+  comparisons goes one way: < and <= together, or > and >=.").
 - Comparisons are looser than bitwise operators, so `a & 3 == 1` is
   `(a & 3) == 1`.
 - `1..n + 1` is `1..(n + 1)`.
