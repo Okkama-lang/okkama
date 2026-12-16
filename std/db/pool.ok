@@ -27,10 +27,11 @@ module db/pool v1.0.0;
 // mode, and the pool adds none. On SQLite that is a DEFERRED transaction: it
 // takes the write lock at its first write, and one that has read is refused at
 // once (busy) when another connection writes meanwhile (see db/sqlite). A
-// read-check-write that has to queue behind other writers needs an IMMEDIATE
-// transaction, which only a SqliteConnection of your own begins. Close the
-// lease when done: an open transaction rolls back and the connection goes
-// back to the pool.
+// read-check-write that has to queue behind other writers needs IMMEDIATE
+// transactions, and the connector gives them to the whole pool:
+// SqliteAcquiring(database, SqliteTransactionMode.immediate). Close the lease
+// when done: an open transaction rolls back and the connection goes back to
+// the pool.
 
 import "db/connection" take DbConnecting, DbConnection, DbExecuting;
 import "db/acquisition" take DbAcquiring, DbAcquisition, PortableDbAcquiring;
@@ -723,7 +724,8 @@ object PooledConnection does DbConnection, DbExecuting, DbPreparing, Closing {
         PooledPrepared(origin: raw, lease_closed: stopped, readers: readers);
     }
 
-    // Begins the connection's portable transaction (DEFERRED on SQLite).
+    // Begins the connection's portable transaction (on SQLite, in the mode of
+    // the pool's connector).
     async transaction(options is TransactionOptions) is Transaction {
         confirm !self.closed() else throw DbClosed.closed;
         let transaction = await origin.transaction(options);

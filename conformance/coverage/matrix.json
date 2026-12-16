@@ -29630,7 +29630,7 @@
     "std/web/routing.ok"
    ],
    "status": "mandatory",
-   "title": "std web/routing public contract (Any, Around, Delete, ExceptionScope, Fallback, Files, Get, InvalidWebRoute, Patch, Post, Put, Resource, Route, Scope, Slashes, Surrounding, WebRoutes, WebRouting, WebSocket)"
+   "title": "std web/routing public contract (Any, Around, Delete, ExceptionScope, Fallback, Files, Get, InvalidWebRoute, Patch, Post, Put, Resource, Route, RouteChain, Scope, Slashes, Surrounding, WebRoutes, WebRouting, WebSocket)"
   },
   {
    "aspects": {
@@ -35423,5 +35423,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "c41e2b9156111be1a111884ec53b1a79fffef46ae9e053ec31a2d0c73b642a1c"
+ "suite_tree_sha256": "62691159ac3f23f8f9d2c1f249cad3d32f391c080ce4e2f502d260e5eaf35b78"
 }

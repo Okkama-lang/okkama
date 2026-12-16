@@ -4677,6 +4677,8 @@
     "actions": [
       "web/routing:Get.routes",
       "web/routing:Get.new",
+      "web/routing:RouteChain.new",
+      "web/routing:RouteChain.endpoint",
       "http/routing:Route.pattern",
       "http/routing:RoutePattern.string"
     ],

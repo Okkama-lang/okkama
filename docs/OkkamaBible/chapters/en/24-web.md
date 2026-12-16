@@ -252,13 +252,14 @@ to: the whole table, a `Scope`, or a `Resource`. An around is any object that
 does `Surrounding`: it receives the request and the rest of the chain as
 `inner`, and may call it, work with its reply, or answer by itself.
 
-An endpoint's `Exception` reaches the arounds as a reply already: the one an
-exception scope of their level, or of a level inside, made for it, or else
-its problem reply. So an around sees the reply the client gets, and adding an
-around to a level never takes the exceptions away from that level's scope.
-An around of an inner level does stand between its exceptions and the scopes
-of the outer levels: put a mapping on the level of the arounds it must stand
-inside, or deeper. Any other error passes through them on its way out: `await inner(request)`
+What an endpoint throws reaches the arounds as a reply already: the one an
+exception scope of the table made for it, on whatever level the scope stands,
+or else the problem reply of an `Exception`. So an around sees the reply the
+client gets, and adding an around anywhere never takes an error away from a
+scope. The price is small: a scope outside an inner around meets a failed
+request twice, first the error and then the reply made of it, which is one
+more reason for a scope to translate errors and do nothing else. An error no
+scope knows passes through the arounds on its way out: `await inner(request)`
 throws it, and an around may catch it, record it and throw it on. The
 server's 500 is made after the whole chain, so no around sees that reply;
 an around that counts failed requests counts the errors.
