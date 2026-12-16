@@ -99,7 +99,7 @@ def edition_version():
     """The release this edition describes: OKKAMA_BIBLE_VERSION, else what OKKAMA reports."""
     if named := os.environ.get("OKKAMA_BIBLE_VERSION"):
         return named
-    return subprocess.run([OKKAMA, "--version"], capture_output=True, text=True, timeout=30).stdout.split()[-1]
+    return subprocess.run([OKKAMA, "--version"], capture_output=True, text=True, timeout=30).stdout.split()[1]
 
 
 def std_index_refresh():

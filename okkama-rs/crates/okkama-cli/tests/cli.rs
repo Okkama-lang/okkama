@@ -921,11 +921,43 @@ fn help_and_version() {
         assert!(stdout(&output).contains("verified SPB"));
         assert!(stderr(&output).is_empty());
     }
-    let output = run(&["--version"]);
-    assert_eq!(
-        stdout(&output),
-        format!("okkama {}\n", env!("CARGO_PKG_VERSION"))
-    );
+}
+
+/// #1500: `-v` is the version, `--version` (and `-V`) also what the binary was built from and its std.
+#[test]
+fn the_version_is_short_or_says_what_was_built() {
+    let short = format!("okkama {}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(stdout(&run(&["-v"])), short);
+    let full = stdout(&run(&["--version"]));
+    let std = full.strip_prefix(&okkama_build_info::full("okkama")).unwrap_or_else(|| panic!("{full}"));
+    assert!(full.starts_with(&short) && std.starts_with("std       ") && std.contains(" files, sha256 "), "{full}");
+    assert_eq!(stdout(&run(&["-V"])), full);
+}
+
+#[test]
+fn the_version_tells_two_standard_libraries_apart() {
+    let dir = std::env::temp_dir().join(format!("okkama-version-std-{}", std::process::id()));
+    let of = |std: &std::path::Path| {
+        let output = Command::new(tree::OKKAMA).arg("--version").env("OKKAMA_STDLIB_DIR", std).output().unwrap();
+        assert!(output.status.success());
+        stdout(&output).lines().last().unwrap().trim().to_string()
+    };
+    for name in ["a", "b"] {
+        std::fs::create_dir_all(dir.join(name).join("io")).unwrap();
+        std::fs::write(dir.join(name).join("io/one.ok"), "module one;").unwrap();
+    }
+    let (a, b) = (dir.join("a"), dir.join("b"));
+    assert!(of(&a).starts_with("1 files, sha256 "), "{}", of(&a));
+    assert_eq!(of(&a), of(&b), "the place does not count");
+    std::fs::write(b.join(".DS_Store"), "x").unwrap();
+    assert_eq!(of(&a), of(&b), "only modules count");
+    std::fs::rename(b.join("io/one.ok"), b.join("io/two.ok")).unwrap();
+    assert_ne!(of(&a), of(&b), "a name counts");
+    std::fs::rename(b.join("io/two.ok"), b.join("io/one.ok")).unwrap();
+    std::fs::write(b.join("io/one.ok"), "module two;").unwrap();
+    assert_ne!(of(&a), of(&b), "a text counts");
+    assert!(of(&dir.join("none")).ends_with("none (missing)"), "{}", of(&dir.join("none")));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

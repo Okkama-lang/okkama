@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+okkama-build-info = { path = "../okkama-build-info" }
 # Проверка .ok-файлов пакета при установке.
 okkama-compiler = { path = "../okkama-compiler" }
 serde_json = "1.0"

@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `-v` is the version, `--version` is the build (#1500, 2026-12-16; owner: as Perl's -v and -V; only 0.9)
+
+- All three programs alike; `-V` is `--version`. The first line is always `PROGRAM X.Y.Z`. `okkama env` stays as it is: Blade
+  runs it at every check of a build, and the std digest reads every module.
+- The facts come from Git and cargo when the binary is built (`okkama-build-info/build.rs`), never from a variable someone
+  sets. What is not found is `unknown`: an archive unpacked inside another repository does not take that one's commit.
+- `modified` is about the binary's own sources (manifests, crates without tests, vendored crates, docs/agents). std is not
+  among them: it has its digest.
+- PGO is read from `-Cprofile-use` in the flags, the profile from the target directory's name.
+
 ## Programs are checked on an optimized build with the debug checks (#1450, 2026-12-16; owner)
 
 - The `checked` profile (okkama-rs/Cargo.toml) is `gate` with debug assertions and overflow checks. Everything that runs

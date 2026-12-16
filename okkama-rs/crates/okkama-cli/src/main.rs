@@ -37,6 +37,7 @@ mod lsp;
 mod man;
 mod ocs;
 mod repl;
+mod version;
 mod workers;
 
 use blade::manifest;
@@ -87,7 +88,7 @@ USAGE:
     okkama run [-t [--filter TEXT]... [--report FORMAT] [--seed N] [--workers N [--test-timeout SECS]]] <FILE> [FILE.ok...] [ARGS...]
     okkama <FILE.ok> [FILE.ok...]
     okkama help [COMMAND]
-    okkama --version
+    okkama -v | --version
 
 COMMANDS:
     agents    For AI agents: the language, its style guide, std and the
@@ -558,7 +559,8 @@ fn run(args: &[String]) -> Outcome {
                 Outcome::usage(&format!("unexpected argument `{argument}` for `{command}`"))
             }
         },
-        "-V" | "--version" => Outcome::success(format!("okkama {}\n", env!("CARGO_PKG_VERSION"))),
+        "-v" => Outcome::success(okkama_build_info::short("okkama")),
+        "--version" | "-V" => Outcome::success(version::full(&stdlib_dir())),
         // Endpoint conformance-адаптера (`conformance/adapters/PROTOCOL.md`).
         "--ocs-capabilities" => ocs::capabilities(),
         "--ocs-request" | "--ocs-response" => ocs::request(args),

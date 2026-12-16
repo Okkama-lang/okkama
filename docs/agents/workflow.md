@@ -55,6 +55,8 @@ the call stack (exit 1). Several files of one module: `okkama run a.ok b.ok`.
   an action a type does not have is refused with the close names or the type's whole list.
 - `okkama man -k QUERY` — search std's documentation.
 - `okkama env` — the version, the binary, the std directory, and what else a build depends on.
+- `okkama --version` — what the binary was built from (commit, profile, compiler) and the digest of its std; `okkama -v`
+  — the version alone.
 - `okkama repl` — try an expression or a declaration live (`:help` inside).
 
 ## When something fails
