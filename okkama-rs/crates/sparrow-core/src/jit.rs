@@ -162,7 +162,7 @@ pub struct Jit {
     /// #1113: the general version of each function that got a small-int version (the published code), which
     /// the small version restarts in when an int leaves the tagged-small range.
     /// Compiled at the first restart (0 until then): a call that stays small never compiles it.
-    general: BTreeMap<usize, Box<u64>>,
+    general: BTreeMap<usize, Box<General>>,
     general_ids: BTreeMap<usize, FuncId>,
     /// #457, #1186: the JIT's cold state (boxed, and `compile_threads` a byte: the JIT lies inline in the runtime's
     /// hot part, whose layout is pinned, `runtime::layout_tests`), in the slot `compile_threads` had: code batches and
@@ -176,6 +176,8 @@ pub struct Jit {
     compile_threads: u8,
     /// `SPARROW_CORE_SMALL_INTS=0` compiles no small-int versions (A/B in one binary).
     small_ints: bool,
+    /// #1527: small-int versions that fill builders, make objects and inline calls (`SPARROW_CORE_SMALL_VALUES`).
+    small_values: bool,
     /// #1184: one finiteness test per group of float operations (`SPARROW_CORE_FLOAT_GROUPS`).
     float_groups: FloatGroups,
     /// Stack map of each call site: return address, the frame's FP-to-SP
@@ -287,6 +289,8 @@ mod seal;
 mod float_group;
 #[path = "jit/range_facts.rs"]
 mod range_facts;
+/// Which functions get a small-int version (#1113, #1527).
+mod small;
 use float_group::FloatGroups;
 
 /// The target for compiled code, at a Cranelift optimization level.
@@ -451,6 +455,7 @@ impl Jit {
             pool: None,
             pending: BTreeMap::new(),
             small_ints: crate::env_switch::enabled_or("SPARROW_CORE_SMALL_INTS", true),
+            small_values: crate::env_switch::enabled_or("SPARROW_CORE_SMALL_VALUES", true),
             float_groups,
             maps: Vec::new(),
             ranges: Vec::new(),
@@ -695,9 +700,9 @@ pub fn compile(runtime: &mut Runtime, function: usize) -> Result<u64, Error> {
     let address = if function as u64 & GENERAL_VERSION != 0 {
         // #1113: a small-int version's first restart.
         compile_entry(runtime, (function as u64 & !GENERAL_VERSION) as usize, Entry::Body, Version::General)?
-    } else if runtime.invocations[function].code == 0 && runtime.jit.small_ints && !runtime.polled() && small_eligible(&runtime.loaded, function) {
+    } else if runtime.invocations[function].code == 0 && runtime.jit.small_ints && !runtime.polled() && small_eligible(runtime, function) {
         // #1113: the small-int version as the code; its general version waits for a restart.
-        runtime.jit.general.entry(function).or_insert_with(|| Box::new(0));
+        runtime.jit.general.entry(function).or_default();
         compile_entry(runtime, function, Entry::Body, Version::Small)?
     } else {
         compile_ordinary(runtime, function)?
@@ -723,9 +728,10 @@ pub(crate) fn compile_closure(runtime: &mut Runtime, function: usize, captures: 
     compile_entry(runtime, function, Entry::Closure(captures), Version::Ordinary)
 }
 
-/// #1515: has `function` a loop that its small-int version (#1113) runs?
+/// #1515: has `function` a loop that its small-int version (#1113) runs? Only a version of plain instructions: a loop
+/// that makes values (#1527) starts in the interpreter as any other.
 pub(crate) fn small_loop(loaded: &crate::program::Loaded, function: usize) -> bool {
-    has_loop(&loaded.program.functions[function]) && small_eligible(loaded, function)
+    has_loop(&loaded.program.functions[function]) && small::plain(loaded, function)
 }
 
 /// #1515: the code that takes the registers of an interpreted activation of synchronous `function` and goes on at loop
@@ -766,45 +772,14 @@ enum Version {
     Small,
 }
 
-/// #1113: does `function` get a small-int version? A synchronous Okkama function whose registers are ints, raw
-/// words (bool, char, enum), floats (#1178) and references and whose instructions are only small-int arithmetic and
-/// comparisons, float arithmetic and comparisons, array reads and traps (#1525), moves, small constants, branches and
-/// returns: it has no effect, so a restart from its entry in the general version, when an int leaves the tagged-small
-/// range, repeats nothing observable. Its ints then are untagged machine words: no tag checks or conversions, no
-/// stack maps. An int enters checked (a parameter, an array element, an arithmetic result) and is not checked again.
-fn small_eligible(loaded: &crate::program::Loaded, function: usize) -> bool {
-    let source = &loaded.program.functions[function];
-    if source.is_async || source.native.is_some() || source.intrinsic.is_some() || !source.handlers.is_empty() {
-        return false;
-    }
-    let kinds = &loaded.functions[function].kinds;
-    // A reference is passed on or is an array being read; no safepoint follows while it is used.
-    // #1178: floats too: their arithmetic is pure, so a restart repeats nothing observable, and a float failure
-    // fails this call at the same instruction as the general version would.
-    if !kinds.iter().all(|kind| matches!(kind, Kind::Int | Kind::Raw | Kind::Ref | Kind::Float)) {
-        return false;
-    }
-    let mut arithmetic = false;
-    let eligible = source.code.iter().all(|instruction| match instruction {
-        I::Const { value: Constant::Int(text), .. } => {
-            text.parse::<i64>().is_ok_and(|n| (word::SMALL_MIN..=word::SMALL_MAX).contains(&n))
-        }
-        I::Const { value: Constant::Bool(_) | Constant::Char(_) | Constant::Float(_), .. } => true,
-        // #1178: float arithmetic and comparisons (never a conversion: its fast path reads an int's tag).
-        I::FloatAdd { .. } | I::FloatSub { .. } | I::FloatMul { .. } | I::FloatDiv { .. } | I::FloatNeg { .. }
-        | I::FloatAbs { .. } | I::FloatSqrt { .. } | I::FloatCmp { .. } => true,
-        I::IntAdd { .. } | I::IntSub { .. } | I::IntMul { .. } | I::IntMod { .. } | I::IntCmp { .. } => {
-            arithmetic = true;
-            true
-        }
-        I::Move { .. } | I::BoolNot { .. } | I::BoolCmp { .. } | I::Jump { .. } | I::Branch { .. } | I::Return { .. } => true,
-        // #1525: a range's check, say. It fails the call at the same instruction as the general version would.
-        I::Trap { .. } => true,
-        // #1525: arrays are immutable, so reading one again observes the same.
-        I::ArrayLen { .. } | I::ArrayGet { .. } => true,
-        _ => false,
-    });
-    eligible && arithmetic
+/// #1113: does `function` get a small-int version (`small`)? `SPARROW_CORE_SMALL_VALUES=0` keeps it to the plain
+/// instructions (the A/B switch of #1527); so do the switches that compile a function without inline paths.
+fn small_eligible(runtime: &Runtime, function: usize) -> bool {
+    let jit = &runtime.jit;
+    let symbol = runtime.loaded.program.functions[function].symbol.as_str();
+    let values = jit.small_values && !jit.plain.has(symbol);
+    let calls = values && !jit.no_inline.has(symbol) && !jit.old_dispatch.has(symbol) && !jit.unoptimized.has(symbol);
+    small::Admission { loaded: &runtime.loaded, resources: &runtime.resources, values, calls }.admits(function)
 }
 
 /// #1147 (step 2): a function's first compile. With background codegen on, a unit emitted ahead (by a caller's
@@ -1027,7 +1002,7 @@ fn speculable(runtime: &Runtime, function: usize) -> bool {
         && !source.is_async
         && source.native.is_none()
         && source.intrinsic.is_none()
-        && !(runtime.jit.small_ints && small_eligible(&runtime.loaded, function))
+        && !(runtime.jit.small_ints && small_eligible(runtime, function))
 }
 
 /// Emit `callees` (static, synchronous, not compiled, not waiting yet) of `caller` ahead of their first call and
@@ -1243,7 +1218,7 @@ fn codegen_with(isa: &dyn cranelift_codegen::isa::TargetIsa, unit: &mut Unit, sy
 
 fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Version) -> Result<Emitted, Error> {
     let published = match (entry, version) {
-        (_, Version::General) => runtime.jit.general.get(&function).map_or(0, |slot| **slot),
+        (_, Version::General) => runtime.jit.general.get(&function).map_or(0, |slot| slot.code),
         (Entry::Body, _) => runtime.invocations[function].code,
         (entry, _) => runtime.jit.entry_code(function, entry),
     };
@@ -1254,7 +1229,7 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
     let _span = okkama_devtrace::span!("jit", "compile");
     okkama_devtrace::count!("jit", "functions compiled");
     let closure_reference = runtime.closure_bridge_reference;
-    let general_code = (version == Version::Small).then(|| &*runtime.jit.general[&function] as *const u64 as u64);
+    let general_code = (version == Version::Small).then(|| &*runtime.jit.general[&function] as *const General as u64);
     // #1129: the polling of this runtime's code, as the interpreter reads it.
     let polled = runtime.polled();
     let Runtime { heap, loaded, jit, invocations, constants, literals, limits, budget, stats, .. } = runtime;
@@ -1396,8 +1371,12 @@ fn emit_unit(runtime: &mut Runtime, function: usize, entry: Entry, version: Vers
             facts: range_facts::Facts::default(),
             repeating: false,
             loops: None,
+            small_safepoints: version == Version::Small && small::has_safepoints(source),
+            kept: Vec::new(),
             entry_args: Vec::new(),
             restart: None,
+            counted_restart: None,
+            counts_restarts: version == Version::Small && has_loop(source),
             seal_early: seal_policy == seal::SealPolicy::Early && !source.is_async,
             seals: seal::Seals::default(),
             open: cranelift_codegen::entity::EntitySet::new(),
@@ -1557,7 +1536,7 @@ fn install_with(runtime: &mut Runtime, unit: Unit, batch: bool) -> Result<u64, E
     // Publish only after finalization and registration of maps/ranges. All
     // static/role/async/closure users read this same stable record; a closure entry its own slot (#1110).
     match (entry, version) {
-        (_, Version::General) => **jit.general.entry(function).or_insert_with(|| Box::new(0)) = address,
+        (_, Version::General) => jit.general.entry(function).or_default().code = address,
         (Entry::Body, _) => invocations[function].code = address,
         (entry, _) => **jit.entries.entry((function, entry)).or_insert_with(|| Box::new(0)) = address,
     }
@@ -1784,6 +1763,34 @@ fn report_compile(report: std::fmt::Arguments<'_>) {
     eprintln!("{report}");
 }
 
+/// #1527: a builder's length, capacity and buffer in machine registers. The builder's own length is behind until a
+/// helper needs it.
+#[derive(Clone, Copy)]
+struct KeptBuilder {
+    length: cranelift_frontend::Variable,
+    capacity: cranelift_frontend::Variable,
+    buffer: cranelift_frontend::Variable,
+}
+
+/// The general version of a function with a small-int one (#1113).
+#[derive(Default)]
+#[repr(C)]
+struct General {
+    /// Its code, 0 until a first restart.
+    code: u64,
+    /// #1527: the restarts after the entry, each of which repeated work.
+    restarts: u64,
+}
+
+/// #1527: after this many restarts in the middle a small-int version with a loop is not entered any more.
+const RESTARTS: i64 = 64;
+
+/// An argument of a small-int version's entry, for its restart.
+enum EntryArg {
+    Value(Value),
+    Kept(cranelift_frontend::Variable),
+}
+
 struct Emitter<'a, 'b> {
     builder: &'a mut FunctionBuilder<'b>,
     heap: &'a mut Heap,
@@ -1866,9 +1873,17 @@ struct Emitter<'a, 'b> {
     repeating: bool,
     /// #1528: the compiled function's loops, as ranges of instructions, once `in_loop` was asked.
     loops: Option<Vec<std::ops::RangeInclusive<usize>>>,
-    /// The entry's argument values, which a restart passes on unchanged.
-    entry_args: Vec<Value>,
+    /// #1527: a small-int version that makes values: the collector may run in it.
+    small_safepoints: bool,
+    /// #1527: per register, the builder state it keeps (`small::kept_builders`).
+    kept: Vec<Option<KeptBuilder>>,
+    /// The entry's argument values, which a restart passes on unchanged; a reference that outlives a safepoint until
+    /// then is in a variable with stack maps.
+    entry_args: Vec<EntryArg>,
     restart: Option<Block>,
+    /// #1527: the way to `restart` that counts, and whether there is one.
+    counted_restart: Option<Block>,
+    counts_restarts: bool,
     /// #1182: blocks are sealed as their last predecessor is emitted (`SPARROW_CORE_SEAL=early`, synchronous only).
     seal_early: bool,
     /// #1182: when each block was sealed early, and where each instruction's CLIF starts (the end-of-emission check).
@@ -1953,6 +1968,8 @@ struct Count {
 /// Largest callee inlined, in instructions, and the most instructions inlined into one function (#927).
 const INLINE_CALLEE: usize = 24;
 const INLINE_TOTAL: usize = 160;
+/// #1528: the most implementers of a role method that is inlined at its call.
+const ROLE_INLINES: usize = 4;
 
 /// GC roots kept by the core instead of Cranelift's frontend (#354). The
 /// heap does not move, so a pointer never has to be reloaded after a
@@ -2115,8 +2132,18 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// A register as a word (floats as bits).
+    /// A register as a word (floats as bits; a small-int version's ints tagged, as everything outside it keeps them).
     fn word(&mut self, register: &okkama_sparrow::Register) -> Value {
+        if self.small.is_some() && self.kinds[register.0 as usize] == Kind::Int {
+            let raw = self.get(register);
+            let doubled = self.builder.ins().ishl_imm_u(raw, 1);
+            return self.builder.ins().bor_imm_u(doubled, 1);
+        }
+        self.raw_word(register)
+    }
+
+    /// A register's machine word as it is (floats as bits).
+    fn raw_word(&mut self, register: &okkama_sparrow::Register) -> Value {
         let value = self.get(register);
         if self.kinds[register.0 as usize] == Kind::Float {
             self.builder.ins().bitcast(types::I64, MemFlagsData::new(), value)
@@ -2125,8 +2152,23 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// Store a word into a register of its kind.
+    /// Store a word into a register of its kind. An int enters a small-int version here: a big one restarts the call.
     fn set_word(&mut self, register: &okkama_sparrow::Register, value: Value) {
+        if self.small.is_some() && self.kinds[register.0 as usize] == Kind::Int {
+            let small = self.builder.ins().band_imm_u(value, 1);
+            let next = self.builder.create_block();
+            let restart = self.restart();
+            self.builder.ins().brif(small, next, &[], restart, &[]);
+            self.builder.switch_to_block(next);
+            let raw = self.builder.ins().sshr_imm_u(value, 1);
+            self.set(register, raw);
+            return;
+        }
+        self.set_raw_word(register, value);
+    }
+
+    /// [`Self::raw_word`] back into a register of the same kind.
+    fn set_raw_word(&mut self, register: &okkama_sparrow::Register, value: Value) {
         let value = if self.kinds[register.0 as usize] == Kind::Float {
             self.builder.ins().bitcast(types::F64, MemFlagsData::new(), value)
         } else {
@@ -2380,7 +2422,6 @@ impl Emitter<'_, '_> {
     /// any of them; else only short methods of arithmetic and field reads, called in a loop: the cursors of the
     /// collections cost a start more than their calls return (06-collections +12%, the CLI fixture +5%).
     fn role_inlines(&mut self, pc: usize, role: okkama_sparrow::RoleRef, slot: u32, args: usize) -> Vec<(usize, usize)> {
-        const ROLE_INLINES: usize = 4;
         let tiered = self.jit.cold.tiered;
         if self.inline.is_some() || !(tiered || self.in_loop(pc)) {
             return Vec::new();
@@ -2419,7 +2460,8 @@ impl Emitter<'_, '_> {
     }
 
     /// A role call with the methods of its `implementers` inlined, each behind a test of the receiver's object. Any
-    /// other receiver (an object loaded after this code) is dispatched through the role's table.
+    /// other receiver (an object loaded after this code) is dispatched through the role's table; a small-int version
+    /// restarts instead.
     fn role_call_inline(
         &mut self,
         pc: usize,
@@ -2445,6 +2487,15 @@ impl Emitter<'_, '_> {
                 self.builder.set_cold_block(next);
             }
         }
+        if self.small.is_some() {
+            let restart = self.restart();
+            self.builder.ins().jump(restart, &[]);
+            if self.seal_early {
+                self.seal(merge);
+            }
+            self.builder.switch_to_block(merge);
+            return Ok(self.builder.block_params(merge)[0]);
+        }
         let offset = self.builder.ins().ishl_imm_u(descriptor, 3);
         let base = self.iconst(table);
         let entry = self.builder.ins().iadd(base, offset);
@@ -2459,13 +2510,13 @@ impl Emitter<'_, '_> {
         Ok(self.builder.block_params(merge)[0])
     }
 
-    /// The body of `callee` in place of its call at `pc` (#926, #927). Its entry is a step; its registers are
+    /// The body of `callee` in place of its call at `pc` (#926, #927); its result is as [`Self::raw_word`] gives it. Its entry is a step; its registers are
     /// variables of this function (with stack maps where traced); a failure inside it records the callee's frame
     /// and then the caller's at `pc`, as the call would.
     fn inline_call(&mut self, pc: usize, callee: usize, args: &[okkama_sparrow::Register]) -> Result<Value, Error> {
         self.dev_call(callee, false);
         okkama_devtrace::count!("jit", "calls inlined");
-        let values: Vec<Value> = args.iter().map(|arg| self.word(arg)).collect();
+        let values: Vec<Value> = args.iter().map(|arg| self.raw_word(arg)).collect();
         let ok = self.builder.create_block();
         self.builder.append_block_param(ok, types::I64);
         let fail = self.builder.create_block();
@@ -2485,7 +2536,7 @@ impl Emitter<'_, '_> {
         self.inlined += source.code.len();
         for (register, kind) in info.kinds.iter().enumerate() {
             let var = self.builder.declare_var(if *kind == Kind::Float { types::F64 } else { types::I64 });
-            if kind.traced() && !info.pointer_free[register] {
+            if self.traced(callee, register, *kind) {
                 self.builder.declare_var_needs_stack_map(var);
             }
             let initial = if *kind == Kind::Float {
@@ -2497,13 +2548,16 @@ impl Emitter<'_, '_> {
             self.vars.push(var);
         }
         for (register, value) in source.params.iter().zip(values) {
-            self.set_word(register, value);
+            self.set_raw_word(register, value);
         }
         // A function entry is a step.
         if self.polled {
             self.poll();
         }
         let leaders = leaders(source);
+        let facts = if self.small.is_some() { range_facts::facts(source, &leaders) } else { range_facts::Facts::default() };
+        let saved_facts = std::mem::replace(&mut self.facts, facts);
+        let saved_kept = std::mem::take(&mut self.kept);
         self.blocks = leaders.iter().map(|&leader| leader.then(|| self.builder.create_block())).collect();
         // A callee that is inlined has no loop, so no header to look up.
         self.seal_plan = self.plan_leaders(source, &leaders, &[]);
@@ -2516,6 +2570,8 @@ impl Emitter<'_, '_> {
         self.blocks = saved_blocks;
         self.live = saved_live;
         self.seal_plan = saved_plan;
+        self.facts = saved_facts;
+        self.kept = saved_kept;
         self.inline = None;
         self.pc = pc;
         emitted?;
@@ -2552,13 +2608,67 @@ impl Emitter<'_, '_> {
         self.blocks[pc].expect("a jump, handler or resume target starts a block")
     }
 
+    /// #1527: the builder state `register` keeps: length, capacity, buffer.
+    fn kept_state(&mut self, register: &okkama_sparrow::Register) -> Option<[Value; 3]> {
+        let kept = self.kept.get(register.0 as usize).copied().flatten()?;
+        Some([kept.length, kept.capacity, kept.buffer].map(|var| self.builder.use_var(var)))
+    }
+
+    /// Keep a builder's state with the register that now holds it.
+    fn keep_state(&mut self, register: &okkama_sparrow::Register, state: Option<[Value; 3]>) {
+        let (Some(kept), Some(state)) = (self.kept.get(register.0 as usize).copied().flatten(), state) else { return };
+        for (var, value) in [kept.length, kept.capacity, kept.buffer].into_iter().zip(state) {
+            self.builder.def_var(var, value);
+        }
+    }
+
+    /// A builder's state as its cell has it.
+    fn builder_state(&mut self, builder: Value) -> [Value; 3] {
+        [heap::BUILDER_LENGTH, heap::BUILDER_CAPACITY, heap::BUILDER_BUFFER]
+            .map(|offset| self.builder.ins().load(types::I64, MEMORY, builder, offset))
+    }
+
+    /// `builder.push` with the builder's state in machine registers: compare, store, count. A full buffer goes to the
+    /// helper, which reads the length from the cell and leaves the new state there.
+    fn push_kept(&mut self, dst: &okkama_sparrow::Register, builder: Value, value: Value, [length, capacity, buffer]: [Value; 3]) {
+        let room = self.builder.ins().icmp(IntCC::UnsignedLessThan, length, capacity);
+        let (fast, slow, done) = (self.builder.create_block(), self.builder.create_block(), self.builder.create_block());
+        let state: Vec<Value> = (0..3).map(|_| self.builder.append_block_param(done, types::I64)).collect();
+        self.builder.set_cold_block(slow);
+        self.builder.ins().brif(room, fast, &[], slow, &[]);
+        self.builder.switch_to_block(fast);
+        let offset = self.builder.ins().ishl_imm_u(length, 3);
+        let slot = self.builder.ins().iadd(buffer, offset);
+        self.builder.ins().store(MEMORY, value, slot, 8);
+        let longer = self.builder.ins().iadd_imm_s(length, 1);
+        self.builder.ins().jump(done, &[longer.into(), capacity.into(), buffer.into()]);
+        self.builder.switch_to_block(slow);
+        self.builder.ins().store(MEMORY, length, builder, heap::BUILDER_LENGTH);
+        let ctx = self.ctx();
+        self.helper(|h| h.builder_push, &[ctx, builder, value]).expect("result");
+        let grown = self.builder_state(builder);
+        self.builder.ins().jump(done, &grown.map(Into::into));
+        self.builder.switch_to_block(done);
+        self.set(dst, builder);
+        self.keep_state(dst, Some([state[0], state[1], state[2]]));
+    }
+
+    /// The register `dst` holds a new builder: keep its state if the register does that.
+    fn keep_new_builder(&mut self, dst: &okkama_sparrow::Register, builder: Value) {
+        if self.kept.get(dst.0 as usize).is_some_and(Option::is_some) {
+            let state = self.builder_state(builder);
+            self.keep_state(dst, Some(state));
+        }
+    }
+
     fn jump(&mut self, target: &Target) {
         if self.polled && target.pc as usize <= self.pc {
             self.poll();
         }
-        let values: Vec<_> = target.moves.iter().map(|(_, source)| self.get(source)).collect();
-        for ((dst, _), value) in target.moves.iter().zip(values) {
+        let values: Vec<_> = target.moves.iter().map(|(_, source)| (self.get(source), self.kept_state(source))).collect();
+        for ((dst, _), (value, kept)) in target.moves.iter().zip(values) {
             self.set(dst, value);
+            self.keep_state(dst, kept);
         }
         if self.repeat_test(target.pc as usize) {
             return;
@@ -2909,6 +3019,15 @@ impl Emitter<'_, '_> {
         self.loaded.program.ty(source.registers[register.0 as usize])
     }
 
+    /// Does a register of `function`, compiled or inlined here, need a stack map? #1113: a small-int version's ints are
+    /// never pointers. #1526: nor do its references need one where no safepoint follows while one is used (a trap or a
+    /// restart leaves with the arguments).
+    fn traced(&self, function: usize, register: usize, kind: Kind) -> bool {
+        kind.traced()
+            && !self.loaded.functions[function].pointer_free[register]
+            && (self.small.is_none() || self.small_safepoints && kind == Kind::Ref)
+    }
+
     fn body(&mut self, count_entry: bool) -> Result<(), Error> {
         let program = &self.loaded.program;
         let source = &program.functions[self.function];
@@ -2927,11 +3046,7 @@ impl Emitter<'_, '_> {
         let mut next = 0u32;
         for (register, kind) in self.kinds.iter().enumerate() {
             let var = self.builder.declare_var(if *kind == Kind::Float { types::F64 } else { types::I64 });
-            // #1113: a small-int version's ints are never pointers. #1526: nor does it need a map for its
-            // references: no safepoint follows while one is used (a trap or a restart leaves with the arguments).
-            let traced = kind.traced()
-                && !self.loaded.functions[self.function].pointer_free[register]
-                && self.small.is_none();
+            let traced = self.traced(self.function, register, *kind);
             mapped.push(traced && !explicit);
             if traced && explicit {
                 words.push(Some(next));
@@ -2971,6 +3086,22 @@ impl Emitter<'_, '_> {
                 self.iconst(0)
             };
             self.builder.def_var(self.vars[register], value);
+        }
+        if self.small_safepoints {
+            let zero = self.iconst(0);
+            self.kept = small::kept_builders(self.loaded, self.function)
+                .into_iter()
+                .map(|kept| {
+                    kept.then(|| {
+                        let [length, capacity, buffer] = std::array::from_fn(|_| {
+                            let var = self.builder.declare_var(types::I64);
+                            self.builder.def_var(var, zero);
+                            var
+                        });
+                        KeptBuilder { length, capacity, buffer }
+                    })
+                })
+                .collect();
         }
         if source.native.is_some() || source.intrinsic.is_some() {
             // A trampoline, for calls through the code table (roles, closures).
@@ -3030,16 +3161,28 @@ impl Emitter<'_, '_> {
                     }
                     _ => self.builder.block_params(entry)[i + 1 - captured],
                 };
-                self.set_word(register, value);
+                self.set_raw_word(register, value);
             }
             if self.small.is_some() {
                 // #1113: the general version takes the same arguments on a restart; a big int parameter restarts
                 // at once.
-                self.entry_args = self.builder.block_params(entry).to_vec();
+                self.entry_args.push(EntryArg::Value(self.builder.block_params(entry)[0]));
+                for (i, register) in source.params.iter().enumerate() {
+                    let value = self.builder.block_params(entry)[i + 1];
+                    let kept = if self.traced(self.function, register.0 as usize, self.kinds[register.0 as usize]) {
+                        let var = self.builder.declare_var(types::I64);
+                        self.builder.declare_var_needs_stack_map(var);
+                        self.builder.def_var(var, value);
+                        EntryArg::Kept(var)
+                    } else {
+                        EntryArg::Value(value)
+                    };
+                    self.entry_args.push(kept);
+                }
                 let mut words: Option<Value> = None;
                 for register in &source.params {
                     if self.kinds[register.0 as usize] == Kind::Int {
-                        let value = self.word(register);
+                        let value = self.raw_word(register);
                         words = Some(match words {
                             Some(all) => self.builder.ins().band(all, value),
                             None => value,
@@ -3049,17 +3192,20 @@ impl Emitter<'_, '_> {
                 if let Some(all) = words {
                     let small = self.builder.ins().band_imm_u(all, 1);
                     let next = self.builder.create_block();
-                    let restart = self.restart();
+                    let restart = self.leave();
                     self.builder.ins().brif(small, next, &[], restart, &[]);
                     self.builder.switch_to_block(next);
                     // Inside, ints are untagged.
                     for register in &source.params {
                         if self.kinds[register.0 as usize] == Kind::Int {
-                            let word = self.word(register);
+                            let word = self.raw_word(register);
                             let raw = self.builder.ins().sshr_imm_u(word, 1);
-                            self.set_word(register, raw);
+                            self.set(register, raw);
                         }
                     }
+                }
+                if self.counts_restarts {
+                    self.leave_when_worn();
                 }
             }
             // The prologue's calls find the parameters.
@@ -3110,6 +3256,15 @@ impl Emitter<'_, '_> {
         // #1182: the prologue's blocks are complete.
         self.seal_since(None, 0);
         self.emit_code()?;
+        if let Some(block) = self.counted_restart {
+            self.builder.switch_to_block(block);
+            let counter = self.restarts_address();
+            let restarts = self.builder.ins().load(types::I64, MEMORY, counter, 0);
+            let restarts = self.builder.ins().iadd_imm_s(restarts, 1);
+            self.builder.ins().store(MEMORY, restarts, counter, 0);
+            let leave = self.leave();
+            self.builder.ins().jump(leave, &[]);
+        }
         if let (Some(slot), Some(restart)) = (self.small, self.restart) {
             // #1113: the general version from the entry, with the entry's arguments; its result and status are
             // this call's (a failure there records its own frame, as this one would have).
@@ -3132,7 +3287,13 @@ impl Emitter<'_, '_> {
             let code = self.builder.block_params(ready)[0];
             let signature = self.jit.signature(self.entry_args.len() - 1);
             let signature = self.builder.import_signature(signature);
-            let args = self.entry_args.clone();
+            let args: Vec<Value> = std::mem::take(&mut self.entry_args)
+                .into_iter()
+                .map(|arg| match arg {
+                    EntryArg::Value(value) => value,
+                    EntryArg::Kept(var) => self.builder.use_var(var),
+                })
+                .collect();
             let call = self.builder.ins().call_indirect(signature, code, &args);
             let result = self.builder.inst_results(call)[0];
             self.builder.ins().return_(&[result]);
@@ -3140,8 +3301,42 @@ impl Emitter<'_, '_> {
         Ok(())
     }
 
-    /// #1113: the small-int version's restart in the general version (cold, made once).
+    /// #1113: the small-int version's restart in the general version (cold, made once). #1527: in a function with a
+    /// loop it is counted, since the work done so far is done again: after `RESTARTS` of them every call goes to the
+    /// general version at once (`leave_when_worn`).
     fn restart(&mut self) -> Block {
+        if !self.counts_restarts {
+            return self.leave();
+        }
+        if let Some(block) = self.counted_restart {
+            return block;
+        }
+        let block = self.builder.create_block();
+        self.builder.set_cold_block(block);
+        self.hold(block);
+        self.counted_restart = Some(block);
+        block
+    }
+
+    /// #1527: at the entry of a small-int version with a loop: has it restarted too often?
+    fn leave_when_worn(&mut self) {
+        let counter = self.restarts_address();
+        let restarts = self.builder.ins().load(types::I64, MEMORY, counter, 0);
+        let worn = self.builder.ins().icmp_imm_u(IntCC::UnsignedGreaterThanOrEqual, restarts, RESTARTS);
+        let next = self.builder.create_block();
+        let leave = self.leave();
+        self.builder.ins().brif(worn, leave, &[], next, &[]);
+        self.builder.switch_to_block(next);
+    }
+
+    /// The restart counter of this function's small-int version.
+    fn restarts_address(&mut self) -> Value {
+        let slot = self.small.expect("a small-int version");
+        self.iconst(slot as i64 + std::mem::offset_of!(General, restarts) as i64)
+    }
+
+    /// The way from a small-int version into the general one, with the entry's arguments.
+    fn leave(&mut self) -> Block {
         if let Some(block) = self.restart {
             return block;
         }
@@ -3331,7 +3526,9 @@ impl Emitter<'_, '_> {
             }
             I::Move { dst, source } => {
                 let value = self.get(source);
+                let kept = self.kept_state(source);
                 self.set(&dst.0, value);
+                self.keep_state(&dst.0, kept);
             }
             I::IntAdd { dst, left, right }
             | I::IntSub { dst, left, right }
@@ -3620,17 +3817,7 @@ impl Emitter<'_, '_> {
                     self.builder.switch_to_block(load);
                 }
                 let value = self.element(array, header, position, self.bytes_array(array_register));
-                if self.kinds[dst.0.0 as usize] == Kind::Int {
-                    let small = self.builder.ins().band_imm_u(value, 1);
-                    let next = self.builder.create_block();
-                    let restart = self.restart();
-                    self.builder.ins().brif(small, next, &[], restart, &[]);
-                    self.builder.switch_to_block(next);
-                    let raw = self.builder.ins().sshr_imm_u(value, 1);
-                    self.set(&dst.0, raw);
-                } else {
-                    self.set_word(&dst.0, value);
-                }
+                self.set_word(&dst.0, value);
             }
             I::ArrayGet { dst, array, index } => {
                 let array_register = *array;
@@ -3788,11 +3975,17 @@ impl Emitter<'_, '_> {
                 let object = self.get(receiver);
                 let header = self.builder.ins().load(types::I64, MEMORY, object, 0);
                 let descriptor = self.builder.ins().ushr_imm_u(header, 32);
-                let implementers = self.role_inlines(pc, *role, *slot, args.len() + 1);
+                let implementers = if self.small.is_some() {
+                    small::Admission { loaded: self.loaded, resources: self.resources, values: true, calls: true }
+                        .implementers(*role, *slot)
+                        .ok_or_else(unsupported)?
+                } else {
+                    self.role_inlines(pc, *role, *slot, args.len() + 1)
+                };
                 if !implementers.is_empty() {
                     let result = self.role_call_inline(pc, &implementers, table, descriptor, *receiver, args)?;
                     if let Some(dst) = dst {
-                        self.set_word(&dst.0, result);
+                        self.set_raw_word(&dst.0, result);
                     }
                     return Ok(false);
                 }
@@ -3859,8 +4052,13 @@ impl Emitter<'_, '_> {
                     }
                     let pointer = self.get(&args[param]);
                     self.builder.ins().load(types::I64, MEMORY, pointer, ((field + 1) * 8) as i32)
-                } else if self.inlinable(function.0 as usize, args.len()) {
-                    self.inline_call(pc, function.0 as usize, args)?
+                } else if self.small.is_some() || self.inlinable(function.0 as usize, args.len()) {
+                    // #1527: a small-int version was admitted with every callee inlined.
+                    let result = self.inline_call(pc, function.0 as usize, args)?;
+                    if let Some(dst) = dst {
+                        self.set_raw_word(&dst.0, result);
+                    }
+                    return Ok(false);
                 } else {
                     let mut values = Vec::with_capacity(args.len());
                     for arg in args {
@@ -3932,12 +4130,8 @@ impl Emitter<'_, '_> {
             }
             I::Return { value } => {
                 let value = match value {
-                    // #1113: the small-int version tags its int result.
-                    Some(register) if self.small.is_some() && self.kinds[register.0 as usize] == Kind::Int => {
-                        let raw = self.word(register);
-                        let doubled = self.builder.ins().ishl_imm_u(raw, 1);
-                        self.builder.ins().bor_imm_u(doubled, 1)
-                    }
+                    // #1527: a method inlined in a small-int version hands its int over untagged.
+                    Some(register) if self.inline.is_some() => self.raw_word(register),
                     Some(register) => self.word(register),
                     None => self.iconst(0),
                 };
@@ -4586,6 +4780,7 @@ impl Emitter<'_, '_> {
                 };
                 self.check(pc);
                 self.set(&dst.0, result);
+                self.keep_new_builder(&dst.0, result);
             }
             I::BuilderSized { dst, count } => {
                 let Some(Type::Builder(element)) = self.register_type(&dst.0) else {
@@ -4598,6 +4793,7 @@ impl Emitter<'_, '_> {
                 let result = self.helper(|h| h.builder_sized, &[ctx, repr, count]).expect("result");
                 self.check(pc);
                 self.set(&dst.0, result);
+                self.keep_new_builder(&dst.0, result);
             }
             I::BuilderFinish { dst, builder } => {
                 let Some(Type::Array(element)) = self.register_type(&dst.0) else {
@@ -4606,7 +4802,11 @@ impl Emitter<'_, '_> {
                 };
                 let packed = Kind::of(program, *element) == Kind::Byte;
                 let packed = self.iconst(i64::from(packed));
+                let kept = self.kept_state(builder);
                 let builder = self.get(builder);
+                if let Some([length, ..]) = kept {
+                    self.builder.ins().store(MEMORY, length, builder, heap::BUILDER_LENGTH);
+                }
                 let result = self.helper(|h| h.builder_finish, &[ctx, builder, packed]).expect("result");
                 self.check(pc);
                 self.set(&dst.0, result);
@@ -4626,7 +4826,12 @@ impl Emitter<'_, '_> {
             I::BuilderPush { dst, builder, value } => {
                 // #1171: below the capacity, a push stores into the buffer and bumps the length; a full buffer goes
                 // to the helper, which moves the elements to one twice as big.
+                let kept = self.kept_state(builder);
                 let (builder, value) = (self.get(builder), self.word(value));
+                if let Some([length, capacity, buffer]) = kept {
+                    self.push_kept(&dst.0, builder, value, [length, capacity, buffer]);
+                    return Ok(false);
+                }
                 let length = self.builder.ins().load(types::I64, MEMORY, builder, heap::BUILDER_LENGTH);
                 let capacity = self.builder.ins().load(types::I64, MEMORY, builder, heap::BUILDER_CAPACITY);
                 let room = self.builder.ins().icmp(IntCC::UnsignedLessThan, length, capacity);
@@ -5497,6 +5702,8 @@ mod accessor_inline_tests;
 mod frame_roots_tests;
 #[cfg(test)]
 mod inline_tests;
+#[cfg(test)]
+mod small_tests;
 #[cfg(test)]
 mod closure_call_tests;
 #[cfg(test)]

@@ -212,3 +212,98 @@ fn range_loops_and_array_reads_in_small_int_versions_agree_with_the_general_vers
         assert!(small.2.contains(failure), "{name}: {}", small.2);
     }
 }
+
+/// #1527: loops that fill builders, make and read objects and call short methods, a role's among them, are in the
+/// small-int version. An int leaves the small range while a builder is half full, in an inlined method, or as a field
+/// that was big already; a builder grows past its room, holds floats, flags, strings and objects, and is taken again
+/// after a nested one; a loop restarts so often that it is not entered any more; a method fails inside the loop.
+const VALUES: &str = r#"module app v1.0.0;
+import "io/stdout" take Stdout;
+role Shape { area() is int; scaled(by is int) is float; }
+object Square does Shape { has side is int; Square(:side); area() is int { side * side; } scaled(by is int) is float { 0.5; } }
+object Rect does Shape { has w is int; has h is int; Rect(:w, :h); area() is int { w * h; } scaled(by is int) is float { 1.5; } }
+object Share does Shape { has whole is int; has part is int; Share(:whole, :part); area() is int { whole % part; } scaled(by is int) is float { 2.5; } }
+object Sum { has total is int; Sum(:total); plus(x is int) is ^Sum { ^total = total + x; } total() is int { total; } }
+object Point { has x is int; has y is int; Point(:x, :y); x() is int { x; } y() is int { y; } }
+object V {
+    V();
+    added(a is @int, by is int) is @int { a.map() -> x { x + by; }; }
+    odd(a is @int) is @int { a.filter() -> x { x % 2 == 1; }; }
+    chained(a is @int, by is int) is int { a.map() -> x { x * by; }.filter() -> x { x % 3 == 0; }.reduce(0) -> all, x { all + x; }; }
+    halves(a is @int, f is float) is @float { let i = a.size(); a.map() -> x { if x < i { f; } else { f * 2.0; } }; }
+    flags(a is @int) is @bool { a.map() -> x { x % 3 == 0; }; }
+    points(a is @int, by is int) is @Point { a.map() -> x { Point(x: x, y: x + by); }; }
+    spread(points is @Point) is int { let sum = Sum(total: 0); for points -> p { sum = sum.plus(p.x() - p.y()); } sum.total(); }
+    names(a is @int) is @string { a.map() -> x { if x % 2 == 0 { "even"; } else { "odd"; } }; }
+    areas(shapes is @Shape, from is int) is int { let sum = Sum(total: from); for shapes -> s { sum = sum.plus(s.area()); } sum.total(); }
+    nested(a is @int) is int { let sum = Sum(total: 0); for a -> x { sum = sum.plus(a.map() -> y { y + x; }.size()); } sum.total(); }
+}
+main() is int {
+    let v = V();
+    let out = Stdout();
+    let big = 4611686018427387903;
+    let flat = (0..1000).map() -> n { n; };
+    let total = (all is @int) is int { all.reduce(0) -> sum, x { sum + x; }; };
+    out.writeln(total(v.added(flat, 1)).string(), " ", total(v.added([], 1)).string(), " ", total(v.added(flat, big - 998)).string(), " ", v.added(flat, big - 998)[999].string());
+    out.writeln(total(v.added(flat, big)).string(), " ", total(v.added(flat, big * 2)).string());
+    out.writeln(total(v.odd(flat)).string(), " ", total(v.odd(flat.map() -> n { n + big; })).string(), " ", v.odd([2, 4]).size().string());
+    out.writeln(v.chained(flat, 2).string(), " ", v.chained(flat, 9223372036854775).string());
+    out.writeln(v.halves(flat, 0.25)[999].string(), " ", v.halves(flat, 0.25).size().string(), " ", v.flags(flat)[999].string(), " ", v.flags(flat)[998].string());
+    let points = v.points(flat, 7);
+    out.writeln(v.spread(points).string(), " ", points[999].y().string(), " ", v.points(flat, big - 10)[999].y().string(), " ", v.spread(v.points(flat, big * 3)).string());
+    out.writeln(v.names(flat)[998], " ", v.names(flat)[999], " ", v.names(flat).size().string());
+    let shapes is @Shape = flat.map() -> n { if n % 3 == 0 { Square(side: n); } else if n % 3 == 1 { Rect(w: n, h: 2); } else { Share(whole: n, part: 7); } };
+    let huge is @Shape = [Square(side: big)];
+    let broken is @Shape = [Share(whole: 5, part: 0)];
+    out.writeln(v.areas(shapes, 0).string(), " ", v.areas(shapes, big - 1000).string(), " ", v.areas(shapes + huge, 0).string());
+    out.writeln(v.nested(flat.slice(0, 50)).string());
+    let tail = flat.replaced(999, big);
+    out.writeln((0..200).reduce(0) -> all, i { all + v.added(tail, 1)[999]; }.string(), " ", v.added(flat, 1)[999].string());
+    out.writeln(v.areas(shapes + broken, 0).string());
+    0;
+}
+"#;
+
+/// Computed apart from Okkama.
+const VALUES_OUT: &str = "500500 0 4611686018427387404500 4611686018427387904
+4611686018427388402500 9223372036854776305500
+250000 2305843009213694201000 0
+333666 1538762827024592677575
+0.25 1000 true false
+-7000 1006 4611686018427388892 -13835058055282163709000
+even odd 1000
+111610944 4611686018538997847 21267647932558653957237540927742348353
+2500
+922337203685477580800 1000
+";
+
+/// `okkama run` of `program` as it is compiled for use, with `settings` in its environment.
+fn run_with(program: &str, name: &str, settings: &[(&str, &str)]) -> (Option<i32>, String, String) {
+    let dir = std::env::temp_dir().join(format!("okkama-small-ints-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("edge.ok"), program).unwrap();
+    let output = tree::okkama().current_dir(&dir).args(["run", "edge.ok"]).envs(settings.iter().copied()).output().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+    (output.status.code(), String::from_utf8_lossy(&output.stdout).into_owned(), String::from_utf8_lossy(&output.stderr).into_owned())
+}
+
+#[test]
+fn loops_that_make_values_in_small_int_versions_agree_with_the_general_version() {
+    let reference = run_with(VALUES, "values", &[("SPARROW_CORE_SMALL_INTS", "0")]);
+    assert_eq!(reference.0, Some(1), "{}", reference.2);
+    assert!(reference.2.contains("Modulo by zero") && reference.2.contains("at Share.area"), "{}", reference.2);
+    assert_eq!(reference.1, VALUES_OUT, "{}", reference.2);
+    for settings in [
+        &[][..],
+        &[("SPARROW_CORE_SMALL_VALUES", "0")],
+        &[("SPARROW_CORE_NO_INLINE", "*")],
+        &[("SPARROW_CORE_PLAIN", "*")],
+        &[("SPARROW_CORE_SEAL", "early")],
+        &[("SPARROW_CORE_RELOADS", "always")],
+        &[("SPARROW_CORE_GC_STRESS", "1")],
+        &[("SPARROW_CORE_GC_STRESS", "1"), ("SPARROW_CORE_SEAL", "early")],
+        &[("SPARROW_CORE_TIER", "2,2")],
+    ] {
+        assert_eq!(run_with(VALUES, "values", settings), reference, "{settings:?}");
+    }
+}
