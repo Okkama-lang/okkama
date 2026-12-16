@@ -1146,8 +1146,8 @@ Choices the owner's specification left open, settled in the implementation:
 
 - One platform-independent VSIX per release, built once by `.github/workflows/vscode.yml` (called by packages.yml and
   the Wave), named after the Okkama release: `okkama-vscode-<release version>.vsix` + `.sha256` (tools/package.sh's
-  format), published by the same `publish` job as the packages, nightlies included. The Marketplace gets stable
-  versions, by hand so far (#1540); no installer
+  format), published by the same `publish` job as the packages, nightlies included. The Marketplace gets
+  stable versions (marketplace.yml, #1542: Trusted Publishing, no stored token); no installer
   touches VS Code.
 - The extension keeps its own version (0.12.0 for 0.7.5) and ID `Okkama-lang.okkama-vscode` everywhere (#1540, owner
   2026-12-16; `local.okkama-vscode` up to 0.13.0). Rule, enforced by

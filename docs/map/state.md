@@ -4,7 +4,13 @@
 
 Extension 0.13.1, publisher `Okkama-lang` in the manifest, the checker, the docs. When `local.okkama-vscode` is
 installed the new copy does not start (both register `okkama.restartServer`) and offers to uninstall it; `make vscode`
-removes it. Left: automatic publication from stable releases, Open VSX.
+removes it. The owner uploaded 0.13.1 to the Marketplace by hand.
+
+## #1542 — marketplace.yml (2026-12-16; base release/084)
+
+packages.yml starts marketplace.yml after a stable tag's release; it publishes that release's VSIX with
+`vsce publish --oidc`. Needs the publisher's Trusted Publishing policy (owner) and the file on `main` (the
+default branch) to be dispatched, which the release's merge gives. Not yet run for real: the first time is 0.8.4. Left: Open VSX.
 
 ## #1538 — fix/1538-repl-08 (2026-12-16; base main v0.8.3, for 0.8.4)
 

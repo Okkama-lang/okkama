@@ -1,0 +1,65 @@
+# The VS Code extension of a stable release on the Visual Studio Marketplace (#1542). packages.yml starts it on the tag
+# once the release is published; by hand, for a release whose publication failed:
+#
+#     gh workflow run marketplace.yml --ref vX.Y.Z -f version=X.Y.Z
+#
+# It publishes the release's own VSIX, not a new build, after checking its SHA-256 and contents. Only X.Y.Z with an
+# even minor goes there (the stable line, #1493). A version of the extension the Marketplace has is skipped: the
+# extension keeps its own version, and most releases do not change it.
+#
+# No token is stored: Trusted Publishing exchanges this run's OIDC token (vsce publish --oidc). The publisher
+# Okkama-lang has a policy for this repository and this file name, so a renamed file cannot publish.
+name: Marketplace
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The published stable release whose extension goes to the Marketplace (e.g. 0.8.4)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketplace
+
+jobs:
+  publish:
+    name: Publish the extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: A stable release
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.([0-9]+)\.[0-9]+$ ]] || { echo "::error::not a release version: '$VERSION'"; exit 1; }
+          (( BASH_REMATCH[1] % 2 == 0 )) || { echo "::error::$VERSION is of the unstable line"; exit 1; }
+          state="$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq '[.isDraft, .isPrerelease] | @csv')"
+          [[ "$state" == "false,false" ]] || { echo "::error::v$VERSION is a draft or a pre-release"; exit 1; }
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/v${{ inputs.version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.0
+      - name: The release's VSIX
+        run: |
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir vsix \
+            --pattern "okkama-vscode-$VERSION.vsix" --pattern "okkama-vscode-$VERSION.vsix.sha256"
+          (cd vsix && sha256sum -c "okkama-vscode-$VERSION.vsix.sha256")
+          python3 tools/vscode/check-vsix.py "vsix/okkama-vscode-$VERSION.vsix"
+      - name: vsce, from the lockfile
+        working-directory: tools/vscode
+        run: npm ci --ignore-scripts --no-audit --no-fund --loglevel=error
+      - name: Publish
+        run: >
+          tools/vscode/node_modules/.bin/vsce publish --oidc --skip-duplicate
+          --packagePath "vsix/okkama-vscode-$VERSION.vsix"

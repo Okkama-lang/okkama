@@ -826,7 +826,11 @@ Steps:
    runs the gate and builds tar.gz/.pkg/.deb/.rpm, the VS Code VSIX
    (`vscode.yml`, #1398) and the GitHub Release. After publication, download
    `okkama-vscode-X.Y.Z.vsix` and its `.sha256` from the release and check them
-   (`shasum -a 256 -c`); record it on the release ticket.
+   (`shasum -a 256 -c`); record it on the release ticket. For a stable version
+   Packages then starts `marketplace.yml` (#1542), which puts that VSIX on the
+   VS Code Marketplace (skipped when the extension's version is already there);
+   check the run, and repeat a failed one with `gh workflow run marketplace.yml
+   --ref vX.Y.Z -f version=X.Y.Z`.
 6. Once Packages has published the release, publish its CLI image (#1237):
    `gh workflow run image.yml --ref main -f version=X.Y.Z -f publish=true`;
    check the run's summary (digest, pulled and smoked). This is a release step,
