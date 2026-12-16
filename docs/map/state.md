@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1533 — feature/1533 (2026-12-16; stacked on feature/1522)
+
+`HttpServerPeer.close()` reports `ExchangeEnd.shutdown` before it cancels the peer's work; for HTTP/2 it closes the
+peer's `Http2ServerSession` first, whose `close()` tells every active stream (`Http2ServerState.stop`). Request logs:
+info, `end=shutdown`, no cause. Tests: std/http/server.ok (both protocols), okkama-cli `signals` (every way).
+
 ## #1522 — feature/1522 (2026-12-16; base develop)
 
 A cancelled SQLite operation stops waiting for a lock: `native_sqlite.rs` installs its own busy handler

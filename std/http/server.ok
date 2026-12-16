@@ -532,6 +532,8 @@ hidden object HttpServerPeer {
     has phase, seen is Atomic<int>;
     // The request being answered, told how its exchange ended (#1281).
     has exchange is Atomic<@HttpRequestContext>;
+    // The HTTP/2 session the connection speaks, which close() ends first.
+    has session is Atomic<@Http2ServerSession>;
 
     HttpServerPeer(
         made is Atomic<@HttpServerPeer>,
@@ -566,6 +568,8 @@ hidden object HttpServerPeer {
         seen = Atomic(0);
         let no_exchange is @HttpRequestContext = [];
         exchange = Atomic(no_exchange);
+        let no_session is @Http2ServerSession = [];
+        session = Atomic(no_session);
     }
 
     id() is int {
@@ -599,7 +603,17 @@ hidden object HttpServerPeer {
         work.replace([running]);
     }
 
+    // The server stops: the request being answered is cut off here, so its
+    // watchers hear of it now, before the cancellation reaches the handler
+    // (#1533). A response that began reports its own end, and an HTTP/2
+    // session tells the watchers of its streams.
     close() is void {
+        if !sent.value() {
+            self.report(ExchangeEnd.shutdown);
+        }
+        for session.value() -> streams {
+            streams.close();
+        }
         cancelled.cancel();
         waiting.cancel();
         for work.value() -> running {
@@ -807,6 +821,8 @@ hidden object HttpServerPeer {
         let cleanup = WebSocketOutputSettlement(work);
         defer await cleanup.close();
         defer session.close();
+        self.session.replace([session]);
+        defer self.session.replace([]);
         let serving = session.serve();
         work.start(serving);
         work.start(self.h2_drain(session));
@@ -1546,11 +1562,19 @@ hidden object EchoApplication does Handling {
 hidden object EndsApplication does Handling {
     has ends is Atomic<@string>;
     has clock is Timing;
+    // Set once a /held or /failing request is in its handler.
+    has held is Event;
 
     EndsApplication(clock is Timing) {
         let empty is @string = [];
         ends = Atomic(empty);
         self.clock = clock;
+        held = Event();
+    }
+
+    async holding() is bool {
+        await held.wait();
+        true;
     }
 
     async handling(request is Request, context is HttpRequestContext) is HandlingResult {
@@ -1558,6 +1582,15 @@ hidden object EndsApplication does Handling {
         context.watch(EndsRecord(ends: ends, path: path));
         if path == "/slow" {
             await clock.wait(Duration(seconds: 5.rat()));
+        }
+        if path == "/held" {
+            held.set();
+            await clock.wait(Duration(seconds: 60.rat()));
+        }
+        if path == "/failing" {
+            held.set();
+            await clock.wait(Duration(seconds: rat(1, 10)));
+            throw UnknownBodyLength.unknown;
         }
         if path == "/broken" {
             return ResponseHandling(
@@ -1599,6 +1632,9 @@ hidden object EndsRecord does ExchangeWatching {
             }
             case ExchangeEnd.dropped {
                 "dropped";
+            }
+            case ExchangeEnd.shutdown {
+                "shutdown";
             }
         };
         ends.replace(ends.value() + [path + " " + told]);
@@ -1714,6 +1750,84 @@ async test "the HTTP/2 server reports what it wrote for each stream (#1281)" {
     );
     client.close();
     await server.drain(limit: Duration(seconds: 5.rat()));
+}
+
+// A client's request of url, and what came of it.
+hidden object StoppedClient {
+    has client is HttpClient;
+    has url is string;
+
+    StoppedClient(client is HttpClient, url is string) {
+        self.client = client;
+        self.url = url;
+    }
+
+    async seen() is string {
+        try {
+            StatusCode((await client.get(url))::Head::status).number().string();
+        }
+        catch e is Error {
+            "cut off";
+        };
+    }
+}
+
+// A request of one protocol that a stopping server meets (#1533).
+hidden object StoppingExchange {
+    has version is HttpVersion;
+
+    StoppingExchange(version is HttpVersion) {
+        self.version = version;
+    }
+
+    // How the request of path ended when the server drained for limit with
+    // the request in its handler, and what the client saw.
+    async end(path is string, limit is Duration) is string {
+        let clock = SystemClock();
+        let application = EndsApplication(clock);
+        let one is Set<HttpVersion> = OrderedSet([version]);
+        let server = HttpServer(
+            listener: await TcpListening(port: 0).listener(),
+            handling: application,
+            policy: ServerPolicy(
+                protocols: one,
+                limits: HttpLimits(),
+                timeouts: ServerTimeouts(),
+                connections: 8,
+                ranges: 16
+            ),
+            clock: clock
+        ).started();
+        let client = HttpClient(endpoints: LoopbackEndpoints(), protocols: one);
+        defer client.close();
+        let base = "http://127.0.0.1:" + server::Local::port.string();
+        let asking = spawn StoppedClient(client, base + path).seen();
+        await application.holding();
+        let drained = try {
+            await server.drain(limit: limit);
+            "drained";
+        }
+        catch e is TimedOut {
+            "out of time";
+        };
+        let seen = await asking;
+        (await application.reported(1)).join(", ") + "; client " + seen + "; " + drained;
+    }
+}
+
+async test "a request in flight when the server stops ends as shutdown (#1533)" {
+    for [HttpVersion.http_1_1, HttpVersion.http_2] -> version {
+        let exchange = StoppingExchange(version);
+        test.is(
+            await exchange.end("/held", Duration(seconds: rat(1, 5))),
+            "/held shutdown; client cut off; out of time"
+        );
+        // A handler that fails by itself during the drain is answered.
+        test.is(
+            await exchange.end("/failing", Duration(seconds: 30.rat())),
+            "/failing answered 500; client 500; drained"
+        );
+    }
 }
 
 async test "a server answers over loopback, reads bodies, and drains" {

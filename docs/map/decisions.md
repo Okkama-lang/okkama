@@ -947,6 +947,12 @@ Choices the owner's specification left open, settled in the implementation:
 - Owner, 2026-12-11: the CHANGELOG lists only work in this repository (language, std, runtime, tools). External
   packages live in their repos (main by pull request, develop as sandbox); a release made only of packages is closed
   without a release and its version is skipped, once every package on its board is done.
+## A request cut off by the server's stop ends as `shutdown`, said where the server stops (#1533; owner 2026-12-16)
+
+`ExchangeEnd.shutdown`, log level info, no cause. It is reported by `close()` of the peer (HTTP/1.1) or of the session
+(HTTP/2) before the cancellation reaches the handler, so the first report wins and a cancelled handler is never read as a
+failure. It means no response had begun; one that had stays `cut(status)`, which keeps the status the client saw.
+
 ## The server tells the request how its exchange ended; logs write from that (#1281; owner 2026-12-11)
 
 - A watcher on the request's context, not a completion Future: logging needs no task of its own and the server
