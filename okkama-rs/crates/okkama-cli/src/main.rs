@@ -1159,6 +1159,9 @@ struct FileLoader {
     /// names them by their canonical path: the language server, whose names are files' URIs, and
     /// `okkama man`, whose export records them.
     base: Option<String>,
+    /// Where the modules read by this loader and its kin came from, by the module's declared name, for a caller that
+    /// asks (the REPL, #1538).
+    files: Option<std::rc::Rc<std::cell::RefCell<std::collections::HashMap<String, String>>>>,
 }
 
 impl FileLoader {
@@ -1177,6 +1180,7 @@ impl FileLoader {
             test_mode: false,
             overlay: std::collections::HashMap::new(),
             base: current_dir(),
+            files: None,
         }
     }
 
@@ -1328,7 +1332,12 @@ impl FileLoader {
                 None => std::fs::read_to_string(&canonical)
                     .map_err(|error| format!("okkama: cannot read import `{name}`: {error}\n"))?,
             };
-            return commands::module(id, name, text, self.test_mode).map(Some);
+            let module = commands::module(id, name, text, self.test_mode)?;
+            if let Some(files) = &self.files {
+                let path: Vec<&str> = module.program.module.path.iter().map(|part| part.text.as_str()).collect();
+                files.borrow_mut().insert(path.join("/"), module.id.clone());
+            }
+            return Ok(Some(module));
         }
         Ok(None)
     }

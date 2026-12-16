@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1538 — fix/1538-repl-08 (2026-12-16; base main v0.8.3, for 0.8.4)
+
+The REPL's module header has no version (`module repl;`), so a cell compiles in a Blade project. `FileLoader::files`
+records the file of each module read, and a carried type is imported by its file when the module's name does not lead
+there. Backport of the 0.9 fix without folder imports (#1534).
+
 ## Release 0.8.3 (2026-12-16) — release/083
 
 The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start
