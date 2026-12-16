@@ -50,6 +50,31 @@ fn failures_with_every_pass_selection_print_the_same() {
     assert_eq!(status, Some(1));
 }
 
+/// #1514: a cap read where it was made and a cap passed on fail with the same trace, the projection's frame in it,
+/// whether `caps` made its reads direct calls or not, and on both engines.
+#[test]
+fn cap_reads_with_every_pass_selection_print_the_same() {
+    for (program, callers) in [("caps-local-failure", &["main"][..]), ("caps-passed-failure", &["Reader.ratio", "main"])] {
+        let (stdout, stderr, status) = run(program, "all");
+        assert_eq!((stdout.as_str(), status), ("3 0 5 5\nmade 3\n2\n", Some(1)), "{program}: {stderr}");
+        assert!(stderr.starts_with("RuntimeError: Modulo by zero"), "{stderr}");
+        let frames: Vec<_> = stderr.lines().filter_map(|line| line.trim().strip_prefix("at ")?.split(' ').next()).collect();
+        assert_eq!(frames, [&["Pair::View.ratio"], callers].concat(), "{program}");
+        every_pass_selection(program);
+        for passes in ["all", "none"] {
+            let interpreted = tree::okkama()
+                .arg("run")
+                .arg(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/ir-passes/{program}.ok")))
+                .env("OKKAMA_IR_PASSES", passes)
+                .env("SPARROW_CORE_INTERPRET", "1")
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&interpreted.stdout), stdout, "{program}: {passes}, interpreted");
+            assert_eq!(String::from_utf8_lossy(&interpreted.stderr), stderr, "{program}: {passes}, interpreted");
+        }
+    }
+}
+
 #[test]
 fn a_wrong_pass_is_caught() {
     assert_ne!(run("arithmetic", "sabotage-int-add"), run("arithmetic", "none"));

@@ -504,9 +504,10 @@ impl Checker<'_, '_> {
     ) -> Expr {
         use ast::BinaryOp as B;
         if lhs.diverges || rhs.diverges {
-            let mut out = Self::typed(ExprKind::Unreachable, Ty::Error, span);
-            out.diverges = true;
-            return out;
+            // The operands run from left to right up to the one that does not return (#1531); the operator itself never
+            // runs, so any operator of two plain operands stands for it.
+            let op = BinaryOp::Compare(CompareKind::Int, CompareOp::Eq);
+            return Self::diverged(ExprKind::Binary { op, left: Box::new(lhs), right: Box::new(rhs) }, span);
         }
         // `[]`/`[:]` в сравнении получают тип типизированной коллекции другой
         // стороны, как ветви `join`.

@@ -1,0 +1,2 @@
+module m v1.0.0;
+main() is int { confirm 2 > panic "x"; 1 + panic "y"; }
