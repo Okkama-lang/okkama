@@ -350,7 +350,7 @@ fn the_playground_hashes_as_the_cli_does() {
 }
 
 /// #1127 (owner's decision 8): workers are emulated in the playground's instance and give what the CLI's process
-/// workers give: results, a worker's output passed on whole before its result, a failure as text, a bound action's
+/// workers give: results, a worker's output passed on whole before its result, a failure with its type, a bound action's
 /// receiver rebuilt, an ordered parallel map, and a value that cannot cross refused (tests/playground/workers/).
 #[test]
 fn the_playground_emulates_workers_as_the_cli_runs_them() {
@@ -370,10 +370,9 @@ fn the_playground_emulates_workers_as_the_cli_runs_them() {
         let played = playground(&case, &std_dir).unwrap_or_else(|| panic!("{}: the profile admits workers", case.name));
         let shown = cli(&case);
         if case.name == "failure.ok" {
-            // #1141: the worker's failure is the parent's runtime failure with one prefix, as the CLI prints the same
-            // failure of the parent's own.
+            // #1507: the worker's runtime failure is the parent's failure of `core.worker`.
             let stderr = &shown.stderr;
-            assert!(stderr.contains("RuntimeError: confirm failed") && !stderr.contains("RuntimeError: RuntimeError"), "{shown:?}");
+            assert!(stderr.contains("NativeFailure: confirm failed\ncode: runtime\ndomain: core.worker\n"), "{shown:?}");
         }
         if played != shown {
             differences.push(format!("{}:\n  cli:        {shown:?}\n  playground: {played:?}", case.name));

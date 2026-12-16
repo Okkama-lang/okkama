@@ -827,6 +827,16 @@ impl Runtime {
         }))
     }
 
+    /// A `NativeFailure` made by the runtime itself. A program without that object (the compiler brings it along with
+    /// what can fail so) keeps the message as a runtime failure.
+    pub(crate) fn native_failure(&mut self, domain: &str, code: &str, operation: &str, message: &str) -> FailureKind {
+        let Some(descriptor) = self.loaded.program.objects.iter().position(|object| object.is_native_failure()) else {
+            return FailureKind::Program(message.to_owned());
+        };
+        let fields = [domain, code, operation, message].map(|text| self.heap.allocate_text(text));
+        FailureKind::Native(self.heap.object_new(descriptor as u32, &fields))
+    }
+
     pub fn failure(&self, word: Word) -> Option<&Failure> {
         self.heap.payload::<Failure>(word)
     }
@@ -1389,15 +1399,22 @@ impl Runtime {
     /// Run a function (sync or async) over `arguments` to completion: its
     /// result word, or the report of its failure (process workers).
     pub fn run_function_with(self: &mut Box<Self>, entry: usize, arguments: &[Word], stack: u64) -> Result<Word, Error> {
+        self.run_to_stop(entry, arguments, stack).map_err(|stop| match stop {
+            Stop::Failure(_, report) | Stop::Engine(report) => report,
+        })
+    }
+
+    /// `run_function_with`, with the failure value a run ended with at hand (a worker sends it on, #1507).
+    pub(crate) fn run_to_stop(self: &mut Box<Self>, entry: usize, arguments: &[Word], stack: u64) -> Result<Word, Stop> {
         if self.poisoned {
-            return Err(Error("internal error: the runtime is unusable after a panic in a native".into()));
+            return Err(Stop::Engine(Error("internal error: the runtime is unusable after a panic in a native".into())));
         }
         let function = &self.loaded.program.functions[entry];
         if function.params.len() != arguments.len() {
-            return Err(Error("argument count mismatch".into()));
+            return Err(Stop::Engine(Error("argument count mismatch".into())));
         }
         let asynchronous = function.is_async;
-        let fuel = self.start_budget()?;
+        let fuel = self.start_budget().map_err(Stop::Engine)?;
         self.budget.fuel.set(fuel);
         // A memory budget also bounds the machine stack.
         self.budget.stack_capped = self.limits.memory.is_some_and(|memory| memory.max(2 << 20) < stack);
@@ -1503,7 +1520,7 @@ impl Runtime {
                 Ok(result) => result,
                 Err(error) => {
                     fatal(&mut ctx, self, error.0);
-                    return Err(Error(self.fatal.clone().unwrap_or_default()));
+                    return Err(Stop::Engine(Error(self.fatal.clone().unwrap_or_default())));
                 }
             }
         };
@@ -1512,12 +1529,21 @@ impl Runtime {
             FAILED => {
                 ctx.status = OK;
                 let failure = ctx.failure;
-                Err(Error(self.describe(&mut ctx, failure)))
+                let report = self.describe(&mut ctx, failure);
+                Err(Stop::Failure(failure, Error(report)))
             }
-            EXHAUSTED => Err(self.exhausted_report()),
-            _ => Err(Error(self.fatal.clone().unwrap_or_else(|| "engine failure".into()))),
+            EXHAUSTED => Err(Stop::Engine(self.exhausted_report())),
+            _ => Err(Stop::Engine(Error(self.fatal.clone().unwrap_or_else(|| "engine failure".into())))),
         }
     }
+}
+
+/// How a run ended without a result.
+pub(crate) enum Stop {
+    /// The program's failure and its report. The value is not a root: use it before the next allocation.
+    Failure(Word, Error),
+    /// The engine's own end: an exhausted budget, an internal error.
+    Engine(Error),
 }
 
 pub(crate) use frame_pointer;

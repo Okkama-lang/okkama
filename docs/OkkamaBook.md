@@ -5561,6 +5561,14 @@ primitive values plus recursively transferable
 arrays and maps. Objects, Futures, closures and native handles cannot cross the
 boundary. Workers have no shared mutable state.
 
+`await` throws what the action threw in the worker, with its type and payload,
+so `catch e is Refused` and `catch e is Error` work as for a call in the same
+process (#1507). When the worker ends without an error of the program, `await`
+throws a `NativeFailure` with the domain `core.worker` and the code `panic`,
+`runtime` (a runtime failure, such as a division by zero), `exit` (the process
+was killed or exited without an answer) or `transport` (it could not be started,
+or its answer could not be read).
+
 Cancelling a process worker kills it. Its Future remains pending until the
 child has exited, has been reaped and its streams have closed; only then does
 await observe Cancelled, so the code after that await never runs beside the
@@ -5578,7 +5586,7 @@ absolute in the parent before the worker changes directory, so relative CLI
 source paths work too. An embedder that runs programs which `spawn` must pass
 Sparrow the worker command, and a `spawn` without one fails with
 `process workers require an explicit worker command`. Arguments and results
-cross as binary `OKW2` frames, an implementation detail rather than part of the
+cross as binary `OKW3` frames, an implementation detail rather than part of the
 language. This is process isolation, not exposed POSIX `fork` semantics.
 
 ### 31.5.2 Bounded typed channels

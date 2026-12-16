@@ -21,6 +21,11 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   A chain may be longer (`low <= a < b <= high`), each operand is evaluated once, and nothing after the first false
   comparison is. It goes one way: `a < b > c` is a syntax error. Objects that do `Comparing` chain too. It was a type
   error before (`Operator < cannot be applied to bool and int`).
+- **An error thrown in a worker process keeps its type (#1507).** `await` of a `spawn` of a synchronous action throws the
+  error the action threw, with its payload, so `catch e is Refused` and `catch e is Error` take it. It used to be a runtime
+  failure with the error's text, which no `catch` takes. A worker that panics, hits a runtime failure or dies now throws a
+  `NativeFailure` of the domain `core.worker`, with the code `panic`, `runtime`, `exit` or `transport`, and the parent can
+  catch that too.
 
 ### Performance
 

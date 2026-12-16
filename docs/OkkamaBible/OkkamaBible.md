@@ -20633,14 +20633,28 @@ P`. A worker that
 needs a file gets the path, not the open `File`. It opens the file itself,
 with the authority it was started with.
 
-**A failure comes back as text.** If the action fails, its failure is
-written into the reply as a description, and `await` of the future raises a
-runtime failure with that text. The failure's object stays in the worker.
-`catch e is ParseError` in the parent does not match a `ParseError` thrown
-in a worker. This is the same rule seen from the other side: the error
-object is an identity too. A worker that should report several kinds of
-outcome encodes a tag and payload using the supported scalars, arrays or maps.
-An Okkama enum itself cannot cross this worker boundary.
+**An error comes back as itself.** What the action throws, `await` throws in
+the parent: the same case of the same error enum, with its payload. A handler
+does not need to know where the action ran, so `catch e is ParseError` takes a
+`ParseError` thrown in a worker. This does not contradict the rule above. The
+payload of an error is made of scalars and enums only (Chapter 10), so an
+error is a value, and a value can be copied. Every `await` of the future
+throws the same error.
+
+A worker can also end without an error of the program: the action panics, it
+divides by zero, the process is killed. `await` then throws a `NativeFailure`
+of the domain `core.worker`:
+
+| `code()` | The worker |
+|---|---|
+| `panic` | panicked; `message()` is the panic's text |
+| `runtime` | ended with a runtime failure, such as a division by zero |
+| `exit` | ended without an answer: it was killed, or it exited |
+| `transport` | could not be started, or its answer could not be read |
+
+A panic ends a program because its state can no longer be trusted. A worker's
+panic ends the worker, and the parent shares no state with it, so the parent
+may catch the failure and go on.
 
 **Cancellation kills the worker.** Unlike an async task, a synchronous worker has no suspension points for cooperative cancellation. Cancelling its future kills it; the future settles as `Cancelled` only after the worker has ended. A worker cancelled before starting is never started. Its `defer`s and `destroy`s do not run. If cleanup matters, pass it a deadline and let it finish cooperatively instead.
 

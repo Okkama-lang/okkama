@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1507 — feature/1507 (2026-12-16; on feature/wave-1216, 0.9)
+
+Typed failures of process workers: `worker_wire.rs` writes and reads the reply, `Runtime::run_to_stop` gives the failure
+value of a run. OCS `L08.spawn.worker-failures`, playground `workers/errors.ok`; Bible 21.5.1, OkkamaBook 31.5.1.
+
 ## #1536 — feature/1536 (2026-12-16; on feature/1535, 0.9)
 
 Chained comparisons: the direction check in the parser's `binary`, the meaning in `check/expr.rs::comparison_chain`. OCS

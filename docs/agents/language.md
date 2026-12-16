@@ -736,7 +736,9 @@ main() is int {
 - `spawn Receiver(…).action(…)` starts a call now. An async action becomes a
   task of the run: one scheduler, tasks switch only at `await`. A
   synchronous action runs in a worker process; only scalars, arrays and maps
-  cross.
+  cross. `await` throws the error the worker threw, with its type and payload.
+  A worker that panics, hits a runtime failure or dies throws a `NativeFailure`
+  of the domain `core.worker`, code `panic`, `runtime`, `exit` or `transport`.
 - The other spawn target is a typed bound action value (3.9). An object made
   earlier and shared, such as a batch processor whose loop starts later, is
   spawned that way: `spawn batch.run()` is refused, so bind the action first,

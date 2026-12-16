@@ -2888,6 +2888,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     }
 
     fn worker_spawn_values(&mut self, inner: &'r thir::Expr, ty: Type, span: Span) -> Result<Out> {
+        // A worker that panics or dies fails with a NativeFailure (#1507).
+        self.ctx.object_instance(self.ctx.reg.system.native_failure, Vec::new(), span)?;
         match &inner.kind {
             ExprKind::Call {
                 callee:

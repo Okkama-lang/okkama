@@ -665,14 +665,14 @@ not needed (#292).
 | `failures.rs` | failures, cleanup regions, resource identities and graph walks (`descriptor_flags`: closed-world reachability of `destroy`), failure reports |
 | `intrinsics.rs`, `primitives.rs` | runtime-provided functions; Atomic, Event, Lock, channels, groups |
 | `natives.rs` + `host/` | native providers: `host/mod.rs` classifies each ABI native to a provider (`native_network`, `native_tls`, `native_sqlite`, `native_postgres`, `native_db`, `native_json`, …); `native_origin.rs` bridges the rest to `okkama-runtime-core` (sync, plus terminal promises pumped through `sched::pump`) |
-| `worker.rs`, `worker_process.rs`, `worker_wire.rs`, `worker_emulated.rs` | process workers (OKW2 format, `worker_wire`), child `--worker FILE.spb`; emulated in the same instance without the host or when `Runtime::emulated_workers` (the playground's embedding, #1127) |
+| `worker.rs`, `worker_process.rs`, `worker_wire.rs`, `worker_emulated.rs` | process workers (OKW3 format, `worker_wire`), child `--worker FILE.spb`; emulated in the same instance without the host or when `Runtime::emulated_workers` (the playground's embedding, #1127) |
 
 ### Форматы с явной версией
 
 | Формат | Где записывается | Где читается | Версия |
 |---|---|---|---|
 | SPB (`SPRW` + u16) | `okkama-sparrow::encode`, assembler | `okkama-sparrow::decode`, Sparrow VM | 19 (every new opcode bumps it, #1061; 17 was Champ's) |
-| Кадры process worker (`OKW2`) | `sparrow-core` workers | `sparrow-core` worker reader | OKW2 |
+| Кадры process worker (`OKW3`) | `sparrow-core` workers | `sparrow-core` worker reader | OKW3 |
 | Дамп OIR-2 (`oir 2 high`) | `okkama-compiler/src/ir/print.rs` | только чтение человеком, парсера нет | 2 (#1043) |
 | OCS cases, contracts, profiles, fixtures, adapter protocol/config и run/coverage/gate/diff/mutation reports | `conformance/runner/ocs`, suite files и `tools/write_schemas.py` | OCS runner/validators и consumers | schema/protocol 2 |
 | Ownership census JSON (`schema`) | `tools/ownership/oracle.py` | oracle report consumers | 2 |

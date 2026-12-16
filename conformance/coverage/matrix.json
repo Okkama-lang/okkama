@@ -851,9 +851,11 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L08.spawn.worker-failures",
       "L08.spawn.worker-process"
      ],
      "mandatory_cases": [
+      "L08.spawn.worker-failures",
       "L08.spawn.worker-process"
      ],
      "requirement": "required"
@@ -874,10 +876,12 @@
     },
     "normal": {
      "cases": [
+      "L08.spawn.worker-failures",
       "L08.spawn.worker-process",
       "L08.spawn.worker-rejects-objects.control"
      ],
      "mandatory_cases": [
+      "L08.spawn.worker-failures",
       "L08.spawn.worker-process",
       "L08.spawn.worker-rejects-objects.control"
      ],
@@ -894,7 +898,7 @@
     "docs/OkkamaBible/chapters/en/21-processes.md#21.5.1"
    ],
    "status": "mandatory",
-   "title": "spawn of a synchronous action runs it in an isolated worker; only transferable values cross"
+   "title": "spawn of a synchronous action runs it in an isolated worker; only transferable values cross; await throws what the worker threw"
   },
   {
    "aspects": {
@@ -35315,5 +35319,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "e40480dd3e478246df678dabc2bae81776ff0edfb08ab042fc860e16e96fcdd3"
+ "suite_tree_sha256": "87ebdac60843437c2132945fe6a6e39f355307b4b2ff315aa0033e129d94cf78"
 }
