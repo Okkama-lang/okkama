@@ -49,12 +49,19 @@ opt-level = "s"
 # Gate tests (`cargo test --profile gate`): release optimizations without
 # fat LTO, with parallel code generation to avoid full LTO for each test binary.
 # The gate build step produces fat-LTO release binaries for std and t/ tests.
-# Conformance builds its own debug binary in conformance/adapters/rust/.target;
-# the Wave corpora also use that debug binary.
 [profile.gate]
 inherits = "release"
 lto = "off"
 codegen-units = 16
+
+# #1450: the gate profile with the dev profile's checks (debug assertions: the ownership linearity check, the loan
+# check, the IR verifier; integer overflow). Conformance, the Wave's corpora and its compiler and CLI tests run on it,
+# 3 to 7 times faster than on a debug build. Only the depth of unoptimized frames needs the real debug build: the
+# gate's debug tests.
+[profile.checked]
+inherits = "gate"
+debug-assertions = true
+overflow-checks = true
 
 # Отладочные сборки (тесты, адаптер conformance) запускают JIT Sparrow, и
 # неоптимизированный Cranelift занимает в них большую часть прогона кейса

@@ -1,11 +1,17 @@
 # State (update at the end of every task)
 
-## #1510 — feature/1510 (2026-12-16; on feature/1512, 0.9)
+## #1450 — feature/1450 (2026-12-16; base develop, 0.9)
+
+Faster checks, the owner's four points: `differ.py` fails on a timeout and asks the listed servers once; the cargo
+profile `checked` for conformance, the corpora, GC stress and the Wave's compiler and CLI tests; no separate debug part
+in the Wave; the gate in three parallel parts (`gate.sh --part`). Note: okkama-docs/docs/design/ci-1450.md.
+
+## #1510 — merged 0f9391b8d (2026-12-16; 0.9)
 
 A transaction mode on `SqliteAcquiring` and `SqliteConnector`, kept by `SqliteConnection`. Tests in std/db/sqlite.ok: the
 lock at BEGIN, a refused BEGIN, a cancelled wait, the lease back in the pool.
 
-## #1512 — feature/1512 (2026-12-16; base develop, 0.9)
+## #1512 — merged 0f9391b8d (2026-12-16; 0.9)
 
 `RouteChain` in std/web/routing.ok replaces the `@ExceptionScope` of `WebRouting.routes`; `ExceptionReplies` asks the
 outer scopes. Tests in routing.ok, Bible 24.7.

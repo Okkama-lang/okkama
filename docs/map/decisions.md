@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Programs are checked on an optimized build with the debug checks (#1450, 2026-12-16; owner)
+
+- The `checked` profile (okkama-rs/Cargo.toml) is `gate` with debug assertions and overflow checks. Everything that runs
+  Okkama programs to check them uses it: the conformance adapter (so the Wave, the CI, the gate and a local `ocs run`),
+  the Wave's corpora and GC stress. Every check of ours hangs on `cfg!(debug_assertions)`, so none is lost.
+- Only the depth of unoptimized Rust frames needs the dev profile. CI's "Tests (debug)" and the gate's part `rust-debug`
+  keep it: after the merge, before a nightly or a release is published.
+- The Wave on x64 runs the compiler's and the CLI's tests once, on `checked`; the build without the checks is tested by
+  its arm64 `cli` part and by the CI.
+- `differ.py`: a run that did not end is never "the same". A server goes into `SERVERS` with a URL; it is compared by its
+  answer, output and status after SIGINT.
+- The gate is three jobs, all required. Not done, on purpose: choosing checks by changed files, one shared build, fewer
+  arm64 or tier runs.
+
 ## A folder is imported as one module (#1534, 2026-12-16; owner; only 0.9)
 
 - The law: `"DIR/*"` gives a name exactly as the import of the one file that declares it would. So the import walk

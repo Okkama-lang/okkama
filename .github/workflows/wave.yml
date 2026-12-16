@@ -37,12 +37,13 @@ jobs:
         # Tweed (owner, 2026-11-20): Champ, OIR-2 and its verifier differential are retired (#911).
         # Every crate and every test target, as the release CI's workspace run: a
         # --lib-only wave let integration-test failures through (#466 follow-up).
-        # debug: the dev profile of the crates whose checks are debug-only (the ownership linearity check,
-        # debug_assertions), off in the gate profile; before, only the nightly gate ran them (#1100, #1093).
+        # compiler and cli on x64 run in the checked profile (#1450): the gate profile with debug assertions and
+        # overflow checks, where the ownership linearity check runs (#1100, #1093). cli on arm64 stays in the gate
+        # profile, as every part of the CI on develop, and the nightly gate keeps the real debug build.
         # wasm: Sparrow without its default features (the interpreter and the pure providers) for wasm32, next to the
         # playground compiler's crates and its runtime (sparrow-wasm, #1125) as CI's wasm job builds them, its suite
         # natively, the jit-only and host-only builds clean (#1124), and that suite on i686 too, the 32-bit check (#1131).
-        part: [compiler, sparrow, cli, tier, rest, clippy, debug, wasm]
+        part: [compiler, sparrow, cli, tier, rest, clippy, wasm]
         arch: [""]
         # The JIT has its own code for arm64 (calls, frames, the vendored prologue of #1532): the runtime's suite and
         # the command line, tiered and not, on Linux arm64 too (#1518).
@@ -66,17 +67,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: okkama-rs -> target
-          shared-key: wave-${{ matrix.part }}${{ matrix.arch }}
+          shared-key: wave-${{ matrix.part }}-${{ matrix.arch || 'x64' }}
       - name: Run
         working-directory: okkama-rs
         run: |
           set -euo pipefail
           cargo fetch --locked
           gate="--profile gate --locked"
+          checked="--profile checked --locked"
           case "${{ matrix.part }}" in
-            compiler) cargo test $gate -p okkama-compiler ;;
+            compiler) cargo test $checked --no-fail-fast -p okkama-compiler ;;
             sparrow) cargo test $gate -p okkama-sparrow -p sparrow-core ;;
-            cli) cargo test $gate -p okkama-cli ;;
+            cli)
+              if [ -z "${{ matrix.arch }}" ]; then profile=$checked; else profile=$gate; fi
+              cargo test $profile --no-fail-fast -p okkama-cli ;;
             # The command line and a native extension with Sparrow starting in the interpreter (#1515). Three tests ask
             # for what only the JIT from the start gives: devtrace counters by compiled site, the refusal of a function
             # too large to compile (it now runs interpreted) and the list of helpers compiled code calls.
@@ -95,12 +99,6 @@ jobs:
                 --exclude sparrow-core --exclude okkama-cli ;;
             clippy)
               cargo clippy $gate --workspace --all-targets -- -D warnings ;;
-            # Line tables are enough for a panic's backtrace, and full debug info in some seventy linked
-            # test binaries fills the runner's disk; debug assertions and overflow checks are the dev
-            # profile's (#1100).
-            debug)
-              CARGO_PROFILE_DEV_DEBUG=line-tables-only \
-                cargo test --locked --no-fail-fast -p okkama-compiler -p okkama-cli ;;
             # The interpreter is the only engine without `jit`; the sleeping wait of a build without `host` runs
             # on the JIT (`--features jit`, timer_wait).
             wasm)
@@ -162,10 +160,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             conformance/adapters/rust/.target
-          key: wave-${{ matrix.arch }}ocs-${{ matrix.engine }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
+          key: wave-${{ matrix.arch }}checked-${{ matrix.engine }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
           restore-keys: |
-            wave-${{ matrix.arch }}ocs-${{ matrix.engine }}-
-            wave-${{ matrix.arch }}ocs-
+            wave-${{ matrix.arch }}checked-${{ matrix.engine }}-
+            wave-${{ matrix.arch }}checked-
       - name: Fetch crates
         working-directory: okkama-rs
         run: cargo fetch --locked
@@ -207,7 +205,7 @@ jobs:
       - name: Corpora
         run: |
           mkdir -p out/corpora
-          bin=conformance/adapters/rust/.target/debug/okkama
+          bin=conformance/adapters/rust/.target/checked/okkama
           t="--configs sparrow --okkama $bin"; pipeline=""
           if [ -n "$SPARROW_CORE_INTERPRET" ]; then
             # The interpreter's branch compares its TAP with the JIT's, file by file. GC stress runs in its own
@@ -255,16 +253,9 @@ jobs:
 
   gc-stress:
     # t/ on the interpreter under GC stress (a collection at every safepoint), compared file by file with the
-    # JIT's TAP. It was the longest part of the interpreter's Corpora step (the step took 37 of the wave's 42
-    # minutes, 2026-12-12); in two shards beside the conformance jobs it leaves the critical path.
-    name: GC stress (${{ matrix.shard.name }})
+    # JIT's TAP. A job of its own beside the conformance jobs, off the wave's critical path (2026-12-12).
+    name: GC stress
     if: inputs.suites != 'tests'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - {name: t-gen, paths: t/gen}
-          - {name: t-rest, paths: t/base t/lang t/op t/support}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -279,23 +270,23 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             conformance/adapters/rust/.target
-          key: wave-ocs-sparrow-interp-${{ hashFiles('okkama-rs/Cargo.lock') }}
+          key: wave-checked-sparrow-interp-${{ hashFiles('okkama-rs/Cargo.lock') }}
           restore-keys: |
-            wave-ocs-sparrow-interp-
-            wave-ocs-
-      # The binary the conformance jobs' adapter builds: the debug profile, the workspace's default members.
+            wave-checked-sparrow-interp-
+            wave-checked-
+      # The binary the conformance jobs' adapter builds.
       - name: Build okkama
         working-directory: okkama-rs
         run: |
           cargo fetch --locked
-          CARGO_TARGET_DIR=../conformance/adapters/rust/.target cargo build --quiet --offline
+          CARGO_TARGET_DIR=../conformance/adapters/rust/.target cargo build --quiet --offline --profile checked -p okkama-cli
       - name: t/ under GC stress
         run: |
           python3 tools/t/run.py --configs sparrow,sparrow-interp-gc-stress \
-            --okkama conformance/adapters/rust/.target/debug/okkama --jobs 4 ${{ matrix.shard.paths }} \
+            --okkama conformance/adapters/rust/.target/checked/okkama --jobs 4 \
             | tee gc-stress.txt
           status=${PIPESTATUS[0]}
-          { echo "### t/ under GC stress (${{ matrix.shard.name }})"; echo '```'
+          { echo "### t/ under GC stress"; echo '```'
             sed -n '/^Failures by reason:/,/^$/p' gc-stress.txt | head -40; tail -2 gc-stress.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
 
