@@ -4296,6 +4296,25 @@ every declaration is open (#1005, owner decision).
   accepts an array that is no longer one.
 - Rejected with numbers: the range check as `v ^ (v << 1) < 0` (same instruction count, a bare `loop` 40% slower).
 
+## Small-int versions that make values (#1527, 2026-12-16)
+
+- `map` and `filter` are builder loops after the compiler's inlining. A builder, and an object without a resource
+  identity, is seen by nobody before the call returns, so the restart from the entry stays correct: no exit at the exact
+  instruction is needed for them. `jit/small.rs` says what is admitted (`Admission`): only with a loop, so that start-up
+  code keeps its ahead-of-time compiles.
+- Calls are admitted only when inlined: short leaves of the same kind, a role's behind type tests; any other receiver
+  restarts. A real call inside a small version would need `Entry::Resume(pc)` (a restart at every level of a recursion
+  repeats it exponentially): the second half of #1527.
+- In the small version `word`/`set_word` cross the border (tag, check and untag), `get`/`set`/`raw_word` stay inside.
+  References have stack maps once the function can reach a safepoint; the arguments for the restart too.
+- A builder's length, capacity and buffer live in variables (`KeptBuilder`): a length written and read back through memory
+  made every push wait for the one before (map 1.98 → 1.21 ns at the same instruction count). Only for elements without
+  pointers, because the collector reads the length in the cell, and only when the builder is used linearly.
+- Restarts in the middle are counted (`General::restarts`); after 64 the small version of a loop leaves at its entry. A late
+  big int cost +40% on every call before, now about +14% (0.07 -> 0.08 s).
+- The tier still compiles at the first call only loops of plain instructions (`small_loop`); the others start interpreted.
+- `SPARROW_CORE_SMALL_VALUES=0` turns all of this off.
+
 ## Role methods inlined behind a type test (#1528, 2026-12-16)
 
 - A `call.role` inlines its implementers' methods, each behind a compare of the receiver's descriptor, when there are at

@@ -36,8 +36,18 @@ Apple M2 Max, macOS 27.2.1, Go 1.26.1, plain release builds, nanoseconds per ste
 | role call (`role`) | 1.60 | 4.62 | 4.58 | 2.9× | 23.4, 127.0, 125.4 |
 | 1M small objects (`alloc`) | 20.76 | 8.06 | 8.01 | 0.4× | 930.7, 217.6, 210.3 |
 
-After #1528 (short role methods inlined in loops) the role call takes 3.42 ns and 98.0 instructions, 2.1× Go; the
-other kernels are as above.
+### After #1528 and #1527
+
+#1528 inlines short role methods in loops. #1527 keeps ints bare in loops that fill arrays, make objects or call short methods.
+The same machine, best of 15, measured together. The other kernels are as above.
+
+| Kernel | Go | #1528 | #1527 | #1527 / Go | instructions: Go, #1528, #1527 |
+|---|---:|---:|---:|---:|---|
+| `map` (`map`) | 0.69 | 2.48 | 1.20 | 1.7× | 12.3, 72.8, 36.3 |
+| `filter` (`filter`) | 1.60 | 2.58 | 1.34 | 0.8× | 27.9, 75.7, 37.2 |
+| map → filter → reduce (`chain`) | 2.53 | 7.07 | 2.91 | 1.2× | 43.2, 162.0, 79.9 |
+| role call (`role`) | 1.57 | 3.39 | 1.83 | 1.2× | 23.4, 98.3, 50.3 |
+| 1M small objects (`alloc`) | 20.02 | 7.86 | 6.26 | 0.3× | 932.3, 210.4, 143.4 |
 
 The instruction counts take in process start, spread over all steps. Go's ints wrap silently at 64 bits; Okkama's grow, so one
 check per new number stays.
