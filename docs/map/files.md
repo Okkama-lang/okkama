@@ -137,7 +137,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/packets.rs` 348 — Kept packets (#1250, design by Fable): a graph a region close keeps travels on as one unit with one owner.
 - `sparrow-core/src/tasks.rs` 1439 — Stackless async: the heap frame of an async call is also its Future.
 
-## sparrow — 88 files, 49075 lines
+## sparrow — 88 files, 49074 lines
 
 - `sparrow-core/src/budget.rs` 481 — Execution budgets (hardening H-04): steps, memory, output and external
 - `sparrow-core/src/cbor.rs` 822 — CBOR (RFC 8949, #1082): the data model, a decoder bounded against hostile input, the preferred and the core
@@ -202,7 +202,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `sparrow-core/src/host/native_origin.rs` 230 — Synchronous natives that no core provider implements yet, run by the
 - `sparrow-core/src/host/native_postgres.rs` 162 — `runtime/postgres`: the DataRow messages of one result portion, in the
 - `sparrow-core/src/host/native_process.rs` 773 — Process ABI is a thin typed owner around Tokio children and OS pipes.
-- `sparrow-core/src/host/native_regex.rs` 1299 — Regex policy bridge: pinned Unicode, the first match from the left with its ways tried in their order
+- `sparrow-core/src/host/native_regex.rs` 1298 — Regex policy bridge: pinned Unicode, the first match from the left with its ways tried in their order
 - `sparrow-core/src/host/native_root.rs` 441 — Descriptor-relative rooted access. No child operation reconstructs an ambient
 - `sparrow-core/src/host/native_secret.rs` 87 — Explicitly closed native secrets, also wiped when their arena entry is swept.
 - `sparrow-core/src/host/native_sqlite.rs` 3201 — `runtime/database` SQLite provider on rusqlite with bundled SQLite. Each

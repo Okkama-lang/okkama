@@ -40,9 +40,9 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
   alternative first to prefer it. **Breaking:** it was the longest one. An entire match still tries every way.
 - Regexes have lazy quantifiers (`*?`, `+?`, `??`, `{m,n}?`) and the word boundaries `\b` and `\B` (#1546).
 - In a regex a backslash before any ASCII punctuation is that character (`\/`, `\"`, `\#`), as in Perl (#1546).
-- Regexes are 8 to 300 times faster: 40,000 pairs out of one text take 15 ms instead of 0.8 s, 40,000 checks of short
-  texts 4 ms instead of 53. A text may have any length (the limit was 1,048,576 characters). No pattern can hang a
-  program, as before (#1546).
+- Regexes are 10 to 700 times faster: a walk over 40,000 pairs of one text takes 27 ms instead of 0.8 s, `replaced` over
+  40,000 gaps 1 ms instead of 0.76 s, 40,000 checks of short texts 4 ms instead of 53. A text may have any length (the
+  limit was 1,048,576 characters). No pattern can hang a program, as before (#1546).
 
 ### Tools
 

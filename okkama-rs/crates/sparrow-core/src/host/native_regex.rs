@@ -731,9 +731,8 @@ impl Heap {
     fn regex_invoke(&mut self, native: Native, args: &[Slot]) -> Result<Slot, ProviderError> {
         let invalid = |text| invalid_input(native, text);
         let kind = || Error("wrong native regex handle kind".into());
-        let operation = native.name();
-        match operation {
-            "regex_state_create" => {
+        match native {
+            Native::RegexRegexStateCreate => {
                 let mut flags = [false; 5];
                 for code in self.elements(args[1])? {
                     let index = self
@@ -749,15 +748,15 @@ impl Heap {
                 };
                 Ok(self.regex_new(RegexHandle::Pattern(Rc::new(state)))?)
             }
-            "regex_state_prepare" | "regex_state_valid" | "regex_state_group_count" | "regex_state_group_names" => {
+            Native::RegexRegexStatePrepare | Native::RegexRegexStateValid | Native::RegexRegexStateGroupCount | Native::RegexRegexStateGroupNames => {
                 let RegexHandle::Pattern(state) = self.regex(args[0])? else {
                     return Err(kind().into());
                 };
                 let prepared = state.prepare();
-                if operation == "regex_state_valid" {
+                if native == Native::RegexRegexStateValid {
                     return Ok(Slot::boolean(prepared.status == 0));
                 }
-                if operation == "regex_state_prepare" {
+                if native == Native::RegexRegexStatePrepare {
                     return Ok(self.regex_map(
                         [
                             ("status", prepared.status),
@@ -773,7 +772,7 @@ impl Heap {
                 else {
                     return Err(invalid("Regex pattern is not valid"));
                 };
-                if operation == "regex_state_group_count" {
+                if native == Native::RegexRegexStateGroupCount {
                     Ok(Slot::small(program.capture_count as i64))
                 } else {
                     Ok(self.regex_map(
@@ -784,7 +783,7 @@ impl Heap {
                     )?)
                 }
             }
-            "regex_state_test" => {
+            Native::RegexRegexStateTest => {
                 let RegexHandle::Pattern(state) = self.regex(args[0])? else {
                     return Err(kind().into());
                 };
@@ -797,19 +796,19 @@ impl Heap {
                 let found = program.machine.search(&program.rules, text, 0, Place::Anywhere, None);
                 Ok(Slot::boolean(found.is_some()))
             }
-            "regex_literal_test" => {
+            Native::RegexRegexLiteralTest => {
                 let program = self.regex_literal(native, args[0], args[1])?;
                 let text = self.text(args[2])?.as_bytes();
                 let found = program.machine.search(&program.rules, text, 0, Place::Anywhere, None);
                 Ok(Slot::boolean(found.is_some()))
             }
-            "regex_literal_query" => {
+            Native::RegexRegexLiteralQuery => {
                 let program = self.regex_literal(native, args[0], args[1])?;
                 let length = self.text(args[2])?.len();
                 let found = Ok(self.regex_search(&program, args[2], (0, length, 0), 0, Place::Anywhere));
                 Ok(self.regex_new(RegexHandle::Query(Rc::new(Query { found })))?)
             }
-            "regex_literal_replaced" => {
+            Native::RegexRegexLiteralReplaced => {
                 let program = self.regex_literal(native, args[0], args[1])?;
                 let pieces = replacement_pieces(self.text(args[2])?)
                     .filter(|pieces| pieces.iter().all(|piece| !matches!(piece, Err(group) if *group > program.capture_count)))
@@ -820,14 +819,14 @@ impl Heap {
                     None => Ok(args[4]),
                 }
             }
-            "regex_query_group" | "regex_query_text" => {
+            Native::RegexRegexQueryGroup | Native::RegexRegexQueryText => {
                 let RegexHandle::Query(query) = self.regex(args[0])? else {
                     return Err(kind().into());
                 };
                 let found = query.found.as_ref().map_err(|refusal| refused(native, *refusal))?;
                 let index = self.regex_offset(args[1])?.ok_or_else(|| invalid("Missing regex capture"))?;
                 let group = found.as_ref().filter(|found| found.bytes.get(index).is_some_and(|bounds| bounds.0 >= 0));
-                if operation == "regex_query_group" {
+                if native == Native::RegexRegexQueryGroup {
                     return Ok(Slot::boolean(group.is_some()));
                 }
                 match group {
@@ -836,11 +835,11 @@ impl Heap {
                 }
             }
             // A query takes its range for the whole text; `regex_query_continue` goes on in it from a position.
-            "regex_query_create" | "regex_query_continue" => {
+            Native::RegexRegexQueryCreate | Native::RegexRegexQueryContinue => {
                 let RegexHandle::Pattern(pattern) = self.regex(args[0])? else {
                     return Err(kind().into());
                 };
-                let (place, from) = if operation == "regex_query_continue" {
+                let (place, from) = if native == Native::RegexRegexQueryContinue {
                     (Place::Anywhere, args[4])
                 } else {
                     let place = match self.int64(args[4])? {
@@ -860,12 +859,12 @@ impl Heap {
                 };
                 Ok(self.regex_new(RegexHandle::Query(Rc::new(Query { found })))?)
             }
-            "regex_query_found" | "regex_query_match" => {
+            Native::RegexRegexQueryFound | Native::RegexRegexQueryMatch => {
                 let RegexHandle::Query(query) = self.regex(args[0])? else {
                     return Err(kind().into());
                 };
                 let found = query.found.as_ref().map_err(|refusal| refused(native, *refusal))?;
-                if operation == "regex_query_found" {
+                if native == Native::RegexRegexQueryFound {
                     return Ok(Slot::boolean(found.is_some()));
                 }
                 let Some(found) = found else {
@@ -873,19 +872,19 @@ impl Heap {
                 };
                 Ok(self.regex_new(RegexHandle::Match(Rc::clone(found)))?)
             }
-            "regex_match_capture_count"
-            | "regex_match_capture_name"
-            | "regex_match_capture_start"
-            | "regex_match_capture_end"
-            | "regex_match_capture_text"
-            | "regex_match_capture_index" => {
+            Native::RegexRegexMatchCaptureCount
+            | Native::RegexRegexMatchCaptureName
+            | Native::RegexRegexMatchCaptureStart
+            | Native::RegexRegexMatchCaptureEnd
+            | Native::RegexRegexMatchCaptureText
+            | Native::RegexRegexMatchCaptureIndex => {
                 let RegexHandle::Match(found) = self.regex(args[0])? else {
                     return Err(kind().into());
                 };
-                if operation == "regex_match_capture_count" {
+                if native == Native::RegexRegexMatchCaptureCount {
                     return Ok(Slot::small(found.spans.len() as i64 - 1));
                 }
-                if operation == "regex_match_capture_index" {
+                if native == Native::RegexRegexMatchCaptureIndex {
                     return Ok(Slot::small(
                         found
                             .program
@@ -899,13 +898,13 @@ impl Heap {
                     .and_then(|n| usize::try_from(n).ok())
                     .filter(|n| *n < found.spans.len())
                     .ok_or_else(|| invalid("Missing regex capture"))?;
-                if operation == "regex_match_capture_start" {
+                if native == Native::RegexRegexMatchCaptureStart {
                     return Ok(Slot::small(found.spans[index].0));
                 }
-                if operation == "regex_match_capture_end" {
+                if native == Native::RegexRegexMatchCaptureEnd {
                     return Ok(Slot::small(found.spans[index].1));
                 }
-                if operation == "regex_match_capture_text" {
+                if native == Native::RegexRegexMatchCaptureText {
                     return self.regex_group_text(native, &found, index, args[2]);
                 }
                 Ok(self.allocate_text(
@@ -918,7 +917,7 @@ impl Heap {
                         .into(),
                 )?)
             }
-            "regex_replacement_state" => {
+            Native::RegexRegexReplacementState => {
                 let template = self.text(args[0])?.into();
                 Ok(
                     self.regex_new(RegexHandle::Replacement(Rc::new(Replacement {
@@ -927,13 +926,13 @@ impl Heap {
                     })))?,
                 )
             }
-            "regex_replacement_prepare" | "regex_replacement_tokens" => {
+            Native::RegexRegexReplacementPrepare | Native::RegexRegexReplacementTokens => {
                 let RegexHandle::Replacement(state) = self.regex(args[0])? else {
                     return Err(kind().into());
                 };
                 let prepared = prepare_replacement(&state);
                 let (status, offset, tokens) = (prepared.0, prepared.1, &prepared.2);
-                if operation == "regex_replacement_prepare" {
+                if native == Native::RegexRegexReplacementPrepare {
                     return Ok(
                         self.regex_map([("status".into(), status), ("offset".into(), offset)])?
                     );
@@ -948,21 +947,21 @@ impl Heap {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(self.allocate_array(values)?)
             }
-            "regex_escape" => Ok(self.allocate_text(escape(self.text(args[0])?))?),
-            "regex_substitution_state" => {
+            Native::RegexRegexEscape => Ok(self.allocate_text(escape(self.text(args[0])?))?),
+            Native::RegexRegexSubstitutionState => {
                 Ok(self.regex_new(RegexHandle::Substitution(Rc::new(Substitution::default())))?)
             }
-            "regex_substitution_ready"
-            | "regex_substitution_store"
-            | "regex_substitution_string"
-            | "regex_substitution_amount" => {
+            Native::RegexRegexSubstitutionReady
+            | Native::RegexRegexSubstitutionStore
+            | Native::RegexRegexSubstitutionString
+            | Native::RegexRegexSubstitutionAmount => {
                 let RegexHandle::Substitution(state) = self.regex(args[0])? else {
                     return Err(kind().into());
                 };
-                if operation == "regex_substitution_ready" {
+                if native == Native::RegexRegexSubstitutionReady {
                     return Ok(Slot::boolean(state.stored.borrow().is_some()));
                 }
-                if operation == "regex_substitution_store" {
+                if native == Native::RegexRegexSubstitutionStore {
                     *state.stored.borrow_mut() =
                         Some((self.text(args[1])?.into(), self.regex_int(args[2])?));
                     return Ok(Slot::boolean(true));
@@ -971,7 +970,7 @@ impl Heap {
                 let Some((text, amount)) = stored.as_ref() else {
                     return Err(invalid("Regex substitution is not ready"));
                 };
-                if operation == "regex_substitution_string" {
+                if native == Native::RegexRegexSubstitutionString {
                     Ok(self.allocate_text(text.clone())?)
                 } else {
                     Ok(self.allocate(amount.clone())?)

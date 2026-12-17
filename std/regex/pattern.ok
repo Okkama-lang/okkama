@@ -7,7 +7,8 @@ import "runtime/regex" take RegexQueryState, regex_query_create, regex_query_con
     regex_query_found, regex_query_match;
 
 import "runtime/regex" take RegexState, regex_state_create, regex_state_prepare,
-    regex_state_group_count, regex_state_group_names, regex_state_valid, regex_state_test;
+    regex_state_group_count, regex_state_group_names, regex_state_valid, regex_state_test,
+    regex_literal_replaced;
 
 // Okkama Regex Dialect 1 is a locale-independent regular-language dialect
 // matched in time linear in the text: no pattern can hang a program. It
@@ -80,12 +81,14 @@ enum RegexLimit = (expression_size, nesting, groups, states);
 object Regex {
     has source is string;
     has selected_flags is @RegexFlag;
+    has codes is @int;
     has state is RegexState;
 
     // Compiles expression; InvalidRegex says where it is wrong.
     Regex(expression is string) {
         source = expression;
         selected_flags = [];
+        codes = [];
         state = regex_state_create(expression, []);
     }
 
@@ -93,7 +96,7 @@ object Regex {
     Regex(expression is string, flags is @RegexFlag) {
         source = expression;
         selected_flags = flags;
-        let codes is @int = flags.map() -> flag {
+        let numbers is @int = flags.map() -> flag {
             match flag {
                 case RegexFlag.ascii {
                     0;
@@ -112,7 +115,8 @@ object Regex {
                 }
             }
         };
-        state = regex_state_create(expression, codes);
+        codes = numbers;
+        state = regex_state_create(expression, numbers);
     }
 
     // The expression and flags it was made from.
@@ -161,7 +165,11 @@ object Regex {
     // not expanded: RegexSubstitution with ExpandedRegexReplacement reads $1
     // and ${name}.
     replaced(origin is string, by is string) is string {
-        self.parts(origin).join(by);
+        self.prepare();
+        let flags = codes.reduce(0) -> bits, code {
+            bits | (1 << code);
+        };
+        regex_literal_replaced(source, flags, by.split("$").join("$$"), true, origin);
     }
 
     // The text between the matches, as RegexParts splits it: empty leading,
@@ -409,8 +417,15 @@ object RegexQueryObservation {
                 selected::Bounds::end,
                 source.length()
             );
-        pattern.group_count();
-        regex_query_found(query);
+        once let answer is bool = try {
+            regex_query_found(query);
+        }
+        catch failure is NativeFailure {
+            // An invalid pattern says where it is wrong.
+            pattern.group_count();
+            throw failure;
+        };
+        answer;
     }
 
     // The match; NoRegexMatch when there is none.
@@ -713,4 +728,22 @@ test "an observation is the prepared query: found() tells, match() gives or refu
     test.throws(NoRegexMatch) {
         missed.match();
     };
+}
+
+test "replaced takes its text literally and keeps the flags" {
+    test.is(Regex("b+").replaced(origin: "abbcb", by: "$0$$1${x}"), "a$0$$1${x}c$0$$1${x}");
+    test.is(Regex("B", [RegexFlag.ignore_case, RegexFlag.ignore_case]).replaced("abc", "-"), "a-c");
+    test.is(Regex("^.", [RegexFlag.multiline, RegexFlag.dot_all]).replaced("a\nb", "-"), "-\n-");
+    test.is(Regex("x*").replaced("aя", "-"), "-a-я-");
+    test.is(Regex("x").replaced("abc", "-"), "abc");
+    let broken = "(";
+    test.is(
+        try {
+            Regex(broken).replaced("abc", "-");
+        }
+        catch InvalidRegex.located(offset, message) {
+            message;
+        },
+        "invalid regex expression"
+    );
 }

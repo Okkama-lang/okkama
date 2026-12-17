@@ -335,8 +335,7 @@ hidden object RegexMatchCursor does Cursor<RegexMatching> {
     // A walk asks a position several times: its answer and its match are
     // fetched from the runtime once (#943).
     hidden present() is bool {
-        once let answer is bool = self.observed().found();
-        answer;
+        self.observed().found();
     }
 
     hidden current() is RegexMatching {
