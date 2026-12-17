@@ -10,6 +10,9 @@ the session's memory; older rulings live in the commits and tickets named.
   `lower()`, `upper()`, regex `i`, host names and X.509 names. Compared over every scalar value: four older letters get
   capitals (U+0277, U+027C, U+AB4B, U+AB4C), the rest is new characters, White_Space is the same. Properties, `\p{…}`, clusters
   and widths keep their own 17.0.
+- The A/B of bench/micro (68 cells of the language, two layouts, three stack depths, cloud runners): geomean +0.04% on arm64, +0.17% on
+  x86-64. `rat` cells lost up to 12% because `cvt` copied a `Type` and LLVM 23 no longer inlines the copy; `cvt` copies none
+  now (`ops::Scalar`), and the cells are 4 to 8% faster than before. `map-index` keeps +7% on arm64 only (1.4 ns).
 - So `rust-version` of the workspace is 1.100: an older Rust would build a program with other letters. The SDK crates keep 1.97.
 - With the pin goes `tools/third-party/texts/rust-std-COPYRIGHT-library.html`: copy it from the toolchain, or
   `notices.py --check` fails the packages.
