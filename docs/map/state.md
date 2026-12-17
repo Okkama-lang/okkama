@@ -6,6 +6,11 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). #1546 (regexes)
 is in.
 
+## #1537 — the walk of a deep stack asks for memory ahead (2026-12-17; 0.11)
+
+`Jit::frame_roots` prefetches eight frames up by the distance of the last two. `http2-receiving-bodies`, N = 10⁶, M2 Max: 330 → 180 ms
+with the tier, 171 → 173 without (its frame size was already a lucky one). Not done: a watermark over unchanged frames.
+
 ## #1172 — Rust 1.100.1 (2026-12-17; 0.11)
 
 Pins: `tools/release-toolchain.txt`, `rust-version`, `tools/docker/Dockerfile`. The version of letter case is tested in

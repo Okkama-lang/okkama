@@ -556,9 +556,14 @@ impl Jit {
         // resolved to spares the two binary searches per frame (#917: deep, ~100 000 frames per collection).
         const NOT_CODE: u32 = u32::MAX;
         const NO_MAP: u32 = u32::MAX - 1;
+        const FRAMES_AHEAD: u64 = 8;
         let mut cache = [(0u64, 0u32); 64];
         while frame != 0 && frame != entry {
             let (caller, ret) = unsafe { (*(frame as *const u64), *((frame + 8) as *const u64)) };
+            // Recursion has one distance between frames: ask for the memory some frames up before the walk is there
+            // (#1537). Past the caches the processor guesses only some distances by itself, and a frame cost up to 5
+            // times more at the others.
+            prefetch(caller.wrapping_add(caller.wrapping_sub(frame).wrapping_mul(FRAMES_AHEAD)));
             let slot = &mut cache[((ret >> 2) & 63) as usize];
             let resolved = if slot.0 == ret && ret != 0 {
                 slot.1
@@ -602,6 +607,23 @@ impl Jit {
         signature.returns.push(AbiParam::new(types::I64));
         signature
     }
+}
+
+/// Ask the processor for the memory at `address`: a hint, which no address makes fail.
+#[inline(always)]
+fn prefetch(address: u64) {
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: `prfm` reads nothing a program can see and never faults.
+    unsafe {
+        std::arch::asm!("prfm pldl1keep, [{}]", in(reg) address, options(nostack, preserves_flags, readonly));
+    }
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: as above, `prefetcht0`.
+    unsafe {
+        std::arch::x86_64::_mm_prefetch::<{ std::arch::x86_64::_MM_HINT_T0 }>(address as *const i8);
+    }
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "x86_64")))]
+    let _ = address;
 }
 
 /// Call compiled code with the context and `words` as parameters: up to 8
