@@ -34,6 +34,8 @@ RUNTIME_CRATES = ["sparrow-core", "okkama-runtime-core", "okkama-cli"]
 # without a std caller (#1020): db/sqlite reads through the db_* cells today.
 LEGACY_SQLITE = "legacy SQLite execution path, kept (#1020)"
 DB_CAPTURE = "db_capture protocol, kept with the legacy SQLite path (#1020)"
+# What the compiler makes of `text =~ m/…/` (analysis/check/regex.rs).
+REGEX_LITERAL = "called by the code of a regex literal (#1546)"
 KEPT = {
     ("runtime/database", "sqlite_execution"): LEGACY_SQLITE,
     ("runtime/database", "sqlite_prepared_execution"): LEGACY_SQLITE,
@@ -48,6 +50,10 @@ KEPT = {
     ("runtime/db", "db_capture_emit"): DB_CAPTURE,
     ("runtime/db", "db_capture_publish"): DB_CAPTURE,
     ("runtime/db", "db_capture_value"): DB_CAPTURE,
+    ("runtime/regex", "regex_literal_query"): REGEX_LITERAL,
+    ("runtime/regex", "regex_literal_test"): REGEX_LITERAL,
+    ("runtime/regex", "regex_query_group"): REGEX_LITERAL,
+    ("runtime/regex", "regex_query_text"): REGEX_LITERAL,
 }
 
 DECLARATION = re.compile(r"\bnative\s+(?:async\s+)?(?!object\b)([a-z_0-9]+)\s*\((.*?)\)", re.S)

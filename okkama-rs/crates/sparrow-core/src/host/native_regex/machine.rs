@@ -187,7 +187,7 @@ enum Begin {
     Anywhere,
     /// Only at the beginning of the text.
     Text,
-    Literal(memchr::memmem::Finder<'static>),
+    Literal(Box<memchr::memmem::Finder<'static>>),
     One(u8),
     Two(u8, u8),
     Three(u8, u8, u8),
@@ -500,7 +500,7 @@ impl Machine {
             }
         }
         if literal.len() > 1 {
-            return Begin::Literal(memchr::memmem::Finder::new(&literal).into_owned());
+            return Begin::Literal(Box::new(memchr::memmem::Finder::new(&literal).into_owned()));
         }
         let firsts = self.firsts(self.start, None);
         if firsts.ends || firsts.guarded {

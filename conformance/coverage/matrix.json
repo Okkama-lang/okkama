@@ -3130,6 +3130,126 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.regex.optional-groups"
+     ],
+     "mandatory_cases": [
+      "L03.regex.optional-groups"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.regex.groups-are-variables"
+     ],
+     "mandatory_cases": [
+      "L03.regex.groups-are-variables"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.regex.group-in-else",
+      "L03.regex.group-name-taken",
+      "L03.regex.group-under-or",
+      "L03.regex.several-unnamed-groups",
+      "L03.regex.text-as-condition"
+     ],
+     "mandatory_cases": [
+      "L03.regex.group-in-else",
+      "L03.regex.group-name-taken",
+      "L03.regex.group-under-or",
+      "L03.regex.several-unnamed-groups",
+      "L03.regex.text-as-condition"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.regex.group-in-else.control",
+      "L03.regex.group-name-taken.control",
+      "L03.regex.group-under-or.control",
+      "L03.regex.match-types",
+      "L03.regex.several-unnamed-groups.control",
+      "L03.regex.text-as-condition.control"
+     ],
+     "mandatory_cases": [
+      "L03.regex.group-in-else.control",
+      "L03.regex.group-name-taken.control",
+      "L03.regex.group-under-or.control",
+      "L03.regex.match-types",
+      "L03.regex.several-unnamed-groups.control",
+      "L03.regex.text-as-condition.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.REGEX-MATCH",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+   ],
+   "status": "mandatory",
+   "title": "The pattern gives the type of a match, and its groups are variables where the match is certain"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.regex.replace-edges"
+     ],
+     "mandatory_cases": [
+      "L03.regex.replace-edges"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: an expression of type string like any other"
+    },
+    "invalid": {
+     "cases": [
+      "L03.regex.replace-unknown-group",
+      "L03.regex.replace-unused"
+     ],
+     "mandatory_cases": [
+      "L03.regex.replace-unknown-group",
+      "L03.regex.replace-unused"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.regex.replace",
+      "L03.regex.replace-unknown-group.control",
+      "L03.regex.replace-unused.control"
+     ],
+     "mandatory_cases": [
+      "L03.regex.replace",
+      "L03.regex.replace-unknown-group.control",
+      "L03.regex.replace-unused.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.REGEX-REPLACE",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+   ],
+   "status": "mandatory",
+   "title": "text =~ s/\u2026/\u2026/ returns the string with the first or every match replaced"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.return.from-functional-block",
       "L03.return.postfix-if"
      ],
@@ -6666,6 +6786,66 @@
    ],
    "status": "mandatory",
    "title": "Operator precedence and associativity as specified by the grammar"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L01.gram.regex.division-and-verbose"
+     ],
+     "mandatory_cases": [
+      "L01.gram.regex.division-and-verbose"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: a lexical form; what a match means is CTRL.REGEX-MATCH and CTRL.REGEX-REPLACE"
+    },
+    "invalid": {
+     "cases": [
+      "L01.gram.regex.lookahead",
+      "L01.gram.regex.malformed",
+      "L01.gram.regex.no-command",
+      "L01.gram.regex.unknown-flag"
+     ],
+     "mandatory_cases": [
+      "L01.gram.regex.lookahead",
+      "L01.gram.regex.malformed",
+      "L01.gram.regex.no-command",
+      "L01.gram.regex.unknown-flag"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L01.gram.regex.forms",
+      "L01.gram.regex.lookahead.control",
+      "L01.gram.regex.malformed.control",
+      "L01.gram.regex.no-command.control",
+      "L01.gram.regex.unknown-flag.control"
+     ],
+     "mandatory_cases": [
+      "L01.gram.regex.forms",
+      "L01.gram.regex.lookahead.control",
+      "L01.gram.regex.malformed.control",
+      "L01.gram.regex.no-command.control",
+      "L01.gram.regex.unknown-flag.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "GRAM.REGEX",
+   "discrepancies": [],
+   "family": "Grammar",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+   ],
+   "status": "mandatory",
+   "title": "m/\u2026/, s/\u2026/\u2026/ and qr/\u2026/ are read with their delimiters, flags and escapes, and a malformed one is refused"
   },
   {
    "aspects": {
@@ -35469,5 +35649,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "7a0de397ac0719dcfd7a6c93a8f52122dded40ad97f0abf6c6bbf9b421ad2228"
+ "suite_tree_sha256": "c565e108ecddff6e3bcbe6c20290d0b0e55ff16ef4b059e3489b297454e08901"
 }
