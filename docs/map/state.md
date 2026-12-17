@@ -3,8 +3,10 @@
 ## Release 0.10.0 — release/0100 (2026-12-17; cut from develop af36b75e4)
 
 0.8.4 is skipped (owner): release/084 stays in reserve, its fixes #1522, #1538, #1540, #1542 are in develop. Done here:
-version, CHANGELOG, the books. Left: micro A/B against v0.8.3 in Linux, the gate, the PR into `main`; the tag waits for
-the owner's word. After it: image, `main` into develop, develop becomes 0.11.0-dev.
+version, CHANGELOG, the books, the micro A/B against v0.8.3 in Linux (two cells +23%: the stack depth, not the code,
+#1549). PR #1548 into `main`; left: its checks and the Fuzz run, the release report, the merge and the tag (the owner's
+go-ahead is given). After it: image, `main` into develop, develop becomes 0.11.0-dev. The calendar of the next releases is
+in LLM-GUIDE §10.
 
 ## #1453 — merged af36b75e4 (2026-12-17; 0.9)
 

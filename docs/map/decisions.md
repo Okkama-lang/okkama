@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A stable release on the first Sunday of every month (owner, 2026-12-17)
+
+- 0.12.0 on 2027-01-03, 0.14.0 on 2027-02-07, and so on; 0.10.0 is the exception. The date is fixed and the contents
+  are not; the release branch is cut a week before and takes only fixes; a patch is released on any day; a month may be
+  skipped. Table and rules: LLM-GUIDE §10.
+
+## A micro cell can be 20% slower only because of the stack depth (#1549, 2026-12-17)
+
+- `int-big` and `string-rest` were 23% slower in the A/B 0.8.3 → 0.10.0 with the tier on, and only in Linux. The machine
+  code is the same. In `int-big` a three-word struct crosses a page boundary of the VM thread's stack, and reading it
+  back right after the store is slow. Without the tier, and in 0.8.3, the same times appear at other call depths.
+- So this is not a regression and does not hold the release. The benchmark gets a stack shift in 0.11. Before blaming
+  code for such a cell, sweep the call depth.
+
 ## 0.10.0 without 0.8.4; regexes in the language come in 0.11 (owner, 2026-12-17)
 
 - 0.8.4 is not released: everything in it is in 0.10.0.

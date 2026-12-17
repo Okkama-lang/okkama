@@ -825,6 +825,24 @@ minor is unstable, and a patch is a fix:
 - **The devil books follow the stable line.** They are re-synced when a stable
   release changes the code they describe.
 
+Calendar (owner, 2026-12-17). A new stable minor is released on the first Sunday
+of every month; 0.10.0 is the exception:
+
+| version | release branch is cut (freeze) | release |
+|---|---|---|
+| 0.12.0 | 2026-12-27 | 2027-01-03 |
+| 0.14.0 | 2027-01-31 | 2027-02-07 |
+| 0.16.0 | 2027-02-28 | 2027-03-07 |
+| 0.18.0 | 2027-03-28 | 2027-04-04 |
+
+- The date is fixed, the contents are not: a feature that is not ready moves to
+  the next release.
+- The release branch is cut from `develop` one week before. After that it takes
+  only fixes and checks.
+- A patch with fixes (0.10.1…) is released on any day.
+- A month may be skipped: there is nothing to release, something is red, or the
+  owner needs a rest.
+
 Steps:
 
 1. `git checkout main && git pull && git checkout -b release/0XY`; feature
