@@ -3,16 +3,18 @@
 ## develop is 0.11.0-dev (2026-12-17)
 
 0.10.0 is merged into `main` (PR #1548, 5ecfab008) and tagged v0.10.0; `main` is merged back here. The work of 0.11 is the
-GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). First #1546
-(regexes): the sketch is approved, see decisions.md.
+GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). #1546 (regexes)
+is in.
 
-## #1546, #1560 — feature/1546 (2026-12-17; 0.11), in work
+## #1546, #1560, #1562 — regexes in the language (2026-12-17; 0.11)
 
 Done: the engine (`host/native_regex/machine.rs`, dialect in `regex_dialect.rs`) and the syntax with its errors:
 `syntax/regex.rs` (a literal and its refusals), `syntax/regex/explain.rs` (texts), `analysis/check/regex.rs` (types, groups),
 `analysis/check/regex/habits.rs` (habits of other languages). `Error.fix` and `ide::Diagnostic.fix` carry a replacement;
 `okkama lsp` gives it as a quick fix. Tests: `tests/regex_literals.rs`, `t/lang/regex.ok`, cases `gram.regex.*` and
-`regex.*`. Next: the VS Code grammar, the playground, the Book, std comments, speed against Perl.
+`regex.*`. The extension is 0.14.0 (grammar `#regexes`).
+Against Perl: six of eight programs are faster, one group is 1.5 times slower, a walk by `g` 4 times (#1561). The site
+(colours, a fix button) is #1563. Later: regexes in `case`, `text =~ pattern`, lookahead.
 
 ## #1558 — feature/1558 (2026-12-17; 0.11)
 

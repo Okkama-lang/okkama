@@ -7,6 +7,10 @@ import "regex/range" take RegexRange;
 import "regex/match" take RegexCapture, RegexMatch, RegexMatching, RegexMaybeValue,
     UnmatchedRegexCapture, MissingRegexGroup;
 
+// The language has the everyday forms: `text =~ m/…/` and, for every match,
+// `for text =~ m/…/g -> found { … }`. These objects take a Regex, a range and
+// the kind of search.
+//
 // Mandatory searches are matches themselves: read them directly.
 // Work is lazy and memoized by an opaque query state on the first observation.
 //

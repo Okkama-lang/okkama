@@ -1,6 +1,7 @@
 module regex/replace v1.0.0;
 
-// Matches of a pattern replaced in a text.
+// Matches of a pattern replaced in a text. For a pattern that the program knows
+// `text =~ s/…/…/` says it shorter.
 //
 //     RegexSubstitution(origin: text, regex: Regex("\\s+"), replacing: LiteralRegexReplacement(" ")).string();
 //     let swapped = RegexSubstitution(

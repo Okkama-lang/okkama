@@ -10,6 +10,10 @@ import "runtime/regex" take RegexState, regex_state_create, regex_state_prepare,
     regex_state_group_count, regex_state_group_names, regex_state_valid, regex_state_test,
     regex_literal_replaced;
 
+// A regex that the program knows is a literal of the language (#1546):
+// `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in
+// it is a compile error. Regex(expression) is for a pattern that is data.
+//
 // Okkama Regex Dialect 1 is a locale-independent regular-language dialect
 // matched in time linear in the text: no pattern can hang a program. It
 // supports literals, escaping, `.`, `^`, `$`, the word boundary `\b` and `\B`

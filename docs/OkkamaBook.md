@@ -430,10 +430,12 @@ decimal point or an exponent is a `float` (binary64); exact arithmetic uses
 `rat` (Chapter 5), and the standard library has a `Decimal` object for money
 and similar values.
 
-There is **no byte literal** — bytes are constructed with the checked call
-`byte(value)` (Chapter 5) — and **no regex literal**: portable regular
-expressions are implemented as an ordinary stdlib object over plain string
-patterns (`Regex("[a-z]+")`, Chapter 31.3), never as lexer syntax.
+Regexes are literals: `m/…/`, `s/…/…/` and `qr/…/`, with braces too
+(Section 6.1). The first two stand only after `=~` or `!~`, so everywhere else
+a slash divides.
+
+There is **no byte literal**: bytes are constructed with the checked call
+`byte(value)` (Chapter 5).
 
 ### 3.3 Reserved and removed words
 
@@ -758,6 +760,101 @@ for "Жук".characters() -> letter {
 Text meets binary data only through explicit, fallible conversion at the
 native boundary (for example `runtime/fs.path_encode(string) is @byte`);
 nothing decodes bytes into text implicitly.
+
+### 6.1 Regexes
+
+A pattern has a notation of its own, taken from Perl. The letter before it
+says what to do: `m/…/` matches, `s/…/…/` substitutes and `qr/…/` is the
+regex itself, a value of type `Regex`. The operators are `=~` and its
+opposite `!~`.
+
+<!-- check: run output -->
+```typescript okkama
+module orders v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum OrderError is Error = (line(text is string));
+
+object Order {
+    has id is string;
+    has note is string;
+
+    // "#1042: two books", and the note may be missing.
+    Order(line is string) {
+        confirm line =~ m/^#(?<number>\d+)(?::\s*(?<rest>.*))?$/ else throw OrderError.line(line);
+        id = number;
+        note = rest else "no note";
+    }
+
+    text() is string { id + ", " + note; }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln(Order("#1042: two books").text());
+    out.writeln(Order("#7").text());
+
+    let mail = "Ann <ann@example.org>";
+    out.writeln(mail =~ m/<([^>]+)>/ else "nobody");
+    if mail =~ m/@(?<host>[\w.]+)/ && host !~ m/\.test$/ {
+        out.writeln(host);
+    }
+
+    out.writeln("2026-12-17" =~ s/(\d+)-(\d+)-(\d+)/$3.$2.$1/);
+    for "a1 b22 c333" =~ m/\d+/g -> found {
+        out.writeln(found.text());
+    }
+    0;
+}
+```
+
+```text
+1042, two books
+7, no note
+ann@example.org
+example.org
+17.12.2026
+1
+22
+333
+```
+
+The pattern alone decides what a match gives:
+
+- **no group**: a `bool`. Parentheses that only group are `(?:…)`;
+- **one group without a name**: its text, a `Maybe<string>`, so `else` gives
+  the value for a text that does not match;
+- **named groups**: a `bool`, and each name is a variable wherever the match is
+  certain: in the branch of the `if`, to the right of `&&`, after
+  `confirm … else throw`, in `return x if …` and in the body of a guarded
+  `case`. It is a `string`, or a `Maybe<string>` when the pattern can match
+  without that group, as `rest` above.
+
+A group is always text; `number.int()` and the like make it a number. There
+is no `$1` left over from an earlier match: `$1`, `${name}`, `$0` for the whole
+match and `$$` for a dollar sign belong to the replacement of `s/…/…/` alone.
+A substitution returns a new string, and a program that drops it does not
+compile.
+
+Flags follow the last slash: `i` ignores case, `m` gives `^` and `$` at every
+line, `s` lets `.` match a line break, `x` allows spaces, line breaks and
+`# comments` in the pattern, `a` keeps the classes to ASCII, and `g` takes
+every match. `text =~ m/…/g` is a walk for `for`, and each match has the
+actions of Section 31.3. Braces may replace the slashes, which is kind to
+paths: `m{^/usr/(\w+)}`.
+
+A wrong regex is a compile-time error, and the message shows the text to write
+instead, made from your own pattern:
+
+<!-- check: error "Write:" wrap=body -->
+```typescript okkama
+let name = "Ann";
+if name =~ /^a/ { 1; }    // Write: name =~ m/^a/
+```
+
+A pattern that arrives as data goes to `Regex(expression)`. Section 31.3 has
+the dialect and the library around it.
 
 ## Chapter 7. Booleans and the Absence of Null
 
@@ -1149,6 +1246,7 @@ else                   optional fallback (Maybe<T> else T, map[k] else v)
 <<  >>  >>>             fixed-width shifts
 +  -                   addition/concat, subtraction (also arrays and maps, 8.2a)
 *  /  %                multiplication, division, modulo
+=~  !~                 regex match and substitution (6.1)
 !  -  ~                unary not, unary minus, bitwise complement
 postfix                calls, member access, indexing, unpack `...`
 ```
@@ -4659,7 +4757,8 @@ answer `sample()`: `UniformIntegers(random:, start:, stop:)`,
 `NormalDistribution`, `Choices`, `Samples`, `PermutationSamples`, …
 Integer ranges are half-open.
 
-`regex` is a portable dialect without backreferences or lookaround:
+`regex` is what stands behind the regexes of the language (Section 6.1), for
+patterns that are data, a part of a text and replacements that are computed:
 `FirstRegexMatch(origin: text, regex: Regex("\\d+")).text()`,
 `for RegexMatches(origin: text, regex: pattern) -> found`, `RegexParts` to split, and
 `RegexSubstitution` with `ExpandedRegexReplacement("${last}, ${first}")` to
@@ -5446,9 +5545,15 @@ casts automatically; no `any`-narrowing syntax is fixed yet.
 Regular expressions follow a strict portability rule: the dialect is a
 reviewed cross-runtime subset, *never* "whatever the host engine accepts". It
 has literals, escapes, `.`, `^`, `$`, character classes, alternation,
-capturing, non-capturing and named groups, and the usual quantifiers;
-backreferences, lookaround and recursion are not part of it. Matching runs on
-a bounded Thompson automaton, so no pattern can backtrack catastrophically.
+capturing, non-capturing and named groups, the word boundary `\b`, and the
+usual quantifiers, greedy and lazy; backreferences, lookaround and recursion
+are not part of it. A search finds the same match as Perl: the leftmost, and
+of those the first in the order the pattern tries them, so `a|ab` finds `a` in
+`ab`. It takes time linear in the text, whatever the pattern.
+
+The literals of Section 6.1 are the everyday form. This section is the library
+under them, which a program calls for a pattern that arrives as data, or for a
+search in a part of a text; `qr/…/` is a `Regex` too.
 
 Two layers implement it: the declaration-only `runtime/regex` module behind a
 native provider, with patterns, queries and matches as opaque states — no
@@ -5479,7 +5584,7 @@ Regex("OK", [RegexFlag.ignore_case]).found("okkama");   // true
 - Offsets count code points, consistently with `string.length()` and
   `.slice()`.
 - Flags are a closed enum, `RegexFlag` (`ascii`, `ignore_case`, `multiline`,
-  `dot_all`, `verbose`). There is no regex literal.
+  `dot_all`, `verbose`).
 - `replaced` is literal: `$1`, backslashes and braces are not expanded.
   Capture-expanding and computed replacements go through `RegexSubstitution`
   with a replacement policy (`ExpandedRegexReplacement`, or any object that
@@ -5806,7 +5911,8 @@ conformance cases under `conformance/cases/` and implementation tests under
 
 - modules, `main`, imports (plain/`take`/basename namespaces, a folder as one
   module, dependency closure), local-first resolution;
-- all literals, escapes, arithmetic, comparison and its chains, strict equality,
+- all literals, regexes among them (`=~`, `!~`, `m/…/`, `s/…/…/`, `qr/…/`) with
+  groups as variables, escapes, arithmetic, comparison and its chains, strict equality,
   boolean operators, ranges;
 - arrays, maps, indexing with `else` fallback, typed collection identity;
 - `let` (typed/untyped), block scope, shadowing, `if`, `match`, `for`, `loop`,
@@ -5938,6 +6044,9 @@ main() is int {
 
     let n = try? risky() else 0;       // Maybe<int>, then fallback
     let nick = user.nickname() else "anon";   // Maybe<string>
+    let host = mail =~ m/@(\S+)/ else "?";    // one group: Maybe<string>
+    if mail =~ m/^(?<who>\w+)@/ { who; }      // a named group is a variable
+    let dotted = date =~ s/-/./g;             // a new string
     let label = if n > 0 { "some"; } else { "none"; };
     let area = match Shape.circle(1.0) { case Shape.circle(r): r * r; case Shape.point: 0.0; };
 
