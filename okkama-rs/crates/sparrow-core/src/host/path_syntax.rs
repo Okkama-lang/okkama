@@ -1,13 +1,8 @@
 //! Portable POSIX/Windows path syntax; no filesystem access or VM values.
-use crate::host::path_regex as jre;
-const JAVA_END: &str = r"(?:(?=\r\n\z)|(?=[\n\r\u{85}\u{2028}\u{2029}]\z)|\z)";
-/// Perl `split` without a limit (`keep_trailing`: with limit -1).
-fn perl_split(text: &str, pattern: &str, keep_trailing: bool) -> Vec<String> {
-    if text.is_empty() {
-        return Vec::new();
-    }
-    jre::split(text, pattern, if keep_trailing { -1 } else { 0 })
-}
+#[cfg(test)]
+mod oracle;
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Spec {
@@ -15,85 +10,126 @@ pub(crate) enum Spec {
     Win32,
 }
 
-const DRIVE: &str = "[a-zA-Z]:";
-const UNC: &str = r"(?:\\\\|//)[^\\/]+[\\/][^\\/]+";
-
-fn vol() -> String {
-    format!("(?:{DRIVE}|{UNC})")
+/// A separator of Windows paths.
+fn separator(c: char) -> bool {
+    matches!(c, '/' | '\\')
 }
 
+/// The length of the name at the start of `text`, up to a Windows separator.
+fn name_length(text: &str) -> usize {
+    text.find(separator).unwrap_or(text.len())
+}
+
+fn starts_with_drive(path: &str) -> bool {
+    matches!(path.as_bytes(), [letter, b':', ..] if letter.is_ascii_alphabetic())
+}
+
+/// The server's name after two equal separators (`\\server`, `//server`).
+fn unc_server(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(r"\\").or_else(|| path.strip_prefix("//"))?;
+    let length = name_length(rest);
+    (length > 0).then(|| &rest[..length])
+}
+
+/// The length of the volume a Windows path starts with, a drive or `\\server\share`; 0 without one.
+fn volume_length(path: &str) -> usize {
+    if starts_with_drive(path) {
+        return 2;
+    }
+    let Some(server) = unc_server(path) else {
+        return 0;
+    };
+    let share = 2 + server.len() + 1;
+    match path.get(share..).map_or(0, name_length) {
+        0 => 0,
+        length => share + length,
+    }
+}
+
+/// Splits after the last separator; a final `.` or `..` belongs to the directory.
+fn split_file(path: &str, separator: impl Fn(char) -> bool) -> (&str, &str) {
+    let start = path.rfind(separator).map_or(0, |at| at + 1);
+    match &path[start..] {
+        "." | ".." if start > 0 => (path, ""),
+        _ => path.split_at(start),
+    }
+}
+
+/// One separator for several, no `.` segment behind a separator, no `./` at the start, no `..` above the root, no
+/// separator at the end.
 fn unix_canonpath(path: &str) -> String {
-    let mut path = jre::replace_all(path, "(?s)/{2,}", "/");
-    path = jre::replace_all(&path, r"(?s)(?:/\.)+(?:/|\z)", "/");
+    let mut out = String::with_capacity(path.len());
+    let mut segments = path.split('/');
+    // The first segment has no separator before it: a path of `.` alone stays.
+    out.push_str(segments.next().unwrap_or_default());
+    for segment in segments {
+        if !out.ends_with('/') {
+            out.push('/');
+        }
+        if segment != "." {
+            out.push_str(segment);
+        }
+    }
+    let mut path = out.as_str();
     if path != "./" {
-        path = jre::replace_first(&path, r"(?s)^(?:\./)+", "");
+        path = path.strip_prefix("./").unwrap_or(path);
     }
-    path = jre::replace_first(&path, r"(?s)^/(?:\.\./)+", "/");
-    path = jre::replace_first(&path, &format!(r"(?s)^/\.\.{JAVA_END}"), "/");
+    if path.starts_with('/') {
+        while let Some(rest) = path.strip_prefix("/..").filter(|rest| rest.is_empty() || rest.starts_with('/')) {
+            path = if rest.is_empty() { "/" } else { rest };
+        }
+    }
     if path != "/" {
-        path = jre::replace_first(&path, r"(?s)/\z", "");
+        path = path.strip_suffix('/').unwrap_or(path);
     }
-    path
+    path.to_string()
 }
 
 fn win32_canon_cat(parts: &[String]) -> String {
-    let mut first = parts[0].clone();
-    let volume;
-    if let Some(drive) = jre::captures(r"\A([A-Za-z]:)([\\/]?)", &first) {
-        let letter = drive[1].clone().unwrap_or_default();
-        let separator = drive[2].clone().unwrap_or_default();
-        volume = format!(
-            "{}{}{}",
-            letter[..1].to_uppercase(),
-            &letter[1..],
-            if separator.is_empty() { "" } else { "\\" }
-        );
-        let length = drive[0].as_ref().map_or(0, String::len);
-        first = first[length..].to_string();
-    } else if let Some(unc) = jre::captures(
-        r"(?s)\A(?:\\\\|//)([^\\/]+)(?:[\\/]([^\\/]+))?[\\/]?",
-        &first,
-    ) {
-        volume = format!(
-            "\\\\{}{}\\",
-            unc[1].clone().unwrap_or_default(),
-            unc[2]
-                .as_ref()
-                .map_or(String::new(), |share| format!("\\{share}"))
-        );
-        let length = unc[0].as_ref().map_or(0, String::len);
-        first = first[length..].to_string();
-    } else if first.starts_with('\\') || first.starts_with('/') {
-        volume = "\\".to_string();
-        first = first[1..].to_string();
+    let first = parts[0].as_str();
+    let (volume, rest) = if starts_with_drive(first) {
+        let letter = first[..1].to_ascii_uppercase();
+        match first[2..].strip_prefix(separator) {
+            Some(rest) => (format!("{letter}:\\"), rest),
+            None => (format!("{letter}:"), &first[2..]),
+        }
+    } else if let Some(server) = unc_server(first) {
+        let mut volume = format!(r"\\{server}");
+        let mut rest = &first[2 + server.len()..];
+        let share = rest.get(1..).map_or(0, name_length);
+        if share > 0 {
+            volume.push('\\');
+            volume.push_str(&rest[1..=share]);
+            rest = &rest[1 + share..];
+        }
+        volume.push('\\');
+        (volume, rest.strip_prefix(separator).unwrap_or(rest))
+    } else if let Some(rest) = first.strip_prefix(separator) {
+        ("\\".to_string(), rest)
     } else {
-        volume = String::new();
-    }
-    let mut joined = first;
-    for part in &parts[1..] {
-        joined.push('\\');
-        joined.push_str(part);
-    }
-    let mut path = jre::replace_all(&joined, r"[\\/]+", "\\");
-    path = jre::replace_all(&path, r"(?s)(?:(?:\A|\\)\.(?:\\\.)*(?:\\|\z))+", "\\");
-    let up = r"(?s)(?:(?:\A|\\)[^\\]+\\\.\.(?<!\A\.\.\\\.\.)(?<!\\\.\.\\\.\.)(?:\\|\z))+";
-    while let Some((start, end)) = jre::find(up, &path) {
-        path = format!("{}\\{}", &path[..start], &path[end..]);
-    }
-    path = jre::replace_first(&path, r"(?s)\A\\", "");
-    path = jre::replace_first(&path, r"(?s)\\\z", "");
-    if volume.ends_with('\\') {
-        path = jre::replace_first(&path, r"(?s)\A\.\.(?:\\\.\.)*(?:\\|\z)", "");
-        if path.is_empty()
-            && let Some(share) = jre::captures(r"(?s)\A(\\\\.*)\\\z", &volume) {
-                return share[1].clone().unwrap_or_default();
+        (String::new(), first)
+    };
+    let rooted = volume.ends_with('\\');
+    let mut names: Vec<&str> = Vec::new();
+    for name in rest.split(separator).chain(parts[1..].iter().flat_map(|part| part.split(separator))) {
+        match name {
+            "" | "." => {}
+            ".." if names.last().is_some_and(|last| *last != "..") => {
+                names.pop();
             }
+            // Nothing is above a root.
+            ".." if rooted => {}
+            _ => names.push(name),
+        }
     }
-    if !path.is_empty() || !volume.is_empty() {
-        format!("{volume}{path}")
-    } else {
-        ".".to_string()
+    let path = names.join("\\");
+    if path.is_empty() && volume.starts_with(r"\\") {
+        return volume[..volume.len() - 1].to_string();
     }
+    if path.is_empty() && volume.is_empty() {
+        return ".".to_string();
+    }
+    volume + &path
 }
 
 impl Spec {
@@ -114,7 +150,7 @@ impl Spec {
         let mut list = parts.to_vec();
         if list[0].is_empty() {
             list[0] = "/".into();
-        } else if jre::matches(DRIVE, &list[0]) {
+        } else if list[0].len() == 2 && starts_with_drive(&list[0]) {
             list[0].push('\\');
         }
         win32_canon_cat(&list)
@@ -163,12 +199,8 @@ impl Spec {
         match self {
             Spec::Unix => path.starts_with('/'),
             Spec::Win32 => {
-                if let Some(volume) = jre::captures(&format!("^({})", vol()), path) {
-                    let volume = volume[1].clone().unwrap_or_default();
-                    return jre::matches(&format!("(?s){UNC}.*"), &volume)
-                        || jre::is_match(&format!(r"^{DRIVE}[\\/]"), path);
-                }
-                path.starts_with('\\') || path.starts_with('/')
+                let root = if starts_with_drive(path) { 2 } else { 0 };
+                path[root..].starts_with(separator)
             }
         }
     }
@@ -176,42 +208,24 @@ impl Spec {
     fn splitpath(self, path: &str) -> [String; 3] {
         match self {
             Spec::Unix => {
-                let found = jre::captures(r"(?s)^((?:.*/(?:\.\.?\z)?)?)([^/]*)", path)
-                    .expect("always matches");
-                [
-                    String::new(),
-                    found[1].clone().unwrap_or_default(),
-                    found[2].clone().unwrap_or_default(),
-                ]
+                let (directory, file) = split_file(path, |c| c == '/');
+                [String::new(), directory.to_string(), file.to_string()]
             }
             Spec::Win32 => {
-                let found = jre::captures(
-                    &format!(r"(?s)^({}?)((?:.*[\\/](?:\.\.?\z)?)?)(.*)", vol()),
-                    path,
-                )
-                .expect("always matches");
-                [
-                    found[1].clone().unwrap_or_default(),
-                    found[2].clone().unwrap_or_default(),
-                    found[3].clone().unwrap_or_default(),
-                ]
+                let (volume, rest) = path.split_at(volume_length(path));
+                let (directory, file) = split_file(rest, separator);
+                [volume.to_string(), directory.to_string(), file.to_string()]
             }
         }
     }
 
     fn splitdir(self, directories: &str) -> Vec<String> {
+        if directories.is_empty() {
+            return Vec::new();
+        }
         match self {
-            Spec::Unix => perl_split(directories, "/", true),
-            Spec::Win32 => {
-                if !jre::is_match(r"[\\/]\z", directories) {
-                    return perl_split(directories, r"[\\/]", false);
-                }
-                let mut out = perl_split(&format!("{directories}dummy"), r"[\\/]", false);
-                if let Some(last) = out.last_mut() {
-                    last.clear();
-                }
-                out
-            }
+            Spec::Unix => directories.split('/').map(str::to_string).collect(),
+            Spec::Win32 => directories.split(separator).map(str::to_string).collect(),
         }
     }
 
@@ -230,20 +244,23 @@ impl Spec {
             }
             Spec::Win32 => {
                 let mut volume = volume.to_string();
-                if let Some(share) =
-                    jre::captures(r"(?s)^([\\/])[\\/][^\\/]+[\\/][^\\/]+\z", &volume)
-                    && jre::is_match(r"(?s)^[^\\/]", directory) {
-                        volume.push_str(&share[1].clone().unwrap_or_default());
-                    }
-                volume.push_str(directory);
-                if !jre::matches("^[a-zA-Z]:", &volume)
-                    && jre::is_match(r"[^\\/]\z", &volume)
-                    && jre::is_match(r"[^\\/]", file)
+                // Two separators, the server, a separator and the share, and nothing behind them.
+                let names: Vec<&str> = volume.split(separator).collect();
+                if let ["", "", server, share] = names[..]
+                    && !server.is_empty()
+                    && !share.is_empty()
+                    && directory.starts_with(|c| !separator(c))
                 {
-                    let separator = jre::captures(r"([\\/])", &volume)
-                        .and_then(|found| found[1].clone())
-                        .unwrap_or_else(|| "\\".into());
-                    volume.push_str(&separator);
+                    let first = if volume.starts_with('/') { '/' } else { '\\' };
+                    volume.push(first);
+                }
+                volume.push_str(directory);
+                if !(volume.len() == 2 && starts_with_drive(&volume))
+                    && volume.ends_with(|c| !separator(c))
+                    && file.contains(|c| !separator(c))
+                {
+                    let used = volume.chars().find(|c| separator(*c)).unwrap_or('\\');
+                    volume.push(used);
                 }
                 volume + file
             }

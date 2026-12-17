@@ -27,6 +27,12 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 ### Fixed
 
 - `rat(n, d)` takes a `byte` computed in place: `rat(loop { last byte(2); }, 3)` (#1554).
+- `parts()` and `normalized()` of a path in the root whose name is `..` and a line break keep the two dots (#1557).
+
+### Runtime and tools
+
+- fancy-regex and five crates under it are no longer in the binaries: only the path functions used them, and they now
+  work without regular expressions (#1170).
 
 ## [0.10.0] — 2026-12-17
 

@@ -412,6 +412,9 @@ test "names, extensions, relative and normalized paths come from the text alone"
     );
     test.is(Path("/", PathStyle.posix).parts(), ["/"]);
     test.is(Path(".", PathStyle.posix).parts().size(), 0);
+    // `..` and a line break is a name, not the parent directory (#1557).
+    test.is(Path("/..\n", PathStyle.posix).parts(), ["/", "..\n"]);
+    test.is(Path("/..\n", PathStyle.posix).normalized().string(), "/..\n");
     let logs = Path("/srv/app/logs", PathStyle.posix);
     test.is(logs.relative_to(Path("/srv", PathStyle.posix)).string(), "app/logs");
     test.is(logs.relative_to(Path("/srv/app/logs/", PathStyle.posix)).string(), ".");

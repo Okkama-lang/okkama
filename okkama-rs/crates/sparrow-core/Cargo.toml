@@ -23,7 +23,7 @@ jit = [
 # aws-lc. Without it a program sees only the pure providers, and the scheduler waits by sleeping (natively) or
 # by moving its clock forward (wasm32, `clock`).
 host = [
-    "dep:tokio", "dep:rusqlite", "dep:aliasable", "dep:fallible-iterator", "dep:dns-lookup", "dep:fancy-regex",
+    "dep:tokio", "dep:rusqlite", "dep:aliasable", "dep:fallible-iterator", "dep:dns-lookup",
     "dep:socket2", "dep:libc", "dep:rustls", "dep:nix", "dep:rustix", "okkama-runtime-core/native",
     "okkama-native/aws-lc",
 ]
@@ -57,7 +57,6 @@ rusqlite = { version = "0.41", features = ["bundled", "column_decltype"], option
 aliasable = { version = "0.1", optional = true }
 fallible-iterator = { version = "0.3", optional = true }
 dns-lookup = { version = "2", optional = true }
-fancy-regex = { version = "0.14", optional = true }
 socket2 = { version = "0.6", features = ["all"], optional = true }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 nix = { version = "0.29", features = ["fs"], optional = true }
@@ -77,7 +76,8 @@ wasmtime-jit-icache-coherence = { package = "wasmtime-internal-jit-icache-cohere
 [dev-dependencies]
 # Exercise extension cleanup through real wrapper lowering.
 okkama-compiler = { path = "../okkama-compiler" }
-# The regex provider's tests compare its Unicode classes with fancy-regex's, also without the host (#1124).
+# Only tests: the regex provider's Unicode classes are compared with fancy-regex's, also without the host (#1124),
+# and the path functions with their old versions on regular expressions (#1170).
 fancy-regex = "0.14"
 
 [lints.rust]
