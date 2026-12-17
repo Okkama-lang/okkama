@@ -875,7 +875,7 @@ that object's fields. The attempt number is an argument because the endpoint
 is immutable and has nowhere to count. One `Retry` value serves both
 endpoints.
 
-An anonymous action may be async too (since 0.9, #1499), and what the work
+An anonymous action may be async too (since 0.10.0, #1499), and what the work
 needs is then captured on the spot:
 
 {{example:20-async-closure}}

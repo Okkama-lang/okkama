@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## 0.10.0 without 0.8.4; regexes in the language come in 0.11 (owner, 2026-12-17)
+
+- 0.8.4 is not released: everything in it is in 0.10.0.
+- #1546: regexes as in Perl over our own engine, for 0.11. The command is always written: `a =~ m/…/`, `s/…/…/`,
+  `qr/…/`; a bare `a =~ /…/` is a syntax error. The rest of the sketch waits for the owner.
+
 ## The JIT's three open switches are gone, with their code (#1453, 2026-12-17; owner accepted the plan; only 0.9)
 
 - `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` waited for a ladder A/B. M2

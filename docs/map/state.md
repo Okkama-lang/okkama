@@ -1,6 +1,12 @@
 # State (update at the end of every task)
 
-## #1453 — feature/1453 (2026-12-17; base develop, 0.9)
+## Release 0.10.0 — release/0100 (2026-12-17; cut from develop af36b75e4)
+
+0.8.4 is skipped (owner): release/084 stays in reserve, its fixes #1522, #1538, #1540, #1542 are in develop. Done here:
+version, CHANGELOG, the books. Left: micro A/B against v0.8.3 in Linux, the gate, the PR into `main`; the tag waits for
+the owner's word. After it: image, `main` into develop, develop becomes 0.11.0-dev.
+
+## #1453 — merged af36b75e4 (2026-12-17; 0.9)
 
 Removed `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` with their code in
 `jit.rs`, `jit/background.rs` and `code_memory.rs` (`Meter` became `Committed`) and their tests (`jit/batch_tests.rs`).

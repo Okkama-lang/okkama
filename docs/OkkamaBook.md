@@ -187,7 +187,7 @@ The mapping between EO principles and Okkama language features is direct:
 | State change returns a new object | Successor actions (`is ^Type`) return a new object with staged updates. |
 | No inheritance | There is no `extends`, `isa`, `super`, `abstract`, or `protected`. Composition and decoration are the tools. |
 | Interfaces everywhere | Roles are nominal contracts, implemented explicitly with `does`. |
-| Fake objects instead of mocks | Roles carry their own test-only `fake` block, so every contract ships with its reference test double. |
+| Fake objects instead of mocks | Roles carry their own `fake` block, so every contract ships with a working reference implementation that tests use. |
 | Constructors bind and validate | Constructors bind fields and check invariants with `confirm ... else throw`. |
 | Fail fast | `confirm` asserts invariants; failure without `else` panics, while `else throw` raises a typed error. There is no partial or "best effort" result. |
 | Objects manage resources | `destroy` blocks run deterministically when an owning scope exits — not when a garbage collector feels like it. |
@@ -3417,7 +3417,7 @@ role Package {
 
 - A role may contain at most one `fake` block, registered as role metadata.
 - `Role.fake()` constructs the fake in any build, tests and production code
-  alike (since 0.9, #1494). A role without a `fake` block has none, and the
+  alike (since 0.10.0, #1494). A role without a `fake` block has none, and the
   call is rejected: `Role "Clock" has no fake`.
 - Fake `has` declarations define typed receiver state; every field must have
   a default, because fakes take no constructor parameters. Defaults evaluate
@@ -3474,10 +3474,11 @@ There is no implicit test timeout. Async tests are pruned in production and
 share discovery, naming and assertion rules with sync tests. No generated main
 wrapper is needed.
 
-Production parsing reads a test or fake header and skips its balanced body
+Production parsing reads a test's header and skips its balanced body
 without parsing it, so test-only inner grammar cannot affect production; the
 declaration is then removed before the program is checked
-(`okkama ast --mode production` still shows it, with a skipped body). Run tests with:
+(`okkama ast --mode production` still shows it, with a skipped body). A `fake`
+is code of every build and is parsed and checked in production too. Run tests with:
 
 ```text
 okkama run -t path/to/module.ok
@@ -5196,7 +5197,8 @@ Explicitly not part of Okkama 1.0 — these are decisions, not gaps:
   Okkama does have narrowly scoped anonymous action values (Section 18.5),
   modeled as immutable callable objects; it does not add `fn`/`function`
   declarations, mutable closure cells, or automatic role conversion.
-- **Wildcard imports** — dependencies are named (Chapter 26).
+- **Unlisted bare names (`take *`)** — a folder import `"DIR/*"` gives a
+  namespace, and bare names are always listed (Chapter 26).
 - **Getters/setters and public fields** — behavior, not state (Chapter 16).
 
 Alias imports and named construction are implemented. There is no decimal
@@ -5289,7 +5291,7 @@ listing the cases is the safer habit.
 ### 30.4 Test with fakes, not mocks
 
 Depend on roles, and let the role's own `fake` stand in during tests
-(Chapter 23). Production code never knows the difference, because it only
+(Chapter 23). The code under test never knows the difference, because it only
 ever sees the role.
 
 ### 30.5 Small objects, fail fast

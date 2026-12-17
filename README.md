@@ -103,7 +103,7 @@ Pairing with a coding agent? Run `okkama agents` for a language guide from your 
 
 ## Status
 
-Okkama 0.8.0 is the first stable release. See the [release notes](CHANGELOG.md) before upgrading. The
+Okkama 0.10 is the current stable line. See the [release notes](CHANGELOG.md) before upgrading. The
 [conformance suite](conformance/README.md) runs on both engines, the JIT and the interpreter.
 
 [Contributing](CONTRIBUTING.md) · [Trust model](docs/security-model.md) ·

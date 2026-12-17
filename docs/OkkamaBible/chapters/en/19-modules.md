@@ -140,7 +140,7 @@ import line, and `cash.Money` at each use.
 ### A folder as one module
 
 A path that ends in `/*` imports a folder: the public declarations of all the
-`.ok` files directly in it, as if they were one module (since 0.9, #1534).
+`.ok` files directly in it, as if they were one module (since 0.10.0, #1534).
 
 {{example:19-folder}}
 

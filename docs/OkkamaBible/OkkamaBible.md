@@ -12879,7 +12879,7 @@ at 1700000000
 
 The choice is explicit and visible: `Clock.fake()` stands at the call site,
 and the fake is checked against the role like any other implementation.
-Until 0.9 the language kept fakes out of production code
+Before 0.10.0 the language kept fakes out of production code
 (`Clock.fake() is available only in test mode`). The fence was dropped
 (#1494): a fake is a working implementation, and keeping it from the code
 that needs one bought nothing. A role without a `fake` block has none, and
@@ -16305,7 +16305,7 @@ The compiler answers:
 
 The closure is an action of its own, and a synchronous one, so the `await`
 has no async action around it. Written `async () is int { … }`, the same
-closure may wait (since 0.9, #1499):
+closure may wait (since 0.10.0, #1499):
 
 ```typescript okkama
 module bible/closure_waits v1.0.0;
@@ -16746,7 +16746,7 @@ import line, and `cash.Money` at each use.
 ### A folder as one module
 
 A path that ends in `/*` imports a folder: the public declarations of all the
-`.ok` files directly in it, as if they were one module (since 0.9, #1534).
+`.ok` files directly in it, as if they were one module (since 0.10.0, #1534).
 
 ```typescript okkama
 module app v1.0.0;
@@ -19790,7 +19790,7 @@ that object's fields. The attempt number is an argument because the endpoint
 is immutable and has nowhere to count. One `Retry` value serves both
 endpoints.
 
-An anonymous action may be async too (since 0.9, #1499), and what the work
+An anonymous action may be async too (since 0.10.0, #1499), and what the work
 needs is then captured on the spot:
 
 ```typescript okkama
@@ -26978,7 +26978,7 @@ them by kind, because the kinds call for different answers:
 
 Each item appears in one group only. Items with an issue are cited by its
 number, so a reader can check the state after December 2026, when this
-chapter was last checked against release 0.8.0; items without one point to
+chapter was last checked against release 0.10.0; items without one point to
 the section that argues them.
 
 ## 27.1 Closed while this book was written
@@ -27046,12 +27046,14 @@ finding.
 Recursive variants (#287) and nested patterns (#288) came in 0.7.1; they
 were the largest difference between Okkama's enums and the algebraic data
 types of ML, Rust or Haskell (Section 16.7). Literal patterns (#1241) and
-guards (#1242) followed in 0.7.9.
+guards (#1242) followed in 0.7.9. Anonymous actions that wait (#1499),
+chained comparisons (#1536) and a folder imported as one module (#1534)
+came in 0.10.0.
 
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
 directly (Section 16.3). With them, no language feature that the design
-intends is missing in 0.8.0; what remains open about the language are the
+intends is missing in 0.10.0; what remains open about the language are the
 questions of Section 27.4.
 
 ## 27.3 The library and the tools
@@ -27871,7 +27873,7 @@ error, and `x.rat()` converts one value.
 
 # Appendix C. Standard Library Index
 
-The 464 public modules of the standard library of release 0.8.0, by area, with
+The 464 public modules of the standard library of release 0.10.0, by area, with
 the one-line summary each module's own documentation gives. The list is
 generated from `okkama man` (Section 22.12), which reads the same comments,
 so `okkama man MODULE` prints the full page of any module named here. The
