@@ -3,7 +3,7 @@
 
 **A complete guide to the Okkama programming language**
 
-Edition: Okkama 0.8.0, the first stable release. An even minor version (0.8,
+Edition: Okkama 0.10.0, the second stable line. An even minor version (0.8,
 0.10, …) is stable and an odd one unstable; the patch number is for small fixes.
 
 This book is a textbook. It teaches the language from first principles,
@@ -5790,13 +5790,13 @@ Supported by the Rust compiler and the Sparrow runtime, with executable
 conformance cases under `conformance/cases/` and implementation tests under
 `okkama-rs/crates/`:
 
-- modules, `main`, imports (plain/`take`/basename namespaces, dependency
-  closure), local-first resolution;
-- all literals, escapes, arithmetic, comparison, strict equality, boolean
-  operators, ranges;
+- modules, `main`, imports (plain/`take`/basename namespaces, a folder as one
+  module, dependency closure), local-first resolution;
+- all literals, escapes, arithmetic, comparison and its chains, strict equality,
+  boolean operators, ranges;
 - arrays, maps, indexing with `else` fallback, typed collection identity;
 - `let` (typed/untyped), block scope, shadowing, `if`, `match`, `for`, `loop`,
-  `next`/`last`, postfix `if`;
+  `next`/`last`, postfix `if`, after an assignment too;
 - `confirm`, valued/bare `throw`, string-only `panic`, typed `try`/`catch`;
 - optional single-value `return` from the current action;
 - `defer` (LIFO on normal, return, failure and loop-control exits);
@@ -5807,7 +5807,7 @@ conformance cases under `conformance/cases/` and implementation tests under
   a mandatory result (`is T`, `is void`, or `is Type { self; }` to return the
   receiver), return checks, hidden actions, typed overload resolution with
   specificity dominance, variadic tails with `values...` unpack;
-- anonymous action expressions, lexical capture, action-value calls, exact
+- anonymous action expressions, synchronous and `async`, lexical capture, action-value calls, exact
   `(T, ...) is R` signatures, explicit parameter/result declarations, and
   ordinary argument passing;
 - successor actions with must-use results;
@@ -5826,7 +5826,8 @@ conformance cases under `conformance/cases/` and implementation tests under
   `try!`;
 - hidden successor actions; `hidden` declarations with the public-signature
   leak check;
-- enums; roles, conformance, role-typed dispatch; role fakes;
+- enums; roles, conformance, role-typed dispatch; role fakes in
+  every build;
 - exact generics on objects and roles, construction inference, generic
   fakes with declared targets, and explicit role evidence retained across
   concrete implementers;
