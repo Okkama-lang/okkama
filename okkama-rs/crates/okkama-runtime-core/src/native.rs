@@ -2,8 +2,8 @@
 //! [`execute`], called by Sparrow's bridge (`sparrow-core/src/host/native_origin.rs`)
 //! for the natives its host routes to `ORIGIN`; every other native has a
 //! Sparrow provider and never reaches this crate (#1016). A native without a
-//! provider here is an explicit [`Error::Unsupported`]. `fs` and `regex` also
-//! hold the few items Sparrow's own providers call directly, as do
+//! provider here is an explicit [`Error::Unsupported`]. `fs` also
+//! holds the few items Sparrow's own providers call directly, as do
 //! [`rfc3339_text`] and [`display_invalid_index`]. Native identifiers
 //! and signatures live in runtime-abi.
 use crate::{
@@ -34,7 +34,6 @@ pub(crate) mod math;
 pub(crate) mod misc;
 #[cfg(feature = "host")]
 pub(crate) mod net;
-pub mod regex;
 #[cfg(feature = "crypto")]
 pub(crate) mod secure;
 #[cfg(feature = "host")]

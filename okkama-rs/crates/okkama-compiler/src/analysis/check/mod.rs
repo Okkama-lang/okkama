@@ -21,6 +21,7 @@ mod expected;
 mod expr;
 mod frame;
 mod generics;
+mod regex;
 mod stmt;
 mod variants;
 
@@ -136,6 +137,14 @@ pub(super) struct Checker<'r, 'a> {
     /// The scope depth of the action body's own statements: a `once let`
     /// stands there, not in a nested block (#491).
     pub body_scope: Option<usize>,
+    /// The variables of regex groups met in the current statement (#1546): declared just before it.
+    pub before: Vec<Stmt>,
+    /// The names of every regex group of the body so far, for the message where one is out of sight.
+    pub group_names: Vec<String>,
+    /// The variables of groups: no source can rebind them, and the match does.
+    pub group_locals: Vec<LocalId>,
+    /// The matches of the body so far, for the messages where one stands for its text.
+    matches: Vec<regex::Found>,
 }
 
 /// Проверить все тела программы: зависимости раньше корня, в порядке исходника.
@@ -507,6 +516,10 @@ impl<'r, 'a> Checker<'r, 'a> {
             open_try: false,
             once_locals: Vec::new(),
             body_scope: None,
+            before: Vec::new(),
+            group_names: Vec::new(),
+            group_locals: Vec::new(),
+            matches: Vec::new(),
         }
     }
 
@@ -521,7 +534,12 @@ impl<'r, 'a> Checker<'r, 'a> {
         resolved
     }
 
-    pub fn finish(mut self, owner: BodyOwner, params: Vec<LocalId>, block: Block, span: Span) -> Body {
+    pub fn finish(mut self, owner: BodyOwner, params: Vec<LocalId>, mut block: Block, span: Span) -> Body {
+        // A body that is one expression has no statement before which its groups would stand.
+        block.stmts.splice(0..0, std::mem::take(&mut self.before));
+        for local in &self.group_locals {
+            self.locals[local.0].rebindable = true;
+        }
         if self.is_async
             && let Some(cell) = self.reg.standard.cell
         {
@@ -1021,6 +1039,11 @@ impl<'r, 'a> Checker<'r, 'a> {
             self.type_name(expected),
             self.type_name(actual)
         );
+        if let Some((hint, mended)) = self.text_wanted(span, expected) {
+            self.reg.set_module(self.module);
+            self.reg.error_fixed(span, format!("{message}. {hint}"), span, mended);
+            return;
+        }
         self.error(span, message);
     }
 
@@ -1186,6 +1209,7 @@ impl<'r, 'a> Checker<'r, 'a> {
         let mut out: Vec<Stmt> = Vec::new();
         let mut ty = None;
         let mut diverged = false;
+        let enclosing = std::mem::take(&mut self.before);
         for (index, stmt) in stmts.iter().enumerate() {
             let last = index + 1 == stmts.len();
             let (mut checked, mut value) =
@@ -1211,8 +1235,10 @@ impl<'r, 'a> Checker<'r, 'a> {
                     ty = value.ty;
                 }
             }
+            out.append(&mut self.before);
             out.push(checked);
         }
+        self.before = enclosing;
         Expr {
             kind: ExprKind::Block(Block { stmts: out, span }),
             ty: if diverged { Some(Ty::Never) } else { ty },

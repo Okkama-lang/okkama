@@ -803,3 +803,13 @@ main() is int {
 "
     );
 }
+
+/// A regex is copied as written (#1546); only the space around its operator is the formatter's.
+#[test]
+fn a_regex_is_copied_as_written() {
+    let text = fmt("module a;\nmain() is int {\n    let re=qr/a  b/i;\n    if x=~m/(?<k>a) {2}/&&y!~m{^/} { k; }\n    let t = x=~s/ +/ /g=~s{a} {b};\n    0;\n}\n");
+    let expected = "module a;\n\nmain() is int {\n    let re = qr/a  b/i;\n    if x =~ m/(?<k>a) {2}/ && y !~ m{^/} {\n        k;\n    }\n    let t = x =~ s/ +/ /g =~ s{a} {b};\n    0;\n}\n";
+    assert_eq!(text, expected);
+    let spread = "module a;\n\nmain() is int {\n    let found = x =~ m{\n        (\\d+)  # digits\n    }x;\n    0;\n}\n";
+    assert_eq!(fmt(spread), spread);
+}

@@ -772,7 +772,7 @@ fn inspect_stages(
     test_mode: bool,
     late: Option<&mut Inspect<'_>>,
 ) -> crate::ide::Inspection {
-    use crate::ide::{Diagnostic, Inspection, LineIndex, Severity};
+    use crate::ide::{Diagnostic, Edit, Inspection, LineIndex, Severity};
     use crate::syntax::{self, ParseMode, ParseOptions, prune};
 
     let source = &sources[checked];
@@ -799,6 +799,7 @@ fn inspect_stages(
                 message: found.message.clone(),
                 code: Some(found.kind.as_str().to_string()),
                 unnecessary: false,
+                fix: Edit::of(found.fix.as_ref(), &lines),
             })
             .collect()
     };
@@ -855,6 +856,7 @@ fn inspect_stages(
                 message: error.message().to_string(),
                 code: None,
                 unnecessary: false,
+                fix: None,
             });
         }
     }
@@ -881,6 +883,7 @@ fn inspect_stages(
                 message: text.trim_end().to_string(),
                 code: None,
                 unnecessary: false,
+                fix: None,
             });
             return inspection;
         }
@@ -896,6 +899,7 @@ fn inspect_stages(
                 message: error.message().to_string(),
                 code: None,
                 unnecessary: false,
+                fix: None,
             });
             return inspection;
         }
@@ -917,10 +921,10 @@ fn inspect_stages(
         let Some(file) = files.get(error.module) else {
             return;
         };
-        let range = indexes
+        let lines = indexes
             .entry(error.module)
-            .or_insert_with(|| LineIndex::new(file.text()))
-            .range(error.span);
+            .or_insert_with(|| LineIndex::new(file.text()));
+        let (range, fix) = (lines.range(error.span), Edit::of(error.fix.as_ref(), lines));
         let message = if error.unsupported {
             format!("analysis limitation: {}", error.message)
         } else {
@@ -933,6 +937,7 @@ fn inspect_stages(
             message,
             code: None,
             unnecessary: false,
+            fix,
         });
     };
     for error in &registry.errors {

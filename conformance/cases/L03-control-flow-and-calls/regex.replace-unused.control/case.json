@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.regex.replace-unused.control",
+  "title": "positive control of L03.regex.replace-unused",
+  "purpose": "The fixture of L03.regex.replace-unused with its one offending expression repaired (`let changed = text =~ s/a/b/;` for `text =~ s/a/b/;`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.REGEX-REPLACE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "The program of L03.regex.replace-unused with `let changed = text =~ s/a/b/;` in place of `text =~ s/a/b/;`."
+  },
+  "status": "mandatory"
+}

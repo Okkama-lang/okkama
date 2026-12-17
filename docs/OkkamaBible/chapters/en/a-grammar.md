@@ -100,6 +100,13 @@ CHAR      = "'" ( char | ESCAPE ) "'" ;                  (* exactly one characte
 ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
+REGEX      = "qr" DELIMITED { FLAG } ;                   (* a Regex value *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* only after =~ or !~ *)
+SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
+                 | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* only after =~ *)
+DELIMITED  = "/" PATTERN "/"                            (* a / inside is \/; line breaks only with the flag x *)
+           | "{" PATTERN "}" ;                          (* balanced; a lone brace is \{ or \} *)
+FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
 ```
 
 There are no octal literals (`0o17` is the lexical error "octal literals are not supported", #968) and no `\0` escape. Writing `1.` leaves the dot for
@@ -109,7 +116,7 @@ member access, which is why `1..3` is a range.
 
 ```text
 +  -  *  /  %  &  &&  |  ||  ^  ~  !  <<  >>  >>>
-==  !=  <  <=  >  >=  <-  =  ->
+==  !=  <  <=  >  >=  <-  =  ->  =~  !~
 .  ..  ..=  ...  ,  ;  :  ::  @  #
 (  )  {  }  [  ]
 ```
@@ -379,7 +386,8 @@ error inside the catch."
 ```text
 expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
 fallback   = "throw" expression | expression ;
-binary     = unary { binary_op unary } ;                               (* by the table below *)
+binary     = matched { binary_op matched } ;                           (* by the table below *)
+matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
@@ -409,6 +417,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | shift | `<<` `>>` `>>>` |
 | additive | `+` `-` |
 | multiplicative | `*` `/` `%` |
+| regex | `=~` `!~` |
 | prefix | `!` `-` `~` `await` `spawn` `panic` |
 | postfix | `::name`, `.name`, call and functional block, `[i] else f`, `...` |
 
@@ -434,7 +443,7 @@ primary = literal | "self" | name
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | "true" | "false" ;
 ```
 
 ```text

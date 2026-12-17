@@ -1008,6 +1008,18 @@ impl<'a> Registry<'a> {
             .push(SemanticError::invalid(self.current, span, message));
     }
 
+    /// An error whose remedy is `text` at `fix` (#1546).
+    pub fn error_fixed(&mut self, span: Span, message: impl Into<String>, fix: Span, text: String) {
+        let mut error = SemanticError::invalid(self.current, span, message);
+        error.fix = Some(crate::diagnostics::Fix { span: fix, text });
+        self.errors.push(error);
+    }
+
+    /// The source text at `span` of `module`; `None` when the module has no source here.
+    pub fn source_text(&self, module: usize, span: Span) -> Option<&str> {
+        self.modules[module].source.map(|source| source.slice(span))
+    }
+
     pub fn warn(&mut self, span: Span, message: impl Into<String>) {
         self.warnings
             .push(SemanticError::warning(self.current, span, message));

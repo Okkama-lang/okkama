@@ -1,0 +1,1 @@
+06-regex-rejected.ok:5:26: semantic error: A match with several groups gives each a name, and each is a variable where the match is certain. Write: m/(?<first>\d+)-(?<second>\d+)-(?<third>\d+)/. To keep the numbers, take the match itself: qr/(\d+)-(\d+)-(\d+)/.first(line)

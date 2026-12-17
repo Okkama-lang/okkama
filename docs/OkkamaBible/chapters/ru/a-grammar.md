@@ -100,6 +100,13 @@ CHAR      = "'" ( char | ESCAPE ) "'" ;                  (* exactly one characte
 ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
+REGEX      = "qr" DELIMITED { FLAG } ;                   (* значение Regex *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* только после =~ или !~ *)
+SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
+                 | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* только после =~ *)
+DELIMITED  = "/" PATTERN "/"                            (* / внутри пишется \/; перевод строки только с флагом x *)
+           | "{" PATTERN "}" ;                          (* скобки парные; одиночная пишется \{ или \} *)
+FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
 ```
 
 Восьмеричных литералов нет (`0o17` — лексическая ошибка «octal literals are not supported», #968), как
@@ -111,7 +118,7 @@ BOOL      = "true" | "false" ;
 
 ```text
 +  -  *  /  %  &  &&  |  ||  ^  ~  !  <<  >>  >>>
-==  !=  <  <=  >  >=  <-  =  ->
+==  !=  <  <=  >  >=  <-  =  ->  =~  !~
 .  ..  ..=  ...  ,  ;  :  ::  @  #
 (  )  {  }  [  ]
 ```
@@ -382,7 +389,8 @@ guard; test the error inside the catch.»
 ```text
 expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
 fallback   = "throw" expression | expression ;
-binary     = unary { binary_op unary } ;                               (* by the table below *)
+binary     = matched { binary_op matched } ;                           (* by the table below *)
+matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
@@ -413,6 +421,7 @@ cannot be chained.»).
 | сдвиг | `<<` `>>` `>>>` |
 | аддитивные | `+` `-` |
 | мультипликативные | `*` `/` `%` |
+| регекс | `=~` `!~` |
 | префиксные | `!` `-` `~` `await` `spawn` `panic` |
 | постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `...` |
 
@@ -437,7 +446,7 @@ primary = literal | "self" | name
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | "true" | "false" ;
 ```
 
 ```text

@@ -1559,7 +1559,17 @@ impl<'s> Printer<'s> {
                 self.word(" else ");
                 self.expr(fallback);
             }
-            ExprKind::Literal(_) => self.word(self.slice(expr.span)),
+            ExprKind::Literal(_) | ExprKind::Regex(_) => self.word(self.slice(expr.span)),
+            ExprKind::RegexMatch { negated, op_span, subject, literal } => {
+                self.expr(subject);
+                self.word(if *negated { " !~" } else { " =~" });
+                if self.broken(op_span.end, literal.span.start) {
+                    self.continuation();
+                } else {
+                    self.word(" ");
+                }
+                self.word(self.slice(literal.span));
+            }
             ExprKind::Name(name) => self.word(&name.text),
             ExprKind::SelfValue => self.word("self"),
             ExprKind::Grouping(inner) => {

@@ -1,0 +1,7 @@
+module bible/regex_mistakes v1.0.0;
+
+main() is int {
+    let line = "backup 2026-11-03";
+    let date = line =~ m/(\d+)-(\d+)-(\d+)/;
+    0;
+}

@@ -16,7 +16,9 @@ to `Regex(expression)` that is not Regex Dialect 1, at the place the constructor
 
     app.ok:6:15: warning: Regex throws InvalidRegex at offset 3: invalid regex expression
 
-A pattern built at run time is validated when the regex is first used, as before.
+A regex literal (`m/…/`, `s/…/…/`, `qr/…/`) has no such warning: a mistake in it is a compile error, and the message
+ends with the text to write (`Write: …`). Take that text. A pattern built at run time is validated when the regex is
+first used, as before.
 
 ## 2. `okkama fmt -w FILE.ok`
 

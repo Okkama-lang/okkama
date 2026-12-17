@@ -137,6 +137,8 @@ impl Checker<'_, '_> {
                 self.optional_fallback(value, fallback, expected, span)
             }
             ast::ExprKind::Literal(literal) => self.literal(literal, span),
+            ast::ExprKind::Regex(literal) => self.regex_value(literal),
+            ast::ExprKind::RegexMatch { .. } => self.regex_match(expr).0,
             ast::ExprKind::Name(name) => self.read_name(name),
             ast::ExprKind::SelfValue => self.self_expr(span),
             ast::ExprKind::Grouping(inner) => self.expr(inner, want, expected),
@@ -358,6 +360,10 @@ impl Checker<'_, '_> {
             "continue" => "; Okkama starts the next iteration with `next`",
             _ => "",
         };
+        if let Some(message) = self.group_out_of_sight(&name.text) {
+            self.error(name.span, message);
+            return Self::poisoned(name.span);
+        }
         self.error(name.span, format!("Undefined variable \"{}\"{hint}", name.text));
         Self::poisoned(name.span)
     }
@@ -433,6 +439,9 @@ impl Checker<'_, '_> {
                 _ => {}
             }
         }
+        if op == ast::UnaryOp::Not && self.negated_text(operand, span) {
+            return Self::poisoned(span);
+        }
         let value = self.value(operand, Expected::Free);
         if value.diverges {
             return value;
@@ -480,15 +489,16 @@ impl Checker<'_, '_> {
         right: &ast::Expr,
         span: Span,
     ) -> Expr {
-        let what = format!("Operand of {}", op.symbol());
-        let lhs = self.value(left, Expected::Required(&Ty::Bool));
-        self.expect(&lhs, &Ty::Bool, left.span, &what);
-        let rhs = self.value(right, Expected::Required(&Ty::Bool));
-        self.expect(&rhs, &Ty::Bool, right.span, &what);
+        if op == ast::BinaryOp::And {
+            return self.conjunction(left, right, span).0;
+        }
+        // The groups of a match under `||` are certain nowhere (#1546).
+        let (lhs, _) = self.condition(left, "Operand of ||");
+        let (rhs, _) = self.condition(right, "Operand of ||");
         let diverges = lhs.diverges;
         let mut expr = Self::typed(
             ExprKind::Logical {
-                and: op == ast::BinaryOp::And,
+                and: false,
                 left: Box::new(lhs),
                 right: Box::new(rhs),
             },
@@ -588,6 +598,9 @@ impl Checker<'_, '_> {
         if left.is_error() || right.is_error() {
             return Self::poisoned(span);
         }
+        if matches!(op, B::Equal | B::NotEqual) && self.regex_compared((lhs.span, &left), (rhs.span, &right), op == B::Equal, span) {
+            return Self::poisoned(span);
+        }
         if left == right && matches!(op, B::Equal | B::NotEqual) {
             // DEC-04: a payload-free constructor on either side makes this
             // tag-only. Otherwise each explicit constructor owes its own fields.
@@ -670,6 +683,13 @@ impl Checker<'_, '_> {
                     if matches!(arith, ArithOp::Add | ArithOp::Sub) =>
                 {
                     self.collection_operator(op, arith, &left, &right, span)
+                }
+                (_, _, Ty::Str, _) | (_, _, _, Ty::Str) if arith == ArithOp::Add => {
+                    let place = if left == Ty::Str { rhs.span } else { lhs.span };
+                    if self.match_in_sum(place, self.operator_error(op, &left, &right)) {
+                        return Self::poisoned(span);
+                    }
+                    Err(self.operator_error(op, &left, &right))
                 }
                 _ => Err(self.operator_error(op, &left, &right)),
             }
@@ -978,9 +998,11 @@ impl Checker<'_, '_> {
         expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let check = self.value(condition, Expected::Required(&Ty::Bool));
-        self.expect(&check, &Ty::Bool, condition.span, "If condition");
+        let (check, bound) = self.condition(condition, "If condition");
+        self.push_scope();
+        self.bind_groups(bound);
         let then_value = self.block(then_block, want, expected);
+        self.pop_scope();
         let else_value = else_part.map(|part| self.else_part(part, want, expected));
         // Литеральное условие: исполняемая ветвь известна, другая только проверяется.
         let (ty, diverges) = if check.diverges {

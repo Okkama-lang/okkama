@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln("a/b" =~ m/a\/b/, " ", "a/b" =~ m{^a/b$});
+    out.writeln("a/b" =~ s/\//-/, " ", "a/b" =~ s{/} {:}, " ", "a/b" =~ s{/}{\{\}});
+    out.writeln(qr/B/i.found("abc"), " ", qr{b{2}}.found("abc"), " ", qr/b/.found("abc"));
+    out.writeln("A" =~ m/a/i, " ", "x\ny" =~ m/^y/m, " ", "x\ny" =~ m/x.y/s, " ", "é" =~ m/\w/a);
+    0;
+}

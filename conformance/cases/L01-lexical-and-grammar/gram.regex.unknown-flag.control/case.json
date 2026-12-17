@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.regex.unknown-flag.control",
+  "title": "positive control of L01.gram.regex.unknown-flag",
+  "purpose": "The fixture of L01.gram.regex.unknown-flag with its one offending expression repaired (`m/a/i` for `m/a/q`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.REGEX",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "The program of L01.gram.regex.unknown-flag with `m/a/i` in place of `m/a/q`."
+  },
+  "status": "mandatory"
+}

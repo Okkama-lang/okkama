@@ -203,6 +203,7 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         | ExprKind::Panic { value: operand }
         | ExprKind::TryMark { value: operand, .. }
         | ExprKind::Await { value: operand }
+        | ExprKind::RegexMatch { subject: operand, .. }
         | ExprKind::Spawn { call: operand } => expr_node(operand),
         ExprKind::Coalesce {
             value: left,
@@ -268,6 +269,7 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         ExprKind::Match(body) => push(Node::Match(body)),
         ExprKind::Try(body) => push(Node::Try(body)),
         ExprKind::TypeValue(_)
+        | ExprKind::Regex(_)
         | ExprKind::Literal(_)
         | ExprKind::Name(_)
         | ExprKind::SelfValue

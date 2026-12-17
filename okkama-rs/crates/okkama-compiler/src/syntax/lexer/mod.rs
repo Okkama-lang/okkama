@@ -20,13 +20,16 @@
 //! * a fenced raw string keeps every character between its delimiters,
 //!   carriage returns included (#310, superseding D-030's Go rule); a CR
 //!   between tokens is whitespace.
+//! * a regex literal (#1546) starts after `=~` or `!~`, where nothing else can stand, and at `qr/` or `qr{`
+//!   anywhere; elsewhere `/` divides.
 //!
 //! After an error the lexer resynchronises locally (it finishes the current
 //! literal or skips the bad character) so one mistake produces one
 //! diagnostic instead of a cascade.
 
-use crate::diagnostics::Diagnostic;
+use crate::diagnostics::{Diagnostic, Fix};
 use crate::source::Span;
+use crate::syntax::regex::{self, RegexCommand, RegexLiteral};
 use crate::syntax::token::{
     FloatLiteral, IntLiteral, Radix, StrLiteral, StringForm, Token, TokenKind, TokenValue,
 };
@@ -218,6 +221,9 @@ impl Lexer<'_> {
     fn scan_token(&mut self) {
         use TokenKind as K;
         let byte = self.peek();
+        if self.tokens.last().is_some_and(|token| matches!(token.kind, K::Matches | K::NotMatches)) && self.regex_operand() {
+            return;
+        }
         if !byte.is_ascii() {
             // Non-ASCII text is only valid inside literals and comments.
             let ch = self.advance_char().unwrap_or('\u{fffd}');
@@ -322,6 +328,8 @@ impl Lexer<'_> {
             b'!' => {
                 let kind = if self.eat(b'=') {
                     K::BangEqual
+                } else if self.eat(b'~') {
+                    K::NotMatches
                 } else {
                     K::Bang
                 };
@@ -330,6 +338,8 @@ impl Lexer<'_> {
             b'=' => {
                 let kind = if self.eat(b'=') {
                     K::EqualEqual
+                } else if self.eat(b'~') {
+                    K::Matches
                 } else {
                     K::Equal
                 };
@@ -368,6 +378,8 @@ impl Lexer<'_> {
             b' ' | b'\r' | b'\t' | b'\n' => {}
             b'0'..=b'9' => self.number(byte),
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.word(),
+            b'\\' if self.lone_regex() => {}
+            b'$' if self.peek().is_ascii_alphanumeric() || matches!(self.peek(), b'_' | b'&' | b'{') => self.dollar(),
             other => {
                 let span = self.span_from(self.start);
                 self.error(
@@ -380,6 +392,116 @@ impl Lexer<'_> {
                 );
             }
         }
+    }
+
+    // ----- regexes ----------------------------------------------------------
+
+    /// What stands after `=~` or `!~`: a regex literal, or a mistake worth a name. `false` leaves the text to the
+    /// ordinary rules and the parser.
+    fn regex_operand(&mut self) -> bool {
+        let rest = &self.bytes[self.pos..];
+        let word = rest.iter().take_while(|byte| byte.is_ascii_alphanumeric() || **byte == b'_').count();
+        let Some(&delimiter) = rest.get(word) else { return false };
+        let open = self.pos + word;
+        match (&rest[..word], delimiter) {
+            (b"", b'/') if !matches!(rest.get(1), Some(b'/' | b'*')) => {
+                let found = regex::scan(self.text, self.pos, open, RegexCommand::Match);
+                self.pos = found.end;
+                let span = self.span_from(self.start);
+                self.diagnostics.push(regex::no_command(found.literal.as_ref(), span));
+                self.refused_regex(RegexCommand::Match);
+            }
+            (b"m", b'/' | b'{') => self.regex(open, RegexCommand::Match),
+            (b"s", b'/' | b'{') => self.regex(open, RegexCommand::Substitute),
+            (b"tr" | b"y", b'/' | b'{') => {
+                self.pos = regex::resume(self.text, open + 1);
+                let span = Span::new(self.offset(self.start), self.offset(open + 1));
+                let message = "There is no tr/…/…/. Letters change case with upper() and lower(); s/…/…/g replaces what a pattern matches.";
+                self.error(message, span);
+                self.refused_regex(RegexCommand::Match);
+            }
+            (b"m" | b"s" | b"qr", b'!' | b'#' | b'|' | b',' | b'(' | b'[' | b'<' | b'"' | b'\'' | b'@' | b'%') => {
+                let (end, fix) = regex::other_delimiter(self.text, self.start, open);
+                self.pos = end;
+                let span = Span::new(self.offset(self.start), self.offset(open + 1));
+                self.diagnostics.push(regex::wrong_delimiter(span, fix));
+                self.refused_regex(RegexCommand::Match);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The literal of `command`, whose delimiter is at byte `open`.
+    fn regex(&mut self, open: usize, command: RegexCommand) {
+        let found = regex::scan(self.text, self.start, open, command);
+        self.pos = found.end;
+        self.diagnostics.extend(found.problem);
+        match found.literal {
+            Some(literal) => self.add_value(TokenKind::Regex, TokenValue::Regex(Box::new(literal))),
+            None => self.refused_regex(command),
+        }
+    }
+
+    /// The token of a literal with a mistake, which is reported.
+    fn refused_regex(&mut self, command: RegexCommand) {
+        let literal = RegexLiteral::refused(command, self.span_from(self.start));
+        self.add_value(TokenKind::Regex, TokenValue::Regex(Box::new(literal)));
+    }
+
+    /// `$1`, `$name`: a habit of other languages.
+    fn dollar(&mut self) {
+        let digit = matches!(self.peek(), b'0'..=b'9' | b'&');
+        if matches!(self.peek(), b'&' | b'{') {
+            self.pos += 1;
+        }
+        while self.peek().is_ascii_alphanumeric() || self.peek() == b'_' {
+            self.pos += 1;
+        }
+        if self.text[self.start..].starts_with("${") && self.peek() == b'}' {
+            self.pos += 1;
+        }
+        let span = self.span_from(self.start);
+        let written = &self.text[self.start..self.pos];
+        if digit {
+            let message = format!(
+                "There is no {written}. A group with a name is a variable: if text =~ m/(?<name>…)/ {{ … name … }}. The text of a single group is the value of the match: text =~ m/(…)/ else \"\"."
+            );
+            self.error(message, span);
+            return self.refused_name();
+        }
+        let name = written.trim_matches(['$', '{', '}']).to_string();
+        let message = format!("A variable is written without \"$\". Write: {name}");
+        self.diagnostics.push(Diagnostic::lexical(message, span).fixed_by(Some(Fix { span, text: name })));
+        self.refused_name();
+    }
+
+    /// A value in the place of a refused name, so that the mistake has no echo in the parser.
+    fn refused_name(&mut self) {
+        self.add_value(TokenKind::String, TokenValue::Str(StrLiteral { value: String::new(), form: StringForm::Quoted }));
+    }
+
+    /// `if m/\d+/ {`: a match without a text reads as a division by `m` until its first backslash, which is here.
+    fn lone_regex(&mut self) -> bool {
+        let line = self.text[..self.start].rfind('\n').map_or(0, |at| at + 1);
+        let tokens = self.tokens.iter().rev().take_while(|token| token.span.start as usize >= line);
+        let pairs: Vec<&Token> = tokens.collect();
+        let Some(command) = pairs.windows(2).rev().find_map(|pair| {
+            let [slash, word] = pair else { return None };
+            let named = matches!(&self.text[word.span.start as usize..word.span.end as usize], "m" | "s");
+            (slash.kind == TokenKind::Slash && named && word.span.end == slash.span.start).then_some(word.span.start)
+        }) else {
+            return false;
+        };
+        let found = regex::without_text(self.text, command as usize);
+        while self.tokens.last().is_some_and(|token| token.span.start >= command) {
+            self.tokens.pop();
+        }
+        self.start = command as usize;
+        self.pos = found.end.max(self.pos);
+        self.diagnostics.push(found.into_lexical());
+        self.refused_regex(RegexCommand::Quote);
+        true
     }
 
     // ----- comments -------------------------------------------------------
@@ -776,6 +898,10 @@ impl Lexer<'_> {
             self.pos += 1;
         }
         let text = &self.text[self.start..self.pos];
+        if text == "qr" && matches!(self.peek(), b'/' | b'{') {
+            self.regex(self.pos, RegexCommand::Quote);
+            return;
+        }
         if text == "endl" {
             self.add_value(
                 TokenKind::String,

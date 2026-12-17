@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.regex.groups-are-variables",
+  "title": "named groups are variables where the match is certain",
+  "purpose": "Named groups are visible in the branch of if, to the right of && , after confirm, before a postfix if and in a guarded case; each turn of a loop has its own (#1546).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.REGEX-MATCH",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "a is one a 1 k\nb is 2 b 2 k\nno pair c - k\nd is one d 1 k\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "Each action names its groups only in the places language.md 4.1 lists."
+  },
+  "status": "mandatory"
+}

@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.regex.replace-edges",
+  "title": "a missing group is empty, an empty match is replaced once",
+  "purpose": "A group that took no part gives no text; a match of nothing is replaced at every place; without a match the text stays (#1546).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.REGEX-REPLACE",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "[] -a-b-c- abc ac\nA\t\\/\"\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "As Perl 5.42.2 answers for the same substitutions; the escapes are those of language.md 4.1."
+  },
+  "status": "mandatory"
+}

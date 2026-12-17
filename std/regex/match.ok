@@ -24,7 +24,8 @@ import "regex/range" take RegexRange;
 import "strings/parse" take Number, InvalidInteger;
 import "runtime/regex" take regex_state_create, regex_state_prepare, regex_query_create,
     regex_query_match, RegexMatchState, regex_match_capture_count, regex_match_capture_name,
-    regex_match_capture_index, regex_match_capture_span;
+    regex_match_capture_index, regex_match_capture_start, regex_match_capture_end,
+    regex_match_capture_text;
 
 // One match: its text, where it is and its capture groups.
 role RegexMatching {
@@ -62,12 +63,15 @@ object RegexMatch does RegexMatching {
 
     // The matched text.
     text() is string {
-        self.capture(0).text();
+        regex_match_capture_text(state, 0, source);
     }
 
     // Where the match is in the input.
     range() is RegexRange {
-        self.capture(0).range();
+        RegexRange(
+            start: regex_match_capture_start(state, 0),
+            end: regex_match_capture_end(state, 0)
+        );
     }
 
     // The capture group at index.
@@ -205,25 +209,22 @@ object RegexCapture {
 
     // Whether the group took part in the match.
     matched() is bool {
-        self.span()["start"] >= 0;
+        regex_match_capture_start(state, position) >= 0;
     }
 
     // Its text; UnmatchedRegexCapture when it did not take part.
     text() is string {
         confirm self.matched() else throw UnmatchedRegexCapture.index(position);
-        let span = self.span();
-        source.slice(span["start"], span["end"]);
+        regex_match_capture_text(state, position, source);
     }
 
     // Where it is; UnmatchedRegexCapture when it did not take part.
     range() is RegexRange {
         confirm self.matched() else throw UnmatchedRegexCapture.index(position);
-        let span = self.span();
-        RegexRange(start: span["start"], end: span["end"]);
-    }
-
-    hidden span() is %string:int {
-        regex_match_capture_span(state, position);
+        RegexRange(
+            start: regex_match_capture_start(state, position),
+            end: regex_match_capture_end(state, position)
+        );
     }
 }
 

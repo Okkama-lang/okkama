@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+main() is int {
+    let text = "ab";
+    let found = text =~ m/a(?:b)/;
+    text.length();
+    0;
+}

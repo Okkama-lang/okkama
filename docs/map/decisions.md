@@ -32,11 +32,28 @@ the session's memory; older rulings live in the commits and tickets named.
 - Consequences, settled by me: named groups bind names and leave a `bool`, so they stand only where names can be bound;
   several unnamed groups, or named and unnamed together, are an error that names `if` with named groups and
   `qr/…/.first(text)`.
+- **The engine is our own** (measured first): 72% of a repeated search was comparing the whole text with the cached one, the
+  rest allocations per position and maps per match; a library would remove neither. `host/native_regex/machine.rs`: a
+  backtracker that marks every (choice, position) and so is linear, and a simulation of all ways when the marks would take
+  over 2 Mbit. Compare it with Perl, not with the `regex` crate: they differ around loops that read nothing
+  (`(?:x??){2,}`). `perl_cases.txt` holds 6,000 answers of Perl 5.42.2.
+- Ours stays different from Perl on purpose: `$` is the end alone, not also before a last line feed.
+- A walk over matches searches the whole text from a position (`Regex.observation(origin, range, position)`, new), so `^`
+  and `\b` see what stands before (#1560). An explicit `RegexRange` is a text of its own.
 - Every regex error shows the replacement, made from the program's own pattern and ready to paste, not a general rule
   (owner). Several unnamed groups: the same pattern with named ones in an `if`; a group in a condition: the two spellings
   `(?:…)` and `(?<name>…)`. The LSP offers the same replacement as a quick fix.
 - Unnamed groups: `qr/…/.first(text)` and `capture(1)`; `$1`, `$2` only in the replacement of `s/…/…/`.
 - A dropped result of `s/…/…/` is an error. Also in: `!~`, `m{…}`, lazy quantifiers, `\b`, the flag `a`.
+- Settled by me while building it: groups are visible in the body of a guarded `case`; the escapes of a replacement are
+  `\n \t \r \\ \/ \{ \} \" \u{…}`; a literal spans lines only with the flag `x`; an empty pattern is an error; a group may
+  shadow a field, never a variable or a parameter; an unused group is no lint; a backslash before ASCII punctuation is that
+  character.
+- One mistake gives one error: the lexer still emits a token for a refused literal, so nothing echoes after it. A
+  suggestion mends all mistakes of its literal, or is not shown. `tests/regex_literals.rs` holds every mistake with its
+  text and proves that the program with the suggestion compiles; a new message goes there, not into a conformance case.
+- The checker turns regexes into existing THIR (hidden imports in `std_paths::desugar`); lowering, OIR and the bytecode
+  know nothing of them. Programs without regexes give the same `.spb` byte for byte (4,445 compared).
 - Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
 
 ## The slow first calls of `alloc` are the collector's phase, not the tier (#1545, 2026-12-17)

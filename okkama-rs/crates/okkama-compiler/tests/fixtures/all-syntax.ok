@@ -181,6 +181,10 @@ async main() is int {
     } catch error is Problem {
         throw;
     }
+    let pattern = qr/^\d+$/i;
+    if text =~ m/(?<key>\w+)=(?<value>\w+)?/ && text !~ m{^/} {
+        text =~ s{(?<key>a)}{<$1> $$ ${key}\n}g;
+    }
     confirm count > 0;
     confirm count < 100 else panic "too many";
     count = count + 1;

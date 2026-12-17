@@ -67,6 +67,9 @@ impl Checker<'_, '_> {
                 expr,
                 condition: None,
             } => {
+                if !want {
+                    self.unused_match(expr);
+                }
                 let value = self.expr(expr, want, expected);
                 let flow = Flow::of(&value);
                 (StmtKind::Expr(value), flow)
@@ -75,6 +78,7 @@ impl Checker<'_, '_> {
                 expr,
                 condition: Some(condition),
             } => self.guarded(condition, "Postfix if condition", span, |checker| {
+                checker.unused_match(expr);
                 let value = checker.expr(expr, false, Expected::Free);
                 let flow = Flow::of(&value);
                 (StmtKind::Expr(value), flow)
@@ -209,7 +213,9 @@ impl Checker<'_, '_> {
                 match coerced {
                     Ok(value) => value,
                     Err(checked) => {
-                        if !actual.is_error() && !declared.is_error() {
+                        if let Some((hint, mended)) = self.text_wanted(value.span, declared) {
+                            self.error_fixed(value.span, format!("{message}. {hint}"), value.span, mended);
+                        } else if !actual.is_error() && !declared.is_error() {
                             self.error(value.span, message);
                         }
                         Self::poisoned_call(value.span, vec![*checked])
@@ -485,9 +491,11 @@ impl Checker<'_, '_> {
         span: Span,
         then: impl FnOnce(&mut Self) -> (StmtKind, Flow),
     ) -> (StmtKind, Flow) {
-        let check = self.value(condition, Expected::Required(&Ty::Bool));
-        self.expect(&check, &Ty::Bool, condition.span, what);
+        let (check, bound) = self.condition(condition, what);
+        self.push_scope();
+        self.bind_groups(bound);
         let (kind, flow) = then(self);
+        self.pop_scope();
         let flow = match literal_condition(condition) {
             Some(true) => Flow {
                 ty: None,
@@ -571,12 +579,12 @@ impl Checker<'_, '_> {
         condition: &ast::Expr,
         fallback: Option<&ast::ConfirmFallback>,
     ) -> (StmtKind, Flow) {
-        let check = self.value(condition, Expected::Required(&Ty::Bool));
-        self.expect(&check, &Ty::Bool, condition.span, "Confirm condition");
+        let (check, bound) = self.condition(condition, "Confirm condition");
         let fallback = fallback.map(|fallback| match fallback {
             ast::ConfirmFallback::Panic { value, .. } => Fallback::Panic(self.panic_message(value)),
             ast::ConfirmFallback::Throw { value, .. } => Fallback::Throw(self.thrown(value)),
         });
+        self.bind_groups(bound);
         let flow = if check.diverges {
             Flow::diverged()
         } else {

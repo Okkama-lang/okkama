@@ -54,6 +54,7 @@ first, set `okkama.serverPath` to that release's executable, for example
 
 ## Editor features
 
+- Quick fixes: where an error shows what to write instead, the editor writes it.
 - Diagnostics as you edit: analysis errors and warnings, and the lint rules of
   `okkama lint` (`unused-import`, `unused-let`, `unused-hidden`,
   `unreachable`, `snake-case`, `hidden-error`, `non-exhaustive-match`,

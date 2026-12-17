@@ -1621,7 +1621,9 @@ impl Checker<'_, '_> {
         let shapes = self.method_shapes(object, &type_args, &name.text);
         if shapes.is_empty() {
             let message = format!("Object \"{object_name}\" has no action \"{}\"", name.text);
-            self.error(name.span, message);
+            if !self.other_regex_action(&Ty::Object(object, Vec::new()), name) {
+                self.error(name.span, message);
+            }
             for arg in args {
                 let _ = self.expr(&arg.value, true, Expected::Free);
             }

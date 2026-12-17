@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.0
+
+- Highlighted regexes (#1546): `=~` and `!~`, `m/…/`, `s/…/…/` and `qr/…/`,
+  also in braces and over several lines with the flag `x`, with their groups,
+  classes, quantifiers, flags and the `$1` and `${name}` of a replacement.
+- An error that shows a replacement offers it as a quick fix, with
+  Okkama 0.12 or a nightly of 0.11 (#1546).
+- An action called `is`, as in `t.is(a, b)`, no longer takes the colours of a
+  type annotation (#1562).
+
 ## 0.13.1
 
 - The extension is `Okkama-lang.okkama-vscode` wherever it comes from: the

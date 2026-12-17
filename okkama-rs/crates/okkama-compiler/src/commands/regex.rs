@@ -31,9 +31,9 @@ use crate::syntax::lexer::{self, StringScalars};
 /// The import path of the standard `Regex`.
 const MODULE: &str = "regex/pattern";
 
-/// `prepare()`'s message for a syntax error (std/regex/pattern.ok).
+/// `refuse()`'s message for a syntax error (std/regex/pattern.ok).
 pub const INVALID: &str = "invalid regex expression";
-/// How `prepare()`'s message for an unknown Unicode property begins (#1220); the name as written and a closing
+/// How `refuse()`'s message for an unknown Unicode property begins (#1220); the name as written and a closing
 /// quote follow.
 pub const UNKNOWN_PROPERTY: &str = "unknown Unicode property \"";
 /// The cases of `RegexLimit`, by the limit kind the runtime reports.

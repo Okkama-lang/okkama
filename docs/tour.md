@@ -90,6 +90,19 @@ let shown = match order.status() {
 Only the chosen case runs, the subject is evaluated once, and the case types
 must agree — no implicit common type, no truthiness.
 
+### Regexes — a group is a variable, a typo is a compile error
+
+```typescript
+if line =~ m/^(?<key>\w+)=(?<value>.*)$/ { settings.put(key, value); }   // named groups: variables of this branch
+let host = mail =~ m/@(\S+)/ else "localhost";                          // one group: its text, Maybe<string>
+let date = "2026-12-17" =~ s/(\d+)-(\d+)-(\d+)/$3.$2.$1/;               // a new string
+for text =~ m/\d+/g -> found { sum = sum.add(found.text()); }           // every match, lazily
+```
+
+The notation is Perl's, the traps are not: no `$1` survives from an earlier
+match, no pattern can hang the program, and a wrong regex does not compile.
+The message shows what to write instead, made from your own pattern.
+
 ### Errors are enums — catch by case, recover with `try?`
 
 ```typescript

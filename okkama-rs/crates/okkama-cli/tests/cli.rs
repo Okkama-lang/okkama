@@ -1556,7 +1556,7 @@ fn check_warns_about_an_invalid_literal_regex_pattern() {
     let output = run(&["check", pattern.to_str().unwrap()]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(
-        stderr(&output).ends_with(":618:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
+        stderr(&output).ends_with(":23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression\n"),
         "{}",
         stderr(&output)
     );

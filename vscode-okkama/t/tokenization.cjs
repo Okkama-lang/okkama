@@ -143,11 +143,57 @@ let checks = 0;
   check('take(xs...);', 0, '...', 'keyword.control.unimplemented.okkama', true);
   check('for 0..3 -> i { i; }', 0, '..', 'keyword.operator.range.okkama');
   check('let s = 0..=3;', 0, '..=', 'keyword.operator.range.okkama');
+  // #1562: after a dot `is` is an action, not the start of a type.
+  check('t = t.is(\n  (a).string(), "b", "c");\nlet after = 1;', 0, 'is', 'entity.name.function.okkama');
+  check('t = t.is(\n  (a).string(), "b", "c");\nlet after = 1;', 1, 'b', 'string.quoted.double.okkama');
+  // Regexes (#1546): a command after `=~` or `!~`, and `qr/` anywhere.
+  const year = String.raw`if line =~ m/^(?<year>\d{4})-[^\]x]+?|(?:a)$/i && year == "2026" { a / b; }`;
+  check(year, 0, '=~', 'keyword.operator.match.okkama');
+  check(year, 0, 'm', 'keyword.other.regexp.okkama');
+  check(year, 0, 'i', 'keyword.other.regexp.okkama');
+  check(year, 0, 'year', 'variable.other.group.regexp.okkama');
+  check(year, 0, String.raw`\d`, 'constant.character.escape.regexp.okkama');
+  check(year, 0, '{4}', 'keyword.operator.quantifier.regexp.okkama');
+  check(year, 0, String.raw`\]`, 'constant.other.character-class.regexp.okkama');
+  check(year, 0, '+?', 'keyword.operator.quantifier.regexp.okkama');
+  check(year, 0, '|', 'keyword.operator.or.regexp.okkama');
+  check(year, 0, '(?:', 'punctuation.definition.group.regexp.okkama');
+  check(year, 0, '&&', 'keyword.operator.logical.okkama');
+  check(year, 0, '"2026"', 'string.regexp.okkama', true);
+  check(year, 0, '{ a', 'string.regexp.okkama', true);
+  const swap = 'let t = text =~ s/(\\w+)=(?<v>\\w+)/$2 is ${v} $$ \\t/g;';
+  check(swap, 0, 's', 'keyword.other.regexp.okkama');
+  check(swap, 0, '$2', 'variable.other.group.regexp.okkama');
+  check(swap, 0, '${v}', 'variable.other.group.regexp.okkama');
+  check(swap, 0, '$$', 'constant.character.escape.regexp.okkama');
+  check(swap, 0, 'is', 'string.regexp.okkama');
+  check(swap, 0, 'g', 'keyword.other.regexp.okkama');
+  check(swap, 0, ';', 'punctuation.separator.okkama');
+  check('let a = b =~ s/x// =~ s/y/z/g; let n = 1;', 0, 'z', 'string.regexp.okkama');
+  check('let a = b =~ s/x// =~ s/y/z/g; let n = 1;', 0, 'n', 'string.regexp.okkama', true);
+  check(String.raw`let a = b =~ s{/(\d{2})}{<$1>}g; let n = 1;`, 0, '$1', 'variable.other.group.regexp.okkama');
+  check(String.raw`let a = b =~ s{/(\d{2})}{<$1>}g; let n = 1;`, 0, 'let n', 'string.regexp.okkama', true);
+  check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, '/usr/', 'string.regexp.okkama');
+  check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, 'x', 'string.regexp.okkama');
+  check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, 'n', 'string.regexp.okkama', true);
+  const laid = 'if d !~ m{\n  ^ (\\d{4})  # the year\n  - \\d\\d\n}x { year; }\nlet n = 1;';
+  check(laid, 1, '# the year', 'comment.line.number-sign.regexp.okkama');
+  check(laid, 2, '\\d\\d', 'string.regexp.okkama', true);
+  check(laid, 2, '-', 'string.regexp.okkama');
+  check(laid, 3, 'x', 'keyword.other.regexp.okkama');
+  check(laid, 4, 'let', 'keyword.declaration.okkama');
+  // A slash divides where no regex can stand, and an unfinished literal ends with its line.
+  check('let r = m/s; let q = m /g;', 0, '/', 'keyword.operator.arithmetic.okkama');
+  check('let r = m/s; let q = m /g;', 0, 's', 'string.regexp.okkama', true);
+  for (const broken of ['if a =~ m/(x { 1; }', 'if a =~ m/[/] { 1; }', 'let b = a =~ s/x/y;', 'let b = a =~ s/x;', 'let b = qr/x;']) {
+    check(broken + '\nlet after = 1;', 1, 'let', 'keyword.declaration.okkama');
+  }
   // Whole std modules close every context they open: caps, catch patterns,
   // hidden objects and actions, raw strings, choices.
   for (const file of ['std/json.ok', 'std/web/request.ok', 'std/config/ini.ok',
     'std/config/document.ok', 'std/logging/field.ok', 'std/net/tcp_racing.ok',
-    'std/time/iso.ok', 'std/template/sections.ok', 'std/url/query.ok']) {
+    'std/regex/pattern.ok', 't/lang/regex.ok', 'examples/bible/06-patterns.ok',
+    't/op/bits.ok', 'std/time/iso.ok', 'std/template/sections.ok', 'std/url/query.ok']) {
     const source = fs.readFileSync(path.join(root, '..', file), 'utf8');
     const rows = tokenize(source + '\n__okkama_end__');
     checks++;

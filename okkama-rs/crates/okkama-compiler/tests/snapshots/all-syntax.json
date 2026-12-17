@@ -3401,6 +3401,80 @@
             ]
           },
           {
+            "node": "LetStatement",
+            "name": "pattern",
+            "type": null,
+            "value": {
+              "node": "RegexLiteral",
+              "command": "qr",
+              "pattern": "^\\d+$",
+              "replacement": null,
+              "flags": "i"
+            }
+          },
+          {
+            "node": "IfStatement",
+            "condition": {
+              "node": "Binary",
+              "operator": "&&",
+              "left": {
+                "node": "RegexMatch",
+                "operator": "=~",
+                "subject": {
+                  "node": "NameExpression",
+                  "name": "text"
+                },
+                "regex": {
+                  "node": "RegexLiteral",
+                  "command": "m",
+                  "pattern": "(?<key>\\w+)=(?<value>\\w+)?",
+                  "replacement": null,
+                  "flags": ""
+                }
+              },
+              "right": {
+                "node": "RegexMatch",
+                "operator": "!~",
+                "subject": {
+                  "node": "NameExpression",
+                  "name": "text"
+                },
+                "regex": {
+                  "node": "RegexLiteral",
+                  "command": "m",
+                  "pattern": "^/",
+                  "replacement": null,
+                  "flags": ""
+                }
+              }
+            },
+            "then": {
+              "node": "Block",
+              "statements": [
+                {
+                  "node": "ExpressionStatement",
+                  "expression": {
+                    "node": "RegexMatch",
+                    "operator": "=~",
+                    "subject": {
+                      "node": "NameExpression",
+                      "name": "text"
+                    },
+                    "regex": {
+                      "node": "RegexLiteral",
+                      "command": "s",
+                      "pattern": "(?<key>a)",
+                      "replacement": "<$1> $$ ${key}\\n",
+                      "flags": "g"
+                    }
+                  },
+                  "condition": null
+                }
+              ]
+            },
+            "else": null
+          },
+          {
             "node": "ConfirmStatement",
             "condition": {
               "node": "Binary",

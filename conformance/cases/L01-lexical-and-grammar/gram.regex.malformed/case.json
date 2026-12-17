@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.regex.malformed",
+  "title": "a malformed pattern does not compile",
+  "purpose": "An unclosed group in a regex literal is refused when the program is compiled (#1546).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.REGEX",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "language.md 4.1: a pattern is checked at compile time."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.regex.malformed.control"
+}

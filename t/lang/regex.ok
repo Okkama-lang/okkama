@@ -1,0 +1,296 @@
+module t v1.0.0;
+
+// t/lang: regexes in the language (#1546): matches, the variables of their
+// groups in every place that has them, walks, substitutions.
+import "tap" take Tap;
+
+enum Bad is Error = (line(text is string));
+
+enum Shape = (circle(text is string), empty);
+
+object Entry {
+    has key is string;
+    has value is Maybe<string>;
+    has size is int;
+
+    // Groups after confirm in a constructor.
+    Entry(line is string) {
+        confirm line =~ m/^(?<name>\w+)(?:=(?<text>.*))?$/ else throw Bad.line(line);
+        key = name;
+        value = text;
+        size = 0;
+    }
+
+    string() is string {
+        key + "/" + (value else "-") + "/" + size.string();
+    }
+
+    // A successor whose match confirms its argument.
+    grown(by is string) is ^Entry {
+        confirm by =~ m/^\+(?<amount>\d+)$/ else throw Bad.line(by);
+        ^size = size + amount.length();
+    }
+}
+
+object Text {
+    has kept is string = "";
+
+    Text();
+
+    text() is string {
+        kept;
+    }
+
+    add(more is string) is ^Text {
+        ^kept = kept + more;
+    }
+}
+
+object Places {
+    Places();
+
+    branch(text is string) is string {
+        if text =~ m/^(?<a>\d)$/ {
+            "one " + a;
+        }
+        else if text =~ m/^(?<a>\d)(?<b>\d)$/ && a != b {
+            "two " + a + b;
+        }
+        else if text !~ m/\d/ {
+            "none";
+        }
+        else {
+            "other";
+        }
+    }
+
+    early(text is string) is string {
+        return tag if text =~ m/<(?<tag>\w+)>/;
+        throw Bad.line(text) if text =~ m/^!/;
+        "-";
+    }
+
+    guarded(shape is Shape) is string {
+        match shape {
+            case Shape.circle(text) if text =~ m/^r=(?<radius>\d+)$/: radius;
+            case Shape.circle(text): "no " + text;
+            case Shape.empty: "empty";
+        }
+    }
+
+    nested(text is string) is string {
+        confirm text =~ m/^(?<head>\w+):(?<tail>.*)$/ else throw Bad.line(text);
+        if tail =~ m/^(?<second>\w+):(?<rest>.*)$/ {
+            head + "," + second + "," + rest;
+        }
+        else {
+            head + "," + tail;
+        }
+    }
+
+    closure(text is string) is string {
+        confirm text =~ m/(?<a>\w)(?<b>\w)?/ else throw Bad.line(text);
+        let shown = (end is string) is string {
+            a + (b else "-") + end;
+        };
+        shown("!") + shown("?");
+    }
+
+    value(text is string) is string {
+        let kind = if text =~ m/^(?<digits>\d+)$/ {
+            "n" + digits;
+        }
+        else {
+            "s";
+        };
+        kind + (if text =~ m/(?<a>a)/ {
+            a;
+        }
+        else {
+            ".";
+        });
+    }
+
+    walk(text is string) is string {
+        let all = Text();
+        for text =~ m/(?<k>[a-z])(?<v>\d+)/g -> pair {
+            all = all.add(pair.text("k") + "=" + pair.text("v") + ";");
+        }
+        all.text();
+    }
+
+    empties(text is string) is string {
+        let all = Text();
+        for text =~ m/x*/g -> found {
+            all = all.add(found.range()::Bounds::start.string() + " ");
+        }
+        all.text();
+    }
+
+    first(text is string) is string {
+        for text =~ m/\d/g -> found {
+            return found.text();
+        }
+        "-";
+    }
+
+    single(text is string) is Maybe<string> {
+        text =~ m/<(\w+)>/;
+    }
+
+    inferred() is string {
+        once let word = "hi there" =~ m/^(\w+)/ else "none";
+        word;
+    }
+
+    async late(text is string) is string {
+        text;
+    }
+
+    async awaited(text is string) is string {
+        confirm (await self.late(text)) =~ m/^(?<word>\w+)/ else throw Bad.line(text);
+        let again = await self.late(word + "!");
+        if again =~ m/(?<mark>\W)$/ && (await self.late(mark)) =~ m/(?<same>!)/ {
+            word + same;
+        }
+        else {
+            "lost";
+        }
+    }
+}
+
+async main() is int {
+    let t = Tap(43);
+    let places = Places();
+
+    t = t.is(
+        ("a1" =~ m/\d/).string() + ("a" =~ m/\d/).string() + ("a" !~ m/\d/).string(),
+        "truefalsetrue",
+        "a match is a bool"
+    );
+    t = t.is("n=12" =~ m/(\d+)/ else "none", "12", "one group is its text");
+    t = t.is("n" =~ m/(\d+)/ else "none", "none", "no match, no text");
+    t = t.is(places.single("<b>") else "?", "b", "a match as the value of an action");
+    t = t.is(places.inferred() + places.inferred(), "hihi", "a match in once let");
+
+    t = t.is(Entry("a=b c").string(), "a/b c/0", "groups after confirm in a constructor");
+    t = t.is(Entry("a").string(), "a/-/0", "a group that took no part");
+    t = t.is(Entry("a=").string(), "a//0", "a group that matched nothing");
+    t = t.is(
+        try {
+            Entry("!").string();
+        }
+        catch Bad.line(text) {
+            "bad " + text;
+        },
+        "bad !",
+        "confirm throws"
+    );
+    t = t.is(Entry("a").grown("+123").string(), "a/-/3", "groups in a successor");
+
+    t = t.is(places.branch("7"), "one 7", "the branch of an if");
+    t = t.is(places.branch("12"), "two 12", "else if, and the right of &&");
+    t = t.is(places.branch("11") + places.branch("x"), "othernone", "the branches without groups");
+    t = t.is(places.early("<p>") + places.early("p"), "p-", "a statement before its if");
+    t = t.is(
+        try {
+            places.early("!");
+        }
+        catch Bad.line(text) {
+            text;
+        },
+        "!",
+        "throw if"
+    );
+    t = t.is(
+        places.guarded(Shape.circle("r=5")) + places.guarded(Shape.circle("r")) + places.guarded(
+            Shape.empty
+        ),
+        "5no rempty",
+        "a guarded case"
+    );
+    t = t.is(
+        places.nested("a:b:c") + " " + places.nested("a:b"),
+        "a,b,c a,b",
+        "a match of a group"
+    );
+    t = t.is(
+        places.closure("ab") + places.closure("a"),
+        "ab!ab?a-!a-?",
+        "groups in an anonymous action"
+    );
+    t = t.is(places.value("12") + places.value("cat"), "n12.sa", "an if as a value");
+    t = t.is(await places.awaited("abc def"), "abc!", "groups live over await");
+
+    // Every turn has its own groups, and a turn without a match none of the last one's.
+    let seen = ["k1", "-", "k", "z9"].map() -> each {
+        if each =~ m/^(?<letter>[a-z])(?<digit>\d)?$/ {
+            letter + (digit else "_");
+        }
+        else {
+            ".";
+        };
+    };
+    t = t.is(seen.join(""), "k1.k_z9", "groups of every turn");
+    let many = (1..=3000).reduce(0) -> sum, each {
+        if each.string() =~ m/(?<tens>\d)(?<ones>\d)$/ && tens == ones {
+            sum + (ones =~ s/\d/$0$0/).length();
+        }
+        else {
+            sum;
+        };
+    };
+    t = t.is(many, 600, "groups of many turns");
+
+    // Walks.
+    t = t.is(places.walk("a1 b22 c333"), "a=1;b=22;c=333;", "a walk over every match");
+    t = t.is(places.walk("none"), "", "a walk over no match");
+    t = t.is(places.empties("ab"), "0 1 2 ", "empty matches advance");
+    t = t.is(places.first("x1y2"), "1", "a walk that stops");
+
+    // Substitution.
+    let date = "2026-12-17";
+    t = t.is(date =~ s/-/./, "2026.12-17", "the first match");
+    t = t.is(date =~ s/-/./g, "2026.12.17", "every match");
+    t = t.is(date, "2026-12-17", "the old string stays");
+    t = t.is(
+        date =~ s/(?<y>\d+)-(\d+)-(\d+)/$3.$2.${y} $$ $0/,
+        "17.12.2026 $ 2026-12-17",
+        "groups in a replacement"
+    );
+    t = t.is("b" =~ s/(a)?b/[$1]/, "[]", "a missing group is empty");
+    t = t.is("abc" =~ s/x*/-/g, "-a-b-c-", "empty matches");
+    t = t.is("a b" =~ s/a/b/ =~ s/b/c/g, "c c", "a chain");
+    t = t.is("a" =~ s/a/\u{41}\t\\\/\"\{\}/, "A\t\\/\"{}", "escapes of a replacement");
+    t = t.is("Straße ПРИВЕТ" =~ s/привет/мир/i, "Straße мир", "letters of any script");
+    t = t.is("n: " + "abc" =~ s/b/-/, "n: a-c", "tighter than +");
+
+    // Literals.
+    t = t.is(("a\nb" =~ m/^b$/).string() + ("a\nb" =~ m/^b$/m).string(), "falsetrue", "the flag m");
+    t = t.is(("a\nb" =~ m/a.b/).string() + ("a\nb" =~ m/a.b/s).string(), "falsetrue", "the flag s");
+    t = t.is(
+        date =~ m{
+        ^ (\d{4})  # the year
+        - \d\d
+    }x else "none",
+        "2026",
+        "the flag x"
+    );
+    let word = qr/(?<w>\w+)/i;
+    t = t.is(word.replaced("ab cd", "_") + word.found("-").string(), "_ _false", "a Regex value");
+    t = t.is(
+        ("/usr/bin" =~ m{^/usr/}).string() + ("a{2}" =~ m/\{\d\}/).string(),
+        "truetrue",
+        "braces"
+    );
+    let m = 6;
+    let s = 3;
+    let g = 2;
+    t = t.is((m / s).string() + (m / g).string(), "23", "a slash still divides");
+    t = t.is(
+        ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab" =~ m/(?:a+)+$/).string(),
+        "false",
+        "no catastrophe"
+    );
+    t.done();
+}

@@ -21,16 +21,19 @@
 //! | shift          | `<<` `>>` `>>>`                 |
 //! | term           | `+` `-`                         |
 //! | factor         | `*` `/` `%`                     |
+//! | regex          | `=~` `!~` (#1546)               |
 //! | unary          | `!` `-` `~` `await` `spawn` `panic` |
 //! | postfix        | functional `->`, call, `.name`, `::name`, `[i] else f`, `...` |
 
 use super::{PResult, Parser};
+use crate::diagnostics::{Diagnostic, Fix};
 use crate::source::Span;
 use crate::syntax::ast::{
     ActionResult, Argument, BinaryOp, Block, CatchClause, Expr, ExprKind, FunctionalOp, Literal, MapEntry,
     Name, ResultSpec, Stmt, StmtKind, TryBody, TypeExpr, TypeKind, UnaryOp,
 };
-use crate::syntax::token::{StrLiteral, StringForm, TokenKind, TokenValue, is_lower_word, is_type_word};
+use crate::syntax::regex::RegexCommand;
+use crate::syntax::token::{StrLiteral, StringForm, Token, TokenKind, TokenValue, is_lower_word, is_type_word};
 
 impl Parser<'_> {
     /// `expr = logic_or optional_else?`.
@@ -239,6 +242,9 @@ impl Parser<'_> {
     /// Parses operators of level `min` (index into [`LEVELS`]) and tighter.
     fn binary(&mut self, min: usize) -> PResult<Expr> {
         let mut left = self.unary()?;
+        while matches!(self.peek_kind(), TokenKind::Matches | TokenKind::NotMatches) {
+            left = self.regex_match(left)?;
+        }
         while let Some((level, operator)) = binary_operator(self.peek_kind()) {
             if level < min {
                 break;
@@ -256,6 +262,12 @@ impl Parser<'_> {
             // that bind strictly tighter.
             let right = self.binary(level + 1)?;
             let span = left.span.to(right.span);
+            if let (Operator::Binary(BinaryOp::Add), ExprKind::RegexMatch { subject, literal, .. }) = (&operator, &right.kind)
+                && literal.command == RegexCommand::Match
+                && !literal.gives_text()
+            {
+                return Err(self.regex_of_sum(left.span.to(subject.span), right.span));
+            }
             left = Expr {
                 span,
                 kind: match operator {
@@ -285,6 +297,83 @@ impl Parser<'_> {
             }
         }
         Ok(left)
+    }
+
+    /// `=~` or `!~` and the regex after it (#1546).
+    fn regex_match(&mut self, subject: Expr) -> PResult<Expr> {
+        let operator = self.advance();
+        let negated = operator.kind == TokenKind::NotMatches;
+        let sign = if negated { "!~" } else { "=~" };
+        if let ExprKind::Unary { op, op_span, operand } = &subject.kind {
+            let inner = self.text_of(operand.span).to_string();
+            let mut error = format!("\"{}\" takes only what stands before \"{sign}\".", op.symbol());
+            let mut fix = None;
+            if *op == UnaryOp::Not && !negated && self.peek_kind() == TokenKind::Regex {
+                let end = self.peek().span;
+                let mended = format!("{inner} !~ {}", self.text_of(end));
+                error.push_str(&format!(" A text that does not match is found with \"!~\". Write: {mended}"));
+                fix = Some((op_span.to(end), mended));
+            }
+            return Err(self.regex_error(&operator, error, fix));
+        }
+        let token = self.advance();
+        let literal = match &token.value {
+            Some(TokenValue::Regex(literal)) => literal.clone(),
+            _ => return Err(self.no_regex(&operator, &token, subject.span)),
+        };
+        let wrong = match (literal.command, negated) {
+            (RegexCommand::Quote, _) => Some((format!("After \"{sign}\" comes m/…/; qr/…/ makes a Regex to keep."), literal.as_match())),
+            (RegexCommand::Substitute, true) => Some(("\"!~\" asks whether nothing matches; a replacement takes \"=~\".".to_string(), String::new())),
+            (RegexCommand::Match, true) if literal.flags.global() => {
+                Some(("\"!~\" asks whether nothing matches, so the flag \"g\" has no use.".to_string(), literal.without_flag('g')))
+            }
+            _ => None,
+        };
+        if let Some((message, text)) = wrong {
+            let (span, text) = if text.is_empty() { (operator.span, "=~".to_string()) } else { (token.span, text) };
+            let shown = format!("{message} Write: {text}");
+            return Err(self.regex_error(&token, shown, Some((span, text))));
+        }
+        Ok(Expr {
+            span: subject.span.to(token.span),
+            kind: ExprKind::RegexMatch { negated, op_span: operator.span, subject: Box::new(subject), literal },
+        })
+    }
+
+    fn regex_error(&self, at: &Token, message: String, fix: Option<(Span, String)>) -> Diagnostic {
+        self.error_at(at, &message).fixed_by(fix.map(|(span, text)| Fix { span, text }))
+    }
+
+    /// `first + last =~ m/…/`: the match takes only `last`.
+    fn regex_of_sum(&self, sum: Span, matched: Span) -> Diagnostic {
+        let text = format!("({})", self.text_of(sum));
+        let message = format!("\"=~\" binds tighter than \"+\" and takes only the last text. Write: {text}{}", &self.text_of(sum.to(matched))[sum.range().len()..]);
+        let found = crate::diagnostics::Found::Token(self.text_of(matched).to_string());
+        Diagnostic::syntax(message, matched, found).fixed_by(Some(Fix { span: sum, text }))
+    }
+
+    /// Something else than a regex after `=~`.
+    fn no_regex(&self, operator: &Token, token: &Token, subject: Span) -> Diagnostic {
+        let negated = operator.kind == TokenKind::NotMatches;
+        let sign = if negated { "!~" } else { "=~" };
+        if let Some(TokenValue::Str(text)) = &token.value
+            && let Some(pattern) = crate::syntax::regex::quoted_pattern(&text.value)
+        {
+            let message = format!("After \"{sign}\" comes a regex, not a string. Write: {pattern}");
+            return self.regex_error(token, message, Some((token.span, pattern)));
+        }
+        if self.is_name_token(token) {
+            let name = self.lexeme(token);
+            let not = if negated { "!" } else { "" };
+            let text = format!("{not}{name}.found({})", self.text_of(subject));
+            let message = format!("After \"{sign}\" comes a regex written there: m/…/. A Regex in a variable is asked itself. Write: {text}");
+            return self.regex_error(token, message, Some((subject.to(token.span), text)));
+        }
+        if operator.kind == TokenKind::Matches && matches!(token.kind, TokenKind::Int | TokenKind::LeftParen) {
+            let message = "\"=~\" matches a text against a regex: text =~ m/…/. To assign a value with \"~\", put a space between them. Write: = ~";
+            return self.regex_error(operator, message.into(), Some((operator.span, "= ~".into())));
+        }
+        self.regex_error(token, format!("After \"{sign}\" comes a regex: m/…/ looks for a match, s/…/…/ replaces."), None)
     }
 
     // ===== prefix forms ======================================================
@@ -749,6 +838,11 @@ impl Parser<'_> {
                     kind: ExprKind::SelfValue,
                 })
             }
+            TokenKind::Regex => {
+                let token = self.advance();
+                let Some(TokenValue::Regex(literal)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
+                Ok(Expr { span: start, kind: ExprKind::Regex(literal) })
+            }
             TokenKind::LeftParen => self.parenthesized(start),
             TokenKind::LeftBracket => {
                 self.advance();
@@ -822,9 +916,35 @@ impl Parser<'_> {
             _ => {
                 let token = self.peek().clone();
                 self.reject_reserved(&token)?;
+                if let Some(error) = self.regex_without_text(&token) {
+                    return Err(error);
+                }
                 Err(self.error_here(self.foreign_operator().unwrap_or("Expect expression.")))
             }
         }
+    }
+
+    /// `line == m/a/`, `line.split(/,/)`: slashes around a pattern read as divisions.
+    fn regex_without_text(&self, here: &Token) -> Option<Diagnostic> {
+        let line = self.text[..here.span.start as usize].rfind('\n').map_or(0, |at| at + 1);
+        let start = if here.kind == TokenKind::Slash {
+            here.span.start
+        } else {
+            let on_line = self.tokens[..self.pos].iter().rposition(|token| (token.span.start as usize) < line).map_or(0, |at| at + 1);
+            let mut pairs = self.tokens[on_line..self.pos].windows(2);
+            let closed = self.pos > 0 && self.previous().kind == TokenKind::Slash;
+            let command = pairs.find(|pair| {
+                matches!(self.lexeme(&pair[0]), "m" | "s") && pair[1].kind == TokenKind::Slash && pair[0].span.end == pair[1].span.start
+            });
+            command.filter(|_| closed)?[0].span.start
+        };
+        let found = crate::syntax::regex::without_text(self.text, start as usize);
+        if here.kind == TokenKind::Slash && found.fix.is_none() {
+            return None;
+        }
+        let shown = found.fix.as_ref().map(|(_, text)| format!(" Write: {text}")).unwrap_or_default();
+        let error = self.error_at_span(found.span, &format!("{}{shown}", found.message));
+        Some(error.fixed_by(found.fix.map(|(span, text)| Fix { span, text })))
     }
 
     /// `x += 1`, `x++` and `x--` stop here with an operator and no right
@@ -870,8 +990,8 @@ impl Parser<'_> {
                 Some(TokenValue::Float(value)) => Literal::Float(*value),
                 Some(TokenValue::Str(value)) => Literal::String(value),
                 Some(TokenValue::Char(value)) => Literal::Char(value),
-                // Literal tokens always carry a value; stay total anyway.
-                None => return Err(self.error_at(&token, "Expect expression.")),
+                // Literal tokens always carry a value, and a regex is no literal here; stay total anyway.
+                Some(TokenValue::Regex(_)) | None => return Err(self.error_at(&token, "Expect expression.")),
             },
         };
         Ok(Expr {

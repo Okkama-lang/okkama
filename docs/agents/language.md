@@ -94,6 +94,7 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 | `string` | `endl` | exactly `"\n"` |
 | `char` | `'x'`, `'\u{41}'`, `'\''` | one code point |
 | `bool` | `true`, `false` | |
+| `Regex` | `qr/^\d+$/i`, `qr{^/usr/}` | checked at compile time; `m/…/` and `s/…/…/` stand only after `=~` (4.1) |
 
 `byte` and `rat` have no literals: write `byte(255)`, `1 / 3`, `rat(1, 3)`.
 
@@ -1031,8 +1032,8 @@ main() is int {
 
 **Strings:** `length()` (code points), `slice(start, end)`, `split(sep)`,
 `replace`, `trim`, `contains`, `starts_with`, `find(part)` (`Maybe<int>`),
-`lower()`, `upper()`, `characters()`, `less(other)`, `order(other)`. Long
-text is built with `strings/buffer`'s `TextBuffer` or `strings/format`.
+`lower()`, `upper()`, `characters()`, `less(other)`, `order(other)`. They take
+text literally; patterns are regexes (4.1). Long text is built with `strings/buffer`'s `TextBuffer` or `strings/format`.
 
 **Arrays `@T`:** `size()`, `xs[i]` (fails out of range; `xs[i] else v`),
 `first()`, `last()`, `slice`, `take(n)`, `drop(n)`, `reversed()`,
@@ -1089,6 +1090,134 @@ example.ok:16:17: semantic error: Operator * cannot be applied to int and float
 example.ok:17:17: semantic error: Operator + cannot be applied to string and int
 ```
 
+### 4.1 Regexes
+
+`text =~ m/…/` looks for a match, `text !~ m/…/` is true when there is none,
+`text =~ s/…/…/` gives the new string and `qr/…/` is a `Regex` value
+(`regex/pattern`). No import is needed. The command is always written: `/…/`
+alone is a compile error. Braces are the other delimiter, for patterns with
+slashes: `m{^/usr/}`, `s{a}{b}`, `qr{…}`. A pattern is checked at compile time,
+and no pattern takes more than linear time.
+
+**The pattern alone gives the type of a match:**
+
+| Pattern | Value | Use |
+|---|---|---|
+| no group | `bool` | `if text =~ m/^\d+$/ { … }` |
+| one group without a name | its text, `Maybe<string>` | `let age = text =~ m/(\d+)/ else "0";` |
+| named groups | `bool`, and a variable for each group | `if text =~ m/(?<key>\w+)=(?<value>\w+)/ { key; }` |
+| any, with the flag `g` | every match, walked lazily | `for text =~ m/\d+/g -> found { found.text(); }` |
+
+Several groups without names, or a mixture, are an error; parentheses that
+only group are `(?:…)`.
+
+**A group is a variable where its match is certain:** in the branch of the
+`if`, to the right of the match in `&&`, after `confirm … else …`, in the
+statement before a postfix `if`, in the body of a guarded `case`. It is not
+visible in `else`, under `||` or `!`, or after the `if`. It is a `string` when
+every match has the group and a `Maybe<string>` when it may be missing
+(`(?<n>a)?`, `(?<x>a)|(?<y>b)`). Its name must be free: a variable with that
+name in scope is an error.
+
+**Substitution** returns a new string; the old one stays. Without `g` it
+replaces the first match. In the replacement `$1` and `${name}` are groups
+(empty when they took no part), `$0` the whole match and `$$` a dollar sign; a
+group the pattern does not have is an error. Escapes: `\n \r \t \\ \/ \{ \} \"
+\u{…}`. To compute a replacement use `RegexSubstitution` of `regex/replace`.
+
+**Flags:** `i` ignore case, `m` `^` and `$` at every line, `s` `.` matches a
+line break, `x` spaces and `#` comments in the pattern, which may then span
+lines, `a` ASCII classes, `g` every match (not on `qr`).
+
+**The dialect:** `.`, `[a-z]`, `\d \w \s \D \W \S`, `\p{Greek}`, `\x{41}`, `^`,
+`$` (the very end), `\b \B`, `|`, `(…)`, `(?:…)`, `(?<name>…)`, `* + ? {n,m}` and
+the lazy `*? +? ?? {n,m}?`. As in Perl, the leftmost match wins, and among
+those the first way to match. There are no backreferences and no lookaround: name
+both groups and compare them, or test two patterns. A backslash before
+punctuation is that character.
+
+A pattern that is data, not source, is `Regex(expression)`; it and a `qr/…/` in a
+variable are asked directly: `re.found(text)`, `re.first(text)`
+(`Maybe<RegexMatch>`), `re.all(text)`, `re.parts(text)`, `re.replaced(text, by)`.
+
+`=~` binds tighter than `*` and `+` and looser than a call:
+`line.trim() =~ m/a/`, `"n: " + line =~ s/a/b/`. For a match `a + b =~ m/…/` is an
+error, since it would take `b` alone: write `(a + b) =~ m/…/`.
+
+```typescript okkama,run
+module entries;
+
+import "io/stdout" take Stdout;
+
+enum BadEntry is Error = (line(text is string));
+
+object Entry {
+    has day is string;
+    has note is string;
+
+    Entry(line is string) {
+        confirm line =~ m/^(?<date>\d{4}-\d\d-\d\d)(?:\s+(?<rest>.+))?$/ else throw BadEntry.line(line);
+        day = date;
+        note = rest else "-";
+    }
+
+    string() is string {
+        day + ": " + note;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln(Entry("2026-12-17 ship it").string(), "; ", Entry("2026-12-18").string());
+    let line = "size=10; color=red";
+    if line =~ m/(?<name>\w+)=(?<value>\d+)/ && value != "0" {
+        out.writeln(name, " is ", value);
+    }
+    out.writeln(line =~ m/color=(\w+)/ else "none", " ", line =~ m/shape=(\w+)/ else "none");
+    out.writeln(line =~ s/(\w+)=(\w+)/$2 $1/g);
+    for line =~ m/[a-z]+/g -> found {
+        out.writeln(found.text());
+    }
+    let spaces = qr/\s*;\s*/;
+    out.writeln(spaces.parts(line).size());
+    0;
+}
+```
+```output
+2026-12-17: ship it; 2026-12-18: -
+size is 10
+red none
+10 size; red color
+size
+color
+red
+2
+```
+
+```typescript okkama,fail
+module mistakes;
+
+main() is int {
+    let line = "a=1";
+    let first = line =~ m/(\w)=(\w)/;
+    if line =~ m/(\w)/ {
+        line.length();
+    }
+    line =~ s/a/b/;
+    let same = line == qr/a/;
+    0;
+}
+```
+```error
+example.ok:5:27: semantic error: A match with several groups gives each a name, and each is a variable where the match is certain. Write: m/(?<first>\w)=(?<second>\w)/. To keep the numbers, take the match itself: qr/(\w)=(\w)/.first(line)
+example.ok:6:16: semantic error: If condition must be bool, and this match gives the text of its group, a Maybe<string>. To only test, do not capture. Write: m/\w/. To use the text here, name the group: m/(?<value>\w)/
+example.ok:9:5: semantic error: The new string is not used: s/…/…/ returns it and leaves the old one as it was. Write: let changed = line =~ s/a/b/
+example.ok:10:16: semantic error: A text is not compared with a regex, it matches one. Write: line =~ m/a/
+```
+
+Every mistake in a regex names the text to write instead, and the editor
+offers it as a quick fix.
+
 ## 5. Expressions and control flow
 
 **Blocks have values:** the last expression, with an optional final `;`.
@@ -1099,7 +1228,7 @@ block may shadow it.
 
 **Operators**, loosest first: `else` (fallback), `||`, `&&`, `<-` (write to a
 stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
-`* / %`, prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
+`* / %`, `=~ !~` (a regex, 4.1), prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
 `...`. Bitwise operators bind tighter than comparisons. Comparisons chain one
 way: `0 < x <= 9` is `0 < x && x <= 9` with `x` evaluated once, at any length;
 `a < b > c` is a syntax error, and `==`/`!=` do not chain. Conditions must be
@@ -1693,12 +1822,13 @@ statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
 
 expression  = binary [ "else" fallback ] ;               (* a Maybe fallback: the loosest *)
 fallback    = "throw" expression | expression ;
-binary      = unary { operator unary } ;
+binary      = matched { operator matched } ;
+matched     = unary { ( "=~" | "!~" ) REGEX } ;             (* REGEX: m/…/ or s/…/…/ with flags, 4.1 *)
 unary       = ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
 postfix     = primary { "." name | "::" name | "[" expression "]" [ "else" fallback ] | "..."
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
-primary     = literal | NAME | "self" | "(" expression ")"
+primary     = literal | "qr/…/" | NAME | "self" | "(" expression ")"
             | [ "async" ] "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
             | "[" [ expression { "," expression } ] "]"
             | "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } "]"

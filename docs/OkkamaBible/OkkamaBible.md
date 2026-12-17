@@ -3580,8 +3580,8 @@ the most common ones are now builtins (issue #210).
 
 Two design decisions recur in this table. Operations are *literal*: `split`,
 `replace` and `contains` never interpret their argument as a regular
-expression, so `"a.b".split(".")` splits on dots; patterns go through the
-`regex/pattern` module, explicitly. And operations do not guess: a `slice` past the
+expression, so `"a.b".split(".")` splits on dots; a pattern is written as a
+regex, `text =~ m/…/`, and cannot be taken for a string (section 6.11). And operations do not guess: a `slice` past the
 end fails rather than returning a shorter string, because a caller who asked
 for ten characters and silently got seven has a bug that will surface far
 away; a search that finds nothing says so with `Maybe.none`, not with `-1`.
@@ -3841,45 +3841,71 @@ missing from the program text, where a reader can find it and add it.
 
 ## 6.11 Patterns without catastrophe
 
-Section 6.4 kept patterns out of the string type: `split(".")` splits on
-dots. Patterns live in the `regex/pattern` module, and a program asks for one by
-name.
+Section 6.4 kept patterns out of the string's actions: `split(".")` splits on
+dots. A pattern has its own notation, taken from Perl, and the first letter
+says what is done with it: `m/…/` looks for a match, `s/…/…/` replaces and
+`qr/…/` is the regex itself, a value.
 
 ```typescript okkama
 module bible/patterns v1.0.0;
 
-// Patterns go through the regex module, explicitly. The dialect is regular:
-// no backreferences and no lookaround, so every match runs in linear time.
 import "io/stdout" take Stdout;
 import "regex/pattern" take Regex, InvalidRegex;
+
+enum BadEntry is Error = (line(text is string));
+
+// One line of a deployment log: "2026-11-03 deploy".
+object Entry {
+    has day is string;
+    has event is string;
+
+    // After confirm the named groups are variables.
+    Entry(line is string) {
+        confirm line =~ m/^\d{4}-\d\d-(?<date>\d\d) (?<what>\w+)$/ else throw BadEntry.line(line);
+        day = date;
+        event = what;
+    }
+
+    string() is string {
+        event + " on day " + day;
+    }
+}
 
 main() is int {
     let out = Stdout();
     let log = "2026-11-03 deploy; 2026-11-14 rollback; 2026-11-16 deploy";
 
-    // Named groups read like the fields of a record.
-    let entry = Regex("(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2}) (?<event>\\w+)");
-    for entry.all(log) -> each {
-        out.writeln(each.text("event") + " on day " + each.int("day").string());
+    // A regex that is a value: here it splits.
+    let separator = qr/;\s*/;
+    for separator.parts(log) -> line {
+        out.writeln(Entry(line).string());
     }
 
-    // Splitting and replacing by a pattern, and the literal forms beside them.
-    out.writeln(Regex(";\\s*").parts(log).join(" | "));
-    out.writeln(Regex("\\d{4}-\\d{2}-\\d{2}").replaced(origin: log, by: "<date>"));
-    out.writeln("1.5.0".split(".").join(" "));
+    // Without groups a match is a bool, with one group it is the group's text.
+    if log =~ m/rollback/ {
+        out.writeln("first rollback: " + (log =~ m/(\S+) rollback/ else "none"));
+    }
 
-    // The pattern that hangs a backtracking matcher: forty a's and a b.
-    let nested = Regex("(a+)+$");
-    out.writeln("nested quantifiers: " + nested.found("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab").string());
+    // With names the groups are variables, only where the match is certain.
+    if log =~ m/(?<year>\d{4})-(?<month>\d\d)/ && month == "11" {
+        out.writeln("November " + year);
+    }
 
-    // A malformed pattern is a typed error that says where it is wrong.
-    let broken = try {
+    // s/…/…/ gives a new string.
+    out.writeln(log =~ s/(\d{4})-(\d\d)-(\d\d)/$3.$2.$1/g);
+
+    // A pattern that hangs a backtracking matcher: forty a's and a b.
+    let nested = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab" =~ m/(?:a+)+$/;
+    out.writeln("nested quantifiers: " + nested.string());
+
+    // A pattern that comes as data is checked when the program runs.
+    let typed = try {
         Regex("(?<year>\\d{4}").found(log).string();
     }
     catch e is InvalidRegex {
         e.text();
     };
-    out.writeln(broken);
+    out.writeln(typed);
     0;
 }
 ```
@@ -3887,31 +3913,65 @@ main() is int {
 Output:
 
 ```text
-deploy on day 3
+deploy on day 03
 rollback on day 14
 deploy on day 16
-2026-11-03 deploy | 2026-11-14 rollback | 2026-11-16 deploy
-<date> deploy; <date> rollback; <date> deploy
-1 5 0
+first rollback: 2026-11-14
+November 2026
+03.11.2026 deploy; 14.11.2026 rollback; 16.11.2026 deploy
 nested quantifiers: false
 InvalidRegex.located(13, "invalid regex expression")
 ```
 
-- **A match reads like a record.** `each.text("event")` is the text of a
-  named group, and `each.int("day")` reads the same group as a number, so
-  `"03"` becomes `3` without a separate parse. A group that took no part in
-  the match says so. It does not pretend to be empty text.
-- **The common questions are asked of the pattern.** `found`, `first`,
-  `all`, `parts` and `replaced` each take the whole text. `replaced` is
-  literal: a `$` in the replacement is just a dollar sign. Expanding
-  `${name}` is a separate, explicit policy.
-- **A malformed pattern is a typed error with a position.** The missing
-  `)` is reported at offset 13, the end of the expression, counted in code
-  points like everything else in this chapter. The pattern compiles once,
-  at its first use, and remembers either the program or the error.
-- **`(a+)+$` is an ordinary pattern here.** It is matched in time linear in
+- **The pattern decides the type of a match.** Without groups
+  `text =~ m/…/` is a `bool`, and `!~` is its opposite. One group without a
+  name makes it the text of that group, a `Maybe<string>`, so the case where nothing
+  matched is handled where it arises. With named groups it is a `bool`, and
+  the names become variables.
+- **A group is visible only where the match is certain:** in the branch of
+  the `if`, to the right of the match in `&&`, after `confirm`. There is no
+  `$1` that keeps its value from some earlier match, the oldest trap of
+  Perl's regexes. A group that may take no part in a match,
+  `(?<rest>.*)?`, is a `Maybe<string>`.
+- **Substitution returns a new string**, as every action of an immutable
+  string does. `$1`, `${name}` and `$0` stand for groups in the replacement
+  only, and a group that the pattern does not have is a compile-time error.
+- **Every match is a loop.** With the flag `g`,
+  `for text =~ m/\d+/g -> found` walks the matches one by one, and `found`
+  knows its text, its groups and its place.
+- **A malformed pattern does not compile.** Only a pattern that arrives as
+  data, `Regex(expression)`, can be wrong while the program runs. It is then
+  a typed error with a position: the missing `)` is reported at offset 13,
+  the end of the expression, counted in code points like everything else in
+  this chapter.
+- **`(?:a+)+$` is an ordinary pattern here.** It is matched in time linear in
   the text, like every other pattern of the dialect. That line is the reason
   for the dialect.
+
+Regexes are easy to get wrong, so an error message shows the text to write
+instead, made from the program's own pattern. An editor offers it as a quick
+fix.
+
+```typescript okkama
+module bible/regex_mistakes v1.0.0;
+
+main() is int {
+    let line = "backup 2026-11-03";
+    let date = line =~ m/(\d+)-(\d+)-(\d+)/;
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+06-regex-rejected.ok:5:26: semantic error: A match with several groups gives each a name, and each is a variable where the match is certain. Write: m/(?<first>\d+)-(?<second>\d+)-(?<third>\d+)/. To keep the numbers, take the match itself: qr/(\d+)-(\d+)-(\d+)/.first(line)
+```
+
+The flags are `i` (ignore case), `m` (`^` and `$` at every line), `s` (`.`
+matches a line break), `x` (spaces and comments inside the pattern), `a`
+(ASCII classes) and `g` (every match). When a pattern is full of slashes,
+braces serve better: `m{^/usr/(\w+)}`.
 
 Regular expressions began as mathematics. Kleene described the "regular
 events" a finite automaton can recognise [[Kleene 1956](#ref-kleene1956)]. Thompson turned the
@@ -3943,15 +4003,17 @@ of outages.
   `regex`, two engines with a linear-time guarantee [[Graham-Cumming 2019](#ref-cloudflare2019)].
 
 Okkama's dialect makes the same choice those engines made. It has
-literals, classes, groups, alternation and the usual quantifiers, but no
-backreferences, lookaround, conditionals or recursion, so a bounded
-Thompson automaton can run every pattern in linear time. Its classes know
+literals, classes, groups, alternation, word boundaries and the usual
+quantifiers, greedy and lazy, and it finds the same match as Perl: the
+leftmost one, and among those the first in the order the pattern tries them.
+It has no backreferences, lookaround, conditionals or recursion, so every
+pattern runs in linear time. Its classes know
 Unicode: `\p{L}+` matches a run of letters from any script, `\p{Script=Greek}` a Greek
 letter, and `\P{…}` the opposite. Its limits are explicit, typed failures:
 4,096 code points of expression, 256 nested groups, 1,024 captures and
 16,384 states. Its Unicode data is pinned to
 version 17.0, the same as the string type's. A program that needs a
-backreference writes the check as code after the match. The cost of that
+backreference names both groups and compares them: `first == second`. The cost of that
 is a few lines. The cost of a catastrophic pattern is an outage.
 
 ## 6.12 Limits
@@ -5636,6 +5698,7 @@ Operators, loosest first:
 | `<<  >>  >>>` | shifts |
 | `+  -` | addition, concatenation, collection `+` and `-` (Chapter 8) |
 | `*  /  %` | multiplication, division, remainder |
+| `=~  !~` | a match against a regex (Chapter 6) |
 | `!  -  ~` | not, negation, bitwise complement |
 | postfix | calls, member access, indexing, unpacking `...` |
 
@@ -27313,6 +27376,13 @@ CHAR      = "'" ( char | ESCAPE ) "'" ;                  (* exactly one characte
 ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
+REGEX      = "qr" DELIMITED { FLAG } ;                   (* a Regex value *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* only after =~ or !~ *)
+SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
+                 | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* only after =~ *)
+DELIMITED  = "/" PATTERN "/"                            (* a / inside is \/; line breaks only with the flag x *)
+           | "{" PATTERN "}" ;                          (* balanced; a lone brace is \{ or \} *)
+FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
 ```
 
 There are no octal literals (`0o17` is the lexical error "octal literals are not supported", #968) and no `\0` escape. Writing `1.` leaves the dot for
@@ -27322,7 +27392,7 @@ member access, which is why `1..3` is a range.
 
 ```text
 +  -  *  /  %  &  &&  |  ||  ^  ~  !  <<  >>  >>>
-==  !=  <  <=  >  >=  <-  =  ->
+==  !=  <  <=  >  >=  <-  =  ->  =~  !~
 .  ..  ..=  ...  ,  ;  :  ::  @  #
 (  )  {  }  [  ]
 ```
@@ -27592,7 +27662,8 @@ error inside the catch."
 ```text
 expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
 fallback   = "throw" expression | expression ;
-binary     = unary { binary_op unary } ;                               (* by the table below *)
+binary     = matched { binary_op matched } ;                           (* by the table below *)
+matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
@@ -27622,6 +27693,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | shift | `<<` `>>` `>>>` |
 | additive | `+` `-` |
 | multiplicative | `*` `/` `%` |
+| regex | `=~` `!~` |
 | prefix | `!` `-` `~` `await` `spawn` `panic` |
 | postfix | `::name`, `.name`, call and functional block, `[i] else f`, `...` |
 
@@ -27647,7 +27719,7 @@ primary = literal | "self" | name
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | "true" | "false" ;
 ```
 
 ```text
