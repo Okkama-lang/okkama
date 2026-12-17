@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The collection threshold does not remember the last peak (#1559, 2026-12-17)
+
+- Tried: threshold = max(alive, SHARE of a recent peak), the peak fading to KEEP at every collection. The `alloc` kernel at eleven sizes,
+  tier off, M2 Max, ns per step: today 6 at lucky sizes and 10.4–11.2 at unlucky ones. 100/75, 100/90 and 100/100 give 8.4–11.4
+  at all of them, and at most lucky sizes 1.3 to 1.8 times the memory: the early collection that finds garbage keeps the
+  program on memory it has just used. 50/75 changes nothing. 100/50 leaves the lucky sizes alone and takes 7–24% off
+  the unlucky ones, for up to 23 MB more at one size.
+- bench/gc (six workloads) has the same number of collections and the same memory under 100/50. One synthetic kernel does not
+  pay for another rule in the collector, so nothing changed.
+
 ## Rust 1.100.1 and Unicode 18.0 for letter case (#1172, owner, 2026-12-17)
 
 - The owner approved Unicode 18.0 together with the new toolchain. It reaches programs through Rust's own tables only:
