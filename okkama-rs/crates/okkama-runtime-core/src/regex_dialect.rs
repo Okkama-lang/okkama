@@ -219,6 +219,7 @@ struct Parser {
     index: usize,
     capture_count: usize,
     group_names: BTreeMap<String, usize>,
+    group_starts: Vec<usize>,
     nesting: usize,
     verbose: bool,
 }
@@ -331,11 +332,9 @@ impl Parser {
             && let Some(matcher) = Self::shorthand(escaped) {
                 return Ok((matcher, true));
             }
-        if !(meta(escaped)
-            || escaped == '-' as u32
-            || escaped == ' ' as u32
-            || escaped == '#' as u32)
-        {
+        // As in Perl, a backslash before punctuation is that character: `\/`, `\"`, `\-` (#1546). A letter or a digit
+        // would promise a meaning it does not have here.
+        if !(escaped == ' ' as u32 || char::from_u32(escaped).is_some_and(|c| c.is_ascii_punctuation())) {
             return Err(CompileFailure::Syntax(self.index as i64 - 1));
         }
         Ok((literal(escaped), false))
@@ -449,6 +448,7 @@ impl Parser {
         self.skip_ignored();
         let next = self.peek().ok_or_else(|| self.invalid())?;
         if next == '(' as u32 {
+            let opening = self.index;
             self.advance()?;
             let mut capturing = true;
             let mut name = None;
@@ -476,6 +476,7 @@ impl Parser {
                 return Err(CompileFailure::Limit(2, MAX_GROUPS as i64));
             }
             let capture_index = if capturing {
+                self.group_starts.push(opening);
                 self.capture_count += 1;
                 self.capture_count
             } else {
@@ -776,6 +777,8 @@ pub struct Nfa {
     pub group_names: BTreeMap<String, usize>,
     /// Whether the group, counted from zero, takes part in every match (#1546).
     pub participating: Vec<bool>,
+    /// The scalar offset of each group's `(`, counted the same way.
+    pub group_starts: Vec<usize>,
 }
 
 /// Compiles `pattern` (`verbose` skips white space and `#` comments), or says why it is not Dialect 1: the
@@ -790,6 +793,7 @@ pub fn compile_pattern(pattern: &str, verbose: bool) -> Compiled<Nfa> {
         index: 0,
         capture_count: 0,
         group_names: BTreeMap::new(),
+        group_starts: Vec::new(),
         nesting: 0,
         verbose,
     };
@@ -806,6 +810,7 @@ pub fn compile_pattern(pattern: &str, verbose: bool) -> Compiled<Nfa> {
         capture_count: parser.capture_count,
         group_names: parser.group_names,
         participating,
+        group_starts: parser.group_starts,
     })
 }
 

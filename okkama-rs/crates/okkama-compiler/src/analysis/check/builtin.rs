@@ -378,7 +378,7 @@ fn known_actions(actions: &[&str], blocks: &[String], wanted: &str) -> String {
     let mut close: Vec<(usize, &str)> = actions
         .iter()
         .filter_map(|name| {
-            let distance = edit_distance(name, &snake);
+            let distance = crate::diagnostics::edit_distance(name, &snake);
             let near = distance <= if snake.chars().count() <= 4 { 1 } else { 2 };
             let contained = name.len() >= 4 && snake.len() >= 4 && (name.contains(&*snake) || snake.contains(name));
             (near || contained).then_some((distance, *name))
@@ -433,22 +433,6 @@ fn snake_case(name: &str) -> String {
         }
     }
     snake
-}
-
-/// Levenshtein distance by characters.
-fn edit_distance(left: &str, right: &str) -> usize {
-    let right: Vec<char> = right.chars().collect();
-    let mut row: Vec<usize> = (0..=right.len()).collect();
-    for (i, l) in left.chars().enumerate() {
-        let mut previous = row[0];
-        row[0] = i + 1;
-        for (j, r) in right.iter().enumerate() {
-            let substitute = previous + usize::from(l != *r);
-            previous = row[j + 1];
-            row[j + 1] = substitute.min(row[j] + 1).min(previous + 1);
-        }
-    }
-    row[right.len()]
 }
 
 /// One builtin action as `okkama man` shows it (#1196).
@@ -831,6 +815,9 @@ impl Checker<'_, '_> {
                     {
                         values.push(wrapped);
                         continue;
+                    }
+                    if receiver == Ty::Str && self.string_asked_with_regex(target.span, &name.text, args, &actual, span) {
+                        return Self::poisoned(span);
                     }
                     let message = if let Builtin::Bits { .. } = op {
                         format!("Builtin action \"{}\" requires an int count", name.text)

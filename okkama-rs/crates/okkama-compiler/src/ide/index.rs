@@ -37,6 +37,7 @@ pub fn build(registry: &Registry<'_>, bodies: &[Body], files: &[SourceFile], roo
         message: format!("unresolved documentation link [{}]", warning.name),
         code: Some("unresolved-doc-link".to_string()),
         unnecessary: false,
+        fix: None,
     }).collect();
     diagnostics.extend(super::lint::missing_docs(&files[root], &docs.modules[root], loader));
     diagnostics.extend(super::lint::doc_notes(&files[root], &docs.modules[root]));

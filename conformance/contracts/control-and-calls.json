@@ -353,6 +353,40 @@
         "interaction": "required"
       },
       "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.REGEX-MATCH",
+      "title": "The pattern gives the type of a match, and its groups are variables where the match is certain",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.REGEX-REPLACE",
+      "title": "text =~ s/…/…/ returns the string with the first or every match replaced",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: an expression of type string like any other"
+      },
+      "family": "Control flow and calls"
     }
   ]
 }

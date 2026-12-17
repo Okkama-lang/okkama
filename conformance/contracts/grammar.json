@@ -574,6 +574,23 @@
         "interaction": "n/a: a parse rule; block values are CTRL.IF and CTRL.LOOP"
       },
       "family": "Grammar"
+    },
+    {
+      "id": "GRAM.REGEX",
+      "title": "m/…/, s/…/…/ and qr/…/ are read with their delimiters, flags and escapes, and a malformed one is refused",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: a lexical form; what a match means is CTRL.REGEX-MATCH and CTRL.REGEX-REPLACE"
+      },
+      "family": "Grammar"
     }
   ]
 }

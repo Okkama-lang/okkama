@@ -94,6 +94,7 @@ Operators, loosest first:
 | `<<  >>  >>>` | shifts |
 | `+  -` | addition, concatenation, collection `+` and `-` (Chapter 8) |
 | `*  /  %` | multiplication, division, remainder |
+| `=~  !~` | a match against a regex (Chapter 6) |
 | `!  -  ~` | not, negation, bitwise complement |
 | postfix | calls, member access, indexing, unpacking `...` |
 

@@ -359,6 +359,105 @@ impl State {
     }
 }
 
+/// The last patterns of regex literals (#1546), by the place of their text in the heap. A place may serve another text
+/// later, so an entry answers only for its own.
+const LITERALS: usize = 64;
+
+struct Literal {
+    place: u64,
+    flags: i64,
+    pattern: Box<str>,
+    program: Rc<Program>,
+}
+
+thread_local! {
+    static LITERAL_PROGRAMS: RefCell<[Option<Literal>; LITERALS]> = const { RefCell::new([const { None }; LITERALS]) };
+}
+
+/// The program of the literal `pattern`, whose text is at `place`; `flags` has a bit per code of `RegexFlag`.
+fn literal_program(place: u64, pattern: &str, flags: i64) -> Result<Rc<Program>, Refusal> {
+    let slot = (place >> 3) as usize % LITERALS;
+    let known = LITERAL_PROGRAMS.with_borrow(|programs| {
+        let found = programs[slot].as_ref()?;
+        (found.place == place && found.flags == flags && *found.pattern == *pattern).then(|| Rc::clone(&found.program))
+    });
+    if let Some(program) = known {
+        return Ok(program);
+    }
+    let flag = |bit: i64| flags & (1 << bit) != 0;
+    let state = State {
+        expression: pattern.into(),
+        flags: [flag(0), flag(1), flag(2), flag(3), flag(4)],
+        prepared: RefCell::new(None),
+    };
+    let prepared = state.prepare();
+    let Some(program) = &prepared.program else {
+        return Err(if prepared.status == 2 { Refusal::PatternLimit } else { Refusal::Pattern });
+    };
+    let found = Literal { place, flags, pattern: pattern.into(), program: Rc::clone(program) };
+    LITERAL_PROGRAMS.with_borrow_mut(|programs| programs[slot] = Some(found));
+    Ok(Rc::clone(program))
+}
+
+/// The pieces of a literal's replacement as the compiler writes it: `$$` is a dollar, `$N;` the group N.
+fn replacement_pieces(template: &str) -> Option<Vec<Result<String, usize>>> {
+    let mut pieces = Vec::new();
+    let mut parts = template.split('$');
+    let mut plain = parts.next()?.to_string();
+    while let Some(part) = parts.next() {
+        if part.is_empty() {
+            plain.push('$');
+            plain.push_str(parts.next()?);
+            continue;
+        }
+        let (number, rest) = part.split_once(';')?;
+        if !plain.is_empty() {
+            pieces.push(Ok(std::mem::take(&mut plain)));
+        }
+        pieces.push(Err(number.parse().ok()?));
+        plain = rest.to_string();
+    }
+    if !plain.is_empty() {
+        pieces.push(Ok(plain));
+    }
+    Some(pieces)
+}
+
+/// `text` with the first match of `program`, or with every one, replaced; `None` when nothing matches.
+fn literal_replaced(program: &Program, text: &str, pieces: &[Result<String, usize>], every: bool) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut slots = Vec::new();
+    let mut out: Option<String> = None;
+    let (mut kept, mut from) = (0, 0);
+    while from <= bytes.len() {
+        let Some((start, end)) = program.machine.search(&program.rules, bytes, from, Place::Anywhere, Some(&mut slots)) else { break };
+        let out = out.get_or_insert_with(|| String::with_capacity(text.len()));
+        out.push_str(&text[kept..start]);
+        for piece in pieces {
+            match piece {
+                Ok(plain) => out.push_str(plain),
+                Err(0) => out.push_str(&text[start..end]),
+                Err(group) => {
+                    let (first, last) = (slots[group * 2 - 2], slots[group * 2 - 1]);
+                    if first != UNSET && last != UNSET {
+                        out.push_str(&text[first..last]);
+                    }
+                }
+            }
+        }
+        kept = end;
+        if !every {
+            break;
+        }
+        // After an empty match the search goes on one character later.
+        from = if start < end { end } else { end + text[end..].chars().next().map_or(1, char::len_utf8) };
+    }
+    out.map(|mut out| {
+        out.push_str(&text[kept..]);
+        out
+    })
+}
+
 /// Capture spans of one search: (start, end) per group, -1 when unmatched.
 type Spans = Rc<[(i64, i64)]>;
 /// A parsed replacement template: (failed, error offset, literal/group tokens).
@@ -535,12 +634,22 @@ impl Heap {
         let end = heap.char_offset(origin.bits, window.end);
         let start = heap.char_offset(origin.bits, window.start);
         let from = heap.char_offset(origin.bits, window.from);
+        Ok(Ok(self.regex_search(program, origin, (start, end, from), window.from, place)))
+    }
+    /// The same over bytes: the part `start..end` of the text and the place `from` in it, which is scalar `scalars`.
+    fn regex_search(
+        &mut self,
+        program: &Rc<Program>,
+        origin: Slot,
+        (start, end, from): (usize, usize, usize),
+        scalars: usize,
+        place: Place,
+    ) -> Option<Rc<Match>> {
+        let heap = self.core_mut();
         let ascii = heap.is_ascii_text(origin.bits);
         let text = &heap.text(origin.bits).as_bytes()[start..end];
         let mut slots = Vec::new();
-        let Some(whole) = program.machine.search(&program.rules, text, from - start, place, Some(&mut slots)) else {
-            return Ok(Ok(None));
-        };
+        let whole = program.machine.search(&program.rules, text, from - start, place, Some(&mut slots))?;
         let groups = slots.chunks_exact(2).map(|bounds| (bounds[0], bounds[1]));
         let set = |(first, last): (usize, usize)| first != UNSET && last != UNSET;
         let bytes: Spans = std::iter::once(whole)
@@ -551,14 +660,30 @@ impl Heap {
             Rc::clone(&bytes)
         } else {
             let count = |part: &[u8]| part.iter().filter(|byte| **byte & 0xc0 != 0x80).count();
-            let first = window.from + count(&text[from - start..whole.0]);
+            let first = scalars + count(&text[from - start..whole.0]);
             let scalar = |at: usize| (first + count(&text[whole.0..at])) as i64;
             std::iter::once(whole)
                 .chain(slots.chunks_exact(2).map(|bounds| (bounds[0], bounds[1])))
                 .map(|bounds| if set(bounds) { (scalar(bounds.0), scalar(bounds.1)) } else { (-1, -1) })
                 .collect()
         };
-        Ok(Ok(Some(Rc::new(Match { program: Rc::clone(program), bytes, spans }))))
+        Some(Rc::new(Match { program: Rc::clone(program), bytes, spans }))
+    }
+    /// The program of a literal's pattern and flags.
+    fn regex_literal(&self, native: Native, pattern: Slot, flags: Slot) -> Result<Rc<Program>, ProviderError> {
+        let flags = self.int64(flags)?.ok_or_else(|| invalid_input(native, "Unknown regex flag"))?;
+        literal_program(pattern.bits, self.text(pattern)?, flags).map_err(|refusal| refused(native, refusal))
+    }
+    /// The text of a group of `found`; `origin` is the text of the search.
+    fn regex_group_text(&mut self, native: Native, found: &Match, index: usize, origin: Slot) -> Result<Slot, ProviderError> {
+        let (start, end) = found.bytes[index];
+        // Another text than that of the search has other bytes there.
+        let text = self.text(origin)?;
+        let part = usize::try_from(start).ok().zip(usize::try_from(end).ok());
+        let Some((start, end)) = part.filter(|(start, end)| text.get(*start..*end).is_some()) else {
+            return Err(failure(DOMAIN, "not_found", native, "Unmatched regex capture"));
+        };
+        Ok(Slot { bits: self.core_mut().substring(origin.bits, start, end), tag: STR })
     }
     /// A scalar offset of a program: `None` for one no text can have.
     fn regex_offset(&self, value: Slot) -> Result<Option<usize>, Error> {
@@ -672,6 +797,44 @@ impl Heap {
                 let found = program.machine.search(&program.rules, text, 0, Place::Anywhere, None);
                 Ok(Slot::boolean(found.is_some()))
             }
+            "regex_literal_test" => {
+                let program = self.regex_literal(native, args[0], args[1])?;
+                let text = self.text(args[2])?.as_bytes();
+                let found = program.machine.search(&program.rules, text, 0, Place::Anywhere, None);
+                Ok(Slot::boolean(found.is_some()))
+            }
+            "regex_literal_query" => {
+                let program = self.regex_literal(native, args[0], args[1])?;
+                let length = self.text(args[2])?.len();
+                let found = Ok(self.regex_search(&program, args[2], (0, length, 0), 0, Place::Anywhere));
+                Ok(self.regex_new(RegexHandle::Query(Rc::new(Query { found })))?)
+            }
+            "regex_literal_replaced" => {
+                let program = self.regex_literal(native, args[0], args[1])?;
+                let pieces = replacement_pieces(self.text(args[2])?)
+                    .filter(|pieces| pieces.iter().all(|piece| !matches!(piece, Err(group) if *group > program.capture_count)))
+                    .ok_or_else(|| invalid("Invalid regex replacement"))?;
+                let every = args[3].bits != 0;
+                match literal_replaced(&program, self.text(args[4])?, &pieces, every) {
+                    Some(text) => Ok(self.allocate_text(text)?),
+                    None => Ok(args[4]),
+                }
+            }
+            "regex_query_group" | "regex_query_text" => {
+                let RegexHandle::Query(query) = self.regex(args[0])? else {
+                    return Err(kind().into());
+                };
+                let found = query.found.as_ref().map_err(|refusal| refused(native, *refusal))?;
+                let index = self.regex_offset(args[1])?.ok_or_else(|| invalid("Missing regex capture"))?;
+                let group = found.as_ref().filter(|found| found.bytes.get(index).is_some_and(|bounds| bounds.0 >= 0));
+                if operation == "regex_query_group" {
+                    return Ok(Slot::boolean(group.is_some()));
+                }
+                match group {
+                    Some(found) => self.regex_group_text(native, found, index, args[2]),
+                    None => Err(failure(DOMAIN, "not_found", native, "Unmatched regex capture")),
+                }
+            }
             // A query takes its range for the whole text; `regex_query_continue` goes on in it from a position.
             "regex_query_create" | "regex_query_continue" => {
                 let RegexHandle::Pattern(pattern) = self.regex(args[0])? else {
@@ -743,14 +906,7 @@ impl Heap {
                     return Ok(Slot::small(found.spans[index].1));
                 }
                 if operation == "regex_match_capture_text" {
-                    let (start, end) = found.bytes[index];
-                    // The text of the search: another one has other bytes there.
-                    let origin = self.text(args[2])?;
-                    let part = usize::try_from(start).ok().zip(usize::try_from(end).ok());
-                    let Some((start, end)) = part.filter(|(start, end)| origin.get(*start..*end).is_some()) else {
-                        return Err(failure(DOMAIN, "not_found", native, "Unmatched regex capture"));
-                    };
-                    return Ok(Slot { bits: self.core_mut().substring(args[2].bits, start, end), tag: STR });
+                    return self.regex_group_text(native, &found, index, args[2]);
                 }
                 Ok(self.allocate_text(
                     found

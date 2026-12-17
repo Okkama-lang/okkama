@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (155)
+## Tags in one layer (156)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -49,6 +49,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - LEFT_BRACKET — front: `syntax/token.rs`
 - LEFT_PAREN — front: `syntax/token.rs`
 - LESS_EQUAL — front: `syntax/token.rs`
+- NOT_MATCHES — front: `syntax/token.rs`
 - NO_COLOR — cli: `man.rs`
 - NUMBER_OF_PROCESSORS — other: `native/host.rs`
 - OKKAMA_ARRAYS — other: `heap.rs`

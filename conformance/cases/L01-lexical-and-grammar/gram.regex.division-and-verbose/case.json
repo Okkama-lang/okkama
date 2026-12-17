@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.regex.division-and-verbose",
+  "title": "a slash after a name divides, and a regex with x spans lines",
+  "purpose": "A regex starts only after =~ or !~ or at qr/, so variables named m, s and g still divide; with the flag x a pattern holds spaces, line breaks and comments (#1546).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.REGEX",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "2 3 3/2\n2026\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "Division of int gives a rat; the pattern without its spaces and comments is ^(\\d{4})-\\d\\d."
+  },
+  "status": "mandatory"
+}

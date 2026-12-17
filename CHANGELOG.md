@@ -10,6 +10,16 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **Regexes are part of the language (#1546).** `line =~ m/^(?<key>\w+)=(?<value>.*)$/` matches, `!~` asks for the
+  opposite, `text =~ s/\s+/ /g` gives a new string, `for text =~ m/\d+/g -> found { … }` walks over the matches and
+  `qr/…/` is a `Regex`. The command is always written; braces may replace the slashes (`m{^/usr/}`); the flags are `i`,
+  `m`, `s`, `x`, `a` and `g`. The type follows from the pattern: without groups a match is a `bool`, one group `(…)`
+  gives its text as `Maybe<string>`, and named groups are variables wherever the match is certain: in the branch of an
+  `if`, to the right of `&&`, after `confirm … else throw`, in `return x if …` and in the body of a guarded `case`. A
+  group that a match can lack is a `Maybe<string>`.
+- **A wrong regex is a compile error that shows what to write instead (#1546)**, made from the program's own pattern:
+  `(?i)` becomes the flag, `\1` in a replacement becomes `$1`, a group in a condition becomes `(?:…)` or a named one. The
+  same for habits of other languages: `=~ /…/`, `==` with a regex, `split(/,/)`.
 - **An expression means the same in a `...string` tail as in a variable (#1553).**
   `out.writeln("sum ", (1..11).reduce(0) -> a, b { a + b; })` prints `sum 55`; it was refused with
   `Reduce initial value must be string, got int`. The same holds for `find … else 0`, `loop { last 5; }`,
@@ -29,9 +39,14 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 - **A regex takes its ways in their order, as Perl does (#1546).** `Regex("a|ab")` finds `a` in `ab`; write the longer
   alternative first to prefer it. **Breaking:** it was the longest one. An entire match still tries every way.
 - Regexes have lazy quantifiers (`*?`, `+?`, `??`, `{m,n}?`) and the word boundaries `\b` and `\B` (#1546).
-- Regexes are 10 to 300 times faster: 40,000 pairs out of one text take 15 ms instead of 0.8 s, 40,000 checks of short
+- In a regex a backslash before any ASCII punctuation is that character (`\/`, `\"`, `\#`), as in Perl (#1546).
+- Regexes are 8 to 300 times faster: 40,000 pairs out of one text take 15 ms instead of 0.8 s, 40,000 checks of short
   texts 4 ms instead of 53. A text may have any length (the limit was 1,048,576 characters). No pattern can hang a
   program, as before (#1546).
+
+### Tools
+
+- The language server offers the replacement shown by an error as a quick fix (#1546).
 
 ### Fixed
 

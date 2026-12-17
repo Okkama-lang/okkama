@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln("b" =~ s/(a)?b/[$1]/, " ", "abc" =~ s/x*/-/g, " ", "abc" =~ s/x/y/g, " ", "abc" =~ s/b//);
+    out.writeln("a" =~ s/a/\u{41}\t\\\/"/);
+    0;
+}

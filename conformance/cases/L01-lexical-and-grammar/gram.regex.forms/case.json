@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.regex.forms",
+  "title": "the three regex literals, both delimiters and the flags",
+  "purpose": "m/…/, s/…/…/ and qr/…/ stand between slashes or braces; a slash inside is \\/, braces inside are balanced; flags follow (#1546).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.REGEX",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "true true\na-b a:b a{}b\ntrue false true\ntrue true true false\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "Each line follows from the table of forms and the list of flags in language.md 4.1."
+  },
+  "status": "mandatory"
+}

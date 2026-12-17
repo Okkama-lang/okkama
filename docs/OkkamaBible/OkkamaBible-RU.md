@@ -3626,8 +3626,8 @@ let document = ```{"name": "Ada", "path": "C:\new"}```;
 
 В этой таблице повторяются два проектных решения. Операции *буквальны*:
 `split`, `replace` и `contains` никогда не толкуют аргумент как регулярное
-выражение, поэтому `"a.b".split(".")` делит по точкам; шаблоны идут через
-модуль `regex/pattern`, явно. И операции не угадывают: `slice` за концом — отказ, а не
+выражение, поэтому `"a.b".split(".")` делит по точкам; шаблон пишут как
+регекс, `text =~ m/…/`, и со строкой его не спутать (раздел 6.11). И операции не угадывают: `slice` за концом — отказ, а не
 более короткая строка, потому что вызывающий, который просил десять символов
 и молча получил семь, носит в себе ошибку, которая всплывёт далеко отсюда;
 поиск, который ничего не нашёл, говорит об этом через `Maybe.none`, а не
@@ -3890,45 +3890,71 @@ main() is int {
 
 ## 6.11 Шаблоны без катастроф
 
-Раздел 6.4 не пустил шаблоны в строковый тип: `split(".")` режет по
-точкам. Шаблоны живут в модуле `regex/pattern`, и программа просит их явно, по
-имени.
+Раздел 6.4 не пустил шаблоны в действия строки: `split(".")` режет по
+точкам. У шаблона своя запись, взятая у Perl, и первая буква говорит, что с
+ним делают: `m/…/` ищет совпадение, `s/…/…/` заменяет, а `qr/…/` — сам
+регекс, значение.
 
 ```typescript okkama
 module bible/patterns v1.0.0;
 
-// Patterns go through the regex module, explicitly. The dialect is regular:
-// no backreferences and no lookaround, so every match runs in linear time.
 import "io/stdout" take Stdout;
 import "regex/pattern" take Regex, InvalidRegex;
+
+enum BadEntry is Error = (line(text is string));
+
+// One line of a deployment log: "2026-11-03 deploy".
+object Entry {
+    has day is string;
+    has event is string;
+
+    // After confirm the named groups are variables.
+    Entry(line is string) {
+        confirm line =~ m/^\d{4}-\d\d-(?<date>\d\d) (?<what>\w+)$/ else throw BadEntry.line(line);
+        day = date;
+        event = what;
+    }
+
+    string() is string {
+        event + " on day " + day;
+    }
+}
 
 main() is int {
     let out = Stdout();
     let log = "2026-11-03 deploy; 2026-11-14 rollback; 2026-11-16 deploy";
 
-    // Named groups read like the fields of a record.
-    let entry = Regex("(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2}) (?<event>\\w+)");
-    for entry.all(log) -> each {
-        out.writeln(each.text("event") + " on day " + each.int("day").string());
+    // A regex that is a value: here it splits.
+    let separator = qr/;\s*/;
+    for separator.parts(log) -> line {
+        out.writeln(Entry(line).string());
     }
 
-    // Splitting and replacing by a pattern, and the literal forms beside them.
-    out.writeln(Regex(";\\s*").parts(log).join(" | "));
-    out.writeln(Regex("\\d{4}-\\d{2}-\\d{2}").replaced(origin: log, by: "<date>"));
-    out.writeln("1.5.0".split(".").join(" "));
+    // Without groups a match is a bool, with one group it is the group's text.
+    if log =~ m/rollback/ {
+        out.writeln("first rollback: " + (log =~ m/(\S+) rollback/ else "none"));
+    }
 
-    // The pattern that hangs a backtracking matcher: forty a's and a b.
-    let nested = Regex("(a+)+$");
-    out.writeln("nested quantifiers: " + nested.found("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab").string());
+    // With names the groups are variables, only where the match is certain.
+    if log =~ m/(?<year>\d{4})-(?<month>\d\d)/ && month == "11" {
+        out.writeln("November " + year);
+    }
 
-    // A malformed pattern is a typed error that says where it is wrong.
-    let broken = try {
+    // s/…/…/ gives a new string.
+    out.writeln(log =~ s/(\d{4})-(\d\d)-(\d\d)/$3.$2.$1/g);
+
+    // A pattern that hangs a backtracking matcher: forty a's and a b.
+    let nested = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab" =~ m/(?:a+)+$/;
+    out.writeln("nested quantifiers: " + nested.string());
+
+    // A pattern that comes as data is checked when the program runs.
+    let typed = try {
         Regex("(?<year>\\d{4}").found(log).string();
     }
     catch e is InvalidRegex {
         e.text();
     };
-    out.writeln(broken);
+    out.writeln(typed);
     0;
 }
 ```
@@ -3936,31 +3962,64 @@ main() is int {
 Вывод:
 
 ```text
-deploy on day 3
+deploy on day 03
 rollback on day 14
 deploy on day 16
-2026-11-03 deploy | 2026-11-14 rollback | 2026-11-16 deploy
-<date> deploy; <date> rollback; <date> deploy
-1 5 0
+first rollback: 2026-11-14
+November 2026
+03.11.2026 deploy; 14.11.2026 rollback; 16.11.2026 deploy
 nested quantifiers: false
 InvalidRegex.located(13, "invalid regex expression")
 ```
 
-- **Совпадение читается как запись.** `each.text("event")` — текст
-  именованной группы, а `each.int("day")` читает ту же группу как число,
-  так что `"03"` становится `3` без отдельного разбора. Группа, не
-  участвовавшая в совпадении, так и говорит, а не притворяется пустым
-  текстом.
-- **Обычные вопросы задают самому шаблону.** `found`, `first`, `all`,
-  `parts` и `replaced` берут весь текст. `replaced` буквален: `$` в замене —
-  просто знак доллара. Подстановка `${name}` — отдельная явная политика.
-- **Неправильный шаблон — типизированная ошибка с позицией.** Пропущенная
-  `)` указана на смещении 13, в конце выражения, и считается в кодовых
-  точках, как всё в этой главе. Шаблон компилируется один раз, при первом
-  использовании, и запоминает либо программу, либо ошибку.
-- **`(a+)+$` здесь — обычный шаблон.** Он сопоставляется за время,
+- **Тип совпадения задаёт шаблон.** Без групп `text =~ m/…/` — это `bool`, а
+  `!~` — его отрицание. Одна группа без имени превращает совпадение в текст
+  этой группы, `Maybe<string>`, и случай «ничего не нашлось» разбирают там
+  же, где он возник. С именованными группами это `bool`, а имена становятся
+  переменными.
+- **Группа видна только там, где совпадение точно есть:** в ветке `if`,
+  справа от совпадения в `&&`, после `confirm`. Здесь нет `$1`, который
+  хранит значение от какого-то прежнего совпадения, — старейшей ловушки
+  регексов Perl. Группа, которая может не участвовать в совпадении,
+  `(?<rest>.*)?`, имеет тип `Maybe<string>`.
+- **Замена возвращает новую строку**, как и любое действие неизменяемой
+  строки. `$1`, `${name}` и `$0` обозначают группы только внутри замены, а
+  группа, которой нет в шаблоне, — ошибка компиляции.
+- **Все совпадения — это цикл.** С флагом `g`
+  `for text =~ m/\d+/g -> found` обходит совпадения по одному, и `found`
+  знает свой текст, группы и место.
+- **Неправильный шаблон не компилируется.** Ошибиться во время работы может
+  только шаблон, пришедший как данные, `Regex(expression)`. Тогда это
+  типизированная ошибка с позицией: пропущенная `)` указана на смещении 13,
+  в конце выражения, и считается в кодовых точках, как всё в этой главе.
+- **`(?:a+)+$` здесь — обычный шаблон.** Он сопоставляется за время,
   линейное по длине текста, как и любой другой шаблон диалекта. Ради этой
   строки диалект таков, каков он есть.
+
+В регексах легко ошибиться, поэтому сообщение об ошибке показывает, что
+написать вместо этого, — готовый текст, собранный из шаблона самой программы.
+Редактор предлагает его как быстрое исправление.
+
+```typescript okkama
+module bible/regex_mistakes v1.0.0;
+
+main() is int {
+    let line = "backup 2026-11-03";
+    let date = line =~ m/(\d+)-(\d+)-(\d+)/;
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+06-regex-rejected.ok:5:26: semantic error: A match with several groups gives each a name, and each is a variable where the match is certain. Write: m/(?<first>\d+)-(?<second>\d+)-(?<third>\d+)/. To keep the numbers, take the match itself: qr/(\d+)-(\d+)-(\d+)/.first(line)
+```
+
+Флаги: `i` (не различать регистр), `m` (`^` и `$` у каждой строки), `s` (`.`
+совпадает и с переводом строки), `x` (пробелы и комментарии внутри шаблона),
+`a` (классы только из ASCII) и `g` (все совпадения). Если в шаблоне много
+косых черт, удобнее фигурные скобки: `m{^/usr/(\w+)}`.
 
 Регулярные выражения начинались как математика. Клини описал «регулярные
 события», которые распознаёт конечный автомат [[Kleene 1956](#ref-kleene1956)]. Томпсон
@@ -3992,14 +4051,16 @@ CWE-1333, Inefficient Regular Expression Complexity [[MITRE CWE](#ref-cwe)], —
   гарантией линейного времени [[Graham-Cumming 2019](#ref-cloudflare2019)].
 
 Диалект Okkama делает тот же выбор, что эти движки. В нём есть литералы,
-классы, группы, альтернатива и обычные кванторы, но нет обратных ссылок,
-заглядывания, условий и рекурсии, поэтому ограниченный автомат Томпсона
-выполняет любой шаблон за линейное время. Классы знают Unicode: `\p{L}+` —
+классы, группы, альтернатива, границы слов и обычные кванторы, жадные и
+ленивые, и находит он то же совпадение, что и Perl: самое левое, а среди
+таких — первое в том порядке, в каком их пробует шаблон. Обратных ссылок,
+заглядывания, условий и рекурсии нет, поэтому любой шаблон выполняется за
+линейное время. Классы знают Unicode: `\p{L}+` —
 последовательность букв любого письма, `\p{Script=Greek}` — греческая буква, а `\P{…}` —
 обратное. Его пределы — явные типизированные отказы: 4096 кодовых точек
 выражения, 256 вложенных групп, 1024 захвата и 16 384 состояния. Данные Unicode закреплены на версии 17.0,
 той же, что у строкового типа. Программа, которой нужна обратная ссылка,
-пишет эту проверку кодом после совпадения. Это стоит нескольких строк.
+даёт имена обеим группам и сравнивает их: `first == second`. Это стоит нескольких строк.
 Катастрофический шаблон стоит аварии.
 
 ## 6.12 Ограничения
@@ -5694,6 +5755,7 @@ main() is int {
 | `<<  >>  >>>` | сдвиги |
 | `+  -` | сложение, склейка, `+` и `-` над коллекциями (глава 8) |
 | `*  /  %` | умножение, деление, остаток |
+| `=~  !~` | сопоставление с регексом (глава 6) |
 | `!  -  ~` | отрицание, минус, побитовое дополнение |
 | постфикс | вызовы, доступ к членам, индексация, распаковка `...` |
 
@@ -27568,6 +27630,13 @@ CHAR      = "'" ( char | ESCAPE ) "'" ;                  (* exactly one characte
 ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
+REGEX      = "qr" DELIMITED { FLAG } ;                   (* значение Regex *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* только после =~ или !~ *)
+SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
+                 | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* только после =~ *)
+DELIMITED  = "/" PATTERN "/"                            (* / внутри пишется \/; перевод строки только с флагом x *)
+           | "{" PATTERN "}" ;                          (* скобки парные; одиночная пишется \{ или \} *)
+FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
 ```
 
 Восьмеричных литералов нет (`0o17` — лексическая ошибка «octal literals are not supported», #968), как
@@ -27579,7 +27648,7 @@ BOOL      = "true" | "false" ;
 
 ```text
 +  -  *  /  %  &  &&  |  ||  ^  ~  !  <<  >>  >>>
-==  !=  <  <=  >  >=  <-  =  ->
+==  !=  <  <=  >  >=  <-  =  ->  =~  !~
 .  ..  ..=  ...  ,  ;  :  ::  @  #
 (  )  {  }  [  ]
 ```
@@ -27850,7 +27919,8 @@ guard; test the error inside the catch.»
 ```text
 expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
 fallback   = "throw" expression | expression ;
-binary     = unary { binary_op unary } ;                               (* by the table below *)
+binary     = matched { binary_op matched } ;                           (* by the table below *)
+matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
@@ -27881,6 +27951,7 @@ cannot be chained.»).
 | сдвиг | `<<` `>>` `>>>` |
 | аддитивные | `+` `-` |
 | мультипликативные | `*` `/` `%` |
+| регекс | `=~` `!~` |
 | префиксные | `!` `-` `~` `await` `spawn` `panic` |
 | постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `...` |
 
@@ -27905,7 +27976,7 @@ primary = literal | "self" | name
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | "true" | "false" ;
 ```
 
 ```text

@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.regex.group-name-taken",
+  "title": "the name of a group must be free",
+  "purpose": "A group becomes a variable, so it may not repeat one in scope (#1546).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.REGEX-MATCH",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "language.md 4.1: a variable with that name in scope is an error."
+  },
+  "status": "mandatory",
+  "control_of": "L03.regex.group-name-taken.control"
+}

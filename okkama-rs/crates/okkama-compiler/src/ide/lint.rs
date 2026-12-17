@@ -4,7 +4,7 @@
 //! | код | правило |
 //! | --- | --- |
 //! | `unused-import` | имя из `take` (или псевдоним `as`) не встречается в файле, и ни одна встроенная форма файла на него не опирается (`ordering` на `Comparing`, #1336) |
-//! | `unused-let` | значение `let` не читается (кроме имён с `_` в начале и объектов с `destroy`: их держат ради области жизни) |
+//! | `unused-let` | значение `let` не читается (кроме имён с `_` в начале, групп регекса и объектов с `destroy`: их держат ради области жизни) |
 //! | `unused-hidden` | `hidden`-действие объекта нигде не вызывается |
 //! | `unreachable` | оператор после `return`, `throw`, `next`, `last` или другого ухода управления |
 //! | `snake-case` | локальная, параметр, поле или действие не в `snake_case` |
@@ -92,6 +92,7 @@ impl Linter<'_, '_> {
             message,
             code: Some(code.to_string()),
             unnecessary,
+            fix: None,
         });
     }
 
@@ -150,6 +151,10 @@ impl Linter<'_, '_> {
                 continue;
             }
             if self.scoped(&decl.ty) {
+                continue;
+            }
+            // The name of a regex group also says what the group is (#1546).
+            if self.source.text()[..decl.span.start as usize].ends_with("(?<") {
                 continue;
             }
             self.warn(
@@ -1077,7 +1082,7 @@ pub fn doc_notes(source: &SourceFile, doc: &crate::doc::ModuleDoc) -> Vec<Diagno
     let lines = LineIndex::new(source.text());
     doc.notes.iter().map(|note| Diagnostic {
         path: source.name().to_string(), range: lines.range(note.span), severity: Severity::Warning,
-        message: note.message.clone(), code: Some("doc-note".into()), unnecessary: false,
+        message: note.message.clone(), code: Some("doc-note".into()), unnecessary: false, fix: None,
     }).collect()
 }
 
@@ -1089,6 +1094,6 @@ pub fn missing_docs(source: &SourceFile, doc: &crate::doc::ModuleDoc, loader: &m
     doc.coverage().missing.into_iter().map(|missing| Diagnostic {
         path: source.name().to_string(), range: lines.range(missing.span), severity,
         message: format!("public declaration `{}` has no documentation", missing.name),
-        code: Some("missing-docs".into()), unnecessary: false,
+        code: Some("missing-docs".into()), unnecessary: false, fix: None,
     }).collect()
 }

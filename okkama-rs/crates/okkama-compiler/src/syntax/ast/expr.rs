@@ -2,6 +2,7 @@
 
 use super::{ActionResult, Block, MatchBody, Name, Param, TryBody};
 use crate::source::Span;
+use crate::syntax::regex::RegexLiteral;
 use crate::syntax::token::{FloatLiteral, IntLiteral, StrLiteral};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -36,6 +37,15 @@ pub enum ExprKind {
         op_span: Span,
         left: Box<Expr>,
         right: Box<Expr>,
+    },
+    /// `qr/…/`: a `Regex` (#1546).
+    Regex(Box<RegexLiteral>),
+    /// `subject =~ m/…/`, `subject !~ m/…/` or `subject =~ s/…/…/` (#1546).
+    RegexMatch {
+        negated: bool,
+        op_span: Span,
+        subject: Box<Expr>,
+        literal: Box<RegexLiteral>,
     },
     /// `sink <- source`
     StreamWrite {
@@ -340,6 +350,7 @@ impl ExprKind {
             | ExprKind::TryMark { value: operand, .. }
             | ExprKind::Await { value: operand }
             | ExprKind::Spawn { call: operand }
+            | ExprKind::RegexMatch { subject: operand, .. }
             | ExprKind::If {
                 condition: operand, ..
             } => take(operand),
@@ -390,6 +401,7 @@ impl ExprKind {
             }
             ExprKind::TypeValue(_)
             | ExprKind::Literal(_)
+            | ExprKind::Regex(_)
             | ExprKind::Name(_)
             | ExprKind::SelfValue
             | ExprKind::OwnerField { .. }

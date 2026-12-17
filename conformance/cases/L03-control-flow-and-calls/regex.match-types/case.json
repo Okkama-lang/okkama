@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.regex.match-types",
+  "title": "a match is a bool, a text or a traversal",
+  "purpose": "Without groups a match is a bool, one unnamed group makes it a Maybe<string>, g makes it a traversal (#1546).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.REGEX-MATCH",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "true true\n42 none\nage 42\nsize 7\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "The table of types in language.md 4.1."
+  },
+  "status": "mandatory"
+}

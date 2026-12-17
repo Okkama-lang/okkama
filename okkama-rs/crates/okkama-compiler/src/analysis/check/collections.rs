@@ -122,7 +122,10 @@ impl Checker<'_, '_> {
                 diverges,
             });
         }
-        let value = self.value(expr, Expected::Free);
+        let value = match self.single_source(expr) {
+            Some(value) => value,
+            None => self.value(expr, Expected::Free),
+        };
         let ty = Self::ty_of(&value).taken();
         let diverges = value.diverges;
         let value = if Self::ty_of(&value) != ty {

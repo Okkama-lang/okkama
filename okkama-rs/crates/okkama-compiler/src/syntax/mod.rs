@@ -21,6 +21,7 @@ pub mod limits;
 pub mod parser;
 pub mod print;
 pub mod prune;
+pub mod regex;
 pub mod token;
 
 use crate::diagnostics::Diagnostic;

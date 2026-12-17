@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+main() is int {
+    let text = "a";
+    let changed = text =~ s/(a)/$1/;
+    text.length();
+    0;
+}

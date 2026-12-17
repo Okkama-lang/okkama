@@ -45,6 +45,15 @@ the session's memory; older rulings live in the commits and tickets named.
   `(?:…)` and `(?<name>…)`. The LSP offers the same replacement as a quick fix.
 - Unnamed groups: `qr/…/.first(text)` and `capture(1)`; `$1`, `$2` only in the replacement of `s/…/…/`.
 - A dropped result of `s/…/…/` is an error. Also in: `!~`, `m{…}`, lazy quantifiers, `\b`, the flag `a`.
+- Settled by me while building it: groups are visible in the body of a guarded `case`; the escapes of a replacement are
+  `\n \t \r \\ \/ \{ \} \" \u{…}`; a literal spans lines only with the flag `x`; an empty pattern is an error; a group may
+  shadow a field, never a variable or a parameter; an unused group is no lint; a backslash before ASCII punctuation is that
+  character.
+- One mistake gives one error: the lexer still emits a token for a refused literal, so nothing echoes after it. A
+  suggestion mends all mistakes of its literal, or is not shown. `tests/regex_literals.rs` holds every mistake with its
+  text and proves that the program with the suggestion compiles; a new message goes there, not into a conformance case.
+- The checker turns regexes into existing THIR (hidden imports in `std_paths::desugar`); lowering, OIR and the bytecode
+  know nothing of them. Programs without regexes give the same `.spb` byte for byte (4,445 compared).
 - Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
 
 ## The slow first calls of `alloc` are the collector's phase, not the tier (#1545, 2026-12-17)

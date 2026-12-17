@@ -8,9 +8,11 @@ GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-0
 
 ## #1546, #1560 — feature/1546 (2026-12-17; 0.11), in work
 
-Done: measurements; leftmost-first, lazy quantifiers, `\b` in `regex_dialect.rs`; the matcher `host/native_regex/machine.rs`;
-std/regex on the new natives. `Nfa::participating` says which groups are in every match (for the bindings). Next: the
-syntax (`=~`, `!~`, `m/…/`, `qr/…/`), bindings of named groups, `s/…/…/`, errors with a ready replacement, tools, books.
+Done: the engine (`host/native_regex/machine.rs`, dialect in `regex_dialect.rs`) and the syntax with its errors:
+`syntax/regex.rs` (a literal and its refusals), `syntax/regex/explain.rs` (texts), `analysis/check/regex.rs` (types, groups),
+`analysis/check/regex/habits.rs` (habits of other languages). `Error.fix` and `ide::Diagnostic.fix` carry a replacement;
+`okkama lsp` gives it as a quick fix. Tests: `tests/regex_literals.rs`, `t/lang/regex.ok`, cases `gram.regex.*` and
+`regex.*`. Next: the VS Code grammar, the playground, the Book, std comments, speed against Perl.
 
 ## #1558 — feature/1558 (2026-12-17; 0.11)
 

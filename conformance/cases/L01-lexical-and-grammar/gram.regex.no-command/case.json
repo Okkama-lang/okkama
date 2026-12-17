@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.regex.no-command",
+  "title": "a regex is written with its command",
+  "purpose": "/…/ after =~ has no command and is refused (#1546).",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.REGEX",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "parse",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "language.md 4.1: the command is always written."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.regex.no-command.control"
+}

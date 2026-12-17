@@ -35,6 +35,16 @@ pub use registry::{Registry, SourceModule};
 
 use crate::source::Span;
 
+/// The std modules a regex literal stands for (#1546), as import paths.
+pub(crate) fn regex_modules(literal: &crate::syntax::regex::RegexLiteral) -> &'static [&'static str] {
+    use crate::syntax::regex::RegexCommand;
+    match literal.command {
+        RegexCommand::Quote => &["regex/pattern"],
+        RegexCommand::Match if literal.flags.global() => &["regex/pattern", "regex/search"],
+        RegexCommand::Match | RegexCommand::Substitute => &["runtime/regex"],
+    }
+}
+
 /// Ошибка анализа в файле модуля `module`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SemanticError {
@@ -48,6 +58,8 @@ pub struct SemanticError {
     /// A compiler invariant failed while checking the program (lowering's internal error, #1143): the message is
     /// the bare text, and the kind is "internal compiler error", as `okkama build` names it.
     pub internal: bool,
+    /// The text that makes the error go away; the message shows it too (#1546).
+    pub fix: Option<crate::diagnostics::Fix>,
 }
 
 impl SemanticError {
@@ -59,6 +71,7 @@ impl SemanticError {
             unsupported: false,
             warning: false,
             internal: false,
+            fix: None,
         }
     }
 
@@ -70,6 +83,7 @@ impl SemanticError {
             unsupported: false,
             warning: true,
             internal: false,
+            fix: None,
         }
     }
 
@@ -81,6 +95,7 @@ impl SemanticError {
             unsupported: false,
             warning: false,
             internal: true,
+            fix: None,
         }
     }
 
@@ -92,6 +107,7 @@ impl SemanticError {
             unsupported: true,
             warning: false,
             internal: false,
+            fix: None,
         }
     }
 }

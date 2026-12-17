@@ -6,6 +6,7 @@
 use super::{Node, Value};
 use crate::source::Span;
 use crate::syntax::ast::*;
+use crate::syntax::regex::RegexLiteral;
 use crate::syntax::token::{IntLiteral, StrLiteral, StringForm};
 
 /// The printer description of a whole program.
@@ -470,6 +471,14 @@ fn string_literal_node(literal: &StrLiteral, span: Span) -> Node {
         .field("value", text(&literal.value))
 }
 
+fn regex_literal_node(literal: &RegexLiteral) -> Node {
+    Node::new("RegexLiteral", literal.span)
+        .field("command", Value::word(literal.command.as_str()))
+        .field("pattern", text(&literal.pattern))
+        .field("replacement", literal.replacement.as_ref().map_or(Value::Absent, |(written, ..)| text(written)))
+        .field("flags", text(&literal.letters))
+}
+
 fn int_literal_node(literal: &IntLiteral, span: Span) -> Node {
     Node::new("IntLiteral", span)
         .field("radix", Value::word(literal.radix.as_str()))
@@ -501,6 +510,11 @@ fn expr_node(expr: &Expr) -> Node {
         },
         ExprKind::Name(variable) => Node::new("NameExpression", span).field("name", name(variable)),
         ExprKind::SelfValue => Node::new("SelfExpression", span),
+        ExprKind::Regex(literal) => regex_literal_node(literal),
+        ExprKind::RegexMatch { negated, op_span: _, subject, literal } => Node::new("RegexMatch", span)
+            .field("operator", Value::word(if *negated { "!~" } else { "=~" }))
+            .field("subject", Value::node(expr_node(subject)))
+            .field("regex", Value::node(regex_literal_node(literal))),
         ExprKind::Grouping(inner) => {
             Node::new("Grouping", span).field("expression", Value::node(expr_node(inner)))
         }

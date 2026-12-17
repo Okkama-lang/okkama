@@ -98,6 +98,21 @@ pub struct Diagnostic {
     pub code: Option<String>,
     /// Лишний код (неиспользуемое, недостижимое): редактор показывает его бледным.
     pub unnecessary: bool,
+    /// The text that mends it, when there is one right text (#1546): the editor's quick fix.
+    pub fix: Option<Edit>,
+}
+
+/// A range of the diagnostic's file and the text to put there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub range: Range,
+    pub text: String,
+}
+
+impl Edit {
+    pub fn of(fix: Option<&crate::diagnostics::Fix>, lines: &LineIndex<'_>) -> Option<Self> {
+        fix.map(|fix| Edit { range: lines.range(fix.span), text: fix.text.clone() })
+    }
 }
 
 /// Имя или конструкция корневого файла: что показать при наведении и куда

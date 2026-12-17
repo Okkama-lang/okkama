@@ -1,0 +1,17 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let m = 6;
+    let s = 3;
+    let g = 2;
+    out.writeln(m/s, " ", m /g, " ", s/ g);
+    let year = "2026-12-17" =~ m{
+        ^ (\d{4})   # the year
+        - \d\d
+    }x else "none";
+    out.writeln(year);
+    0;
+}

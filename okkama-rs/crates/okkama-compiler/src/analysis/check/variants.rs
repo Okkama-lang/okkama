@@ -328,8 +328,8 @@ impl Checker<'_, '_> {
     /// call actions and throw, but not await: the decision tree has no
     /// suspension points.
     pub(super) fn case_guard(&mut self, condition: &ast::Expr, bindings: &[Stmt]) -> Block {
-        let value = self.value(condition, Expected::Required(&Ty::Bool));
-        self.expect(&value, &Ty::Bool, condition.span, "Guard");
+        let (value, bound) = self.condition(condition, "Guard");
+        self.bind_groups(bound);
         if let Some(at) = crate::analysis::thir::first_in(&value, &|expr| matches!(expr.kind, ExprKind::Await(_))) {
             self.error(at, "Guards cannot await; await before the match");
         }
@@ -1138,7 +1138,7 @@ impl Checker<'_, '_> {
         self.open_try = false;
         let Ty::Variant(id, mut args) = Self::ty_of(&value) else {
             // A source that already failed has its error; the fallback adds none (#1439).
-            if !Self::ty_of(&value).is_error() {
+            if !Self::ty_of(&value).is_error() && !self.fallback_of_match(source) {
                 self.error(span, "Optional fallback requires Maybe<T>");
             }
             return Self::poisoned(span);

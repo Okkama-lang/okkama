@@ -24,6 +24,7 @@
 use super::LoweringError;
 use crate::source::Span;
 use crate::syntax::ast::{self, Expr, ExprKind, TypeExpr, TypeKind};
+use crate::syntax::regex::RegexLiteral;
 use crate::syntax::token::{StrLiteral, StringForm};
 
 /// Префикс пути импорта: модуль ищется только в стандартной библиотеке.
@@ -386,6 +387,15 @@ impl Rewrite {
         }
     }
 
+    /// The std modules a regex literal stands for (#1546): the checker names them as `std.…` paths.
+    fn regex(&mut self, literal: &RegexLiteral) {
+        for module in crate::analysis::regex_modules(literal) {
+            if !self.modules.iter().any(|(known, _)| known == module) {
+                self.modules.push((module.to_string(), literal.span));
+            }
+        }
+    }
+
     /// `called` — выражение стоит на месте вызываемого: путь из строчных
     /// сегментов называет native-функцию.
     fn expr(&mut self, expr: &mut Expr, called: bool) {
@@ -414,6 +424,11 @@ impl Rewrite {
             | ExprKind::Panic { value: inner }
             | ExprKind::TryMark { value: inner, .. }
             | ExprKind::Await { value: inner } => self.expr(inner, false),
+            ExprKind::Regex(literal) => self.regex(literal),
+            ExprKind::RegexMatch { subject, literal, .. } => {
+                self.expr(subject, false);
+                self.regex(literal);
+            }
             ExprKind::Spawn { call } => self.expr(call, false),
             ExprKind::Binary { left, right, .. }
             | ExprKind::Range { start: left, end: right, .. }

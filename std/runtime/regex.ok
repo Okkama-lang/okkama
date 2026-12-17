@@ -57,6 +57,29 @@ native regex_query_continue(
     position is int,
 ) is RegexQueryState;
 
+// What the compiler makes of a regex literal: text =~ m/…/ without groups. A bit
+// of flags is a code of regex_state_create.
+native regex_literal_test(pattern is string, flags is int, origin is string) is bool;
+
+// text =~ m/…/ with groups: its first match.
+native regex_literal_query(pattern is string, flags is int, origin is string) is RegexQueryState;
+
+// text =~ s/…/…/: origin with the first match replaced, or with every one. In
+// template, $$ is a dollar sign and $N; the text of group N, or nothing.
+native regex_literal_replaced(
+    pattern is string,
+    flags is int,
+    template is string,
+    every is bool,
+    origin is string,
+) is string;
+
+// Whether it matched and group index, or the match itself for 0, took part.
+native regex_query_group(state is RegexQueryState, index is int) is bool;
+
+// The text of that group; origin is the text that was searched.
+native regex_query_text(state is RegexQueryState, index is int, origin is string) is string;
+
 // Whether it matched.
 native regex_query_found(state is RegexQueryState) is bool;
 
@@ -196,6 +219,21 @@ test "regex metadata and match coordinates are nominal native observations" {
         },
         "not_found"
     );
+}
+
+test "the natives of a regex literal" {
+    test.ok(regex_literal_test("^a", 2, "Ab"));
+    test.is(regex_literal_test("^a", 0, "Ab"), false);
+    let query = regex_literal_query("(b)|(c)", 0, "ac");
+    test.ok(regex_query_group(query, 0));
+    test.is(regex_query_group(query, 1), false);
+    test.ok(regex_query_group(query, 2));
+    test.is(regex_query_text(query, 2, "ac"), "c");
+    test.is(regex_query_group(regex_literal_query("x", 0, "ac"), 0), false);
+    test.is(regex_literal_replaced("(.)b", 0, "<$1;$$>", true, "abcb"), "<a$><c$>");
+    test.is(regex_literal_replaced("(.)b", 0, "$0;!", false, "abcb"), "ab!cb");
+    test.is(regex_literal_replaced("x*", 0, "-", true, "a😀"), "-a-😀-");
+    test.is(regex_literal_replaced("x", 0, "-", true, "abc"), "abc");
 }
 
 test "a continued search keeps the whole text in sight" {

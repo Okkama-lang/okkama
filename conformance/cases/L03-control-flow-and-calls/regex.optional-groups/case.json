@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.regex.optional-groups",
+  "title": "a group that may be missing is a Maybe<string>",
+  "purpose": "A named group that some match lacks is a Maybe<string>; empty matches are walked once at every place (#1546).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.REGEX-MATCH",
+      "aspects": [
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1a?\n1??\n??x\n[]\n[]\n[]\ntrue |\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "An alternative that was not taken leaves its groups out; an empty match stands at 0, 1 and 2 of \"ab\"; (x*) matches the empty text."
+  },
+  "status": "mandatory"
+}

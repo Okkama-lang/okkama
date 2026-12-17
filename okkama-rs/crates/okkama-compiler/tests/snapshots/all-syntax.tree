@@ -1697,6 +1697,49 @@ Program
                   statements:
                     - ThrowStatement
                       value: (none)
+          - LetStatement
+            name: pattern
+            type: (none)
+            value: RegexLiteral
+              command: qr
+              pattern: "^\\d+$"
+              replacement: (none)
+              flags: "i"
+          - IfStatement
+            condition: Binary
+              operator: &&
+              left: RegexMatch
+                operator: =~
+                subject: NameExpression
+                  name: text
+                regex: RegexLiteral
+                  command: m
+                  pattern: "(?<key>\\w+)=(?<value>\\w+)?"
+                  replacement: (none)
+                  flags: ""
+              right: RegexMatch
+                operator: !~
+                subject: NameExpression
+                  name: text
+                regex: RegexLiteral
+                  command: m
+                  pattern: "^/"
+                  replacement: (none)
+                  flags: ""
+            then: Block
+              statements:
+                - ExpressionStatement
+                  expression: RegexMatch
+                    operator: =~
+                    subject: NameExpression
+                      name: text
+                    regex: RegexLiteral
+                      command: s
+                      pattern: "(?<key>a)"
+                      replacement: "<$1> $$ ${key}\\n"
+                      flags: "g"
+                  condition: (none)
+            else: (none)
           - ConfirmStatement
             condition: Binary
               operator: >

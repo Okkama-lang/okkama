@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+main() is int {
+    let text = "a";
+    if text =~ m/(?<letter>\w)/ {
+        text.length();
+    }
+    else {
+        letter.length();
+    }
+    0;
+}
