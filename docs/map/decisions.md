@@ -86,6 +86,8 @@ the session's memory; older rulings live in the commits and tickets named.
 - `Heap::positions` (#1564): the ends of a string do not move the remembered place, and a string of at most 64 bytes
   never takes the place of a long one while another short one can go. Counting short strings without the table was
   tried: `string-length` 12.8 → 16–17.5 ns.
+- The playground gets the replacement of an error from `okkama-wasm` as data (`fix` of a diagnostic, #1563), the same
+  `Fix` the language server offers as a quick fix; it does not parse `Write: …` out of the message.
 - Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
 
 ## The slow first calls of `alloc` are the collector's phase, not the tier (#1545, 2026-12-17)

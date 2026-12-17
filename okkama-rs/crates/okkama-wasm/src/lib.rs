@@ -23,7 +23,7 @@ use okkama_compiler::ide::{
     self, Completion, CompletionKind, Inspection, LineIndex, Position, Stamp, StdCompletion, StdKind, StdTree,
 };
 use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader};
-use okkama_compiler::source::SourceFile;
+use okkama_compiler::source::{SourceFile, Span};
 use okkama_compiler::syntax::ParseMode;
 use okkama_compiler::syntax::print::{Format, PrintOptions};
 use okkama_runtime_core::failure::{Site, Uncaught};
@@ -392,7 +392,8 @@ impl Workspace {
     }
 
     /// The report's findings, each with its range in its file (zero-based lines, UTF-16 columns) where the
-    /// file is one the workspace knows.
+    /// file is one the workspace knows, and the replacement that mends it where the compiler has one (#1563): the
+    /// same `span` and `range` for the text it replaces, and that `text`.
     fn diagnostics(&self, report: &Report, root: &SourceFile) -> Vec<Value> {
         report
             .findings
@@ -400,7 +401,12 @@ impl Workspace {
             .map(|found| {
                 let text = if found.file == root.name() { Some(root.text()) } else { self.text(&found.file) };
                 let span = found.span.map(|span| json!({"start": span.start, "end": span.end}));
-                let range = found.span.zip(text).map(|(span, text)| range(LineIndex::new(text).range(span)));
+                let lines = text.map(LineIndex::new);
+                let range_of = |span: Span| lines.as_ref().map(|lines| range(lines.range(span)));
+                let range = found.span.and_then(range_of);
+                let fix = found.fix.as_ref().map(|fix| {
+                    json!({"span": {"start": fix.span.start, "end": fix.span.end}, "range": range_of(fix.span), "text": fix.text})
+                });
                 json!({
                     "file": found.file,
                     "severity": found.severity.as_str(),
@@ -409,6 +415,7 @@ impl Workspace {
                     "text": found.text,
                     "span": span,
                     "range": range,
+                    "fix": fix,
                 })
             })
             .collect()
@@ -976,6 +983,32 @@ mod tests {
         let at = source.find("\"\\\\d(\"").unwrap() as u64;
         assert_eq!((found["span"]["start"].as_u64(), found["span"]["end"].as_u64()), (Some(at + 5), Some(at + 6)), "{response}");
         assert_eq!(response["diagnostics"].as_array().map(Vec::len), Some(1), "{response}");
+    }
+
+    /// #1563: a mistake the compiler can mend carries its replacement, a syntax error and a semantic one alike; the
+    /// playground applies it, and the program then checks.
+    #[test]
+    fn a_diagnostic_carries_the_replacement_that_mends_it() {
+        let workspace = Workspace::default();
+        let mend = |source: &str| {
+            let response = workspace.check(&json!({"source": source, "path": "main.ok"}));
+            assert_eq!(response["ok"], false, "{response}");
+            let fix = &response["diagnostics"][0]["fix"];
+            let (start, end) = (fix["span"]["start"].as_u64().unwrap() as usize, fix["span"]["end"].as_u64().unwrap() as usize);
+            assert_eq!(fix["range"]["start"]["line"], 4, "{response}");
+            let text = fix["text"].as_str().unwrap();
+            assert!(response["diagnostics"][0]["message"].as_str().unwrap().contains(text), "{response}");
+            let mended = format!("{}{text}{}", &source[..start], &source[end..]);
+            let checked = workspace.check(&json!({"source": mended, "path": "main.ok"}));
+            assert_eq!(checked["ok"], true, "{mended}\n{checked}");
+            text.to_string()
+        };
+        let program = |line: &str| format!("module play v1.0.0;\n\nmain() is int {{\n    let text = \"a1\";\n    {line}\n}}\n");
+        // A group in a condition (the checker), a flag inside the pattern (the lexer).
+        assert_eq!(mend(&program("if text =~ m/(\\d)/ { 1; } else { 0; }")), "m/\\d/");
+        assert_eq!(mend(&program("if text =~ m/(?i)a/ { 1; } else { 0; }")), "m/a/i");
+        let plain = workspace.check(&json!({"source": program("let x = y;\n    0;"), "path": "main.ok"}));
+        assert_eq!(plain["diagnostics"][0]["fix"], Value::Null, "{plain}");
     }
 
     #[test]

@@ -51,6 +51,8 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 ### Tools
 
 - The language server offers the replacement shown by an error as a quick fix (#1546).
+- The diagnostics of `okkama-wasm` carry that replacement as `fix` (`span`, `range`, `text`), so the playground can
+  apply it with one click (#1563).
 
 ### Fixed
 

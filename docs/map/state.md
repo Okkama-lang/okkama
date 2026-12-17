@@ -6,6 +6,12 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). #1546 (regexes)
 is in.
 
+## #1563 — the playground's regex colours and quick fix (2026-12-18; 0.11)
+
+`commands::Finding` keeps the diagnostic's `fix`; `okkama-wasm` puts it into each diagnostic as `fix: {span, range, text}`
+or `null`. The site's part (colours of regex literals in the editor and the Book, the button that applies `fix`) is on the
+site's branch `site/regex-1563` and waits for 0.12.0 and the owner's OK.
+
 ## #1561, #1564 — matches of a regex without handles (2026-12-18; 0.11)
 
 `RegexQueryState` and `RegexMatchState` are cells of the core heap (`host/native_regex/cell.rs`); see decisions.md. 40,000
