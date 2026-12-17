@@ -8,7 +8,9 @@ the session's memory; older rulings live in the commits and tickets named.
 
 - 0.8.4 is not released: everything in it is in 0.10.0.
 - #1546: regexes as in Perl over our own engine, for 0.11. The command is always written: `a =~ m/…/`, `s/…/…/`,
-  `qr/…/`; a bare `a =~ /…/` is a syntax error. The rest of the sketch waits for the owner.
+  `qr/…/`; a bare `a =~ /…/` is a syntax error. `=~ m/…/` without `g` is always a `bool`. `s/…/…/` returns a new string
+  and takes no `r` (an error with a hint); the count of replacements stays in `RegexSubstitution.amount()`. The rest of
+  the ticket waits for the owner.
 
 ## The JIT's three open switches are gone, with their code (#1453, 2026-12-17; owner accepted the plan; only 0.9)
 
