@@ -157,6 +157,19 @@ comparison band, covers every placement. Campaigns with different placements are
 incompatible; report.py shows both sides' layout spread next to the run spread.
 A toolchain older than 0.6.5 ignores the switch, so its layout spread is run noise.
 
+### Stack depth (#1549)
+
+A thread's stack starts on a page, so the place of a runtime function's locals within a page depends only on the
+frames above them: it is the same in every run and passes the spread check. In 0.10.0 `int-big` was 23% slower with
+the tier on only because a three-word struct crossed a page boundary there; the machine code was the same.
+
+`--stacks 0,1360,2720` runs each cell under those shifts of the VM thread's stack (`SPARROW_CORE_STACK_SHIFT`, 0 to
+4095 bytes, rounded down to 16), as `--placements` does with the code; with both, each stack runs with each
+placement, and `--runs` is a multiple of their product. The runs of one layout decide whether a cell is `VALID`.
+A cell whose per-layout medians differ by more than 10% is **layout-sensitive**: its value is the median over
+all the layouts, and a difference inside its own spread is reported as `LAYOUT_SENSITIVE`, not as a change.
+A toolchain older than 0.11 ignores the switch: sweep the depth of the calls around the loop there.
+
 What the placements do not cover: in v0.6.1, `array-plus` ran 77–83 ns with
 inlining into `main` and 60–66 ns with `SPARROW_CORE_NO_INLINE=main` on every
 JIT placement tried (other pages, shifts 64/1024 bytes, 16 KiB granule), with

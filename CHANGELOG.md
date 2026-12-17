@@ -57,6 +57,8 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Runtime and tools
 
+- `bench/micro/run.py --stacks 0,1360,2720` runs each cell at several stack depths (`SPARROW_CORE_STACK_SHIFT`) and marks
+  a cell that depends on them, so a lucky or unlucky depth no longer looks like a change of the code (#1549).
 - fancy-regex and five crates under it are no longer in the binaries: only the path functions used them, and they now
   work without regular expressions (#1170).
 - Packages for Linux arm64: `.deb`, `.rpm` and `.tar.gz` named `linux-aarch64` (glibc 2.17+). The CLI image

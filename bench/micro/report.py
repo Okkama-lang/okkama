@@ -23,7 +23,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ENGINE_NAMES = {"sparrow": "Sparrow", "ir": "IR", "jvm": "JVM"}
-SAME = ["suite_hash", "protocol", "n", "warmup", "quality_policy", "placements"]
+SAME = ["suite_hash", "protocol", "n", "warmup", "quality_policy", "placements", "stacks"]
 
 
 def campaign_key(result):
@@ -66,7 +66,7 @@ def aggregate(rounds):
     return {"status": "VALID" if valid and measured else "INCONCLUSIVE",
             "ns_per_iteration": statistics.geometric_mean(values) if measured else None,
             "spread": max((cell.get("spread", 0) for cell in cells), default=0),
-            # #933: the spread of the per-placement medians, when the campaign ran under --placements.
+            # #933, #1549: the spread of the per-layout medians, when the campaign ran under --placements or --stacks.
             "layout": max((cell["layout_spread"] for cell in cells if "layout_spread" in cell), default=None),
             "binary": binary_spread(rounds) if measured else None,
             "rounds": len(rounds)}
@@ -248,9 +248,9 @@ function chip(c) {
   return `<span class="chip even" title="${c.statusBefore} / ${c.statusAfter}: короткая серия или разброс больше 10%">неубедительно ${v}</span>`;
 }
 const spread = c => `±${((c.spreadBefore || 0) * 100).toFixed(0)}% / ±${((c.spreadAfter || 0) * 100).toFixed(0)}%` + layout(c);
-// #933: the part of the spread that follows the placement of machine code (run.py --placements).
+// #933, #1549: the part of the spread that follows the place of the machine code or of the stack (run.py --placements, --stacks).
 const layout = c => (c.layoutBefore == null && c.layoutAfter == null ? "" :
-  ` <span class="muted" title="разброс медиан по раскладкам машинного кода">раскладка ±${((c.layoutBefore || 0) * 100).toFixed(0)}% / ±${((c.layoutAfter || 0) * 100).toFixed(0)}%</span>`) +
+  ` <span class="muted" title="разброс медиан по раскладкам машинного кода и стека">раскладка ±${((c.layoutBefore || 0) * 100).toFixed(0)}% / ±${((c.layoutAfter || 0) * 100).toFixed(0)}%</span>`) +
   (c.binaryBefore == null && c.binaryAfter == null ? "" :
   ` <span class="muted" title="разброс медиан по сборкам с разным порядком функций (#1086)">бинарник ±${((c.binaryBefore || 0) * 100).toFixed(0)}% / ±${((c.binaryAfter || 0) * 100).toFixed(0)}%</span>`);
 

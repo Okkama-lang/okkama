@@ -99,8 +99,8 @@ the session's memory; older rulings live in the commits and tickets named.
 - `int-big` and `string-rest` were 23% slower in the A/B 0.8.3 → 0.10.0 with the tier on, and only in Linux. The machine
   code is the same. In `int-big` a three-word struct crosses a page boundary of the VM thread's stack, and reading it
   back right after the store is slow. Without the tier, and in 0.8.3, the same times appear at other call depths.
-- So this is not a regression and does not hold the release. The benchmark gets a stack shift in 0.11. Before blaming
-  code for such a cell, sweep the call depth.
+- So this is not a regression and does not hold the release. Before blaming code for such a cell, shift the stack:
+  `run.py --stacks 0,1360,2720` (`SPARROW_CORE_STACK_SHIFT`, `sparrow-core/src/stack_shift.rs`; from 0.11 on).
 
 ## 0.10.0 without 0.8.4; regexes in the language come in 0.11 (owner, 2026-12-17)
 
