@@ -6,7 +6,14 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). First #1546
 (regexes), which waits for the owner's answers.
 
-## #1553, #1554, #1555, #1556 — feature/1553 (2026-12-17; 0.11)
+## #1170, #1557 — feature/1170 (2026-12-17; 0.11)
+
+`host/path_syntax.rs` works without regular expressions; `host/path_regex.rs` is gone. The old version is
+`host/path_syntax/oracle.rs`, compiled only for `path_syntax/tests.rs`, which compares the two on every short text;
+fancy-regex is a dev-dependency. #1557: `/..` and a line break is a name. The rest of #1170 (one crypto provider, Brotli) is
+not done for size, see decisions.md.
+
+## #1553, #1554, #1555, #1556 — merged 229acc828 (2026-12-17; 0.11)
 
 The checker's expected type has a strength: `Expected::{Free, Required, Hint}` in `analysis/check/expected.rs`. Hints come
 from a `...string` tail, the two arguments of `rat` and a `reduce` seed under `any`. `infer_with` (generics.rs) skips the

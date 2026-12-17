@@ -74,8 +74,6 @@ pub(crate) mod native_unix;
 #[cfg(all(unix, feature = "host"))]
 pub(crate) mod native_watch;
 #[cfg(feature = "host")]
-pub(crate) mod path_regex;
-#[cfg(feature = "host")]
 pub(crate) mod path_syntax;
 #[cfg(all(unix, feature = "host"))]
 pub(crate) mod process_host;
