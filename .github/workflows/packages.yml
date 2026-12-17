@@ -51,6 +51,12 @@ jobs:
             platform: linux-x86_64
             smoke: true
             manylinux: quay.io/pypa/manylinux2014_x86_64
+          # Native arm64 (#1558): Linux servers and the Linux virtual machines and containers of Apple silicon.
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            platform: linux-aarch64
+            smoke: true
+            manylinux: quay.io/pypa/manylinux2014_aarch64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

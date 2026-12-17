@@ -81,7 +81,7 @@ See [docs/extensions.md](docs/extensions.md) and [examples/extensions](examples/
 
 ## Get started
 
-Download a package for macOS or Linux x86_64 from [Releases](https://github.com/Okkama-lang/okkama/releases);
+Download a package for macOS or Linux (x86_64 and arm64) from [Releases](https://github.com/Okkama-lang/okkama/releases);
 the [install guide](docs/install.md) covers every platform and building from source. Then:
 
 ```sh

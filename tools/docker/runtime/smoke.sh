@@ -1,24 +1,30 @@
 #!/usr/bin/env bash
 # Smoke of the runtime image (#1237), through its own entrypoint and with a public program mounted read-only:
 #
-#     tools/docker/runtime/smoke.sh IMAGE VERSION [EXTENSION]
+#     [PLATFORM=linux/arm64] tools/docker/runtime/smoke.sh IMAGE VERSION [EXTENSION]
 #
-# IMAGE is a local tag or a pulled reference (repository@sha256:…). Checks the platform, the non-root user,
+# IMAGE is a local tag or a pulled reference (repository@sha256:…) for PLATFORM, linux/amd64 by default. Checks the platform, the non-root user,
 # `okkama --version`, hello and a std-heavy example from the repository, the JIT (machine code for a hot action), the
-# license in the image, and TLS to a public site against the image's CA roots. EXTENSION, a Linux x86_64 build of the
+# license in the image, and TLS to a public site against the image's CA roots. EXTENSION, a build for PLATFORM of the
 # CLI tests' C sample (okkama-rs/crates/okkama-cli/tests/extensions/c/sample.c with -DSAMPLE_ABI=1), also checks
 # native extension loading with `--ext`. Exits non-zero on the first failure.
 set -euo pipefail
 IMAGE="${1:?image}"
 VERSION="${2:?version}"
+PLATFORM="${PLATFORM:-linux/amd64}"
+case "$PLATFORM" in
+    linux/amd64) MACHINE=x86_64 ;;
+    linux/arm64) MACHINE=aarch64 ;;
+    *) echo "unknown platform '$PLATFORM'" >&2; exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-run() { docker run --rm --platform linux/amd64 "$@"; }
+run() { docker run --rm --platform "$PLATFORM" "$@"; }
 check() { # NAME EXPECTED ACTUAL
     if [[ "$2" == "$3" ]]; then echo "ok   $1: $3"; else echo "FAIL $1: expected '$2', got '$3'" >&2; exit 1; fi
 }
 
-check platform "linux/amd64" "$(docker image inspect "$IMAGE" --format '{{.Os}}/{{.Architecture}}')"
-check machine "x86_64" "$(run --entrypoint uname "$IMAGE" -m)"
+# By the program in the container: for a tag of several architectures `docker image inspect` describes the host's.
+check machine "$MACHINE" "$(run --entrypoint uname "$IMAGE" -m)"
 check uid "10001:10001" "$(run --entrypoint sh "$IMAGE" -c 'echo "$(id -u):$(id -g)"')"
 check user "10001:10001" "$(docker image inspect "$IMAGE" --format '{{.Config.User}}')"
 check entrypoint "[okkama]" "$(docker image inspect "$IMAGE" --format '{{.Config.Entrypoint}}')"

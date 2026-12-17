@@ -889,7 +889,7 @@ Steps:
    --ref vX.Y.Z -f version=X.Y.Z`.
 6. Once Packages has published the release, publish its CLI image (#1237):
    `gh workflow run image.yml --ref main -f version=X.Y.Z -f publish=true`;
-   check the run's summary (digest, pulled and smoked). This is a release step,
+   check the run (digest, pulled and smoked on amd64 and arm64, #1558). This is a release step,
    not a ticket: the board is clean before the tag.
 7. Merge `main` into `develop` so the sandbox carries the release.
 8. Install locally: `./install.sh` (or `make install-pgo`).

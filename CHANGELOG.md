@@ -33,6 +33,9 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 - fancy-regex and five crates under it are no longer in the binaries: only the path functions used them, and they now
   work without regular expressions (#1170).
+- Packages for Linux arm64: `.deb`, `.rpm` and `.tar.gz` named `linux-aarch64` (glibc 2.17+). The CLI image
+  `ghcr.io/okkama-lang/okkama` has `linux/arm64` next to `linux/amd64`, so containers on Apple silicon run Okkama
+  natively: a start takes milliseconds, not the 0.15 s of emulation (#1558).
 
 ## [0.10.0] — 2026-12-17
 
