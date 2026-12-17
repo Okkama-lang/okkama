@@ -25,9 +25,6 @@ LADDER = ["00-hello", "06-collections", "08-roles", "10-app", "11-ownership"]
 COLUMNS = [
     ("compiled", "jit.functions compiled"),
     ("placed", "jit.functions placed"),
-    ("riders", "jit.batch: riders placed"),
-    ("riders called", "jit.batch: riders called"),
-    ("riders again", "jit.batch: riders compiled again"),
     ("units stale", "jit.background units stale"),
     ("code bytes", "jit.code memory: bytes requested"),
     ("committed", "jit.code memory: bytes finalized (whole pages)"),
@@ -52,19 +49,19 @@ def fixtures(ladder, work):
     return cases
 
 
-def counters(okkama, case, batch, work):
+def counters(okkama, case, work):
     name, program, arguments, cwd, extra = case
     out = Path(tempfile.mkdtemp(dir=work))
-    env = dict(os.environ, OKKAMA_DEV="jit", OKKAMA_DEV_OUT=str(out), SPARROW_CORE_CODE_BATCH=batch, **extra)
+    env = dict(os.environ, OKKAMA_DEV="jit", OKKAMA_DEV_OUT=str(out), **extra)
     run = subprocess.run([okkama, "run", str(program), *arguments], env=env, cwd=cwd, capture_output=True, timeout=300)
     if run.returncode != 0:
         sys.exit(f"{name}: exit {run.returncode}\n{run.stderr.decode()[-2000:]}")
     return json.loads((out / "counters.json").read_text())["counters"]
 
 
-def instructions(okkama, case, batch, runs):
+def instructions(okkama, case, runs):
     name, program, arguments, cwd, extra = case
-    env = dict(os.environ, SPARROW_CORE_CODE_BATCH=batch, **extra)
+    env = dict(os.environ, **extra)
     env.pop("OKKAMA_DEV", None)
     samples = []
     for _ in range(runs):
@@ -83,28 +80,24 @@ def main():
     parser.add_argument("--ladder", default=os.environ.get("OKKAMA_LADDER", str(REPO.parent / "okkama-docs/benchmarks")),
                         help="the ladder programs (00-hello … 11-ownership; default $OKKAMA_LADDER or ../okkama-docs/benchmarks "
                         "next to the repository); missing ones are skipped")
-    parser.add_argument("--batch", action="append", default=None,
-                        help="SPARROW_CORE_CODE_BATCH values to compare (default: 0, callees, page)")
     parser.add_argument("--time", action="store_true", help="also instructions retired (macOS /usr/bin/time -l)")
     parser.add_argument("--runs", type=int, default=7)
     args = parser.parse_args()
     os.environ.setdefault("OKKAMA_STDLIB_DIR", str(REPO / "std"))
-    batches = args.batch or ["0", "callees", "page"]
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        header = ["program", "batch", *[title for title, _ in COLUMNS], "ratio"] + (["instructions"] if args.time else [])
+        header = ["program", *[title for title, _ in COLUMNS], "ratio"] + (["instructions"] if args.time else [])
         print("| " + " | ".join(header) + " |")
         print("|" + "---|" * len(header))
         for case in fixtures(Path(args.ladder), work):
-            for batch in batches:
-                found = counters(args.okkama, case, batch, work)
-                row = [case[0], batch, *[str(found.get(key, 0)) for _, key in COLUMNS]]
-                code = found.get("jit.code memory: bytes requested", 0)
-                committed = found.get("jit.code memory: bytes finalized (whole pages)", 0)
-                row.append(f"{committed / code:.1f}×" if code else "-")
-                if args.time:
-                    row.append(f"{instructions(args.okkama, case, batch, args.runs):,.0f}")
-                print("| " + " | ".join(row) + " |", flush=True)
+            found = counters(args.okkama, case, work)
+            row = [case[0], *[str(found.get(key, 0)) for _, key in COLUMNS]]
+            code = found.get("jit.code memory: bytes requested", 0)
+            committed = found.get("jit.code memory: bytes finalized (whole pages)", 0)
+            row.append(f"{committed / code:.1f}×" if code else "-")
+            if args.time:
+                row.append(f"{instructions(args.okkama, case, args.runs):,.0f}")
+            print("| " + " | ".join(row) + " |", flush=True)
 
 
 if __name__ == "__main__":

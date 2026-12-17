@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The JIT's three open switches are gone, with their code (#1453, 2026-12-17; owner accepted the plan; only 0.9)
+
+- `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` waited for a ladder A/B. M2
+  Max, ladder 01–11 and the CLI: cheap codegen (300) is +7.2% cold and +14.9% steady (02-calls 2.3 times slower cold, 3.4
+  steady); reused contexts and code batches are within the noise (about 2%). The tier (#1515) gives a short run what the
+  first two were for. Numbers: okkama-docs/runtime/switches-1453-2026-12-16.
+- So every function's code starts on a page of its own again (#933), without riders. `--stats` keeps `machine code,
+  committed bytes` (`code_memory::Committed`). The measurement in a quiet window is not to be repeated for them.
+- A switch whose A/B is done goes, or becomes the default: it does not stay as a third way.
+
 ## `-v` is the version, `--version` is the build (#1500, 2026-12-16; owner: as Perl's -v and -V; only 0.9)
 
 - All three programs alike; `-V` is `--version`. The first line is always `PROGRAM X.Y.Z`. `okkama env` stays as it is: Blade
@@ -358,18 +368,16 @@ the session's memory; older rulings live in the commits and tickets named.
   (callees called only on the way to a throw/raise/panic/trap are not speculated), `SPARROW_CORE_HELD_CLOSURES`
   (closure entries are requested when their unit is installed, F2). Contracts find runtime cells once
   (`SPARROW_CORE_CONTRACT_CELLS=scan` is the old walk).
-- Off by default: `SPARROW_CORE_REUSE_CONTEXTS=1` (thread-owned Cranelift context on #1185's shape): the fit
+- Removed by #1453 (2026-12-17), were off by default: `SPARROW_CORE_REUSE_CONTEXTS=1` (thread-owned Cranelift context on #1185's shape): the fit
   `a + b × CLIF` has no fixed part (a < 0, b ≈ 14k host instructions per CLIF instruction for codegen, 3.6k for
   emission, r² 0.99), so it saves only ~0.7% for +1.1–1.4 MiB footprint. `SPARROW_CORE_CHEAP_CODEGEN=<n>`
-  (loop-free units of ≥ n CLIF instructions: opt_level none + single-pass regalloc) changes compiled code: the owner
-  decides after the quiet-window A/B.
+  (loop-free units of ≥ n CLIF instructions: opt_level none + single-pass regalloc) changed compiled code.
 - std/cli/command.ok: `CliParsing.option` → `long_option`/`short_option`; `CliSyntaxValidation.validate`'s flag
   and operand checks are hidden methods called only when there are flags/operands. The outliers' cost per CLIF
   instruction is at the fit (no emitter anomaly); their size was code a run does not execute. Public API unchanged.
 - The stale path stays reachable with the default switches (a unit a worker is compiling cannot leave the pool; a
-  callee may be published through a call no bytecode rule sees, and a parked rider is not in the pool): #1147's
-  invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults. A rider's
-  closure entries are requested at its publication, like any unit's at installation (Fable's review, 2026-12-12).
+  callee may be published through a call no bytecode rule sees): #1147's
+  invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults (Fable's review, 2026-12-12).
 - Mechanism tests of #1147/#457/#1442 that exercise a stale unit pin `skip_stale` off; `jit/startup_tests.rs`
   covers the rules.
 ## JIT block sealing: as the last predecessor is emitted (#1182, 2026-12-12; design Fable §10, CP0 verdict and additions)
@@ -664,7 +672,7 @@ the session's memory; older rulings live in the commits and tickets named.
   inputs live across calls: spills in the hot loop). Every replay block is marked cold by hand.
 - `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `sinks`; the quiet window confirms the time through the switch.
 
-## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
+## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer; the batches were removed by #1453)
 
 - W^X stays literal: no finalized page is written again, no RWX, no writable alias (owner's review on #457).
   Packing by remapping (Fable's Stage C) is not for now.
@@ -677,8 +685,7 @@ the session's memory; older rulings live in the commits and tickets named.
   the batch; a rider stale at its call, or called after a budget or polling made background codegen unavailable,
   is compiled again (anonymous FuncId), so published code is always what #1147 would publish.
 - A callee that fails to compile or define is left out of the batch and fails at its own first call.
-- `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) stays off by default until the coordinator's quiet-window
-  ladder A/B; `Jit`'s size is kept (state boxed) so the default-off merge needs no micro A/B.
+- `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) was off by default; the A/B showed no gain (#1453).
 ## Large `@byte` without a copy on the VM thread: `okk_extras` revision 2 (#1300, 2026-12-12; owner D-1300 a, design Fable's 0710 note §13c)
 
 - Five entries, signatures as §13c: `bytes_retain`/`bytes_release` (a retained view), `bytes_alloc`/`bytes_finish`/

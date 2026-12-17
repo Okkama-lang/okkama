@@ -108,6 +108,9 @@ Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
   program 3.4 instead of 4.5. Long-running programs reach the same speed as before.
   A function too large to compile now runs interpreted where it was refused before. `SPARROW_CORE_TIER=0` compiles every
   function at its first call, as before; runs with `--stats` do so too.
+- **Removed: three experimental switches (#1453).** `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and
+  `SPARROW_CORE_CODE_BATCH`, off by default since 0.7.10, do nothing now. Measured on the whole benchmark ladder, the first
+  made programs slower and the other two changed nothing.
 
 ## [0.8.3] — 2026-12-16
 

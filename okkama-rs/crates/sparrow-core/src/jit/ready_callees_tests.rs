@@ -643,8 +643,6 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
     for threads in [0, 2] {
         let mut runtime = runtime(STALE, false);
         runtime.jit.compile_threads = threads;
-        // Units waiting for their calls, not placed with their caller (#457, `batch_tests`).
-        runtime.jit.cold.batching = Batching::Off;
         // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
         // it is emitted ahead.
         runtime.jit.cold.startup.skip_stale = false;
@@ -748,7 +746,6 @@ function f1 "odd" {
 "#;
     let mut runtime = runtime(MUTUAL, false);
     runtime.jit.compile_threads = 1;
-    runtime.jit.cold.batching = Batching::Off;
     assert!(runtime.jit.cold.startup.skip_stale, "the default switch");
     compile(&mut runtime, 0).unwrap();
     assert!(runtime.jit.pending.is_empty(), "nothing waits: neither even nor odd");
@@ -799,7 +796,6 @@ function f1 "odd" {
     for threads in [1, 2] {
         let mut runtime = runtime(MUTUAL, false);
         runtime.jit.compile_threads = threads;
-        runtime.jit.cold.batching = Batching::Off;
         // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
         // it is emitted ahead.
         runtime.jit.cold.startup.skip_stale = false;

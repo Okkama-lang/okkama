@@ -48,15 +48,15 @@ impl std::fmt::Debug for Pool {
 }
 
 impl Pool {
-    /// `threads` workers compiling with `isa` (`unoptimized` and `cheap`, #1404, for units that ask for them).
-    pub(super) fn new(threads: usize, isa: OwnedTargetIsa, unoptimized: Option<OwnedTargetIsa>, cheap: Option<OwnedTargetIsa>) -> Self {
+    /// `threads` workers compiling with `isa` (`unoptimized` for units that ask for it).
+    pub(super) fn new(threads: usize, isa: OwnedTargetIsa, unoptimized: Option<OwnedTargetIsa>) -> Self {
         let shared = Arc::new(Shared { state: Mutex::new(State::default()), changed: Condvar::new() });
         let workers = (0..threads.max(1))
             .map(|index| {
-                let (shared, isa, unoptimized, cheap) = (shared.clone(), isa.clone(), unoptimized.clone(), cheap.clone());
+                let (shared, isa, unoptimized) = (shared.clone(), isa.clone(), unoptimized.clone());
                 std::thread::Builder::new()
                     .name(format!("sparrow-compile-{index}"))
-                    .spawn(move || work(&shared, &isa, unoptimized.as_ref(), cheap.as_ref()))
+                    .spawn(move || work(&shared, &isa, unoptimized.as_ref()))
                     .expect("a compile worker thread")
             })
             .collect();
@@ -67,14 +67,6 @@ impl Pool {
         let mut state = self.shared.state.lock().expect("compile pool");
         state.queue.push_back((key, unit));
         self.shared.changed.notify_one();
-    }
-
-    /// #457: a unit compiled on the VM thread for a batch that did not place it waits here, done, for its
-    /// function's first call.
-    pub(super) fn give_back(&self, key: Key, unit: Unit) {
-        let mut state = self.shared.state.lock().expect("compile pool");
-        state.done.insert(key, Ok(unit));
-        self.shared.changed.notify_all();
     }
 
     /// Tests: wait until the workers have compiled every unit submitted.
@@ -136,7 +128,7 @@ impl Drop for Pool {
     }
 }
 
-fn work(shared: &Shared, isa: &OwnedTargetIsa, unoptimized: Option<&OwnedTargetIsa>, cheap: Option<&OwnedTargetIsa>) {
+fn work(shared: &Shared, isa: &OwnedTargetIsa, unoptimized: Option<&OwnedTargetIsa>) {
     super::passes::install();
     loop {
         let (key, mut unit) = {
@@ -152,9 +144,8 @@ fn work(shared: &Shared, isa: &OwnedTargetIsa, unoptimized: Option<&OwnedTargetI
                 state = shared.changed.wait(state).expect("compile pool");
             }
         };
-        let target = match (unoptimized, cheap) {
-            (Some(unoptimized), _) if unit.unoptimized => &**unoptimized,
-            (_, Some(cheap)) if unit.cheap => &**cheap,
+        let target = match unoptimized {
+            Some(unoptimized) if unit.unoptimized => &**unoptimized,
             _ => &**isa,
         };
         let symbol = unit.symbol.clone();
