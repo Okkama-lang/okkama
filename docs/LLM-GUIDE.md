@@ -25,8 +25,8 @@ the instruction table in `okkama-sparrow`); everything else lives outside the re
   compiler change would help, explain the risk and ask (or file an issue).
 - **Commits and branches** (trunk-based, owner, 2026-11-27; two lines since
   2026-12-13; §10): fixes go on feature branches of the current stable release
-  branch (`release/08N` from `main`); new features go on feature branches of
-  `develop` (the unstable 0.9) and never into a stable release branch. A merge
+  branch (`release/010N` from `main`); new features go on feature branches of
+  `develop` (the unstable 0.11) and never into a stable release branch. A merge
   into `develop` is a nightly build. `main` changes only through a
   pull request (a ruleset refuses direct pushes); tags are pushed by the owner.
   Never `git commit -a`: name the paths. Commit messages end with the
@@ -808,22 +808,52 @@ Trunk-based (owner, 2026-11-27):
 Two lines since 0.8.0 (owner, 2026-12-13, #1493). An even minor is stable, an odd
 minor is unstable, and a patch is a fix:
 
-- **Stable, `main` (0.8.x):** fixes only, through `release/08N` as above. They
+- **Stable, `main` (0.10.x):** fixes only, through `release/010N` as above. They
   ship as releases: tag, packages, image, Latest. The site, the README on
   `main` and the Bible link describe this line.
-- **Unstable, `develop` (version `0.9.0-dev`):** new features land here and only
+- **Unstable, `develop` (version `0.11.0-dev`):** new features land here and only
   here, on `feature/<ticket>` branches cut from `develop` and merged back. They
   ship only as nightlies: no release and no tag, unless the owner asks for a
-  pre-release such as `v0.9.0-alpha.1` (not Latest). Docs in `develop` describe
-  0.9.
+  pre-release such as `v0.11.0-alpha.1` (not Latest). Docs in `develop` describe
+  0.11.
 - **After every stable release, merge `main` into `develop`,** so every fix
-  reaches 0.9. Nothing flows from `develop` into `main` until the next stable
+  reaches 0.11. Nothing flows from `develop` into `main` until the next stable
   release.
-- **When 0.9 is ready,** `release/0100` is cut from `develop`; its PR into `main`
-  is 0.10.0. A `stable/0.8` branch, from the last 0.8.x tag, is made only if 0.8
+- **When 0.11 is ready,** `release/0120` is cut from `develop`; its PR into `main`
+  is 0.12.0, as `release/0100` was 0.10.0. A `stable/0.10` branch, from the last 0.10.x tag, is made only if 0.10
   needs a fix after that.
 - **The devil books follow the stable line.** They are re-synced when a stable
   release changes the code they describe.
+
+Calendar (owner, 2026-12-17). A new stable minor is released on the first Sunday
+of every month; 0.10.0 is the exception:
+
+| version | release branch is cut (freeze) | release |
+|---|---|---|
+| 0.12.0 | 2026-12-27 | 2027-01-03 |
+| 0.14.0 | 2027-01-31 | 2027-02-07 |
+| 0.16.0 | 2027-02-28 | 2027-03-07 |
+| 0.18.0 | 2027-03-28 | 2027-04-04 |
+
+- The date is fixed, the contents are not: a feature that is not ready moves to
+  the next release.
+- The release branch is cut from `develop` one week before. After that it takes
+  only fixes and checks.
+- A patch with fixes (0.10.1…) is released on any day.
+- A month may be skipped: there is nothing to release, something is red, or the
+  owner needs a rest.
+
+Milestones (owner, 2026-12-17). Three are open at a time:
+
+- `v0.11`, the unstable line: the main working milestone. It holds what we intend
+  to do in 0.11 and ship in 0.12. Its due date is the freeze.
+- `v0.12.0`, the stable release: only what the release itself needs. Its due date
+  is the release day.
+- `Backlog`: not decided whether it goes into a release.
+
+A finding goes into the unstable milestone; after the freeze, into the stable one
+if the release needs it. After a stable release close both and open the next pair
+(`v0.13`, `v0.14.0`) with the dates of the calendar.
 
 Steps:
 
@@ -843,7 +873,8 @@ Steps:
    `rustc -V`). The declared MSRV is `rust-version` in `okkama-rs/Cargo.toml`
    — the oldest Rust the dependencies allow — and the CI job *MSRV* checks
    every target on it. Raise both together with the dependency that needs it.
-4. Open a pull request `release/0XY` → `main`
+4. Run `conformance/ocs changed --base $(git merge-base HEAD origin/main)`: CI runs
+   it only in pull requests (#1550). Open a pull request `release/0XY` → `main`
    (`gh pr create --base main --head release/0XY`); merge it (merge commit)
    when its checks pass.
 5. Tag the merge commit on `main`: `git tag -a vX.Y.Z -m "Okkama X.Y.Z"` (must

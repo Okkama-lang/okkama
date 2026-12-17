@@ -6,7 +6,20 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
-Development line 0.9 (unstable, nightlies only; it becomes the stable 0.10.0).
+Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
+
+## [0.10.0] — 2026-12-17
+
+The second stable line. It brings what the development line 0.9 added to 0.8: short programs run up to five times
+faster, loops run up to 3.6 times faster, anonymous actions may be async, comparisons chain, and a folder is imported as
+one module. 0.8.3 was the last release of the 0.8 line; the fixes prepared after it (#1522, #1538, #1540) are here.
+
+**What to check when you upgrade from 0.8:**
+
+- `okkama`, `sparrow` and `blade` print several lines for `--version` and `-V`; `-v` prints the version alone (#1500).
+- A `match` over `ExchangeEnd` needs the new case `shutdown` (#1533).
+- Code that does `WebRouting` itself takes a `RouteChain` in `routes` (#1512).
+- An error thrown in a worker process arrives as itself, or as a `NativeFailure`, and not as a runtime failure (#1507).
 
 ### Language
 

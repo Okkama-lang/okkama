@@ -1,6 +1,12 @@
 # State (update at the end of every task)
 
-## #1453 — feature/1453 (2026-12-17; base develop, 0.9)
+## develop is 0.11.0-dev (2026-12-17)
+
+0.10.0 is merged into `main` (PR #1548, 5ecfab008) and tagged v0.10.0; `main` is merged back here. The work of 0.11 is the
+GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). First #1546
+(regexes), which waits for the owner's answers.
+
+## #1453 — merged af36b75e4 (2026-12-17; 0.9)
 
 Removed `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` with their code in
 `jit.rs`, `jit/background.rs` and `code_memory.rs` (`Meter` became `Committed`) and their tests (`jit/batch_tests.rs`).

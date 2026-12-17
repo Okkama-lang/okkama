@@ -136,7 +136,7 @@ standard library.
 | `import "shop/money" as cash;` | namespace `cash` |
 | `import "shop/money" take Money, RATE;` | the bare names, no namespace |
 | `import "io/stdout" as out take Stdout;` | namespace `out` holding only `Stdout` |
-| `import "io/*";` | a folder as one module (0.9): `io.Stdout()`, `io.Stdin()`; `as` and `take` work as above |
+| `import "io/*";` | a folder as one module (0.10.0): `io.Stdout()`, `io.Stdin()`; `as` and `take` work as above |
 
 `"DIR/*"` gives a name exactly as the import of the one file that declares it
 would. It sees only the files directly in the folder, of every place the
@@ -692,7 +692,7 @@ arguments only.
 
 - It captures the **values** it uses, as a snapshot, and `self` when it reads
   a field. Rebinding a captured name inside it is an error.
-- `async (value is int) is int { … }` is an async one (0.9): its body may
+- `async (value is int) is int { … }` is an async one (0.10.0): its body may
   `await`, its type is `async (int) is int`, a call gives a lazy `Future`
   (3.10). It cannot capture a `Cell`. A synchronous and an async action never
   convert into each other.

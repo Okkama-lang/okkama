@@ -4,6 +4,33 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Three open milestones (owner, 2026-12-17)
+
+- `v0.11` (unstable, due on the freeze), `v0.12.0` (stable, due on the release day) and `Backlog`. Findings go into `v0.11`.
+  Hotfixes TBD, Performance, Std T:02 and 0.8.2 are closed. Rules: LLM-GUIDE §10.
+
+## A stable release on the first Sunday of every month (owner, 2026-12-17)
+
+- 0.12.0 on 2027-01-03, 0.14.0 on 2027-02-07, and so on; 0.10.0 is the exception. The date is fixed and the contents
+  are not; the release branch is cut a week before and takes only fixes; a patch is released on any day; a month may be
+  skipped. Table and rules: LLM-GUIDE §10.
+
+## A micro cell can be 20% slower only because of the stack depth (#1549, 2026-12-17)
+
+- `int-big` and `string-rest` were 23% slower in the A/B 0.8.3 → 0.10.0 with the tier on, and only in Linux. The machine
+  code is the same. In `int-big` a three-word struct crosses a page boundary of the VM thread's stack, and reading it
+  back right after the store is slow. Without the tier, and in 0.8.3, the same times appear at other call depths.
+- So this is not a regression and does not hold the release. The benchmark gets a stack shift in 0.11. Before blaming
+  code for such a cell, sweep the call depth.
+
+## 0.10.0 without 0.8.4; regexes in the language come in 0.11 (owner, 2026-12-17)
+
+- 0.8.4 is not released: everything in it is in 0.10.0.
+- #1546: regexes as in Perl over our own engine, for 0.11. The command is always written: `a =~ m/…/`, `s/…/…/`,
+  `qr/…/`; a bare `a =~ /…/` is a syntax error. `=~ m/…/` without `g` is always a `bool`. `s/…/…/` returns a new string
+  and takes no `r` (an error with a hint); the count of replacements stays in `RegexSubstitution.amount()`. The rest of
+  the ticket waits for the owner.
+
 ## The JIT's three open switches are gone, with their code (#1453, 2026-12-17; owner accepted the plan; only 0.9)
 
 - `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` waited for a ladder A/B. M2

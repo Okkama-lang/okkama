@@ -171,7 +171,8 @@ def version_check(revision, actual):
     expected = revision_version(revision)
     if expected is None:
         return {'status': 'UNVERIFIED', 'reason': 'revision manifest unavailable locally'}
-    return {'status': 'MATCH' if actual == 'okkama ' + expected else 'MISMATCH',
+    # The version is the first line; since 0.10.0 the lines after it say what the binary was built from (#1500, #1547).
+    return {'status': 'MATCH' if actual.split('\n', 1)[0].rstrip() == 'okkama ' + expected else 'MISMATCH',
             'expected': 'okkama ' + expected, 'actual': actual}
 
 

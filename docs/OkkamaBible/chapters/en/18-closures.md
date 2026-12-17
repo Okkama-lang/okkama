@@ -397,7 +397,7 @@ an async action:
 
 The closure is an action of its own, and a synchronous one, so the `await`
 has no async action around it. Written `async () is int { … }`, the same
-closure may wait (since 0.9, #1499):
+closure may wait (since 0.10.0, #1499):
 
 {{example:18-async-closure}}
 

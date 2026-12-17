@@ -33,7 +33,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #1400 (MECH-16) as the positive control of L04.fakes.production-rejected; reworked for #1494",
+    "origin": "authored for #1400 (MECH-16) as L04.fakes.production-rejected.control, the positive control of L04.fakes.production-rejected; reworked and renamed for #1494",
     "expected_basis": "The program of L04.fakes.missing-rejected with the role's fake block added; since #1494 the fake is code of every build, so a plain run constructs it and prints made."
   },
   "status": "mandatory",

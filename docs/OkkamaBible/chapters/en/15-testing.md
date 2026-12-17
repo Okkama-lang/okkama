@@ -180,7 +180,7 @@ without the database, a demo, a default until the real backend exists:
 
 The choice is explicit and visible: `Clock.fake()` stands at the call site,
 and the fake is checked against the role like any other implementation.
-Until 0.9 the language kept fakes out of production code
+Before 0.10.0 the language kept fakes out of production code
 (`Clock.fake() is available only in test mode`). The fence was dropped
 (#1494): a fake is a working implementation, and keeping it from the code
 that needs one bought nothing. A role without a `fake` block has none, and
