@@ -32,6 +32,14 @@ the session's memory; older rulings live in the commits and tickets named.
 - Consequences, settled by me: named groups bind names and leave a `bool`, so they stand only where names can be bound;
   several unnamed groups, or named and unnamed together, are an error that names `if` with named groups and
   `qr/…/.first(text)`.
+- **The engine is our own** (measured first): 72% of a repeated search was comparing the whole text with the cached one, the
+  rest allocations per position and maps per match; a library would remove neither. `host/native_regex/machine.rs`: a
+  backtracker that marks every (choice, position) and so is linear, and a simulation of all ways when the marks would take
+  over 2 Mbit. Compare it with Perl, not with the `regex` crate: they differ around loops that read nothing
+  (`(?:x??){2,}`). `perl_cases.txt` holds 6,000 answers of Perl 5.42.2.
+- Ours stays different from Perl on purpose: `$` is the end alone, not also before a last line feed.
+- A walk over matches searches the whole text from a position (`Regex.observation(origin, range, position)`, new), so `^`
+  and `\b` see what stands before (#1560). An explicit `RegexRange` is a text of its own.
 - Every regex error shows the replacement, made from the program's own pattern and ready to paste, not a general rule
   (owner). Several unnamed groups: the same pattern with named ones in an `if`; a group in a condition: the two spellings
   `(?:…)` and `(?<name>…)`. The LSP offers the same replacement as a quick fix.

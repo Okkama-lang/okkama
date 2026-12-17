@@ -24,8 +24,19 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
   Bag<string> = Bag("a", 1);`. Without a target the arguments stay exact equations. **Breaking:** a constructor that
   refuses a call no longer supplies type arguments to another constructor.
 
+### Standard library
+
+- **A regex takes its ways in their order, as Perl does (#1546).** `Regex("a|ab")` finds `a` in `ab`; write the longer
+  alternative first to prefer it. **Breaking:** it was the longest one. An entire match still tries every way.
+- Regexes have lazy quantifiers (`*?`, `+?`, `??`, `{m,n}?`) and the word boundaries `\b` and `\B` (#1546).
+- Regexes are 10 to 300 times faster: 40,000 pairs out of one text take 15 ms instead of 0.8 s, 40,000 checks of short
+  texts 4 ms instead of 53. A text may have any length (the limit was 1,048,576 characters). No pattern can hang a
+  program, as before (#1546).
+
 ### Fixed
 
+- `Regex.all`, `parts`, `replaced` and `RegexMatches` find `^` once, at the beginning of the text, and not again after
+  every match (#1560).
 - `rat(n, d)` takes a `byte` computed in place: `rat(loop { last byte(2); }, 3)` (#1554).
 - `parts()` and `normalized()` of a path in the root whose name is `..` and a line break keep the two dots (#1557).
 

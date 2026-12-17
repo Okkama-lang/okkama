@@ -6,6 +6,12 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). First #1546
 (regexes): the sketch is approved, see decisions.md.
 
+## #1546, #1560 — feature/1546 (2026-12-17; 0.11), in work
+
+Done: measurements; leftmost-first, lazy quantifiers, `\b` in `regex_dialect.rs`; the matcher `host/native_regex/machine.rs`;
+std/regex on the new natives. `Nfa::participating` says which groups are in every match (for the bindings). Next: the
+syntax (`=~`, `!~`, `m/…/`, `qr/…/`), bindings of named groups, `s/…/…/`, errors with a ready replacement, tools, books.
+
 ## #1558 — feature/1558 (2026-12-17; 0.11)
 
 Packages `linux-aarch64` (packages.yml) and the CLI image for linux/arm64 next to amd64 (image.yml: jobs pin, build,

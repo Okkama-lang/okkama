@@ -24902,9 +24902,11 @@
     },
     "normal": {
      "cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "mandatory_cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "requirement": "required"
@@ -24977,9 +24979,11 @@
     },
     "normal": {
      "cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "mandatory_cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "requirement": "required"
@@ -25016,9 +25020,11 @@
     },
     "normal": {
      "cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "mandatory_cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "requirement": "required"
@@ -35463,5 +35469,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "4721a844cd6277514ba3d2e202c1335f5fccc1690dcf1112e84da6c7fd5e6581"
+ "suite_tree_sha256": "7a0de397ac0719dcfd7a6c93a8f52122dded40ad97f0abf6c6bbf9b421ad2228"
 }

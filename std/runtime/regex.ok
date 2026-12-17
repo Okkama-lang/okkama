@@ -25,6 +25,12 @@ native regex_state_create(expression is string, flags is @int) is RegexState;
 // Compiles it: the status and, on failure, the offset.
 native regex_state_prepare(state is RegexState) is %string:int;
 
+// Compiles it: whether it is valid.
+native regex_state_valid(state is RegexState) is bool;
+
+// Whether origin has a match.
+native regex_state_test(state is RegexState, origin is string) is bool;
+
 // How many capture groups.
 native regex_state_group_count(state is RegexState) is int;
 
@@ -32,13 +38,23 @@ native regex_state_group_count(state is RegexState) is int;
 native regex_state_group_names(state is RegexState) is %string:int;
 
 // Searches origin between start and end: mode 0 a first match, then a prefix or
-// an entire match.
+// an entire match. The part between them is searched as a text of its own.
 native regex_query_create(
     state is RegexState,
     origin is string,
     start is int,
     end is int,
     mode is int,
+) is RegexQueryState;
+
+// The first match at or after position in that same part: the part is still the
+// whole text for `^`, `$` and `\b`.
+native regex_query_continue(
+    state is RegexState,
+    origin is string,
+    start is int,
+    end is int,
+    position is int,
 ) is RegexQueryState;
 
 // Whether it matched.
@@ -56,8 +72,18 @@ native regex_match_capture_name(state is RegexMatchState, index is int) is strin
 // The index of the capture called name, or -1.
 native regex_match_capture_index(state is RegexMatchState, name is string) is int;
 
-// The start and end of capture index, as a map.
-native regex_match_capture_span(state is RegexMatchState, index is int) is %string:int;
+// Where capture index starts, or -1.
+native regex_match_capture_start(state is RegexMatchState, index is int) is int;
+
+// Where capture index ends, or -1.
+native regex_match_capture_end(state is RegexMatchState, index is int) is int;
+
+// The text of capture index; origin is the text that was searched.
+native regex_match_capture_text(
+    state is RegexMatchState,
+    index is int,
+    origin is string,
+) is string;
 
 // template, not yet parsed.
 native regex_replacement_state(template is string) is RegexReplacementState;
@@ -152,8 +178,12 @@ test "regex metadata and match coordinates are nominal native observations" {
     test.is(regex_match_capture_name(found, 1), "letter");
     test.is(regex_match_capture_index(found, "letter"), 1);
     test.is(regex_match_capture_index(found, "absent"), -1);
-    test.is(regex_match_capture_span(found, 1)["start"], 1);
-    test.is(regex_match_capture_span(found, 1)["end"], 2);
+    test.is(regex_match_capture_start(found, 1), 1);
+    test.is(regex_match_capture_end(found, 1), 2);
+    test.is(regex_match_capture_text(found, 1, "!a!"), "a");
+    test.ok(regex_state_valid(pattern));
+    test.ok(regex_state_test(pattern, "!a!"));
+    test.is(regex_state_test(pattern, "!b!"), false);
     let absent = regex_query_create(pattern, "b", 0, 1, 0);
     test.is(regex_query_found(absent), false);
     test.is(
@@ -166,6 +196,13 @@ test "regex metadata and match coordinates are nominal native observations" {
         },
         "not_found"
     );
+}
+
+test "a continued search keeps the whole text in sight" {
+    let first = regex_state_create("^a", []);
+    test.ok(regex_query_found(regex_query_continue(first, "aa", 0, 2, 0)));
+    test.is(regex_query_found(regex_query_continue(first, "aa", 0, 2, 1)), false);
+    test.ok(regex_query_found(regex_query_create(first, "aa", 1, 2, 0)));
 }
 
 test "regex prepare failures and replacement expansion stay repeatable" {

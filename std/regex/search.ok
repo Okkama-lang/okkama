@@ -1,8 +1,8 @@
 module regex/search v1.0.0;
 
 import "collections/iteration" take Cursor, Iterating, IterationEnded;
-import "regex/pattern" take Regex, RegexQuery, RegexMatchObservation, RegexRangeOutsideInput,
-    NoRegexMatch;
+import "regex/pattern" take Regex, RegexQuery, RegexMatchObservation, RegexQueryObservation,
+    RegexRangeOutsideInput, NoRegexMatch;
 import "regex/range" take RegexRange;
 import "regex/match" take RegexCapture, RegexMatch, RegexMatching, RegexMaybeValue,
     UnmatchedRegexCapture, MissingRegexGroup;
@@ -266,8 +266,8 @@ object RegexMatches does Iterating<RegexMatching> {
         RegexMatchCursor(
             origin: source,
             regex: pattern,
+            range: selected,
             position: selected::Bounds::start,
-            end: selected::Bounds::end,
             exhausted: false,
         );
     }
@@ -281,29 +281,22 @@ object RegexMatches does Iterating<RegexMatching> {
 hidden object RegexMatchCursor does Cursor<RegexMatching> {
     has source is string;
     has pattern is Regex;
+    has selected is RegexRange;
     has position is int;
-    has limit is int;
     has exhausted is bool;
-    has observation is RegexMatchObservation;
 
     RegexMatchCursor(
         origin is string,
         regex is Regex,
+        range is RegexRange,
         position is int,
-        end is int,
         exhausted is bool,
     ) {
         source = origin;
         pattern = regex;
+        selected = range;
         self.position = position;
-        limit = end;
         self.exhausted = exhausted;
-        observation = RegexMatchObservation(
-            origin: origin,
-            regex: regex,
-            range: RegexRange(position, end),
-            mode: RegexQuery.first,
-        );
     }
 
     available() is bool {
@@ -319,9 +312,11 @@ hidden object RegexMatchCursor does Cursor<RegexMatching> {
         confirm self.available() else throw IterationEnded.ended;
         let range = self.current().range();
         let empty = range::Bounds::start == range::Bounds::end;
+        let limit = selected::Bounds::end;
         RegexMatchCursor(
             origin: source,
             regex: pattern,
+            range: selected,
             position: if empty {
                 if range::Bounds::end == limit {
                     limit;
@@ -333,7 +328,6 @@ hidden object RegexMatchCursor does Cursor<RegexMatching> {
             else {
                 range::Bounds::end;
             },
-            end: limit,
             exhausted: empty && range::Bounds::end == limit,
         );
     }
@@ -341,13 +335,20 @@ hidden object RegexMatchCursor does Cursor<RegexMatching> {
     // A walk asks a position several times: its answer and its match are
     // fetched from the runtime once (#943).
     hidden present() is bool {
-        once let answer is bool = observation.found();
+        once let answer is bool = self.observed().found();
         answer;
     }
 
     hidden current() is RegexMatching {
-        once let matched is RegexMatching = observation.match();
+        once let matched is RegexMatching = self.observed().match();
         matched;
+    }
+
+    // The range is the whole text of every search, so `^` holds at its start
+    // alone (#1560).
+    hidden observed() is RegexQueryObservation {
+        once let query = pattern.observation(source, selected, position);
+        query;
     }
 }
 
@@ -375,6 +376,20 @@ test "first, prefix and entire searches" {
             .range()::Bounds::start,
         3
     );
+}
+
+test "a walk sees the text before its position, and no further than its range (#1560)" {
+    let count = (expression is string, range is RegexRange) is int {
+        RegexMatches(origin: "aa aa", regex: Regex(expression), range: range)
+            .reduce(0) -> sum, each {
+                sum + 1;
+            };
+    };
+    test.is(count("^a", RegexRange(0, 5)), 1);
+    test.is(count("^a", RegexRange(1, 5)), 1);
+    test.is(count("\\ba", RegexRange(0, 5)), 2);
+    test.is(count("\\Ba", RegexRange(0, 5)), 2);
+    test.is(count("a$", RegexRange(0, 2)), 1);
 }
 
 test "captures and named groups" {
