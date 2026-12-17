@@ -13,8 +13,13 @@ the session's memory; older rulings live in the commits and tickets named.
   (the compiler tells by the pattern). It is visible in the `if` branch, to the right in `&&`, after
   `confirm … else throw` and in `return x if …`; never under `||`, `!` or in `else`. A taken name is an error. A group is
   always text: numbers are parsed by the program.
-- The owner also wants `let age = text =~ m/(\d+)/ else "101";`, a group as a `Maybe<string>` value. Open: how it fits the
-  earlier ruling that `=~ m/…/` without `g` is always a `bool`.
+- **The type of `text =~ m/…/` follows from the pattern alone, never from the place** (owner; replaces "always a `bool`").
+  No capturing group: `bool`. One unnamed group `(…)`: the group as `Maybe<string>`, so `let age = text =~ m/(\d+)/ else
+  "101";` is a `string`, and the same match as a condition is a compile error. Parentheses that only group are `(?:…)`,
+  which the error names.
+- Consequences, settled by me: named groups bind names and leave a `bool`, so they stand only where names can be bound;
+  several unnamed groups, or named and unnamed together, are an error that names `if` with named groups and
+  `qr/…/.first(text)`.
 - Unnamed groups: `qr/…/.first(text)` and `capture(1)`; `$1`, `$2` only in the replacement of `s/…/…/`.
 - A dropped result of `s/…/…/` is an error. Also in: `!~`, `m{…}`, lazy quantifiers, `\b`, the flag `a`.
 - Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
