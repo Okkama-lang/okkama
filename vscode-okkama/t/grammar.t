@@ -29,7 +29,7 @@ is_deeply($configuration->{comments}{blockComment}, ['/*', '*/'],
 my $repository = $grammar->{repository};
 for my $name (
     qw(
-        rawStrings comments strings numbers declarations
+        rawStrings comments strings regexes numbers declarations
         optionalVariants enumCases keywords types functions
         invalidSyntax operators punctuation
     )
