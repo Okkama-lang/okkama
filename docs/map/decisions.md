@@ -20,6 +20,9 @@ the session's memory; older rulings live in the commits and tickets named.
 - Consequences, settled by me: named groups bind names and leave a `bool`, so they stand only where names can be bound;
   several unnamed groups, or named and unnamed together, are an error that names `if` with named groups and
   `qr/…/.first(text)`.
+- Every regex error shows the replacement, made from the program's own pattern and ready to paste, not a general rule
+  (owner). Several unnamed groups: the same pattern with named ones in an `if`; a group in a condition: the two spellings
+  `(?:…)` and `(?<name>…)`. The LSP offers the same replacement as a quick fix.
 - Unnamed groups: `qr/…/.first(text)` and `capture(1)`; `$1`, `$2` only in the replacement of `s/…/…/`.
 - A dropped result of `s/…/…/` is an error. Also in: `!~`, `m{…}`, lazy quantifiers, `\b`, the flag `a`.
 - Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
