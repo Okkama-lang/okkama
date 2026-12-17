@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The size of `sparrow` is fine; no standalone executables (owner, 2026-12-17)
+
+- A shared runtime of 16 MB and programs of kilobytes are what we want. No risky work for one or two megabytes: of #1170 only
+  the regex crates go (our own engine replaces them); one crypto provider and another Brotli encoder are not done for size.
+- #1154 (one file with the runtime inside) has no point for now. If ever, then real native code.
+
 ## Three open milestones (owner, 2026-12-17)
 
 - `v0.11` (unstable, due on the freeze), `v0.12.0` (stable, due on the release day) and `Backlog`. Findings go into `v0.11`.
