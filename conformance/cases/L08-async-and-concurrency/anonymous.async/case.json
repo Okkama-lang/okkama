@@ -57,7 +57,7 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for #1499",
+    "origin": "authored for #1499; replaces L03.anonymous.async-rejected and L03.anonymous.async-rejected.control: since #1499 (0.9) an anonymous action may be async, so there is nothing to reject",
     "expected_basis": "the design in the ticket: captures as in a synchronous closure, a lazy Future for each call, cancellation and failure as in an async action"
   },
   "status": "mandatory"

@@ -861,7 +861,8 @@ Steps:
    `rustc -V`). The declared MSRV is `rust-version` in `okkama-rs/Cargo.toml`
    — the oldest Rust the dependencies allow — and the CI job *MSRV* checks
    every target on it. Raise both together with the dependency that needs it.
-4. Open a pull request `release/0XY` → `main`
+4. Run `conformance/ocs changed --base $(git merge-base HEAD origin/main)`: CI runs
+   it only in pull requests (#1550). Open a pull request `release/0XY` → `main`
    (`gh pr create --base main --head release/0XY`); merge it (merge commit)
    when its checks pass.
 5. Tag the merge commit on `main`: `git tag -a vX.Y.Z -m "Okkama X.Y.Z"` (must
