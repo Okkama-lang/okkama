@@ -9,9 +9,12 @@ the session's memory; older rulings live in the commits and tickets named.
 - Alternatives are ordered as in Perl (leftmost-first: `a|ab` on `ab` finds `a`), in the language and in `std/regex`,
   before the syntax. Breaking.
 - `text =~ m/…/g` is a lazy traversal for `for`; as a condition it is an error that says to remove `g`.
-- A named group is a binding of type `Maybe<string>`, in the `if` branch, to the right in `&&`, after
+- A named group is a binding: a `string` when every match has the group, `Maybe<string>` when a match can lack it
+  (the compiler tells by the pattern). It is visible in the `if` branch, to the right in `&&`, after
   `confirm … else throw` and in `return x if …`; never under `||`, `!` or in `else`. A taken name is an error. A group is
-  always text: numbers are parsed by the program. Open: whether a group that every match has may be a plain `string`.
+  always text: numbers are parsed by the program.
+- The owner also wants `let age = text =~ m/(\d+)/ else "101";`, a group as a `Maybe<string>` value. Open: how it fits the
+  earlier ruling that `=~ m/…/` without `g` is always a `bool`.
 - Unnamed groups: `qr/…/.first(text)` and `capture(1)`; `$1`, `$2` only in the replacement of `s/…/…/`.
 - A dropped result of `s/…/…/` is an error. Also in: `!~`, `m{…}`, lazy quantifiers, `\b`, the flag `a`.
 - Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
