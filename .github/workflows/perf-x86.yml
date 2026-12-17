@@ -21,7 +21,7 @@ jobs:
         run: |
           toolchain="$(cat tools/release-toolchain.txt)"
           rustup toolchain install "$toolchain" --profile minimal && rustup default "$toolchain"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -36,7 +36,7 @@ jobs:
         run: |
           lscpu | sed -n '1,20p'
           python3 tools/perf/persistence_ab.py --okkama okkama-rs/target/release/okkama --out persistence-ab.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: persistence-ab

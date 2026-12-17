@@ -28,7 +28,7 @@ jobs:
         run: |
           toolchain="$(cat tools/release-toolchain.txt)"
           rustup toolchain install "$toolchain" --profile minimal --component clippy && rustup default "$toolchain"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -63,7 +63,7 @@ jobs:
           PY
       - name: Keep the gate logs
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: gate-logs-${{ matrix.part }}
           path: conformance/reports/runs/gate-*

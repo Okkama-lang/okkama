@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.11.0
       # The release's version, as packages.yml names its packages: X.Y.Z on a tag (which must match Cargo.toml),
@@ -107,12 +107,12 @@ jobs:
             -e "s|@TAG@|v$VERSION|g" tools/vscode/release-notes.md > notes/release-notes.md
           ! grep -n '@[A-Z]*@' notes/release-notes.md
           cat notes/release-notes.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: okkama-vscode
           path: dist/*
           if-no-files-found: error
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: notes/release-notes.md

@@ -31,7 +31,7 @@ jobs:
       # nightly was red (0.6.6–0.6.9) nothing was saved, the caches expired and every run started cold, with the
       # seeds alone. The saves below run whatever the outcome.
       - id: build-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
@@ -41,7 +41,7 @@ jobs:
           key: fuzz-build-${{ hashFiles('okkama-rs/Cargo.lock', 'okkama-rs/fuzz/Cargo.lock') }}
           restore-keys: fuzz-build-
       # The corpus of the previous run, extended by this one.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: okkama-rs/fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
@@ -54,13 +54,13 @@ jobs:
         run: tools/fuzz/run.sh "${{ inputs.seconds || '600' }}" --coverage
       - name: Save the corpus
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: okkama-rs/fuzz/corpus
           key: fuzz-corpus-${{ github.run_id }}
       - name: Save the build
         if: always() && steps.build-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             ~/.cargo/registry
@@ -70,7 +70,7 @@ jobs:
           key: fuzz-build-${{ hashFiles('okkama-rs/Cargo.lock', 'okkama-rs/fuzz/Cargo.lock') }}
       - name: Keep corpus, findings and coverage
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-${{ github.run_id }}
           path: |
