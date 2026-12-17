@@ -230,10 +230,70 @@ test "the natives of a regex literal" {
     test.ok(regex_query_group(query, 2));
     test.is(regex_query_text(query, 2, "ac"), "c");
     test.is(regex_query_group(regex_literal_query("x", 0, "ac"), 0), false);
+    // Its match knows the names of the pattern's groups too.
+    let named = regex_query_match(regex_literal_query("(?<first>B)(?<last>x)?", 2, "жabc"));
+    test.is(regex_match_capture_count(named), 2);
+    test.is(regex_match_capture_name(named, 2), "last");
+    test.is(regex_match_capture_index(named, "first"), 1);
+    test.is(regex_match_capture_start(named, 0), 2);
+    test.is(regex_match_capture_start(named, 2), -1);
     test.is(regex_literal_replaced("(.)b", 0, "<$1;$$>", true, "abcb"), "<a$><c$>");
     test.is(regex_literal_replaced("(.)b", 0, "$0;!", false, "abcb"), "ab!cb");
     test.is(regex_literal_replaced("x*", 0, "-", true, "a😀"), "-a-😀-");
     test.is(regex_literal_replaced("x", 0, "-", true, "abc"), "abc");
+}
+
+test "the bounds of a match count scalars, its text is cut by bytes" {
+    let origin = "😀 ключ=знч, b=";
+    let pattern = regex_state_create("(\\w+)=(\\w+)?", []);
+    let first = regex_query_match(regex_query_continue(pattern, origin, 0, 14, 0));
+    test.is(regex_match_capture_start(first, 0), 2);
+    test.is(regex_match_capture_end(first, 0), 10);
+    test.is(regex_match_capture_start(first, 2), 7);
+    test.is(regex_match_capture_text(first, 2, origin), "знч");
+    let second = regex_query_match(regex_query_continue(pattern, origin, 0, 14, 10));
+    test.is(regex_match_capture_start(second, 0), 12);
+    test.is(regex_match_capture_end(second, 1), 13);
+    test.is(regex_match_capture_end(second, 2), -1);
+    test.is(regex_match_capture_name(second, 1), "");
+    let code = (ask is () is string) is string {
+        try {
+            ask();
+        }
+        catch failure is NativeFailure {
+            failure.code();
+        };
+    };
+    test.is(
+        code(() is string {
+            regex_match_capture_text(second, 2, origin);
+        }),
+        "not_found"
+    );
+    test.is(
+        code(() is string {
+            regex_match_capture_name(second, 3);
+        }),
+        "invalid_input"
+    );
+    test.is(
+        code(() is string {
+            regex_match_capture_name(second, -1);
+        }),
+        "invalid_input"
+    );
+    test.is(
+        code(() is string {
+            regex_match_capture_text(first, 2, "ж");
+        }),
+        "not_found"
+    );
+    test.is(
+        code(() is string {
+            regex_query_text(regex_literal_query("(a)|b", 0, "b"), 1, "b");
+        }),
+        "not_found"
+    );
 }
 
 test "a continued search keeps the whole text in sight" {

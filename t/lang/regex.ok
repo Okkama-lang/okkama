@@ -160,7 +160,7 @@ object Places {
 }
 
 async main() is int {
-    let t = Tap(43);
+    let t = Tap(44);
     let places = Places();
 
     t = t.is(
@@ -247,6 +247,17 @@ async main() is int {
     t = t.is(places.walk("none"), "", "a walk over no match");
     t = t.is(places.empties("ab"), "0 1 2 ", "empty matches advance");
     t = t.is(places.first("x1y2"), "1", "a walk that stops");
+    let spans = ("😀 ключ=знч, b=" =~ m/(?<key>\w+)=(\w+)?/g).map() -> each {
+        let second = each.capture(2);
+        let value = if second.matched() {
+            second.text();
+        }
+        else {
+            "-";
+        };
+        each.text("key") + each.range()::Bounds::start.string() + value;
+    }.join(" ");
+    t = t.is(spans, "ключ2знч b12-", "a walk over a text that is not ASCII (#1564)");
 
     // Substitution.
     let date = "2026-12-17";

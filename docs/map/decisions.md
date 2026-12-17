@@ -77,6 +77,15 @@ the session's memory; older rulings live in the commits and tickets named.
   text and proves that the program with the suggestion compiles; a new message goes there, not into a conformance case.
 - The checker turns regexes into existing THIR (hidden imports in `std_paths::desugar`); lowering, OIR and the bytecode
   know nothing of them. Programs without regexes give the same `.spb` byte for byte (4,445 compared).
+- A query and its match are one cell of the core heap (`host/native_regex/cell.rs`, #1561, 2026-12-18), not two handles:
+  a handle costs an `Rc`, an arena entry, a watch and six hash operations, the cell one allocation. Their types stay
+  opaque `native object`s; `natives::call` reads the cell without the host, which only makes failures and looks up names.
+  `std/regex` did not change. Not done: matches searched ahead in batches (a walk must stay lazy: a program that stops
+  early would pay for a search through the rest of the text), and `try` around a native instead of a check before it in
+  `match.ok` (1 ms of 11, but the failure then shows the native's as its cause).
+- `Heap::positions` (#1564): the ends of a string do not move the remembered place, and a string of at most 64 bytes
+  never takes the place of a long one while another short one can go. Counting short strings without the table was
+  tried: `string-length` 12.8 → 16–17.5 ns.
 - Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
 
 ## The slow first calls of `alloc` are the collector's phase, not the tier (#1545, 2026-12-17)
