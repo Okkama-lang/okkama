@@ -133,7 +133,7 @@ summary.
   before the next ticket. Delete the `wave/*` branch afterwards. Timing runs stay local: the runners are
   bimodal.
 - **Cloud Claude sessions** (routines, `RemoteTrigger`): 4 CPUs and 15 GB
-  each, Rust 1.97 and crates.io available, push through the Claude GitHub
+  each, Rust 1.100 and crates.io available, push through the Claude GitHub
   App. `okkama-docs` stays local, so give the cloud only tasks whose context
   is in this repository, and paste spec excerpts into the prompt. A cloud
   session pushes `cloud/<ticket>`; Claude reviews and merges.
@@ -871,8 +871,9 @@ Steps:
    `packages.yml` install it;
    each package carries `lib/okkama/TOOLCHAIN`, every `gate.json` its
    `rustc -V`). The declared MSRV is `rust-version` in `okkama-rs/Cargo.toml`
-   — the oldest Rust the dependencies allow — and the CI job *MSRV* checks
-   every target on it. Raise both together with the dependency that needs it.
+   (1.100: `lower()`, `upper()` and `ignore_case` follow Rust's character tables, which are Unicode 18.0 from it on,
+   #1172) and the CI job *MSRV* checks every target on it. Raise both together. The SDK crates (`okkama-ext*`) keep
+   their own, 1.97.
 4. Run `conformance/ocs changed --base $(git merge-base HEAD origin/main)`: CI runs
    it only in pull requests (#1550). Open a pull request `release/0XY` → `main`
    (`gh pr create --base main --head release/0XY`); merge it (merge commit)

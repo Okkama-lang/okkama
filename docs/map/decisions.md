@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Rust 1.100.1 and Unicode 18.0 for letter case (#1172, owner, 2026-12-17)
+
+- The owner approved Unicode 18.0 together with the new toolchain. It reaches programs through Rust's own tables only:
+  `lower()`, `upper()`, regex `i`, host names and X.509 names. Compared over every scalar value: four older letters get
+  capitals (U+0277, U+027C, U+AB4B, U+AB4C), the rest is new characters, White_Space is the same. Properties, `\p{…}`, clusters
+  and widths keep their own 17.0.
+- So `rust-version` of the workspace is 1.100: an older Rust would build a program with other letters. The SDK crates keep 1.97.
+- With the pin goes `tools/third-party/texts/rust-std-COPYRIGHT-library.html`: copy it from the toolchain, or
+  `notices.py --check` fails the packages.
+
 ## Linux arm64 is a release platform; one image tag for both architectures (#1558, 2026-12-17)
 
 - packages.yml has a `linux-aarch64` row on the native runner `ubuntu-22.04-arm`, built in manylinux2014_aarch64 (glibc

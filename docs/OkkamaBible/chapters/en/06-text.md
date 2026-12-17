@@ -144,7 +144,7 @@ for ten characters and silently got seven has a bug that will surface far
 away; a search that finds nothing says so with `Maybe.none`, not with `-1`.
 
 Case conversion is the one place where "no guessing" needs a qualification.
-`lower()` and `upper()` apply the Unicode default case mapping, which is the
+`lower()` and `upper()` apply the default case mapping of Unicode 18.0, which is the
 same everywhere and needs no locale — but Turkish, Azeri and Lithuanian have
 their own rules (in Turkish, `"I".lower()` should be the dotless `"ı"`). Those
 rules live in the library, where the locale is an argument the reader can see:
@@ -389,8 +389,8 @@ pattern runs in linear time. Its classes know
 Unicode: `\p{L}+` matches a run of letters from any script, `\p{Script=Greek}` a Greek
 letter, and `\P{…}` the opposite. Its limits are explicit, typed failures:
 4,096 code points of expression, 256 nested groups, 1,024 captures and
-16,384 states. Its Unicode data is pinned to
-version 17.0, the same as the string type's. A program that needs a
+16,384 states. Its classes are those of Unicode
+17.0, and `i` pairs the letters that `upper()` and `lower()` pair, by Unicode 18.0. A program that needs a
 backreference names both groups and compares them: `first == second`. The cost of that
 is a few lines. The cost of a catastrophic pattern is an outage.
 

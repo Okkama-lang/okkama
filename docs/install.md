@@ -36,7 +36,7 @@ The macOS packages are not signed yet:
 open the `.pkg` with right-click → *Open*, and for an archive downloaded in a
 browser run `xattr -dr com.apple.quarantine okkama-*` once.
 
-**From source** requires Rust 1.97+, Cargo, Git, Make, Bash, `rsync`, and a
+**From source** requires Rust 1.100+, Cargo, Git, Make, Bash, `rsync`, and a
 C/C++ build toolchain. On macOS 12.0+, install Xcode Command Line Tools.
 On Linux, install your distribution's compiler/linker tools; if aws-lc selects
 its CMake backend, CMake is needed too. From a terminal:
@@ -83,7 +83,7 @@ okkama 0.10.0
 commit    af2b86d2f728ba2003fc9df2fa73c4887fa99f4c
 tree      clean
 profile   release
-rustc     1.97.1 (LLVM 22.1.6)
+rustc     1.100.1 (LLVM 23.1.5)
 platform  linux-x86_64
 std       /usr/lib/okkama/std
           506 files, sha256 4c1f09d2e7ab3381

@@ -181,11 +181,10 @@ fn fault() -> Fault {
 
 /// Is an inlined callee's `fail` that nothing reaches left out (always, but under its test fault)?
 pub(super) fn skip_dead_fail() -> bool {
+    let skip = true;
     #[cfg(test)]
-    if fault() == Fault::EmitDeadInlineFail {
-        return false;
-    }
-    true
+    let skip = skip && fault() != Fault::EmitDeadInlineFail;
+    skip
 }
 
 impl Emitter<'_, '_> {

@@ -4957,7 +4957,7 @@ zone:)` показывает момент в зоне: `local_datetime()`, `offs
 `io`, `text` и `unicode`: `Stdout().writeln(…)`, `Stdin().line()` и
 `for Stdin() -> line` (#221);
 `Indented`, `Dedented`, `Wrapped` и `Shortened` раскладывают текст;
-`Normalized(origin:, form:)` следует Unicode 18.0.0, а
+`Normalized(origin:, form:)`, `lower()` и `upper()` следуют Unicode 18.0.0, а
 `UnicodeCharacter(c).name()` — Unicode 17.0.0.
 
 `url/value` разбирает и строит URL. `ParsedUrl(source).parts()` разбирает URL

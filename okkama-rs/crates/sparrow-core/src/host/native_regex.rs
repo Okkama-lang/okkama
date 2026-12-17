@@ -650,7 +650,7 @@ impl Heap {
         let text = &heap.text(origin.bits).as_bytes()[start..end];
         let mut slots = Vec::new();
         let whole = program.machine.search(&program.rules, text, from - start, place, Some(&mut slots))?;
-        let groups = slots.chunks_exact(2).map(|bounds| (bounds[0], bounds[1]));
+        let groups = slots.as_chunks().0.iter().map(|&[start, end]| (start, end));
         let set = |(first, last): (usize, usize)| first != UNSET && last != UNSET;
         let bytes: Spans = std::iter::once(whole)
             .chain(groups)
@@ -663,7 +663,7 @@ impl Heap {
             let first = scalars + count(&text[from - start..whole.0]);
             let scalar = |at: usize| (first + count(&text[whole.0..at])) as i64;
             std::iter::once(whole)
-                .chain(slots.chunks_exact(2).map(|bounds| (bounds[0], bounds[1])))
+                .chain(slots.as_chunks().0.iter().map(|&[start, end]| (start, end)))
                 .map(|bounds| if set(bounds) { (scalar(bounds.0), scalar(bounds.1)) } else { (-1, -1) })
                 .collect()
         };
@@ -1264,7 +1264,7 @@ mod tests {
         };
         let scalar = |at: usize| if at == UNSET { -1 } else { (start + part[..at].chars().count()) as i64 };
         std::iter::once(whole)
-            .chain(slots.chunks_exact(2).map(|bounds| (bounds[0], bounds[1])))
+            .chain(slots.as_chunks().0.iter().map(|&[start, end]| (start, end)))
             .map(|(first, last)| (scalar(first), scalar(last)))
             .collect()
     }
