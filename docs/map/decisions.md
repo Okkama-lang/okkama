@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Linux arm64 is a release platform; one image tag for both architectures (#1558, 2026-12-17)
+
+- packages.yml has a `linux-aarch64` row on the native runner `ubuntu-22.04-arm`, built in manylinux2014_aarch64 (glibc
+  2.17) and installed on the same nine distributions as x86_64. No cross build, no emulation.
+- The Image workflow builds and smokes each architecture on its own runner; `publish` pushes exactly the images that were
+  smoked (docker save → artifact → `buildah manifest push --all`) as one index, the version tag last; `verify` pulls the
+  digest on both, without a login. The rule stays: a published tag is never moved, so tags up to 0.10.0 stay amd64 only.
+- Whether a release has arm64 is read from its assets: a 404 is accepted only up to 0.10.x, later it is an error.
+- The measurement that led here: hello in a container on Apple silicon, 3 ms native, 235 ms in the amd64 image.
+- After the first release with arm64: the site's Dev Stack drops `platform: linux/amd64`, `test "$TARGETARCH" = amd64` and
+  the sentence about emulation.
+
 ## Regexes in the language: the sketch is approved (#1546, 2026-12-17; owner)
 
 - Alternatives are ordered as in Perl (leftmost-first: `a|ab` on `ab` finds `a`), in the language and in `std/regex`,

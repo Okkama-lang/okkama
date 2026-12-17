@@ -6,6 +6,12 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). First #1546
 (regexes): the sketch is approved, see decisions.md.
 
+## #1558 — feature/1558 (2026-12-17; 0.11)
+
+Packages `linux-aarch64` (packages.yml) and the CLI image for linux/arm64 next to amd64 (image.yml: jobs pin, build,
+publish, verify; Dockerfile stages `archive-amd64`/`archive-arm64`; `PLATFORM=` for smoke.sh). The first stable release with
+them is the next one; nightlies have the packages from the merge on.
+
 ## #1545 — explained, no code changed (2026-12-17; 0.11)
 
 The `alloc` kernel of bench/loops resonates with the collection threshold; see decisions.md and bench/loops/README.md. The

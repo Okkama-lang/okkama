@@ -1,7 +1,7 @@
 # Installing Okkama
 
-Prebuilt packages for **macOS 12 Monterey or newer (Apple Silicon and Intel; since 0.7.10)** and **Linux x86_64**
-are on the [Releases](https://github.com/Okkama-lang/okkama/releases) page:
+Prebuilt packages for **macOS 12 Monterey or newer (Apple Silicon and Intel; since 0.7.10)** and **Linux x86_64 and
+arm64** are on the [Releases](https://github.com/Okkama-lang/okkama/releases) page:
 tagged versions and dated nightly pre-releases built from `develop`
 (`okkama-nightly-YYYY-MM-DD`). Each package
 contains `okkama`, `sparrow`, `blade`, the standard library and host
@@ -12,8 +12,11 @@ cryptography built into Sparrow.
 | macOS, Apple Silicon | `okkama-<version>-macos-aarch64.pkg` | `okkama-<version>-macos-aarch64.tar.gz` |
 | macOS, Intel | `okkama-<version>-macos-x86_64.pkg` | `okkama-<version>-macos-x86_64.tar.gz` |
 | Linux x86_64 (glibc 2.17+) | `okkama-<version>-linux-x86_64.deb`, `okkama-<version>-linux-x86_64.rpm` | `okkama-<version>-linux-x86_64.tar.gz` |
+| Linux arm64 (glibc 2.17+; after 0.10) | `okkama-<version>-linux-aarch64.deb`, `okkama-<version>-linux-aarch64.rpm` | `okkama-<version>-linux-aarch64.tar.gz` |
 
-Replace `<version>` with the downloaded release version in the command templates below.
+Replace `<version>` with the downloaded release version in the command templates below, and `x86_64` with `aarch64` on
+Linux arm64 (`uname -m` prints `aarch64` there). Linux containers and virtual machines on a Mac with Apple silicon are
+arm64.
 
 ```sh
 # Debian / Ubuntu
