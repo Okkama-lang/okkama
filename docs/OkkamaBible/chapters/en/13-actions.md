@@ -198,6 +198,14 @@ only as a last resort: a signature that fits the call as written wins, so
 ...string)`. A value without `string()` is a compile error, and a spread
 `values...` is not converted.
 
+The conversion applies to the finished value. An expression computes in the
+tail exactly what it computes in a variable, so
+`out.writeln("sum ", xs.reduce(0) -> a, b { a + b; })` adds numbers and then
+prints the sum: taking a variable out, or putting it back in, changes nothing.
+The tail helps only an expression that does not say its type. In
+`out.writeln(Maybe.none else "empty")` nothing else names the `T` of
+`Maybe.none`, and the tail supplies `string`.
+
 ## 13.5 Successors
 
 Fields never change (Chapter 12). A state change is therefore a new

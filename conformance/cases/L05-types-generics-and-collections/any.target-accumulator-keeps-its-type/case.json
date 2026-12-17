@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.any.target-accumulator-keeps-its-type",
+  "title": "a block cannot change the accumulator under an any target",
+  "purpose": "The initial value 0 makes the accumulator an int although the target is any, so a block that gives a string is rejected; a start of type any allows it (#1555).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.ANY",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1555",
+    "expected_basis": "Book, reduce: the accumulator keeps one exact type; any is not a type for the computation."
+  },
+  "status": "mandatory",
+  "control_of": "L05.any.target-accumulator-keeps-its-type.control"
+}

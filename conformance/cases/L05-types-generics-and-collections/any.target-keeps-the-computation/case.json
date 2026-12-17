@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.any.target-keeps-the-computation",
+  "title": "an any target does not type the computation behind it",
+  "purpose": "A value crosses into any when it is finished, so a reduce under any has the accumulator its initial value gives: a parameter, a ...any tail, a let, a field, a result, an element of @any and replaced accept the same expression as a variable (#1555).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.ANY",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "12\n2\nint\nany\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1555",
+    "expected_basis": "Book chapter 9: a value crosses an any boundary as a finished value; reduce takes its accumulator from the initial value unless the target names a type of its own."
+  },
+  "status": "mandatory"
+}

@@ -1,6 +1,7 @@
 //! Выражения: литералы, имена, операторы, условные и составные формы.
 
 use super::stmt::{ElsePart, literal_condition, strip_grouping};
+use super::expected::Expected;
 use super::{Checker, Kind, LoopCtx};
 use crate::analysis::thir::{
     ArithOp, ArrayPart, BinaryOp, BitOp, Catch, CatchAlt, CatchType, Coercion, CompareKind, CompareOp,
@@ -13,7 +14,7 @@ use crate::syntax::ast;
 
 impl Checker<'_, '_> {
     /// Выражение в позиции значения: ошибка, если значения нет.
-    pub(super) fn value(&mut self, expr: &ast::Expr, expected: Option<&Ty>) -> Expr {
+    pub(super) fn value(&mut self, expr: &ast::Expr, expected: Expected<'_>) -> Expr {
         let checked = self.expr(expr, true, expected);
         if checked.ty.is_none() && !checked.diverges {
             let (span, message) = self
@@ -112,7 +113,7 @@ impl Checker<'_, '_> {
 
     /// Выражение; `want` — значение используется, `expected` — тип границы,
     /// которого ждут (вывод generic-конструирования, тег пустых коллекций).
-    pub(super) fn expr(&mut self, expr: &ast::Expr, want: bool, expected: Option<&Ty>) -> Expr {
+    pub(super) fn expr(&mut self, expr: &ast::Expr, want: bool, expected: Expected<'_>) -> Expr {
         let span = expr.span;
         match &expr.kind {
             ast::ExprKind::Throw(value) => {
@@ -174,11 +175,11 @@ impl Checker<'_, '_> {
                     && self.generic_constructor(left)
                     && !self.generic_constructor(right)
                 {
-                    let rhs = self.value(right, None);
+                    let rhs = self.value(right, Expected::Free);
                     let expected = matches!(rhs.ty, Some(Ty::Variant(..))).then(|| Self::ty_of(&rhs).taken());
-                    (self.value(left, expected.as_ref()), rhs)
+                    (self.value(left, Expected::required(expected.as_ref())), rhs)
                 } else {
-                    let lhs = self.value(left, None);
+                    let lhs = self.value(left, Expected::Free);
                     // An object, a role or a role-bounded type on the left: the
                     // operator role it declares (#215).
                     if Self::operator_operand(*op, &lhs) {
@@ -186,9 +187,9 @@ impl Checker<'_, '_> {
                     }
                     let rhs = if matches!(lhs.ty, Some(Ty::Variant(..))) {
                         let ty = Self::ty_of(&lhs).taken();
-                        self.value(right, Some(&ty))
+                        self.value(right, Expected::Required(&ty))
                     } else {
-                        self.value(right, None)
+                        self.value(right, Expected::Free)
                     };
                     (lhs, rhs)
                 };
@@ -432,7 +433,7 @@ impl Checker<'_, '_> {
                 _ => {}
             }
         }
-        let value = self.value(operand, None);
+        let value = self.value(operand, Expected::Free);
         if value.diverges {
             return value;
         }
@@ -480,9 +481,9 @@ impl Checker<'_, '_> {
         span: Span,
     ) -> Expr {
         let what = format!("Operand of {}", op.symbol());
-        let lhs = self.value(left, Some(&Ty::Bool));
+        let lhs = self.value(left, Expected::Required(&Ty::Bool));
         self.expect(&lhs, &Ty::Bool, left.span, &what);
-        let rhs = self.value(right, Some(&Ty::Bool));
+        let rhs = self.value(right, Expected::Required(&Ty::Bool));
         self.expect(&rhs, &Ty::Bool, right.span, &what);
         let diverges = lhs.diverges;
         let mut expr = Self::typed(
@@ -513,7 +514,7 @@ impl Checker<'_, '_> {
         let (link, rest) = links.split_first().expect("a chain has a comparison");
         let mut right = link.right.clone();
         if rest.is_empty() {
-            return self.value(&compare(link, left, right), None);
+            return self.value(&compare(link, left, right), Expected::Free);
         }
         let mut stmts = Vec::new();
         let bound = !repeatable(&right);
@@ -523,14 +524,14 @@ impl Checker<'_, '_> {
                 if repeatable(operand) {
                     continue;
                 }
-                let value = self.value(operand, None);
+                let value = self.value(operand, Expected::Free);
                 let name = ast::Name { text: format!("$chain{}", self.locals.len()), span: operand.span };
                 let local = self.declare(&name, Self::ty_of(&value), false);
                 stmts.push(Stmt { kind: StmtKind::Let { local, value, once: false }, span: operand.span });
                 *operand = ast::Expr { span: operand.span, kind: ast::ExprKind::Name(name) };
             }
         }
-        let first = self.value(&compare(link, left, right.clone()), None);
+        let first = self.value(&compare(link, left, right.clone()), Expected::Free);
         // One report for an operand: the next comparison would repeat it.
         let result = if first.diverges || Self::ty_of(&first).taken().is_error() {
             first
@@ -809,7 +810,7 @@ impl Checker<'_, '_> {
         let left = Self::ty_of(&lhs).taken();
         let instances = role.map(|role| self.declared_roles(&left, role)).unwrap_or_default();
         if instances.is_empty() {
-            let rhs = self.value(right, None);
+            let rhs = self.value(right, Expected::Free);
             let right_ty = Self::ty_of(&rhs).taken();
             if !right_ty.is_error() {
                 let message = format!(
@@ -974,10 +975,10 @@ impl Checker<'_, '_> {
         then_block: &ast::Block,
         else_part: Option<ElsePart<'_>>,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let check = self.value(condition, Some(&Ty::Bool));
+        let check = self.value(condition, Expected::Required(&Ty::Bool));
         self.expect(&check, &Ty::Bool, condition.span, "If condition");
         let then_value = self.block(then_block, want, expected);
         let else_value = else_part.map(|part| self.else_part(part, want, expected));
@@ -1027,7 +1028,7 @@ impl Checker<'_, '_> {
         &mut self,
         body: &ast::Block,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         self.loops.push(LoopCtx {
@@ -1040,7 +1041,7 @@ impl Checker<'_, '_> {
             deferred: self.deferred,
         });
         // Значение последнего оператора тела `loop` отбрасывается.
-        let checked = self.block(body, false, None);
+        let checked = self.block(body, false, Expected::Free);
         let frame = self.loops.pop().expect("loop frame pushed above");
         let block = self.block_of(checked);
         if frame.exits.is_empty() && !frame.plain_exit {
@@ -1081,10 +1082,10 @@ impl Checker<'_, '_> {
         &mut self,
         body: &ast::MatchBody,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let subject = Self::consume(self.value(&body.subject, None));
+        let subject = Self::consume(self.value(&body.subject, Expected::Free));
         let subject_ty = Self::ty_of(&subject).taken();
         if let Ty::Variant(id, args) = &subject_ty {
             return self.variant_match(body, subject, *id, args.clone(), want, expected, span);
@@ -1109,7 +1110,7 @@ impl Checker<'_, '_> {
                     patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Wild });
                     continue;
                 }
-                let value = self.value(pattern, Some(&subject_ty));
+                let value = self.value(pattern, Expected::Required(&subject_ty));
                 // Совпадение — тот же `==`, что и в выражениях.
                 let probe =
                     Self::typed(ExprKind::Unreachable, subject_ty.clone(), body.subject.span);
@@ -1286,18 +1287,18 @@ impl Checker<'_, '_> {
         force: bool,
         value: &ast::Expr,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         let maybe = crate::analysis::ty::EnumId(0);
         let open = std::mem::take(&mut self.open_try);
-        let inner = match expected {
-            Some(ty) if force => Some(ty.clone()),
-            Some(Ty::Variant(id, args)) if *id == maybe => args.first().cloned(),
+        let inner = match expected.ty() {
+            Some(ty) if force => Some(ty),
+            Some(Ty::Variant(id, args)) if *id == maybe => args.first(),
             _ => None,
         };
         self.push_scope();
-        let checked = self.expr(value, want || !force, inner.as_ref());
+        let checked = self.expr(value, want || !force, expected.with(inner));
         self.pop_scope();
         let operand = checked.ty.clone();
         // A caught error leaves `try?` with `none`, so only `try!` (whose
@@ -1324,7 +1325,12 @@ impl Checker<'_, '_> {
                 Some(ty) if ty.is_error() => return Self::poisoned(span),
                 // No successful path: the boundary gives `T`, or the fallback
                 // does (`Maybe<never>` until `optional_fallback` settles it).
-                Some(Ty::Never) | None => match inner.clone().or(open.then_some(Ty::Never)) {
+                // A fallback's own type comes before a hint (#1553).
+                Some(Ty::Never) | None => match inner
+                    .filter(|_| !open || matches!(expected, Expected::Required(_)))
+                    .cloned()
+                    .or(open.then_some(Ty::Never))
+                {
                     Some(ty) => Some(Ty::Variant(maybe, vec![ty])),
                     None => {
                         self.error(
@@ -1448,7 +1454,7 @@ impl Checker<'_, '_> {
         &mut self,
         body: &ast::TryBody,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         // Типы и образцы catch проверяются до тела.
@@ -1556,9 +1562,9 @@ impl Checker<'_, '_> {
 
     /// Границы диапазона — `int`; `byte` требует явного `.int()` (R02).
     pub(super) fn range_bounds(&mut self, start: &ast::Expr, end: &ast::Expr) -> (Expr, Expr) {
-        let first = self.value(start, Some(&Ty::Int));
+        let first = self.value(start, Expected::Required(&Ty::Int));
         self.expect(&first, &Ty::Int, start.span, "Range start");
-        let last = self.value(end, Some(&Ty::Int));
+        let last = self.value(end, Expected::Required(&Ty::Int));
         self.expect(&last, &Ty::Int, end.span, "Range end");
         (first, last)
     }
@@ -1566,9 +1572,9 @@ impl Checker<'_, '_> {
     /// `[a, b, 1..=3]`: элементы одного точного типа; диапазоны раскрываются.
     /// С целевым `@E` каждый элемент пересекает границу `E`; разнородные
     /// элементы — только под явным `@any`, каждый в box (R08, #315).
-    fn array_literal(&mut self, elements: &[ast::Expr], expected: Option<&Ty>, span: Span) -> Expr {
+    fn array_literal(&mut self, elements: &[ast::Expr], expected: Expected<'_>, span: Span) -> Expr {
         // Цель — `@E` или роль массивов `Sequencing<E>`/`Iterating<E>`.
-        let target = match expected {
+        let target = match expected.ty() {
             Some(Ty::Array(element)) if **element != Ty::Never => Some((**element).clone()),
             Some(Ty::Role(role, args))
                 if args.len() == 1
@@ -1598,7 +1604,7 @@ impl Checker<'_, '_> {
                 parts.push(Part::Range(first, last, *inclusive));
                 continue;
             }
-            let value = self.value(element, target.as_ref());
+            let value = self.value(element, Expected::required(target.as_ref()));
             diverges |= value.diverges;
             parts.push(Part::Value(value));
         }
@@ -1676,10 +1682,10 @@ impl Checker<'_, '_> {
     fn map_literal(
         &mut self,
         entries: &[ast::MapEntry],
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let target = match expected {
+        let target = match expected.ty() {
             Some(Ty::Map(key, value)) if **key != Ty::Never => {
                 Some(((**key).clone(), (**value).clone()))
             }
@@ -1688,8 +1694,8 @@ impl Checker<'_, '_> {
         let mut pairs = Vec::new();
         let mut diverges = false;
         for entry in entries {
-            let key = self.value(&entry.key, target.as_ref().map(|(key, _)| key));
-            let value = self.value(&entry.value, target.as_ref().map(|(_, value)| value));
+            let key = self.value(&entry.key, Expected::required(target.as_ref().map(|(key, _)| key)));
+            let value = self.value(&entry.value, Expected::required(target.as_ref().map(|(_, value)| value)));
             diverges |= key.diverges || value.diverges;
             pairs.push((key, value));
         }
@@ -1790,10 +1796,10 @@ impl Checker<'_, '_> {
         object: &ast::Expr,
         index: &ast::Expr,
         fallback: Option<&ast::Expr>,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let target = Self::consume(self.value(object, None));
+        let target = Self::consume(self.value(object, Expected::Free));
         let target_ty = Self::ty_of(&target).taken();
         let (key_type, element) = match &target_ty {
             Ty::Array(element) if **element != Ty::Never => (Ty::Int, (**element).clone()),
@@ -1823,7 +1829,7 @@ impl Checker<'_, '_> {
                 (Ty::Error, Ty::Error)
             }
         };
-        let position = self.value(index, Some(&key_type));
+        let position = self.value(index, Expected::Required(&key_type));
         let what = if matches!(target_ty, Ty::Array(_)) {
             "Array index"
         } else {
@@ -1837,7 +1843,7 @@ impl Checker<'_, '_> {
             let hint = if element == Ty::Never {
                 expected
             } else {
-                Some(&element)
+                Expected::Required(&element)
             };
             self.expr(fallback, true, hint)
         });
@@ -1865,7 +1871,7 @@ impl Checker<'_, '_> {
         if !self.is_async {
             self.error(span, "await is available only inside an async action");
         }
-        let operand = self.value(value, None);
+        let operand = self.value(value, Expected::Free);
         let ty = Self::ty_of(&operand).taken();
         let result = match &ty {
             Ty::Future(Some(inner)) => Some((**inner).clone()),
@@ -1906,7 +1912,7 @@ impl Checker<'_, '_> {
             ),
             _ => false,
         };
-        let value = self.value(call, None);
+        let value = self.value(call, Expected::Free);
         let bound = matches!(value.kind, ExprKind::CallValue { .. });
         let worker = !matches!(value.ty, Some(Ty::Future(_)));
         if bound && worker {
@@ -1969,7 +1975,7 @@ impl Checker<'_, '_> {
     // ----- потоки и caps -----
 
     fn stream_write(&mut self, sink: &ast::Expr, source: &ast::Expr, span: Span) -> Expr {
-        let sink_value = self.value(sink, None);
+        let sink_value = self.value(sink, Expected::Free);
         let sink_ty = Self::ty_of(&sink_value).taken();
         let writing = self.reg.standard.writing.map(crate::analysis::ty::Ty::role);
         if !sink_ty.is_error() {
@@ -1992,7 +1998,7 @@ impl Checker<'_, '_> {
             ast::ExprKind::Unpack { operand, .. } => (operand.as_ref(), true),
             _ => (source, false),
         };
-        let source_value = self.value(source_expr, None);
+        let source_value = self.value(source_expr, Expected::Free);
         let source_ty = Self::ty_of(&source_value).taken();
         let item = if unpack {
             match &source_ty {
@@ -2067,7 +2073,7 @@ impl Checker<'_, '_> {
 
     /// `owner::Cap` и `cap::field`.
     fn select(&mut self, object: &ast::Expr, name: &ast::Name, span: Span) -> Expr {
-        let owner = self.value(object, None);
+        let owner = self.value(object, Expected::Free);
         match Self::ty_of(&owner).taken() {
             Ty::Object(id, args) => {
                 if self.kind == Kind::Ctor

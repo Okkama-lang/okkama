@@ -20,6 +20,10 @@ pub(super) struct Inference {
     pub(super) conflict: Option<String>,
 }
 
+/// The types a constructor asks of a call's arguments, in the parameters of
+/// its object, and where its variadic tail starts with the tail's element.
+type CtorPatterns = (Vec<Option<Ty>>, Option<(usize, Ty)>);
+
 impl Checker<'_, '_> {
     /// Специализация, которую полностью задаёт ожидаемый тип.
     pub(super) fn expected_specialization(
@@ -94,6 +98,10 @@ impl Checker<'_, '_> {
         );
         let mut found: Vec<Vec<Ty>> = Vec::new();
         let mut failure = None;
+        // A specialization its own constructor refuses the arguments of: it is
+        // no evidence for another constructor (#1556), and only the reason of
+        // the refusal when no constructor takes the call.
+        let mut refused = Vec::new();
         let mut shaped = false;
         for (position, ctor) in order.iter().enumerate() {
             if position == tails && !found.is_empty() {
@@ -104,12 +112,17 @@ impl Checker<'_, '_> {
             };
             shaped = true;
             match self.infer_with(object, call, expected, &patterns, tail.as_ref()) {
+                Ok(resolved) if !self.own_ctor_takes(object, *ctor, &resolved, call) => refused.push(resolved),
                 Ok(resolved) if !found.contains(&resolved) => found.push(resolved),
                 Ok(_) => {}
                 Err(message) => {
                     failure.get_or_insert(message);
                 }
             }
+        }
+        if found.is_empty() && failure.is_none() {
+            refused.truncate(1);
+            found = refused;
         }
         if !shaped {
             // Ни одной подходящей формы: специализацию задаёт только ожидаемый
@@ -156,6 +169,18 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// Whether `ctor` takes the arguments under the specialization inferred
+    /// from it, as written or by the conversion to text.
+    fn own_ctor_takes(&self, object: ObjectId, ctor: usize, resolved: &[Ty], call: &CallArgs) -> bool {
+        let env: Vec<(ParamId, Ty)> =
+            self.reg.objects[object.0].params.iter().copied().zip(resolved.iter().cloned()).collect();
+        let shapes = self.ctor_shapes(object, &env);
+        [false, true].into_iter().any(|convert| {
+            let (_, typed) = self.ctor_candidates(object, &shapes, call, &env, convert);
+            typed.iter().any(|(index, _)| *index == ctor)
+        })
+    }
+
     /// Специализация по образцам аргументов одного конструктора.
     fn infer_with(
         &self,
@@ -163,20 +188,31 @@ impl Checker<'_, '_> {
         call: &CallArgs,
         expected: Option<&Ty>,
         patterns: &[Option<Ty>],
-        tail: Option<&Ty>,
+        tail: Option<&(usize, Ty)>,
     ) -> Result<Vec<Ty>, String> {
         let mut inference = self.inference(object);
         if let Some(expected) = expected {
             self.bind_expected(object, &mut inference, expected);
         }
-        for (arg, pattern) in call.values.iter().zip(patterns) {
+        // A tail `...T` whose `T` the target has made `string` is a `...string`
+        // tail (§18.4, #1556): a value it converts is no equation for `T`. An
+        // argument never makes the tail textual for its neighbours.
+        let textual_from = tail.and_then(|(start, element)| {
+            let Ty::Param(param) = element else { return None };
+            let index = inference.params.iter().position(|known| known == param)?;
+            (inference.bindings[index] == Some(Ty::Str)).then_some(*start)
+        });
+        for (index, (arg, pattern)) in call.values.iter().zip(patterns).enumerate() {
             if let Some(pattern) = pattern {
                 let actual = Self::ty_of(&arg.value).taken();
+                if textual_from.is_some_and(|start| index >= start) && self.textual(&actual) {
+                    continue;
+                }
                 self.unify(&mut inference, pattern, &actual);
             }
         }
         // Финальная распаковка `xs...` — массив элементов variadic-хвоста.
-        if let (Some(element), Some((array, _))) = (tail, &call.spread)
+        if let (Some((_, element)), Some((array, _))) = (tail, &call.spread)
             && let Ty::Array(item) = Self::ty_of(array).taken() {
                 self.unify(&mut inference, element, &item);
             }
@@ -239,14 +275,14 @@ impl Checker<'_, '_> {
 
     /// Образцы типов аргументов для конструктора `ctor`, если вызов подходит
     /// ему по форме: shorthand — типы полей по именам, полный конструктор —
-    /// типы параметров (хвост — тип элемента). Второе значение — образец
-    /// элемента хвоста для финальной распаковки.
+    /// типы параметров (хвост — тип элемента). Второе значение — начало
+    /// хвоста и образец его элемента.
     fn ctor_patterns(
         &self,
         object: ObjectId,
         ctor: usize,
         call: &CallArgs,
-    ) -> Option<(Vec<Option<Ty>>, Option<Ty>)> {
+    ) -> Option<CtorPatterns> {
         let info = &self.reg.objects[object.0];
         let count = call.values.len();
         if call.named() {
@@ -302,7 +338,7 @@ impl Checker<'_, '_> {
                         })
                     })
                     .collect();
-                Some((patterns, Some(element)))
+                Some((patterns, Some((params.len() - 1, element))))
             }
             CtorShape::Full {
                 params, variadic, ..

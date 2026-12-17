@@ -1,0 +1,42 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Pot {
+    has held is any;
+
+    Pot() { held = (1..4).reduce(0) -> a, b { a + b; }; }
+
+    one(x is any) is int { 1; }
+
+    many(xs is ...any) is int { 2; }
+
+    tail() is any { (1..4).reduce(0) -> a, b { a + b; }; }
+
+    early() is any { return (1..4).reduce(0) -> a, b { a + b; }; }
+
+    kind(x is int) is string { "int"; }
+
+    kind(x is any) is string { "any"; }
+}
+
+main() is int {
+    let out = Stdout();
+    let pot = Pot();
+    out.writeln(pot.one((1..4).reduce(0) -> a, b { a + b; }), pot.many("x", (1..4).reduce(0) -> a, b { a + b; }));
+    let bound is any = (1..4).reduce(0) -> a, b { a + b; };
+    let list is @any = [(1..4).reduce(0) -> a, b { a + b; }, "two"];
+    out.writeln(list.replaced(1, (1..4).reduce(0) -> a, b { a + b; }).size());
+
+    // The accumulator has the type of the initial value, int or any.
+    let seen is any = [1].reduce("") -> a, b { a + pot.kind(b); };
+    let typed is any = [1].reduce(0) -> a, b { out.writeln(pot.kind(a)); a; };
+    let start is any = 0;
+    let opaque is any = [1].reduce(start) -> a, b { out.writeln(pot.kind(a)); "changed"; };
+
+    // `any` still joins the branches of an expression and fills what is missing.
+    let mixed is any = if pot.one(0) == 1 { 1; } else { "s"; };
+    pot.one(Maybe.none else 0);
+    pot.one([].find() -> x { true; } else 0);
+    0;
+}

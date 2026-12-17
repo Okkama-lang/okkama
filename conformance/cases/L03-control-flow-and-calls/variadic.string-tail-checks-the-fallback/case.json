@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.variadic.string-tail-checks-the-fallback",
+  "title": "a ...string tail does not excuse a fallback of another type",
+  "purpose": "find gives Maybe<int> and its fallback must be an int, although the tail could convert a string too (#1553).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.VARIADIC",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1553",
+    "expected_basis": "Book, Maybe: the fallback of Maybe<T> has the type T."
+  },
+  "status": "mandatory",
+  "control_of": "L03.variadic.string-tail-checks-the-fallback.control"
+}

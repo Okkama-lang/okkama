@@ -1,0 +1,18 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Either<T> {
+    has kind is string;
+
+    Either(items is ...T) { kind = "tail"; }
+
+    Either(item is T, flag is bool) { kind = "flag"; }
+
+    kind() is string { kind; }
+}
+
+main() is int {
+    Stdout().writeln(Either("a", true).kind());
+    0;
+}

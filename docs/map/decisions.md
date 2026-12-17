@@ -4,6 +4,18 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## An expected type is a requirement or a hint (#1553, #1554, #1555, #1556, 2026-12-17; owner approved, with Astra's advice)
+
+- **Required** (a declared type, a parameter, a return): the expression must give it, and its parts are checked against it.
+- **Hint** (the place converts by itself: a `...string` tail, `rat(n, d)`): the expression keeps its own type, and the hint
+  only fills what the expression does not say (`Maybe.none else "ok"`, an empty `find`). The place converts afterwards.
+- `any` is a boundary (#1555): a `reduce` under an `any` target keeps the seed's type for its accumulator, and the result is
+  boxed once. No migration diagnostic: there is no external code before the beta, and our corpora were scanned.
+- A generic tail (#1556): `Bag<string>` known from the target converts the tail's elements to text as `...string` does.
+  Without a target `Bag("a", 1)` stays an error: a conversion is never inferred. A constructor that refuses the call gives
+  no types to another one.
+- This is compile time only. The bytecode of every program that compiled before is compared byte for byte.
+
 ## The size of `sparrow` is fine; no standalone executables (owner, 2026-12-17)
 
 - A shared runtime of 16 MB and programs of kilobytes are what we want. No risky work for one or two megabytes: of #1170 only

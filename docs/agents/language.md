@@ -286,7 +286,8 @@ for an action called for its effect. The value is the last expression.
   names and result types never tell them apart. A tie is an error.
 - One last parameter may be variadic, `values is ...T`, called positionally;
   inside, it is only unpacked with `values...`. A `...string` parameter
-  accepts any value that has `string()`.
+  accepts any value that has `string()`, also one computed in place:
+  `out.writeln(xs.reduce(0) -> a, b { a + b; })`.
 - Recursion is an ordinary `self.` call; a self tail call runs in constant
   stack. An action whose every path calls itself is a compile error.
 - Returning the receiver is written `same() is Name { self; }`.

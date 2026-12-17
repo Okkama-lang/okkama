@@ -17,6 +17,7 @@ mod collections;
 mod comparable;
 pub use comparable::Summaries as ComparabilitySummaries;
 mod consts;
+mod expected;
 mod expr;
 mod frame;
 mod generics;
@@ -32,6 +33,7 @@ use super::thir::{
 use super::ty::{ObjectId, ParamId, Ty};
 use crate::source::Span;
 use crate::syntax::ast;
+use expected::{Expected, ExpectedTy};
 
 /// Вид тела: от него зависят `self`, `return`, связывание полей.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -63,7 +65,7 @@ pub(super) struct LoopCtx {
     /// Bare `last` сохраняет накопленное значение (`for`), а не запрещён (`loop`).
     pub bare_last_ok: bool,
     /// Ожидаемый тип значения цикла: граница значений `last`.
-    pub expected: Option<Ty>,
+    pub expected: ExpectedTy,
     /// How many `defer`s enclosed the loop when it began: `next`/`last` cannot leave a `defer` for it.
     pub deferred: usize,
 }
@@ -217,7 +219,7 @@ pub(super) fn infer_field_types(reg: &mut Registry<'_>) {
         let default = reg.objects[object].fields[field].default.expect("pending fields have an initializer");
         let marks = (reg.errors.len(), reg.warnings.len(), reg.key_uses.len(), reg.equality_uses.len());
         let mut checker = Checker::new(reg, Kind::Default, Some(ObjectId(object)), None);
-        let value = checker.value(default, None);
+        let value = checker.value(default, Expected::Free);
         let ty = Checker::ty_of(&value).taken();
         let diverges = value.diverges;
         let reported = reg.errors.len() > marks.0;
@@ -309,7 +311,7 @@ fn check_param_defaults(reg: &mut Registry<'_>, object: ObjectId) {
     for (value, ty) in defaults {
         let mut checker = Checker::new(reg, Kind::Default, Some(object), Some(ty.clone()));
         checker.self_ty = None;
-        let checked = checker.value(value, Some(&ty));
+        let checked = checker.value(value, Expected::Required(&ty));
         let _ = checker.coerce(checked, &ty, value.span, "Default value");
     }
 }
@@ -326,7 +328,7 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             continue;
         }
         let mut checker = Checker::new(reg, Kind::Default, Some(object), Some(ty.clone()));
-        let value = checker.value(default, Some(&ty));
+        let value = checker.value(default, Expected::Required(&ty));
         let value = checker.coerce(value, &ty, default.span, "Field default");
         let block = Block {
             stmts: vec![Stmt {
@@ -371,7 +373,7 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             locals.push(local);
         }
         let block = if successor {
-            let out = checker.block(&decl.body, false, None);
+            let out = checker.block(&decl.body, false, Expected::Free);
             checker.replacement_tail(&out, &decl.body);
             checker.block_of(out)
         } else {
@@ -453,7 +455,7 @@ fn check_ctor(reg: &mut Registry<'_>, object: ObjectId, ctor: usize) -> Body {
     };
     let block = match body {
         Some(body) => {
-            let out = checker.block(body, false, None);
+            let out = checker.block(body, false, Expected::Free);
             checker.block_of(out)
         }
         None => Block {
@@ -1082,7 +1084,7 @@ impl<'r, 'a> Checker<'r, 'a> {
         let result = self.result.clone();
         let want = result.is_some();
         self.body_scope = Some(self.scopes.len() + 1);
-        let out = self.block(block, want, result.as_ref());
+        let out = self.block(block, want, Expected::required(result.as_ref()));
         let tail_span = block.stmts.last().map_or(block.span, |stmt| stmt.span);
         let mut thir = self.block_of(out.clone());
         match (&out.ty, &result) {
@@ -1153,7 +1155,7 @@ impl<'r, 'a> Checker<'r, 'a> {
     }
 
     /// Блок как выражение; `expected` — тип, которого ждут от значения.
-    pub fn block(&mut self, block: &ast::Block, want: bool, expected: Option<&Ty>) -> Expr {
+    pub fn block(&mut self, block: &ast::Block, want: bool, expected: Expected<'_>) -> Expr {
         self.push_scope();
         let out = self.stmts(&block.stmts, want, expected, block.span);
         self.pop_scope();
@@ -1178,7 +1180,7 @@ impl<'r, 'a> Checker<'r, 'a> {
         &mut self,
         stmts: &[ast::Stmt],
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         let mut out: Vec<Stmt> = Vec::new();
@@ -1187,10 +1189,11 @@ impl<'r, 'a> Checker<'r, 'a> {
         for (index, stmt) in stmts.iter().enumerate() {
             let last = index + 1 == stmts.len();
             let (mut checked, mut value) =
-                self.stmt(stmt, want && last, if last { expected } else { None });
+                self.stmt(stmt, want && last, if last { expected } else { Expected::Free });
             // Ожидаемый тип блока — граница его последнего значения: ветви
-            // `if`/`match`/`try` приводятся к нему каждая (§6.5).
-            if let (true, Some(target), Some(actual)) = (want && last, expected, value.ty.clone())
+            // `if`/`match`/`try` приводятся к нему каждая (§6.5). Под
+            // подсказкой значение сохраняет свой тип (#1553).
+            if let (true, Expected::Required(target), Some(actual)) = (want && last, expected, value.ty.clone())
                 && !value.diverges && actual != *target && !actual.is_error()
                     && let StmtKind::Expr(expr) = checked.kind {
                         checked.kind = match self.try_coerce(expr, target, "Value") {

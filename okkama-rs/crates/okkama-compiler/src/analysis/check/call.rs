@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 
+use super::expected::Expected;
 use super::stmt::strip_grouping;
 use super::{Checker, Kind, Outer};
 use crate::analysis::SemanticError;
@@ -68,6 +69,11 @@ impl Shape {
     fn has_default(&self, param: usize) -> bool {
         self.defaults.get(param).is_some_and(Option::is_some)
     }
+
+    /// Whether the argument at `index` is an item of the variadic tail.
+    fn in_tail(&self, index: usize, name: Option<&str>) -> bool {
+        name.is_none() && self.variadic && index + 1 >= self.params.len()
+    }
 }
 
 impl CallArgs {
@@ -112,14 +118,16 @@ impl Checker<'_, '_> {
                 call.spread = Some((value, arg.value.span));
                 continue;
             }
-            let hint = expected.and_then(|shape| {
-                param_hint(
-                    shape,
-                    index,
-                    arg.name.as_ref().map(|name| name.text.as_str()),
-                )
-            });
-            let value = self.value(&arg.value, hint.as_ref());
+            let name = arg.name.as_ref().map(|name| name.text.as_str());
+            let param = expected.and_then(|shape| param_hint(shape, index, name));
+            // A `...string` tail converts the finished value through its
+            // `string()`, so it does not type the computation (#1553).
+            let converts = param == Some(Ty::Str) && expected.is_some_and(|shape| shape.in_tail(index, name));
+            let boundary = match &param {
+                Some(ty) if converts => Expected::Hint(ty),
+                param => Expected::required(param.as_ref()),
+            };
+            let value = self.value(&arg.value, boundary);
             call.diverges |= value.diverges;
             call.values.push(Arg {
                 name: arg.name.as_ref().map(|name| name.text.clone()),
@@ -138,9 +146,9 @@ impl Checker<'_, '_> {
                     let ty = self.locals[local.0].ty.clone();
                     Self::typed(ExprKind::Local(local), ty, operand.span)
                 }
-                _ => self.value(operand, None),
+                _ => self.value(operand, Expected::Free),
             },
-            _ => self.value(operand, None),
+            _ => self.value(operand, Expected::Free),
         };
         let element = match Self::ty_of(&value).taken() {
             Ty::Array(element) | Ty::Varargs(element) => *element,
@@ -228,7 +236,7 @@ impl Checker<'_, '_> {
         self.module = module;
         self.reg.set_module(module);
         self.push_scope();
-        let value = self.value(expr, Some(ty));
+        let value = self.value(expr, Expected::Required(ty));
         let value = self.coerce(value, ty, expr.span, "Default value");
         self.pop_scope();
         self.kind = saved_kind;
@@ -730,7 +738,7 @@ impl Checker<'_, '_> {
         callee: &ast::Expr,
         args: &[ast::Argument],
         span: Span,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> Expr {
         if let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind
             && let Some((id, explicit)) = self.variant_receiver(object) {
@@ -805,7 +813,7 @@ impl Checker<'_, '_> {
                 self.method_call(object, name, args, span)
             }
             _ => {
-                let value = self.value(callee, None);
+                let value = self.value(callee, Expected::Free);
                 self.call_value(value, args, span)
             }
         }
@@ -818,7 +826,7 @@ impl Checker<'_, '_> {
         name: &ast::Name,
         args: &[ast::Argument],
         span: Span,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> Option<Expr> {
         match &strip_grouping(object).kind {
             ast::ExprKind::Name(role_name)
@@ -850,7 +858,7 @@ impl Checker<'_, '_> {
         name: &ast::Name,
         args: &[ast::Argument],
         span: Span,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> Expr {
         match self.reg.find_qualified(self.module, space, &name.text) {
             Some(TypeRef::Object(object)) => {
@@ -938,7 +946,7 @@ impl Checker<'_, '_> {
                 "Bound action requires an exact action-type boundary before it can be called",
             );
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
@@ -949,7 +957,7 @@ impl Checker<'_, '_> {
                 self.error(span, message);
             }
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         };
@@ -1166,7 +1174,7 @@ impl Checker<'_, '_> {
         type_args: Option<Vec<Ty>>,
         args: &[ast::Argument],
         span: Span,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> Expr {
         if self.reg.is_system_object(object) {
             let message = format!(
@@ -1190,7 +1198,7 @@ impl Checker<'_, '_> {
             if params.is_empty() {
                 Some(Vec::new())
             } else {
-                self.expected_specialization(object, expected)
+                self.expected_specialization(object, expected.ty())
             }
         });
         let hint = known.as_ref().and_then(|args_known| {
@@ -1213,7 +1221,7 @@ impl Checker<'_, '_> {
         let resolved = match (type_args_given, params.is_empty()) {
             (Some(args_known), _) => args_known,
             (None, true) => Vec::new(),
-            (None, false) => match self.infer_specialization(object, &call, expected, span) {
+            (None, false) => match self.infer_specialization(object, &call, expected.ty(), span) {
                 Some(args_inferred) => args_inferred,
                 None => return Self::poisoned_call(span, call.into_values()),
             },
@@ -1553,12 +1561,12 @@ impl Checker<'_, '_> {
                 "Cannot call actions on self before construction completes",
             );
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
         // `Enum.case(...)`, `Type.action(...)` — не значения.
-        let target = self.value(receiver, None);
+        let target = self.value(receiver, Expected::Free);
         let target_ty = Self::ty_of(&target).taken();
         match target_ty.clone() {
             Ty::Variant(id, types) => self.variant_method(target, id, types, name, args, span),
@@ -1579,14 +1587,14 @@ impl Checker<'_, '_> {
                     );
                     self.error(name.span, message);
                     for arg in args {
-                        let _ = self.expr(&arg.value, true, None);
+                        let _ = self.expr(&arg.value, true, Expected::Free);
                     }
                     Self::poisoned(span)
                 }
             },
             Ty::Error => {
                 for arg in args {
-                    let _ = self.expr(&arg.value, true, None);
+                    let _ = self.expr(&arg.value, true, Expected::Free);
                 }
                 Self::poisoned(span)
             }
@@ -1615,7 +1623,7 @@ impl Checker<'_, '_> {
             let message = format!("Object \"{object_name}\" has no action \"{}\"", name.text);
             self.error(name.span, message);
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
@@ -1701,7 +1709,7 @@ impl Checker<'_, '_> {
             let message = format!("Role \"{role_name}\" has no action \"{}\"", name.text);
             self.error(name.span, message);
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
@@ -1801,7 +1809,7 @@ impl Checker<'_, '_> {
         }
         let mut values = Vec::new();
         for (arg, param) in args.iter().zip(&params) {
-            let value = self.value(&arg.value, param.as_ref());
+            let value = self.value(&arg.value, Expected::required(param.as_ref()));
             let value = match param {
                 Some(ty) => self.coerce(
                     value,
@@ -1857,7 +1865,7 @@ impl Checker<'_, '_> {
         receiver: &ast::Expr,
         name: &ast::Name,
         span: Span,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> Expr {
         if let ast::ExprKind::SelfValue = strip_grouping(receiver).kind {
             let available = matches!(
@@ -1933,7 +1941,7 @@ impl Checker<'_, '_> {
                     return Self::poisoned(span);
                 }
             }
-        let target = self.value(receiver, None);
+        let target = self.value(receiver, Expected::Free);
         let target_ty = Self::ty_of(&target).taken();
         match &target_ty {
             Ty::Object(object, _) => {
@@ -1981,7 +1989,7 @@ impl Checker<'_, '_> {
                             },
                         )
                     })
-                    .filter(|(_, ty)| match expected {
+                    .filter(|(_, ty)| match expected.ty() {
                         Some(Ty::Action(want)) => ty == &**want,
                         _ => true,
                     })
@@ -2064,7 +2072,7 @@ impl Checker<'_, '_> {
         &mut self,
         target: Expr,
         name: &ast::Name,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         on_self: bool,
         span: Span,
     ) -> Option<Expr> {
@@ -2091,7 +2099,7 @@ impl Checker<'_, '_> {
                         params: method.params.iter().map(|(_, ty)| ty.subst(&env)).collect(),
                         result: Ty::subst_result(method.result.as_ref(), &env),
                         // Written only when an action type is expected here (§18.5).
-                        written: matches!(expected, Some(Ty::Action(want)) if want.written),
+                        written: matches!(expected.ty(), Some(Ty::Action(want)) if want.written),
                     },
                     method.hidden,
                 )
@@ -2100,7 +2108,7 @@ impl Checker<'_, '_> {
         if candidates.is_empty() {
             return None;
         }
-        let chosen: Vec<&(usize, ActionTy, bool)> = match expected {
+        let chosen: Vec<&(usize, ActionTy, bool)> = match expected.ty() {
             Some(Ty::Action(want)) => candidates
                 .iter()
                 .filter(|(_, ty, _)| ty == &**want)
@@ -2244,7 +2252,8 @@ impl Checker<'_, '_> {
             }
             let mut parts = Vec::new();
             for arg in [numerator, denominator] {
-                let value = self.value(&arg.value, Some(&Ty::Int));
+                // An `int` or a `byte`: each keeps its own type (#1554).
+                let value = self.value(&arg.value, Expected::Hint(&Ty::Int));
                 let ty = Self::ty_of(&value).taken();
                 if !matches!(ty, Ty::Int | Ty::Byte | Ty::Error) {
                     let message = format!(
@@ -2280,7 +2289,7 @@ impl Checker<'_, '_> {
             );
             return Self::poisoned(span);
         }
-        let value = self.value(&arg.value, None);
+        let value = self.value(&arg.value, Expected::Free);
         let cast = match target {
             "int" => CastTarget::Int,
             "byte" => CastTarget::Byte,
@@ -2301,7 +2310,7 @@ fn param_hint(shape: &Shape, index: usize, name: Option<&str>) -> Option<Ty> {
             .find(|(param, _)| param == name)
             .map(|(_, ty)| ty.clone());
     }
-    if shape.variadic && index + 1 >= shape.params.len() {
+    if shape.in_tail(index, None) {
         return match &shape.params.last()?.1 {
             Ty::Array(element) => Some((**element).clone()),
             _ => None,

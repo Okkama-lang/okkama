@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.variadic-ctor.known-string-tail",
+  "title": "a generic tail known to be string converts like ...string",
+  "purpose": "When the target makes T string before the arguments are read, the tail ...T is a ...string tail: its values are converted through string(), also a computation written in place. A fixed parameter before it is not (#1556).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "GEN.INFERENCE",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CALL.VARIADIC",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "1 a|1|2.5|true 6\n1|6\n1|b\ntail\n3\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1556",
+    "expected_basis": "Book 18.4 for a tail whose element type is string, and 25.2: a direct declared target supplies T before the arguments."
+  },
+  "status": "mandatory"
+}

@@ -1017,6 +1017,10 @@ The rules:
   `any` value are all rejected.
 - An `any` value cannot be thrown, and `any` is not a `catch` type: catch an
   error enum or `Error` (Chapter 14) before boxing a value for transport.
+- An `any` boundary takes the *finished* value and says nothing about the
+  computation behind it: `let total is any = xs.reduce(0) -> a, b { a + b; };`
+  adds `int` values and boxes the sum. For an accumulator of type `any`, start
+  from a value of type `any`.
 - Repeated `any` boundaries do not nest boxes.
 - `@any` and `%K:any` preserve the same opacity per element. Map *keys*
   cannot be `any`.
@@ -1660,7 +1664,9 @@ Semantics:
   let first = users.find() -> user { user.admin(); };  // Maybe<User>
   ```
 - **`reduce`** always takes one initial value. The accumulator keeps one
-  exact type, supplied by a direct declared target or the initial value.
+  exact type, supplied by a direct declared target or the initial value. An
+  `any` target and a `...string` tail (Section 18.4) are no such target: they
+  take the finished value, and the initial value gives the type.
   Reducing an empty source returns the checked initial value without running
   the block.
 - **Building with `reduce` is linear.** When the block uses an array or map
@@ -2555,7 +2561,11 @@ into text with its own `string()`: `int`, `float`, `rat`, `byte`, `bool` and
 `char`, and objects and role values whose type answers `string() is string`.
 The conversion is static, and it is the last resort: a signature that fits the
 call as written wins, so `kind(1, "a")` still picks `kind(values is ...any)`
-over `kind(values is ...string)`. A value without `string()` is rejected. A
+over `kind(values is ...string)`. A value without `string()` is rejected.
+Only the finished value is converted, so an expression means the same in the
+tail and in a variable: `out.writeln("sum ", xs.reduce(0) -> a, b { a + b; })`
+adds numbers and prints their sum. `string` is only a hint there, for an
+expression that does not say its type: `out.writeln(Maybe.none else "empty")`. A
 spread `values...` is not converted; its elements must already be strings, so
 `delegate` above takes `...string`, not `...any`; a spread of another element
 type is rejected at the spread: `Constructor "Formatted" takes ...string; a
@@ -3865,7 +3875,11 @@ let bucket is Bucket<int> = Bucket(values: []); // target supplies T for []
 
 Empty collections contribute no equation; a direct declared target may supply
 the missing evidence — but expected types never *weaken* actual evidence: if
-values contradict the target, construction fails before the body runs.
+values contradict the target, construction fails before the body runs. One
+tail is an exception: when the target has made `T` a `string`, a tail `...T`
+*is* a `...string` tail and converts its values (Section 18.4), so
+`let names is Bag<string> = Bag("a", 1);` holds `"a"` and `"1"`. Arguments
+never do this for each other: `Bag("a", 1)` without a target is an error.
 Calls that pass analysis evaluate arguments once, left to right, before
 solving their runtime value-dependent equations.
 

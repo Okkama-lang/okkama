@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Bag<T> {
+    has items is @T;
+
+    Bag(items is ...T) { items = items...; }
+
+    size() is int { items.size(); }
+}
+
+main() is int {
+    Stdout().writeln(Bag("a", "1").size());
+    0;
+}

@@ -1,0 +1,67 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Fault is Error = (bad);
+
+object Tag {
+    has name is string;
+
+    Tag(name is string) { name = name; }
+
+    string() is string {
+        Stdout().write("<");
+        name;
+    }
+}
+
+object Log {
+    has text is string;
+
+    Log(values is ...string) {
+        let all is @string = values...;
+        text = all.size().string() + ":" + all.join("+");
+    }
+
+    text() is string { text; }
+
+    line(level is int, values is ...string) is string {
+        let all is @string = values...;
+        level.string() + ":" + all.join("+");
+    }
+}
+
+object Choice {
+    Choice();
+    yes() is bool { true; }
+}
+
+main() is int {
+    let out = Stdout();
+    let yes = Choice().yes();
+
+    // The same value through a variable and in place.
+    let sum = (1..11).reduce(0) -> a, b { a + b; };
+    out.writeln("sum ", sum);
+    out.writeln("sum ", (1..11).reduce(0) -> a, b { a + b; });
+    out.writeln((1..5).reduce(1) -> a, b { a * b; }, "/", (1..1).reduce(7) -> a, b { a + b; });
+
+    // The other forms that give a value of their own type.
+    out.writeln(loop { last 5; }, "/", [1, 2].find() -> x { x > 1; } else 0);
+    out.writeln(Maybe.some(1) else 0, "/", try? loop { throw Fault.bad; } else 9);
+    out.writeln([:]["b"] else (1..11).reduce(0) -> a, b { a + b; });
+
+    // Inside a branch.
+    out.writeln(if yes { (1..11).reduce(0) -> a, b { a + b; }; } else { 2; });
+    out.writeln(match sum { case 55 { loop { last 3; }; } else { 4; } });
+    out.writeln(try { (1..11).reduce(0) -> a, b { a + b; }; } catch Fault { loop { last 6; }; });
+    out.writeln(try! (1..11).reduce(0) -> a, b { a + b; });
+
+    // An object: converted once, after the computation.
+    out.writeln([1, 2].reduce(Tag("t")) -> a, b { a; });
+
+    // A fixed parameter before the tail, and a constructor.
+    out.writeln(Log().line(1, (1..11).reduce(0) -> a, b { a + b; }));
+    out.writeln(Log((1..11).reduce(0) -> a, b { a + b; }, "b").text());
+    0;
+}

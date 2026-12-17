@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.variadic-ctor.refused-ctor-is-no-evidence.control",
+  "title": "positive control of L04.variadic-ctor.refused-ctor-is-no-evidence",
+  "purpose": "The fixture of L04.variadic-ctor.refused-ctor-is-no-evidence with its one offending expression repaired (`true` for `1`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "GEN.INFERENCE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1556 as the positive control of L04.variadic-ctor.refused-ctor-is-no-evidence",
+    "expected_basis": "The program of L04.variadic-ctor.refused-ctor-is-no-evidence with `true` in place of `1`."
+  },
+  "status": "mandatory"
+}

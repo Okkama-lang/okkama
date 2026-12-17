@@ -1,5 +1,6 @@
 //! Обходы: `for` и функциональные операции `map`/`filter`/`reduce` (§6.8, §9.9).
 
+use super::expected::{Expected, ExpectedTy};
 use super::stmt::{Flow, strip_grouping};
 use super::{Checker, LoopCtx};
 use crate::analysis::thir::{Constant, Expr, ExprKind, Functional, FunctionalOp, LocalId, Source, StmtKind};
@@ -121,7 +122,7 @@ impl Checker<'_, '_> {
                 diverges,
             });
         }
-        let value = self.value(expr, None);
+        let value = self.value(expr, Expected::Free);
         let ty = Self::ty_of(&value).taken();
         let diverges = value.diverges;
         let value = if Self::ty_of(&value) != ty {
@@ -281,7 +282,7 @@ impl Checker<'_, '_> {
             ],
             span,
         };
-        let value = self.block(&block, false, None);
+        let value = self.block(&block, false, Expected::Free);
         let flow = Flow { ty: value.ty.clone(), diverges: value.diverges };
         (StmtKind::Expr(value), flow)
     }
@@ -293,7 +294,7 @@ impl Checker<'_, '_> {
         bindings: &[ast::ForBinding],
         body: &ast::Block,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> (StmtKind, Flow) {
         let checked = self.source(source, false);
@@ -387,7 +388,7 @@ impl Checker<'_, '_> {
         bindings: &[ast::Name],
         types: &[Ty],
         body: &ast::Block,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> (Vec<LocalId>, Expr) {
         self.push_scope();
         let locals = bindings
@@ -401,7 +402,7 @@ impl Checker<'_, '_> {
             exits: Vec::new(),
             plain_exit: true,
             bare_last_ok: false,
-            expected: None,
+            expected: ExpectedTy::Free,
             deferred: self.deferred,
         });
         let out = self.block(body, true, expected);
@@ -423,14 +424,14 @@ impl Checker<'_, '_> {
         args: &[ast::Argument],
         bindings: &[ast::Name],
         body: &ast::Block,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         // The parser refuses named arguments and wrong counts for every operation (#996).
         let expected_args = usize::from(operation == ast::FunctionalOp::Reduce);
         let Some(checked) = self.source(receiver, true) else {
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         };
@@ -463,7 +464,7 @@ impl Checker<'_, '_> {
         let mut found = None;
         let (op, initial, locals, block, ty) = match operation {
             ast::FunctionalOp::Map => {
-                let target = match expected {
+                let target = match expected.ty() {
                     Some(Ty::Array(element)) if **element != Ty::Never => Some((**element).clone()),
                     _ => None,
                 };
@@ -472,7 +473,7 @@ impl Checker<'_, '_> {
                     return Self::poisoned(span);
                 }
                 let (locals, out) =
-                    self.functional_body(bindings, &item_types, body, target.as_ref());
+                    self.functional_body(bindings, &item_types, body, Expected::required(target.as_ref()));
                 let output = match (&target, &out.ty) {
                     (Some(target), _) => target.clone(),
                     (None, Some(ty)) if !out.diverges => ty.taken(),
@@ -493,7 +494,7 @@ impl Checker<'_, '_> {
             }
             ast::FunctionalOp::Filter => {
                 let (locals, out) =
-                    self.functional_body(bindings, &item_types, body, Some(&Ty::Bool));
+                    self.functional_body(bindings, &item_types, body, Expected::Required(&Ty::Bool));
                 self.expect(&out, &Ty::Bool, body.span, "Filter predicate");
                 let ty = match &checked.source {
                     Source::Map(map) => Self::ty_of(map).taken(),
@@ -507,7 +508,7 @@ impl Checker<'_, '_> {
                 // the value at the first decisive item, `initial` the value
                 // when none decides.
                 let (locals, out) =
-                    self.functional_body(bindings, &item_types, body, Some(&Ty::Bool));
+                    self.functional_body(bindings, &item_types, body, Expected::Required(&Ty::Bool));
                 let label = match operation {
                     ast::FunctionalOp::Any => "Any predicate",
                     ast::FunctionalOp::All => "All predicate",
@@ -530,8 +531,15 @@ impl Checker<'_, '_> {
                             return Self::poisoned(span);
                         }
                         let maybe = crate::analysis::ty::EnumId(0);
-                        let element = match (expected, checked.untagged) {
-                            (Some(Ty::Variant(id, args)), _) if *id == maybe && args.len() == 1 => args[0].clone(),
+                        // A hint gives the element of an untagged source only (#1553).
+                        let wanted = match expected.ty() {
+                            Some(Ty::Variant(id, args)) if *id == maybe && args.len() == 1 => Some(&args[0]),
+                            _ => None,
+                        };
+                        let element = match (wanted, checked.untagged) {
+                            (Some(element), untagged) if untagged || matches!(expected, Expected::Required(_)) => {
+                                element.clone()
+                            }
                             (_, false) => item_types[0].clone(),
                             (_, true) => {
                                 self.error(span, "Cannot infer find result type from empty source");
@@ -560,9 +568,20 @@ impl Checker<'_, '_> {
                 }
             }
             ast::FunctionalOp::Reduce => {
+                // `any` takes the finished value and says nothing about the
+                // computation (#1555): an accumulator of `any` starts from a
+                // value of type `any`.
+                let expected = match expected {
+                    Expected::Required(ty @ Ty::Any) => Expected::Hint(ty),
+                    other => other,
+                };
                 let initial = self.value(&args[0].value, expected);
+                // A required type is the accumulator's: `reduce` may go from one
+                // implementation of a role to another. Under a hint the initial
+                // value gives the type, unless it never arrives (#1553).
                 let accumulator = match expected {
-                    Some(ty) if !ty.is_untagged() => ty.clone(),
+                    Expected::Required(ty) if !ty.is_untagged() => ty.clone(),
+                    Expected::Hint(ty) if initial.diverges => ty.clone(),
                     _ => Self::ty_of(&initial).taken(),
                 };
                 let initial = self.coerce(
@@ -574,7 +593,7 @@ impl Checker<'_, '_> {
                 let mut types = vec![accumulator.clone()];
                 types.extend(item_types.iter().cloned());
                 let (locals, out) =
-                    self.functional_body(bindings, &types, body, Some(&accumulator));
+                    self.functional_body(bindings, &types, body, Expected::Required(&accumulator));
                 // An empty `[]` or `[:]` names no element type, and a block
                 // that gives a typed collection cannot supply one: say what to
                 // write instead of "must be [], got @int" (#295).

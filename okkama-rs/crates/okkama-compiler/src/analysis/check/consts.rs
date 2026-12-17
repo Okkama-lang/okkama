@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use okkama_runtime_core::{IntValue, Value, heap::ArrayHeap, ops};
 
+use super::expected::Expected;
 use super::{Checker, Kind};
 use crate::analysis::registry::{ConstResult, ConstState, Registry};
 use crate::analysis::thir::{
@@ -70,7 +71,7 @@ pub(super) fn evaluate(reg: &mut Registry<'_>, id: usize) -> Option<ConstResult>
         let declared = info.decl.ty.as_ref().map(|ty| checker.reg.resolve(ty, &[]));
         // The ordinary expression checker applies static comparability and the
         // AST constructor boundary before Eval sees any folded values (#1349).
-        let value = checker.value(&info.decl.value, declared.as_ref());
+        let value = checker.value(&info.decl.value, Expected::required(declared.as_ref()));
         let value = match &declared {
             Some(ty) if !value.diverges => checker.coerce(value, ty, info.decl.value.span, "Constant"),
             _ => value,

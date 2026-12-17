@@ -5,6 +5,7 @@
 //! только позиционные аргументы.
 
 use super::Checker;
+use super::expected::Expected;
 use super::expr::equality_kind;
 use crate::analysis::thir::{
     Builtin, Callee, CastPart, CastTarget, CompareKind, CompareOp, Expr, ExprKind,
@@ -692,14 +693,14 @@ impl Checker<'_, '_> {
             let message = self.cap_call_message(*object, *cap, &name.text, &receiver);
             self.error(name.span, message);
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
         let Some(category) = Self::category(&receiver) else {
             self.error(name.span, "Can only call actions on objects");
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         };
@@ -708,7 +709,7 @@ impl Checker<'_, '_> {
             && !self.require_comparable(element, span)
         {
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
@@ -742,7 +743,7 @@ impl Checker<'_, '_> {
             };
             self.error(name.span, message);
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         };
@@ -777,7 +778,7 @@ impl Checker<'_, '_> {
             };
             self.error(span, message);
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
@@ -794,7 +795,7 @@ impl Checker<'_, '_> {
                 Param::Key => None,
                 Param::Element | Param::Stored => element.clone(),
             };
-            let value = self.value(&arg.value, hint.as_ref());
+            let value = self.value(&arg.value, Expected::required(hint.as_ref()));
             diverges |= value.diverges;
             let actual = Self::ty_of(&value).taken();
             let expected = match param {
@@ -1036,7 +1037,7 @@ impl Checker<'_, '_> {
                     parts.push(CastPart::Spread(array));
                 }
                 _ => {
-                    let value = self.value(&arg.value, None);
+                    let value = self.value(&arg.value, Expected::Free);
                     diverges |= value.diverges;
                     let converted =
                         self.convert(value, element, arg.value.span, position, arg.value.span);
