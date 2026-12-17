@@ -4,9 +4,14 @@
 
 0.10.0 is merged into `main` (PR #1548, 5ecfab008) and tagged v0.10.0; `main` is merged back here. The work of 0.11 is the
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). First #1546
-(regexes), which waits for the owner's answers.
+(regexes): the sketch is approved, see decisions.md.
 
-## #1170, #1557 — feature/1170 (2026-12-17; 0.11)
+## #1545 — explained, no code changed (2026-12-17; 0.11)
+
+The `alloc` kernel of bench/loops resonates with the collection threshold; see decisions.md and bench/loops/README.md. The
+collector's side is #1559.
+
+## #1170, #1557 — merged 48fa72e5e (2026-12-17; 0.11)
 
 `host/path_syntax.rs` works without regular expressions; `host/path_regex.rs` is gone. The old version is
 `host/path_syntax/oracle.rs`, compiled only for `path_syntax/tests.rs`, which compares the two on every short text;

@@ -4,6 +4,27 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Regexes in the language: the sketch is approved (#1546, 2026-12-17; owner)
+
+- Alternatives are ordered as in Perl (leftmost-first: `a|ab` on `ab` finds `a`), in the language and in `std/regex`,
+  before the syntax. Breaking.
+- `text =~ m/…/g` is a lazy traversal for `for`; as a condition it is an error that says to remove `g`.
+- A named group is a binding of type `Maybe<string>`, in the `if` branch, to the right in `&&`, after
+  `confirm … else throw` and in `return x if …`; never under `||`, `!` or in `else`. A taken name is an error. A group is
+  always text: numbers are parsed by the program. Open: whether a group that every match has may be a plain `string`.
+- Unnamed groups: `qr/…/.first(text)` and `capture(1)`; `$1`, `$2` only in the replacement of `s/…/…/`.
+- A dropped result of `s/…/…/` is an error. Also in: `!~`, `m{…}`, lazy quantifiers, `\b`, the flag `a`.
+- Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
+
+## The slow first calls of `alloc` are the collector's phase, not the tier (#1545, 2026-12-17)
+
+- The kernel takes 32n bytes and the threshold goes 8n, 16n, 32n: the last collection falls on the end of the array, before
+  or after it by a few bytes. Objects of other sizes show no warm-up: first ten calls, tier against `SPARROW_CORE_TIER=0`,
+  −4.5% to +1.4%.
+- Tried and dropped: handing the builder's buffer over at a loop entry instead of copying it. 8 MB less in the first call,
+  but no faster: the first ten calls are 2–10% slower, because the collector then starts from a smaller heap.
+- The collector's side is #1559.
+
 ## An expected type is a requirement or a hint (#1553, #1554, #1555, #1556, 2026-12-17; owner approved, with Astra's advice)
 
 - **Required** (a declared type, a parameter, a return): the expression must give it, and its parts are checked against it.
