@@ -44,6 +44,10 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
   40,000 gaps 1 ms instead of 0.76 s, 40,000 checks of short texts 4 ms instead of 53. A text may have any length (the
   limit was 1,048,576 characters). No pattern can hang a program, as before (#1546).
 
+- `lower()`, `upper()` and the regex flag `i` follow Unicode 18.0 (it was 17.0). Of the letters that existed before, only
+  `ɷ`, `ɼ`, `ꭋ` and `ꭌ` change: they got capitals. `trim()` removes the same characters, and character properties,
+  `\p{…}` and display widths stay at 17.0 (#1172).
+
 ### Tools
 
 - The language server offers the replacement shown by an error as a quick fix (#1546).
@@ -57,6 +61,11 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Runtime and tools
 
+- The releases are built with Rust 1.100.1 (LLVM 23). A build from source needs Rust 1.100; extensions still need only
+  1.97 (#1172).
+- A conversion between `int` and `rat` takes 4 ns less, so programs with `rat` run 4 to 8% faster (#1172).
+- `bench/micro/run.py --stacks 0,1360,2720` runs each cell at several stack depths (`SPARROW_CORE_STACK_SHIFT`) and marks
+  a cell that depends on them, so a lucky or unlucky depth no longer looks like a change of the code (#1549).
 - fancy-regex and five crates under it are no longer in the binaries: only the path functions used them, and they now
   work without regular expressions (#1170).
 - Packages for Linux arm64: `.deb`, `.rpm` and `.tar.gz` named `linux-aarch64` (glibc 2.17+). The CLI image

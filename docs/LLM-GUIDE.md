@@ -133,7 +133,7 @@ summary.
   before the next ticket. Delete the `wave/*` branch afterwards. Timing runs stay local: the runners are
   bimodal.
 - **Cloud Claude sessions** (routines, `RemoteTrigger`): 4 CPUs and 15 GB
-  each, Rust 1.97 and crates.io available, push through the Claude GitHub
+  each, Rust 1.100 and crates.io available, push through the Claude GitHub
   App. `okkama-docs` stays local, so give the cloud only tasks whose context
   is in this repository, and paste spec excerpts into the prompt. A cloud
   session pushes `cloud/<ticket>`; Claude reviews and merges.
@@ -464,7 +464,7 @@ the compiler's intermediate representation. The IR-dependent REPL was removed.
 Benchmarks live outside the repository in `../okkama-docs/benchmarks`
 (`OKKAMA_REPO` points the runner at a checkout; default `../okkama-new`).
 
-- Micro-benchmarks (#244, protocol v2; in the repository since #894, `bench/micro`): `python3 bench/micro/run.py --image okkama-dev --toolchain TC --stdlib TC/lib/okkama/std --okkama /toolchain/bin/okkama --engines sparrow --n N --warmup W --runs 5 --build-profile P --revision REV --label L --results ../okkama-docs/benchmarks/micro/results` (the results archive stays in okkama-docs) runs each program in a limited Linux container (TC is a Linux installation built in Docker); gross ns/iteration, independent checksum oracles, VALID/INCONCLUSIVE cells, result files never overwritten. `bench/micro/report.py TEXTS --old A.json… --new B.json… -o micro.html` makes the release page. `--placements 0,64,1024` (with `--runs` a multiple of 3) runs every cell under three machine-code shifts (`SPARROW_CORE_CODE_SHIFT`, #933) and records its layout spread; the Docker VM has no hardware counters, so there is no instruction-count mode (bench/micro README, "Code layout"). Required before every release and, when quick, after a ticket (Sparrow N=4M). Correctness without timing: `bench/micro/check.py --okkama BIN --cage`; the Wave CI runs it with t/ (`tools/t/run.py --configs sparrow`), `examples/check.py` and the Bible's examples (`examples/bible/check.py`, a copy of the Bible branch's `docs/OkkamaBible/examples`: copy again when they change)
+- Micro-benchmarks (#244, protocol v2; in the repository since #894, `bench/micro`): `python3 bench/micro/run.py --image okkama-dev --toolchain TC --stdlib TC/lib/okkama/std --okkama /toolchain/bin/okkama --engines sparrow --n N --warmup W --runs 5 --build-profile P --revision REV --label L --results ../okkama-docs/benchmarks/micro/results` (the results archive stays in okkama-docs) runs each program in a limited Linux container (TC is a Linux installation built in Docker); gross ns/iteration, independent checksum oracles, VALID/INCONCLUSIVE cells, result files never overwritten. `bench/micro/report.py TEXTS --old A.json… --new B.json… -o micro.html` makes the release page. `--placements 0,64,1024` (with `--runs` a multiple of 3) runs every cell under three machine-code shifts (`SPARROW_CORE_CODE_SHIFT`, #933) and records its layout spread; `--stacks 0,1360,2720` does the same with the VM thread's stack (`SPARROW_CORE_STACK_SHIFT`, #1549; toolchains from 0.11 on); the Docker VM has no hardware counters, so there is no instruction-count mode (bench/micro README, "Code layout"). Required before every release and, when quick, after a ticket (Sparrow N=4M). Correctness without timing: `bench/micro/check.py --okkama BIN --cage`; the Wave CI runs it with t/ (`tools/t/run.py --configs sparrow`), `examples/check.py` and the Bible's examples (`examples/bible/check.py`, a copy of the Bible branch's `docs/OkkamaBible/examples`: copy again when they change)
 - Engine ladder: `python3 run.py --runs 10 [--only 03-float] [--engines tweed,go,java,kotlin,python]`
   — the reference languages are Go, Java, Kotlin and Python (#363). Go, Java
   and Kotlin are built before measuring, and their build time is kept apart.
@@ -871,8 +871,9 @@ Steps:
    `packages.yml` install it;
    each package carries `lib/okkama/TOOLCHAIN`, every `gate.json` its
    `rustc -V`). The declared MSRV is `rust-version` in `okkama-rs/Cargo.toml`
-   — the oldest Rust the dependencies allow — and the CI job *MSRV* checks
-   every target on it. Raise both together with the dependency that needs it.
+   (1.100: `lower()`, `upper()` and `ignore_case` follow Rust's character tables, which are Unicode 18.0 from it on,
+   #1172) and the CI job *MSRV* checks every target on it. Raise both together. The SDK crates (`okkama-ext*`) keep
+   their own, 1.97.
 4. Run `conformance/ocs changed --base $(git merge-base HEAD origin/main)`: CI runs
    it only in pull requests (#1550). Open a pull request `release/0XY` → `main`
    (`gh pr create --base main --head release/0XY`); merge it (merge commit)

@@ -5,7 +5,7 @@ import "tap" take Tap;
 import "compare" take Order;
 
 main() is int {
-    let t = Tap(30);
+    let t = Tap(35);
     t = t.is("héllo".length(), 5, "length counts code points");
     t = t.is("hello".slice(1, 3), "el", "slice is end-exclusive");
     t = t.is("hello".slice(0, 0), "", "an empty slice");
@@ -39,5 +39,12 @@ main() is int {
     t = t.ok("ab".less("abc"), "less");
     t = t.is("x".string(), "x", "string() of a string");
     t = t.is("Жук".characters().size(), 3, "characters");
+    // #1172: lower() and upper() follow Unicode 18.0, which gave U+0277 and U+AB4B their capitals.
+    t = t.is("\u{277}\u{AB4B}".upper(), "\u{A7DD}\u{AB6C}", "upper follows Unicode 18.0");
+    let capitals = ["\u{A7DD}", "\u{AB6C}"].join("");
+    t = t.is(capitals.lower(), "\u{277}\u{AB4B}", "lower follows Unicode 18.0");
+    t = t.ok("\u{A7DD}" =~ m/^\x{277}$/i, "i pairs the same letters");
+    t = t.ok("\u{277}" =~ m/^\x{A7DD}$/i, "i pairs them both ways");
+    t = t.ok(!("\u{A7DD}" =~ m/^\x{277}$/), "without i they differ");
     t.done();
 }

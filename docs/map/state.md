@@ -6,6 +6,16 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). #1546 (regexes)
 is in.
 
+## #1172 — Rust 1.100.1 (2026-12-17; 0.11)
+
+Pins: `tools/release-toolchain.txt`, `rust-version`, `tools/docker/Dockerfile`. The version of letter case is tested in
+`t/op/string.ok`. The call inventory below (feature/1172) is of the preparation.
+
+## #1549 — the stack shift of the micro A/B (2026-12-17; 0.11)
+
+`sparrow-core/src/stack_shift.rs` runs the VM thread's body deeper by `SPARROW_CORE_STACK_SHIFT` bytes; `run.py --stacks`
+and `report.py` use it. A cell is `VALID` by the runs of one layout, `layout_sensitive` by the spread between them.
+
 ## #1546, #1560, #1562 — regexes in the language (2026-12-17; 0.11)
 
 Done: the engine (`host/native_regex/machine.rs`, dialect in `regex_dialect.rs`) and the syntax with its errors:

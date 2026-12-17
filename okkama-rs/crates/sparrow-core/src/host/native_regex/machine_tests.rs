@@ -8,8 +8,8 @@ use super::*;
 type Bounds = Vec<Option<(usize, usize)>>;
 
 fn bounds(whole: Option<(usize, usize)>, slots: &[usize]) -> Option<Bounds> {
-    let set = |pair: &[usize]| (pair[0] != UNSET).then(|| (pair[0], pair[1]));
-    whole.map(|whole| std::iter::once(Some(whole)).chain(slots.chunks_exact(2).map(set)).collect())
+    let set = |&[start, end]: &[usize; 2]| (start != UNSET).then_some((start, end));
+    whole.map(|whole| std::iter::once(Some(whole)).chain(slots.as_chunks().0.iter().map(set)).collect())
 }
 
 fn found(program: &Program, text: &str, from: usize, place: Place) -> Option<Bounds> {

@@ -4767,7 +4767,7 @@ replace. Offsets count Unicode scalars.
 `io`, `text` and `unicode`: `Stdout().writeln(…)`, `Stdin().line()` and
 `for Stdin() -> line` (#221);
 `Indented`, `Dedented`, `Wrapped` and `Shortened` lay out text;
-`Normalized(origin:, form:)` follows Unicode 18.0.0 and
+`Normalized(origin:, form:)`, `lower()` and `upper()` follow Unicode 18.0.0 and
 `UnicodeCharacter(c).name()` Unicode 17.0.0.
 
 `url/value` parses and builds URLs. `ParsedUrl(source).parts()` parses a URL
