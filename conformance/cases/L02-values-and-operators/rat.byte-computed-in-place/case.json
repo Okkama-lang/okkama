@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.rat.byte-computed-in-place",
+  "title": "rat takes a byte computed in place",
+  "purpose": "rat(n, d) takes an int or a byte, also from a loop, find or reduce written as its argument (#1554).",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.RAT",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "2/3\n1/7\n2/3\n1/2\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.4",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.1",
+    "docs/OkkamaBible/chapters/en/05-numbers.md#5.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1554",
+    "expected_basis": "Book 5.2: rat(numerator, denominator) accepts two int/byte operands."
+  },
+  "status": "mandatory"
+}

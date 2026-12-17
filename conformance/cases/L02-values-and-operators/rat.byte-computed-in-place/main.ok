@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(rat(loop { last byte(2); }, 3));
+    out.writeln(rat([byte(1)].find() -> x { true; } else byte(5), 7));
+    out.writeln(rat([1].reduce(byte(4)) -> a, x { a; }, 6));
+    out.writeln(rat(2, loop { last 4; }));
+    0;
+}

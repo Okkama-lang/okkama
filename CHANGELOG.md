@@ -8,6 +8,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
+### Language
+
+- **An expression means the same in a `...string` tail as in a variable (#1553).**
+  `out.writeln("sum ", (1..11).reduce(0) -> a, b { a + b; })` prints `sum 55`; it was refused with
+  `Reduce initial value must be string, got int`. The same holds for `find … else 0`, `loop { last 5; }`,
+  `Maybe.some(1) else 0` and `try? … else 9`, also inside branches. The tail converts the finished value, and
+  `string` is only a hint for an expression that does not say its type (`Maybe.none else "empty"`).
+- **An `any` target does not type the computation behind it (#1555).** A `reduce` under a parameter, `let`, field,
+  result or element of type `any` takes its accumulator from the initial value, so `let x is any = xs.reduce(0) ->
+  a, b { a + b; };` is accepted. **Breaking:** a block that changed the type of such an accumulator
+  (`reduce(0) -> a, b { "x"; }`) is an error, and an overload called with the accumulator is chosen by its own type;
+  for an accumulator of type `any`, start from a value of type `any`.
+- **A tail `...T` converts like `...string` when the target makes `T` a `string` (#1556):** `let names is
+  Bag<string> = Bag("a", 1);`. Without a target the arguments stay exact equations. **Breaking:** a constructor that
+  refuses a call no longer supplies type arguments to another constructor.
+
+### Fixed
+
+- `rat(n, d)` takes a `byte` computed in place: `rat(loop { last byte(2); }, 3)` (#1554).
+
 ## [0.10.0] — 2026-12-17
 
 The second stable line. It brings what the development line 0.9 added to 0.8: short programs run up to five times

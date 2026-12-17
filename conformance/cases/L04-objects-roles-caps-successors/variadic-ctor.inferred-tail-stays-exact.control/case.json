@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.variadic-ctor.inferred-tail-stays-exact.control",
+  "title": "positive control of L04.variadic-ctor.inferred-tail-stays-exact",
+  "purpose": "The fixture of L04.variadic-ctor.inferred-tail-stays-exact with its one offending expression repaired (`\"a\", \"1\"` for `\"a\", 1`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "GEN.INFERENCE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1556 as the positive control of L04.variadic-ctor.inferred-tail-stays-exact",
+    "expected_basis": "The program of L04.variadic-ctor.inferred-tail-stays-exact with `\"a\", \"1\"` in place of `\"a\", 1`."
+  },
+  "status": "mandatory"
+}

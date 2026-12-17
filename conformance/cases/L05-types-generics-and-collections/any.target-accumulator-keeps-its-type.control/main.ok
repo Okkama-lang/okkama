@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let sum is any = [1].reduce(0) -> a, b { a + b; };
+    Stdout().writeln("done");
+    0;
+}

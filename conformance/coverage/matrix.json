@@ -1561,13 +1561,19 @@
       "L03.stub.forms-and-ranges",
       "L03.variadic.calls",
       "L03.variadic.overloaded",
-      "L03.variadic.string-tail-converts"
+      "L03.variadic.string-tail-converts",
+      "L03.variadic.string-tail-fills-what-is-missing",
+      "L03.variadic.string-tail-inline-computation",
+      "L04.variadic-ctor.known-string-tail"
      ],
      "mandatory_cases": [
       "L03.stub.forms-and-ranges",
       "L03.variadic.calls",
       "L03.variadic.overloaded",
-      "L03.variadic.string-tail-converts"
+      "L03.variadic.string-tail-converts",
+      "L03.variadic.string-tail-fills-what-is-missing",
+      "L03.variadic.string-tail-inline-computation",
+      "L04.variadic-ctor.known-string-tail"
      ],
      "requirement": "required"
     },
@@ -1578,6 +1584,8 @@
       "L03.variadic.missing-prefix",
       "L03.variadic.named-call",
       "L03.variadic.overload-empty-tail-ambiguous",
+      "L03.variadic.string-tail-checks-the-block",
+      "L03.variadic.string-tail-checks-the-fallback",
       "L03.variadic.string-tail-rejects-textless",
       "L03.variadic.tail-type"
      ],
@@ -1587,6 +1595,8 @@
       "L03.variadic.missing-prefix",
       "L03.variadic.named-call",
       "L03.variadic.overload-empty-tail-ambiguous",
+      "L03.variadic.string-tail-checks-the-block",
+      "L03.variadic.string-tail-checks-the-fallback",
       "L03.variadic.string-tail-rejects-textless",
       "L03.variadic.tail-type"
      ],
@@ -1602,7 +1612,11 @@
       "L03.variadic.missing-prefix.control",
       "L03.variadic.overload-by-tail-type",
       "L03.variadic.overload-empty-tail-ambiguous.control",
+      "L03.variadic.string-tail-checks-the-block.control",
+      "L03.variadic.string-tail-checks-the-fallback.control",
       "L03.variadic.string-tail-converts",
+      "L03.variadic.string-tail-fills-what-is-missing",
+      "L03.variadic.string-tail-inline-computation",
       "L03.variadic.string-tail-rejects-textless.control",
       "L03.variadic.tail-type.control"
      ],
@@ -1615,7 +1629,11 @@
       "L03.variadic.missing-prefix.control",
       "L03.variadic.overload-by-tail-type",
       "L03.variadic.overload-empty-tail-ambiguous.control",
+      "L03.variadic.string-tail-checks-the-block.control",
+      "L03.variadic.string-tail-checks-the-fallback.control",
       "L03.variadic.string-tail-converts",
+      "L03.variadic.string-tail-fills-what-is-missing",
+      "L03.variadic.string-tail-inline-computation",
       "L03.variadic.string-tail-rejects-textless.control",
       "L03.variadic.tail-type.control"
      ],
@@ -5239,20 +5257,26 @@
     },
     "interaction": {
      "cases": [
+      "L04.variadic-ctor.known-string-tail",
       "L05.generic.role-evidence"
      ],
      "mandatory_cases": [
+      "L04.variadic-ctor.known-string-tail",
       "L05.generic.role-evidence"
      ],
      "requirement": "required"
     },
     "invalid": {
      "cases": [
+      "L04.variadic-ctor.inferred-tail-stays-exact",
       "L04.variadic-ctor.mixed-tail",
+      "L04.variadic-ctor.refused-ctor-is-no-evidence",
       "L05.generic.conflicting-evidence"
      ],
      "mandatory_cases": [
+      "L04.variadic-ctor.inferred-tail-stays-exact",
       "L04.variadic-ctor.mixed-tail",
+      "L04.variadic-ctor.refused-ctor-is-no-evidence",
       "L05.generic.conflicting-evidence"
      ],
      "requirement": "required"
@@ -5260,13 +5284,19 @@
     "normal": {
      "cases": [
       "L04.variadic-ctor.calls",
+      "L04.variadic-ctor.inferred-tail-stays-exact.control",
+      "L04.variadic-ctor.known-string-tail",
       "L04.variadic-ctor.mixed-tail.control",
+      "L04.variadic-ctor.refused-ctor-is-no-evidence.control",
       "L05.generic.conflicting-evidence.control",
       "L05.generic.inference"
      ],
      "mandatory_cases": [
       "L04.variadic-ctor.calls",
+      "L04.variadic-ctor.inferred-tail-stays-exact.control",
+      "L04.variadic-ctor.known-string-tail",
       "L04.variadic-ctor.mixed-tail.control",
+      "L04.variadic-ctor.refused-ctor-is-no-evidence.control",
       "L05.generic.conflicting-evidence.control",
       "L05.generic.inference"
      ],
@@ -30299,9 +30329,11 @@
     },
     "interaction": {
      "cases": [
+      "L05.any.target-keeps-the-computation",
       "L05.any.transport"
      ],
      "mandatory_cases": [
+      "L05.any.target-keeps-the-computation",
       "L05.any.transport"
      ],
      "requirement": "required"
@@ -30316,7 +30348,8 @@
       "L05.any.reject-indexing",
       "L05.any.reject-map-key",
       "L05.any.reject-member-call",
-      "L05.any.reject-narrowing"
+      "L05.any.reject-narrowing",
+      "L05.any.target-accumulator-keeps-its-type"
      ],
      "mandatory_cases": [
       "L03.action-types.into-any",
@@ -30327,7 +30360,8 @@
       "L05.any.reject-indexing",
       "L05.any.reject-map-key",
       "L05.any.reject-member-call",
-      "L05.any.reject-narrowing"
+      "L05.any.reject-narrowing",
+      "L05.any.target-accumulator-keeps-its-type"
      ],
      "requirement": "required"
     },
@@ -30342,6 +30376,8 @@
       "L05.any.reject-map-key.control",
       "L05.any.reject-member-call.control",
       "L05.any.reject-narrowing.control",
+      "L05.any.target-accumulator-keeps-its-type.control",
+      "L05.any.target-keeps-the-computation",
       "L05.any.transport"
      ],
      "mandatory_cases": [
@@ -30354,6 +30390,8 @@
       "L05.any.reject-map-key.control",
       "L05.any.reject-member-call.control",
       "L05.any.reject-narrowing.control",
+      "L05.any.target-accumulator-keeps-its-type.control",
+      "L05.any.target-keeps-the-computation",
       "L05.any.transport"
      ],
      "requirement": "required"
@@ -32643,6 +32681,7 @@
      "cases": [
       "L02.int.pow-exact",
       "L02.rat.arithmetic",
+      "L02.rat.byte-computed-in-place",
       "L02.rat.constructor",
       "L02.rat.division",
       "L02.rat.plus-float.control",
@@ -32651,6 +32690,7 @@
      "mandatory_cases": [
       "L02.int.pow-exact",
       "L02.rat.arithmetic",
+      "L02.rat.byte-computed-in-place",
       "L02.rat.constructor",
       "L02.rat.division",
       "L02.rat.plus-float.control",
@@ -35423,5 +35463,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "9972b4970b04b427732a29ca7fbd7b4e82ce2d85c437f31d004de7736534852a"
+ "suite_tree_sha256": "4721a844cd6277514ba3d2e202c1335f5fccc1690dcf1112e84da6c7fd5e6581"
 }

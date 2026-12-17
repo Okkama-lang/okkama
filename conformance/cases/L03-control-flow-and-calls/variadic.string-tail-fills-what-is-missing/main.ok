@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Fault is Error = (bad);
+
+main() is int {
+    let out = Stdout();
+    out.writeln(Maybe.none else "none");
+    out.writeln([].find() -> x { true; } else "empty");
+    out.writeln(try! (Maybe.none else "try!"));
+    out.writeln((try? (Maybe.none else "try?")) else "no");
+    out.writeln([1].reduce(Maybe.none) -> a, x { Maybe.some("some"); } else "no");
+    out.writeln(try? ([1].reduce(loop { throw Fault.bad; }) -> a, x { a + "x"; }) else "caught");
+    0;
+}

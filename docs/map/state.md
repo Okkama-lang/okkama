@@ -6,6 +6,14 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). First #1546
 (regexes), which waits for the owner's answers.
 
+## #1553, #1554, #1555, #1556 — feature/1553 (2026-12-17; 0.11)
+
+The checker's expected type has a strength: `Expected::{Free, Required, Hint}` in `analysis/check/expected.rs`. Hints come
+from a `...string` tail, the two arguments of `rat` and a `reduce` seed under `any`. `infer_with` (generics.rs) skips the
+textual tail once the target made `T` = string, and a refused constructor gives no types. Cases: `variadic.string-tail-*`,
+`rat.byte-computed-in-place`, `any.target-*`, `variadic-ctor.*`. Astra's notes: okkama-docs/docs/design/expected-type-1553-astra.md
+and any-generic-tail-1555-1556-astra.md.
+
 ## #1453 — merged af36b75e4 (2026-12-17; 0.9)
 
 Removed `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` with their code in

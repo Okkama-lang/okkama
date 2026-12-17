@@ -2085,6 +2085,11 @@ but the program cannot look inside. Arithmetic, comparison, member access,
 indexing and `match` on an `any` are all rejected, and nothing converts an
 `any` back to a concrete type implicitly.
 
+A value enters the box when it is finished. In
+`let total is any = xs.reduce(0) -> a, b { a + b; };` the accumulator is an
+`int`, because the initial value is one, and only the sum is boxed. A program
+that wants an accumulator of type `any` starts from a value of type `any`.
+
 ```typescript okkama
 module bible/opaque v1.0.0;
 
@@ -10729,6 +10734,14 @@ only as a last resort: a signature that fits the call as written wins, so
 ...string)`. A value without `string()` is a compile error, and a spread
 `values...` is not converted.
 
+The conversion applies to the finished value. An expression computes in the
+tail exactly what it computes in a variable, so
+`out.writeln("sum ", xs.reduce(0) -> a, b { a + b; })` adds numbers and then
+prints the sum: taking a variable out, or putting it back in, changes nothing.
+The tail helps only an expression that does not say its type. In
+`out.writeln(Maybe.none else "empty")` nothing else names the `T` of
+`Maybe.none`, and the tail supplies `string`.
+
 ## 13.5 Successors
 
 Fields never change (Chapter 12). A state change is therefore a new
@@ -14704,6 +14717,13 @@ the compiler stops. A declared target fixes it:
 evidence that is *missing*. It never overrides evidence that is present: in
 `let wrong is Box<int> = Box(value: "x");` the argument and the target
 disagree, and that is an error, not a conversion.
+
+A tail `...T` has one special case. If the target has already made `T` a
+`string`, the tail is a `...string` tail, and such a tail turns its values into
+text (Section 13.4): for `Bag(items is ...T)`,
+`let names is Bag<string> = Bag("a", 1);` holds `"a"` and `"1"`. Without the
+target each argument is an equation again, and `Bag("a", 1)` is an error in
+either order.
 
 The expected type reaches into nested constructions, but only through
 parameters it already fixes:

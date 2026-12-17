@@ -1,4 +1,5 @@
 //! Nominal variant construction, pattern bindings, and optional fallback.
+use super::expected::Expected;
 use super::generics::Inference;
 use super::stmt::strip_grouping;
 use super::{Block, Checker, Expr, ExprKind, Stmt, StmtKind};
@@ -59,7 +60,7 @@ impl Checker<'_, '_> {
         explicit: Option<Vec<Ty>>,
         name: &ast::Name,
         args: &[ast::Argument],
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         let decl = self.reg.enums[id.0].clone();
@@ -83,10 +84,14 @@ impl Checker<'_, '_> {
             );
             return Self::poisoned(span);
         }
-        let context = explicit.or_else(|| match expected {
-            Some(Ty::Variant(other, args)) if *other == id => Some(args.clone()),
+        let outer = match expected.ty() {
+            Some(Ty::Variant(other, args)) if *other == id => Some(args),
             _ => None,
-        });
+        };
+        // A hint is kept apart (#1553): the payload decides first, the hint
+        // what the payload leaves open (`Maybe.none`).
+        let hinted = outer.filter(|_| explicit.is_none() && matches!(expected, Expected::Hint(_)));
+        let context = explicit.or_else(|| outer.filter(|_| hinted.is_none()).cloned());
         let mut inference = Inference {
             object: decl.name.clone(),
             params: decl.params.clone(),
@@ -117,14 +122,25 @@ impl Checker<'_, '_> {
                 .filter(|(_, binding)| binding.is_none())
                 .map(|(param, _)| *param)
                 .collect();
-            let hint = (!target.mentions(&unresolved)).then_some(&target);
-            let value = self.value(&arg.value, hint);
+            let soft = hinted.map(|types| {
+                let env: Vec<_> = decl.params.iter().copied().zip(types.iter().cloned()).collect();
+                target.subst(&env)
+            });
+            let boundary = match &soft {
+                _ if !target.mentions(&unresolved) => Expected::Required(&target),
+                Some(soft) => Expected::Hint(soft),
+                None => Expected::Free,
+            };
+            let value = self.value(&arg.value, boundary);
             self.unify(&mut inference, pattern, &Self::ty_of(&value).taken());
             values.push(value);
         }
         if let Some(message) = inference.conflict {
             self.error(span, message);
             return Self::poisoned(span);
+        }
+        for (slot, ty) in inference.bindings.iter_mut().zip(hinted.into_iter().flatten()) {
+            slot.get_or_insert_with(|| ty.clone());
         }
         // `void` stands only for an object's result (#1295): a variant's
         // parameter is not inferred from a void future or action.
@@ -173,7 +189,7 @@ impl Checker<'_, '_> {
         id: EnumId,
         types: Vec<Ty>,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         let decl = self.reg.enums[id.0].clone();
@@ -312,7 +328,7 @@ impl Checker<'_, '_> {
     /// call actions and throw, but not await: the decision tree has no
     /// suspension points.
     pub(super) fn case_guard(&mut self, condition: &ast::Expr, bindings: &[Stmt]) -> Block {
-        let value = self.value(condition, Some(&Ty::Bool));
+        let value = self.value(condition, Expected::Required(&Ty::Bool));
         self.expect(&value, &Ty::Bool, condition.span, "Guard");
         if let Some(at) = crate::analysis::thir::first_in(&value, &|expr| matches!(expr.kind, ExprKind::Await(_))) {
             self.error(at, "Guards cannot await; await before the match");
@@ -507,7 +523,7 @@ impl Checker<'_, '_> {
             self.error(span, "Float patterns are not supported; compare in the case body");
             return pat(PatKind::Error);
         }
-        let value = self.value(pattern, Some(ty));
+        let value = self.value(pattern, Expected::Required(ty));
         let found = Self::ty_of(&value);
         if ty.is_error() || found.is_error() {
             return pat(PatKind::Error);
@@ -1113,12 +1129,12 @@ impl Checker<'_, '_> {
         &mut self,
         source: &ast::Expr,
         fallback: &ast::Expr,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let optional_expected = expected.map(|t| Ty::Variant(EnumId(0), vec![t.clone()]));
+        let optional_expected = expected.ty().map(|t| Ty::Variant(EnumId(0), vec![t.clone()]));
         self.open_try = matches!(strip_grouping(source).kind, ast::ExprKind::TryMark { force: false, .. });
-        let mut value = self.value(source, optional_expected.as_ref());
+        let mut value = self.value(source, expected.with(optional_expected.as_ref()));
         self.open_try = false;
         let Ty::Variant(id, mut args) = Self::ty_of(&value) else {
             // A source that already failed has its error; the fallback adds none (#1439).
@@ -1160,7 +1176,7 @@ impl Checker<'_, '_> {
         let other = match settled {
             Some(other) => other,
             None => {
-                let other = self.value(fallback, Some(&args[0]));
+                let other = self.value(fallback, Expected::Required(&args[0]));
                 self.coerce(other, &args[0], fallback.span, "Fallback")
             }
         };

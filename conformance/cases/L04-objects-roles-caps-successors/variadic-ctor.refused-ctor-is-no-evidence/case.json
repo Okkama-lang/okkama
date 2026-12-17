@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.variadic-ctor.refused-ctor-is-no-evidence",
+  "title": "a constructor that refuses the call gives no type to another",
+  "purpose": "Either(item is T, flag is bool) does not take (\"a\", 1), so it does not make T string for Either(items is ...T), whose own arguments contradict each other (#1556).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "GEN.INFERENCE",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 16
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1556",
+    "expected_basis": "Book 25.2: the arguments are the evidence for the constructor that takes them."
+  },
+  "status": "mandatory",
+  "control_of": "L04.variadic-ctor.refused-ctor-is-no-evidence.control"
+}

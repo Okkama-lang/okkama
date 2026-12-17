@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.variadic.string-tail-checks-the-block",
+  "title": "a ...string tail does not excuse a wrong accumulator",
+  "purpose": "The initial value types the accumulator, so a block that gives a string instead of an int is rejected although the tail could convert either (#1553).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.VARIADIC",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1553",
+    "expected_basis": "Book, reduce: the accumulator keeps one exact type, supplied by a direct declared target or the initial value; a ...string tail is not a declared target of the computation."
+  },
+  "status": "mandatory",
+  "control_of": "L03.variadic.string-tail-checks-the-block.control"
+}

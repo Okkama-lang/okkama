@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.variadic.string-tail-fills-what-is-missing",
+  "title": "a ...string tail gives string to an expression with no type of its own",
+  "purpose": "An expression that does not say its type (Maybe.none, find over an untyped empty source, an initial value that never arrives) takes string from a ...string tail, at any depth of Maybe and try (#1553).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.VARIADIC",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "none\nempty\ntry!\ntry?\nsome\ncaught\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1553",
+    "expected_basis": "Book 18.4 with the inference rules of generic variants: the expected type supplies what the expression leaves open."
+  },
+  "status": "mandatory"
+}
