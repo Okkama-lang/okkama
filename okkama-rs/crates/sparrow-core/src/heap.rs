@@ -812,11 +812,26 @@ pub struct Heap {
 /// index reached. Indexing near it walks from there, so `size()` in a loop
 /// and slicing one code point after another are linear, not quadratic.
 /// Strings are immutable and freed only by a collection, which clears it.
-#[derive(Debug, Default)]
+/// The longest unused gives its place away, a short one before a long one, so
+/// a text a program keeps coming back to stays while it measures other strings
+/// in between (#1564).
+#[derive(Debug)]
 struct Positions {
     entries: [Position; 4],
-    next: usize,
+    /// The entries' numbers, the last used first.
+    recent: [u8; 4],
+    /// Whether an entry is free or has a string of at most [`SHORT_BYTES`].
+    short: [bool; 4],
 }
+
+impl Default for Positions {
+    fn default() -> Self {
+        Self { entries: Default::default(), recent: [0, 1, 2, 3], short: [true; 4] }
+    }
+}
+
+/// A string of at most this many bytes is short: to walk it again is cheap.
+const SHORT_BYTES: usize = 64;
 
 #[derive(Debug, Default, Clone, Copy)]
 struct Position {
@@ -827,17 +842,25 @@ struct Position {
 }
 
 impl Positions {
-    fn entry(&mut self, string: Word) -> &mut Position {
-        let at = match self.entries.iter().position(|entry| entry.string == string) {
-            Some(at) => at,
-            None => {
-                let at = self.next;
-                self.next = (self.next + 1) % self.entries.len();
-                self.entries[at] = Position { string, ..Position::default() };
-                at
-            }
-        };
-        &mut self.entries[at]
+    /// The count of `string` when it is the last one used.
+    #[inline]
+    fn last_count(&self, string: Word) -> Option<usize> {
+        let last = &self.entries[usize::from(self.recent[0])];
+        if last.string == string { last.count } else { None }
+    }
+
+    fn entry(&mut self, string: Word, short: bool) -> &mut Position {
+        let rank = self.recent.iter().position(|&at| self.entries[usize::from(at)].string == string);
+        let rank = rank.unwrap_or_else(|| {
+            let spare = self.recent.iter().rposition(|&at| self.short[usize::from(at)]);
+            let rank = spare.unwrap_or(self.recent.len() - 1);
+            let at = usize::from(self.recent[rank]);
+            self.entries[at] = Position { string, ..Position::default() };
+            self.short[at] = short;
+            rank
+        });
+        self.recent[..=rank].rotate_right(1);
+        &mut self.entries[usize::from(self.recent[0])]
     }
 }
 
@@ -1795,11 +1818,15 @@ impl Heap {
         if self.is_ascii_text(string) {
             return self.text(string).len();
         }
-        if let Some(count) = self.positions.entry(string).count {
+        if let Some(count) = self.positions.last_count(string) {
+            return count;
+        }
+        let short = self.text(string).len() <= SHORT_BYTES;
+        if let Some(count) = self.positions.entry(string, short).count {
             return count;
         }
         let count = self.text(string).chars().count();
-        self.positions.entry(string).count = Some(count);
+        self.positions.entry(string, short).count = Some(count);
         count
     }
 
@@ -1807,16 +1834,20 @@ impl Heap {
     /// `string`, walking from the nearest of the start, the end and the last
     /// position reached.
     pub fn char_offset(&mut self, string: Word, index: usize) -> usize {
-        if self.is_ascii_text(string) {
+        if index == 0 || self.is_ascii_text(string) {
             return index;
         }
         let count = self.char_count(string);
+        // The ends are known: asking for them leaves the remembered position where it is (#1564).
+        if index >= count {
+            return self.text(string).len();
+        }
         let text: &str = {
             let (first, length) = self.text_bytes(string);
             // SAFETY: as in `text`; the string outlives this call.
             unsafe { std::str::from_utf8_unchecked(std::slice::from_raw_parts(first, length)) }
         };
-        let entry = self.positions.entry(string);
+        let entry = self.positions.entry(string, text.len() <= SHORT_BYTES);
         let (mut char, mut byte) = [(0, 0), (count, text.len()), (entry.char, entry.byte)]
             .into_iter()
             .min_by_key(|(char, _)| char.abs_diff(index))
@@ -5171,7 +5202,9 @@ mod tests {
     #[test]
     fn code_point_positions_match_a_plain_count() {
         let mut heap = Heap::new(layouts());
-        let texts = ["ascii only text", "жёлтый 😀 e\u{301} 中文 ok", "😀😀😀", ""];
+        // Six strings for four places, the last two of them long.
+        let (long, longer) = ("жёлтый 😀 ok ".repeat(9), "中文 e\u{301} ".repeat(40));
+        let texts = ["ascii only text", "жёлтый 😀 e\u{301} 中文 ok", "😀😀😀", "", &long, &longer];
         let words: Vec<Word> = texts.iter().map(|text| heap.allocate_text(text)).collect();
         let mut state: u64 = 7;
         for round in 0..2000 {
@@ -5187,6 +5220,28 @@ mod tests {
                 heap.collect(|visit| words.iter().for_each(|&word| visit(word, Repr::Ref)));
             }
         }
+    }
+
+    /// #1564: the place reached in a long text is kept while a program asks for its ends, works on two other long
+    /// texts and on any number of short strings, so a walk over it is linear.
+    #[test]
+    fn the_place_in_a_text_outlives_its_ends_and_other_strings() {
+        let mut heap = Heap::new(layouts());
+        let text = heap.allocate_text(&"ключ=знч ".repeat(100));
+        let count = heap.char_count(text);
+        assert_eq!(heap.char_offset(text, 450), 800);
+        assert_eq!(heap.char_offset(text, 0), 0);
+        assert_eq!(heap.char_offset(text, count), 1600);
+        for length in 100..102 {
+            let other = heap.allocate_text(&"ж".repeat(length));
+            assert_eq!(heap.char_offset(other, 50), 100);
+        }
+        for length in 1..=SHORT_BYTES / 2 {
+            let short = heap.allocate_text(&"ж".repeat(length));
+            assert_eq!((heap.char_count(short), heap.char_offset(short, length - 1)), (length, 2 * (length - 1)));
+        }
+        let place = heap.positions.entries.iter().find(|entry| entry.string == text).expect("the text is remembered");
+        assert_eq!((place.count, place.char, place.byte), (Some(count), 450, 800));
     }
 }
 

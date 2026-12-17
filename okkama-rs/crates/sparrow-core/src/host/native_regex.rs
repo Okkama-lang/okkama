@@ -7,8 +7,12 @@ use okkama_runtime_core::regex_dialect::{CompileFailure, Compiled, Matcher, iden
 use okkama_runtime_abi::{Native, NativeFailure};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
+pub(crate) mod cell;
 mod machine;
+use cell::Origin;
 use machine::{Machine, Place, UNSET};
+
+use crate::word::{Repr, Word};
 
 fn failure(domain: &str, code: &str, native: Native, message: &str) -> ProviderError {
     ProviderError::Native(NativeFailure {
@@ -458,32 +462,99 @@ fn literal_replaced(program: &Program, text: &str, pieces: &[Result<String, usiz
     })
 }
 
-/// Capture spans of one search: (start, end) per group, -1 when unmatched.
-type Spans = Rc<[(i64, i64)]>;
 /// A parsed replacement template: (failed, error offset, literal/group tokens).
 type PreparedTemplate = Rc<(i64, i64, Vec<String>)>;
 
-#[derive(Debug)]
-pub(crate) struct Query {
-    /// What the search found when the query was made, or why there was none to make.
-    found: Result<Option<Rc<Match>>, Refusal>,
-}
-
 /// Why a query has no answer.
 #[derive(Clone, Copy, Debug)]
-enum Refusal {
+pub(crate) enum Refusal {
     Pattern,
     PatternLimit,
     Range,
 }
 
-/// The bounds of a match and of its groups: in bytes, and in scalars, the offsets a program sees.
-#[derive(Debug)]
-pub(crate) struct Match {
-    program: Rc<Program>,
-    bytes: Spans,
-    /// The same spans as `bytes` for an ASCII text.
-    spans: Spans,
+/// The room of one search, kept for the next: the bounds of the groups, then those of the whole match in bytes and in
+/// scalars.
+#[derive(Debug, Default)]
+pub(crate) struct Room {
+    slots: Vec<usize>,
+    bytes: Vec<i64>,
+    scalars: Vec<i64>,
+}
+
+/// Why a cell does not answer a native by itself.
+pub(crate) enum Unread {
+    /// The cell was never assigned.
+    Unassigned,
+    Refused(Refusal),
+    NoMatch,
+    MissingGroup,
+    UnmatchedGroup,
+    /// The answer takes the names of the groups, which the host has.
+    Names,
+}
+
+/// Whether [`read`] serves `native`.
+#[inline]
+pub(crate) fn reads(native: Native) -> bool {
+    matches!(
+        native,
+        Native::RegexRegexQueryFound
+            | Native::RegexRegexQueryMatch
+            | Native::RegexRegexQueryGroup
+            | Native::RegexRegexQueryText
+            | Native::RegexRegexMatchCaptureCount
+            | Native::RegexRegexMatchCaptureName
+            | Native::RegexRegexMatchCaptureIndex
+            | Native::RegexRegexMatchCaptureStart
+            | Native::RegexRegexMatchCaptureEnd
+            | Native::RegexRegexMatchCaptureText
+    )
+}
+
+/// What `native` reads out of a query or a match (#1561): no host, no search. `index` is the group it asks for, and
+/// `origin` the text of the search.
+pub(crate) fn read(
+    heap: &mut crate::heap::Heap,
+    native: Native,
+    cell: Word,
+    index: Option<i64>,
+    origin: Option<Word>,
+) -> Result<(Word, Repr), Unread> {
+    let found = cell::outcome(heap, cell).ok_or(Unread::Unassigned)?.map_err(Unread::Refused)?;
+    if native == Native::RegexRegexQueryFound {
+        return Ok((u64::from(found.is_some()), Repr::Raw));
+    }
+    let index = index.and_then(|index| usize::try_from(index).ok()).ok_or(Unread::MissingGroup);
+    if native == Native::RegexRegexQueryGroup {
+        let index = index?;
+        let bounds = found.and_then(|found| found.bytes(heap, index));
+        return Ok((u64::from(bounds.is_some_and(|bounds| bounds.0 >= 0)), Repr::Raw));
+    }
+    let found = found.ok_or(Unread::NoMatch)?;
+    match native {
+        Native::RegexRegexQueryMatch => return Ok((cell, Repr::Ref)),
+        Native::RegexRegexMatchCaptureCount => return Ok((heap.int(found.groups() as i64), Repr::Int)),
+        Native::RegexRegexMatchCaptureIndex => return Err(Unread::Names),
+        _ => {}
+    }
+    let index = index?;
+    let bounds = found.scalars(heap, index).ok_or(Unread::MissingGroup)?;
+    match native {
+        Native::RegexRegexMatchCaptureStart => Ok((heap.int(bounds.0), Repr::Int)),
+        Native::RegexRegexMatchCaptureEnd => Ok((heap.int(bounds.1), Repr::Int)),
+        Native::RegexRegexMatchCaptureName if index == 0 || !found.named() => Ok((heap.allocate_text(""), Repr::Ref)),
+        Native::RegexRegexMatchCaptureName => Err(Unread::Names),
+        _ => {
+            let origin = origin.ok_or(Unread::UnmatchedGroup)?;
+            let (start, end) = found.bytes(heap, index).ok_or(Unread::MissingGroup)?;
+            let part = usize::try_from(start).ok().zip(usize::try_from(end).ok());
+            // Another text than that of the search has other bytes there.
+            let part = part.filter(|(start, end)| heap.text(origin).get(*start..*end).is_some());
+            let (start, end) = part.ok_or(Unread::UnmatchedGroup)?;
+            Ok((heap.substring(origin, start, end), Repr::Ref))
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -508,6 +579,11 @@ fn refused(native: Native, refusal: Refusal) -> ProviderError {
         Refusal::PatternLimit => failure(DOMAIN, "resource_exhausted", native, "Regex resource limit exceeded"),
         Refusal::Range => failure(DOMAIN, "unexpected", native, "Regex provider failed"),
     }
+}
+
+/// The slot of a word the engine already holds: a cell, or an answer of [`read`].
+fn query(cell: Word) -> Slot {
+    Slot { bits: cell, tag: OBJECT }
 }
 
 /// The part of a text a search takes for the whole text, and the place in it the search begins at, in scalars.
@@ -605,8 +681,6 @@ fn escape(origin: &str) -> String {
 #[derive(Debug, Clone)]
 pub(crate) enum RegexHandle {
     Pattern(Rc<State>),
-    Query(Rc<Query>),
-    Match(Rc<Match>),
     Replacement(Rc<Replacement>),
     Substitution(Rc<Substitution>),
 }
@@ -614,76 +688,120 @@ pub(crate) fn handles(native: Native) -> bool {
     native.symbol().starts_with("runtime/regex@1::")
 }
 impl Heap {
-    /// Searches `origin` in `window` for the pattern's first match at `place`.
-    fn regex_find(
-        &mut self,
-        pattern: &State,
-        origin: Slot,
-        window: Window,
-        place: Place,
-    ) -> Result<Result<Option<Rc<Match>>, Refusal>, Error> {
-        let prepared = pattern.prepare();
-        let Some(program) = &prepared.program else {
-            return Ok(Err(if prepared.status == 2 { Refusal::PatternLimit } else { Refusal::Pattern }));
+    /// The query for the first match of `pattern` at `place` in a `window` of `origin`.
+    fn regex_find(&mut self, pattern: Slot, origin: Slot, window: Option<Window>, place: Place) -> Result<Slot, ProviderError> {
+        let RegexHandle::Pattern(state) = self.regex(pattern)? else {
+            return Err(Error("wrong native regex handle kind".into()).into());
+        };
+        let prepared = state.prepare();
+        let names = Origin {
+            pattern: self.handle_object(pattern.bits),
+            flags: 0,
+            named: prepared.program.as_ref().is_some_and(|program| !program.group_names.is_empty()),
         };
         self.text(origin)?;
         let heap = self.core_mut();
-        if window.start > window.from || window.from > window.end || window.end > heap.char_count(origin.bits) {
-            return Ok(Err(Refusal::Range));
-        }
+        let Some(program) = &prepared.program else {
+            let refusal = if prepared.status == 2 { Refusal::PatternLimit } else { Refusal::Pattern };
+            return Ok(query(cell::allocate(heap, names, Err(refusal))));
+        };
+        let length = heap.char_count(origin.bits);
+        let Some(window) = window.filter(|it| it.start <= it.from && it.from <= it.end && it.end <= length) else {
+            return Ok(query(cell::allocate(heap, names, Err(Refusal::Range))));
+        };
         let end = heap.char_offset(origin.bits, window.end);
         let start = heap.char_offset(origin.bits, window.start);
         let from = heap.char_offset(origin.bits, window.from);
-        Ok(Ok(self.regex_search(program, origin, (start, end, from), window.from, place)))
+        Ok(self.regex_search(program, names, origin, (start, end, from), window.from, place))
     }
     /// The same over bytes: the part `start..end` of the text and the place `from` in it, which is scalar `scalars`.
     fn regex_search(
         &mut self,
-        program: &Rc<Program>,
+        program: &Program,
+        names: Origin,
         origin: Slot,
         (start, end, from): (usize, usize, usize),
         scalars: usize,
         place: Place,
-    ) -> Option<Rc<Match>> {
+    ) -> Slot {
+        let mut room = std::mem::take(&mut self.regex_room);
         let heap = self.core_mut();
-        let ascii = heap.is_ascii_text(origin.bits);
         let text = &heap.text(origin.bits).as_bytes()[start..end];
-        let mut slots = Vec::new();
-        let whole = program.machine.search(&program.rules, text, from - start, place, Some(&mut slots))?;
-        let groups = slots.as_chunks().0.iter().map(|&[start, end]| (start, end));
-        let set = |(first, last): (usize, usize)| first != UNSET && last != UNSET;
-        let bytes: Spans = std::iter::once(whole)
-            .chain(groups)
-            .map(|bounds| if set(bounds) { ((start + bounds.0) as i64, (start + bounds.1) as i64) } else { (-1, -1) })
-            .collect();
-        let spans = if ascii {
-            Rc::clone(&bytes)
-        } else {
-            let count = |part: &[u8]| part.iter().filter(|byte| **byte & 0xc0 != 0x80).count();
-            let first = scalars + count(&text[from - start..whole.0]);
-            let scalar = |at: usize| (first + count(&text[whole.0..at])) as i64;
-            std::iter::once(whole)
-                .chain(slots.as_chunks().0.iter().map(|&[start, end]| (start, end)))
-                .map(|bounds| if set(bounds) { (scalar(bounds.0), scalar(bounds.1)) } else { (-1, -1) })
-                .collect()
-        };
-        Some(Rc::new(Match { program: Rc::clone(program), bytes, spans }))
+        let found = program.machine.search(&program.rules, text, from - start, place, Some(&mut room.slots));
+        let found = found.map(|whole| {
+            // A group took part when it has both bounds.
+            let groups = room.slots.as_chunks().0.iter().map(|&[first, last]| (first, last));
+            let bounds = std::iter::once(whole).chain(groups);
+            let set = |(first, last): (usize, usize)| first != UNSET && last != UNSET;
+            room.bytes.clear();
+            for each in bounds.clone() {
+                let placed = |at: usize| (start + at) as i64;
+                room.bytes.extend(if set(each) { [placed(each.0), placed(each.1)] } else { [-1, -1] });
+            }
+            room.scalars.clear();
+            if !heap.is_ascii_text(origin.bits) {
+                let count = |part: &[u8]| part.iter().filter(|byte| **byte & 0xc0 != 0x80).count();
+                let first = scalars + count(&text[from - start..whole.0]);
+                let placed = |at: usize| (first + count(&text[whole.0..at])) as i64;
+                for each in bounds {
+                    room.scalars.extend(if set(each) { [placed(each.0), placed(each.1)] } else { [-1, -1] });
+                }
+            }
+            cell::Bounds { bytes: &room.bytes, scalars: &room.scalars }
+        });
+        let cell = cell::allocate(heap, names, Ok(found));
+        self.regex_room = room;
+        query(cell)
     }
     /// The program of a literal's pattern and flags.
     fn regex_literal(&self, native: Native, pattern: Slot, flags: Slot) -> Result<Rc<Program>, ProviderError> {
         let flags = self.int64(flags)?.ok_or_else(|| invalid_input(native, "Unknown regex flag"))?;
         literal_program(pattern.bits, self.text(pattern)?, flags).map_err(|refusal| refused(native, refusal))
     }
-    /// The text of a group of `found`; `origin` is the text of the search.
-    fn regex_group_text(&mut self, native: Native, found: &Match, index: usize, origin: Slot) -> Result<Slot, ProviderError> {
-        let (start, end) = found.bytes[index];
-        // Another text than that of the search has other bytes there.
-        let text = self.text(origin)?;
-        let part = usize::try_from(start).ok().zip(usize::try_from(end).ok());
-        let Some((start, end)) = part.filter(|(start, end)| text.get(*start..*end).is_some()) else {
-            return Err(failure(DOMAIN, "not_found", native, "Unmatched regex capture"));
+    /// The pattern of a match, for the names of its groups.
+    fn regex_names(&self, native: Native, cell: Word) -> Result<Rc<Program>, ProviderError> {
+        let heap = self.core();
+        let Some(Ok(Some(found))) = cell::outcome(heap, cell) else {
+            return Err(Error("expected a regex match".into()).into());
         };
-        Ok(Slot { bits: self.core_mut().substring(origin.bits, start, end), tag: STR })
+        let names = found.origin(heap);
+        if crate::heap::kind(heap.header_of(names.pattern)) == crate::heap::STRING {
+            return literal_program(names.pattern, heap.text(names.pattern), names.flags).map_err(|refusal| refused(native, refusal));
+        }
+        match self.regex(Slot { bits: heap.field(names.pattern, 0), tag: HANDLE })? {
+            RegexHandle::Pattern(state) => state.prepare().program.clone().ok_or_else(|| refused(native, Refusal::Pattern)),
+            _ => Err(Error("wrong native regex handle kind".into()).into()),
+        }
+    }
+    /// The natives of a query and of a match, with their failures and the names of groups; [`read`] does the rest.
+    fn regex_read(&mut self, native: Native, args: &[Slot]) -> Result<Slot, ProviderError> {
+        let named = native == Native::RegexRegexMatchCaptureIndex;
+        let index = match args.get(1) {
+            Some(index) if !named => self.int64(*index)?,
+            _ => None,
+        };
+        let failed = |code: &str, text: &str| failure(DOMAIN, code, native, text);
+        match read(self.core_mut(), native, args[0].bits, index, args.get(2).map(|origin| origin.bits)) {
+            Ok((word, _)) => Ok(query(word)),
+            Err(Unread::Unassigned) => Err(Error("expected native regex handle".into()).into()),
+            Err(Unread::Refused(refusal)) => Err(refused(native, refusal)),
+            Err(Unread::NoMatch) if native == Native::RegexRegexQueryMatch => Err(failed("not_found", "No regex match")),
+            Err(Unread::NoMatch | Unread::UnmatchedGroup) => Err(failed("not_found", "Unmatched regex capture")),
+            Err(Unread::MissingGroup) if native == Native::RegexRegexQueryText && index.is_some_and(|index| index >= 0) => {
+                Err(failed("not_found", "Unmatched regex capture"))
+            }
+            Err(Unread::MissingGroup) => Err(invalid_input(native, "Missing regex capture")),
+            Err(Unread::Names) => {
+                let program = self.regex_names(native, args[0].bits)?;
+                if named {
+                    let index = program.group_names.get(self.text(args[1])?).map_or(-1, |index| *index as i64);
+                    return Ok(Slot::small(index));
+                }
+                let index = index.and_then(|index| usize::try_from(index).ok());
+                let name = program.group_names.iter().find(|(_, at)| Some(**at) == index);
+                Ok(self.allocate_text(name.map_or("", |(name, _)| name.as_str()).into())?)
+            }
+        }
     }
     /// A scalar offset of a program: `None` for one no text can have.
     fn regex_offset(&self, value: Slot) -> Result<Option<usize>, Error> {
@@ -805,8 +923,9 @@ impl Heap {
             Native::RegexRegexLiteralQuery => {
                 let program = self.regex_literal(native, args[0], args[1])?;
                 let length = self.text(args[2])?.len();
-                let found = Ok(self.regex_search(&program, args[2], (0, length, 0), 0, Place::Anywhere));
-                Ok(self.regex_new(RegexHandle::Query(Rc::new(Query { found })))?)
+                let flags = self.int64(args[1])?.unwrap_or(0);
+                let names = Origin { pattern: args[0].bits, flags, named: !program.group_names.is_empty() };
+                Ok(self.regex_search(&program, names, args[2], (0, length, 0), 0, Place::Anywhere))
             }
             Native::RegexRegexLiteralReplaced => {
                 let program = self.regex_literal(native, args[0], args[1])?;
@@ -819,26 +938,8 @@ impl Heap {
                     None => Ok(args[4]),
                 }
             }
-            Native::RegexRegexQueryGroup | Native::RegexRegexQueryText => {
-                let RegexHandle::Query(query) = self.regex(args[0])? else {
-                    return Err(kind().into());
-                };
-                let found = query.found.as_ref().map_err(|refusal| refused(native, *refusal))?;
-                let index = self.regex_offset(args[1])?.ok_or_else(|| invalid("Missing regex capture"))?;
-                let group = found.as_ref().filter(|found| found.bytes.get(index).is_some_and(|bounds| bounds.0 >= 0));
-                if native == Native::RegexRegexQueryGroup {
-                    return Ok(Slot::boolean(group.is_some()));
-                }
-                match group {
-                    Some(found) => self.regex_group_text(native, found, index, args[2]),
-                    None => Err(failure(DOMAIN, "not_found", native, "Unmatched regex capture")),
-                }
-            }
             // A query takes its range for the whole text; `regex_query_continue` goes on in it from a position.
             Native::RegexRegexQueryCreate | Native::RegexRegexQueryContinue => {
-                let RegexHandle::Pattern(pattern) = self.regex(args[0])? else {
-                    return Err(kind().into());
-                };
                 let (place, from) = if native == Native::RegexRegexQueryContinue {
                     (Place::Anywhere, args[4])
                 } else {
@@ -850,73 +951,13 @@ impl Heap {
                     };
                     (place, args[2])
                 };
-                let window = (self.regex_offset(args[2])?, self.regex_offset(args[3])?, self.regex_offset(from)?);
-                let found = match window {
-                    (Some(start), Some(end), Some(from)) => {
-                        self.regex_find(&pattern, args[1], Window { start, end, from }, place)?
-                    }
-                    _ => Err(Refusal::Range),
+                let window = match (self.regex_offset(args[2])?, self.regex_offset(args[3])?, self.regex_offset(from)?) {
+                    (Some(start), Some(end), Some(from)) => Some(Window { start, end, from }),
+                    _ => None,
                 };
-                Ok(self.regex_new(RegexHandle::Query(Rc::new(Query { found })))?)
+                self.regex_find(args[0], args[1], window, place)
             }
-            Native::RegexRegexQueryFound | Native::RegexRegexQueryMatch => {
-                let RegexHandle::Query(query) = self.regex(args[0])? else {
-                    return Err(kind().into());
-                };
-                let found = query.found.as_ref().map_err(|refusal| refused(native, *refusal))?;
-                if native == Native::RegexRegexQueryFound {
-                    return Ok(Slot::boolean(found.is_some()));
-                }
-                let Some(found) = found else {
-                    return Err(failure(DOMAIN, "not_found", native, "No regex match"));
-                };
-                Ok(self.regex_new(RegexHandle::Match(Rc::clone(found)))?)
-            }
-            Native::RegexRegexMatchCaptureCount
-            | Native::RegexRegexMatchCaptureName
-            | Native::RegexRegexMatchCaptureStart
-            | Native::RegexRegexMatchCaptureEnd
-            | Native::RegexRegexMatchCaptureText
-            | Native::RegexRegexMatchCaptureIndex => {
-                let RegexHandle::Match(found) = self.regex(args[0])? else {
-                    return Err(kind().into());
-                };
-                if native == Native::RegexRegexMatchCaptureCount {
-                    return Ok(Slot::small(found.spans.len() as i64 - 1));
-                }
-                if native == Native::RegexRegexMatchCaptureIndex {
-                    return Ok(Slot::small(
-                        found
-                            .program
-                            .group_names
-                            .get(self.text(args[1])?)
-                            .map_or(-1, |n| *n as i64),
-                    ));
-                }
-                let index = self
-                    .int64(args[1])?
-                    .and_then(|n| usize::try_from(n).ok())
-                    .filter(|n| *n < found.spans.len())
-                    .ok_or_else(|| invalid("Missing regex capture"))?;
-                if native == Native::RegexRegexMatchCaptureStart {
-                    return Ok(Slot::small(found.spans[index].0));
-                }
-                if native == Native::RegexRegexMatchCaptureEnd {
-                    return Ok(Slot::small(found.spans[index].1));
-                }
-                if native == Native::RegexRegexMatchCaptureText {
-                    return self.regex_group_text(native, &found, index, args[2]);
-                }
-                Ok(self.allocate_text(
-                    found
-                        .program
-                        .group_names
-                        .iter()
-                        .find(|(_, n)| **n == index)
-                        .map_or("", |(name, _)| name.as_str())
-                        .into(),
-                )?)
-            }
+            _ if reads(native) => self.regex_read(native, args),
             Native::RegexRegexReplacementState => {
                 let template = self.text(args[0])?.into();
                 Ok(

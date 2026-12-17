@@ -56,6 +56,8 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 - `Regex.all`, `parts`, `replaced` and `RegexMatches` find `^` once, at the beginning of the text, and not again after
   every match (#1560).
+- A walk over the matches of a long text that is not ASCII (`for text =~ m/…/g`, `RegexMatches`, `Regex.all`, `parts`)
+  takes time linear in the text. It was quadratic: 8,000 matches in a Russian text took 180 ms and take 2.5 (#1564).
 - `rat(n, d)` takes a `byte` computed in place: `rat(loop { last byte(2); }, 3)` (#1554).
 - `parts()` and `normalized()` of a path in the root whose name is `..` and a line break keep the two dots (#1557).
 
@@ -64,6 +66,9 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 - The releases are built with Rust 1.100.1 (LLVM 23). A build from source needs Rust 1.100; extensions still need only
   1.97 (#1172).
 - A conversion between `int` and `rat` takes 4 ns less, so programs with `rat` run 4 to 8% faster (#1172).
+- Regexes read their matches two to three times faster: a walk by `g` takes 290 ns a match instead of 600, a match with
+  one group 130 instead of 220. With named groups a walk is faster than Perl's, with numbered ones 1.8 times slower
+  (it was 4 times, #1561).
 - A collection under a very deep recursion (hundreds of thousands of calls) no longer costs several times more at some
   frame sizes: a program a million calls deep takes 180 ms instead of 330 (#1537).
 - `bench/micro/run.py --stacks 0,1360,2720` runs each cell at several stack depths (`SPARROW_CORE_STACK_SHIFT`) and marks

@@ -6,6 +6,13 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). #1546 (regexes)
 is in.
 
+## #1561, #1564 — matches of a regex without handles (2026-12-18; 0.11)
+
+`RegexQueryState` and `RegexMatchState` are cells of the core heap (`host/native_regex/cell.rs`); see decisions.md. 40,000
+matches, M2 Max, ms (before → after, Perl 5.42.2): numbered group 24 → 11.6 (6.2), named 24 → 12.8 (15.9), `\w+` × 80,000
+38 → 16.7 (9.5), `Regex.parts` 28 → 13.7 (1.4), one group by `=~` 9.0 → 5.4 (6.9). #1564: walks over a text that is not
+ASCII were quadratic. Left: a third of a walk is the calls of natives, about 12 ns each.
+
 ## #1537 — the walk of a deep stack asks for memory ahead (2026-12-17; 0.11)
 
 `Jit::frame_roots` prefetches eight frames up by the distance of the last two. `http2-receiving-bodies`, N = 10⁶, M2 Max: 330 → 180 ms
@@ -28,7 +35,7 @@ Done: the engine (`host/native_regex/machine.rs`, dialect in `regex_dialect.rs`)
 `analysis/check/regex/habits.rs` (habits of other languages). `Error.fix` and `ide::Diagnostic.fix` carry a replacement;
 `okkama lsp` gives it as a quick fix. Tests: `tests/regex_literals.rs`, `t/lang/regex.ok`, cases `gram.regex.*` and
 `regex.*`. The extension is 0.14.0 (grammar `#regexes`).
-Against Perl: six of eight programs are faster, one group is 1.5 times slower, a walk by `g` 4 times (#1561). The site
+Against Perl: seven of eight programs are faster, a walk by `g` with numbered groups is 1.8 times slower (#1561). The site
 (colours, a fix button) is #1563. Later: regexes in `case`, `text =~ pattern`, lookahead.
 
 ## #1558 — feature/1558 (2026-12-17; 0.11)
