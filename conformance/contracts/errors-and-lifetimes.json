@@ -393,7 +393,7 @@
       "id": "TEST.RUNNER",
       "title": "-t runs root-module tests (not main); exit 0 only when no test fails (a skipped test does not fail); failures are isolated per test",
       "scope": "tooling",
-      "scope_rationale": "OUT-01 (#1400): the -t runner, its report, exit codes, filters and seeds are a tool; where a test may stand is GRAM.TEST-BLOCK and fakes in test mode are ROLE.FAKES",
+      "scope_rationale": "OUT-01 (#1400): the -t runner, its report, exit codes, filters and seeds are a tool; where a test may stand is GRAM.TEST-BLOCK and fakes are ROLE.FAKES",
       "spec_refs": [
         "docs/agents/language.md#3.12",
         "docs/agents/language.md#8",

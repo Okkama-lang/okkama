@@ -812,13 +812,17 @@ model (`docs/security-model.md`).
 ## 17. How Sparrow runs it
 
 Sparrow has two engines over one runtime (heap, collector, failures, regions,
-natives, budgets), and a program prints the same on both. By default each
-function is compiled to machine code with Cranelift; the code is installed at
-the function's first call, and code generation may run ahead of it on a
-background thread. `SPARROW_CORE_INTERPRET=1` chooses the interpreter instead
-(for `run` and `test`); it is the only engine of the browser playground.
+natives, budgets), and a program prints the same on both. A run starts in the
+interpreter and compiles only what becomes hot: a function at its 50th call,
+and a loop at its 5,000th turn, when the running activation moves into machine
+code in the middle of the loop. An activation never moves back. Cranelift makes
+the machine code on a background thread while the interpreter goes on, so a
+short program does not wait for a compiler it does not need.
+`SPARROW_CORE_TIER=0` compiles every function at its first call instead, as
+runs with `--stats` do, and `SPARROW_CORE_INTERPRET=1` never compiles (both for
+`run` and `test`). The interpreter is the only engine of the browser playground.
 
-Under the JIT, registers live in machine registers or the frame according to
+In machine code, registers live in machine registers or the frame according to
 their types, and objects are allocated inline. The collector is precise and
 does not move objects; it finds pointers through stack maps at calls
 (safepoints), and the interpreter's roots are its registers. A failure travels

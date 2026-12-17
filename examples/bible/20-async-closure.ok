@@ -1,0 +1,50 @@
+module bible/async_closure v1.0.0;
+
+import "async/event" take Event;
+import "io/stdout" take Stdout;
+
+enum Busy is Error = (at(attempt is int));
+
+object Retry<T> {
+    has work is async (int) is T;
+    has attempts is int;
+
+    Retry(:work, :attempts);
+
+    async run(attempt is int = 1) is T {
+        try {
+            await work(attempt);
+        }
+        catch e is Busy {
+            throw e if attempt == attempts;
+            await self.run(attempt + 1);
+        };
+    }
+}
+
+async main() is int {
+    let out = Stdout();
+    let user = "ann";
+    let retry = Retry(
+        work: async (attempt is int) is string {
+            throw Busy.at(attempt) if attempt < 3;
+            user + " after " + attempt.string();
+        },
+        attempts: 3,
+    );
+    out.writeln(await retry.run());
+
+    let opened = Event();
+    let greet = async (name is string) is string {
+        out.writeln("waiting: " + name);
+        await opened.wait();
+        "hello, " + name;
+    };
+    let first = spawn greet("bob");
+    let second = greet("eve");
+    out.writeln("called twice");
+    opened.set();
+    out.writeln(await first);
+    out.writeln(await second);
+    0;
+}

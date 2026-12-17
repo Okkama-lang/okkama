@@ -4,7 +4,7 @@ use super::stmt::{ElsePart, literal_condition, strip_grouping};
 use super::{Checker, Kind, LoopCtx};
 use crate::analysis::thir::{
     ArithOp, ArrayPart, BinaryOp, BitOp, Catch, CatchAlt, CatchType, Coercion, CompareKind, CompareOp,
-    Constant, Expr, ExprKind, Match, MatchArm, NumericKind, Pat, PatKind, StmtKind, Try, UnaryOp,
+    Constant, Expr, ExprKind, Match, MatchArm, NumericKind, Pat, PatKind, Stmt, StmtKind, Try, UnaryOp,
 };
 use crate::analysis::ty::{EnumId, ParamId, RoleId, Ty};
 use crate::ir::IntValue;
@@ -146,6 +146,22 @@ impl Checker<'_, '_> {
                 right,
                 ..
             } => self.logical(*op, left, right, span),
+            // #1536: an ungrouped comparison on the left of a comparison is a chain.
+            ast::ExprKind::Binary { op, left, .. }
+                if op.ascends().is_some()
+                    && matches!(&left.kind, ast::ExprKind::Binary { op, .. } if op.ascends().is_some()) =>
+            {
+                let mut links = Vec::new();
+                let mut first = expr;
+                while let ast::ExprKind::Binary { op, op_span, left, right } = &first.kind
+                    && op.ascends().is_some()
+                {
+                    links.push(Link { op: *op, op_span: *op_span, right });
+                    first = left;
+                }
+                links.reverse();
+                self.comparison_chain(first.clone(), &links, span)
+            }
             ast::ExprKind::Binary {
                 op, left, right, ..
             } => {
@@ -250,10 +266,11 @@ impl Checker<'_, '_> {
             ast::ExprKind::Await { value } => self.await_expr(value, want, span),
             ast::ExprKind::Spawn { call } => self.spawn(call, span),
             ast::ExprKind::AnonymousAction {
+                is_async,
                 params,
                 result,
                 body,
-            } => self.closure(params, result, body, span),
+            } => self.closure(*is_async, params, result, body, span),
             ast::ExprKind::StreamWrite { sink, source, .. } => {
                 self.stream_write(sink, source, span)
             }
@@ -479,6 +496,56 @@ impl Checker<'_, '_> {
         );
         expr.diverges = diverges;
         expr
+    }
+
+    /// #1536: `a < b < c` is `a < b && b < c` with `b` evaluated once. An operand that two comparisons read is a local
+    /// of the chain unless it is a name or a literal; the operand before it is then a local too, to keep the order.
+    fn comparison_chain(&mut self, mut left: ast::Expr, links: &[Link], span: Span) -> Expr {
+        let compare = |link: &Link, left: ast::Expr, right: ast::Expr| ast::Expr {
+            span: left.span.to(right.span),
+            kind: ast::ExprKind::Binary {
+                op: link.op,
+                op_span: link.op_span,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+        };
+        let (link, rest) = links.split_first().expect("a chain has a comparison");
+        let mut right = link.right.clone();
+        if rest.is_empty() {
+            return self.value(&compare(link, left, right), None);
+        }
+        let mut stmts = Vec::new();
+        let bound = !repeatable(&right);
+        if bound {
+            self.push_scope();
+            for operand in [&mut left, &mut right] {
+                if repeatable(operand) {
+                    continue;
+                }
+                let value = self.value(operand, None);
+                let name = ast::Name { text: format!("$chain{}", self.locals.len()), span: operand.span };
+                let local = self.declare(&name, Self::ty_of(&value), false);
+                stmts.push(Stmt { kind: StmtKind::Let { local, value, once: false }, span: operand.span });
+                *operand = ast::Expr { span: operand.span, kind: ast::ExprKind::Name(name) };
+            }
+        }
+        let first = self.value(&compare(link, left, right.clone()), None);
+        // One report for an operand: the next comparison would repeat it.
+        let result = if first.diverges || Self::ty_of(&first).taken().is_error() {
+            first
+        } else {
+            let next = self.comparison_chain(right, rest, span);
+            let kind = ExprKind::Logical { and: true, left: Box::new(first), right: Box::new(next) };
+            Self::typed(kind, Ty::Bool, span)
+        };
+        if !bound {
+            return result;
+        }
+        self.pop_scope();
+        let ty = Self::ty_of(&result);
+        stmts.push(Stmt { kind: StmtKind::Expr(result), span });
+        Self::typed(ExprKind::Block(crate::analysis::thir::Block { stmts, span }), ty, span)
     }
 
     /// Бинарный оператор над проверенными операндами. Разные числовые
@@ -2089,7 +2156,7 @@ pub(super) fn float_value(literal: &crate::syntax::token::FloatLiteral) -> Optio
 
 /// Первый тип, не пересекающий границу процесса-воркера (§18.1, Библия
 /// 21.5.1). Пересекают только значения, которые кодирует формат передачи
-/// OKW2 (`sparrow-core/src/worker.rs`): `int`, `float`, `string`, `char`,
+/// OKW3 (`sparrow-core/src/worker_wire.rs`): `int`, `float`, `string`, `char`,
 /// `byte`, `bool` и массивы и словари из них. `rat` неизменяем, но формат
 /// его не кодирует, поэтому он тоже не пересекает границу (#987).
 fn untransferable(ty: &Ty) -> Option<Ty> {
@@ -2162,5 +2229,25 @@ pub(super) fn equality_kind(ty: &Ty) -> Option<CompareKind> {
         | Ty::Action(_)
         | Ty::Never => Some(CompareKind::Value),
         _ => None,
+    }
+}
+
+/// One comparison of a chain (#1536): its operator and the operand on its right.
+struct Link<'a> {
+    op: ast::BinaryOp,
+    op_span: Span,
+    right: &'a ast::Expr,
+}
+
+/// A name or a literal: two comparisons of a chain may both read it (#1536).
+fn repeatable(expr: &ast::Expr) -> bool {
+    match &expr.kind {
+        ast::ExprKind::Name(_) | ast::ExprKind::SelfValue => true,
+        ast::ExprKind::Literal(literal) => !matches!(literal, ast::Literal::String(_)),
+        ast::ExprKind::Unary { op: ast::UnaryOp::Negate, operand, .. } => {
+            matches!(operand.kind, ast::ExprKind::Literal(_))
+        }
+        ast::ExprKind::Grouping(inner) => repeatable(inner),
+        _ => false,
     }
 }

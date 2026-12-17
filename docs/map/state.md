@@ -1,6 +1,100 @@
 # State (update at the end of every task)
 
-## Release 0.8.3 (2026-12-16) — release/083
+## Release 0.10.0 — release/0100 (2026-12-17; cut from develop af36b75e4)
+
+0.8.4 is skipped (owner): release/084 stays in reserve, its fixes #1522, #1538, #1540, #1542 are in develop. Done here:
+version, CHANGELOG, the books, the micro A/B against v0.8.3 in Linux (two cells +23%: the stack depth, not the code,
+#1549). PR #1548 into `main`; left: its checks and the Fuzz run, the release report, the merge and the tag (the owner's
+go-ahead is given). After it: image, `main` into develop, develop becomes 0.11.0-dev. The calendar of the next releases is
+in LLM-GUIDE §10.
+
+## #1453 — merged af36b75e4 (2026-12-17; 0.9)
+
+Removed `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` with their code in
+`jit.rs`, `jit/background.rs` and `code_memory.rs` (`Meter` became `Committed`) and their tests (`jit/batch_tests.rs`).
+`bench/jit-pages/pages.py` prints one row per program and has no `--batch`.
+
+## #1500 — feature/1500 (2026-12-16; base develop, 0.9)
+
+New crate `okkama-build-info`: its build.rs records commit, tree, profile, PGO and rustc; `okkama`, `sparrow` and `blade`
+print them by `--version`, the version alone by `-v`. `okkama --version` adds the std digest (okkama-cli/src/version.rs).
+packages.yml checks the three binaries of every package against the commit.
+
+## #1450 — merged af2b86d2f (2026-12-16; 0.9)
+
+Faster checks, the owner's four points: `differ.py` fails on a timeout and asks the listed servers once; the cargo
+profile `checked` for conformance, the corpora, GC stress and the Wave's compiler and CLI tests; no separate debug part
+in the Wave; the gate in three parallel parts (`gate.sh --part`). Note: okkama-docs/docs/design/ci-1450.md.
+
+## #1510 — merged 0f9391b8d (2026-12-16; 0.9)
+
+A transaction mode on `SqliteAcquiring` and `SqliteConnector`, kept by `SqliteConnection`. Tests in std/db/sqlite.ok: the
+lock at BEGIN, a refused BEGIN, a cancelled wait, the lease back in the pool.
+
+## #1512 — merged 0f9391b8d (2026-12-16; 0.9)
+
+`RouteChain` in std/web/routing.ok replaces the `@ExceptionScope` of `WebRouting.routes`; `ExceptionReplies` asks the
+outer scopes. Tests in routing.ok, Bible 24.7.
+
+## #1540 — fix/vscode-identity (2026-12-16; base release/084)
+
+Extension 0.13.1, publisher `Okkama-lang` in the manifest, the checker, the docs. When `local.okkama-vscode` is
+installed the new copy does not start (both register `okkama.restartServer`) and offers to uninstall it; `make vscode`
+removes it. The owner uploaded 0.13.1 to the Marketplace by hand.
+
+## #1542 — marketplace.yml (2026-12-16; base release/084)
+
+packages.yml starts marketplace.yml after a stable tag's release; it publishes that release's VSIX with
+`vsce publish --oidc`. Needs the publisher's Trusted Publishing policy (owner) and the file on `main` (the
+default branch) to be dispatched, which the release's merge gives. Not yet run for real: the first time is 0.8.4. Left: Open VSX.
+
+## #1538 — fix/1538-repl-08 (2026-12-16; base main v0.8.3, for 0.8.4)
+
+The REPL's module header has no version (`module repl;`), so a cell compiles in a Blade project. `FileLoader::files`
+records the file of each module read, and a carried type is imported by its file when the module's name does not lead
+there. Backport of the 0.9 fix without folder imports (#1534).
+
+## #1534, #1538 — feature/1534 (2026-12-16; on feature/1499, 0.9)
+
+Folder imports and the REPL in a Blade project. Contract MOD.FOLDER with the cases `L06.folder.*`; compiler tests
+`imports.rs`, IDE test, Blade stamp test, REPL test. Bible 19.2 and A.2, Book 26, agent reference 2.
+
+## #1499 — feature/1499 (2026-12-16; on feature/1507, 0.9)
+
+Async anonymous actions: parser, formatter, printer (`is_async`), checker, lowering. No engine change. Cases
+`L08.anonymous.async`, `L08.anonymous.await-in-sync-rejected` (and control) replace `L03.anonymous.async-rejected`.
+Bible 18.7, 20.11, A.4; Book 18.5. `examples/bible` copied again from the Bible (it lagged by 17 files).
+
+## #1507 — feature/1507 (2026-12-16; on feature/wave-1216, 0.9)
+
+Typed failures of process workers: `worker_wire.rs` writes and reads the reply, `Runtime::run_to_stop` gives the failure
+value of a run. OCS `L08.spawn.worker-failures`, playground `workers/errors.ok`; Bible 21.5.1, OkkamaBook 31.5.1.
+
+## #1536 — feature/1536 (2026-12-16; on feature/1535, 0.9)
+
+Chained comparisons: the direction check in the parser's `binary`, the meaning in `check/expr.rs::comparison_chain`. OCS
+`L03.compare.chain`, `L01.gram.precedence.chained-comparison`; Bible 9.3 and A.4, OkkamaBook, agents/language.md.
+
+## #1535 — feature/1535 (2026-12-16; base develop, 0.9)
+
+A postfix `if` on the three assignments (`name = v`, `self.name = v`, `^name = v`): `condition` on their AST nodes, the
+checker's `assignment` inside the existing `guarded`, so lowering and flow see a `Guarded` as for any statement. `let`
+refuses it with its own message. OCS `L03.assign.postfix-if`; Bible 9.6, 9.7 and A.3, OkkamaBook, agents/language.md.
+
+## #1533 — feature/1533 (2026-12-16; stacked on feature/1522)
+
+`HttpServerPeer.close()` reports `ExchangeEnd.shutdown` before it cancels the peer's work; for HTTP/2 it closes the
+peer's `Http2ServerSession` first, whose `close()` tells every active stream (`Http2ServerState.stop`). Request logs:
+info, `end=shutdown`, no cause. Tests: std/http/server.ok (both protocols), okkama-cli `signals` (every way).
+
+## #1522 — feature/1522 (2026-12-16; base develop)
+
+A cancelled SQLite operation stops waiting for a lock: `native_sqlite.rs` installs its own busy handler
+(`wait_for_lock`, SQLite's pauses, a condition variable in `Shared`) instead of `sqlite3_busy_timeout`. Operations are
+numbered (`Shared::submit`, `cancel`), so a cancellation before the worker starts is kept and a late one cancels nothing.
+Unit test `sqlite_cancellation_ends_the_wait_for_a_lock`, OCS case `L11.sqlite.cancel-lock-wait` (62 s before the fix).
+
+## Release 0.8.3 (2026-12-16) — released, v0.8.3 = 823d5144360f (PR #1523), merged into develop
 
 The third fixes-only release of the stable line: #1514 (a cap costs what accessors cost), #1511 (concurrent cold start
 of a WAL database), #1501 (install.sh removes the native library of 0.5.8 and older), #1521 (compiler panic on a
@@ -41,7 +135,69 @@ first in `collect_enum_payloads` (objects, roles and natives already compared th
 Compiler panic found by the scheduled Fuzz (red on main since 2026-12-13): a repeated enum case left `EnumInfo::cases`
 shorter than `payloads`. `collect_enum_payloads` now keeps them parallel. Goes to develop with the merge of main.
 
+## Epic #1524: loops, branches and role calls close to Go — feature/1525 (2026-12-16)
 
+Owner (2026-12-16): base things must be fast; an immutable number is checked once, at birth; all of it in 0.9. Design
+review by Fable (report in okkama-docs/runtime/loops-vs-go-2026-12-16/). Done: #1525 (range loops and array reads in
+small-int versions), #1526 (one branch a turn, range facts, header read once). #1528 (role methods inlined;
+08-roles steady −30%, cold −20%). #1527 part one (merged: builders, objects and inlined calls in small-int
+versions; map 2.5 → 1.2 ns, filter 2.6 → 1.4, role 3.4 → 1.9; 08-roles steady −16% more, 06-collections −4%).
+#1527 part two (merged): a recursive function calls its own code directly (fib 1.34 → 1.20); a small-int version
+of `fib` gave 3% more and was dropped, so `Entry::Resume(pc)` is not needed. #1532 (merged): vendored
+`cranelift-codegen`, SP moves once per prologue and epilogue on arm64 (09-closures −17% steady).
+Benchmark: `bench/loops` (README has the numbers). #1529 (merged): early sealing is the default
+(06-collections −15% steady). Known cost: a trie that flattens in the middle of one call keeps going through the
+helper until that call ends.
+
+## #1515 tier (#1516–#1520) — done 2026-12-16, in develop (dfc61727a), the default for every run
+
+Worktree f1517, target t-1517. Epic #1515 (owner, 2026-12-15): start in the interpreter, compile hot code; sub-issues #1516
+(switch), #1517 (closures), #1518 (correctness), #1519 (thresholds, ladder, default). `SPARROW_CORE_TIER=CALLS,EDGES`, off by
+default; working value 50,5000. Fable's prototype made a per-runtime setting (`Engine::Tiered`, `Interp::tier`,
+`Jit.cold.tiered`). #1517: `Runtime::closure_target` counts closure calls, compiles the closure entry and records it in
+closures made before it. Found by running the two-engine tests tiered and fixed: an activation recorded twice in a trace
+after it moved to compiled code (async resumption, OSR); counters not grown by a session's extension.
+Non-PGO, against develop: 09-closures cold 27.7 → 21.9 ms (prototype 36.9), steady −16%; owner's script 6.95 → 3.76, CLI
+fixture 33.7 → 6.1, n = 100 000 +7%; no ladder program over +0.4% cold. Switch off: instructions within 0.1% on the ladder.
+Tiered `2,2`: OCS 1845/1845, t/ 51 363 checks with and without GC stress, examples 78, 751 crate unit tests; `50,5000`: micro
+779 programs. Off: OCS 1845/1845.
+#1519, the two steady losses explained: 11-ownership was still warming up in the N = 4..12 window (warm, N = 40..100:
+instructions −0.4%, time +0.7%; late iterations over 13 code placements −0.9%); 06-collections is code placement (the warm
+time alternates between 5.63 and 5.77 ms with the 64-byte phase of `SPARROW_CORE_CODE_SHIFT`, the JIT the other way round;
+both phases weighted equally +0.7%), instructions +0.2%. Measure steady on N = 40..100 (`steady-warm.py`, `late.py`).
+#1520 (found on the way, fixed here): an interpreted activation kept its dead registers' values alive for the whole run
+(a table `main` was done with: 154 MB, JIT 88; now 88, also async and handed over as an argument). 06's higher peak (26-28
+MB, JIT 21) is not that: it levels off after 4 iterations and moves both ways with the thresholds (when collections fall).
+After #1520, tiered `2,2`: OCS 1845/1845 also under GC stress, t/, examples, micro; 753 crate unit tests; cold ladder same.
+#1516 finished (2026-12-16): the JIT's entries are one type, `jit::Entry` {Body, Closure(captures), Osr(header)}, with one
+table (`Jit::entries`); an OSR entry no longer counts a step of its own (the back edge was one): a step budget stopped one
+step early. The Wave runs conformance and the corpora on `sparrow-tier` (`2,2`), t/ also under GC stress; `tools/t/run.py`
+has the configurations `sparrow-tier` and `sparrow-tier-gc-stress`. Design document updated (as built).
+#1518 (2026-12-16): Wave 49626388533 ran OCS 1845/1845 on all three engines on Linux x86_64 and Miri was green; its failures
+were a helper the runtime list did not see (`call_cold`), the t/ time limit under tiered GC stress, and a Bible example
+replaced by #1494. Locally tiered `2,2`: okkama-cli 707 tests but three that ask for JIT-only facts, blade, sessions. A
+recursion alternating between both engines returns and overflows as one stack (about 1.5 KB of machine stack a pair,
+optimized). The Wave has a part `tier` (command line, extension under GC stress).
+Under the tier, `--stats` allocation sites and devtrace counters do not count interpreted code: note for #1519.
+#1518 done: Wave 49699268859 green on Linux arm64 (runtime, command line, tiered command line, conformance and corpora on
+`sparrow` and `sparrow-tier`); the Wave keeps these jobs.
+#1519 (feature/1518): the tier is the default at 50,5000, hot code is made on a worker while the interpreter goes on.
+Non-PGO, JIT from the start / tier, cold ms: hello 4.47 / 3.46, CLI 33.1 / 5.81, sum 6.79 / 3.67, n = 100 000 5.37 / 5.88,
+08-roles 16.7 / 17.4, 06 and 04 level, the other ladder programs 4-20% faster; warm -2.8%..+2.1%, instructions level or fewer.
+Steady speed of loops that run once (micro programs, all of them such loops): some were 12-146% slower when entered from the
+interpreter (no small-int version, constants unknown). Fixed both; `lang.match` (+8%, 0.4 ns) and `lang.byte` (+5%, 0.15 ns)
+remain, register allocation. Measured by `steady_all.py` (one binary, `SPARROW_CORE_TIER=0` against the default).
+Benchmarks: okkama-work/tier-prototype (`ab.py`, `steady.py`, `instr.py`).
+
+## Research: a tiny script against Perl (2026-12-15) — no code changed
+
+Owner's question: two-pointer pair search on 6 elements + `debug/dumper`, `time sparrow` about equal to Perl. M2 Max, PGO
+0.9.0-dev 9e613b87a, perl 5.42.2, medians of interleaved runs. Sparrow 6.7–7.0 ms, interpreter 3.8–4.0, Perl 8.1 (without
+the dumper 5.0 / 3.5 / 4.15); `okkama sum.ok` from source 10.3. `--stats` (no background codegen): compile 5.08 of 5.54 ms,
+Dumper 2.61, main 0.84, Sum.search 0.66, Stdout.writeln 0.62. Process start: `sparrow --version` 2.8, `perl -v` 2.7, own
+minimal C binary 1.6. Crossover (one search over n elements): JIT overtakes the interpreter between n = 10 000 and 30 000;
+at 100 000: JIT 5.8, interpreter 10.6, Perl 24.4 ms. Existing switches give at most 5% (CHEAP_CODEGEN=300); CODE_BATCH=page
+is 30% slower. Lever: the tier of #1404 (`okkama-docs/docs/design/1404-tier-design.md`); no open ticket carries it yet.
 
 ## Release 0.8.2 (2026-12-14) — release/082
 
@@ -110,7 +266,19 @@ construction is a runtime panic, not catchable).
 The first stable release (owner: even minor = stable, odd = development; the runtime is Sparrow Tweed). Code = 0.7.10 plus the fixes #1470–#1479, #1482;
 documentation only: new README (+ docs/install.md, docs/tour.md, CONTRIBUTING.md), the Book, Bible and Sparrow Book EN/RU
 checked against the code with audit ledgers, docs/tools/ checkers, reference docs. Devil books synced locally (#1429, private).
-Next: the site re-pinned to 0.8.0 (#1430), SDK 0.1.1 on crates.io (owner's token), the «парадный» run.
+Published 2026-12-12: v0.8.0 = ce4617c1d (PR #1469), Packages 49010164620 (22 assets, Latest), image
+ghcr.io/okkama-lang/okkama:0.8.0 (run 49017817127, `--version` = okkama 0.8.0); develop = be244934a. Late fixes from
+the book checks: #1470–#1479, #1482 (fuzz lock). Site (#1430): branch feat/home-080 in okkama-site, all v0.8.0 download
+links exist, VSIX sha256 matches, Dev Stack Dockerfile built on the real 0.8.0 image and runs the page's main.ok; the
+merge into the site's develop (= production) waits for the owner's review.
+SDK 0.1.1 on crates.io (2026-12-13, owner-run publish-sdk.sh from v0.8.0; registry-only smoke green). Site PR
+Okkama-lang/okkama-lang.github.io#25 merged with the owner-approved homepage text (live pages checked); #1430 closed.
+README front door: PR #1483 (docs only, into main, CI green, waits for the owner; #1484). Devil books synced to v0.8.0
+locally (private): refcheck.py, three area passes, new Codex Gigas VI.0 (anatomy of values), AUDIT-0.8.0 per book,
+PDFs rebuilt; findings #1485–#1492 in Hotfixes TBD. Then an independent proofreading of every chapter
+(workflow, Sonnet low effort, ≈18k claims): 459 discrepancies, 431 fixed, 39 rejected, no code defects; hello-world
+path re-taken on 0.8.0; PDFs rebuilt again (Codex Gigas 5791 pages); the 0-7 machine-code example replaced with one that 0.8.0 does not fold.
+Next: the «парадный» run; owner decisions on #1483 merge, #1491, #1466 item 4.
 
 ## #1470 — feature/1470 (2026-12-12, ready for review; base release/080 6fc8babae)
 
@@ -384,8 +552,7 @@ samples alternating, first round dropped; traced run per config). Evidence `benc
   origin/release/0710 d1259183c (`jit.batches` → `jit.cold`).
 - Coordinator: quiet-window wall time of the CLI fixture default/worker=0 (base: `SPARROW_CORE_SKIP_STALE=0
   SPARROW_CORE_SKIP_COLD=0 SPARROW_CORE_HELD_CLOSURES=0 SPARROW_CORE_CONTRACT_CELLS=scan` and old std), the ladder
-  warm A/B of the speculation rules, and the owner's decision on `SPARROW_CORE_CHEAP_CODEGEN` and
-  `SPARROW_CORE_REUSE_CONTEXTS`.
+  warm A/B of the speculation rules. (Both codegen switches left open here were removed by #1453.)
 
 ## #1404 Phase A — feature/1404 (2026-12-12, evidence ready; acceptance blocked)
 
@@ -983,9 +1150,9 @@ Worktree p-0710-457, target t-0710-457, branch feature/457 from release/0710. De
 okkama-docs/docs/design/0710-fable-architecture.md §#457 (Stage A and the Stage B prototype); one deviation below.
 
 - Stage A (always on): devtrace `functions placed`, `code memory: tail bytes`, read-only and data memory apart
-  from code; `--stats` line `machine code, committed bytes` (`code_memory::Meter`); `bench/jit-pages/`
+  from code; `--stats` line `machine code, committed bytes` (now `code_memory::Committed`); `bench/jit-pages/`
   (`chain.py` the 400-method chain, `pages.py` the table, README).
-- Stage B, `SPARROW_CORE_CODE_BATCH=callees|page`, **default off**: with background codegen a first compile
+- Stage B (removed by #1453), `SPARROW_CORE_CODE_BATCH=callees|page`, **default off**: with background codegen a first compile
   (`compile_ordinary`, also through `take_pending`) defines after itself up to 16 riders (static callees left lazy,
   breadth first, ≤64 SPB instructions, 64-byte aligned) while their code fits in the room left on its last page
   (`Meter::room`, from the allocator), then one finalization. `callees` takes only units speculation emitted
@@ -4374,6 +4541,26 @@ after every feature branch is merged, rewrite the implementer books. Micro A/B a
   kept, 0a348c260); likely allocation/GC in the server's heap → #1201 for the owner. #1179–#1181 closed. Found: #1199 EPIPE on stdout/stderr cannot be caught.
 - [x] #1200 liveness map (found in Wave debug playground_run, recurred): Liveness::clear checks on/bounds first
   (d1839f4c4); CI and Wave green on d1839f4c4 — the whole release/068 passed the gate. #1083 closed.
+- [x] Release 0.6.8 PUBLISHED (2026-11-29): GitHub Release v0.6.8, Latest, 20 assets (same set as 0.6.7), published
+  07:16Z by Packages run 46232962731 (three platforms, release gate, Publish all green). The tag v0.6.8 was moved, with
+  the owner's explicit permission for this tag only, from 966574f6f to main's tip 3b71c7eb0 (gate fix #1209 + Bible
+  21.5.4 #1210); the remote tag was checked first (it still pointed at 966574f6f). The first tag run 46176064229 had
+  failed its release gate (gate.yml fetched only the workspace's crates, blade/tests/extension_example.rs could not
+  build examples/extensions/imagekit offline). Done earlier: PR #1208 (966574f6f), install-pgo 0.6.8, /man/
+  (okkama-man 97f94b3), playground (okkama-site 8a7c7bb), Docs card (okkama-site 90489fd), #1191 and #1082 closed.
+  Cleanup done: worktree p-068 (branch state/068-gate-ok), targets t-068 and t-068-codex, volume
+  okkama-gate-target-p-068.
+- [x] Bible 21.5.4 (EN/RU) "An extension from scratch" (owner's request for the 0.6.8 docs): Cargo.toml (cdylib,
+  okkama-ext by path), lib.rs (#[native], extension!), cargo build, okkama ext declare, a .ok call under --ext with its
+  output, .dylib/.so, Blade packaging, NativeFailure caught; checked on 0.6.8 (installed okkama 0.6.8, a fresh crate on
+  the 0.6.8 SDK; the Blade route too); Bible rebuilt (build.py --check --pdf). PR #1210 merged (main 3b71c7eb0) and part of
+  the published 0.6.8 (the tag is on 3b71c7eb0).
+  Found: `okkama ext declare` output is not fmt-clean (no blank line between natives) → #1205.
+- [x] Devil books checked against the v0.6.8 tag (966574f6f), local commits only: Codex Gigas 7a2e4e4 (VI.2, VI.14,
+  VII.1, VII.9, 0.1, 0.2, 0.4, VII.2, VII.5, appendices; samples re-taken; 4470 pages), Malleus 1ac44e1 (current;
+  five line references remapped; samples re-run, same but addresses/timings; 293 pages), Clavicula 40648b5 (current;
+  70 listings identical). Findings → #1202–#1207. Still valid for the final tag 3b71c7eb0: 966574f6f..3b71c7eb0
+  changes only gate.yml, CHANGELOG and the Bible, no code.
 - [x] Release 0.6.8 prepared: version 0.6.8 (Cargo.toml, all locks incl. the sample crates'), CHANGELOG [0.6.8],
   Bible rebuilt (--std-index --check --pdf; preface line on `okkama agents`, #1191 step 4), reports
   okkama-docs/benchmarks/reports/2026-11-28-v0.6.8/{micro.html (+0.1%), report.html (cold ±0.0%, steady −0.2%)}.

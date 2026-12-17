@@ -205,7 +205,7 @@ def main():
                 for batch in range(args.batches):
                     for index in range(args.samples + 1):
                         trace = args.out / f"trace-{case}-{mode}-{batch}-{index}"
-                        runenv = env | modes[mode] | {"OKKAMA_DEV": "jit", "OKKAMA_DEV_OUT": str(trace), "SPARROW_CORE_CODE_BATCH": "0"}
+                        runenv = env | modes[mode] | {"OKKAMA_DEV": "jit", "OKKAMA_DEV_OUT": str(trace)}
                         measured = sample(args.counter, command, runenv, args.out, expected)
                         events = [json.loads(line) for line in (trace / "events.jsonl").read_text().splitlines()]
                         table = phase_table(events, measured["instructions"])

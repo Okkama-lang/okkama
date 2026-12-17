@@ -1,0 +1,64 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L08.anonymous.await-in-sync-rejected",
+  "title": "await in a synchronous anonymous action is rejected",
+  "purpose": "An anonymous action without `async` is synchronous even inside an async action, so await in its body is refused before the program runs.",
+  "level": "L08",
+  "contracts": [
+    {
+      "contract": "ASYNC.AWAIT-CONTEXT",
+      "aspects": [
+        "invalid"
+      ]
+    },
+    {
+      "contract": "CALL.ANON-ACTIONS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 17
+      }
+    },
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.9",
+    "docs/agents/language.md#3.10",
+    "docs/OkkamaBible/chapters/en/18-closures.md#18.7",
+    "docs/OkkamaBible/chapters/en/20-async.md#20.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1499",
+    "expected_basis": "await is legal only inside an async action; the closure is an action of its own and a synchronous one"
+  },
+  "status": "mandatory",
+  "control_of": "L08.anonymous.await-in-sync-rejected.control"
+}

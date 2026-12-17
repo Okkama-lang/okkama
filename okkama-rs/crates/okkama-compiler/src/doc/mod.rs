@@ -214,8 +214,8 @@ impl ModuleDoc {
         let mut items = Vec::new();
         let mut owned = Vec::new();
         for item in &program.items {
-            // #1193: a role's fake is test-only (`Role.fake()` in test mode); a test build turns it into the object
-            // `Role$fake`, which is not part of the module's public surface.
+            // #1193: a role's fake belongs to the role (`Role.fake()`, in every build since #1494); every build turns
+            // it into the object `Role$fake`, which is not part of the module's public surface.
             if let ast::Item::Object(decl) = item
                 && crate::syntax::prune::is_fake_object_name(&decl.name.text)
             {

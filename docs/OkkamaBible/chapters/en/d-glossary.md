@@ -16,8 +16,8 @@ becomes the owner and destroys the object when it returns, unless it returns
 it (§11.5).
 
 **anonymous action** — An action written in place as a value,
-`(value is int) is int { value * 2; }`. It captures values, not variables,
-and cannot be async (§18.1).
+`(value is int) is int { value * 2; }`. It captures values, not variables
+(§18.1), and may be async (§18.7).
 
 **any** — An opaque common type for admissible values (excluding direct
 action values, futures, caps and native handles). A value put into `any`
@@ -113,8 +113,8 @@ urgent);`. A case may carry payload fields (§16.1, §16.2).
 **error enum** — An enum declared `is Error`. Only error enums are thrown and
 caught as typed failures (§10.5).
 
-**fake** — A test-only implementation of a role, written inside the role and
-made with `Role.fake()` (§15.3).
+**fake** — A working implementation of a role, written inside the role and
+made with `Role.fake()` in any build; tests use it instead of mocks (§15.3).
 
 **field** — State declared with `has`. A field is private to its object and
 never changes after construction (§12.2).

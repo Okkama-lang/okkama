@@ -3,7 +3,7 @@
 
     tools/vscode/check-vsix.py OUT.vsix [--source vscode-okkama] [--previous-package FILE --previous-changed yes|no]
 
-The package must be the extension `local.okkama-vscode` at the version of the source's package.json, carry the
+The package must be the extension `Okkama-lang.okkama-vscode` at the version of the source's package.json, carry the
 source's grammar, client, language configuration, icon, README, CHANGELOG and the repository's LICENSE byte for
 byte, bundle exactly the production packages of package-lock.json at their locked versions, each with its licence
 text and an allowed licence, and nothing else (no tests, no development packages). With --previous-package (the
@@ -19,7 +19,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXTENSION_ID = "local.okkama-vscode"
+EXTENSION_ID = "Okkama-lang.okkama-vscode"
 # Licences of the npm packages the VSIX may bundle; a new one needs a look before it ships.
 ALLOWED_LICENSES = {"MIT", "ISC", "BlueOak-1.0.0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"}
 # Files of the source copied into the VSIX unchanged: source name -> name in the VSIX (vsce renames some).

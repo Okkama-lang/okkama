@@ -360,7 +360,7 @@
     },
     {
       "id": "ROLE.FAKES",
-      "title": "Role fakes are test-mode only, have defaulted fields, conform exactly and use ordinary typed state",
+      "title": "Role fakes work in every build, have defaulted fields, conform exactly and use ordinary typed state",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.12",

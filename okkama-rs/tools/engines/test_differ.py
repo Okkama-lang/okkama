@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """differ.py's exceptions (#1123): the file parses, each selector explains only what it names, and a line without
-a ticket or a design section is refused; `run` fails when nothing built (#1144). Dry: no toolchain."""
+a ticket or a design section is refused; `run` fails when nothing built (#1144) and when a program did not finish
+(#1450). Dry: no toolchain."""
 import os
+import socket
 import sys
 import tempfile
 import unittest
@@ -92,6 +94,72 @@ class Status(unittest.TestCase):
         self.assertEqual(differ.status({"same": 2, "DIFFERS": 1}), 1)
         self.assertEqual(differ.status({"same": 2, "unbuilt": 1}), 0)
         self.assertEqual(differ.status({"excepted": 1}), 0)
+
+    def test_a_program_that_did_not_finish_fails(self):
+        self.assertEqual(differ.status({"same": 2, "TIMEOUT": 1}), 1)
+        self.assertEqual(differ.status({"same": 2, "ENDED": 1}), 1)
+        self.assertEqual(differ.status({"uncaged": 1}), 1)
+
+
+class Verdict(unittest.TestCase):
+    """#1450: two timeouts are not the same result, and no exception excuses one."""
+
+    def verdict(self, jit, interp, rules=()):
+        return differ.verdict(os.path.join(differ.ROOT, "examples", "a.ok"), jit, interp, rules)
+
+    def test_two_timeouts_are_a_timeout(self):
+        timeout = (differ.TIMEOUT, b"", b"")
+        self.assertEqual(self.verdict(timeout, timeout), ("TIMEOUT", "on the JIT and the interpreter: "))
+        self.assertEqual(self.verdict((0, b"a", b""), timeout)[0], "TIMEOUT")
+        self.assertEqual(self.verdict(timeout, timeout, [("path", "*", "slow (#1)")])[0], "TIMEOUT")
+
+    def test_finished_runs_compare_status_and_output(self):
+        self.assertEqual(self.verdict((0, b"a", b""), (0, b"a", b"")), ("same", None))
+        self.assertEqual(self.verdict((0, b"a", b""), (0, b"b", b""))[0], "DIFFERS")
+        self.assertEqual(self.verdict((0, b"a", b""), (1, b"a", b""))[0], "DIFFERS")
+
+    def test_the_listed_servers_exist(self):
+        for server in differ.SERVERS:
+            self.assertTrue(os.path.isfile(os.path.join(differ.ROOT, server)), server)
+
+
+class Serve(unittest.TestCase):
+    """A program that runs until it is stopped, played by Python."""
+
+    SERVER = """
+import http.server, signal, sys
+class Hello(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"hi")
+    def log_message(self, *_): pass
+signal.signal(signal.SIGINT, %s)
+print("up")
+http.server.HTTPServer(("127.0.0.1", %d), Hello).serve_forever()
+"""
+
+    def setUp(self):
+        self.stopping = differ.STOPPING
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+
+    def tearDown(self):
+        differ.STOPPING = self.stopping
+
+    def serve(self, program, timeout=20):
+        return differ.serve([sys.executable, "-c", program], f"http://127.0.0.1:{self.port}/", None, None, timeout)
+
+    def test_a_server_answers_and_is_stopped(self):
+        program = self.SERVER % ("lambda *_: sys.exit(3)", self.port)
+        self.assertEqual(self.serve(program), (3, b"200 hiup\n", b""))
+
+    def test_a_server_that_ends_by_itself_is_named(self):
+        self.assertEqual(self.serve("print('busy')"), (differ.ENDED, b"busy\n", b""))
+
+    def test_a_server_that_does_not_stop_or_answer_is_a_timeout(self):
+        differ.STOPPING = 0.5
+        self.assertEqual(self.serve(self.SERVER % ("signal.SIG_IGN", self.port))[0], differ.TIMEOUT)
+        self.assertEqual(self.serve("import time; time.sleep(60)", timeout=0.5)[0], differ.TIMEOUT)
 
 
 if __name__ == "__main__":

@@ -30,13 +30,17 @@ enum ExchangeEnd = (
     // The whole response went out with this status.
     answered(status is Status),
     // The response began with this status and did not finish: the body
-    // failed, or the client went away while it was sent.
+    // failed, or the client went away or the server stopped while it was sent.
     cut(status is Status),
     // HTTP/2: the stream was reset before any response.
     reset,
     // The connection ended before any response: the client went away, or the
     // server could not write.
-    dropped
+    dropped,
+    // The server stopped before any response (#1533): it was closed, or its
+    // drain ran out of time with the request still in flight. The server says
+    // so when it stops, before the handler is cancelled.
+    shutdown
 );
 
 // Told how an exchange ended.

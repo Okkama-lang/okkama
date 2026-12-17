@@ -2,7 +2,8 @@ module drain v1.0.0;
 
 // Run by tests/signals.rs (#1509). Serves on the port named by the first
 // argument until SIGTERM or SIGINT, then says "stopped" and ends with 0. POST
-// /notes reads a JSON body and answers its name; it says "notes started" on
+// /notes reads a JSON body and answers its name, or fails for the name "no"; it
+// says "notes started" on
 // stderr before it reads, so a test can signal while the body is still
 // coming. A second argument, "logged", logs every request on stderr.
 import "web/app" take WebApplication;
@@ -17,13 +18,17 @@ import "logging/logger" take Logger;
 import "logging/stream" take StderrLogs;
 import "json" take Json, JsonField;
 
+enum NoteError is Error = (unwanted);
+
 object Notes {
     Notes();
 
     async added(request is WebRequest) is Responding {
         Stderr().writeln("notes started");
         let body = await request.json(1024);
-        JsonReply(Json(JsonField("name", body.text("name"))));
+        let name = body.text("name");
+        confirm name != "no" else throw NoteError.unwanted;
+        JsonReply(Json(JsonField("name", name)));
     }
 }
 

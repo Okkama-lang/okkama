@@ -1,0 +1,1 @@
+17-compare-rejected.ok:22:17: semantic error: Generic parameter "T" for object "Latest" is compared (Latest.changed: comparison of T at 17-compare-rejected.ok:17:35): Cannot compare Priced and Priced: Priced is a role

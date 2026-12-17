@@ -136,8 +136,15 @@ standard library.
 | `import "shop/money" as cash;` | namespace `cash` |
 | `import "shop/money" take Money, RATE;` | the bare names, no namespace |
 | `import "io/stdout" as out take Stdout;` | namespace `out` holding only `Stdout` |
+| `import "io/*";` | a folder as one module (0.10.0): `io.Stdout()`, `io.Stdin()`; `as` and `take` work as above |
 
-There is no wildcard import, no re-export (a module exports only what it
+`"DIR/*"` gives a name exactly as the import of the one file that declares it
+would. It sees only the files directly in the folder, of every place the
+lookup has (your `db/` does not hide std's); a name two files declare is an
+error where it is used; only the files whose names are used are loaded. `*` is
+only the whole last part of a path.
+
+There is no `take *`, no re-export (a module exports only what it
 declares) and no import cycle. A std declaration can also be named in place
 by a `std.` path (`std` is reserved).
 
@@ -685,7 +692,11 @@ arguments only.
 
 - It captures the **values** it uses, as a snapshot, and `self` when it reads
   a field. Rebinding a captured name inside it is an error.
-- It cannot be `async` or variadic, take defaults or recurse by name;
+- `async (value is int) is int { … }` is an async one (0.10.0): its body may
+  `await`, its type is `async (int) is int`, a call gives a lazy `Future`
+  (3.10). It cannot capture a `Cell`. A synchronous and an async action never
+  convert into each other.
+- It cannot be variadic, take defaults or recurse by name;
   `next`/`last` cannot leave a loop around it.
 - Action types are exact (no variance) and never go into `any`. Two action
   values are equal only when they are the same value.
@@ -736,7 +747,9 @@ main() is int {
 - `spawn Receiver(…).action(…)` starts a call now. An async action becomes a
   task of the run: one scheduler, tasks switch only at `await`. A
   synchronous action runs in a worker process; only scalars, arrays and maps
-  cross.
+  cross. `await` throws the error the worker threw, with its type and payload.
+  A worker that panics, hits a runtime failure or dies throws a `NativeFailure`
+  of the domain `core.worker`, code `panic`, `runtime`, `exit` or `transport`.
 - The other spawn target is a typed bound action value (3.9). An object made
   earlier and shared, such as a batch processor whose loop starts later, is
   spawned that way: `spawn batch.run()` is refused, so bind the action first,
@@ -882,8 +895,9 @@ binding `test` offers `test.ok(bool)`, `test.is(actual, expected)`,
 `test.fail(reason)`, `test.skip(reason)`, `test.throws(Type) { … }` (returns
 the caught error) and `test.case(name) { … }` (a named sub-case). A failed
 check does not stop the test. `async test` may await. A role's `fake { … }`
-block is a working implementation, made with `Role.fake()` in test mode
-only; its fields need defaults, and changing state lives in an `Atomic`.
+block is a working implementation, made with `Role.fake()` in any build
+(tests and production code alike); its fields need defaults, and changing
+state lives in an `Atomic`.
 
 ```typescript okkama,test
 module library;
@@ -1085,7 +1099,9 @@ block may shadow it.
 **Operators**, loosest first: `else` (fallback), `||`, `&&`, `<-` (write to a
 stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
 `* / %`, prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
-`...`. Bitwise operators bind tighter than comparisons. Conditions must be
+`...`. Bitwise operators bind tighter than comparisons. Comparisons chain one
+way: `0 < x <= 9` is `0 < x && x <= 9` with `x` evaluated once, at any length;
+`a < b > c` is a syntax error, and `==`/`!=` do not chain. Conditions must be
 `bool`. Operands and arguments are evaluated left to right as written (named
 arguments too, then left-out defaults in declaration order), once; only `&&`
 and `||` short-circuit.
@@ -1160,7 +1176,9 @@ many
   gives the loop a value.
 - `next;` and `last;` act on the nearest loop (no labels) and take a postfix
   condition: `next if x < 0;`, `last found if done;`. A postfix `if` also
-  works on `return`, `throw` and expression statements.
+  works on `return`, `throw`, expression statements and assignments:
+  `x = v if c;` and `^field = v if c;` are `if c { … }` around the assignment.
+  `let` takes none.
 - Every iteration is a scope of its own.
 
 **Functional operations** on arrays, ranges, maps and `Iterating` objects
@@ -1460,8 +1478,9 @@ main() is int {
   exec`, `sparrow`) first writes one line to stderr for each distinct stub of
   the production code it loads, imported modules included, whether or not it
   can run: `unimplemented at "shop.ok" line 9`, with the file spelled as
-  diagnostics spell it and the one-based line. `okkama run -t` also warns of
-  the stubs in test and fake bodies. The lines follow the modules' load order
+  diagnostics spell it and the one-based line. A fake is code of every
+  build, so its stubs are among them; `okkama run -t` also warns of the stubs
+  in test bodies. The lines follow the modules' load order
   (imports first, the program's own files last), lines ascending within a
   file. The warnings do not change the exit status.
   A built `.spb` keeps the list, so a stub whose code the compiler left out
@@ -1659,9 +1678,9 @@ test        = [ "async" ] "test" STRING block ;
 
 block       = "{" { statement } "}" ;
 statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
-            | name "=" expression ";"              (* successor rebind; field bind in a constructor *)
-            | "self" "." name "=" expression ";"   (* constructors only *)
-            | "^" name "=" expression ";"          (* successors only *)
+            | name "=" expression [ "if" expression ] ";"              (* successor rebind; field bind in a constructor *)
+            | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
+            | "^" name "=" expression [ "if" expression ] ";"          (* successors only *)
             | "for" [ "await" ] expression "->" NAME block
             | "loop" block | if | match | try | block
             | ( "next" | "last" [ expression ] | "return" [ expression ]
@@ -1679,7 +1698,7 @@ postfix     = primary { "." name | "::" name | "[" expression "]" [ "else" fallb
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
 primary     = literal | NAME | "self" | "(" expression ")"
-            | "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
+            | [ "async" ] "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
             | "[" [ expression { "," expression } ] "]"
             | "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } "]"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;

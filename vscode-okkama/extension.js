@@ -9,6 +9,32 @@ const { LanguageClient } = require("vscode-languageclient/node");
 
 let client;
 
+// Copies installed from an Okkama release or from source had this ID up to 0.13.0 (#1540). VS Code keeps such a copy
+// beside this one, but only one of them can register the command and run the server: this one leaves that to the
+// older copy and offers to remove it.
+const FORMER_ID = "local.okkama-vscode";
+
+async function offerToRemoveFormerCopy() {
+  const uninstall = "Uninstall the Older Copy";
+  const answer = await vscode.window.showWarningMessage(
+    `Okkama: An older copy of this extension (${FORMER_ID}) is installed and runs instead of this one.`,
+    uninstall
+  );
+  if (answer !== uninstall) {
+    return;
+  }
+  try {
+    await vscode.commands.executeCommand("workbench.extensions.uninstallExtension", FORMER_ID);
+  } catch (error) {
+    vscode.window.showErrorMessage(`Okkama: Could not uninstall ${FORMER_ID}: ${error.message}`);
+    return;
+  }
+  const reload = "Reload Window";
+  if ((await vscode.window.showInformationMessage("Okkama: The older copy was uninstalled.", reload)) === reload) {
+    await vscode.commands.executeCommand("workbench.action.reloadWindow");
+  }
+}
+
 /** The Rust CLI supports okkama env; the legacy Perl launcher does not. */
 function isRustOkkama(candidate) {
   try {
@@ -83,6 +109,10 @@ async function start() {
 }
 
 async function activate(context) {
+  if (vscode.extensions.getExtension(FORMER_ID)) {
+    offerToRemoveFormerCopy();
+    return;
+  }
   context.subscriptions.push(
     vscode.commands.registerCommand("okkama.restartServer", async () => {
       if (client) {

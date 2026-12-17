@@ -1,0 +1,145 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "async/event" take Event;
+import "async/collect" take AllFutures;
+
+enum Failed is Error = (busy(turn is int));
+
+hidden object Tail {
+    has out is Stdout;
+    has name is string;
+
+    Tail(:out, :name);
+
+    said(text is string) is void {
+        out.writeln(name + ": " + text);
+    }
+
+    destroy {
+        out.writeln("gone " + name);
+    }
+}
+
+object Work {
+    has out is Stdout;
+    has base is int;
+
+    Work(:out, :base);
+
+    async twice(work is async () is int) is int {
+        await work() + await work();
+    }
+
+    // Names of the action, its parameter and a field: the closure's own.
+    async anonymous(extra is int) is int {
+        let more = extra * 10;
+        await self.twice(async () is int {
+            base + extra + more;
+        });
+    }
+
+    // Suspends and goes on with what it captured.
+    async suspended(event is Event) is string {
+        let names = ["a", "b"];
+        let work is async (string) is string = async (tail is string) is string {
+            await event.wait();
+            names.join("") + tail;
+        };
+        let first = spawn work("1");
+        let second = spawn work("2");
+        out.writeln("set");
+        event.set();
+        await first + await second;
+    }
+
+    // A closure in a closure: an async one made by a sync one.
+    maker() is (int) is async () is int {
+        (step is int) is async () is int {
+            async () is int {
+                base + step;
+            };
+        };
+    }
+
+    async cancelled(event is Event) is void {
+        let tail = Tail(out: out, name: "tail");
+        let wait is async () is void = async () is void {
+            defer out.writeln("deferred");
+            let own = Tail(out: out, name: "own");
+            own.said("waiting");
+            tail.said("lent");
+            await event.wait();
+            out.writeln("never");
+        };
+        let task = spawn wait();
+        task.cancel();
+        try {
+            await task;
+        }
+        catch stop is Cancelled {
+            out.writeln("cancelled");
+        }
+        out.writeln("end");
+    }
+}
+
+object Retry<T> {
+    has attempts is int;
+
+    Retry(:attempts);
+
+    async run(work is async (int) is T) is T {
+        let turn = 1;
+        let tries = (1..=attempts).map() -> n {
+            n;
+        };
+        for tries -> n {
+            try {
+                return await work(n);
+            }
+            catch busy is Failed {
+                throw if n == attempts;
+            }
+        }
+        await work(turn);
+    }
+}
+
+async main() is int {
+    let out = Stdout();
+    let work = Work(out: out, base: 1);
+    out.writeln((await work.anonymous(2)).string());
+    out.writeln(await work.suspended(Event()));
+    let made = work.maker();
+    let three = made(2);
+    out.writeln((await three()).string());
+    await work.cancelled(Event());
+    let retry is Retry<string> = Retry(attempts: 3);
+    let word = "done";
+    out.writeln(await retry.run(async (turn is int) is string {
+        throw Failed.busy(turn) if turn < 3;
+        word + turn.string();
+    }));
+    try {
+        await retry.run(async (turn is int) is string {
+            throw Failed.busy(turn);
+        });
+    }
+    catch busy is Failed {
+        out.writeln(busy.text());
+    }
+    // One Future runs once.
+    let once = three();
+    out.writeln((await once + await once).string());
+    let squares = (1..=4).map() -> n {
+        let square is async () is int = async () is int {
+            n * n;
+        };
+        square();
+    };
+    out.writeln((await AllFutures(origins: squares).results()).reduce(0) -> sum, n {
+        sum + n;
+    }.string());
+    0;
+}

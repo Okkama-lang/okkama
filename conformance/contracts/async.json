@@ -128,7 +128,7 @@
     },
     {
       "id": "ASYNC.SPAWN-WORKER",
-      "title": "spawn of a synchronous action runs it in an isolated worker; only transferable values cross",
+      "title": "spawn of a synchronous action runs it in an isolated worker; only transferable values cross; await throws what the worker threw",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#3.10",

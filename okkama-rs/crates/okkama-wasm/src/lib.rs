@@ -429,19 +429,24 @@ impl Loader<'_> {
         file.strip_prefix(self.workspace.std_root.as_str()).is_some_and(|rest| rest.starts_with('/'))
     }
 
+    /// The directories the imports of `importer` are looked for in, by order.
+    fn dirs(&self, importer: &str) -> Vec<String> {
+        let importer = normalize(importer);
+        let base = parent(&importer);
+        if self.in_std(&importer) {
+            return vec![self.workspace.std_root.clone(), base];
+        }
+        let mut dirs = vec![base];
+        dirs.extend(self.workspace.import_dirs.iter().cloned());
+        dirs.push(self.workspace.std_root.clone());
+        dirs
+    }
+
     /// The file name of import `path` and the directories to look in, by order.
     fn candidates(&self, path: &str, importer: &str) -> (String, Vec<String>) {
         let file = if path.ends_with(".ok") { path.to_string() } else { format!("{path}.ok") };
+        let dirs = self.dirs(importer);
         let importer = normalize(importer);
-        let base = parent(&importer);
-        let dirs = if self.in_std(&importer) {
-            vec![self.workspace.std_root.clone(), base]
-        } else {
-            let mut dirs = vec![base];
-            dirs.extend(self.workspace.import_dirs.iter().cloned());
-            dirs.push(self.workspace.std_root.clone());
-            dirs
-        };
         let dirs = dirs.into_iter().filter(|dir| join(dir, &file) != importer).collect();
         (file, dirs)
     }
@@ -475,6 +480,32 @@ impl ModuleLoader for Loader<'_> {
 
     fn load_std(&mut self, path: &str, _importer: &str) -> Result<Option<LoadedModule>, String> {
         self.load_from(&format!("{path}.ok"), std::slice::from_ref(&self.workspace.std_root))
+    }
+
+    fn folder(&mut self, folder: &str, importer: &str) -> Option<BTreeMap<String, String>> {
+        let importer = normalize(importer);
+        let mut files: Option<BTreeMap<String, String>> = None;
+        for dir in self.dirs(&importer) {
+            let prefix = format!("{}/", join(&dir, folder));
+            let known = self.workspace.files.keys().map(String::as_str).chain(self.workspace.std.keys().map(String::as_str));
+            for file in known {
+                let Some(rest) = file.strip_prefix(prefix.as_str()) else { continue };
+                let files = files.get_or_insert_default();
+                if let Some(name) = rest.strip_suffix(".ok")
+                    && !name.contains('/') && !name.starts_with('.') && !name.is_empty() && file != importer {
+                        files.entry(name.to_string()).or_insert_with(|| file.to_string());
+                    }
+            }
+        }
+        files
+    }
+
+    fn read(&mut self, id: &str) -> Option<String> {
+        self.workspace.text(id).map(str::to_string)
+    }
+
+    fn identity(&mut self, file: &str) -> String {
+        normalize(file)
     }
 }
 

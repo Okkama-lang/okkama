@@ -2,17 +2,20 @@
 # Ворота релиза (H-08): всё, что должно пройти перед выпуском версии.
 #
 #     tools/gate/gate.sh            # полный прогон (длительность зависит от машины и нагрузки)
-#     tools/gate/gate.sh --quick    # без тестов Rust и clippy
+#     tools/gate/gate.sh --quick    # без тестов Rust и clippy (= --part programs)
+#     tools/gate/gate.sh --part rust|rust-debug|programs   # одна часть (#1450):
+#                                   # gate.yml гонит три части параллельно
 #     make gate                     # в контейнере (tools/gate/docker.sh)
 #
 # Дополнительно перед тегом обязателен нативный A/B холодного старта:
 # bench/startup/README.md. Тайминги общего CI не заменяют этот прогон.
 #
 # Шаги:
-#   1. release-сборка okkama и sparrow с fat LTO (провал — ворота
-#      останавливаются), тесты Rust всего workspace (профиль gate —
-#      оптимизации release без fat LTO, — и debug: глубина стека и
-#      debug-проверки видны только там), clippy без предупреждений;
+#   1. тесты Rust всего workspace: часть rust — профиль gate (оптимизации
+#      release без fat LTO) и clippy без предупреждений, часть rust-debug —
+#      debug: глубина стека видна только там; остальное — часть programs,
+#      и её начало — release-сборка okkama и sparrow с fat LTO (провал —
+#      ворота останавливаются);
 #   2. conformance на Sparrow, Sparrow без IR-проходов
 #      (OKKAMA_IR_PASSES=none) и Sparrow со стресс-GC
 #      (SPARROW_CORE_GC_STRESS=1);
@@ -36,8 +39,18 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-QUICK=0
-[[ "${1:-}" == "--quick" ]] && QUICK=1
+PARTS="rust rust-debug programs"
+case "${1:-}" in
+    "") ;;
+    --quick) PARTS=programs ;;
+    --part)
+        case "${2:-}" in
+            rust|rust-debug|programs) PARTS="$2" ;;
+            *) echo "gate.sh: --part wants rust, rust-debug or programs" >&2; exit 2 ;;
+        esac ;;
+    *) echo "gate.sh: unknown argument $1" >&2; exit 2 ;;
+esac
+part() { [[ " $PARTS " == *" $1 "* ]]; }
 LOGS="$ROOT/conformance/reports/runs/gate-$(date +%Y%m%dT%H%M%S)"
 mkdir -p "$LOGS"
 OKKAMA="$ROOT/okkama-rs/target/release/okkama"
@@ -54,7 +67,7 @@ record() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >>"$STEPS"; }
 
 # The summary for people and for the release workflow.
 finish() {
-    python3 - "$LOGS" "$ROOT" "${#FAILED[@]}" <<'EOF'
+    python3 - "$LOGS" "$ROOT" "${#FAILED[@]}" "$PARTS" <<'EOF'
 import json, os, subprocess, sys
 logs, root, failed = sys.argv[1], sys.argv[2], int(sys.argv[3])
 def git(*args):
@@ -85,6 +98,7 @@ report = {
     "commit": os.environ.get("GITHUB_SHA") or os.environ.get("GATE_COMMIT") or git("rev-parse", "HEAD"),
     "toolchain": toolchain(),
     "passed": failed == 0,
+    "parts": sys.argv[4].split(),
     "steps": steps,
     "known_std_failures": known,
 }
@@ -92,12 +106,52 @@ json.dump(report, open(os.path.join(logs, "gate.json"), "w"), indent=2)
 EOF
     printf '\nlogs: %s\n' "$LOGS"
     if [[ ${#FAILED[@]} -gt 0 ]]; then
-        printf 'GATE FAILED: %s\n' "${FAILED[*]}"
+        printf 'GATE FAILED (%s): %s\n' "$PARTS" "${FAILED[*]}"
         exit 1
     fi
-    echo "GATE PASSED"
+    echo "GATE PASSED ($PARTS)"
     exit 0
 }
+
+# rust_tests STEP LOG CARGO-FLAGS...: every test of the workspace. Blade's tests run the built `blade` and `okkama`.
+rust_tests() {
+    local name="$1" log="$LOGS/$2"; shift 2
+    step "$name"
+    started=$SECONDS
+    if (cd "$ROOT/okkama-rs" && cargo build "$@" -p okkama-cli -p blade-cli \
+            && cargo test "$@" --workspace --no-fail-fast) >"$log" 2>&1; then
+        record "$name" pass $((SECONDS - started))
+        echo "ok: $(grep -c '^test result: ok' "$log") test binaries"
+    else
+        record "$name" fail $((SECONDS - started))
+        grep -E "^test .* FAILED|panicked|^error|SIGABRT|overflowed its stack" "$log" | head -20
+        fail "$name"
+    fi
+}
+
+if part rust; then
+    # The gate profile: release optimizations without fat LTO, so the test
+    # binaries do not each pay a full LTO link (Cargo.toml).
+    rust_tests "rust tests" cargo-test.log --profile gate
+
+    step "clippy"
+    started=$SECONDS
+    if (cd "$ROOT/okkama-rs" && cargo clippy --workspace --all-targets -- -D warnings >"$LOGS/clippy.log" 2>&1); then
+        record clippy pass $((SECONDS - started))
+    else
+        record clippy fail $((SECONDS - started))
+        grep -E "^(warning|error)" -A4 "$LOGS/clippy.log" | head -30
+        fail "clippy"
+    fi
+fi
+
+if part rust-debug; then
+    # Debug frames are larger and debug assertions are on: stack depth (drops
+    # of deep value graphs, #28) and invariants fail here first (#42).
+    rust_tests "rust tests debug" cargo-test-debug.log
+fi
+
+part programs || finish
 
 step "build"
 started=$SECONDS
@@ -110,46 +164,6 @@ else
     fail "build"
     # Nothing later means anything without the binaries.
     finish
-fi
-
-if [[ $QUICK -eq 0 ]]; then
-    # The gate profile: release optimizations without fat LTO, so the test
-    # binaries do not each pay a full LTO link (Cargo.toml).
-    step "Rust tests (optimized, workspace)"
-    started=$SECONDS
-    if (cd "$ROOT/okkama-rs" && cargo test --profile gate --workspace --no-fail-fast >"$LOGS/cargo-test.log" 2>&1); then
-        record "rust tests" pass $((SECONDS - started))
-        echo "ok: $(grep -c '^test result: ok' "$LOGS/cargo-test.log") test binaries"
-    else
-        record "rust tests" fail $((SECONDS - started))
-        grep -E "^test .* FAILED|panicked|^error" "$LOGS/cargo-test.log" | head -20
-        fail "Rust tests"
-    fi
-fi
-
-if [[ $QUICK -eq 0 ]]; then
-    # Debug frames are larger and debug assertions are on: stack depth (drops
-    # of deep value graphs, #28) and invariants fail here first (#42).
-    step "Rust tests (debug, workspace)"
-    started=$SECONDS
-    if (cd "$ROOT/okkama-rs" && cargo test --workspace --no-fail-fast >"$LOGS/cargo-test-debug.log" 2>&1); then
-        record "rust tests debug" pass $((SECONDS - started))
-        echo "ok: $(grep -c '^test result: ok' "$LOGS/cargo-test-debug.log") test binaries"
-    else
-        record "rust tests debug" fail $((SECONDS - started))
-        grep -E "^test .* FAILED|panicked|^error|SIGABRT|overflowed its stack" "$LOGS/cargo-test-debug.log" | head -20
-        fail "Rust tests (debug)"
-    fi
-
-    step "clippy"
-    started=$SECONDS
-    if (cd "$ROOT/okkama-rs" && cargo clippy --workspace --all-targets -- -D warnings >"$LOGS/clippy.log" 2>&1); then
-        record clippy pass $((SECONDS - started))
-    else
-        record clippy fail $((SECONDS - started))
-        grep -E "^(warning|error)" -A4 "$LOGS/clippy.log" | head -30
-        fail "clippy"
-    fi
 fi
 
 # report NAME COMMAND...: a step of the interpreter (#1123), with its own log; blocking since #1122.
@@ -187,7 +201,7 @@ conformance sparrow --adapter-env OCS_RUST_ENGINE=sparrow
 # Sparrow also runs OIR with the passes off: a second configuration
 # shows a pass that changes meaning (#29).
 # Without the passes tail calls are real calls: L03.recursion.tail-constant-stack
-# makes 10^7 of them in the adapter's debug build, past its budget on CI.
+# makes 10^7 of them, past its budget on CI.
 conformance sparrow-passes-off --timeout-scale 4 --adapter-env OCS_RUST_ENGINE=sparrow --adapter-env OKKAMA_IR_PASSES=none
 # Sparrow collects at every safepoint and poisons freed cells: a lost or
 # wrong root fails at once (#356; it found #355).

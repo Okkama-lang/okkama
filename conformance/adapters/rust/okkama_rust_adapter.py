@@ -30,11 +30,14 @@ import time
 PROTOCOL = "ocs-adapter/2"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-SPARROW_BUILD = ["cargo", "build", "--quiet", "--offline"]
+# The gate profile with debug assertions and overflow checks (okkama-rs/Cargo.toml, #1450).
+PROFILE = "checked"
+SPARROW_BUILD = ["cargo", "build", "--quiet", "--offline", "--profile", PROFILE, "-p", "okkama-cli"]
+BUILD_TIMEOUT = 1800
 # Each engine is its own build: its own cargo features, its own target
 # directory (artifacts are never shared) and its own probe cache entry.
 ENGINES = {
-    "sparrow": {"build": SPARROW_BUILD, "target_subdir": None, "profile": "debug"},
+    "sparrow": {"build": SPARROW_BUILD, "target_subdir": None, "profile": PROFILE},
 }
 REMOVED_ENGINES = ("ir", "jvm", "champ")
 
@@ -126,10 +129,9 @@ def probe():
             with open(cache) as fh:
                 engines = json.load(fh).get("engines", {})
             cached = engines.get(engine, {})
-            # Entries written before engines had build commands are Sparrow's.
             if (cached.get("fingerprint") == fingerprint and fingerprint is not None
                     and cached.get("engine") == engine and cached.get("build_exit") == 0
-                    and cached.get("build_command", SPARROW_BUILD) == build
+                    and cached.get("build_command") == build
                     and cached.get("target_dir", tdir) == tdir):
                 cached["cached"] = True
                 return cached
@@ -170,7 +172,7 @@ def probe_uncached(engine="sparrow"):
         return ev
     env = dict(os.environ)
     env["CARGO_TARGET_DIR"] = tdir
-    code, out, err = run(build_command(engine), cwd=root, env=env)
+    code, out, err = run(build_command(engine), cwd=root, timeout=BUILD_TIMEOUT, env=env)
     ev["build_exit"] = code
     ev["build_stderr_tail"] = err[-2000:]
     if code != 0:

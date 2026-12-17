@@ -403,7 +403,7 @@ specialization the tests use. A fake has no constructor arguments to infer
 from, so its specialization comes from the target:
 
 ```typescript okkama
-let echo is Echo<int> = Echo.fake();   // test mode only
+let echo is Echo<int> = Echo.fake();
 ```
 
 Without a declared target the construction fails instead of guessing.

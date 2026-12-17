@@ -57,6 +57,7 @@ pub(super) fn desugar(program: &mut ast::Program) -> Result<(), LoweringError> {
                 span,
             }),
             take: Vec::new(),
+            uses: Vec::new(),
             span,
         });
     }
@@ -123,10 +124,8 @@ impl Rewrite {
                             self.result(&mut signature.result);
                         }
                         ast::RoleMember::Fake(fake) => {
-                            if let ast::FakeBody::Parsed(members) = &mut fake.body {
-                                for member in members {
-                                    self.member(member);
-                                }
+                            for member in &mut fake.members {
+                                self.member(member);
                             }
                         }
                         ast::RoleMember::Test(test) => self.test(test),
@@ -282,10 +281,15 @@ impl Rewrite {
                 }
                 self.expr(value, false);
             }
-            S::Defer { value } | S::SuccessorAssign { value, .. } | S::FieldBind { value, .. } => {
-                self.expr(value, false)
+            S::Defer { value } => self.expr(value, false),
+            S::SuccessorAssign { value, condition, .. }
+            | S::FieldBind { value, condition, .. }
+            | S::SelfFieldBind { value, condition, .. } => {
+                self.expr(value, false);
+                if let Some(condition) = condition {
+                    self.expr(condition, false);
+                }
             }
-            S::SelfFieldBind { value, .. } => self.expr(value, false),
             S::Try(body) => self.try_body(body),
             S::Throw { value, condition } | S::Return { value, condition } => {
                 if let Some(value) = value {
@@ -438,7 +442,7 @@ impl Rewrite {
                 }
                 self.block(body);
             }
-            ExprKind::AnonymousAction { params, result, body } => {
+            ExprKind::AnonymousAction { params, result, body, .. } => {
                 self.params(params);
                 self.action_result(result);
                 self.block(body);

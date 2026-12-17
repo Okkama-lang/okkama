@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+import "io/*";
+import "shop/*";
+
+main() is int {
+    io.Stdout().writeln(shop.Money(amount: 4).total().string());
+    0;
+}

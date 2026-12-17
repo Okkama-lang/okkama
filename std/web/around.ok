@@ -1,6 +1,6 @@
 module web/around v1.0.0;
 
-import "web/routing" take Surrounding, WebRouting, ExceptionScope, Fallback, WebRoutes, Around, Get,
+import "web/routing" take Surrounding, WebRouting, RouteChain, Fallback, WebRoutes, Around, Get,
     Scope;
 import "http/routing" take Route, RoutePattern, SlashPolicy;
 import "web/reply" take TextReply, StreamReply;
@@ -146,7 +146,7 @@ object Cors does WebRouting {
     }
 
     // The OPTIONS routes it adds for preflights.
-    routes(prefix is string, scopes is @ExceptionScope) is @Route {
+    routes(prefix is string, chain is RouteChain) is @Route {
         [
             Route(
                 method: Method.options,

@@ -1922,6 +1922,38 @@ fn anonymous_action_results_supply_generic_arguments() {
     );
 }
 
+/// An async anonymous action (#1499): its type is `async (…) is T`, its body awaits, and a call gives a future. It
+/// does not stand for a synchronous action or the other way round.
+#[test]
+fn anonymous_actions_may_be_async() {
+    let declarations = "object Source { Source(); async value() is int { 1; } } \
+        object Runner<T> { Runner(); async run(work is async () is T) is T { await work(); } \
+        now(work is () is T) is T { work(); } } \
+        object Held<T> { has work is async () is T; Held(:work); async run() is T { await work(); } }";
+    let check = |body: &str| messages(&format!("{declarations} async main() is int {{ let source = Source(); {body} 0; }}"));
+    for body in [
+        "let read is async () is int = async () is int { await source.value(); }; let n is int = await read();",
+        "let read = async (more is int) is int { await source.value() + more; }; let pending is Future<int> = read(1); let n = await pending;",
+        "let quiet = async () is void { await source.value(); }; await quiet();",
+        "let made = () is async () is int { async () is int { await source.value(); }; }; let n is int = await made()();",
+        "let text is string = await Held(work: async () is string { (await source.value()).string(); }).run();",
+        "let read = async () is int { 1; }; let task = spawn read(); let n is int = await task;",
+    ] {
+        assert!(check(body).is_empty(), "{body}: {:?}", check(body));
+    }
+    for (body, expected) in [
+        ("let read = () is int { await source.value(); };", "await is available only inside an async action"),
+        ("let read = async () is int { let inner = () is int { await source.value(); }; inner(); };", "await is available only inside an async action"),
+        ("let runner is Runner<int> = Runner(); let n = runner.now(async () is int { 1; });", "async () is int"),
+        ("let runner is Runner<int> = Runner(); let n = await runner.run(() is int { 1; });", "async () is int"),
+        ("let read = async () is int { \"one\"; };", "string"),
+        ("let n = 1; let read = async () is void { n = 2; };", "Cannot rebind captured variable \"n\""),
+    ] {
+        let found = check(body);
+        assert!(found.len() == 1 && found[0].contains(expected), "{body}: {found:?}");
+    }
+}
+
 /// Default values of trailing parameters (#149): a call may leave them out,
 /// positionally or by name; the value is checked in the declaring scope,
 /// without the caller's locals, and reported once at the declaration.

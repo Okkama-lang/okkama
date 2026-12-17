@@ -259,7 +259,8 @@ declaration and the rest of the program are checked as usual:
 A stub is never silent. Every launch of the program first writes one line to
 standard error for each stub in it, before any of the program's own code runs:
 in imported modules too, in actions nothing calls, and on branches that will
-not be taken. A test run also warns of the stubs in tests and fakes. The
+not be taken, and in fakes, which are code of every build. A test run also
+warns of the stubs in tests. The
 lines follow the order in which the modules load, imports first, and the line
 order within a file. Each names the file and the line:
 

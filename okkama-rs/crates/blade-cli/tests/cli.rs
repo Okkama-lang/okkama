@@ -622,10 +622,12 @@ fn a_project_walks_through_add_update_remove_and_sync() {
         assert_eq!(text(&help.stdout), blade::HELP, "{args:?}");
     }
     assert!(blade::HELP.contains("blade add NAME GIT [MIN]") && !blade::HELP.contains("blade install"));
-    for args in [&["--version"][..], &["-V"], &["-v"], &["version"]] {
-        let version = tree.blade(".", args);
+    // #1500: the version, or all that the build recorded.
+    let full = okkama_build_info::full("blade");
+    for (args, expected) in [(["-v"], okkama_build_info::short("blade")), (["--version"], full.clone()), (["-V"], full.clone()), (["version"], full)] {
+        let version = tree.blade(".", &args);
         assert_eq!(version.status.code(), Some(0), "{args:?}");
-        assert_eq!(text(&version.stdout), format!("{}\n", blade::VERSION), "{args:?}");
+        assert_eq!(text(&version.stdout), expected, "{args:?}");
     }
     // `install` was replaced by `sync` and `add` in 0.5.3 and is gone (#1040).
     let install = [&["install"][..], &["install", "--git", &http, "2.1.0"]];

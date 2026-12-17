@@ -875,15 +875,22 @@ that object's fields. The attempt number is an argument because the endpoint
 is immutable and has nowhere to count. One `Retry` value serves both
 endpoints.
 
-Anonymous actions cannot be async:
+An anonymous action may be async too (since 0.10.0, #1499), and what the work
+needs is then captured on the spot:
 
-{{example:20-async-closure-rejected}}
+{{example:20-async-closure}}
 
-The compiler names the way out: a named async action. A small object with one
-async action takes the place of an async closure, and its fields are what
-the closure would have captured, written down where a reader sees them. A
-synchronous anonymous action may still be passed to async code and called
-there; only its body cannot suspend.
+`greet` is a value; calling it starts nothing. Each call makes a future of its
+own with its own run of the body, and that run begins at the first `await` or
+at `spawn`, as with a named async action. Two runs of one closure may overlap:
+they share the captured values, which are immutable, and have separate
+locals. Cancelling a run unwinds the closure's body, with its `defer` and
+`destroy`, and an error thrown in the body comes out of the `await` with its
+type. When the behaviour has a name in the domain, a named object still reads
+better (Section 18.7).
+
+The blocks of `map`, `for` and other operations on collections are not
+anonymous actions, and this section changes nothing about them.
 
 ### Time in tests
 

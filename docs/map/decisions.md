@@ -4,6 +4,112 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A stable release on the first Sunday of every month (owner, 2026-12-17)
+
+- 0.12.0 on 2027-01-03, 0.14.0 on 2027-02-07, and so on; 0.10.0 is the exception. The date is fixed and the contents
+  are not; the release branch is cut a week before and takes only fixes; a patch is released on any day; a month may be
+  skipped. Table and rules: LLM-GUIDE §10.
+
+## A micro cell can be 20% slower only because of the stack depth (#1549, 2026-12-17)
+
+- `int-big` and `string-rest` were 23% slower in the A/B 0.8.3 → 0.10.0 with the tier on, and only in Linux. The machine
+  code is the same. In `int-big` a three-word struct crosses a page boundary of the VM thread's stack, and reading it
+  back right after the store is slow. Without the tier, and in 0.8.3, the same times appear at other call depths.
+- So this is not a regression and does not hold the release. The benchmark gets a stack shift in 0.11. Before blaming
+  code for such a cell, sweep the call depth.
+
+## 0.10.0 without 0.8.4; regexes in the language come in 0.11 (owner, 2026-12-17)
+
+- 0.8.4 is not released: everything in it is in 0.10.0.
+- #1546: regexes as in Perl over our own engine, for 0.11. The command is always written: `a =~ m/…/`, `s/…/…/`,
+  `qr/…/`; a bare `a =~ /…/` is a syntax error. `=~ m/…/` without `g` is always a `bool`. `s/…/…/` returns a new string
+  and takes no `r` (an error with a hint); the count of replacements stays in `RegexSubstitution.amount()`. The rest of
+  the ticket waits for the owner.
+
+## The JIT's three open switches are gone, with their code (#1453, 2026-12-17; owner accepted the plan; only 0.9)
+
+- `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and `SPARROW_CORE_CODE_BATCH` waited for a ladder A/B. M2
+  Max, ladder 01–11 and the CLI: cheap codegen (300) is +7.2% cold and +14.9% steady (02-calls 2.3 times slower cold, 3.4
+  steady); reused contexts and code batches are within the noise (about 2%). The tier (#1515) gives a short run what the
+  first two were for. Numbers: okkama-docs/runtime/switches-1453-2026-12-16.
+- So every function's code starts on a page of its own again (#933), without riders. `--stats` keeps `machine code,
+  committed bytes` (`code_memory::Committed`). The measurement in a quiet window is not to be repeated for them.
+- A switch whose A/B is done goes, or becomes the default: it does not stay as a third way.
+
+## `-v` is the version, `--version` is the build (#1500, 2026-12-16; owner: as Perl's -v and -V; only 0.9)
+
+- All three programs alike; `-V` is `--version`. The first line is always `PROGRAM X.Y.Z`. `okkama env` stays as it is: Blade
+  runs it at every check of a build, and the std digest reads every module.
+- The facts come from Git and cargo when the binary is built (`okkama-build-info/build.rs`), never from a variable someone
+  sets. What is not found is `unknown`: an archive unpacked inside another repository does not take that one's commit.
+- `modified` is about the binary's own sources (manifests, crates without tests, vendored crates, docs/agents). std is not
+  among them: it has its digest.
+- PGO is read from `-Cprofile-use` in the flags, the profile from the target directory's name.
+
+## Programs are checked on an optimized build with the debug checks (#1450, 2026-12-16; owner)
+
+- The `checked` profile (okkama-rs/Cargo.toml) is `gate` with debug assertions and overflow checks. Everything that runs
+  Okkama programs to check them uses it: the conformance adapter (so the Wave, the CI, the gate and a local `ocs run`),
+  the Wave's corpora and GC stress. Every check of ours hangs on `cfg!(debug_assertions)`, so none is lost.
+- Only the depth of unoptimized Rust frames needs the dev profile. CI's "Tests (debug)" and the gate's part `rust-debug`
+  keep it: after the merge, before a nightly or a release is published.
+- The Wave on x64 runs the compiler's and the CLI's tests once, on `checked`; the build without the checks is tested by
+  its arm64 `cli` part and by the CI.
+- `differ.py`: a run that did not end is never "the same". A server goes into `SERVERS` with a URL; it is compared by its
+  answer, output and status after SIGINT.
+- The gate is three jobs, all required. Not done, on purpose: choosing checks by changed files, one shared build, fewer
+  arm64 or tier runs.
+
+## A folder is imported as one module (#1534, 2026-12-16; owner; only 0.9)
+
+- The law: `"DIR/*"` gives a name exactly as the import of the one file that declares it would. So the import walk
+  (`lowering/modules.rs`, `lowering/folders.rs`) turns it into imports of the files whose names the importing file uses:
+  the `take` list, or every `NAME` the parser saw as `namespace.NAME` (`ImportDecl::uses`). The graph keeps one
+  `(dependency, import)` pair per file; `Namespace` holds several modules.
+- No index of std is kept: a file's names are read from its tokens, and only when its text has a wanted name. 79 files of
+  `http/` add 4.5 ms to a check.
+- A loader gives a folder with `ModuleLoader::folder` (names and ids over all import places, the first file of a name, not
+  the importer itself) and a text with `read`. The program's own files are left out when one of them imports their folder.
+- A name nothing declares: files that mention it are parsed, so that a syntax error in the file that would declare it is
+  what the user sees. An unused broken file is not reported.
+- Blade's stamp adds the names declared in the imported folders (`folder_names`): a file the build did not read can come
+  to declare a name that the program uses.
+
+## Anonymous actions may be async (#1499, 2026-12-16; owner; only 0.9; supersedes #323's refusal)
+
+- `async (…) is T { … }` is an anonymous action of type `async (…) is T`. `async` is taken as the keyword only right before
+  an anonymous action's signature; `async(x)` stays a call of a name.
+- It is an async action in every respect: a call gives a lazy Future that runs once, cancellation unwinds the body, an
+  error leaves through the await. It captures as a synchronous closure does (snapshot of values, `self` for fields), so
+  several runs share the captures and have their own locals. No Cell, captured or local, directly or through a closure.
+- No conversion between synchronous and async action types, in either direction. Blocks of `map`, `for` and the like are not
+  anonymous actions and stay as they are.
+- Lowering: the closure's signature answers with `Future<T>`, its body function returns `T` and carries `Attr::Async` beside
+  `Attr::Lambda` (`lowering/body/mod.rs::lower_closure`). The engine needed nothing new: a bound async action already was
+  such a value.
+
+## A worker's error crosses as itself (#1507, 2026-12-16; owner; supersedes #1141's text)
+
+- `await` of a process-parallel `spawn` throws what the worker threw: type and payload. Payloads are scalars and enums only,
+  so every error can cross. A worker's `NativeFailure` crosses whole, and up to 64 causes follow the failure.
+- No error of the program (panic, runtime failure, dead process, broken reply): a `NativeFailure` of `core.worker`, codes
+  `panic`, `runtime`, `exit`, `transport` (and `cancelled`, `untransferable`, which a checked program does not reach).
+- One reply format (`worker_wire::reply`/`settled`, frame OKW3) for process, pooled and emulated workers. The compiler
+  brings the `NativeFailure` object along with every `spawn`; bytecode built before has none and keeps the runtime failure.
+
+## Comparisons chain (#1536, 2026-12-16; owner)
+
+- `a < b < c` is `a < b && b < c`, at any length, one way (`<`/`<=` or `>`/`>=`); the middle operand runs once. `==` and
+  `!=` do not chain. Parentheses end a chain.
+- The tree keeps what was written (a `Binary` on the left of a `Binary`, no node of its own), so the formatter prints the
+  chain; the checker's `comparison_chain` gives it its meaning. A middle operand that is a name or a literal is read
+  twice, any other is a local of the chain, and the operand before it too, to keep the order.
+
+## An assignment takes a postfix `if` (#1535, 2026-12-16; owner)
+
+- `x = v if c;`, `^field = v if c;` and a constructor's `field = v if c;` are `if c { … }` around the assignment: the
+  condition first, the value only when it holds, and the same ends of objects. `let` takes none: its name needs a value.
+
 ## Caps cost what accessors cost; the verifier stays as it is (#1514, 2026-12-16; the owner asked for the fix, the way is mine)
 
 - A cap is the language's idiom for showing facts, so reading through one must not be slower than an accessor action.
@@ -19,12 +125,31 @@ the session's memory; older rulings live in the commits and tickets named.
   no API change: std passes the journal "default" for a file, and the native (`Engine::open`, native_sqlite.rs)
   then issues no journal PRAGMA. A new file still gets DELETE, a memory database still MEMORY; `delete_mode`, `wal`,
   `memory` still set and verify their mode. A separate journal-preserving option is therefore not needed.
-- Pooled IMMEDIATE transactions are new API: #1510 (0.9), not 0.8.x. Today a pool (DbPool/DbPreparedPool over
+- Pooled IMMEDIATE transactions are new API: #1510 (0.9), not 0.8.x. In 0.8.x a pool (DbPool/DbPreparedPool over
   SqliteConnector/SqliteAcquiring) begins DEFERRED transactions; this is documented as the current contract.
 - The db/sqlite module docs state which rules are Okkama's (one user per connection, DbBusy at once, a worker
   thread per connection) and which are SQLite's (locks, busy handler, no wait on a read-to-write upgrade, WAL kept
   in the file). The okkama-docs design note `docs/std/db-sqlite.md` still says "verified DELETE journal for files";
   it predates this and the std docs are the contract.
+
+## A pool's SQLite transaction mode belongs to its connector (#1510, 2026-12-16; owner)
+
+- `SqliteAcquiring(database, mode)` and `SqliteConnector(database, mode)`, default DEFERRED. The mode is kept by the
+  `SqliteConnection` (through `SqliteOpening`), so no wrapper stands between a lease and the connection.
+- Not in `TransactionOptions` nor in the pool: a lock mode is SQLite's, and portable code begins transactions without
+  naming it. One mode per pool; an application that needs both keeps two pools.
+- The journal half of #1510 was done in 0.8.2: `default_mode` sets no journal mode.
+
+## web/routing: an Around never takes an error away from an exception scope (#1512, 2026-12-16; owner)
+
+- `WebRouting.routes(prefix, chain is RouteChain)`: the chain carries the links and, apart from them, the exception
+  scopes. Each Around holds the scopes outside it and, when something is thrown further in, runs them over the error
+  (innermost first) before the problem reply. Own error types too. A successful request pays nothing.
+- Accepted: an outer scope meets a failed request twice (the error, then the reply). An error no scope answers goes on
+  as the original (`throw;`), and the outer scopes meet it again where they stand. `Cancelled` is never shown.
+- `RouteChain` is public because the role names it; `around`, `scope`, `endpoint`, `empty` are what Scope and Resource
+  themselves need (a public signature cannot name a hidden type, and hidden actions are the object's own).
+- Supersedes the "Consequence kept" of #1503 below, in 0.9 only.
 
 ## web/routing: a level's exception scope stands inside its Arounds (#1503, 2026-12-14; owner)
 
@@ -265,23 +390,21 @@ the session's memory; older rulings live in the commits and tickets named.
   (callees called only on the way to a throw/raise/panic/trap are not speculated), `SPARROW_CORE_HELD_CLOSURES`
   (closure entries are requested when their unit is installed, F2). Contracts find runtime cells once
   (`SPARROW_CORE_CONTRACT_CELLS=scan` is the old walk).
-- Off by default: `SPARROW_CORE_REUSE_CONTEXTS=1` (thread-owned Cranelift context on #1185's shape): the fit
+- Removed by #1453 (2026-12-17), were off by default: `SPARROW_CORE_REUSE_CONTEXTS=1` (thread-owned Cranelift context on #1185's shape): the fit
   `a + b × CLIF` has no fixed part (a < 0, b ≈ 14k host instructions per CLIF instruction for codegen, 3.6k for
   emission, r² 0.99), so it saves only ~0.7% for +1.1–1.4 MiB footprint. `SPARROW_CORE_CHEAP_CODEGEN=<n>`
-  (loop-free units of ≥ n CLIF instructions: opt_level none + single-pass regalloc) changes compiled code: the owner
-  decides after the quiet-window A/B.
+  (loop-free units of ≥ n CLIF instructions: opt_level none + single-pass regalloc) changed compiled code.
 - std/cli/command.ok: `CliParsing.option` → `long_option`/`short_option`; `CliSyntaxValidation.validate`'s flag
   and operand checks are hidden methods called only when there are flags/operands. The outliers' cost per CLIF
   instruction is at the fit (no emitter anomaly); their size was code a run does not execute. Public API unchanged.
 - The stale path stays reachable with the default switches (a unit a worker is compiling cannot leave the pool; a
-  callee may be published through a call no bytecode rule sees, and a parked rider is not in the pool): #1147's
-  invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults. A rider's
-  closure entries are requested at its publication, like any unit's at installation (Fable's review, 2026-12-12).
+  callee may be published through a call no bytecode rule sees): #1147's
+  invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults (Fable's review, 2026-12-12).
 - Mechanism tests of #1147/#457/#1442 that exercise a stale unit pin `skip_stale` off; `jit/startup_tests.rs`
   covers the rules.
 ## JIT block sealing: as the last predecessor is emitted (#1182, 2026-12-12; design Fable §10, CP0 verdict and additions)
 
-- `SPARROW_CORE_SEAL=early|late` (read once by the first JIT; default `late` until the quiet-window A/B). `early` in
+- `SPARROW_CORE_SEAL=early|late` (read once by the first JIT; default `early` since #1529). `early` in
   synchronous functions; async bodies stay late (resume dispatch reaches every leader; explicit roots).
 - Schedule: an instruction's own blocks after it, topologically (`seal_order`; a cycle's outside entry last); a
   leader on arrival when nothing at or after it jumps to it, else after its last jump (inner header first); open to
@@ -499,6 +622,45 @@ the session's memory; older rulings live in the commits and tickets named.
 - `SPARROW_CORE_INERT=0` sets no bit; `SPARROW_CORE_CHECK_INERT=1` (and debug builds) compares every inert
   container set or skipped with a fresh scan. Region writers and `created` debug-assert the bit is absent.
 
+## Tiered runs: start in the interpreter, compile hot code (#1515, 2026-12-15; owner approved the epic, design Fable)
+
+- `SPARROW_CORE_TIER=CALLS,EDGES`, 50,5000 by default since #1519 (owner, 2026-12-16: the default once the full benchmark
+  set shows no regressions); `0` compiles every function at its first call. The thresholds are flat: 30..200 calls and
+  1000..20000 turns differ by a few percent on the ladder.
+- Hot code is made behind (#1519): the VM thread emits the unit, a worker runs Cranelift, the interpreter goes on, and a
+  later call or back edge installs it (`promote`, `finish_promotion`). Code needed at once (an async body with a loop, a
+  small-int loop, `compile`) is waited for. A hot function is emitted only when no callee of it is being made
+  (`callees_behind`): its calls are then direct, and how fast the code is does not depend on the worker's timing (11-ownership
+  ran 7% slower without it). Under a budget, polling or a session the VM thread makes it.
+- A run that reports on compiled code (`--stats`, a dump, `SPARROW_CORE_PROFILE_COMPILE`, `OKKAMA_DEV`) compiles all of
+  it unless the switch says otherwise: interpreted code is not in those reports.
+- `cargo test` sets `SPARROW_CORE_TIER=0` (`.cargo/config.toml`): the suites run most code once and would test the
+  interpreter alone. t/'s `sparrow` configuration does the same; `sparrow-tier` (`2,2`) mixes the engines.
+- One way only: a live activation moves from the interpreter to compiled code, never back (the engines represent a region
+  that was not made differently).
+- **Priority (owner, 2026-12-16): the steady speed of compiled code comes first.** The interpreter and the compiler are
+  improved only where Sparrow's compiled code loses nothing by it.
+- So code entered at a loop header is as good as code compiled from the call (#1519): it has a small-int version too
+  (`loop_version`, `enter_small_loop`), and it knows the function's constants (`constant_registers`; without them `i % 7`
+  was a division). A restart of the small-int version enters the general code of the same entry, from the registers the
+  interpreter left: the small-int version never writes them, keeps their references alive, and goes on with copies of the
+  live builders, the only values changed in place.
+- OSR is part of the first version: a static choice (functions with loops compiled at once) gained 4% on a small script and
+  made the CLI fixture slower than the JIT.
+- No per-function trampolines: compiled code reaches a function without code through `rt_call_cold`. The roots of a mixed
+  stack are the union of both engines' walks.
+- An activation keeps one name in traces on both engines: an async body its heap frame, an OSR activation its interpreter
+  register base, whose registers stay on the register stack until it returns.
+- A closure's entry word (#1110) may be 0 when its function has no code yet; in a tiered run `closure_target` fills it at a
+  call. Closure entries are compiled by hotness, not requested by the code that makes the closure.
+- A function the JIT cannot compile stays interpreted and is not tried again.
+- #1516: a function's code has three entries (`jit::Entry`): the body, a closure entry, an OSR entry at a loop header. An
+  OSR entry does not poll at its start: the back edge it comes from was the step.
+- #1520: in a tiered run an activation waiting for other code roots only what it needs afterwards (`Plan::wait`): live after
+  the call for a callee, live before the instruction for a helper that runs other code (intrinsics, awaits, settles); the
+  dead registers are cleared. A suspended body clears them as the JIT's does. The interpreter alone keeps rooting every
+  register: it is the oracle and must not depend on the liveness analysis.
+
 ## Startup attribution and tier scope (#1404, 2026-12-12; owner D-1404(a), Fable §11/§17)
 
 - 0.7.10 delivers attribution, a release retrospective and cheap no-compromise fixes plus a tier design;
@@ -532,7 +694,7 @@ the session's memory; older rulings live in the commits and tickets named.
   inputs live across calls: spills in the hot loop). Every replay block is marked cold by hand.
 - `SPARROW_CORE_FLOAT_GROUPS=0|all|sinks`, default `sinks`; the quiet window confirms the time through the switch.
 
-## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer)
+## JIT code pages: batches with riders, parked until called (#457, 2026-12-12; Fable's design, implementer; the batches were removed by #1453)
 
 - W^X stays literal: no finalized page is written again, no RWX, no writable alias (owner's review on #457).
   Packing by remapping (Fable's Stage C) is not for now.
@@ -545,8 +707,7 @@ the session's memory; older rulings live in the commits and tickets named.
   the batch; a rider stale at its call, or called after a budget or polling made background codegen unavailable,
   is compiled again (anonymous FuncId), so published code is always what #1147 would publish.
 - A callee that fails to compile or define is left out of the batch and fails at its own first call.
-- `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) stays off by default until the coordinator's quiet-window
-  ladder A/B; `Jit`'s size is kept (state boxed) so the default-off merge needs no micro A/B.
+- `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) was off by default; the A/B showed no gain (#1453).
 ## Large `@byte` without a copy on the VM thread: `okk_extras` revision 2 (#1300, 2026-12-12; owner D-1300 a, design Fable's 0710 note §13c)
 
 - Five entries, signatures as §13c: `bytes_retain`/`bytes_release` (a retained view), `bytes_alloc`/`bytes_finish`/
@@ -926,6 +1087,12 @@ Choices the owner's specification left open, settled in the implementation:
 - Owner, 2026-12-11: the CHANGELOG lists only work in this repository (language, std, runtime, tools). External
   packages live in their repos (main by pull request, develop as sandbox); a release made only of packages is closed
   without a release and its version is skipped, once every package on its board is done.
+## A request cut off by the server's stop ends as `shutdown`, said where the server stops (#1533; owner 2026-12-16)
+
+`ExchangeEnd.shutdown`, log level info, no cause. It is reported by `close()` of the peer (HTTP/1.1) or of the session
+(HTTP/2) before the cancellation reaches the handler, so the first report wins and a cancelled handler is never read as a
+failure. It means no response had begun; one that had stays `cut(status)`, which keeps the status the client saw.
+
 ## The server tells the request how its exchange ended; logs write from that (#1281; owner 2026-12-11)
 
 - A watcher on the request's context, not a completion Future: logging needs no task of its own and the server
@@ -1146,9 +1313,11 @@ Choices the owner's specification left open, settled in the implementation:
 
 - One platform-independent VSIX per release, built once by `.github/workflows/vscode.yml` (called by packages.yml and
   the Wave), named after the Okkama release: `okkama-vscode-<release version>.vsix` + `.sha256` (tools/package.sh's
-  format), published by the same `publish` job as the packages, nightlies included. No Marketplace, no installer
+  format), published by the same `publish` job as the packages, nightlies included. The Marketplace gets
+  stable versions (marketplace.yml, #1542: Trusted Publishing, no stored token); no installer
   touches VS Code.
-- The extension keeps its own version (0.12.0 for 0.7.5) and ID `local.okkama-vscode`. Rule, enforced by
+- The extension keeps its own version (0.12.0 for 0.7.5) and ID `Okkama-lang.okkama-vscode` everywhere (#1540, owner
+  2026-12-16; `local.okkama-vscode` up to 0.13.0). Rule, enforced by
   check-vsix.py against the latest release tag not after the build's version: the version never goes down, and goes
   up whenever `vscode-okkama/` changed since that tag. Grammar/feature changes bump the minor, as before.
 - Pinning: Node 24.11.0 (setup-node; vsce 4 `require`s ES modules, Node 22.12 or later: the first Wave run on
@@ -2751,6 +2920,14 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   `SPARROW_CORE_RELOADS` are errors (`env_switch::count` / `choice`).
 - #1203: an inlined instruction carries its origin (`ir::Inst.origin`); only it has the callee's rights.
 - #1197: `\p{…}` stays unsupported (named in the error); supporting it is the owner's std decision.
+## Release 0.6.8: the tag moved to main's tip (2026-11-29; owner's explicit permission for this one tag)
+
+- The first v0.6.8 tag (966574f6f) failed its release gate on a CI fetch (#1209), so nothing was published. The owner
+  allowed moving exactly this tag to 3b71c7eb0 (the gate fix + Bible 21.5.4), after checking that the remote tag still
+  pointed at 966574f6f. Packages run 46232962731 published the release. Not a general rule: a pushed tag is moved
+  only with the owner's explicit permission for that tag.
+- Lesson: an example built offline by a test needs its `cargo fetch --manifest-path` in ci.yml, wave.yml and
+  gate.yml at once; only the gate runs on a tag, so a miss there shows up only at release time.
 
 ## Server logging: one Logger, a non-blocking destination in the host (#1179, 2026-11-28; research by an agent, ruled by me)
 
@@ -4259,6 +4436,71 @@ every declaration is open (#1005, owner decision).
 - Inside, ints are untagged; add/sub check the range by `(v << 1) >> 1 == v`, mul also the i64 overflow, mod
   restarts on divisors 0 and −1. Tagged small ints (the first variant) gave baseline −46%, untagged −60%.
 - Off while the runtime polls (budgets): a restart would count the entry and loop steps again.
+- #1525 (2026-12-16): array reads (`arr.len`, `arr.get`) and `trap` are admitted: arrays are immutable, and a failure
+  leaves at the same instruction in both versions. A big element restarts, late in a loop too: the work before it is
+  repeated once per call.
+- #1526: no register of a small-int version has a stack map: no safepoint follows while a reference is used (a trap, an
+  index failure or a restart leaves with the entry's arguments). An instruction with a safepoint must not be admitted
+  without giving the maps back (#1527).
+- #1526: `jit/range_facts.rs` is a forward must-analysis of what comparisons prove: a small-int version's ints are all in
+  the small range, so `l < r` makes `l + 1` and `r - 1` safe, and a natural counter below an array's length is inside. A
+  wrong fact reads out of bounds: every fact dies with any register it names, and the negative cases are unit tests.
+- #1526: a back edge repeats the header's test (`repeat_test`) instead of jumping to it. Branches, not instructions, bound
+  a small loop on Apple M2: `if i % 3 == 0` went from 1.69 to 0.81 ns a turn by this alone.
+- #1526: the array header is a movable read-only load there. A trie flattens itself as it is read, so `rt_trie_get`
+  accepts an array that is no longer one.
+- Rejected with numbers: the range check as `v ^ (v << 1) < 0` (same instruction count, a bare `loop` 40% slower).
+
+## Early sealing is the default (#1529, 2026-12-16)
+
+- `SPARROW_CORE_SEAL=early` (#1182) lost to `late` only because it switched the repeated loop test of #1526 off: simple
+  loops took one branch more a turn (0.60 → 0.86 ns over an array, 07-objects +13%). Now `SealPlan::new(repeats)` knows that a
+  small-int version's back edge jumps where the loop's test does, so the body waits for the edge and not the header;
+  `repeated_test` decides it for the plan and for the emission alike.
+- Measured early against late in one binary: 06-collections −14% steady, 10-app −5%, `map` 1.23 → 1.10 ns, the other
+  kernels and 07-objects level. So `early` is the default and `late` stays for comparison; `small_ints.rs` runs both.
+
+## A function's call of itself; one SP adjustment per frame (#1527, #1532, 2026-12-16)
+
+- `Emitter::own`: the function whose body the unit is, and its module id. A call of it is a direct `call`, not a load from
+  the table, a test and an indirect call. Inside an inline site `self.function` is the callee, whose own code may not exist, so
+  `own` and not `function` decides. Closure, OSR and general entries have no `own`.
+- Dropped with numbers: small-int versions with real calls. On top of the direct call `fib` gained 3%; the design for it
+  (`Entry::Resume(pc)`, an exit at every instruction) is not worth that.
+- Cranelift on arm64 saved callee-saved registers by a chain of pre-indexed pushes and restored them by post-indexed
+  pops. With three of them in one recursive function an M2 Max stalls: 20.2 ms against 8.0 for the same instructions with one
+  SP adjustment, whatever the alignment; fixing only the prologue or only the epilogue is enough. It looked like the
+  register-allocation lottery before (the "+17% on 09-closures' hot closure" of #1147 may be the same thing; not checked).
+  Vendored `cranelift-codegen` 0.137.0 with `adjust_sp_once`; `jit/frame_tests.rs` guards it.
+- `okkama-rs/fuzz/Cargo.lock` has Cranelift 0.137.0 again, as the main lock: 0.137.1 has the same codegen sources.
+
+## Small-int versions that make values (#1527, 2026-12-16)
+
+- `map` and `filter` are builder loops after the compiler's inlining. A builder, and an object without a resource
+  identity, is seen by nobody before the call returns, so the restart from the entry stays correct: no exit at the exact
+  instruction is needed for them. `jit/small.rs` says what is admitted (`Admission`): only with a loop, so that start-up
+  code keeps its ahead-of-time compiles.
+- Calls are admitted only when inlined: short leaves of the same kind, a role's behind type tests; any other receiver
+  restarts. A real call inside a small version would need `Entry::Resume(pc)` (a restart at every level of a recursion
+  repeats it exponentially): the second half of #1527.
+- In the small version `word`/`set_word` cross the border (tag, check and untag), `get`/`set`/`raw_word` stay inside.
+  References have stack maps once the function can reach a safepoint; the arguments for the restart too.
+- A builder's length, capacity and buffer live in variables (`KeptBuilder`): a length written and read back through memory
+  made every push wait for the one before (map 1.98 → 1.21 ns at the same instruction count). Only for elements without
+  pointers, because the collector reads the length in the cell, and only when the builder is used linearly.
+- Restarts in the middle are counted (`General::restarts`); after 64 the small version of a loop leaves at its entry. A late
+  big int cost +40% on every call before, now about +14% (0.07 -> 0.08 s).
+- The tier still compiles at the first call only loops of plain instructions (`small_loop`); the others start interpreted.
+- `SPARROW_CORE_SMALL_VALUES=0` turns all of this off.
+
+## Role methods inlined behind a type test (#1528, 2026-12-16)
+
+- A `call.role` inlines its implementers' methods, each behind a compare of the receiver's descriptor, when there are at
+  most four, all inlinable (#927), and the call is in a loop of short arithmetic leaves (`short_leaf`), or the run is
+  tiered (hot functions only). Any other receiver goes through the dispatch table, so a session's later objects work.
+- Why not every small method: in an untiered run the collections' cursors cost a start more than their calls return
+  (06-collections cold +12%, the CLI fixture +5%). With the tier on by default (#1519) the restriction falls away.
+- Not done: the code address in the dispatch table (about 5 of 126 instructions a turn).
 
 ## OIR inlining and scalar replacement (#1112, 2026-11-27; owner revisited "inlining lives in the JIT"; design Fable)
 
@@ -4319,3 +4561,18 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
   of one app ends it alone; a failure stops the others (SIGTERM, SIGKILL after 5 s) and is Blade's status (signal:
   128 + n); SIGINT/SIGTERM to Blade stop and reap all (exit 128 + n). Args after `--` are refused with `--all`.
 
+
+## Two lines: stable 0.8.x on main, unstable 0.9 on develop (#1493, owner, 2026-12-13)
+
+- **Stable line:** even minor, fixes only. It lives on `main` and ships as releases: `release/08N` from `main`, a
+  PR, a tag, packages, the image and Latest.
+- **Unstable line:** odd minor, new features only. It lives on `develop` (version `0.9.0-dev`) and ships only as
+  nightlies: no releases and no tags unless the owner asks for a pre-release. It becomes the next stable as 0.10.0
+  (`release/0100` from `develop`).
+- **Fixes reach 0.9** because `main` is merged into `develop` after every stable release. Features never flow into
+  0.8.
+- **`stable/0.8`** is cut from the last 0.8.x tag only if 0.8 needs a fix after 0.10.0.
+- **Packaging:** a deb or rpm version turns every `-` into `~` (`0.9.0-dev-nightly.…`).
+- **Devil books** follow the stable line.
+- **Why:** people building on 0.8 get only fixes; features accumulate where the curious can try them through the
+  nightlies.

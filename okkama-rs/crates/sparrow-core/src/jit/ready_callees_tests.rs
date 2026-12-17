@@ -80,7 +80,7 @@ fn ready_static_target_elides_dispatch_but_keeps_the_call_and_status_check() {
 }
 
 #[test]
-fn unresolved_and_self_targets_stay_lazy_even_after_execution() {
+fn an_unresolved_target_stays_lazy_even_after_execution() {
     let mut cold = runtime(PAIR, false);
     let caller = compile(&mut cold, 1).unwrap();
     assert_eq!(cold.invocations[0].code, 0, "emitting a caller must not compile its callee");
@@ -90,11 +90,60 @@ fn unresolved_and_self_targets_stay_lazy_even_after_execution() {
     }
     assert_eq!(compile(&mut cold, 1).unwrap(), caller, "no warm recompilation");
     assert_eq!(compiles(&cold, 1), 1);
+}
+
+/// #1527: a function calls itself directly, without the table of code addresses.
+#[test]
+fn a_function_calls_itself_directly() {
     let text = PAIR.replace("call r1, f0", "call r1, f1");
     let mut recursive = runtime(&text, false);
     compile(&mut recursive, 1).unwrap();
-    assert_eq!(compiles(&recursive, 1), 1);
+    assert_eq!(compiles(&recursive, 1), 0);
+    assert_eq!(opcodes(&recursive, 1, Opcode::CallIndirect), 0);
+    assert_eq!(helper_calls(&recursive, 1, recursive.jit.ids[&1]), 1);
     assert_eq!(recursive.invocations[0].code, 0);
+    let mut old = runtime(&text, true);
+    compile(&mut old, 1).unwrap();
+    assert_eq!(compiles(&old, 1), 1, "the reference dispatch keeps the table");
+}
+
+/// #1527: inlined into another function, a recursive one calls its own code through the table: it may not exist yet.
+#[test]
+fn an_inlined_function_does_not_take_its_caller_for_itself() {
+    let text = r#"
+sparrow 20
+module "inlined-recursion" "1.0.0"
+type t0 int
+type t1 bool
+function f0 "down" {
+ registers [t0, t0, t0, t1]
+ params [r0]
+ result t0
+ 0: const r1, int 1
+ 1: int.cmp lt, r3, r0, r1
+ 2: br r3, @3, @4
+ 3: ret r0
+ 4: int.sub r2, r0, r1
+ 5: call r2, f0, [r2]
+ 6: ret r2
+}
+function f1 "caller" {
+ registers [t0, t0]
+ params [r0]
+ result t0
+ 0: call r1, f0, [r0]
+ 1: ret r1
+}
+"#;
+    let mut runtime = runtime(text, false);
+    runtime.jit.no_inline = Chosen::default();
+    compile(&mut runtime, 1).unwrap();
+    let own = runtime.jit.ids[&1];
+    assert_eq!(helper_calls(&runtime, 1, own), 0, "the caller does not call itself");
+    assert!(compiles(&runtime, 1) > 0, "the inlined callee's call goes through the table");
+    assert_eq!(runtime.run_function_with(1, &[word::small(50).unwrap()], 2 << 20).unwrap(), word::small(0).unwrap());
+    let down = runtime.jit.ids[&0];
+    assert!(helper_calls(&runtime, 0, down) > 0, "its own code calls itself");
 }
 
 #[test]
@@ -594,8 +643,6 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
     for threads in [0, 2] {
         let mut runtime = runtime(STALE, false);
         runtime.jit.compile_threads = threads;
-        // Units waiting for their calls, not placed with their caller (#457, `batch_tests`).
-        runtime.jit.cold.batching = Batching::Off;
         // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
         // it is emitted ahead.
         runtime.jit.cold.startup.skip_stale = false;
@@ -611,12 +658,32 @@ fn background_units_install_as_a_synchronous_run_compiles_them() {
     }
 }
 
+/// #1519: a hot function waits for the code a worker is making of what it calls, so that its calls are direct whichever
+/// is hot first; a callee nobody calls again is installed by the caller's own wait.
+#[test]
+fn tier_promotes_a_caller_after_the_callee_being_made() {
+    let mut runtime = runtime(PAIR, false);
+    runtime.use_engine(crate::Engine::Tiered(crate::Tier { calls: 1, edges: 1 }));
+    assert!(matches!(promote_body(&mut runtime, 0), Ok(Promotion::Later)), "a worker makes the callee");
+    if matches!(promote_body(&mut runtime, 1), Ok(Promotion::Later)) && runtime.invocations[0].code == 0 {
+        assert!(!runtime.jit.emitted.contains_key(&1), "the caller is not emitted before its callee has code");
+    }
+    for function in [1, 1] {
+        runtime.jit.settle();
+        let _ = promote_body(&mut runtime, function).unwrap();
+    }
+    assert_ne!(runtime.invocations[0].code, 0, "installed by the caller's wait");
+    assert_ne!(runtime.invocations[1].code, 0);
+    assert_eq!(helper_calls(&runtime, 1, runtime.jit.helpers.call_cold), 0, "the call is direct");
+    assert_eq!(runtime.run_function_with(1, &[word::small(5).unwrap()], 2 << 20).unwrap(), word::small(5).unwrap());
+}
+
 /// #1185: a compiled unit keeps its machine code and the names its relocations use, not its CLIF or Cranelift's
 /// scratch; it installs and runs as before.
 #[test]
 fn a_compiled_unit_keeps_its_code_and_drops_its_context() {
     let mut runtime = runtime(STALE, false);
-    let Emitted::Unit(mut unit) = emit_unit(&mut runtime, 0, None, Version::Ordinary).unwrap() else { panic!("g is not compiled yet") };
+    let Emitted::Unit(mut unit) = emit_unit(&mut runtime, 0, Entry::Body, Version::Ordinary).unwrap() else { panic!("g is not compiled yet") };
     let symbol = unit.symbol.clone();
     assert!(unit.context.func.dfg.num_insts() > 0);
     codegen(&runtime.jit, &mut unit, &symbol).unwrap();
@@ -679,7 +746,6 @@ function f1 "odd" {
 "#;
     let mut runtime = runtime(MUTUAL, false);
     runtime.jit.compile_threads = 1;
-    runtime.jit.cold.batching = Batching::Off;
     assert!(runtime.jit.cold.startup.skip_stale, "the default switch");
     compile(&mut runtime, 0).unwrap();
     assert!(runtime.jit.pending.is_empty(), "nothing waits: neither even nor odd");
@@ -730,7 +796,6 @@ function f1 "odd" {
     for threads in [1, 2] {
         let mut runtime = runtime(MUTUAL, false);
         runtime.jit.compile_threads = threads;
-        runtime.jit.cold.batching = Batching::Off;
         // #1404's `skip_stale` would not emit this stale unit ahead at all (`startup_tests`); here the path it takes when
         // it is emitted ahead.
         runtime.jit.cold.startup.skip_stale = false;

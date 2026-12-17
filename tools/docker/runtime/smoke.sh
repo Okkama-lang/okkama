@@ -24,7 +24,8 @@ check user "10001:10001" "$(docker image inspect "$IMAGE" --format '{{.Config.Us
 check entrypoint "[okkama]" "$(docker image inspect "$IMAGE" --format '{{.Config.Entrypoint}}')"
 check label-version "$VERSION" \
     "$(docker image inspect "$IMAGE" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')"
-check version "okkama $VERSION" "$(run "$IMAGE" --version)"
+# The first line of --version is the same in every release; -v is only in 0.10.0 and later (#1500).
+check version "okkama $VERSION" "$(run "$IMAGE" --version | sed -n 1p)"
 check license "GNU GENERAL PUBLIC LICENSE" \
     "$(run --entrypoint sh "$IMAGE" -c 'head -1 /usr/share/doc/okkama/LICENSE | sed "s/^ *//"')"
 examples="$ROOT/okkama-rs/examples"

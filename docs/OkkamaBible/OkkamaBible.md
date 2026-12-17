@@ -5644,6 +5644,14 @@ The table departs from C in two places:
 - **Writing to a stream has its own operator**, `<-`. As a result `<<` is
   always a shift.
 
+Comparisons chain, as in mathematics: `0 < x < 10` means `0 < x && x < 10`,
+and `10 > x > 0` means the same thing read from the other end. A chain may be
+longer, `low <= a < b <= high`. Each operand is evaluated once, left to right,
+and nothing after the first false comparison is evaluated. A chain goes one way:
+`<` and `<=` together, or `>` and `>=`. `a < b > c` is a syntax error, because
+it says nothing about `a` and `c`. `==` and `!=` do not chain, and parentheses
+end a chain: `(a < b) < c` compares a `bool`, which is an error.
+
 Every operator requires operands of the right category and converts nothing:
 
 - `&&`, `||`, `!` and every condition take a `bool`. That includes the
@@ -5909,6 +5917,18 @@ A postfix `if` also works on an expression statement,
 (issue #258). Right after `return`, `if c;` is the bare form with a
 condition, while `return if a { 1 } else { 2 };` returns an `if` expression.
 
+An assignment takes a postfix `if` too: `x = v if c;` means
+`if c { x = v; }`. When the condition is false the value is not evaluated, and
+the name keeps its object; after `^field = v if c;` the successor keeps the old
+field. The line below moves one pointer only when the sum is too small:
+
+```okkama
+pointers = pointers.advanced_left() if total < target;
+```
+
+`let` takes no postfix `if`, because the name would have no value when the
+condition is false. Give it an `if` expression with both branches.
+
 `next` and `last` act on the nearest `for` or `loop`; there are no labels. To
 leave two loops at once, move the inner loop into an action and `return` from
 it, or make the inner loop a `loop` whose value tells the outer one what to
@@ -6029,7 +6049,8 @@ An expression is evaluated by these rules:
   and `||` may skip their right operand, as soon as the answer is known;
 - for `if` and `match`, the condition or subject once, then one branch;
 - for `else`, the fallback only when the value is missing;
-- for `last value if c`, `c` first, and `value` only if `c` holds.
+- for `last value if c` and `x = value if c`, `c` first, and `value` only if
+  `c` holds.
 
 C leaves the order of operands and arguments unspecified. `f() + g()` may call
 either function first, and a program whose output depends on the order is
@@ -6777,7 +6798,8 @@ exit 1
 A stub is never silent. Every launch of the program first writes one line to
 standard error for each stub in it, before any of the program's own code runs:
 in imported modules too, in actions nothing calls, and on branches that will
-not be taken. A test run also warns of the stubs in tests and fakes. The
+not be taken, and in fakes, which are code of every build. A test run also
+warns of the stubs in tests. The
 lines follow the order in which the modules load, imports first, and the line
 order within a file. Each names the file and the line:
 
@@ -11451,7 +11473,8 @@ role Package {
 
 A role is a list of action signatures: names, parameters and results. It
 has no fields, no constructors and no bodies. (The one exception is a
-`fake` block for tests, the subject of Chapter 15.) A role may declare
+`fake` block, a ready implementation of the role, the subject of
+Chapter 15.) A role may declare
 several signatures with one name, as long as their parameter types differ;
 like the overloads of an object (Section 13.3), they may declare different
 results. Parameter names alone do not make two signatures, in a role or in
@@ -12474,7 +12497,7 @@ traceable history.
   to Haskell's type classes.
 
 Okkama's role takes the contract from this line and leaves the code. A role
-has signatures, successor results and an optional fake for tests, and never
+has signatures, successor results and an optional fake, and never
 a method body. With no bodies there is nothing to compose and nothing to
 resolve: the question traits answer, which of two inherited methods wins,
 does not arise. Shared behaviour lives in an object that others hold
@@ -12533,7 +12556,8 @@ and no way to reach into an object and set a field. Okkama's answer is
 not a framework. It is three pieces of the language and a small library:
 
 - tests are declared next to the code they test;
-- every role can carry its own **fake**, a working implementation for tests;
+- every role can carry its own **fake**, a working implementation that tests
+  use and other code may use too;
 - assertions are a binding that exists only while a test runs;
 - `testing/property` checks a claim against generated inputs and shrinks
   the first counterexample.
@@ -12652,10 +12676,11 @@ PASS
 - Names are unique within a module, and per owner for object and role
   tests. A duplicate is a compile error before any test runs.
 - Each test uses the imports of the file that declares it.
-- In a normal run, the parser skips test and fake blocks without building
-  them. Their bodies are not parsed or semantically checked, and do not
-  execute in production. Lexing still covers the whole file: a malformed
-  string in a skipped test can still prevent compilation.
+- In a normal run, the parser skips test blocks without building them.
+  Their bodies are not parsed or semantically checked, and do not execute
+  in production. Lexing still covers the whole file: a malformed string in
+  a skipped test can still prevent compilation. A fake is not skipped: it
+  is code of every build (§15.4).
 
 Without `--workers`, tests run in the runner's own process (Section 15.9).
 `okkama run -t --filter TEXT` runs only the tests whose names contain
@@ -12814,14 +12839,18 @@ implementation.
 - An action of a fake, like a test body, may be a stub `...` (Section
   10.4) while it is not written yet. `okkama run -t` lists its line among
   the `unimplemented at` warnings before the tests start, and a test that
-  reaches it fails with the panic while the other tests still run. A normal
-  run skips fakes and tests, so their stubs do not warn there.
+  reaches it fails with the panic while the other tests still run. A fake
+  is code of every build, so a normal run warns of its stubs too; only the
+  stubs in tests wait for `run -t`.
 
-`Role.fake()` works only in test mode. Anywhere else the compiler rejects
-it:
+`Role.fake()` works in every build, not only in tests. Production code may
+choose a fake where a real implementation is not wanted: a local run
+without the database, a demo, a default until the real backend exists:
 
 ```typescript okkama
 module bible/fake_production v1.0.0;
+
+import "io/stdout" take Stdout;
 
 role Clock {
     now() is int;
@@ -12830,22 +12859,33 @@ role Clock {
     }
 }
 
+object Stamp {
+    has clock is Clock;
+    Stamp(:clock);
+    line() is string { "at " + clock.now().string(); }
+}
+
 main() is int {
-    Clock.fake().now();
+    Stdout().writeln(Stamp(clock: Clock.fake()).line());
     0;
 }
 ```
 
-The compiler answers:
+Output:
 
 ```text
-15-fake-production-rejected.ok:11:5: semantic error: Clock.fake() is available only in test mode
+at 1700000000
 ```
 
-A production program therefore cannot reach a fake, not even by accident
-in a code path that tests happen to cover. Mistakes inside the fake block
-are reported when the tests are compiled, in terms of the role and at the
-fake's own code: `Fake field "value" of role "Counter" needs a default: a
+The choice is explicit and visible: `Clock.fake()` stands at the call site,
+and the fake is checked against the role like any other implementation.
+Before 0.10.0 the language kept fakes out of production code
+(`Clock.fake() is available only in test mode`). The fence was dropped
+(#1494): a fake is a working implementation, and keeping it from the code
+that needs one bought nothing. A role without a `fake` block has none, and
+`Role.fake()` on it is an error: `Role "Clock" has no fake`. Mistakes inside
+the fake block are reported in terms of the role and at the fake's own
+code: `Fake field "value" of role "Counter" needs a default: a
 fake takes no constructor arguments`, `Action "count" of the fake of role
 "Counter" must return int, got string`. Before 0.5.0 they named the
 generated object `Counter$fake` (#276).
@@ -13384,7 +13424,7 @@ whether the machine can invent inputs.
 Okkama's nearest relatives are D and Rust. All three keep tests in the module
 they test and leave them out of a production build: D compiles `unittest`
 blocks only when asked, Rust compiles the `cfg(test)` module only in
-test configurations, and Okkama's parser skips test and fake blocks in a normal run
+test configurations, and Okkama's parser skips test blocks in a normal run
 (Section 15.1).
 
 Two things in the last row have no counterpart above. The fake belongs to
@@ -15099,7 +15139,7 @@ specialization the tests use. A fake has no constructor arguments to infer
 from, so its specialization comes from the target:
 
 ```typescript okkama
-let echo is Echo<int> = Echo.fake();   // test mode only
+let echo is Echo<int> = Echo.fake();
 ```
 
 Without a declared target the construction fails instead of guessing.
@@ -16236,11 +16276,11 @@ exactly that ability and no other. This is the object-capability pattern of
 Miller's thesis, where a reference is the only way to an effect [[Miller 2006](#ref-miller2006)];
 in Okkama a closure is one more kind of reference.
 
-### Behaviour that waits needs an object
+### Behaviour that waits says `async`
 
-An anonymous action is always synchronous. It cannot be declared `async`
-(since 0.4.2 the parser says so at the `async`, #323), and an `await` inside
-it is rejected even when the closure is created inside an async action:
+An anonymous action is synchronous unless it says otherwise, and an `await`
+inside a synchronous one is rejected even when the closure is created inside
+an async action:
 
 ```typescript okkama
 module bible/closure_await_rejected v1.0.0;
@@ -16264,9 +16304,59 @@ The compiler answers:
 ```
 
 The closure is an action of its own, and a synchronous one, so the `await`
-has no async action around it. Behaviour that has to wait is therefore
-passed through a named async action, either on an object doing a role or as
-an async bound-action value (Section 18.5). Anonymous closures stay synchronous:
+has no async action around it. Written `async () is int { … }`, the same
+closure may wait (since 0.10.0, #1499):
+
+```typescript okkama
+module bible/closure_waits v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Table {
+    Table();
+
+    async fetch(id is int) is string {
+        "item " + id.string();
+    }
+}
+
+object Loader {
+    has source is async (int) is string;
+
+    Loader(:source);
+
+    async load(id is int) is string {
+        "[" + await source(id) + "]";
+    }
+}
+
+async main() is int {
+    let table = Table();
+    let prefix = "#";
+    let loader = Loader(source: async (id is int) is string {
+        prefix + await table.fetch(id);
+    });
+    Stdout().writeln(await loader.load(7));
+    0;
+}
+```
+
+Output:
+
+```text
+[#item 7]
+```
+
+Its type carries the word too: `async (int) is string`. That is the type a
+bound async action has (Section 18.5), so `Loader` takes a closure here and
+could take `table.fetch` just as well. A call gives a `Future`, and the body
+starts when something awaits it (Chapter 20). Capturing follows the rules of
+Section 18.2 with one addition: an async closure cannot capture a `Cell`,
+because a cell stays in synchronous code (Chapter 13).
+
+The two kinds do not convert into each other. Where `() is int` is wanted, an
+`async () is int` is a type error, and the other way round. A synchronous
+closure remains welcome in async code:
 
 ```typescript okkama
 module bible/closure_async v1.0.0;
@@ -16304,19 +16394,19 @@ Output:
 #item 7
 ```
 
-`Loader` takes both kinds. Its source is a `Fetching`, a role with an async
+This `Loader` takes a role and a closure. Its source is a `Fetching`, with an async
 `fetch`; its label is a plain `(string) is string`. In `load` the closure
 runs after the `await`, with the immutable string `prefix` it captured in
 `main`. That string stays the same during the wait. A closure capturing an
 `Atomic` or a resource still needs to account for changes made through that
 shared authority by other tasks.
 
-Explicit `await` belongs to a named async action or an `async destroy`;
-scope exit can also wait implicitly for async cleanup (Chapter 20).
-A type such as `(int) is int` promises that calling the value does not
-suspend. Kotlin draws the same line in its types with `suspend`
-function types, and JavaScript with `async` functions, but both also allow
-anonymous functions that suspend; Okkama does not.
+Explicit `await` belongs to an async action, named or anonymous, or to an
+`async destroy`; scope exit can also wait implicitly for async cleanup
+(Chapter 20). A type such as `(int) is int` promises that calling the value
+does not suspend. Kotlin draws the same line with `suspend` function types.
+JavaScript has `async` arrow functions, but nothing at the call says whether
+the function passed in is one of them.
 
 ## 18.8 Resources and failure reports
 
@@ -16430,9 +16520,8 @@ signature, and nothing converts it to a role or to a wider function type.
   values" (issue #958).
 - **No currying or partial application.** `make_adder` has to be written
   out.
-- **No async anonymous actions.** An action that awaits must be a named
-  `async` action. It travels as a bound action of type `async (…) is R`
-  (Section 18.5) or as an object that does a role.
+- **No conversion between synchronous and async actions.** `() is R` and
+  `async () is R` are different types (Section 18.7).
 - **No `any`, no native ABI, no conversion to a role.**
 
 ## 18.12 What this design costs
@@ -16643,19 +16732,66 @@ A namespace works in expressions and in types alike: `basket.Basket(prices:
 …)` constructs, and `amount is shop.Money` declares a parameter. Generic
 types are applied through it too: `boxes.Box<int>`.
 
-There is no fourth form. Okkama has no wildcard import: no `import "shop/money"
-take *`, no Python `from money import *`, no Java `import money.*`, no
-Haskell or OCaml `open`. The reason is the reader. In an Okkama file every
-bare name is declared in that file or listed on an import line, so the origin
-of a name is always on the same page as its use. A wildcard moves that
-knowledge into another file, and changes its meaning whenever that other
-file gains a declaration. Two wildcard imports can make a name ambiguous
-that was not ambiguous yesterday, without a line of the importing file
-changing.
+There is no form that brings bare names without listing them: no `import
+"shop/money" take *`, no Python `from money import *`, no Haskell or OCaml
+`open`. The reason is the reader. In an Okkama file every bare name is
+declared in that file or listed on an import line, so the origin of a name is
+always on the same page as its use. An unlisted bare name moves that
+knowledge into another file.
 
 The cost of the rule is long `take` lists in files that use many
 declarations of one module. The usual answer is the namespace form: one
 import line, and `cash.Money` at each use.
+
+### A folder as one module
+
+A path that ends in `/*` imports a folder: the public declarations of all the
+`.ok` files directly in it, as if they were one module (since 0.10.0, #1534).
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/*";
+import "shop/*";
+
+main() is int {
+    let basket = shop.Basket(prices: [shop.Money(cents: 250), shop.Money(cents: 1_099)]);
+    io.Stdout().writeln(basket.total().string());
+    0;
+}
+```
+
+Output:
+
+```text
+13.49 EUR
+```
+
+All four forms take a folder. `import "io/*";` makes the namespace `io`,
+`as` renames it, and `take` lists bare names as ever. One law explains the
+rest: **a name of `"DIR/*"` means exactly what it would mean if the one file
+that declares it were imported.** Replacing the star by that file's name never
+changes a program. Several rules follow.
+
+- **Only the files directly in the folder.** `"db/*"` does not see
+  `db/sqlite/backup.ok`; `"db/sqlite/*"` does. The star is the whole last part
+  of the path, after a folder: `"*"`, `"db/p*"` and `"*/pool"` are errors.
+- **A folder is looked up everywhere a file is** (19.3), and the files of all
+  the places are seen together. A project with a `db/` of its own still finds
+  the library's `db` modules through `"db/*"`. When both have a file of one
+  name, it is the one an exact import finds: the local one.
+- **A name that two files declare is an error where it is used**, and the error
+  names both files. Import the one you mean. While nobody uses the name, it
+  disturbs nobody.
+- **A file that imports its own folder is not part of what it imports.**
+- **Only the files whose names are used join the program.** The others do not
+  have to compile, and they cannot close a cycle of imports.
+
+The price is paid by the reader and by the future. `shop.Money` says the
+folder and not the file; an editor shows it, a printout does not. And a new
+file in the folder can declare a name that another file already has, so that a
+program which used the name stops compiling. It never silently starts to mean
+something else. Where that matters, in a library above all, name the files.
 
 ### One name, one source
 
@@ -17590,7 +17726,7 @@ InOut IMPORT WriteString, WriteLn;`, named exactly what a client took,
 much like Okkama's `take`. Standard ML went further [[MacQueen 1984](#ref-macqueen1984)]: modules
 (structures) are checked against interfaces (signatures) and can be
 parameterized by other modules (functors). OCaml inherited that, and its
-`open` and `include` are the wildcard import and the re-export Okkama
+`open` and `include` are the unlisted bare names and the re-export Okkama
 leaves out.
 
 The languages most programmers use took simpler paths. Java organized
@@ -17612,7 +17748,7 @@ version.
 
 | | Unit | Default visibility | Wildcard import | Re-export | Import runs code | Import cycles | Versions per program |
 |---|---|---|---|---|---|---|---|
-| **Okkama** | file (or listed files) | public; `hidden` | no | no | no | rejected | one per package |
+| **Okkama** | file (or listed files) | public; `hidden` | `"DIR/*"` (a folder; namespace or `take` list) | no | no | rejected | one per package |
 | Go | directory | capitalized names | `import .` (discouraged) | no (aliases only) | `init()` | rejected | one per major |
 | Rust | module in a crate | private; `pub` | `use m::*` | `pub use` | no | allowed in a crate | several per crate |
 | Java | class in a package; modules | package-private | `import p.*` | no (modules: `requires transitive`) | static initializers | allowed | one on the class path |
@@ -17650,7 +17786,7 @@ reader can trust without opening the imported file.
 Every rule in this chapter removes an option that other languages offer,
 and each removal has a price.
 
-No wildcard imports means long import lines. A file that uses fifteen
+No unlisted bare names means long import lines. A file that uses fifteen
 declarations of one module either lists fifteen names or writes a prefix
 fifteen times. Okkama accepts the length: the alternative is a file whose
 names have no visible origin. No re-export means libraries cannot build a
@@ -19654,35 +19790,84 @@ that object's fields. The attempt number is an argument because the endpoint
 is immutable and has nowhere to count. One `Retry` value serves both
 endpoints.
 
-Anonymous actions cannot be async:
+An anonymous action may be async too (since 0.10.0, #1499), and what the work
+needs is then captured on the spot:
 
 ```typescript okkama
-module bible/closure v1.0.0;
+module bible/async_closure v1.0.0;
 
+import "async/event" take Event;
 import "io/stdout" take Stdout;
 
+enum Busy is Error = (at(attempt is int));
+
+object Retry<T> {
+    has work is async (int) is T;
+    has attempts is int;
+
+    Retry(:work, :attempts);
+
+    async run(attempt is int = 1) is T {
+        try {
+            await work(attempt);
+        }
+        catch e is Busy {
+            throw e if attempt == attempts;
+            await self.run(attempt + 1);
+        };
+    }
+}
+
 async main() is int {
-    let base = 41;
-    let work is async () is int = async () is int { base + 1; };
-    Stdout().writeln((await work()).string());
+    let out = Stdout();
+    let user = "ann";
+    let retry = Retry(
+        work: async (attempt is int) is string {
+            throw Busy.at(attempt) if attempt < 3;
+            user + " after " + attempt.string();
+        },
+        attempts: 3,
+    );
+    out.writeln(await retry.run());
+
+    let opened = Event();
+    let greet = async (name is string) is string {
+        out.writeln("waiting: " + name);
+        await opened.wait();
+        "hello, " + name;
+    };
+    let first = spawn greet("bob");
+    let second = greet("eve");
+    out.writeln("called twice");
+    opened.set();
+    out.writeln(await first);
+    out.writeln(await second);
     0;
 }
 ```
 
-The compiler answers:
+Output:
 
 ```text
-20-async-closure-rejected.ok:7:35: syntax error at "async": Anonymous actions cannot be async; declare a named async action instead.
-  |
-7 |     let work is async () is int = async () is int { base + 1; };
-  |                                   ^^^^^
+ann after 3
+waiting: bob
+called twice
+hello, bob
+waiting: eve
+hello, eve
 ```
 
-The compiler names the way out: a named async action. A small object with one
-async action takes the place of an async closure, and its fields are what
-the closure would have captured, written down where a reader sees them. A
-synchronous anonymous action may still be passed to async code and called
-there; only its body cannot suspend.
+`greet` is a value; calling it starts nothing. Each call makes a future of its
+own with its own run of the body, and that run begins at the first `await` or
+at `spawn`, as with a named async action. Two runs of one closure may overlap:
+they share the captured values, which are immutable, and have separate
+locals. Cancelling a run unwinds the closure's body, with its `defer` and
+`destroy`, and an error thrown in the body comes out of the `await` with its
+type. When the behaviour has a name in the domain, a named object still reads
+better (Section 18.7).
+
+The blocks of `map`, `for` and other operations on collections are not
+anonymous actions, and this section changes nothing about them.
 
 ### Time in tests
 
@@ -20593,14 +20778,28 @@ P`. A worker that
 needs a file gets the path, not the open `File`. It opens the file itself,
 with the authority it was started with.
 
-**A failure comes back as text.** If the action fails, its failure is
-written into the reply as a description, and `await` of the future raises a
-runtime failure with that text. The failure's object stays in the worker.
-`catch e is ParseError` in the parent does not match a `ParseError` thrown
-in a worker. This is the same rule seen from the other side: the error
-object is an identity too. A worker that should report several kinds of
-outcome encodes a tag and payload using the supported scalars, arrays or maps.
-An Okkama enum itself cannot cross this worker boundary.
+**An error comes back as itself.** What the action throws, `await` throws in
+the parent: the same case of the same error enum, with its payload. A handler
+does not need to know where the action ran, so `catch e is ParseError` takes a
+`ParseError` thrown in a worker. This does not contradict the rule above. The
+payload of an error is made of scalars and enums only (Chapter 10), so an
+error is a value, and a value can be copied. Every `await` of the future
+throws the same error.
+
+A worker can also end without an error of the program: the action panics, it
+divides by zero, the process is killed. `await` then throws a `NativeFailure`
+of the domain `core.worker`:
+
+| `code()` | The worker |
+|---|---|
+| `panic` | panicked; `message()` is the panic's text |
+| `runtime` | ended with a runtime failure, such as a division by zero |
+| `exit` | ended without an answer: it was killed, or it exited |
+| `transport` | could not be started, or its answer could not be read |
+
+A panic ends a program because its state can no longer be trusted. A worker's
+panic ends the worker, and the parent shares no state with it, so the parent
+may catch the failure and go on.
 
 **Cancellation kills the worker.** Unlike an async task, a synchronous worker has no suspension points for cooperative cancellation. Cancelling its future kills it; the future settles as `Cancelled` only after the worker has ended. A worker cancelled before starting is never started. Its `defer`s and `destroy`s do not run. If cleanup matters, pass it a deadline and let it finish cooperatively instead.
 
@@ -23932,13 +24131,14 @@ to: the whole table, a `Scope`, or a `Resource`. An around is any object that
 does `Surrounding`: it receives the request and the rest of the chain as
 `inner`, and may call it, work with its reply, or answer by itself.
 
-An endpoint's `Exception` reaches the arounds as a reply already: the one an
-exception scope of their level, or of a level inside, made for it, or else
-its problem reply. So an around sees the reply the client gets, and adding an
-around to a level never takes the exceptions away from that level's scope.
-An around of an inner level does stand between its exceptions and the scopes
-of the outer levels: put a mapping on the level of the arounds it must stand
-inside, or deeper. Any other error passes through them on its way out: `await inner(request)`
+What an endpoint throws reaches the arounds as a reply already: the one an
+exception scope of the table made for it, on whatever level the scope stands,
+or else the problem reply of an `Exception`. So an around sees the reply the
+client gets, and adding an around anywhere never takes an error away from a
+scope. The price is small: a scope outside an inner around meets a failed
+request twice, first the error and then the reply made of it, which is one
+more reason for a scope to translate errors and do nothing else. An error no
+scope knows passes through the arounds on its way out: `await inner(request)`
 throws it, and an around may catch it, record it and throw it on. The
 server's 500 is made after the whole chain, so no around sees that reply;
 an around that counts failed requests counts the errors.
@@ -23957,8 +24157,11 @@ own deadline cancelled, and over HTTP/1.1 the server's own statuses for a
 broken or too large request (400, 408, 413, 431). When no whole response
 went out, the `end` field says how the exchange ended: `cut` when the
 response began and did not finish, `reset` when an HTTP/2 stream was reset
-without a status, and `dropped` when nothing went out at all, for example
-because the client went away; the status is then `-`. Without `logger:`, the
+without a status, `dropped` when nothing went out at all, for example
+because the client went away, and `shutdown` when the server stopped before
+it answered; the status is then `-`. A request that the server cut off as it
+stopped is no failure of the handler: its line stays at info and names no
+cause. Without `logger:`, the
 application logs nothing. `AccessLog` remains available for an explicit text
 destination or a route-local log, keeping its address-first format.
 `WebTestClient(application)` tests the application's logging without sockets.
@@ -25312,8 +25515,9 @@ there is no global state and no static field (Chapter 22). An object that
 sends mail holds a mailer; an object that reads time holds a clock. When the
 held object's type is a role rather than a concrete object, the dependency
 can be replaced, and the replacement for tests comes with the role itself:
-every role may declare a `fake`, a test-only implementation that the
-compiler keeps out of production code (Chapter 15).
+every role may declare a `fake`, a working implementation written by the
+role's author, which tests use and production code may choose too
+(Chapter 15).
 
 ```typescript okkama
 module bible/signup v1.0.0;
@@ -26774,7 +26978,7 @@ them by kind, because the kinds call for different answers:
 
 Each item appears in one group only. Items with an issue are cited by its
 number, so a reader can check the state after December 2026, when this
-chapter was last checked against release 0.8.0; items without one point to
+chapter was last checked against release 0.10.0; items without one point to
 the section that argues them.
 
 ## 27.1 Closed while this book was written
@@ -26842,12 +27046,14 @@ finding.
 Recursive variants (#287) and nested patterns (#288) came in 0.7.1; they
 were the largest difference between Okkama's enums and the algebraic data
 types of ML, Rust or Haskell (Section 16.7). Literal patterns (#1241) and
-guards (#1242) followed in 0.7.9.
+guards (#1242) followed in 0.7.9. Anonymous actions that wait (#1499),
+chained comparisons (#1536) and a folder imported as one module (#1534)
+came in 0.10.0.
 
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
 directly (Section 16.3). With them, no language feature that the design
-intends is missing in 0.8.0; what remains open about the language are the
+intends is missing in 0.10.0; what remains open about the language are the
 questions of Section 27.4.
 
 ## 27.3 The library and the tools
@@ -27115,6 +27321,9 @@ import_decl = "import" STRING [ "as" LOWER_NAME ] [ "take" name { "," name } ] "
 ```
 
 A module segment may be a keyword-shaped lower-case word (`module test/more`).
+In an import path `*` stands only as the whole last part, after a folder:
+`"io/*"` (#1534). `"./*"` and `"../*"` need `as` or `take`: they give no name
+for a namespace.
 Imports must come before the first declaration ("Imports must appear before
 module declarations."). A standard-library path such as
 `std.io.stdout.Stdout()` is an ordinary expression (A.4), not an import form.
@@ -27241,8 +27450,9 @@ native_decl = "native" "object" TYPE_NAME ";"
 ```
 
 - A test may stand at module scope, in an object or in a role.
-- In production parsing (`okkama ast --mode production`), test and fake bodies
-  are skipped as balanced braces.
+- In production parsing (`okkama ast --mode production`), test bodies are
+  skipped as balanced braces; a fake's body is parsed, as it is code of
+  every build.
 - Natives are allowed only at module scope. They take no defaults, no
   variadic parameter and no body, and a native object takes no type
   parameters.
@@ -27273,9 +27483,9 @@ one optional `;`.
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
-self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
+rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
+self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
+successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` is a syntax error: "Only "self.field" may be assigned;
@@ -27397,6 +27607,10 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 
 These levels have some consequences:
 
+- A comparison whose left operand is a comparison without parentheses is a
+  chain: `a < b <= c` is `a < b && b <= c` with `b` evaluated once. The
+  operators of a chain are `<` and `<=`, or `>` and `>=` ("A chain of
+  comparisons goes one way: < and <= together, or > and >=.").
 - Comparisons are looser than bitwise operators, so `a & 3 == 1` is
   `(a & 3) == 1`.
 - `1..n + 1` is `1..(n + 1)`.
@@ -27417,7 +27631,7 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
@@ -27426,8 +27640,10 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 - A `(` starts an anonymous action when it is followed by `)` or by
   `name is` / `a, b is`; otherwise it is a grouping.
-- Anonymous actions cannot be `async`, variadic or successors, and their
-  parameters take no defaults (a syntax error, #958).
+- `async` right before such a `(` makes the action async (#1499); before any
+  other `(` it is an ordinary name.
+- Anonymous actions cannot be variadic or successors, and their parameters
+  take no defaults (a syntax error, #958).
 - A range inside an array literal is spread: `[0, 1..=3, 9]` holds five
   numbers.
 - Casts such as `int(x)`, `float(n)` and `byte(n)` are ordinary calls;
@@ -27657,7 +27873,7 @@ error, and `x.rat()` converts one value.
 
 # Appendix C. Standard Library Index
 
-The 464 public modules of the standard library of release 0.8.0, by area, with
+The 464 public modules of the standard library of release 0.10.0, by area, with
 the one-line summary each module's own documentation gives. The list is
 generated from `okkama man` (Section 22.12), which reads the same comments,
 so `okkama man MODULE` prints the full page of any module named here. The
@@ -28372,8 +28588,8 @@ becomes the owner and destroys the object when it returns, unless it returns
 it (§11.5).
 
 **anonymous action** — An action written in place as a value,
-`(value is int) is int { value * 2; }`. It captures values, not variables,
-and cannot be async (§18.1).
+`(value is int) is int { value * 2; }`. It captures values, not variables
+(§18.1), and may be async (§18.7).
 
 **any** — An opaque common type for admissible values (excluding direct
 action values, futures, caps and native handles). A value put into `any`
@@ -28469,8 +28685,8 @@ urgent);`. A case may carry payload fields (§16.1, §16.2).
 **error enum** — An enum declared `is Error`. Only error enums are thrown and
 caught as typed failures (§10.5).
 
-**fake** — A test-only implementation of a role, written inside the role and
-made with `Role.fake()` (§15.3).
+**fake** — A working implementation of a role, written inside the role and
+made with `Role.fake()` in any build; tests use it instead of mocks (§15.3).
 
 **field** — State declared with `has`. A field is private to its object and
 never changes after construction (§12.2).

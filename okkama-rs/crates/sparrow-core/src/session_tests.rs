@@ -196,3 +196,28 @@ fn a_session_on_the_interpreter_extends_as_on_the_jit() {
     let changed = (BASE.0, BASE.1, BASE.2, &*BASE.3.replace("const r0, int 41", "const r0, int 40"));
     rejected(&mut runtime, program(&[changed, SECOND, THIRD]), "published functions");
 }
+
+/// #1515: and a session that compiles its hot code: the functions an extension adds are counted, and run by both engines.
+#[cfg(feature = "jit")]
+#[test]
+fn a_tiered_session_extends_as_on_the_jit() {
+    let mut runtime = session(&[BASE], CAPACITIES);
+    runtime.use_engine(crate::Engine::Tiered(crate::Tier { calls: 2, edges: 2 }));
+    let seven = keep(&mut runtime, 4);
+    runtime.extend(program(&[BASE, SECOND])).unwrap();
+    for _ in 0..3 {
+        assert_eq!(number(&mut runtime, 1, &[seven]), 7);
+        assert_eq!(number(&mut runtime, 11, &[]), 42, "a new function calls an old one");
+    }
+    assert_ne!(runtime.invocations[11].code, 0, "compiled at its second call");
+    // #1528: the old role call has the one implementer it knew inlined; a new one goes through the table.
+    assert_ne!(runtime.invocations[1].code, 0, "compiled before the new object is seen");
+    let nine = keep(&mut runtime, 8);
+    for shape in [nine, seven, nine] {
+        assert_eq!(number(&mut runtime, 1, &[shape]), if shape == nine { 9 } else { 7 });
+    }
+    runtime.extend(program(&[BASE, SECOND, THIRD])).unwrap();
+    for _ in 0..3 {
+        assert_eq!(number(&mut runtime, 12, &[]), 9);
+    }
+}

@@ -71,7 +71,10 @@ pub struct ConstInfo<'a> {
 /// Пространство имён `import "p" [as alias] [take …]`.
 #[derive(Clone, Debug)]
 pub struct Namespace {
-    pub module: usize,
+    /// The module; of a folder (`"DIR/*"`, #1534) the files whose names this file uses, so there may be none.
+    pub modules: Vec<usize>,
+    /// The import path of a folder.
+    pub folder: Option<String>,
     /// `as alias take A, B`: видны только взятые имена.
     pub only: Option<Vec<String>>,
 }
@@ -469,7 +472,7 @@ impl<'a> Registry<'a> {
         found.into_iter().map(|(module, span)| self.unimplemented_site(module, span)).collect()
     }
 
-    /// `test_mode` — тесты корня регистрируются, `Role.fake()` доступен.
+    /// `test_mode` — тесты корня регистрируются (`Role.fake()` доступен в любом режиме, #1494).
     pub fn build_mode(
         sources: Vec<SourceModule<'a>>,
         roots: usize,
@@ -1452,7 +1455,16 @@ impl<'a> Registry<'a> {
 
     fn expose_imports(&mut self, module: usize) {
         let imports = self.modules[module].imports.clone();
-        for (dependency, import) in imports {
+        let program = self.modules[module].program;
+        for import in &program.imports {
+            let mut files = imports.iter().filter(|(_, from)| std::ptr::eq(*from, import)).map(|(file, _)| *file);
+            if import.folder().is_some() {
+                let files = files.collect();
+                self.expose_folder(module, files, import);
+                continue;
+            }
+            // Without an import walk (a single file analyzed alone) an import has no module.
+            let Some(dependency) = files.next() else { continue };
             let path = import.path.literal.value.clone();
             let mut taken: Vec<String> = Vec::new();
             for name in &import.take {
@@ -1493,29 +1505,91 @@ impl<'a> Registry<'a> {
                         self.bind_taken(module, dependency, text, import.span);
                     }
                 }
-                alias => {
-                    let namespace = alias
-                        .as_ref()
-                        .map_or_else(|| last_segment(&path), |alias| alias.text.clone());
+                _ => {
                     let only = (!import.take.is_empty()).then(|| taken.clone());
-                    if let Some(existing) = self.modules[module].namespaces.get(&namespace)
-                        && existing.module != dependency {
-                            let (first, second) = (&self.modules[existing.module].name, &self.modules[dependency].name);
-                            self.error(
-                                import.span,
-                                format!("Namespace \"{namespace}\" is already declared for module \"{first}\"; this import names module \"{second}\""),
-                            );
-                            continue;
-                        }
-                    self.modules[module].namespaces.insert(
-                        namespace,
-                        Namespace {
-                            module: dependency,
-                            only,
-                        },
-                    );
+                    self.name_space(module, import, Namespace { modules: vec![dependency], folder: None, only });
                 }
             }
+        }
+    }
+
+    /// The namespace of `import` in `module`; one name stands for one module or folder.
+    fn name_space(&mut self, module: usize, import: &ast::ImportDecl, space: Namespace) {
+        let name = import.namespace();
+        if let Some(existing) = self.modules[module].namespaces.get(name)
+            && (existing.folder != space.folder || existing.folder.is_none() && existing.modules != space.modules) {
+                let describe = |space: &Namespace| match &space.folder {
+                    Some(folder) => format!("folder \"{folder}\""),
+                    None => format!("module \"{}\"", self.modules[space.modules[0]].name),
+                };
+                let message = format!(
+                    "Namespace \"{name}\" is already declared for {}; this import names {}",
+                    describe(existing),
+                    describe(&space)
+                );
+                self.error(import.span, message);
+                return;
+            }
+        self.modules[module].namespaces.insert(name.to_string(), space);
+    }
+
+    /// `import "DIR/*"` (#1534): `files` are the folder's files that declare the names `module` uses.
+    fn expose_folder(&mut self, module: usize, files: Vec<usize>, import: &'a ast::ImportDecl) {
+        let path = &import.path.literal.value;
+        let mut taken: Vec<String> = Vec::new();
+        for name in &import.take {
+            let owners = self.declaring(&files, &name.text);
+            if taken.contains(&name.text) {
+                self.error(name.span, format!("Import \"{path}\" already takes \"{}\"", name.text));
+            } else if owners.len() > 1 {
+                let message = self.declared_twice(&name.text, path, &owners);
+                self.error(name.span, message);
+            } else if let Some(owner) = owners.first() {
+                taken.push(name.text.clone());
+                if import.alias.is_none() {
+                    self.bind_taken(module, *owner, &name.text, import.span);
+                }
+            } else if files.iter().any(|file| self.modules[*file].hidden.contains(&name.text)) {
+                self.error(name.span, format!("Import \"{path}\" cannot take hidden declaration \"{}\"", name.text));
+            } else {
+                self.error(name.span, format!("Import \"{path}\" has no declaration \"{}\"", name.text));
+            }
+        }
+        if import.alias.is_some() || import.take.is_empty() {
+            let only = (!import.take.is_empty()).then_some(taken);
+            self.name_space(module, import, Namespace { modules: files, folder: Some(path.clone()), only });
+        }
+    }
+
+    /// The modules among `files` with a public declaration `name`.
+    fn declaring(&self, files: &[usize], name: &str) -> Vec<usize> {
+        let declares = |file: &&usize| {
+            let module = &self.modules[**file];
+            let own = &module.own;
+            !module.hidden.contains(name)
+                && (own.types.contains_key(name) || own.natives.contains_key(name) || own.consts.contains_key(name))
+        };
+        files.iter().filter(declares).copied().collect()
+    }
+
+    fn declared_twice(&self, name: &str, folder: &str, owners: &[usize]) -> String {
+        let file = |owner: &usize| {
+            let module = &self.modules[*owner];
+            format!("\"{}\"", module.source.map_or(module.name.as_str(), |source| source.name()))
+        };
+        let files: Vec<String> = owners.iter().map(file).collect();
+        format!("\"{name}\" of \"{folder}\" is declared in {}; import the file you mean", files.join(" and "))
+    }
+
+    /// The module that `namespace.name` of `module` is declared in: `None` when there is none, or more than one.
+    fn qualified_owner(&self, module: usize, namespace: &str, name: &str) -> Option<usize> {
+        let space = self.modules[module].namespaces.get(namespace)?;
+        if space.only.as_ref().is_some_and(|only| !only.iter().any(|taken| taken == name)) {
+            return None;
+        }
+        match self.declaring(&space.modules, name)[..] {
+            [owner] => Some(owner),
+            _ => None,
         }
     }
 
@@ -1585,30 +1659,23 @@ impl<'a> Registry<'a> {
 
     /// `ns.Name`: собственное объявление модуля пространства имён.
     pub fn find_qualified(&self, module: usize, namespace: &str, name: &str) -> Option<TypeRef> {
-        let space = self.modules[module].namespaces.get(namespace)?;
-        if self.modules[space.module].hidden.contains(name) {
-            return None;
-        }
-        if space
-            .only
-            .as_ref()
-            .is_some_and(|only| !only.iter().any(|taken| taken == name))
-        {
-            return None;
-        }
-        self.modules[space.module].own.types.get(name).copied()
+        self.modules[self.qualified_owner(module, namespace, name)?].own.types.get(name).copied()
     }
 
-    /// `ns.Name` называет `hidden` объявление модуля `ns`: текст ошибки.
-    pub fn hidden_qualified(&self, module: usize, namespace: &str, name: &str) -> Option<String> {
+    /// `ns.Name` называет `hidden` объявление модуля `ns` или имя двух файлов папки (#1534): текст ошибки.
+    pub fn refused_qualified(&self, module: usize, namespace: &str, name: &str) -> Option<String> {
         let space = self.modules[module].namespaces.get(namespace)?;
-        let owner = &self.modules[space.module];
-        owner.hidden.contains(name).then(|| {
-            format!(
-                "Type \"{namespace}.{name}\" is hidden in module \"{}\"",
-                owner.name
-            )
-        })
+        if let Some(folder) = &space.folder {
+            let owners = self.declaring(&space.modules, name);
+            if owners.len() > 1 {
+                return Some(self.declared_twice(name, folder, &owners));
+            }
+            if !owners.is_empty() {
+                return None;
+            }
+        }
+        let owner = space.modules.iter().map(|owner| &self.modules[*owner]).find(|owner| owner.hidden.contains(name))?;
+        Some(format!("Type \"{namespace}.{name}\" is hidden in module \"{}\"", owner.name))
     }
 
     /// `NAME`: константа модуля или взятая импортом (#153).
@@ -1618,13 +1685,7 @@ impl<'a> Registry<'a> {
 
     /// `ns.NAME`: открытая константа модуля пространства имён.
     pub fn find_qualified_const(&self, module: usize, namespace: &str, name: &str) -> Option<usize> {
-        let space = self.modules[module].namespaces.get(namespace)?;
-        if self.modules[space.module].hidden.contains(name)
-            || space.only.as_ref().is_some_and(|only| !only.iter().any(|taken| taken == name))
-        {
-            return None;
-        }
-        self.modules[space.module].own.consts.get(name).copied()
+        self.modules[self.qualified_owner(module, namespace, name)?].own.consts.get(name).copied()
     }
 
     pub fn find_native(&self, module: usize, name: &str) -> Option<usize> {
@@ -1637,15 +1698,7 @@ impl<'a> Registry<'a> {
         namespace: &str,
         name: &str,
     ) -> Option<usize> {
-        let space = self.modules[module].namespaces.get(namespace)?;
-        if space
-            .only
-            .as_ref()
-            .is_some_and(|only| !only.iter().any(|taken| taken == name))
-        {
-            return None;
-        }
-        self.modules[space.module].own.natives.get(name).copied()
+        self.modules[self.qualified_owner(module, namespace, name)?].own.natives.get(name).copied()
     }
 
     pub fn is_namespace(&self, module: usize, name: &str) -> bool {
@@ -1825,7 +1878,7 @@ impl<'a> Registry<'a> {
                 Some(found) => found,
                 None => {
                     let message = if let Some(hidden) =
-                        self.hidden_qualified(module, &namespace.text, &name.text)
+                        self.refused_qualified(module, &namespace.text, &name.text)
                     {
                         hidden
                     } else if self.is_namespace(module, &namespace.text) {
@@ -3761,7 +3814,7 @@ impl<'a> Registry<'a> {
             .namespaces
             .iter()
             .filter(|(_, namespace)| {
-                namespace.module == declared
+                namespace.modules.contains(&declared)
                     && namespace
                         .only
                         .as_ref()
@@ -3930,11 +3983,6 @@ fn module_name(program: &ast::Program) -> String {
 }
 
 /// `import "io/stdout"` — пространство имён `stdout`.
-fn last_segment(path: &str) -> String {
-    let path = path.strip_suffix(".ok").unwrap_or(path);
-    path.rsplit('/').next().unwrap_or(path).to_string()
-}
-
 /// Имена `hidden` объявлений программы модуля.
 fn hidden_names(program: &ast::Program) -> HashSet<String> {
     program

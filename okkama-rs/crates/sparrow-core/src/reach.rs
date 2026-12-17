@@ -245,7 +245,8 @@ entry f5
     }
 
     /// The runtime calls role methods by name in these places only (program.rs and jit.rs build `call.role`'s
-    /// dispatch tables); a new one must join [`RUNTIME_CALLS`], or a method it calls would count as unreachable.
+    /// dispatch tables, and jit.rs and jit/small.rs inline what they hold, #1528, #1527); a new one must join
+    /// [`RUNTIME_CALLS`], or a method it calls would count as unreachable.
     #[test]
     fn the_runtime_calls_are_listed() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -267,7 +268,7 @@ entry f5
         }
         places.sort();
         let expected: Vec<(String, usize)> =
-            [("drivers.rs", 2), ("failures.rs", 1), ("intrinsics.rs", 5), ("jit.rs", 1), ("program.rs", 2)].iter().map(|(file, n)| (file.to_string(), *n)).collect();
+            [("drivers.rs", 2), ("failures.rs", 1), ("intrinsics.rs", 5), ("jit.rs", 2), ("jit/small.rs", 1), ("program.rs", 2)].iter().map(|(file, n)| (file.to_string(), *n)).collect();
         assert_eq!(places, expected, "role methods called by the runtime: update RUNTIME_CALLS and this list");
     }
 

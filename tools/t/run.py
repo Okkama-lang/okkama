@@ -5,13 +5,17 @@
 
 Every file under t/ (or the ones given) runs on every configuration:
 
-    sparrow         okkama run
+    sparrow         okkama run with SPARROW_CORE_TIER=0: every function is
+                    compiled at its first call (so do the next two)
     sparrow-passes-off Sparrow with OKKAMA_IR_PASSES=none
     sparrow-gc-stress  Sparrow with SPARROW_CORE_GC_STRESS=1 (a collection
                     at every safepoint, freed cells poisoned)
     sparrow-interp     Sparrow's interpreter (SPARROW_CORE_INTERPRET=1, #1123)
     sparrow-interp-gc-stress  the interpreter under GC stress (twenty times
                     the timeout: it collects far more often)
+    sparrow-tier    Sparrow's tier (#1515): a run starts in the interpreter and
+                    compiles a function at its second call or second back edge
+    sparrow-tier-gc-stress  the tier under GC stress
 
 A run of an interpreter configuration that okkama-rs/tools/engines/interp-exceptions.txt
 explains (a known divergence of the design, each line with its ticket) is
@@ -47,11 +51,15 @@ CAGE = os.path.join(ROOT, "okkama-rs", "tools", "new-runtime", "caged.py")
 
 # configuration: (engine, environment, binary option)
 CONFIGS = {
-    "sparrow": ("sparrow", {}, "okkama"),
-    "sparrow-passes-off": ("sparrow", {"OKKAMA_IR_PASSES": "none"}, "okkama"),
-    "sparrow-gc-stress": ("sparrow", {"SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
+    # `sparrow` compiles every function at its first call and `sparrow-tier` starts in the interpreter; a run without
+    # the variable is between the two (50,5000, #1519).
+    "sparrow": ("sparrow", {"SPARROW_CORE_TIER": "0"}, "okkama"),
+    "sparrow-passes-off": ("sparrow", {"SPARROW_CORE_TIER": "0", "OKKAMA_IR_PASSES": "none"}, "okkama"),
+    "sparrow-gc-stress": ("sparrow", {"SPARROW_CORE_TIER": "0", "SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
     "sparrow-interp": ("sparrow", {"SPARROW_CORE_INTERPRET": "1"}, "okkama"),
     "sparrow-interp-gc-stress": ("sparrow", {"SPARROW_CORE_INTERPRET": "1", "SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
+    "sparrow-tier": ("sparrow", {"SPARROW_CORE_TIER": "2,2"}, "okkama"),
+    "sparrow-tier-gc-stress": ("sparrow", {"SPARROW_CORE_TIER": "2,2", "SPARROW_CORE_GC_STRESS": "1"}, "okkama"),
 }
 # The variables a configuration decides. Each one's own value replaces any inherited one, and one it does not set
 # is removed: a parent with SPARROW_CORE_INTERPRET=1 (the Wave's interpreter job) must not turn `sparrow` into a
@@ -72,7 +80,9 @@ def config_env(config, base):
 # engine without stress 16-19 s) and ran out of 240 s on CI at 520 of 618 checks; a slow runner adds up to x1.86
 # (#843), so ten times, 600 s, was the first guess; t/gen/persistence/06, the heaviest, still ran out of it on the
 # Wave, so twenty, 1200 s: the whole suite stays in the Wave and the gate, and only a hang waits that long.
-TIMEOUT_SCALE = {"sparrow-interp-gc-stress": 20}
+# The tier under GC stress is as slow as the JIT under it (t/lang/recursive-keys 88 s locally on that adapter), past the
+# 60 s of one: ten.
+TIMEOUT_SCALE = {"sparrow-interp-gc-stress": 20, "sparrow-tier-gc-stress": 10}
 
 
 def exceptions():

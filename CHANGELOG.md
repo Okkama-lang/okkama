@@ -6,6 +6,123 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-17
+
+The second stable line. It brings what the development line 0.9 added to 0.8: short programs run up to five times
+faster, loops run up to 3.6 times faster, anonymous actions may be async, comparisons chain, and a folder is imported as
+one module. 0.8.3 was the last release of the 0.8 line; the fixes prepared after it (#1522, #1538, #1540) are here.
+
+**What to check when you upgrade from 0.8:**
+
+- `okkama`, `sparrow` and `blade` print several lines for `--version` and `-V`; `-v` prints the version alone (#1500).
+- A `match` over `ExchangeEnd` needs the new case `shutdown` (#1533).
+- Code that does `WebRouting` itself takes a `RouteChain` in `routes` (#1512).
+- An error thrown in a worker process arrives as itself, or as a `NativeFailure`, and not as a runtime failure (#1507).
+
+### Language
+
+- A role's fake works in every build, not only in tests (#1494). `Role.fake()` constructs it in production code as
+  in tests; its body is parsed and checked in every build, and a stub in it warns at every launch. A role without a
+  `fake` block has none: `Role "Clock" has no fake`. Tests stay test-only.
+- **An assignment takes a postfix `if` (#1535).** `pointers = pointers.advanced_left() if total < target;` means
+  `if total < target { pointers = …; }`: the condition comes first, and when it is false the value is not evaluated and
+  the name keeps its object. The same for `^field = v if c;` and for a field in a constructor. `let` takes none, and says
+  why.
+- **Comparisons chain (#1536).** `if 0 < x < 10` means `0 < x && x < 10`, and `10 > x > 0` the same from the other end.
+  It works in any condition, `confirm 0 < x < 10 else throw …` included.
+  A chain may be longer (`low <= a < b <= high`), each operand is evaluated once, and nothing after the first false
+  comparison is. It goes one way: `a < b > c` is a syntax error. Objects that do `Comparing` chain too. It was a type
+  error before (`Operator < cannot be applied to bool and int`).
+- **`import "DIR/*"` imports a folder as one module (#1534).** `import "io/*";` gives `io.Stdout()` and `io.Stdin()`;
+  `as` and `take` work as for a file. A name means exactly what the import of the one file that declares it would make it
+  mean. The folder is looked up in every place an import is, so a project's own `db/` does not hide `db` of the standard
+  library. A name that two files declare is an error where it is used, with both files named. Only the files whose names
+  are used are loaded. Blade rebuilds when a name appears in an imported folder, and the editor offers every name of it.
+- **Anonymous actions may be async (#1499).** `async (id is int) is string { prefix + await table.fetch(id); }` is a value
+  of type `async (int) is string`. It captures what its body uses, as a synchronous one does, and goes wherever a bound
+  async action went: to a retry policy, a transaction, `spawn`. Each call gives a lazy `Future` of its own. It cannot
+  capture a `Cell`, and a synchronous and an async action do not convert into each other. It was a syntax error before.
+- **An error thrown in a worker process keeps its type (#1507).** `await` of a `spawn` of a synchronous action throws the
+  error the action threw, with its payload, so `catch e is Refused` and `catch e is Error` take it. It used to be a runtime
+  failure with the error's text, which no `catch` takes. A worker that panics, hits a runtime failure or dies now throws a
+  `NativeFailure` of the domain `core.worker`, with the code `panic`, `runtime`, `exit` or `transport`, and the parent can
+  catch that too.
+
+### Performance
+
+- **Number loops run up to 3.6 times faster (#1525, #1526; epic #1524).** A `for` over a range and an action that
+  reads an array now get the fast version of a function that a `loop` already had: an int is checked once, when it is
+  made, and not at each use. In that version a turn takes one jump and not two, a counter below its limit is not checked
+  for overflow, an index below the array's length is not checked against its bounds, and the array's header is read once
+  for the whole loop. Nothing changes in results: an int that outgrows a machine word sends the call to the general
+  version, as before. Numbers: `bench/loops/README.md`.
+- **`map`, `filter` and role calls in loops are about twice as fast (#1527).** Loops that fill arrays, make or read
+  objects without a `destroy`, and call short methods now keep their ints as bare machine numbers too, and an array being
+  filled keeps its length in a register. On an Apple M2 Max a step of `map` takes 1.2 ns instead of 2.5 (Go 0.7),
+  `filter` 1.3 instead of 2.6 (Go 1.6), `map`, `filter` and `reduce` in a row 2.9 instead of 7.1 (Go 2.5), a role call
+  1.8 instead of 3.4 (Go 1.6). An int that outgrows a machine word still sends the call to the general version; a loop
+  that keeps doing so is no longer tried.
+- **Recursion is about 10% faster (#1527).** A function that calls itself jumps straight to its own code and does not look
+  its address up. `fib` takes 1.20 ns a call instead of 1.34 (Go 0.93),
+  and `02-calls` is 11% faster.
+- **Some functions no longer stall on entry and exit on Apple processors (#1532).** Compiled code saved and restored its
+  registers by a chain of steps that an M2 can wait on for a long time; it is one step now. Most programs do not change;
+  a program of closures (`09-closures`) is 17% faster.
+- **Programs that walk collections are faster (#1529).** Compiled code stores less to the stack in loops: `06-collections` is
+  15% faster, `map` and `filter` about 10%. `SPARROW_CORE_SEAL=late` turns it off for a comparison.
+- **A loop that calls short methods through a role is up to 30% faster (#1528).** When a role has at most four
+  implementers and the method is a few instructions of arithmetic and field reads, the loop tests the object's type
+  and runs the method in place of a call. An object loaded later is still called through the role's table.
+
+### Standard library
+
+- **A pool of SQLite connections can begin IMMEDIATE transactions (#1510).**
+  `DbPreparedPool(SqliteAcquiring(database, SqliteTransactionMode.immediate), options, clock)` makes every
+  `transaction(options)` and `prepared_transaction(options)` of its leases take the write lock at `BEGIN`, waiting for it
+  within the busy timeout, so a transaction that reads, checks and then writes is not refused on the way. The same second
+  parameter is on `SqliteConnector`, for `DbPool`. Without it nothing changes: transactions are DEFERRED.
+- **An `Around` on any level leaves the errors to every `ExceptionScope` (#1512).** In `web/routing`, an `Around` in a
+  `Scope` or a `Resource` used to answer an `Exception` with its problem reply before the scopes of the outer levels saw
+  it, so `/admin` with an `Around` of its own lost the table's mapping. Now the outer scopes are asked first, innermost
+  first, about errors of the application's own types too, and the `Around` sees their reply: the one the client gets. A
+  scope outside an inner `Around` meets a failed request twice, first the error and then the reply.
+  **Breaking for code that does `WebRouting` itself:** `routes(prefix, scopes is @ExceptionScope)` is
+  `routes(prefix, chain is RouteChain)`. Pass `chain` on to the routings you hold; `chain.endpoint(action)` puts it around
+  an endpoint you serve yourself. Tables made of the routings of std need no change.
+- **Cancelling a SQLite operation that waits for a lock ends the wait at once (#1522).** The operation used to be answered
+  only when its busy timeout ended, up to 60 s later.
+- **A request cut off when the server stops is logged as such (#1533).** The server says itself that it ended the
+  exchange: the new `ExchangeEnd.shutdown`, over HTTP/1.1 and HTTP/2. The request log writes it at info with
+  `end=shutdown` and no cause; it used to be an error with "Operation was cancelled". A `match` over `ExchangeEnd`
+  needs the new case. A response that had begun is still `cut` with its status.
+
+### Tools
+
+- **`--version` says what a program was built from (#1500).** `okkama`, `sparrow` and `blade` print the commit, whether
+  the sources were as committed, the build profile with PGO, the Rust compiler and the platform; `okkama` adds its
+  standard library with a digest, so that two installations can be compared. A build without Git metadata says
+  `unknown`. `-v` prints the version alone.
+  **Breaking for scripts:** `--version` and `-V` print several lines now; the first one is `okkama 0.10.0`, as before. Use
+  `-v` where one line is wanted. `blade` printed the bare number and now prints `blade 0.10.0`.
+- **`okkama repl` works inside a Blade project (#1538).** Every input was refused with "Module version v1.0.0 is not allowed
+  in a blade project". A variable may also keep a value of one of the project's own types between inputs.
+- **The VS Code extension has one identity, `Okkama-lang.okkama-vscode` (#1540).** The Marketplace had that name, while
+  releases and `make install` installed `local.okkama-vscode`, another extension to VS Code, which never updated from
+  the Marketplace. `make install` removes the old copy, and the extension (0.13.1) offers to.
+
+### Runtime
+
+- **A run starts in the interpreter and compiles only what is hot (#1515, #1519).** A function is compiled at its 50th
+  call, and a running loop moves to compiled code at its 5 000th turn. The compiler works on a thread of its own while
+  the program goes on. A short program no longer pays for code it runs once: on an Apple M2 Max a tool that reads its
+  options and a JSON file takes 6 ms instead of 33, a small search with a data dump 3.7 instead of 6.8, and an empty
+  program 3.4 instead of 4.5. Long-running programs reach the same speed as before.
+  A function too large to compile now runs interpreted where it was refused before. `SPARROW_CORE_TIER=0` compiles every
+  function at its first call, as before; runs with `--stats` do so too.
+- **Removed: three experimental switches (#1453).** `SPARROW_CORE_CHEAP_CODEGEN`, `SPARROW_CORE_REUSE_CONTEXTS` and
+  `SPARROW_CORE_CODE_BATCH`, off by default since 0.7.10, do nothing now. Measured on the whole benchmark ladder, the first
+  made programs slower and the other two changed nothing.
+
 ## [0.8.3] — 2026-12-16
 
 Fixes of the stable line. Reading an object through a cap is now as fast as through accessor actions, and a SQLite
@@ -103,12 +220,12 @@ The first fixes-only release of the stable line (0.8.x on `main`; new features g
 
 ### Documentation
 
-- The README is a short front door with the website's positioning ("Build backends that know the rules"): one checked
-  example (a queued job cannot complete; `examples/jobs/lifecycle.ok`, run by `examples/check.py`), Rust through an
-  `okkama-ext` adapter, the Playground and Dev Stack, and links to the detailed documentation.
 - The Rust SDK 0.1.1 (`okkama-ext`, `okkama-ext-macros`, `okkama-ext-abi`) is on crates.io, published from the v0.8.0
   tag. The extension guide and its checked fixture now depend on `okkama-ext = "0.1.1"` from crates.io; the
   walkthrough was checked registry-only against the released Okkama 0.8.0.
+- The README is a short front door with the website's positioning ("Build backends that know the rules"): one checked
+  example (a queued job cannot complete; `examples/jobs/lifecycle.ok`, run by `examples/check.py`), Rust through an
+  `okkama-ext` adapter, the Playground and Dev Stack, and links to the detailed documentation.
 
 ### Fixed
 

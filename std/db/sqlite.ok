@@ -45,8 +45,9 @@ module db/sqlite v1.0.0;
 // The busy timeout (busy_timeout in SqliteOptions, 0 by default) is SQLite's
 // busy handler: SQLite retries a lock for up to that long before it answers
 // SQLITE_BUSY. The connection's worker thread does the waiting; the awaiting
-// task is suspended and every other task keeps running. With 0, a locked
-// database is refused at once.
+// task is suspended and every other task keeps running. Cancelling the awaited
+// operation ends the wait at once. With 0, a locked database is refused at
+// once.
 //
 // SQLite does not always wait. A transaction that has read and then writes
 // must turn its read lock into the write lock. If another connection holds the
@@ -69,9 +70,16 @@ module db/sqlite v1.0.0;
 //
 //     let change = await db.transaction(options: TransactionOptions(), mode: SqliteTransactionMode.immediate);
 //
-// Everything that sees only DbConnection or DbPreparedOpening, so a DbPool or
-// DbPreparedPool over SqliteConnector or SqliteAcquiring, begins DEFERRED
-// transactions. For IMMEDIATE ones, use a SqliteConnection of your own.
+// The connections of a pool begin the transactions its connector was given the
+// mode of, DEFERRED when it was given none:
+//
+//     let pool = DbPreparedPool(SqliteAcquiring(database, SqliteTransactionMode.immediate), options, clock);
+//
+// Every transaction(options) and prepared_transaction(options) of its leases is
+// IMMEDIATE then, without a word about SQLite where it is begun. The mode
+// belongs to the pool: an application that also reads a lot keeps a second,
+// DEFERRED pool for the transactions that only read, so that they do not queue
+// for the write lock.
 //
 // # Journal mode
 //
@@ -178,7 +186,8 @@ import "fs/temp" take TemporaryDirectory;
 import "fs/directory" take Directory;
 import "time/clock" take SystemClock, MonotonicInstant;
 import "fs/file" take File;
-import "db/pool" take DbPreparedPool, PoolOptions;
+import "async/timeout" take Within;
+import "db/pool" take DbPool, DbPreparedPool, PoolOptions;
 
 // The journal mode a connection sets when it opens: default_mode sets none (a
 // new file gets SQLite's rollback journal, an existing file keeps its mode, WAL
@@ -272,8 +281,17 @@ object SqliteDatabase {
 
     // A new connection; DbFailure when it cannot be opened.
     async connection() is SqliteConnection {
-        await SqliteOpening(path: path_encode(path.string()), memory: false, options: options)
-            .connection();
+        await self.opening(SqliteTransactionMode.deferred).connection();
+    }
+
+    // An opening of a connection whose transaction(options) begins in mode.
+    opening(mode is SqliteTransactionMode) is SqliteOpening {
+        SqliteOpening(
+            path: path_encode(path.string()),
+            memory: false,
+            options: options,
+            mode: mode
+        );
     }
 }
 
@@ -304,34 +322,44 @@ object SqliteMemory {
 
 // Explicit adapter preserves concrete SQLite acquisition for backend-specific
 // collaborators while giving a pool only the portable connection capability.
-// Transactions through it are DEFERRED.
 object SqliteConnector does DbConnecting {
     has origin is SqliteDatabase;
+    has mode is SqliteTransactionMode;
 
-    // Connects to origin.
-    SqliteConnector(origin is SqliteDatabase) {
+    // Connects to origin; transaction(options) of its connections begins in
+    // mode.
+    SqliteConnector(
+        origin is SqliteDatabase,
+        mode is SqliteTransactionMode = SqliteTransactionMode.deferred
+    ) {
         self.origin = origin;
+        self.mode = mode;
     }
 
     // A new connection.
     async connection() is DbConnection {
-        await origin.connection();
+        await origin.opening(mode).connection();
     }
 }
 
-// A SQLite database as a DbAcquiring, for prepared pools. Transactions through
-// it are DEFERRED.
+// A SQLite database as a DbAcquiring, for prepared pools.
 object SqliteAcquiring does DbAcquiring {
     has origin is SqliteDatabase;
+    has mode is SqliteTransactionMode;
 
-    // Connects to origin.
-    SqliteAcquiring(origin is SqliteDatabase) {
+    // Connects to origin; transaction(options) and prepared_transaction(options)
+    // of its connections begin in mode.
+    SqliteAcquiring(
+        origin is SqliteDatabase,
+        mode is SqliteTransactionMode = SqliteTransactionMode.deferred
+    ) {
         self.origin = origin;
+        self.mode = mode;
     }
 
     // A new connection with its preparation.
     async acquisition() is DbAcquisition {
-        let connection = await origin.connection();
+        let connection = await origin.opening(mode).connection();
         DbAcquisition(connection: connection, preparation: connection, transactions: connection);
     }
 }
@@ -341,12 +369,20 @@ object SqliteOpening {
     has path is @byte;
     has memory is bool;
     has options is SqliteOptions;
+    has mode is SqliteTransactionMode;
 
-    // Opens path (in memory when memory) with options.
-    SqliteOpening(path is @byte, memory is bool, options is SqliteOptions) {
+    // Opens path (in memory when memory) with options; transaction(options) of
+    // the connection begins in mode.
+    SqliteOpening(
+        path is @byte,
+        memory is bool,
+        options is SqliteOptions,
+        mode is SqliteTransactionMode = SqliteTransactionMode.deferred
+    ) {
         self.path = path;
         self.memory = memory;
         self.options = options;
+        self.mode = mode;
     }
 
     // The connection.
@@ -402,7 +438,8 @@ object SqliteOpening {
         let frame = SqliteFrame(state: reply, operation: DbOperation.connecting);
         defer frame.close();
         let connection = SqliteConnection(
-            SqliteSession(state: state, read_only: options::Settings::read_only)
+            SqliteSession(state: state, read_only: options::Settings::read_only),
+            mode
         );
         published.set();
         connection;
@@ -467,10 +504,15 @@ hidden object SqliteTaskCleanup<T> {
 object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedOpening,
     SqliteBlobOpening, SqliteScripting, SqliteBackupMaking, Closing {
     has origin is SqliteSession;
+    has mode is SqliteTransactionMode;
 
-    // The connection over origin.
-    SqliteConnection(origin is SqliteSession) {
+    // The connection over origin; transaction(options) begins in mode.
+    SqliteConnection(
+        origin is SqliteSession,
+        mode is SqliteTransactionMode = SqliteTransactionMode.deferred
+    ) {
         self.origin = origin;
+        self.mode = mode;
     }
 
     // Runs statement.
@@ -483,11 +525,12 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
         await self.origin.rows(origin);
     }
 
-    // Begins a DEFERRED transaction: the write lock comes with its first write,
-    // and is refused at once (busy) when it has read and another connection
-    // writes meanwhile.
+    // Begins a transaction in the connection's mode: DEFERRED, unless the
+    // connector that opened it was given another. The write lock of a DEFERRED
+    // one comes with its first write, and is refused at once (busy) when it has
+    // read and another connection writes meanwhile.
     async transaction(options is TransactionOptions) is Transaction {
-        await origin.begin(options, SqliteTransactionMode.deferred);
+        await origin.begin(options, mode);
     }
 
     // Prepares text.
@@ -495,9 +538,9 @@ object SqliteConnection does DbConnection, DbExecuting, DbPreparing, DbPreparedO
         await origin.prepare(text);
     }
 
-    // Begins a DEFERRED transaction that can prepare statements.
+    // Begins a transaction in the connection's mode that can prepare statements.
     async prepared_transaction(options is TransactionOptions) is DbPreparedTransaction {
-        let transaction = await origin.begin(options, SqliteTransactionMode.deferred);
+        let transaction = await origin.begin(options, mode);
         DbPreparedTransaction(origin: transaction, preparation: transaction);
     }
 
@@ -2588,7 +2631,7 @@ async test "a read transaction that then writes is refused at once, despite the 
     test.is((await patient.query("SELECT count(*) AS n FROM t").one()).int("n"), 3);
 }
 
-async test "a pooled SQLite transaction is DEFERRED" {
+async test "a pooled SQLite transaction is DEFERRED unless the connector says otherwise" {
     let scratch = SqliteLockScratch();
     defer scratch.close();
     await scratch.created(SqliteJournal.wal);
@@ -2612,6 +2655,160 @@ async test "a pooled SQLite transaction is DEFERRED" {
     await change.execution("INSERT INTO t(x) VALUES (8)");
     test.is(await scratch.written(scratch.database(SqliteJournal.wal, 0)), "busy SQLITE_5");
     await change.rollback();
+}
+
+// A pool of one connection, to see how a lease returns it.
+hidden object SqliteSinglePool {
+    has options is PoolOptions;
+
+    SqliteSinglePool() {
+        options = PoolOptions(
+            minimum: 0,
+            maximum: 1,
+            idle_timeout: Duration(seconds: 0.rat()),
+            lifetime: Duration(seconds: 0.rat()),
+            acquisition_timeout: Duration(seconds: 5.rat())
+        );
+    }
+
+    plain(origin is DbConnecting) is DbPool {
+        DbPool(origin, options, SystemClock());
+    }
+
+    prepared(origin is DbAcquiring) is DbPreparedPool {
+        DbPreparedPool(origin, options, SystemClock());
+    }
+}
+
+async test "a pool begins the transactions its SQLite connector was given the mode of (#1510)" {
+    let scratch = SqliteLockScratch();
+    defer scratch.close();
+    await scratch.created(SqliteJournal.wal);
+    let file = scratch.database(SqliteJournal.wal, 0);
+    let prepared = SqliteSinglePool().prepared(
+        SqliteAcquiring(file, SqliteTransactionMode.immediate)
+    );
+    defer await prepared.settled();
+    defer prepared.close();
+    let lease = await prepared.connection();
+    // The write lock is taken at BEGIN, before any statement.
+    let first = await lease.prepared_transaction(TransactionOptions());
+    test.is(await scratch.written(file), "busy SQLITE_5");
+    let insert = await first.prepared("INSERT INTO t(x) VALUES (?)");
+    await insert.execution(DbInteger(8));
+    await first.commit();
+    test.is(await scratch.written(file), "written");
+    let second = await lease.transaction(TransactionOptions());
+    test.is(await scratch.written(file), "busy SQLITE_5");
+    // Closing the lease rolls it back and frees the lock.
+    lease.close();
+    let again = await prepared.connection();
+    defer again.close();
+    test.ok(!second.active());
+    test.is(await scratch.written(file), "written");
+    let plain = SqliteSinglePool().plain(SqliteConnector(file, SqliteTransactionMode.immediate));
+    defer await plain.settled();
+    defer plain.close();
+    let other = await plain.connection();
+    defer other.close();
+    let change = await other.transaction(TransactionOptions());
+    test.is(await scratch.written(file), "busy SQLITE_5");
+    await change.rollback();
+}
+
+async test "a lease survives an IMMEDIATE transaction that cannot begin (#1510)" {
+    let scratch = SqliteLockScratch();
+    defer scratch.close();
+    await scratch.created(SqliteJournal.wal);
+    let holder = await scratch.database(SqliteJournal.wal, 0).connection();
+    defer await holder.settled();
+    defer holder.close();
+    let pool = SqliteSinglePool().prepared(
+        SqliteAcquiring(scratch.database(SqliteJournal.wal, 0), SqliteTransactionMode.immediate)
+    );
+    defer await pool.settled();
+    defer pool.close();
+    let lease = await pool.connection();
+    let hold = await holder.transaction(
+        options: TransactionOptions(),
+        mode: SqliteTransactionMode.immediate
+    );
+    let refused = try {
+        await lease.transaction(TransactionOptions());
+        "begun";
+    }
+    catch DbFailure.detailed(_, _, code, _) {
+        code;
+    };
+    test.is(refused, "SQLITE_5");
+    // The same lease reads, and begins once the lock is free.
+    test.is((await lease.query("SELECT count(*) AS n FROM t").one()).int("n"), 1);
+    await hold.rollback();
+    let change = await lease.transaction(TransactionOptions());
+    await change.execution("INSERT INTO t(x) VALUES (3)");
+    await change.commit();
+    lease.close();
+    let later = await pool.connection();
+    defer later.close();
+    test.is((await later.query("SELECT count(*) AS n FROM t").one()).int("n"), 2);
+}
+
+// Takes a lease, begins a transaction on it and leaves both to the pool.
+hidden object SqlitePoolUser {
+    has pool is DbPreparedPool;
+
+    SqlitePoolUser(pool is DbPreparedPool) {
+        self.pool = pool;
+    }
+
+    async begun() is string {
+        let lease = await pool.connection();
+        defer lease.close();
+        await lease.transaction(TransactionOptions());
+        "begun";
+    }
+}
+
+async test "a cancelled wait for BEGIN IMMEDIATE leaves the pool usable (#1510)" {
+    let scratch = SqliteLockScratch();
+    defer scratch.close();
+    await scratch.created(SqliteJournal.wal);
+    let holder = await scratch.database(SqliteJournal.wal, 0).connection();
+    defer await holder.settled();
+    defer holder.close();
+    let pool = SqliteSinglePool().prepared(
+        SqliteAcquiring(
+            scratch.database(SqliteJournal.wal, 60000),
+            SqliteTransactionMode.immediate
+        )
+    );
+    defer await pool.settled();
+    defer pool.close();
+    let hold = await holder.transaction(
+        options: TransactionOptions(),
+        mode: SqliteTransactionMode.immediate
+    );
+    let clock = SystemClock();
+    let began = clock.monotonic_instant();
+    let outcome = try {
+        await Within(
+            origin: SqlitePoolUser(pool).begun(),
+            limit: Duration(seconds: rat(50, 1000)),
+            clock: clock
+        ).outcome();
+    }
+    catch e is TimedOut {
+        "timed out";
+    };
+    test.is(outcome, "timed out");
+    test.ok((clock.monotonic_instant() - began).nanoseconds() < 30_000_000_000);
+    await hold.rollback();
+    let lease = await pool.connection();
+    defer lease.close();
+    let change = await lease.transaction(TransactionOptions());
+    await change.execution("INSERT INTO t(x) VALUES (4)");
+    await change.commit();
+    test.is((await lease.query("SELECT count(*) AS n FROM t").one()).int("n"), 2);
 }
 
 async test "default_mode keeps the journal of an existing file, WAL included" {

@@ -48,7 +48,10 @@ USAGE:
                                      one fails and exits with its status;
                                      ARGS go to one app, not to --all
     blade --help                     (also -h, help)
-    blade --version                  (also -V, -v, version)
+    blade -v                         the version
+    blade --version                  the version, the commit it was built from,
+                                     the build profile and the compiler
+                                     (also -V, version)
 
 MIN is MAJOR.MINOR.PATCH: that version or a later one of the same major.
 Blade installs the lowest version that meets every minimum in the project,
@@ -81,8 +84,6 @@ APP is the name exactly as declared, a project-relative path.
 Blade runs the okkama next to it (or on PATH; BLADE_OKKAMA overrides).
 ";
 
-/// Version of the Blade package.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub trait Command {
     fn execute(&self) -> ExitCode;
@@ -367,7 +368,7 @@ impl Command for CommandRun {
 
 impl Command for  CommandVersion {
     fn execute(&self) -> ExitCode {
-        println!("{}", self.version);
+        print!("{}", self.version);
         ExitCode::SUCCESS
     }
 }
@@ -425,7 +426,8 @@ impl Cli {
             Some("build")                         => Box::new(CommandBuild { args }),
             Some("run")                           => Box::new(CommandRun { args }),
             Some("--help" | "-h" | "help") | None => Box::new(CommandUsage::new(false)),
-            Some("--version" | "-V" | "-v" | "version") => Box::new(CommandVersion::new(String::from(VERSION))),
+            Some("-v")                            => Box::new(CommandVersion::new(okkama_build_info::short("blade"))),
+            Some("--version" | "-V" | "version")  => Box::new(CommandVersion::new(okkama_build_info::full("blade"))),
             Some(_)                               => Box::new(CommandUsage::new(true)),
         };
         cmd

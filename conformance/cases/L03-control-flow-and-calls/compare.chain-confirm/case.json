@@ -1,0 +1,60 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.compare.chain-confirm",
+  "title": "comparisons chain in confirm",
+  "purpose": "confirm takes a chain of comparisons in every form: bare, else throw and else panic, either way; the middle operand runs once, and an else after a chain that ends in an index belongs to the confirm.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "ERR.CONFIRM",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    },
+    {
+      "contract": "GRAM.PRECEDENCE",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "panic"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "saw 0\nrefused 0\nrefused 0\nsaw 5\n5\n5\nsaw 10\nrefused 10\nrefused 10\n100\n3\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/10-failure.md#10.9"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1536",
+    "expected_basis": "the owner's word on #1536: a chain is allowed in confirm as in if; a < b < c is a < b && b < c"
+  },
+  "status": "mandatory"
+}

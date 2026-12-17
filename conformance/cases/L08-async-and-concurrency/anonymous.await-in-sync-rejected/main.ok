@@ -1,0 +1,20 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Source {
+    Source();
+
+    async value() is int {
+        41;
+    }
+}
+
+async main() is int {
+    Stdout().writeln("started");
+    let source = Source();
+    let read = () is int {
+        await source.value() + 1;
+    };
+    read();
+}

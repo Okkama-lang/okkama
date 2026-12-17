@@ -831,17 +831,11 @@ impl Checker<'_, '_> {
                 let info = &self.reg.roles[role.0];
                 let fake = crate::syntax::prune::fake_object_name(&info.name);
                 let found = self.reg.modules[info.module].own.types.get(&fake).copied();
+                // #1494: a role's fake is code of every build, not only of a test one.
                 match found {
-                    Some(TypeRef::Object(fake)) if self.reg.test_mode => {
-                        Some(self.construct(fake, None, args, span, expected))
-                    }
+                    Some(TypeRef::Object(fake)) => Some(self.construct(fake, None, args, span, expected)),
                     _ => {
-                        let message = if self.reg.test_mode {
-                            format!("Role \"{}\" has no fake", role_name.text)
-                        } else {
-                            format!("{}.fake() is available only in test mode", role_name.text)
-                        };
-                        self.error(span, message);
+                        self.error(span, format!("Role \"{}\" has no fake", role_name.text));
                         Some(Self::poisoned(span))
                     }
                 }
@@ -879,7 +873,7 @@ impl Checker<'_, '_> {
         }
         let message = self
             .reg
-            .hidden_qualified(self.module, space, &name.text)
+            .refused_qualified(self.module, space, &name.text)
             .unwrap_or_else(|| format!("Namespace \"{space}\" has no declaration \"{}\"", name.text));
         self.error(name.span, message);
         Self::poisoned(span)
@@ -1922,7 +1916,7 @@ impl Checker<'_, '_> {
                 if self.reg.is_namespace(self.module, &space.text) {
                     let message = self
                         .reg
-                        .hidden_qualified(self.module, &space.text, &name.text)
+                        .refused_qualified(self.module, &space.text, &name.text)
                         .unwrap_or_else(|| {
                             format!(
                                 "\"{}.{}\" is not a value; call it or use it as a type",
@@ -2154,6 +2148,7 @@ impl Checker<'_, '_> {
     /// `(a is int) is int { … }`: значение с захваченными привязками (§8.10.2).
     pub(super) fn closure(
         &mut self,
+        is_async: bool,
         params: &[ast::Param],
         result: &ast::ActionResult,
         body: &ast::Block,
@@ -2201,6 +2196,7 @@ impl Checker<'_, '_> {
             inner.reg.set_module(module);
             inner.self_ty = self_ty;
             inner.outer = Some(outer);
+            inner.is_async = is_async;
             let mut locals = Vec::new();
             for (param, ty) in params.iter().zip(&param_types) {
                 locals.push(inner.declare(&param.name, ty.clone(), false));
@@ -2215,7 +2211,7 @@ impl Checker<'_, '_> {
         let (body, mut captures, pending) = checked;
         self.resolve_captures(&mut captures, pending);
         let ty = Ty::Action(Box::new(ActionTy {
-            is_async: false,
+            is_async,
             params: param_types,
             result: result_ty,
             written: true,

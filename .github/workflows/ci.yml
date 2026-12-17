@@ -41,8 +41,8 @@ jobs:
       # The gate profile: release optimisations without fat LTO. Linking each
       # test binary with fat LTO took most of the job (#557). The std job and
       # packages gate exercise fat-LTO release binaries (the gate also runs t/).
-      # Conformance builds its own debug binary in adapters/rust/.target;
-      # the Wave corpora use that debug binary too.
+      # Conformance and the Wave's corpora build their own binary in the
+      # checked profile (#1450) in adapters/rust/.target.
       - name: Build
         working-directory: okkama-rs
         run: cargo build --profile gate --locked -p okkama-cli -p sparrow-cli -p blade-cli
@@ -176,8 +176,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             conformance/adapters/rust/.target
-          key: ocs-${{ runner.os }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
-          restore-keys: ocs-${{ runner.os }}-
+          key: ocs-checked-${{ runner.os }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
+          restore-keys: ocs-checked-${{ runner.os }}-
       # Адаптер собирает реализацию с --offline: crates заранее в реестре.
       - name: Fetch crates
         working-directory: okkama-rs

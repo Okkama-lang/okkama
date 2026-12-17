@@ -103,7 +103,27 @@ pub struct ImportDecl {
     pub path: StringLit,
     pub alias: Option<Name>,
     pub take: Vec<Name>,
+    /// For a folder (`"DIR/*"`, #1534) without `take`: every `NAME` the file writes as `namespace.NAME`. The walk of
+    /// the imports loads the folder's files that declare them.
+    pub uses: Vec<String>,
     pub span: Span,
+}
+
+impl ImportDecl {
+    /// `DIR` of `import "DIR/*"` (#1534); `None` for the import of one file.
+    pub fn folder(&self) -> Option<&str> {
+        self.path.literal.value.strip_suffix("/*")
+    }
+
+    /// The name its declarations are written with: the alias, or the last part of the path.
+    pub fn namespace(&self) -> &str {
+        if let Some(alias) = &self.alias {
+            return &alias.text;
+        }
+        let path = self.path.literal.value.as_str();
+        let path = self.folder().or_else(|| path.strip_suffix(".ok")).unwrap_or(path);
+        path.rsplit('/').next().unwrap_or(path)
+    }
 }
 
 /// A module-scope declaration.
@@ -252,9 +272,10 @@ pub struct TestDecl {
     pub span: Span,
 }
 
-/// Test and fake bodies are fully parsed in [`ParseMode::Full`]. In
+/// Test bodies are fully parsed in [`ParseMode::Full`]. In
 /// [`ParseMode::Production`] the language skips their inner grammar (only
 /// balanced braces are required), and the body is recorded as `Skipped`.
+/// A fake's body is parsed in both modes (#1494).
 ///
 /// [`ParseMode::Full`]: crate::syntax::ParseMode::Full
 /// [`ParseMode::Production`]: crate::syntax::ParseMode::Production
@@ -345,17 +366,12 @@ pub struct ActionSignature {
     pub span: Span,
 }
 
-/// `fake { object members }` inside a role.
+/// `fake { object members }` inside a role: an implementation of the role usable everywhere (`Role.fake()`,
+/// #1494), so its body is parsed in every mode.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FakeDecl {
-    pub body: FakeBody,
+    pub members: Vec<ObjectMember>,
     pub span: Span,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum FakeBody {
-    Parsed(Vec<ObjectMember>),
-    Skipped(Span),
 }
 
 /// `const NAME is Type = value;`: a module constant the compiler computes

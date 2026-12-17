@@ -121,6 +121,7 @@ async main() is int {
     let sum = list.reduce(0) -> acc, item { acc + item; };
     let callback = (value is int, label is string) is void { out <- label; };
     let maker = () is (int) is int { (x is int) is int { x; }; };
+    let waiter is async (int) is int = async (x is int) is int { x; };
     let chosen = if flags { 1; } else { 2; };
     let named = match letter {
         case 'x', 'y' { "near"; }

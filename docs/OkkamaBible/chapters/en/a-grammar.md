@@ -128,6 +128,9 @@ import_decl = "import" STRING [ "as" LOWER_NAME ] [ "take" name { "," name } ] "
 ```
 
 A module segment may be a keyword-shaped lower-case word (`module test/more`).
+In an import path `*` stands only as the whole last part, after a folder:
+`"io/*"` (#1534). `"./*"` and `"../*"` need `as` or `take`: they give no name
+for a namespace.
 Imports must come before the first declaration ("Imports must appear before
 module declarations."). A standard-library path such as
 `std.io.stdout.Stdout()` is an ordinary expression (A.4), not an import form.
@@ -254,8 +257,9 @@ native_decl = "native" "object" TYPE_NAME ";"
 ```
 
 - A test may stand at module scope, in an object or in a role.
-- In production parsing (`okkama ast --mode production`), test and fake bodies
-  are skipped as balanced braces.
+- In production parsing (`okkama ast --mode production`), test bodies are
+  skipped as balanced braces; a fake's body is parsed, as it is code of
+  every build.
 - Natives are allowed only at module scope. They take no defaults, no
   variadic parameter and no body, and a native object takes no type
   parameters.
@@ -286,9 +290,9 @@ one optional `;`.
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
-self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
+rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
+self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
+successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` is a syntax error: "Only "self.field" may be assigned;
@@ -410,6 +414,10 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 
 These levels have some consequences:
 
+- A comparison whose left operand is a comparison without parentheses is a
+  chain: `a < b <= c` is `a < b && b <= c` with `b` evaluated once. The
+  operators of a chain are `<` and `<=`, or `>` and `>=` ("A chain of
+  comparisons goes one way: < and <= together, or > and >=.").
 - Comparisons are looser than bitwise operators, so `a & 3 == 1` is
   `(a & 3) == 1`.
 - `1..n + 1` is `1..(n + 1)`.
@@ -430,7 +438,7 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
@@ -439,8 +447,10 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 - A `(` starts an anonymous action when it is followed by `)` or by
   `name is` / `a, b is`; otherwise it is a grouping.
-- Anonymous actions cannot be `async`, variadic or successors, and their
-  parameters take no defaults (a syntax error, #958).
+- `async` right before such a `(` makes the action async (#1499); before any
+  other `(` it is an ordinary name.
+- Anonymous actions cannot be variadic or successors, and their parameters
+  take no defaults (a syntax error, #958).
 - A range inside an array literal is spread: `[0, 1..=3, 9]` holds five
   numbers.
 - Casts such as `int(x)`, `float(n)` and `byte(n)` are ordinary calls;

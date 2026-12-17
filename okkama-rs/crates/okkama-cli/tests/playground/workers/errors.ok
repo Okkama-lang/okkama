@@ -1,0 +1,105 @@
+module workers/errors v1.0.0;
+
+// What a worker throws, with its type (#1507).
+
+import "io/stdout" take Stdout;
+import "parallel/map" take ParallelMapped;
+
+enum Side = (left, right);
+
+enum Reason = (unknown, near(side is Side, distance is rat));
+
+enum Refused is Error = (
+    input,
+    values(text is string, whole is int, small is byte, real is float, part is rat, yes is bool),
+    nested(side is Side, reason is Reason),
+);
+
+enum Late is Error = (minutes(value is int));
+
+object Worker {
+    has kind is string;
+
+    Worker(:kind);
+
+    work(value is int) is int {
+        throw Refused.input if kind == "plain";
+        throw Refused.values(
+            "ж",
+            -1180591620717411303424,
+            7.byte(),
+            1.5,
+            -(1.rat() / 3.rat()),
+            true
+        ) if kind == "values";
+        throw Refused.nested(
+            Side.right,
+            Reason.near(Side.left, 5.rat() / 2.rat())
+        ) if kind == "nested";
+        throw Late.minutes(value) if kind == "late";
+        panic "boom" if kind == "panic";
+        return 10 % (value - value) if kind == "zero";
+        value;
+    }
+}
+
+object Probe {
+    has out is Stdout;
+
+    Probe(:out);
+
+    async seen(kind is string) is string {
+        try {
+            let got = await spawn Worker(kind: kind).work(7);
+            "value " + got.string();
+        }
+        catch refused is Refused {
+            match refused {
+                case Refused.input {
+                    "input";
+                }
+                case Refused.values(text, whole, small, real, part, yes) {
+                    text + " " + whole.string() + " " + small.string() + " " + real.string() + " " +
+                        part.string() + " " + yes.string();
+                }
+                case Refused.nested(side, reason) {
+                    let same = reason == Reason.near(Side.left, 5.rat() / 2.rat());
+                    (side == Side.right).string() + " " + same.string();
+                }
+            };
+        }
+        catch failure is NativeFailure {
+            failure.domain() + " " + failure.code() + " " + failure.operation() + ": " +
+                failure.message();
+        }
+        catch error is Error {
+            "some error: " + error.text();
+        }
+    }
+}
+
+async main() is int {
+    let out = Stdout();
+    let probe = Probe(out: out);
+    for ["fine", "plain", "values", "nested", "late", "panic", "zero"] -> kind {
+        out.writeln(kind + " -> " + await probe.seen(kind));
+    }
+    try {
+        await ParallelMapped(origins: [1, 2, 3], action: Worker(kind: "late").work, workers: 1)
+            .results();
+        out.writeln("no");
+    }
+    catch late is Late {
+        out.writeln("map -> " + late.text());
+    }
+    let failing = spawn Worker(kind: "late").work(9);
+    for [1, 2] -> turn {
+        try {
+            await failing;
+        }
+        catch late is Late {
+            out.writeln("await " + turn.string() + " -> " + late.text());
+        }
+    }
+    0;
+}

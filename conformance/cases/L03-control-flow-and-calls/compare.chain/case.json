@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.compare.chain",
+  "title": "comparisons chain: 0 < x < 10",
+  "purpose": "a < b < c is a < b && b < c for a chain of any length, either way: every operand runs once, left to right, and nothing after the first false comparison runs; names, constants, calls, elements, fields, self and objects and type parameters that do Comparing stand in the middle.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "GRAM.PRECEDENCE",
+      "aspects": [
+        "normal",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "down\nup\nedge\nlong\nminus\ntruetrue\ntrue\ntruefalse\ntrue\ntruefalse\nsaw 0\nsaw 5\nsaw 10\ntrue\nsaw 7\nsaw 5\nfalse\nsaw 1\nsaw 2\nsaw 2\ntrue\nmade 1\nmade 2\nmade 3\ntrue\nmade 1\nmade 1\nfalse\nsaw 3\nsaw 5\ntrue\ntrue\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1536",
+    "expected_basis": "the ticket: a < b < c is a < b && b < c, the middle operand evaluated once"
+  },
+  "status": "mandatory"
+}

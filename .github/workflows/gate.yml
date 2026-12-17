@@ -1,7 +1,8 @@
 # Release gate (tools/gate/gate.sh) on the exact commit of the calling run:
 # Rust tests, conformance on sparrow/sparrow-passes-off/sparrow-gc-stress, std inline tests. Packages publish
-# only after it passes (packages.yml). The step statuses come from exit codes;
-# gate.json in the uploaded logs lists them with the known std failures.
+# only after it passes (packages.yml). Its three parts run side by side (#1450)
+# and all must pass. The step statuses come from exit codes; gate.json in each
+# part's uploaded logs lists them with the known std failures.
 name: Gate
 
 on:
@@ -10,10 +11,16 @@ on:
 
 jobs:
   gate:
-    name: Release gate
+    name: Release gate (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # rust: the optimized tests and clippy; rust-debug: the same tests in the dev profile; programs: conformance,
+        # std, t/ and the interpreter against the JIT.
+        part: [rust, rust-debug, programs]
     # SQLite 3.41+ (std db/sqlite): Ubuntu 22.04 has 3.37.
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       # The pinned release toolchain (tools/release-toolchain.txt, #41).
@@ -28,8 +35,8 @@ jobs:
             ~/.cargo/git
             okkama-rs/target
             conformance/adapters/rust/.target
-          key: gate-${{ runner.os }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
-          restore-keys: gate-${{ runner.os }}-
+          key: gate-${{ matrix.part }}-${{ runner.os }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
+          restore-keys: gate-${{ matrix.part }}-${{ runner.os }}-
       # The conformance adapter builds with --offline: crates first.
       # blade/tests/extension_example.rs builds examples/extensions/imagekit offline (its own lock, `image`).
       - name: Fetch crates
@@ -38,7 +45,7 @@ jobs:
           cargo fetch --locked
           cargo fetch --locked --manifest-path ../examples/extensions/imagekit/native/Cargo.toml
       - name: Gate
-        run: tools/gate/gate.sh
+        run: tools/gate/gate.sh --part ${{ matrix.part }}
       - name: Summary
         if: always()
         run: |
@@ -47,7 +54,7 @@ jobs:
           python3 - "$report" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json, sys
           report = json.load(open(sys.argv[1]))
-          print(f"## Gate {'passed' if report['passed'] else 'FAILED'} at {report['commit']}\n")
+          print(f"## Gate ({', '.join(report['parts'])}) {'passed' if report['passed'] else 'FAILED'} at {report['commit']}\n")
           print("| step | status | seconds |\n|---|---|---:|")
           for step in report["steps"]:
               print(f"| {step['name']} | {step['status']} | {step['seconds']} |")
@@ -58,6 +65,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: gate-logs
+          name: gate-logs-${{ matrix.part }}
           path: conformance/reports/runs/gate-*
           if-no-files-found: ignore

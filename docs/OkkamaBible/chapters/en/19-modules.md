@@ -126,19 +126,49 @@ A namespace works in expressions and in types alike: `basket.Basket(prices:
 …)` constructs, and `amount is shop.Money` declares a parameter. Generic
 types are applied through it too: `boxes.Box<int>`.
 
-There is no fourth form. Okkama has no wildcard import: no `import "shop/money"
-take *`, no Python `from money import *`, no Java `import money.*`, no
-Haskell or OCaml `open`. The reason is the reader. In an Okkama file every
-bare name is declared in that file or listed on an import line, so the origin
-of a name is always on the same page as its use. A wildcard moves that
-knowledge into another file, and changes its meaning whenever that other
-file gains a declaration. Two wildcard imports can make a name ambiguous
-that was not ambiguous yesterday, without a line of the importing file
-changing.
+There is no form that brings bare names without listing them: no `import
+"shop/money" take *`, no Python `from money import *`, no Haskell or OCaml
+`open`. The reason is the reader. In an Okkama file every bare name is
+declared in that file or listed on an import line, so the origin of a name is
+always on the same page as its use. An unlisted bare name moves that
+knowledge into another file.
 
 The cost of the rule is long `take` lists in files that use many
 declarations of one module. The usual answer is the namespace form: one
 import line, and `cash.Money` at each use.
+
+### A folder as one module
+
+A path that ends in `/*` imports a folder: the public declarations of all the
+`.ok` files directly in it, as if they were one module (since 0.10.0, #1534).
+
+{{example:19-folder}}
+
+All four forms take a folder. `import "io/*";` makes the namespace `io`,
+`as` renames it, and `take` lists bare names as ever. One law explains the
+rest: **a name of `"DIR/*"` means exactly what it would mean if the one file
+that declares it were imported.** Replacing the star by that file's name never
+changes a program. Several rules follow.
+
+- **Only the files directly in the folder.** `"db/*"` does not see
+  `db/sqlite/backup.ok`; `"db/sqlite/*"` does. The star is the whole last part
+  of the path, after a folder: `"*"`, `"db/p*"` and `"*/pool"` are errors.
+- **A folder is looked up everywhere a file is** (19.3), and the files of all
+  the places are seen together. A project with a `db/` of its own still finds
+  the library's `db` modules through `"db/*"`. When both have a file of one
+  name, it is the one an exact import finds: the local one.
+- **A name that two files declare is an error where it is used**, and the error
+  names both files. Import the one you mean. While nobody uses the name, it
+  disturbs nobody.
+- **A file that imports its own folder is not part of what it imports.**
+- **Only the files whose names are used join the program.** The others do not
+  have to compile, and they cannot close a cycle of imports.
+
+The price is paid by the reader and by the future. `shop.Money` says the
+folder and not the file; an editor shows it, a printout does not. And a new
+file in the folder can declare a name that another file already has, so that a
+program which used the name stops compiling. It never silently starts to mean
+something else. Where that matters, in a library above all, name the files.
 
 ### One name, one source
 
@@ -791,7 +821,7 @@ InOut IMPORT WriteString, WriteLn;`, named exactly what a client took,
 much like Okkama's `take`. Standard ML went further [@macqueen1984]: modules
 (structures) are checked against interfaces (signatures) and can be
 parameterized by other modules (functors). OCaml inherited that, and its
-`open` and `include` are the wildcard import and the re-export Okkama
+`open` and `include` are the unlisted bare names and the re-export Okkama
 leaves out.
 
 The languages most programmers use took simpler paths. Java organized
@@ -813,7 +843,7 @@ version.
 
 | | Unit | Default visibility | Wildcard import | Re-export | Import runs code | Import cycles | Versions per program |
 |---|---|---|---|---|---|---|---|
-| **Okkama** | file (or listed files) | public; `hidden` | no | no | no | rejected | one per package |
+| **Okkama** | file (or listed files) | public; `hidden` | `"DIR/*"` (a folder; namespace or `take` list) | no | no | rejected | one per package |
 | Go | directory | capitalized names | `import .` (discouraged) | no (aliases only) | `init()` | rejected | one per major |
 | Rust | module in a crate | private; `pub` | `use m::*` | `pub use` | no | allowed in a crate | several per crate |
 | Java | class in a package; modules | package-private | `import p.*` | no (modules: `requires transitive`) | static initializers | allowed | one on the class path |
@@ -851,7 +881,7 @@ reader can trust without opening the imported file.
 Every rule in this chapter removes an option that other languages offer,
 and each removal has a price.
 
-No wildcard imports means long import lines. A file that uses fifteen
+No unlisted bare names means long import lines. A file that uses fifteen
 declarations of one module either lists fifteen names or writes a prefix
 fifteen times. Okkama accepts the length: the alternative is a file whose
 names have no visible origin. No re-export means libraries cannot build a

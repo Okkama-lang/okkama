@@ -31,7 +31,8 @@ role Package {
 
 A role is a list of action signatures: names, parameters and results. It
 has no fields, no constructors and no bodies. (The one exception is a
-`fake` block for tests, the subject of Chapter 15.) A role may declare
+`fake` block, a ready implementation of the role, the subject of
+Chapter 15.) A role may declare
 several signatures with one name, as long as their parameter types differ;
 like the overloads of an object (Section 13.3), they may declare different
 results. Parameter names alone do not make two signatures, in a role or in
@@ -437,7 +438,7 @@ traceable history.
   to Haskell's type classes.
 
 Okkama's role takes the contract from this line and leaves the code. A role
-has signatures, successor results and an optional fake for tests, and never
+has signatures, successor results and an optional fake, and never
 a method body. With no bodies there is nothing to compose and nothing to
 resolve: the question traits answer, which of two inherited methods wins,
 does not arise. Shared behaviour lives in an object that others hold

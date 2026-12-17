@@ -23,9 +23,11 @@ the instruction table in `okkama-sparrow`); everything else lives outside the re
   runtime tooling. **Needs the owner's permission**: the language, the
   compiler's front end and checks, and the public API of `std`. When a
   compiler change would help, explain the risk and ask (or file an issue).
-- **Commits and branches** (trunk-based, owner, 2026-11-27; §10): Claude
-  commits on feature branches, merges them into the current release branch,
-  and merges into `develop` for a nightly build. `main` changes only through a
+- **Commits and branches** (trunk-based, owner, 2026-11-27; two lines since
+  2026-12-13; §10): fixes go on feature branches of the current stable release
+  branch (`release/010N` from `main`); new features go on feature branches of
+  `develop` (the unstable 0.11) and never into a stable release branch. A merge
+  into `develop` is a nightly build. `main` changes only through a
   pull request (a ruleset refuses direct pushes); tags are pushed by the owner.
   Never `git commit -a`: name the paths. Commit messages end with the
   attribution line the harness asks for.
@@ -120,12 +122,13 @@ summary.
 - **Heavy runs on GitHub's runners.** The repository is public, so Actions
   minutes are free. Push a branch named `wave/<name>` at the commit to test.
   The `Wave` workflow (`.github/workflows/wave.yml`) runs every test target
-  of every crate in the gate profile, the tests of okkama-compiler and
-  okkama-cli in the dev profile too (part `debug`: the checks that run only
-  with debug assertions, such as the ownership linearity check; CI's job
-  "Tests (debug)" runs the same, #1100), conformance (a failing case fails
+  of every crate in the gate profile, those of okkama-compiler and
+  okkama-cli on x64 in the checked profile (#1450: the gate profile with
+  debug assertions and overflow checks, so that the ownership linearity
+  check and the runtime's own checks run; CI's job "Tests (debug)" and the
+  gate run the real debug build, #1100), conformance (a failing case fails
   the job) and the corpora (t/, micro programs, examples, the Bible's
-  examples) on Sparrow, and checks the code maps. After a fast-forward, also check the release
+  examples) on Sparrow, also on a checked binary, and checks the code maps. After a fast-forward, also check the release
   branch's own `CI` run: it is the release gate, and a red one is fixed
   before the next ticket. Delete the `wave/*` branch afterwards. Timing runs stay local: the runners are
   bimodal.
@@ -156,6 +159,7 @@ okkama-new/
 │   │   ├── okkama-sparrow      SPB format: Program, Instruction, encode/decode, assembler
 │   │   ├── sparrow-core        Sparrow, THE runtime (version Tweed): JIT (Cranelift), heap, GC, async, natives
 │   │   ├── sparrow-cli         binary `sparrow` (Tweed)
+│   │   ├── okkama-build-info   what a binary was built from (commit, tree, profile, rustc): `--version`
 │   │   ├── okkama-native       host cryptography (Rust API, built into Sparrow)
 │   │   └── blade, blade-cli    project manager: new/add/sync/update/remove/build/run;
 │   │                           git packages, minimum versions, blade.lock (install.rs)
@@ -313,10 +317,6 @@ callers; unset or empty selects none; read by `Chosen::from_env` in
 `SPARROW_CORE_OLD_DISPATCH=symbol,…|*` (keep reference lazy dispatch
 for selected callers instead of embedding ready static ordinary entries;
 [ABI/lifetime proof and #542 measurement checklist](../okkama-rs/crates/sparrow-core/docs/ready-callees.md)),
-`SPARROW_CORE_CODE_BATCH=callees|page` (#457 prototype, default off: with background codegen a first compile is
-finalized with up to 16 small static callees whose code fits in the room left on its last page; `callees` takes
-only units speculation emitted, `page` also emits callees for the batch; each is published at its first call;
-`bench/jit-pages/pages.py` gives the page counts),
 `SPARROW_CORE_INERT=0` (#1183: no container is made INERT; an empty structure index is a table entry again: the
 single-binary A/B and the bisection switch), `SPARROW_CORE_CHECK_INERT=1` (every INERT container set or skipped is
 checked against a fresh scan; always on in debug builds),
@@ -353,6 +353,11 @@ protocol and traces; sync roots read from its register stack, an async body's re
 loaded without pointer-free proofs; see `sparrow-core/src/interp.rs`; in a test,
 `sparrow_core::observe(Engine, …)` runs one SPB on either engine with both streams captured,
 `okkama-cli/tests/differential.rs`),
+`SPARROW_CORE_TIER=CALLS,EDGES` (#1515, #1519: a run starts in the interpreter and compiles a function at its call number
+CALLS, or enters compiled code at a loop header at back edge EDGES; `50,5000` unless set; `0`: every function is compiled
+at its first call, as in runs with `--stats`, a dump or `OKKAMA_DEV`. `cargo test` sets `0` (`okkama-rs/.cargo/config.toml`),
+so that suites test compiled code; the Wave also runs them with `2,2`. `docs/map/decisions.md`, "Tiered runs"),
+`SPARROW_CORE_PROMOTE_BEHIND=0` (hot code is compiled on the VM thread, which waits, not on a worker),
 `SPARROW_CORE_GC_STRESS=1` (collect at every
 safepoint and poison reclaimed cells: values kept alive by mistake fail at
 once), `OKKAMA_ARRAYS=flat|shared|trie`, `OKKAMA_MAPS=btree`,
@@ -437,10 +442,10 @@ For every 0.6.0 ownership rebuild step, use the [ownership oracle](../tools/owne
 | One std module | `okkama build --tests std/X.ok -o t.spb` then `sparrow --test t.spb` (in the cage) | `okkama run -t std/X.ok` on Sparrow |
 | Conformance (OCS) | `cd conformance && ./ocs run --adapter adapters/rust/adapter.json --profile full-release -j 6 --adapter-env OCS_RUST_ENGINE=sparrow` | Docker only; the adapter builds its own debug `okkama` in `adapters/rust/.target` |
 | Dependency advisories | `cd okkama-rs && cargo audit --deny warnings` (and `--file fuzz/Cargo.lock`) | RustSec against both lockfiles (#960); CI `audit.yml` on every change and weekly. Exceptions with reason and ticket in `okkama-rs/.cargo/audit.toml` (none since #70) |
-| t/ suite (#245) | `python3 tools/t/run.py --configs sparrow --cage [--okkama BIN] [t/op t/gen/strings …]` | self-checking Okkama programs printing TAP: hand-written `t/base`, `t/op`, `t/lang` and families generated by `tools/t/gen.py` into `t/gen` (not committed; the runner regenerates it) with a Python oracle. Every configuration (sparrow, sparrow-passes-off, sparrow-gc-stress; and Sparrow's interpreter, sparrow-interp and sparrow-interp-gc-stress, #1123, blocking in the gate and the Wave since #1122) must give the same stream; an interpreter run `okkama-rs/tools/engines/interp-exceptions.txt` explains is reported skipped with its reason. Locally use `--cage`. A check blocked by an open issue goes through `skip(issue)` and is listed in the file. A gate step |
+| t/ suite (#245) | `python3 tools/t/run.py --configs sparrow --cage [--okkama BIN] [t/op t/gen/strings …]` | self-checking Okkama programs printing TAP: hand-written `t/base`, `t/op`, `t/lang` and families generated by `tools/t/gen.py` into `t/gen` (not committed; the runner regenerates it) with a Python oracle. Every configuration (sparrow, sparrow-passes-off, sparrow-gc-stress; and Sparrow's interpreter, sparrow-interp and sparrow-interp-gc-stress, #1123, blocking in the gate and the Wave since #1122; and the tier, sparrow-tier and sparrow-tier-gc-stress, #1515, in the Wave) must give the same stream; an interpreter run `okkama-rs/tools/engines/interp-exceptions.txt` explains is reported skipped with its reason. Locally use `--cage`. A check blocked by an open issue goes through `skip(issue)` and is listed in the file. A gate step |
 | Tooling (Python) | `tools/test-python.sh` | every tracked `test_*.py` (fuzz orchestration, t/ generator, ownership oracle, micro harness, conformance runner), dry: no toolchain or Docker; CI job "Tool tests" and the Wave's maps job run it (#1092) |
 | Generated programs | `tools/gen/okgen.py run --seeds N` (`show SEED`) | terminating deterministic programs (BigInt, strings, arrays, objects, roles, closures, try/catch, recursion) on Sparrow configurations; a disagreement is minimized (ddmin over `main`) into `conformance/reports/runs/okgen/<seed>`; `tools/gen/mutants.sh` checks it finds a seeded defect in each engine. Containers only |
-| Release gate | `make gate` (= `tools/gate/docker.sh`, ~15 min) | Rust tests (profile `gate`: release optimizations without fat LTO; and debug), clippy with `-D warnings`, conformance sparrow/sparrow-passes-off/sparrow-gc-stress, std inventory, natives (`gen-abi.py --check` and `native-callers.py`), std fmt (`fmt --check`), std tests Sparrow vs `tools/gate/known-failures.txt`, the t/ suite on all three configurations; logs in `conformance/reports/runs/gate-*`, statuses from exit codes in `gate.json`; a failed build stops it. On GitHub `packages.yml` calls `gate.yml` for release tags and every push to develop (nightly), and publishes only after it passes. The Docker VM has ~8 GB: the container gets 7 GB and 2 cargo jobs (fat LTO for the release binaries only) |
+| Release gate | `make gate` (= `tools/gate/docker.sh`, ~15 min) | Rust tests (profile `gate`: release optimizations without fat LTO; and debug), clippy with `-D warnings`, conformance sparrow/sparrow-passes-off/sparrow-gc-stress, std inventory, natives (`gen-abi.py --check` and `native-callers.py`), std fmt (`fmt --check`), std tests Sparrow vs `tools/gate/known-failures.txt`, the t/ suite on all three configurations; logs in `conformance/reports/runs/gate-*`, statuses from exit codes in `gate.json`; a failed build stops it. On GitHub `packages.yml` calls `gate.yml` for release tags and every push to develop (nightly), in three parallel parts (`gate.sh --part rust`, `rust-debug`, `programs`, #1450), and publishes only after all pass. The Docker VM has ~8 GB: the container gets 7 GB and 2 cargo jobs (fat LTO for the release binaries only) |
 
 okkama-cli's integration tests start the binary only through
 `tests/tree/mod.rs` (#1101): `tree::okkama()` sets `OKKAMA_STDLIB_DIR` to
@@ -647,25 +652,25 @@ not needed (#292).
 | `budget.rs` | execution budgets and embedding policy (`Limits`: steps, memory, output, interrupt, native groups `NativeGroup` — checked in `natives::call` and the async native driver): fuel cell polled at entries and back-edges only when a budget is set (fixed at a runtime's first run for the JIT and the interpreter alike, `Runtime::polled`; a later run that would change it is refused, #1129), `EXHAUSTED` status, memory probe set by the embedder (CLIs: mimalloc committed), or `MemoryScope::Runtime`: the runtime's own heap (`Heap::held_bytes`, #269) |
 | `contracts.rs` | load-time intrinsic contracts: arity, kinds, receiver layouts, related objects, timeout helpers (`sparrow check` runs them too) |
 | `word.rs` | one word per value; reprs Int/Raw/Ref |
-| `jit.rs` | whole-function Cranelift compilation on first call; stack maps (`maps`: frame-to-SP offset + live slots); safepoints; frames up to `MAX_FRAME` (a quarter of `runtime::STACK_HEADROOM`; one shared `spill` area per function); runtime helpers in one `helpers!` table: Rust signature checked at compile time, Cranelift signature derived from it, effects (`HELPERS`); a new helper needs a test reaching it (`okkama-cli/tests/helpers.rs`) |
+| `jit.rs` | whole-function Cranelift compilation of hot functions and loops (`promote`, on a worker: `jit/background.rs`) or, with `SPARROW_CORE_TIER=0`, on first call; stack maps (`maps`: frame-to-SP offset + live slots); safepoints; frames up to `MAX_FRAME` (a quarter of `runtime::STACK_HEADROOM`; one shared `spill` area per function); runtime helpers in one `helpers!` table: Rust signature checked at compile time, Cranelift signature derived from it, effects (`HELPERS`); a new helper needs a test reaching it (`okkama-cli/tests/helpers.rs`) |
 | `code_memory.rs` | JIT memory: one reservation per kind, no membarrier |
 | `heap.rs` | non-moving precise mark-sweep heap, size classes up to 128 words, object/array/closure/payload kinds |
 | `runtime.rs` | runtime state shared with machine code, helpers (`rt_*`), `run_function_with`, stats; the engine seam (#1120): every entry from Rust into Okkama code (a synchronous entry, a closure's helper, an async body, an intrinsic's callback, a destroy, `Error.text`) goes through `Runtime::invoke`/`Runtime::resume`, which read the published code first and take a cold branch (the interpreter, or the JIT's compile) only without it; `safepoint` asks the same engine for its frames' roots |
-| `interp.rs` | the interpreter (#1120, `SPARROW_CORE_INTERPRET=1`): a `match` over decoded instructions, frames on a register stack of fixed chunks (a call of an Okkama body is a new activation, not a Rust call), a plan per function made at its first call; every instruction the JIT runs through a helper (`program::generic`, `program::failure_or_region`, natives, intrinsics, closures, Futures) calls that helper, the rest are its own branches with the JIT's texts (`texts.rs`); every register is a root by its kind; a failure follows the JIT's `check` (trace, then the first covering handler). A new instruction needs a rule in `okkama-sparrow` `typing.rs`, a branch in `jit.rs`, a branch here and a program in `sparrow-core/tests/mnemonics/` (`interp::tests::every_mnemonic_runs_on_both_engines` fails until one executes it) |
+| `interp.rs` | the interpreter (#1120), where every run starts (`Tier`, #1515; alone with `SPARROW_CORE_INTERPRET=1`): a `match` over decoded instructions, frames on a register stack of fixed chunks (a call of an Okkama body is a new activation, not a Rust call), a plan per function made at its first call; every instruction the JIT runs through a helper (`program::generic`, `program::failure_or_region`, natives, intrinsics, closures, Futures) calls that helper, the rest are its own branches with the JIT's texts (`texts.rs`); every register is a root by its kind; a failure follows the JIT's `check` (trace, then the first covering handler). A new instruction needs a rule in `okkama-sparrow` `typing.rs`, a branch in `jit.rs`, a branch here and a program in `sparrow-core/tests/mnemonics/` (`interp::tests::every_mnemonic_runs_on_both_engines` fails until one executes it) |
 | `tasks.rs`, `drivers.rs` | stackless async: an async call's heap frame is its Future; drivers are bodies of async natives/intrinsics |
 | `io.rs` | external waits: native I/O requests (Rust futures), timers; `wait_external` waits in one of three bodies (#1124): the single-thread Tokio reactor polled while spinning (`host`), a sleep on a condition variable (natively without the host), a skip of the clock to the earliest timer (wasm32) |
 | `clock.rs` | `Instant`, the wall and monotonic clocks of the time natives, the clock domain's process number; `std::time` natively, a virtual timeline on wasm32 (`install`, `skip_to`, #1124) |
 | `failures.rs` | failures, cleanup regions, resource identities and graph walks (`descriptor_flags`: closed-world reachability of `destroy`), failure reports |
 | `intrinsics.rs`, `primitives.rs` | runtime-provided functions; Atomic, Event, Lock, channels, groups |
 | `natives.rs` + `host/` | native providers: `host/mod.rs` classifies each ABI native to a provider (`native_network`, `native_tls`, `native_sqlite`, `native_postgres`, `native_db`, `native_json`, …); `native_origin.rs` bridges the rest to `okkama-runtime-core` (sync, plus terminal promises pumped through `sched::pump`) |
-| `worker.rs`, `worker_process.rs`, `worker_wire.rs`, `worker_emulated.rs` | process workers (OKW2 format, `worker_wire`), child `--worker FILE.spb`; emulated in the same instance without the host or when `Runtime::emulated_workers` (the playground's embedding, #1127) |
+| `worker.rs`, `worker_process.rs`, `worker_wire.rs`, `worker_emulated.rs` | process workers (OKW3 format, `worker_wire`), child `--worker FILE.spb`; emulated in the same instance without the host or when `Runtime::emulated_workers` (the playground's embedding, #1127) |
 
 ### Форматы с явной версией
 
 | Формат | Где записывается | Где читается | Версия |
 |---|---|---|---|
 | SPB (`SPRW` + u16) | `okkama-sparrow::encode`, assembler | `okkama-sparrow::decode`, Sparrow VM | 19 (every new opcode bumps it, #1061; 17 was Champ's) |
-| Кадры process worker (`OKW2`) | `sparrow-core` workers | `sparrow-core` worker reader | OKW2 |
+| Кадры process worker (`OKW3`) | `sparrow-core` workers | `sparrow-core` worker reader | OKW3 |
 | Дамп OIR-2 (`oir 2 high`) | `okkama-compiler/src/ir/print.rs` | только чтение человеком, парсера нет | 2 (#1043) |
 | OCS cases, contracts, profiles, fixtures, adapter protocol/config и run/coverage/gate/diff/mutation reports | `conformance/runner/ocs`, suite files и `tools/write_schemas.py` | OCS runner/validators и consumers | schema/protocol 2 |
 | Ownership census JSON (`schema`) | `tools/ownership/oracle.py` | oracle report consumers | 2 |
@@ -800,6 +805,44 @@ Trunk-based (owner, 2026-11-27):
   nightly, the release branch (or a feature) is merged into `develop`; nothing
   flows from `develop` back into a release branch.
 
+Two lines since 0.8.0 (owner, 2026-12-13, #1493). An even minor is stable, an odd
+minor is unstable, and a patch is a fix:
+
+- **Stable, `main` (0.10.x):** fixes only, through `release/010N` as above. They
+  ship as releases: tag, packages, image, Latest. The site, the README on
+  `main` and the Bible link describe this line.
+- **Unstable, `develop` (version `0.11.0-dev`):** new features land here and only
+  here, on `feature/<ticket>` branches cut from `develop` and merged back. They
+  ship only as nightlies: no release and no tag, unless the owner asks for a
+  pre-release such as `v0.11.0-alpha.1` (not Latest). Docs in `develop` describe
+  0.11.
+- **After every stable release, merge `main` into `develop`,** so every fix
+  reaches 0.11. Nothing flows from `develop` into `main` until the next stable
+  release.
+- **When 0.11 is ready,** `release/0120` is cut from `develop`; its PR into `main`
+  is 0.12.0, as `release/0100` was 0.10.0. A `stable/0.10` branch, from the last 0.10.x tag, is made only if 0.10
+  needs a fix after that.
+- **The devil books follow the stable line.** They are re-synced when a stable
+  release changes the code they describe.
+
+Calendar (owner, 2026-12-17). A new stable minor is released on the first Sunday
+of every month; 0.10.0 is the exception:
+
+| version | release branch is cut (freeze) | release |
+|---|---|---|
+| 0.12.0 | 2026-12-27 | 2027-01-03 |
+| 0.14.0 | 2027-01-31 | 2027-02-07 |
+| 0.16.0 | 2027-02-28 | 2027-03-07 |
+| 0.18.0 | 2027-03-28 | 2027-04-04 |
+
+- The date is fixed, the contents are not: a feature that is not ready moves to
+  the next release.
+- The release branch is cut from `develop` one week before. After that it takes
+  only fixes and checks.
+- A patch with fixes (0.10.1…) is released on any day.
+- A month may be skipped: there is nothing to release, something is red, or the
+  owner needs a rest.
+
 Steps:
 
 1. `git checkout main && git pull && git checkout -b release/0XY`; feature
@@ -818,7 +861,8 @@ Steps:
    `rustc -V`). The declared MSRV is `rust-version` in `okkama-rs/Cargo.toml`
    — the oldest Rust the dependencies allow — and the CI job *MSRV* checks
    every target on it. Raise both together with the dependency that needs it.
-4. Open a pull request `release/0XY` → `main`
+4. Run `conformance/ocs changed --base $(git merge-base HEAD origin/main)`: CI runs
+   it only in pull requests (#1550). Open a pull request `release/0XY` → `main`
    (`gh pr create --base main --head release/0XY`); merge it (merge commit)
    when its checks pass.
 5. Tag the merge commit on `main`: `git tag -a vX.Y.Z -m "Okkama X.Y.Z"` (must
@@ -826,7 +870,11 @@ Steps:
    runs the gate and builds tar.gz/.pkg/.deb/.rpm, the VS Code VSIX
    (`vscode.yml`, #1398) and the GitHub Release. After publication, download
    `okkama-vscode-X.Y.Z.vsix` and its `.sha256` from the release and check them
-   (`shasum -a 256 -c`); record it on the release ticket.
+   (`shasum -a 256 -c`); record it on the release ticket. For a stable version
+   Packages then starts `marketplace.yml` (#1542), which puts that VSIX on the
+   VS Code Marketplace (skipped when the extension's version is already there);
+   check the run, and repeat a failed one with `gh workflow run marketplace.yml
+   --ref vX.Y.Z -f version=X.Y.Z`.
 6. Once Packages has published the release, publish its CLI image (#1237):
    `gh workflow run image.yml --ref main -f version=X.Y.Z -f publish=true`;
    check the run's summary (digest, pulled and smoked). This is a release step,

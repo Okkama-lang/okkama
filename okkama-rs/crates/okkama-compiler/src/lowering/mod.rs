@@ -10,12 +10,14 @@
 mod body;
 mod builder;
 mod ctx;
+mod folders;
 mod futures;
 pub(crate) mod intrinsics;
 mod modules;
 mod natives;
 pub mod std_paths;
 
+pub use folders::{NameKind, Names, folder_names};
 pub use modules::{LoadedModule, MODULE_COUNT, ModuleLoader};
 
 use std::fmt;

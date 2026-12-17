@@ -1,0 +1,36 @@
+module app v1.0.0;
+
+import "io/*";
+import "shop/*";
+import "shop/*" as market;
+import "shop/*" as purse take Money;
+import "shop/*" take Basket, RATE;
+import "shop/deep/*";
+
+object Counter {
+    Counter();
+
+    sum(of is shop.Counted) is int {
+        of.count();
+    }
+}
+
+main() is int {
+    let out = io.Stdout();
+    let basket = shop.Basket(items: [shop.Money(amount: 2), market.Money(amount: 5)]);
+    out.writeln(Counter().sum(basket).string());
+    let same is Basket = basket;
+    let money is shop.Money = purse.Money(amount: RATE);
+    out.writeln(same.count().string(), " ", money.total().string(), " ", shop.RATE.string());
+    let coin = shop.Coin.silver;
+    out.writeln(match coin {
+        case market.Coin.gold {
+            "gold";
+        }
+        case shop.Coin.silver {
+            "silver";
+        }
+    });
+    out.writeln(deep.Far().text());
+    0;
+}

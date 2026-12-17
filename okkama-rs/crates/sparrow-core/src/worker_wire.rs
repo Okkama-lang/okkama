@@ -1,26 +1,20 @@
-//! The values that cross into a worker (OKW2 transfer values, #586): encoded by the static types of the entry's
+//! The values that cross into a worker (OKW3 transfer values, #586): encoded by the static types of the entry's
 //! parameters and result, decoded into another runtime. Process workers send them through a pipe (`worker.rs`); a
 //! build without the host emulates workers in the same instance (`worker_emulated.rs`, #1127) and sends them
 //! through memory, so what crosses, and what is refused, is the same.
+//!
+//! What comes back is the worker's **reply** (#1507): its result, or the failure it ended with and that failure's
+//! causes. A thrown error and a `NativeFailure` cross with their type and fields, so `await` throws in the parent what
+//! the worker threw. What has no value to rebuild (a panic, a runtime failure, a worker that died or answered
+//! nonsense) is a `NativeFailure` of the domain `core.worker`.
 use crate::heap::Integer;
 use crate::ops::MapValue;
 use crate::program::Kind;
-use crate::runtime::Runtime;
-use crate::word::Word;
+use crate::runtime::{FailureKind, Runtime, Stop};
+use crate::word::{UNBOUND, Word};
 use okkama_sparrow::{Type, TypeRef};
 
 pub(crate) const NOT_TRANSFERABLE: &str = "spawn cannot transfer objects, closures, Futures or native handles";
-
-/// #1141: the failure text a worker hands its parent, from the report of its run. The parent reports it as its own
-/// runtime failure ("RuntimeError: …"), so a runtime failure's report gives up its prefix there, and the parent
-/// prints the one prefix it prints for the same failure of its own; any other report (a panic, a thrown error, a
-/// native failure, an exhausted budget) keeps its first line as it is.
-pub(crate) fn failure_text(report: String) -> String {
-    match report.strip_prefix("RuntimeError: ") {
-        Some(message) => message.to_owned(),
-        None => report,
-    }
-}
 
 pub(crate) fn text(out: &mut Vec<u8>, value: &str) -> Result<(), String> {
     count(out, value.len())?;
@@ -120,6 +114,233 @@ pub(crate) fn encode(runtime: &Runtime, out: &mut Vec<u8>, value: Word, ty: Type
         }
     }
     Ok(())
+}
+
+/// The domain of a worker's failures that are not the program's own errors.
+const DOMAIN: &str = "core.worker";
+/// The causes of a failure that cross with it, at most.
+const CAUSES: usize = 64;
+
+const FAILED: u8 = 0;
+const RESULT: u8 = 1;
+/// The kinds of a failure record.
+const REFUSED: u8 = 0;
+const THROWN: u8 = 1;
+const NATIVE: u8 = 2;
+
+/// A longer text than the wire carries is cut, not lost.
+fn cut_text(out: &mut Vec<u8>, value: &str) {
+    let end = value.char_indices().nth(1 << 20).map_or(value.len(), |(at, _)| at);
+    text(out, &value[..end]).expect("at most four megabytes");
+}
+
+/// The reply of a run that reached `outcome`; `result` is the entry's result type.
+pub(crate) fn reply(runtime: &Runtime, outcome: Result<Word, Stop>, result: Option<TypeRef>) -> Vec<u8> {
+    match outcome {
+        Ok(value) => {
+            let mut out = vec![RESULT];
+            let encoded = match result {
+                Some(ty) => encode(runtime, &mut out, value, ty),
+                None => {
+                    out.push(0);
+                    Ok(())
+                }
+            };
+            encoded.map_or_else(|message| refusal("untransferable", &message), |()| out)
+        }
+        Err(Stop::Engine(report)) => refusal("runtime", report.0.strip_prefix("RuntimeError: ").unwrap_or(&report.0)),
+        Err(Stop::Failure(failure, _)) => {
+            let mut records = Vec::new();
+            let mut next = Some(failure);
+            while let Some(failure) = next.filter(|_| records.len() < CAUSES) {
+                let Some(record) = runtime.failure(failure) else { break };
+                records.push(failure_record(runtime, &record.kind));
+                next = record.cause;
+            }
+            let mut out = vec![FAILED];
+            count(&mut out, records.len()).expect("a few records");
+            out.extend(records.concat());
+            out
+        }
+    }
+}
+
+/// The reply that says the worker's run could not be made or its result cannot cross.
+pub(crate) fn refusal(code: &str, message: &str) -> Vec<u8> {
+    let mut out = vec![FAILED];
+    count(&mut out, 1).expect("one");
+    refused(&mut out, code, message);
+    out
+}
+
+fn refused(out: &mut Vec<u8>, code: &str, message: &str) {
+    out.push(REFUSED);
+    cut_text(out, code);
+    cut_text(out, message);
+}
+
+fn failure_record(runtime: &Runtime, kind: &FailureKind) -> Vec<u8> {
+    let mut out = Vec::new();
+    match kind {
+        FailureKind::Cancelled => refused(&mut out, "cancelled", "Operation was cancelled"),
+        FailureKind::Program(message) => refused(&mut out, "runtime", message),
+        FailureKind::Panic(message) => refused(&mut out, "panic", message),
+        FailureKind::Native(object) => {
+            out.push(NATIVE);
+            for field in 0..4 {
+                cut_text(&mut out, runtime.heap.text(runtime.heap.field(*object, field)));
+            }
+        }
+        FailureKind::Thrown(object) => {
+            if let Err(message) = thrown(runtime, &mut out, *object) {
+                out.clear();
+                refused(&mut out, "untransferable", &message);
+            }
+        }
+    }
+    out
+}
+
+/// A thrown error: the case it is, by descriptor and name, and its payload. A payload is made of strings, numbers,
+/// bools and enums with such payloads (the compiler admits nothing else in an error), so every error crosses.
+fn thrown(runtime: &Runtime, out: &mut Vec<u8>, object: Word) -> Result<(), String> {
+    let refused = || "the thrown value cannot leave the worker".to_owned();
+    let program = &runtime.loaded.program;
+    let header = runtime.heap.header_of(object);
+    if crate::heap::kind(header) != crate::heap::OBJECT {
+        return Err(refused());
+    }
+    out.push(THROWN);
+    text(out, &program.objects[crate::heap::payload(header) as usize].name)?;
+    // Enums nest: a work list, not recursion.
+    let mut next = vec![(object, None)];
+    while let Some((value, ty)) = next.pop() {
+        match ty.map(|ty| program.ty(ty)) {
+            None | Some(Some(Type::Variant(_))) => {
+                let descriptor = crate::heap::payload(runtime.heap.header_of(value));
+                out.extend_from_slice(&descriptor.to_be_bytes());
+                let fields = program.objects[descriptor as usize].fields.iter().enumerate();
+                next.extend(fields.rev().map(|(index, (_, ty))| (runtime.heap.field(value, index), Some(*ty))));
+            }
+            Some(Some(Type::Rat)) => text(out, &runtime.rational(value).to_string())?,
+            Some(Some(Type::Enum(_))) => out.extend_from_slice(&value.to_be_bytes()),
+            Some(Some(Type::Int | Type::Float | Type::Byte | Type::Bool | Type::Str)) => {
+                encode(runtime, out, value, ty.expect("a field's type"))?;
+            }
+            Some(_) => return Err(refused()),
+        }
+    }
+    Ok(())
+}
+
+/// An error [`thrown`] wrote, as a new object of this program.
+fn read_thrown(runtime: &mut Runtime, reader: &mut Reader) -> Result<Word, String> {
+    struct Case {
+        descriptor: usize,
+        types: Vec<TypeRef>,
+        fields: Vec<Word>,
+    }
+    let invalid = || "invalid worker response error".to_owned();
+    let case = |runtime: &Runtime, descriptor: usize| {
+        let declared = runtime.loaded.program.objects.get(descriptor).ok_or_else(invalid)?;
+        let types: Vec<TypeRef> = declared.fields.iter().map(|(_, ty)| *ty).collect();
+        Ok::<_, String>(Case { descriptor, fields: Vec::with_capacity(types.len()), types })
+    };
+    let name = reader.text()?;
+    let descriptor = reader.count()?;
+    if runtime.loaded.program.objects.get(descriptor).is_none_or(|object| object.name != name) {
+        return Err(format!("the worker threw {name}, which this program does not declare"));
+    }
+    let mut open = vec![case(runtime, descriptor)?];
+    loop {
+        let top = open.last_mut().expect("the error's case");
+        let Some(&ty) = top.types.get(top.fields.len()) else {
+            let done = open.pop().expect("a complete case");
+            let object = runtime.heap.object_new(done.descriptor as u32, &done.fields);
+            match open.last_mut() {
+                Some(outer) => outer.fields.push(object),
+                None => return Ok(object),
+            }
+            continue;
+        };
+        let value = match runtime.loaded.program.ty(ty) {
+            Some(&Type::Variant(variant)) => {
+                let descriptor = reader.count()?;
+                let cases = &runtime.loaded.program.variants[variant.0 as usize].cases;
+                if !cases.iter().any(|(_, case)| case.0 as usize == descriptor) {
+                    return Err(invalid());
+                }
+                open.push(case(runtime, descriptor)?);
+                continue;
+            }
+            Some(Type::Rat) => {
+                let value = reader.text()?;
+                let (num, den) = value.split_once('/').unwrap_or((value, "1"));
+                let int = |text: &str| okkama_runtime_core::IntValue::parse(text).ok_or_else(invalid);
+                let value = okkama_runtime_core::rat::Rat::new(&int(num)?, &int(den)?).map_err(|_| invalid())?;
+                runtime.rational_new(value)
+            }
+            Some(Type::Enum(_)) => u64::from_be_bytes(reader.take(8)?.try_into().expect("eight bytes")),
+            _ => reader.value(runtime, ty)?,
+        };
+        open.last_mut().expect("the case").fields.push(value);
+    }
+}
+
+/// The other side of [`reply`]: the result, or the failure the parent's `await` ends with.
+pub(crate) fn settled(runtime: &mut Runtime, reply: &[u8], result: Option<TypeRef>) -> Result<Word, Word> {
+    read_reply(runtime, reply, result).unwrap_or_else(|message| Err(failed(runtime, "transport", &message)))
+}
+
+/// A `NativeFailure` of `core.worker`.
+pub(crate) fn failed(runtime: &mut Runtime, code: &str, message: &str) -> Word {
+    let kind = runtime.native_failure(DOMAIN, code, "spawn", message);
+    runtime.failure_new(kind)
+}
+
+fn read_reply(runtime: &mut Runtime, reply: &[u8], result: Option<TypeRef>) -> Result<Result<Word, Word>, String> {
+    let mut reader = Reader::new(reply);
+    let settled = match (reader.take(1)?[0], result) {
+        (RESULT, Some(ty)) => Ok(reader.value(runtime, ty)?),
+        (RESULT, None) => match reader.take(1)?[0] {
+            // A void entry answers with an unbound value.
+            0 => Ok(UNBOUND),
+            _ => return Err("invalid worker response value".into()),
+        },
+        (FAILED, _) => {
+            let records = reader.count()?;
+            if !(1..=CAUSES).contains(&records) {
+                return Err("invalid worker response failure".into());
+            }
+            let mut failures = Vec::with_capacity(records);
+            for _ in 0..records {
+                let kind = read_failure(runtime, &mut reader)?;
+                failures.push(runtime.failure_new(kind));
+            }
+            for pair in failures.windows(2) {
+                runtime.heap.payload_mut::<crate::runtime::Failure>(pair[0]).expect("a failure").cause = Some(pair[1]);
+            }
+            Err(failures[0])
+        }
+        _ => return Err("invalid worker response status".into()),
+    };
+    reader.finish()?;
+    Ok(settled)
+}
+
+fn read_failure(runtime: &mut Runtime, reader: &mut Reader) -> Result<FailureKind, String> {
+    Ok(match reader.take(1)?[0] {
+        REFUSED => {
+            let (code, message) = (reader.text()?, reader.text()?);
+            runtime.native_failure(DOMAIN, code, "spawn", message)
+        }
+        NATIVE => {
+            let [domain, code, operation, message] = [reader.text()?, reader.text()?, reader.text()?, reader.text()?];
+            runtime.native_failure(domain, code, operation, message)
+        }
+        THROWN => FailureKind::Thrown(read_thrown(runtime, reader)?),
+        _ => return Err("invalid worker response failure".into()),
+    })
 }
 
 pub(crate) struct Reader<'a> {

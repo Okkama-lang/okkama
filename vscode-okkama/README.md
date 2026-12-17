@@ -16,10 +16,21 @@ absolute path in the environment where the extension runs. In a Dev Container,
 use a path inside the container. Run **Okkama: Restart Language Server** from the
 Command Palette after changing these settings or replacing the executable.
 
-## Installing a release
+## Installing
 
-Each Okkama release on GitHub carries `okkama-vscode-<Okkama version>.vsix` and
-its `.sha256`. In VS Code, run **Extensions: Install from VSIX…** and pick the
+Install **Okkama** (`Okkama-lang.okkama-vscode`) from the
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=Okkama-lang.okkama-vscode),
+or run:
+
+```sh
+code --install-extension Okkama-lang.okkama-vscode
+```
+
+VS Code then keeps it up to date.
+
+Where the Marketplace is not available, use a release: each Okkama release on
+GitHub carries `okkama-vscode-<Okkama version>.vsix` and its `.sha256`. In VS
+Code, run **Extensions: Install from VSIX…** and pick the
 file, or run:
 
 ```sh
@@ -27,9 +38,9 @@ code --install-extension okkama-vscode-<Okkama version>.vsix --force
 ```
 
 The same command updates an earlier copy; your settings stay. Run
-**Developer: Reload Window** afterwards. The extension (`local.okkama-vscode`)
-has its own version, independent of Okkama's; the release notes say which
-Okkama version the VSIX was tested with.
+**Developer: Reload Window** afterwards. The extension has its own version,
+independent of Okkama's; the release notes say which Okkama version the VSIX was
+tested with.
 
 ## Which Okkama runs the server
 
@@ -72,9 +83,9 @@ first, set `okkama.serverPath` to that release's executable, for example
 
 From the [Okkama repository](https://github.com/Okkama-lang/okkama) root, run
 `make vscode` to build and install the local extension (Node.js 22.12 or later
-and npm; the packages come from the lockfiles). If you already use the
-Marketplace extension, avoid enabling both copies in the same VS Code
-environment. After an update, run **Developer: Reload Window** if needed.
+and npm; the packages come from the lockfiles). It replaces an installed
+Marketplace copy, and removes `local.okkama-vscode`, the name of release and
+source copies up to 0.13.0. After an update, run **Developer: Reload Window** if needed.
 
 To test the grammar from the extension directory:
 

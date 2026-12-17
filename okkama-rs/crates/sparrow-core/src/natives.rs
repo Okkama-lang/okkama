@@ -327,16 +327,8 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 /// `NativeFailure` of `core.stdio` with the I/O error's code, so a program can catch it as it catches any other I/O
 /// failure. A program that declares no `NativeFailure` keeps the engine error.
 fn stream_failure(runtime: &mut Runtime, native: Native, error: &std::io::Error) -> Refusal {
-    let Some(descriptor) = runtime.loaded.program.objects.iter().position(|object| object.is_native_failure()) else {
-        return Refusal::Failure(FailureKind::Program(error.to_string()));
-    };
-    let fields = [
-        runtime.heap.allocate_text("core.stdio"),
-        runtime.heap.allocate_text(crate::host::io_code(error.kind())),
-        runtime.heap.allocate_text(native.symbol()),
-        runtime.heap.allocate_text(&error.to_string()),
-    ];
-    Refusal::Failure(FailureKind::Native(runtime.heap.object_new(descriptor as u32, &fields)))
+    let code = crate::host::io_code(error.kind());
+    Refusal::Failure(runtime.native_failure("core.stdio", code, native.symbol(), &error.to_string()))
 }
 
 fn host(runtime: &mut Runtime, native: Native, arguments: &[Word]) -> Result<(Word, Repr), Refusal> {

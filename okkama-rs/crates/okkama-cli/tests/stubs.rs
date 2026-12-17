@@ -83,7 +83,7 @@ fn a_stub_that_runs_panics_with_its_warning() {
 }
 
 /// The sites of `placement.ok`: a stub is legal wherever a statement is (owner, 2026-12-12).
-const PRODUCTION: [u32; 6] = [19, 25, 29, 33, 48, 51];
+const PRODUCTION: [u32; 7] = [9, 19, 25, 29, 33, 48, 51];
 
 fn warnings(lines: &[u32]) -> String {
     lines.iter().map(|line| format!("unimplemented at \"placement.ok\" line {line}\n")).collect()
@@ -91,8 +91,9 @@ fn warnings(lines: &[u32]) -> String {
 
 #[test]
 fn a_stub_stands_wherever_a_statement_does() {
-    // A constructor's branch (19) and body (25), destroy (29), a successor action (33), an anonymous action (48)
-    // and main (51): a plain run, and an artifact, warn of the production code only, lines ascending.
+    // A fake's body (9, code of every build since #1494), a constructor's branch (19) and body (25), destroy (29),
+    // a successor action (33), an anonymous action (48) and main (51): a plain run, and an artifact, warn of the
+    // production code only, lines ascending.
     let spb = built("placement.ok", "placement");
     for interpret in [false, true] {
         for output in [okkama(&["run", "placement.ok"], interpret), okkama(&["exec", spb.to_str().unwrap()], interpret)] {
@@ -104,10 +105,10 @@ fn a_stub_stands_wherever_a_statement_does() {
 }
 
 #[test]
-fn a_test_run_also_warns_of_test_and_fake_bodies() {
-    // `run -t` adds the fake's body (9) and the object's test (37), in line order; both tests reach a stub.
+fn a_test_run_also_warns_of_test_bodies() {
+    // `run -t` adds the object's test (37), in line order; both tests reach a stub (the fake's at 9).
     let mut all = PRODUCTION.to_vec();
-    all.extend([9, 37]);
+    all.push(37);
     all.sort();
     for interpret in [false, true] {
         let output = okkama(&["run", "-t", "placement.ok"], interpret);

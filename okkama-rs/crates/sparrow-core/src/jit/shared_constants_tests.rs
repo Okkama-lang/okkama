@@ -116,12 +116,12 @@ fn texts(runtime: &Runtime) -> Vec<String> {
 fn inline_sites_closure_entries_and_reemitted_units_share_one_word_per_literal() {
     let mut runtime = runtime(&program());
     // A unit emitted and dropped (a stale speculation), then both callers: 2 × SITES inline sites of each literal.
-    assert!(matches!(emit_unit(&mut runtime, 3, None, Version::Ordinary), Ok(Emitted::Unit(_))));
+    assert!(matches!(emit_unit(&mut runtime, 3, Entry::Body, Version::Ordinary), Ok(Emitted::Unit(_))));
     compile(&mut runtime, 3).unwrap();
     compile(&mut runtime, 4).unwrap();
     // The callers' bodies again as closure entries, `label` as its own, and the callees themselves.
-    compile_entry(&mut runtime, 4, Some(0), Version::Ordinary).unwrap();
-    compile_entry(&mut runtime, 0, Some(0), Version::Ordinary).unwrap();
+    compile_entry(&mut runtime, 4, Entry::Closure(0), Version::Ordinary).unwrap();
+    compile_entry(&mut runtime, 0, Entry::Closure(0), Version::Ordinary).unwrap();
     for function in [0, 1, 2, 5] {
         compile(&mut runtime, function).unwrap();
     }

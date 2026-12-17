@@ -981,10 +981,7 @@ impl<'s> Printer<'s> {
                 }
                 RoleMember::Fake(fake) => {
                     p.word("fake ");
-                    match &fake.body {
-                        FakeBody::Parsed(members) => p.members(members, fake.span),
-                        FakeBody::Skipped(span) => p.word(p.slice(*span)),
-                    }
+                    p.members(&fake.members, fake.span);
                 }
                 RoleMember::Test(test) => p.test(test),
             });
@@ -1329,11 +1326,12 @@ impl<'s> Printer<'s> {
                 }
                 self.word(";");
             }
-            StmtKind::SuccessorAssign { name, value } => {
+            StmtKind::SuccessorAssign { name, value, condition } => {
                 self.word("^");
                 self.word(&name.text);
                 self.word(" = ");
                 self.expr(value);
+                self.postfix_if(condition.as_ref());
                 self.word(";");
             }
             StmtKind::Block(block) => self.header_block(block),
@@ -1381,17 +1379,19 @@ impl<'s> Printer<'s> {
                 self.postfix_if(condition.as_ref());
                 self.word(";");
             }
-            StmtKind::FieldBind { name, value } => {
+            StmtKind::FieldBind { name, value, condition } => {
                 self.word(&name.text);
                 self.word(" = ");
                 self.expr(value);
+                self.postfix_if(condition.as_ref());
                 self.word(";");
             }
-            StmtKind::SelfFieldBind { name, value, .. } => {
+            StmtKind::SelfFieldBind { name, value, condition, .. } => {
                 self.word("self.");
                 self.word(&name.text);
                 self.word(" = ");
                 self.expr(value);
+                self.postfix_if(condition.as_ref());
                 self.word(";");
             }
             // #1402: its optional `;` is kept as written, as an expression statement's.
@@ -1647,10 +1647,14 @@ impl<'s> Printer<'s> {
                 self.word("...");
             }
             ExprKind::AnonymousAction {
+                is_async,
                 params,
                 result,
                 body,
             } => {
+                if *is_async {
+                    self.word("async ");
+                }
                 self.params(params, body.span.start);
                 self.header_comments(match result {
                     ActionResult::Void(span) => span.start,

@@ -1,0 +1,31 @@
+module bible/closure_waits v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Table {
+    Table();
+
+    async fetch(id is int) is string {
+        "item " + id.string();
+    }
+}
+
+object Loader {
+    has source is async (int) is string;
+
+    Loader(:source);
+
+    async load(id is int) is string {
+        "[" + await source(id) + "]";
+    }
+}
+
+async main() is int {
+    let table = Table();
+    let prefix = "#";
+    let loader = Loader(source: async (id is int) is string {
+        prefix + await table.fetch(id);
+    });
+    Stdout().writeln(await loader.load(7));
+    0;
+}

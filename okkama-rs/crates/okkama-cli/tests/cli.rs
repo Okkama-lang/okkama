@@ -921,11 +921,43 @@ fn help_and_version() {
         assert!(stdout(&output).contains("verified SPB"));
         assert!(stderr(&output).is_empty());
     }
-    let output = run(&["--version"]);
-    assert_eq!(
-        stdout(&output),
-        format!("okkama {}\n", env!("CARGO_PKG_VERSION"))
-    );
+}
+
+/// #1500: `-v` is the version, `--version` (and `-V`) also what the binary was built from and its std.
+#[test]
+fn the_version_is_short_or_says_what_was_built() {
+    let short = format!("okkama {}\n", env!("CARGO_PKG_VERSION"));
+    assert_eq!(stdout(&run(&["-v"])), short);
+    let full = stdout(&run(&["--version"]));
+    let std = full.strip_prefix(&okkama_build_info::full("okkama")).unwrap_or_else(|| panic!("{full}"));
+    assert!(full.starts_with(&short) && std.starts_with("std       ") && std.contains(" files, sha256 "), "{full}");
+    assert_eq!(stdout(&run(&["-V"])), full);
+}
+
+#[test]
+fn the_version_tells_two_standard_libraries_apart() {
+    let dir = std::env::temp_dir().join(format!("okkama-version-std-{}", std::process::id()));
+    let of = |std: &std::path::Path| {
+        let output = Command::new(tree::OKKAMA).arg("--version").env("OKKAMA_STDLIB_DIR", std).output().unwrap();
+        assert!(output.status.success());
+        stdout(&output).lines().last().unwrap().trim().to_string()
+    };
+    for name in ["a", "b"] {
+        std::fs::create_dir_all(dir.join(name).join("io")).unwrap();
+        std::fs::write(dir.join(name).join("io/one.ok"), "module one;").unwrap();
+    }
+    let (a, b) = (dir.join("a"), dir.join("b"));
+    assert!(of(&a).starts_with("1 files, sha256 "), "{}", of(&a));
+    assert_eq!(of(&a), of(&b), "the place does not count");
+    std::fs::write(b.join(".DS_Store"), "x").unwrap();
+    assert_eq!(of(&a), of(&b), "only modules count");
+    std::fs::rename(b.join("io/one.ok"), b.join("io/two.ok")).unwrap();
+    assert_ne!(of(&a), of(&b), "a name counts");
+    std::fs::rename(b.join("io/two.ok"), b.join("io/one.ok")).unwrap();
+    std::fs::write(b.join("io/one.ok"), "module two;").unwrap();
+    assert_ne!(of(&a), of(&b), "a text counts");
+    assert!(of(&dir.join("none")).ends_with("none (missing)"), "{}", of(&dir.join("none")));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -1743,6 +1775,35 @@ fn blade_project_imports_resolve_from_package_roots_and_lib() {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         assert_eq!(stdout(&output), "app web+json\n");
     }
+}
+
+/// #1534: the folder of a package, a folder of the project that std has too, and a folder of std; from the source and
+/// from the bytecode. A package that is not a dependency is refused as for one file.
+#[test]
+fn folders_of_packages_the_project_and_std_are_imported() {
+    let project = blade_project("folders");
+    let write = |file: &str, text: &str| {
+        let file = project.path(file);
+        std::fs::create_dir_all(std::path::Path::new(&file).parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        file
+    };
+    write("src/io/mine.ok", "module app/io/mine;\nobject Mine { Mine(); text() is string { \"mine\"; } }\n");
+    let main = write(
+        "src/folders.ok",
+        "module app;\nimport \"io/*\";\nimport \"pkg/web/*\";\nimport \"pkg/web/*\" take Path;\n\
+         main() is int { io.Stdout().writeln(io.Mine().text(), \" \", web.Router().route(), \" \", Path().text()); 0; }\n",
+    );
+    let output = in_dir(&project.path(""), &["run", &main]);
+    assert_eq!((stdout(&output).as_str(), stderr(&output).as_str()), ("mine web+json web\n", ""));
+    let built = project.path("folders.spb");
+    let output = in_dir(&project.path(""), &["build", &main, "-o", &built]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(stdout(&in_dir(&project.path(""), &["exec", &built])), "mine web+json web\n");
+
+    let undeclared = write("src/undeclared.ok", "module app;\nimport \"pkg/json/*\" take Codec;\nmain() is int { 0; }\n");
+    let text = stderr(&in_dir(&project.path(""), &["check", &undeclared]));
+    assert!(text.contains(":2:8: semantic error: \"json\" is not a dependency"), "{text}");
 }
 
 #[test]
@@ -2810,8 +2871,8 @@ main() is int { let n = 2; for 0..n -> index { index; } }
 }
 
 #[test]
-fn check_rejects_fake_in_production_code_of_a_file_with_tests() {
-    // Test mode allows `Role.fake()`; production code must still not use it.
+fn check_accepts_fake_in_production_code_of_a_file_with_tests() {
+    // #1494: `Role.fake()` works in every build, so production code may use it as tests do.
     let source = "module app v1.0.0;
 role Counter {
     count() is int;
@@ -2826,17 +2887,16 @@ test \"fake\" {
 main() is int { Counter.fake().count(); }
 ";
     let output = run_stdin(&["check", "-"], source.as_bytes());
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let text = stderr(&output);
-    assert!(text.contains("Counter.fake() is available only in test mode"), "{text}");
-    assert_eq!(text.lines().count(), 1, "{text}");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stderr(&output).is_empty(), "{}", stderr(&output));
     // `okkama lint` (and the language server, which shares its path) too.
     let file = TempFile::new("fake-in-main.ok", source.as_bytes());
+    // (Its only findings are the missing-docs warnings of the undocumented role.)
     let output = run(&["lint", file.path()]);
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    let text = stdout(&output);
-    assert!(text.contains("error: Counter.fake() is available only in test mode"), "{text}");
-    assert_eq!(text.matches("available only in test mode").count(), 1, "{text}");
+    assert!(!stdout(&output).contains("error:") && !stdout(&output).contains("Counter.fake"), "{}", stdout(&output));
+    // And it runs: the fake's default is 3.
+    let output = run(&["run", file.path()]);
+    assert_eq!(output.status.code(), Some(3), "{}", stderr(&output));
 }
 
 #[test]

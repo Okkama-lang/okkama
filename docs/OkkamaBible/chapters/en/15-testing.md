@@ -7,7 +7,8 @@ and no way to reach into an object and set a field. Okkama's answer is
 not a framework. It is three pieces of the language and a small library:
 
 - tests are declared next to the code they test;
-- every role can carry its own **fake**, a working implementation for tests;
+- every role can carry its own **fake**, a working implementation that tests
+  use and other code may use too;
 - assertions are a binding that exists only while a test runs;
 - `testing/property` checks a claim against generated inputs and shrinks
   the first counterexample.
@@ -42,10 +43,11 @@ PASS
 - Names are unique within a module, and per owner for object and role
   tests. A duplicate is a compile error before any test runs.
 - Each test uses the imports of the file that declares it.
-- In a normal run, the parser skips test and fake blocks without building
-  them. Their bodies are not parsed or semantically checked, and do not
-  execute in production. Lexing still covers the whole file: a malformed
-  string in a skipped test can still prevent compilation.
+- In a normal run, the parser skips test blocks without building them.
+  Their bodies are not parsed or semantically checked, and do not execute
+  in production. Lexing still covers the whole file: a malformed string in
+  a skipped test can still prevent compilation. A fake is not skipped: it
+  is code of every build (§15.4).
 
 Without `--workers`, tests run in the runner's own process (Section 15.9).
 `okkama run -t --filter TEXT` runs only the tests whose names contain
@@ -166,18 +168,25 @@ implementation.
 - An action of a fake, like a test body, may be a stub `...` (Section
   10.4) while it is not written yet. `okkama run -t` lists its line among
   the `unimplemented at` warnings before the tests start, and a test that
-  reaches it fails with the panic while the other tests still run. A normal
-  run skips fakes and tests, so their stubs do not warn there.
+  reaches it fails with the panic while the other tests still run. A fake
+  is code of every build, so a normal run warns of its stubs too; only the
+  stubs in tests wait for `run -t`.
 
-`Role.fake()` works only in test mode. Anywhere else the compiler rejects
-it:
+`Role.fake()` works in every build, not only in tests. Production code may
+choose a fake where a real implementation is not wanted: a local run
+without the database, a demo, a default until the real backend exists:
 
-{{example:15-fake-production-rejected}}
+{{example:15-fake-in-production}}
 
-A production program therefore cannot reach a fake, not even by accident
-in a code path that tests happen to cover. Mistakes inside the fake block
-are reported when the tests are compiled, in terms of the role and at the
-fake's own code: `Fake field "value" of role "Counter" needs a default: a
+The choice is explicit and visible: `Clock.fake()` stands at the call site,
+and the fake is checked against the role like any other implementation.
+Before 0.10.0 the language kept fakes out of production code
+(`Clock.fake() is available only in test mode`). The fence was dropped
+(#1494): a fake is a working implementation, and keeping it from the code
+that needs one bought nothing. A role without a `fake` block has none, and
+`Role.fake()` on it is an error: `Role "Clock" has no fake`. Mistakes inside
+the fake block are reported in terms of the role and at the fake's own
+code: `Fake field "value" of role "Counter" needs a default: a
 fake takes no constructor arguments`, `Action "count" of the fake of role
 "Counter" must return int, got string`. Before 0.5.0 they named the
 generated object `Counter$fake` (#276).
@@ -426,7 +435,7 @@ whether the machine can invent inputs.
 Okkama's nearest relatives are D and Rust. All three keep tests in the module
 they test and leave them out of a production build: D compiles `unittest`
 blocks only when asked, Rust compiles the `cfg(test)` module only in
-test configurations, and Okkama's parser skips test and fake blocks in a normal run
+test configurations, and Okkama's parser skips test blocks in a normal run
 (Section 15.1).
 
 Two things in the last row have no counterpart above. The fake belongs to

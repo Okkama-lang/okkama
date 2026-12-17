@@ -279,8 +279,9 @@ there is no global state and no static field (Chapter 22). An object that
 sends mail holds a mailer; an object that reads time holds a clock. When the
 held object's type is a role rather than a concrete object, the dependency
 can be replaced, and the replacement for tests comes with the role itself:
-every role may declare a `fake`, a test-only implementation that the
-compiler keeps out of production code (Chapter 15).
+every role may declare a `fake`, a working implementation written by the
+role's author, which tests use and production code may choose too
+(Chapter 15).
 
 {{example:25-signup-tests}}
 

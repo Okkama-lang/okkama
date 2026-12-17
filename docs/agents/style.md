@@ -2447,10 +2447,8 @@ PASS
 how the code works today; the next refactoring breaks it although nothing
 the user sees changed. A *fake* is a small working implementation of the
 role, declared in the role's own `fake { … }` block and made with
-`Role.fake()` in tests only. The test uses it and then asks it what
-happened, or checks the outcome. Its changing state lives in an `Atomic`.
-(`okkama lint` reports the fake's members as undocumented, #1193; that one
-finding is a lint bug, not a style problem.)
+`Role.fake()`. The test uses it and then asks it what happened, or checks
+the outcome. Its changing state lives in an `Atomic`.
 
 **Avoid**
 

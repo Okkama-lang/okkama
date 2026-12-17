@@ -156,6 +156,10 @@ class VersionTests(unittest.TestCase):
     def test_binary_version_is_checked_against_revision_not_label(self):
         with patch.object(run, 'revision_version', return_value='0.6.3'):
             self.assertEqual(run.version_check('commit', 'okkama 0.6.3')['status'], 'MATCH')
+            # `--version` says what the binary was built from below its first line (#1500).
+            self.assertEqual(run.version_check('commit', 'okkama 0.6.3\ncommit    abc\nrustc     0.6.2')['status'], 'MATCH')
+            self.assertEqual(run.version_check('commit', 'okkama 0.6.2\ncommit    okkama 0.6.3')['status'], 'MISMATCH')
+            self.assertEqual(run.version_check('commit', 'okkama 0.6.3-dev\ncommit    abc')['status'], 'MISMATCH')
             result = run.version_check('commit', 'okkama 0.6.2')
             self.assertEqual(result['status'], 'MISMATCH')
             self.assertEqual(result['expected'], 'okkama 0.6.3')

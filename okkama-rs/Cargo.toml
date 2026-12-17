@@ -2,10 +2,10 @@
 resolver = "3"
 # #1148: vendored dependencies are not members (their tests and lints are their own).
 exclude = ["vendor", "crates/okkama-cli/tests/extensions/rust"]
-members = ["crates/okkama-ext", "crates/okkama-ext-abi", "crates/okkama-ext-macros", "crates/okkama-compiler", "crates/okkama-cli", "crates/okkama-native", "crates/okkama-sparrow", "crates/okkama-runtime-core", "crates/okkama-runtime-abi", "crates/sparrow-cli", "crates/blade", "crates/blade-cli", "crates/sparrow-core", "crates/okkama-persistent", "crates/okkama-devtrace", "crates/okkama-wasm", "crates/sparrow-wasm", "crates/okkama-port"]
+members = ["crates/okkama-ext", "crates/okkama-ext-abi", "crates/okkama-ext-macros", "crates/okkama-compiler", "crates/okkama-cli", "crates/okkama-native", "crates/okkama-sparrow", "crates/okkama-runtime-core", "crates/okkama-runtime-abi", "crates/sparrow-cli", "crates/blade", "crates/blade-cli", "crates/sparrow-core", "crates/okkama-persistent", "crates/okkama-devtrace", "crates/okkama-build-info", "crates/okkama-wasm", "crates/sparrow-wasm", "crates/okkama-port"]
 
 [workspace.package]
-version = "0.8.3"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.97"
 license = "GPL-3.0-only"
@@ -49,12 +49,19 @@ opt-level = "s"
 # Gate tests (`cargo test --profile gate`): release optimizations without
 # fat LTO, with parallel code generation to avoid full LTO for each test binary.
 # The gate build step produces fat-LTO release binaries for std and t/ tests.
-# Conformance builds its own debug binary in conformance/adapters/rust/.target;
-# the Wave corpora also use that debug binary.
 [profile.gate]
 inherits = "release"
 lto = "off"
 codegen-units = 16
+
+# #1450: the gate profile with the dev profile's checks (debug assertions: the ownership linearity check, the loan
+# check, the IR verifier; integer overflow). Conformance, the Wave's corpora and its compiler and CLI tests run on it,
+# 3 to 7 times faster than on a debug build. Only the depth of unoptimized frames needs the real debug build: the
+# gate's debug tests.
+[profile.checked]
+inherits = "gate"
+debug-assertions = true
+overflow-checks = true
 
 # Отладочные сборки (тесты, адаптер conformance) запускают JIT Sparrow, и
 # неоптимизированный Cranelift занимает в них большую часть прогона кейса
@@ -86,3 +93,4 @@ opt-level = 2
 [patch.crates-io]
 num-bigint = { path = "vendor/num-bigint" }
 cranelift-frontend = { path = "vendor/cranelift-frontend" }
+cranelift-codegen = { path = "vendor/cranelift-codegen" }

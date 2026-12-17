@@ -29,7 +29,7 @@ env:
 
 jobs:
   tests:
-    name: Tests (${{ matrix.part }})
+    name: Tests (${{ matrix.part }}${{ matrix.arch && format(', {0}', matrix.arch) }})
     if: inputs.suites != 'conformance'
     strategy:
       fail-fast: false
@@ -37,13 +37,21 @@ jobs:
         # Tweed (owner, 2026-11-20): Champ, OIR-2 and its verifier differential are retired (#911).
         # Every crate and every test target, as the release CI's workspace run: a
         # --lib-only wave let integration-test failures through (#466 follow-up).
-        # debug: the dev profile of the crates whose checks are debug-only (the ownership linearity check,
-        # debug_assertions), off in the gate profile; before, only the nightly gate ran them (#1100, #1093).
+        # compiler and cli on x64 run in the checked profile (#1450): the gate profile with debug assertions and
+        # overflow checks, where the ownership linearity check runs (#1100, #1093). cli on arm64 stays in the gate
+        # profile, as every part of the CI on develop, and the nightly gate keeps the real debug build.
         # wasm: Sparrow without its default features (the interpreter and the pure providers) for wasm32, next to the
         # playground compiler's crates and its runtime (sparrow-wasm, #1125) as CI's wasm job builds them, its suite
         # natively, the jit-only and host-only builds clean (#1124), and that suite on i686 too, the 32-bit check (#1131).
-        part: [compiler, sparrow, cli, rest, clippy, debug, wasm]
-    runs-on: ubuntu-24.04
+        part: [compiler, sparrow, cli, tier, rest, clippy, wasm]
+        arch: [""]
+        # The JIT has its own code for arm64 (calls, frames, the vendored prologue of #1532): the runtime's suite and
+        # the command line, tiered and not, on Linux arm64 too (#1518).
+        include:
+          - { part: sparrow, arch: arm64 }
+          - { part: cli, arch: arm64 }
+          - { part: tier, arch: arm64 }
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -59,17 +67,30 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: okkama-rs -> target
-          shared-key: wave-${{ matrix.part }}
+          shared-key: wave-${{ matrix.part }}-${{ matrix.arch || 'x64' }}
       - name: Run
         working-directory: okkama-rs
         run: |
           set -euo pipefail
           cargo fetch --locked
           gate="--profile gate --locked"
+          checked="--profile checked --locked"
           case "${{ matrix.part }}" in
-            compiler) cargo test $gate -p okkama-compiler ;;
+            compiler) cargo test $checked --no-fail-fast -p okkama-compiler ;;
             sparrow) cargo test $gate -p okkama-sparrow -p sparrow-core ;;
-            cli) cargo test $gate -p okkama-cli ;;
+            cli)
+              if [ -z "${{ matrix.arch }}" ]; then profile=$checked; else profile=$gate; fi
+              cargo test $profile --no-fail-fast -p okkama-cli ;;
+            # The command line and a native extension with Sparrow starting in the interpreter (#1515). Three tests ask
+            # for what only the JIT from the start gives: devtrace counters by compiled site, the refusal of a function
+            # too large to compile (it now runs interpreted) and the list of helpers compiled code calls.
+            tier)
+              cargo fetch --locked --manifest-path ../examples/extensions/imagekit/native/Cargo.toml
+              cargo build $gate -p okkama-cli -p blade-cli
+              SPARROW_CORE_TIER=2,2 cargo test $gate -p okkama-cli --no-fail-fast -- \
+                --skip devtrace_counts_ownership_by_site_and_function \
+                --skip functions_with_huge_frames_are_refused_by_sparrow --skip every_runtime_helper_runs
+              SPARROW_CORE_TIER=2,2 SPARROW_CORE_GC_STRESS=1 cargo test $gate -p blade --test extension_example ;;
             rest)
               cargo fetch --locked --manifest-path ../examples/extensions/imagekit/native/Cargo.toml
               cargo build $gate -p okkama-cli -p blade-cli
@@ -78,12 +99,6 @@ jobs:
                 --exclude sparrow-core --exclude okkama-cli ;;
             clippy)
               cargo clippy $gate --workspace --all-targets -- -D warnings ;;
-            # Line tables are enough for a panic's backtrace, and full debug info in some seventy linked
-            # test binaries fills the runner's disk; debug assertions and overflow checks are the dev
-            # profile's (#1100).
-            debug)
-              CARGO_PROFILE_DEV_DEBUG=line-tables-only \
-                cargo test --locked --no-fail-fast -p okkama-compiler -p okkama-cli ;;
             # The interpreter is the only engine without `jit`; the sleeping wait of a build without `host` runs
             # on the JIT (`--features jit`, timer_wait).
             wasm)
@@ -108,7 +123,7 @@ jobs:
           esac
 
   conformance:
-    name: Conformance (${{ matrix.engine }})
+    name: Conformance (${{ matrix.engine }}${{ matrix.arch && format(', {0}', matrix.arch) }})
     if: inputs.suites != 'tests'
     strategy:
       fail-fast: false
@@ -117,12 +132,21 @@ jobs:
         # difference from the JIT explained by okkama-rs/tools/engines/interp-exceptions.txt or a defect (#1123).
         # Blocking since #1122 (design #1079, decision 11: report-only until a green run, 986/1075 with every
         # failure an async refusal; async runs now).
-        engine: [sparrow, sparrow-interp]
+        # sparrow: every function compiled at its first call; sparrow-tier: starting in the interpreter (#1515) and
+        # compiling at the second call or back edge, so that most programs run on both engines. A plain run is
+        # between the two (50,5000, #1519); the release CI's conformance and the corpora's other checks run that.
+        engine: [sparrow, sparrow-interp, sparrow-tier]
+        arch: [""]
+        # Both kinds of run on Linux arm64 (#1518).
+        include:
+          - { engine: sparrow, arch: arm64 }
+          - { engine: sparrow-tier, arch: arm64 }
     env:
       # Empty is off (the switch rule): the JIT's branch runs as before.
       SPARROW_CORE_INTERPRET: ${{ matrix.engine == 'sparrow-interp' && '1' || '' }}
+      SPARROW_CORE_TIER: ${{ matrix.engine == 'sparrow-tier' && '2,2' || matrix.engine == 'sparrow' && '0' || '' }}
     # SQLite 3.41+ for std db/sqlite.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -136,10 +160,10 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             conformance/adapters/rust/.target
-          key: wave-ocs-${{ matrix.engine }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
+          key: wave-${{ matrix.arch }}checked-${{ matrix.engine }}-${{ hashFiles('okkama-rs/Cargo.lock') }}
           restore-keys: |
-            wave-ocs-${{ matrix.engine }}-
-            wave-ocs-
+            wave-${{ matrix.arch }}checked-${{ matrix.engine }}-
+            wave-${{ matrix.arch }}checked-
       - name: Fetch crates
         working-directory: okkama-rs
         run: cargo fetch --locked
@@ -153,6 +177,8 @@ jobs:
           engine=()
           if [ -n "$SPARROW_CORE_INTERPRET" ]; then
             engine=(--adapter-env SPARROW_CORE_INTERPRET=1 --timeout-scale 4)
+          elif [ -n "$SPARROW_CORE_TIER" ]; then
+            engine=(--adapter-env "SPARROW_CORE_TIER=$SPARROW_CORE_TIER")
           fi
           CARGO_NET_OFFLINE=true ./ocs run --adapter "$adapter" --profile full-release -j 4 --quiet "${engine[@]}" \
             --out "$GITHUB_WORKSPACE/out/${{ matrix.engine }}" | tee ocs.log
@@ -171,7 +197,7 @@ jobs:
           test -f "$GITHUB_WORKSPACE/out/${{ matrix.engine }}/results.jsonl"
       - uses: actions/upload-artifact@v5
         with:
-          name: conformance-${{ matrix.engine }}
+          name: conformance-${{ matrix.engine }}${{ matrix.arch }}
           path: out/${{ matrix.engine }}/
       # More code on the binary conformance built (#894, owner 2026-11-20): the t/ suite (#245, ~50k
       # generated checks), the micro-benchmark programs against their oracles (bench/micro, no timing),
@@ -179,20 +205,24 @@ jobs:
       - name: Corpora
         run: |
           mkdir -p out/corpora
-          bin=conformance/adapters/rust/.target/debug/okkama
+          bin=conformance/adapters/rust/.target/checked/okkama
           t="--configs sparrow --okkama $bin"; pipeline=""
           if [ -n "$SPARROW_CORE_INTERPRET" ]; then
             # The interpreter's branch compares its TAP with the JIT's, file by file. GC stress runs in its own
             # job (gc-stress below), in parallel, so this step is not the wave's critical path.
             t="--configs sparrow,sparrow-interp --okkama $bin"
+          elif [ "${{ matrix.engine }}" = sparrow-tier ]; then
+            t="--configs sparrow-tier,sparrow-tier-gc-stress --okkama $bin"
           fi
+          # What `sparrow` checks besides t/ runs as a user's program does, at the default thresholds.
+          if [ "${{ matrix.engine }}" = sparrow ]; then unset SPARROW_CORE_TIER; fi
           status=0
           run() {
             name=$1; shift
             started=$SECONDS
             "$@" > out/corpora/$name.txt 2>&1 || status=1
             {
-              echo "### $name on ${{ matrix.engine }}: $((SECONDS - started)) s"
+              echo "### $name on ${{ matrix.engine }} ${{ matrix.arch }}: $((SECONDS - started)) s"
               echo '```'
               sed -n '/^Failures by reason:/,/^$/p' out/corpora/$name.txt | head -40
               tail -2 out/corpora/$name.txt
@@ -215,7 +245,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: corpora-${{ matrix.engine }}
+          name: corpora-${{ matrix.engine }}${{ matrix.arch }}
           path: out/corpora/
       - name: Conformance verdict
         if: always()
@@ -223,16 +253,9 @@ jobs:
 
   gc-stress:
     # t/ on the interpreter under GC stress (a collection at every safepoint), compared file by file with the
-    # JIT's TAP. It was the longest part of the interpreter's Corpora step (the step took 37 of the wave's 42
-    # minutes, 2026-12-12); in two shards beside the conformance jobs it leaves the critical path.
-    name: GC stress (${{ matrix.shard.name }})
+    # JIT's TAP. A job of its own beside the conformance jobs, off the wave's critical path (2026-12-12).
+    name: GC stress
     if: inputs.suites != 'tests'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard:
-          - {name: t-gen, paths: t/gen}
-          - {name: t-rest, paths: t/base t/lang t/op t/support}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -247,23 +270,23 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             conformance/adapters/rust/.target
-          key: wave-ocs-sparrow-interp-${{ hashFiles('okkama-rs/Cargo.lock') }}
+          key: wave-checked-sparrow-interp-${{ hashFiles('okkama-rs/Cargo.lock') }}
           restore-keys: |
-            wave-ocs-sparrow-interp-
-            wave-ocs-
-      # The binary the conformance jobs' adapter builds: the debug profile, the workspace's default members.
+            wave-checked-sparrow-interp-
+            wave-checked-
+      # The binary the conformance jobs' adapter builds.
       - name: Build okkama
         working-directory: okkama-rs
         run: |
           cargo fetch --locked
-          CARGO_TARGET_DIR=../conformance/adapters/rust/.target cargo build --quiet --offline
+          CARGO_TARGET_DIR=../conformance/adapters/rust/.target cargo build --quiet --offline --profile checked -p okkama-cli
       - name: t/ under GC stress
         run: |
           python3 tools/t/run.py --configs sparrow,sparrow-interp-gc-stress \
-            --okkama conformance/adapters/rust/.target/debug/okkama --jobs 4 ${{ matrix.shard.paths }} \
+            --okkama conformance/adapters/rust/.target/checked/okkama --jobs 4 \
             | tee gc-stress.txt
           status=${PIPESTATUS[0]}
-          { echo "### t/ under GC stress (${{ matrix.shard.name }})"; echo '```'
+          { echo "### t/ under GC stress"; echo '```'
             sed -n '/^Failures by reason:/,/^$/p' gc-stress.txt | head -40; tail -2 gc-stress.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
 

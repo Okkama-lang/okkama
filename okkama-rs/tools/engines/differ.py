@@ -9,6 +9,10 @@
 SPARROW_CORE_INTERPRET=1, and compares standard output, standard error and the exit status byte for byte. PATH
 is a file or a directory of .ok files; the default is examples/ without its archive. A difference is a defect
 unless a line of interp-exceptions.txt (next to this file) explains it; the summary names each exception used.
+A program that does not end within --timeout fails (TIMEOUT, #1450): two timeouts compare nothing. A program that
+runs until it is stopped is listed in SERVERS with a URL: it answers one request and is stopped with Ctrl+C's
+signal, and the answer, its output and its status are compared; one that ends by itself fails (ENDED: its port is
+taken, or the list is stale).
 `ocs` reads the results of a conformance run on the interpreter (`--adapter-env SPARROW_CORE_INTERPRET=1`): the
 interpreter runs every program (#1122), so a case that did not pass is unexplained. `check` validates the
 exceptions file. Exit status 0 when nothing is unexplained; `run` also fails when no program built (#1144), so a
@@ -23,9 +27,13 @@ import fnmatch
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
@@ -33,6 +41,13 @@ EXCEPTIONS = os.path.join(HERE, "interp-exceptions.txt")
 OKKAMA = os.path.join(ROOT, "okkama-rs", "target", "release", "okkama")
 CAGE = os.path.join(ROOT, "okkama-rs", "tools", "new-runtime", "caged.py")
 KINDS = ("both", "either", "jit", "path")
+# Programs that run until they are stopped, relative to the repository root, and a request to each (#1450).
+SERVERS = {"examples/web/hello.ok": "http://127.0.0.1:8080/?name=Sparrow"}
+SETTLING = 0.5  # seconds a server must outlive its answer: one whose port is taken ends instead
+STOPPING = 30  # seconds it has to end after the signal
+TIMEOUT = "timeout"  # the status of a run that did not end
+ENDED = "ended"  # the status of a server that ended before it was stopped
+FAILING = ("DIFFERS", "TIMEOUT", "ENDED")  # the verdicts that fail `run`
 
 
 def load(path=EXCEPTIONS):
@@ -86,47 +101,111 @@ def programs(paths):
     return found
 
 
-def execute(args, spb, cwd, interpret):
+def environment(interpret):
     env = dict(os.environ)
     env.setdefault("OKKAMA_STDLIB_DIR", os.path.join(ROOT, "std"))
     env.pop("SPARROW_CORE_INTERPRET", None)
     if interpret:
         env["SPARROW_CORE_INTERPRET"] = "1"
-    command = [args.okkama, "exec", spb]
+    return env
+
+
+def execute(args, spb, cwd, interpret):
+    """(status, stdout, stderr) of a program that ends."""
+    command, timeout = [args.okkama, "exec", spb], args.timeout
     if args.cage:
         command = [sys.executable, CAGE, "--cpu-seconds", str(args.timeout), "--timeout", str(args.timeout + 30),
                    "--memory-mb", "2048", "--writable", cwd, "--"] + command
+        timeout += 60
     try:
-        p = subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=args.timeout + 60)
+        p = subprocess.run(command, cwd=cwd, env=environment(interpret), capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return ("timeout", b"", b"")
+        return (TIMEOUT, b"", b"")
+    if args.cage and b"caged: wall-clock timeout" in p.stderr:
+        return (TIMEOUT, p.stdout, p.stderr)
     return (p.returncode, p.stdout, p.stderr)
 
 
-def compare(path, args, rules):
-    with tempfile.TemporaryDirectory() as scratch:
-        spb = os.path.join(scratch, "program.spb")
-        env = dict(os.environ)
-        env.setdefault("OKKAMA_STDLIB_DIR", os.path.join(ROOT, "std"))
-        built = subprocess.run([args.okkama, "build", path, "-o", spb], cwd=os.path.dirname(path), env=env, capture_output=True)
-        if built.returncode != 0:
-            return path, "unbuilt", None
-        jit = execute(args, spb, os.path.dirname(path), False)
-        interp = execute(args, spb, os.path.dirname(path), True)
+def request(url):
+    """The answer to a GET, its status line's code first, or None when nothing answers."""
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=10) as reply:
+            return b"%d " % reply.status + reply.read()
+    except urllib.error.HTTPError as error:
+        return b"%d " % error.code + error.read()
+    except OSError:
+        return None
+
+
+def serve(command, url, cwd, env, timeout):
+    """(status, answer + stdout, stderr) of a program that runs until it is stopped: it answers one request and gets
+    SIGINT. TIMEOUT when it does not answer in `timeout` seconds or does not stop, ENDED when it ends first."""
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        p = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+        answer, status = None, TIMEOUT
+        try:
+            deadline = time.monotonic() + timeout
+            while p.poll() is None and answer is None and time.monotonic() < deadline:
+                answer = request(url)
+                time.sleep(0.05 if answer is None else SETTLING)
+            if p.poll() is not None:
+                status = ENDED
+            elif answer is not None:
+                p.send_signal(signal.SIGINT)
+                status = p.wait(STOPPING)
+        except subprocess.TimeoutExpired:
+            pass
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        out.seek(0)
+        err.seek(0)
+        return (status, (answer or b"") + out.read(), err.read())
+
+
+def verdict(path, jit, interp, rules):
+    """(verdict, detail) of one program's two runs. A run that did not finish is never `same`, and no exception
+    explains it."""
+    for status, name in ((TIMEOUT, "TIMEOUT"), (ENDED, "ENDED")):
+        engines = [engine for engine, run in (("JIT", jit), ("interpreter", interp)) if run[0] == status]
+        if engines:
+            run = jit if jit[0] == status else interp
+            return name, "on the " + " and the ".join(engines) + ": " + tail(run)
     if jit == interp:
-        return path, "same", None
+        return "same", None
     text = lambda run: (run[0], (run[1] + run[2]).decode("utf-8", "replace"))
     reason = excepted(rules, path, text(jit), text(interp))
     if reason:
-        return path, "excepted", reason
-    detail = f"exit {jit[0]} / {interp[0]}; " + (interp[2] or interp[1]).decode("utf-8", "replace").strip()[-200:]
-    return path, "DIFFERS", detail
+        return "excepted", reason
+    return "DIFFERS", f"exit {jit[0]} / {interp[0]}; " + tail(interp)
+
+
+def tail(run):
+    return (run[2] or run[1]).decode("utf-8", "replace").strip()[-200:]
+
+
+def compare(path, args, rules):
+    cwd = os.path.dirname(path)
+    server = SERVERS.get(os.path.relpath(path, ROOT).replace(os.sep, "/"))
+    if server and args.cage:
+        return path, "uncaged", None  # the cage has no network
+    with tempfile.TemporaryDirectory() as scratch:
+        spb = os.path.join(scratch, "program.spb")
+        built = subprocess.run([args.okkama, "build", path, "-o", spb], cwd=cwd, env=environment(False), capture_output=True)
+        if built.returncode != 0:
+            return path, "unbuilt", None
+        if server:
+            jit, interp = (serve([args.okkama, "exec", spb], server, cwd, environment(interpret), args.timeout) for interpret in (False, True))
+        else:
+            jit, interp = (execute(args, spb, cwd, interpret) for interpret in (False, True))
+    return (path, *verdict(path, jit, interp, rules))
 
 
 def run(args):
     rules = load()
     paths = programs(args.paths or [os.path.join(ROOT, "examples")])
-    counts, reasons, differing = {}, {}, []
+    counts, reasons = {}, {}
     # Programs of one directory run one after another: some write files next to themselves (examples/fs).
     groups = {}
     for path in paths:
@@ -134,14 +213,13 @@ def run(args):
     serial = lambda group: [compare(path, args, rules) for path in group]
     with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
         results = [result for group in pool.map(serial, groups.values()) for result in group]
-        for path, verdict, detail in results:
-            counts[verdict] = counts.get(verdict, 0) + 1
+        for path, outcome, detail in results:
+            counts[outcome] = counts.get(outcome, 0) + 1
             name = os.path.relpath(path, ROOT)
-            if verdict == "excepted":
+            if outcome == "excepted":
                 reasons.setdefault(detail, []).append(name)
-            elif verdict == "DIFFERS":
-                differing.append(name)
-                print(f"DIFFERS {name}: {detail}")
+            elif outcome in FAILING:
+                print(f"{outcome} {name}: {detail}")
     for reason, names in reasons.items():
         print(f"excepted {len(names):4}  {reason}\n         {', '.join(names[:4])}{', ...' if len(names) > 4 else ''}")
     print(f"Programs={len(paths)}, " + ", ".join(f"{key}={value}" for key, value in sorted(counts.items())))
@@ -149,11 +227,11 @@ def run(args):
 
 
 def status(counts):
-    """`run`'s exit status from its verdict counts: 1 when a program differs, or when none built (an empty or
-    broken build compares nothing and must not pass, #1144)."""
-    if counts.get("DIFFERS"):
+    """`run`'s exit status from its verdict counts: 1 when a program differs or did not finish as it should (#1450),
+    or when nothing was compared (an empty or broken build must not pass, #1144)."""
+    if any(counts.get(outcome) for outcome in FAILING):
         return 1
-    if not any(count for verdict, count in counts.items() if verdict != "unbuilt"):
+    if not any(count for outcome, count in counts.items() if outcome not in ("unbuilt", "uncaged")):
         print("no program built: nothing was compared", file=sys.stderr)
         return 1
     return 0

@@ -15,19 +15,20 @@ The following matches are not design or verifier rules; exclude them from rule-d
 
 | tag | layers | files |
 |---|---|---|
-| CARGO_MANIFEST_DIR | 4 | lower: `lowering/mod.rs`; sparrow: `reach.rs`; compiler: `host.rs`, `ide/std_paths.rs`; other: `native/x509.rs`, `okkama-wasm/build.rs` |
+| CARGO_MANIFEST_DIR | 4 | lower: `lowering/mod.rs`; sparrow: `reach.rs`; compiler: `host.rs`, `ide/std_paths.rs`; other: `okkama-build-info/build.rs`, `native/x509.rs`, `okkama-wasm/build.rs` |
 | OKKAMA_CHECK_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/mod.rs` |
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (150)
+## Tags in one layer (155)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
 - BANG_EQUAL — front: `syntax/token.rs`
 - BLADE_OKKAMA — other: `project.rs`
 - CARGO_CFG_TARGET_ARCH — other: `okkama-wasm/build.rs`
-- CARGO_PKG_VERSION — other: `lib.rs`, `lib.rs`, `main.rs` …
+- CARGO_ENCODED_RUSTFLAGS — other: `okkama-build-info/build.rs`
+- CARGO_PKG_VERSION — other: `lib.rs`, `lib.rs`, `lib.rs`
 - CHACHA20_POLY1305_SHA256 — sparrow: `host/native_tls.rs`
 - CHACHA20_POLY1305_SHA384 — sparrow: `host/native_tls.rs`
 - D04 — front: `analysis/thir.rs`
@@ -51,6 +52,10 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - NO_COLOR — cli: `man.rs`
 - NUMBER_OF_PROCESSORS — other: `native/host.rs`
 - OKKAMA_ARRAYS — other: `heap.rs`
+- OKKAMA_BUILD_COMMIT — other: `lib.rs`
+- OKKAMA_BUILD_PROFILE — other: `lib.rs`
+- OKKAMA_BUILD_RUSTC — other: `lib.rs`
+- OKKAMA_BUILD_TREE — other: `lib.rs`
 - OKKAMA_DEV — devtrace: `lib.rs`
 - OKKAMA_DEV_OUT — devtrace: `lib.rs`
 - OKKAMA_DUMP_INVALID_IR — lower: `lowering/mod.rs`
@@ -70,7 +75,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_TEST_CPU_CHILD — other: `native/host.rs`
 - OKKAMA_TRACE — cli: `main.rs`, `stack_map.rs`
 - OKKAMA_VERIFY_OWNERSHIP — lower: `lowering/mod.rs`
-- OUT_DIR — other: `okkama-wasm/build.rs`, `lib.rs`
+- OUT_DIR — other: `okkama-build-info/build.rs`, `okkama-wasm/build.rs`, `lib.rs`
 - PIPE_PIPE — front: `syntax/token.rs`
 - PR-N — other: `catalogue.rs`
 - PROBE_ALLOCS — other: `sparrow-core/examples/blocking_counts.rs`
@@ -83,15 +88,13 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SHIFT_UNSIGNED — front: `syntax/token.rs`
 - SO_LISTENQLIMIT — sparrow: `host/native_network.rs`
 - SPARROW_CORE_BUILDER_HINTS — sparrow: `jit.rs`
-- SPARROW_CORE_CHEAP_CODEGEN — sparrow: `jit.rs`
 - SPARROW_CORE_CHECK_END — ownership-runtime: `tasks.rs`
 - SPARROW_CORE_CHECK_INERT — sparrow: `heap.rs`
 - SPARROW_CORE_CLOSURE_BRIDGE — sparrow: `runtime.rs`
-- SPARROW_CORE_CODE_BATCH — sparrow: `jit.rs`
 - SPARROW_CORE_CODE_SHIFT — sparrow: `jit.rs`
 - SPARROW_CORE_COMPILE_THREADS — sparrow: `jit.rs`
 - SPARROW_CORE_CONTRACT_CELLS — sparrow: `contracts.rs`
-- SPARROW_CORE_DUMP — sparrow: `jit.rs`
+- SPARROW_CORE_DUMP — sparrow: `interp.rs`, `jit.rs`
 - SPARROW_CORE_END_MEMO — ownership-runtime: `tasks.rs`
 - SPARROW_CORE_FLOAT_GROUPS — sparrow: `jit/float_group.rs`
 - SPARROW_CORE_FRONTEND_MAPS — sparrow: `jit.rs`
@@ -109,17 +112,19 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_PACKETS — ownership-runtime: `failures.rs`
 - SPARROW_CORE_PLAIN — sparrow: `jit.rs`
 - SPARROW_CORE_POINTER_FREE — sparrow: `program.rs`
-- SPARROW_CORE_PROFILE_COMPILE — sparrow: `jit.rs`, `program.rs`
+- SPARROW_CORE_PROFILE_COMPILE — sparrow: `interp.rs`, `jit.rs`, `program.rs`
+- SPARROW_CORE_PROMOTE_BEHIND — sparrow: `jit.rs`
 - SPARROW_CORE_RELOADS — sparrow: `jit.rs`
-- SPARROW_CORE_REUSE_CONTEXTS — sparrow: `jit.rs`
 - SPARROW_CORE_SEAL — sparrow: `jit/seal.rs`
 - SPARROW_CORE_SKIP_COLD — sparrow: `jit.rs`
 - SPARROW_CORE_SKIP_STALE — sparrow: `jit.rs`
 - SPARROW_CORE_SMALLS — sparrow: `runtime.rs`
 - SPARROW_CORE_SMALL_INTS — sparrow: `jit.rs`
+- SPARROW_CORE_SMALL_VALUES — sparrow: `jit.rs`
 - SPARROW_CORE_SQLITE_COMPACT_JOBS — sparrow: `host/native_sqlite.rs`
 - SPARROW_CORE_SQLITE_INTEGER_WIDTH — sparrow: `host/native_sqlite.rs`
-- SPARROW_CORE_STATS — sparrow: `runtime.rs`
+- SPARROW_CORE_STATS — sparrow: `interp.rs`, `runtime.rs`
+- SPARROW_CORE_TIER — sparrow: `interp.rs`
 - SPARROW_CORE_UNOPTIMIZED — sparrow: `jit.rs`
 - SPARROW_CORE_VERIFY — sparrow: `jit.rs`
 - SPARROW_INTERNAL_WORKER — other: `main.rs`

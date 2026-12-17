@@ -13,7 +13,7 @@ import "http/message" take Request, Response, Responding;
 import "http/status" take Status, StatusCode, StatusClass;
 import "http/method" take Method;import "time/clock" take Timing, Instant, MonotonicInstant;
 import "time/duration" take Duration;
-import "web/routing" take WebRoutes, Get, WebSocket;
+import "web/routing" take WebRoutes, Get, WebSocket, RouteChain;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply;
 import "web/around" take AccessLog;
@@ -43,7 +43,7 @@ object Bench {
             let reply = await AccessLog(log,FixedClock()).around(WebRequest(request,context),Endpoint().answer);
             // The server's report writes the line (#1281).
             context.report(ExchangeEnd.answered(reply.response()::Head::status));
-            let socket = WebSocket("/ws"+x,SocketApp()).routes("",[]);
+            let socket = WebSocket("/ws"+x,SocketApp()).routes("",RouteChain());
             let problem = ProblemReply(Status.other(499),x);
             let contribution = result.response()::Head::code+reply.response()::Head::code+log.size()+socket.size()+problem.title().length()+(if StatusCode(Status.ok).class()==StatusClass.successful { 1; } else { 0; });
             sum = sum.add(contribution);

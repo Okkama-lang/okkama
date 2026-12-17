@@ -130,7 +130,9 @@ import_decl = "import" STRING [ "as" LOWER_NAME ] [ "take" name { "," name } ] "
 ```
 
 Сегмент модуля может совпадать по форме с ключевым словом, если он в нижнем
-регистре (`module test/more`). Импорты идут до первого объявления («Imports
+регистре (`module test/more`). В пути импорта `*` может быть только всей
+последней частью, после папки: `"io/*"` (#1534). Для `"./*"` и `"../*"` нужен
+`as` или `take`: имени для пространства имён они не дают. Импорты идут до первого объявления («Imports
 must appear before module declarations.»). Путь стандартной библиотеки вида
 `std.io.stdout.Stdout()` — обычное выражение (A.4), а не форма импорта.
 
@@ -258,7 +260,8 @@ native_decl = "native" "object" TYPE_NAME ";"
 
 - Тест может стоять на уровне модуля, в объекте или в роли.
 - При разборе в режиме production (`okkama ast --mode production`) тела тестов
-  и фейков пропускаются как сбалансированные скобки.
+  пропускаются как сбалансированные скобки; тело фейка разбирается — оно код
+  любой сборки.
 - Нативы допустимы только на уровне модуля; у них нет значений по умолчанию,
   вариативного параметра и тела, а у натив-объекта — параметров типа.
 
@@ -288,9 +291,9 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 ```text
 let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
-rebind         = BINDING "=" expression ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
-self_bind      = "self" "." LOWER_NAME "=" expression ";" ;     (* checker: constructors only *)
-successor_bind = "^" LOWER_NAME "=" expression ";" ;            (* checker: successor actions only *)
+rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
+self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
+successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;            (* checker: successor actions only *)
 ```
 
 `other.field = value;` — синтаксическая ошибка: «Only "self.field" may be
@@ -415,6 +418,10 @@ cannot be chained.»).
 
 Следствия:
 
+- сравнение, слева от которого стоит сравнение без скобок, — цепочка:
+  `a < b <= c` — это `a < b && b <= c`, где `b` вычисляется один раз. В цепочке
+  стоят `<` и `<=` или `>` и `>=` («A chain of comparisons goes one way: < and
+  <= together, or > and >=.»);
 - сравнения слабее побитовых операторов: `a & 3 == 1` — это `(a & 3) == 1`;
 - `1..n + 1` — это `1..(n + 1)`;
 - `await x + 1` — это `(await x) + 1`, а `!a.b()` — это `!(a.b())`;
@@ -434,7 +441,7 @@ literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
 ```
 
 ```text
-anon_action   = "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
+anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
 array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
 map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
@@ -443,8 +450,10 @@ array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 
 - `(` начинает анонимное действие, если за ней идёт `)` либо `name is` /
   `a, b is`; иначе это группировка.
-- Анонимное действие не может быть `async`, вариативным или преемником, и
-  у его параметров нет умолчаний (синтаксическая ошибка, #958).
+- `async` прямо перед такой `(` делает действие асинхронным (#1499); перед
+  любой другой `(` это обычное имя.
+- Анонимное действие не может быть вариативным или преемником, и у его
+  параметров нет умолчаний (синтаксическая ошибка, #958).
 - Диапазон внутри литерала массива разворачивается: в `[0, 1..=3, 9]` пять
   чисел.
 - Приведения `int(x)`, `float(n)`, `byte(n)` — обычные вызовы; `@int(…)` —

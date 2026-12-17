@@ -1,0 +1,27 @@
+module shop/money v1.0.0;
+
+const RATE = 3;
+
+enum Coin = (gold, silver);
+
+object Money {
+    has amount is int;
+
+    Money(:amount);
+
+    total() is int {
+        amount * RATE;
+    }
+}
+
+object Label {
+    Label();
+
+    text() is string {
+        "money";
+    }
+}
+
+hidden object Ledger {
+    Ledger();
+}

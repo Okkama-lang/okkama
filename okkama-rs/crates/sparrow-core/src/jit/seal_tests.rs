@@ -227,14 +227,33 @@ fn an_unreachable_inline_fail_is_not_emitted() {
 fn the_plan_holds_handler_targets_and_waits_for_back_edges() {
     let program = okkama_sparrow::assemble(&program()).expect("verifies");
     let source = &program.functions[index("handler")];
-    let plan = SealPlan::new(source, &leaders(source), &[]);
+    let plan = SealPlan::new(source, &leaders(source), &[], false);
     assert!(plan.held(10), "the handler target");
     assert!(!plan.on_arrival(3), "the loop header waits for @7");
     assert!(plan.on_arrival(8), "the loop exit");
     let source = &program.functions[index("nested")];
-    let plan = SealPlan::new(source, &leaders(source), &[]);
+    let plan = SealPlan::new(source, &leaders(source), &[], false);
     assert_eq!(plan.headers_after(8), [4], "the inner header after the inner latch");
     assert_eq!(plan.headers_after(11), [3], "the outer header after the outer latch");
+}
+
+/// #1529: a small-int version repeats a loop's test at the back edge (#1526), so that edge enters the body: the body is
+/// the block that waits for it, and the header is complete on arrival. An inner loop left from its back edge reaches
+/// the outer header from there.
+#[test]
+fn a_repeated_test_makes_the_body_wait_for_the_back_edge() {
+    let text = "sparrow 20\nmodule \"repeats\" \"1.0.0\"\ntype t0 int\ntype t1 bool\nfunction f0 \"loop\" {\n \
+                registers [t0, t0, t1]\n params [r0]\n result t0\n 0: const r1, int 0\n 1: int.cmp lt, r2, r1, r0\n \
+                2: br r2, @3, @8\n 3: int.add r1, r1, r0\n 4: int.cmp lt, r2, r1, r0\n 5: br r2, @6, @1\n \
+                6: int.add r1, r1, r0\n 7: jmp @4\n 8: ret r1\n}\n";
+    let program = okkama_sparrow::assemble(text).unwrap_or_else(|e| panic!("{e}\n{text}"));
+    let source = &program.functions[0];
+    let general = SealPlan::new(source, &leaders(source), &[], false);
+    assert_eq!((general.headers_after(5), general.headers_after(7)), (&[1][..], &[4][..]));
+    let small = SealPlan::new(source, &leaders(source), &[], true);
+    assert_eq!(small.headers_after(5), [3], "the outer body after the edge back to the outer test");
+    assert_eq!(small.headers_after(7), [6, 1], "the inner body, and the outer header, which the inner test reaches");
+    assert!(small.on_arrival(4) && small.on_arrival(8));
 }
 
 /// The jump-time guard: with every leader sealed on arrival, the back edge to a sealed header is refused with an

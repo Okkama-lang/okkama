@@ -100,6 +100,8 @@ jobs:
               curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal \
                 --default-toolchain "$(cat tools/release-toolchain.txt)"
               . "$HOME/.cargo/env"
+              # The checkout has another owner than this container: without it Git gives no commit to record (#1500).
+              git config --global --add safe.directory /w
               cd okkama-rs
               # RUSTFLAGS replaces okkama-rs/.cargo/config.toml, so it repeats its frame pointers.
               RUSTFLAGS="--cfg okkama_release -C force-frame-pointers=yes" cargo build --release --locked -p okkama-cli -p sparrow-cli -p blade-cli
@@ -134,12 +136,17 @@ jobs:
           # and budget polls in machine code.
           run env SPARROW_CORE_GC_STRESS=1 "$bin/okkama" run okkama-rs/examples/hello.ok
           run "$bin/okkama" run --max-steps 1000000000 okkama-rs/tools/pgo/workloads/02-calls/main.ok
-          run "$bin/sparrow" --version
-          run "$bin/blade" --version
+          # Each binary names the commit it was built from, as committed, and its profile (#1500).
+          for program in okkama sparrow blade; do
+            run "$bin/$program" --version | tee version.txt
+            grep -qx "commit    $(git rev-parse HEAD)" version.txt
+            grep -qx "tree      clean" version.txt
+            grep -qx "profile   release" version.txt
+          done
           # The language server as the VS Code extension starts it (#1398): the installation's own std, this
           # release's version, diagnostics without missing-docs (#1382), hover, symbols, formatting, clean exit.
           version="${{ steps.version.outputs.version }}"
-          python3 tools/vscode/lsp-smoke.py --expect-version "${version%%-*}" -- ${{ matrix.emulate }} "$bin/okkama"
+          python3 tools/vscode/lsp-smoke.py --expect-version "${version%-nightly.*}" -- ${{ matrix.emulate }} "$bin/okkama"
       # Install the packages where v0.5.3's did not (glibc 2.26-2.34, #485)
       # and where they did, and run from /usr.
       - name: Install test
@@ -188,6 +195,9 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write # starts marketplace.yml
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -214,6 +224,15 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
           --title "Okkama ${GITHUB_REF_NAME#v}" --notes-file notes/release-notes.md --generate-notes --verify-tag
+      # The stable line's extension goes to the VS Code Marketplace (#1542), in a run of its own: its failure does not
+      # touch the release and it can be repeated.
+      - name: Marketplace
+        if: github.ref_type == 'tag'
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          minor="$(cut -d. -f2 <<< "$version")"
+          if (( minor % 2 != 0 )); then echo "$version is of the unstable line"; exit 0; fi
+          gh workflow run marketplace.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f version="$version"
       # Trunk-based flow (owner, 2026-11-27): a merge into develop is a nightly build, one pre-release per day,
       # okkama-nightly-YYYY-MM-DD; a second merge the same day replaces that day's; the last 14 are kept.
       - name: Nightly

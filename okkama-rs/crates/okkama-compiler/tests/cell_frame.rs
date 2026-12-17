@@ -809,3 +809,19 @@ fn once_let_refuses_a_resource_behind_a_role() {
     );
     assert!(plain.is_empty(), "{plain:?}");
 }
+
+/// An async anonymous action (#1499) takes no cell: neither one it captures, nor one held by a synchronous action it
+/// captures, nor one of its own.
+#[test]
+fn reject_cells_in_async_anonymous_actions() {
+    for body in [
+        "let c = Cell(1); let f = async () is int { c.value(); };",
+        "let c = Cell(1); let g = () is int { c.value(); }; let f = async () is int { g(); };",
+        "let f = async () is int { let c = Cell(1); c.value(); };",
+        "let c = Cell(1); let f = () is int { let h = async () is int { c.value(); }; 1; };",
+    ] {
+        let found = messages(&format!("async main() is int {{ 0; }} object W {{ W(); go() is void {{ {body} }} }}"));
+        assert!(found.iter().any(|message| message.contains("Cell") || message.contains("cell")), "{body}: {found:?}");
+    }
+    accepted("object W { W(); go() is async () is int { let c = Cell(1); c.replace(2); let n = c.value(); async () is int { n; }; } } async main() is int { await W().go()(); }");
+}

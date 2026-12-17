@@ -54,8 +54,15 @@ fn comparison_equality_and_logic_levels() {
     assert_eq!(expr_sexpr("a == b != c"), "(!= (== a b) c)");
     assert_eq!(expr_sexpr("a || b || c"), "(|| (|| a b) c)");
     assert_eq!(expr_sexpr("a && b || c && d"), "(|| (&& a b) (&& c d))");
-    // Comparisons chain left-associatively in the grammar.
-    assert_eq!(expr_sexpr("a < b < c"), "(< (< a b) c)");
+    // #1536: a chain is a comparison on the left of a comparison; the checker gives it its meaning.
+    assert_eq!(expr_sexpr("a < b <= c < d"), "(< (<= (< a b) c) d)");
+    assert_eq!(expr_sexpr("a >= b > c"), "(> (>= a b) c)");
+    assert_eq!(expr_sexpr("a < b == c > d >= e"), "(== (< a b) (>= (> c d) e))");
+    for mixed in ["a < b > c", "a >= b <= c", "a < b < c >= d"] {
+        assert_rejects(&format!("module app v1.0.0;
+main() is int {{ {mixed}; }}
+"), "A chain of comparisons goes one way: < and <= together, or > and >=.");
+    }
 }
 
 #[test]
@@ -508,29 +515,44 @@ fn anonymous_action_errors() {
     }
 }
 
-/// An anonymous action cannot be async: the error is at `async`, not at a
-/// later token of what would otherwise read as a call of `async` (#323).
+/// `async` before an anonymous action makes it an async one wherever an
+/// expression can stand (#1499).
 #[test]
-fn async_anonymous_actions_are_rejected_at_async() {
+fn async_anonymous_actions_parse_as_expressions() {
     let wrap = |body: &str| format!("module app v1.0.0; async main() is int {{ {body} 0; }}");
     for body in [
         "let a = async () is int { 1; };",
-        "let b = async (n is int) is int { n + 1; };",
         "let c = async () is void { };",
         "let d = (async () is int { 1; });",
         "let e = [async () is int { 1; }];",
-        "let f = async (left, right is int) is int { left + right; };",
         "let g = runner.run(async () is int { 1; });",
         "let h = runner.run(job: async () is int { 1; });",
         "return async () is int { 1; };",
-        "let i = () is () is int { async () is int { 1; }; };",
+        "let i = () is async () is int { async () is int { 1; }; };",
+        "let j = spawn (async () is int { 1; })();",
     ] {
-        let (message, found, _) = parse_in(&wrap(body), ParseMode::Full).expect_err(body);
-        assert_eq!(
-            message, "Anonymous actions cannot be async; declare a named async action instead.",
-            "{body}"
-        );
-        assert_eq!(found, "async", "{body}");
+        if let Err((message, found, _)) = parse_in(&wrap(body), ParseMode::Full) {
+            panic!("{body}: {message} at {found}");
+        }
+    }
+    assert_eq!(expr_sexpr("async () is int { 1; }"), "(async-fn [] int {1})");
+    assert_eq!(
+        expr_sexpr("async (value is int) is int { await value; }"),
+        "(async-fn [value int] int {(await value)})"
+    );
+    assert_eq!(
+        expr_sexpr("run(async (left, right is int) is int { left; }, 2)"),
+        "(call run (async-fn [left int right int] int {left}) 2)"
+    );
+    // The same restrictions as without `async`.
+    for (body, expected) in [
+        ("async (value is int) {};", "Anonymous action requires an explicit result"),
+        (
+            "async (value is int) is ^int { value; };",
+            "Anonymous actions cannot declare successor results.",
+        ),
+    ] {
+        assert_rejects(&wrap(body), expected);
     }
     // `async` as a contextual name is still a name.
     assert_eq!(expr_sexpr("async()"), "(call async)");

@@ -187,7 +187,7 @@ The mapping between EO principles and Okkama language features is direct:
 | State change returns a new object | Successor actions (`is ^Type`) return a new object with staged updates. |
 | No inheritance | There is no `extends`, `isa`, `super`, `abstract`, or `protected`. Composition and decoration are the tools. |
 | Interfaces everywhere | Roles are nominal contracts, implemented explicitly with `does`. |
-| Fake objects instead of mocks | Roles carry their own test-only `fake` block, so every contract ships with its reference test double. |
+| Fake objects instead of mocks | Roles carry their own `fake` block, so every contract ships with a working reference implementation that tests use. |
 | Constructors bind and validate | Constructors bind fields and check invariants with `confirm ... else throw`. |
 | Fail fast | `confirm` asserts invariants; failure without `else` panics, while `else throw` raises a typed error. There is no partial or "best effort" result. |
 | Objects manage resources | `destroy` blocks run deterministically when an owning scope exits — not when a garbage collector feels like it. |
@@ -1187,6 +1187,12 @@ numeric category on both sides too: `1 < 2.5` is an error; write
 `&&` and `||` evaluate their right operand only when the left one does not
 decide the result.
 
+Comparisons chain (#1536): `0 < x < 10` is `0 < x && x < 10`, and
+`10 > x > 0` is the same condition from the other end. A chain may have any
+length. Each operand is evaluated once, left to right, up to the first false
+comparison. A chain goes one way (`<` with `<=`, or `>` with `>=`), so
+`a < b > c` is a syntax error; `==` and `!=` do not chain.
+
 ### 11.4 Calls
 
 <!-- check: body decl="object Cash { Cash(); total() is int { 1; } add_bonus(bonus is int) is int { bonus; } }" pre="let cash = Cash();" -->
@@ -1553,12 +1559,14 @@ last result;           // exit and produce a loop result
 last result if done;   // the result is lazy when the condition is false
 ```
 
-Postfix `if` also works on ordinary expression statements, `return` and
-`throw`:
+Postfix `if` also works on ordinary expression statements, assignments,
+`return` and `throw`:
 
 <!-- check: fragment -->
 ```typescript okkama
 counter.bump() if enabled;
+cursor = cursor.advanced() if more;   // false: the name keeps its object
+^count = count + 1 if counted;        // false: the successor keeps the field
 return found if done;          // leave the action with a value
 return if done;                // a void action: the bare form
 throw Failure.empty if items.size() == 0;
@@ -1570,8 +1578,9 @@ expression, and `last if a { 1; } else { 2; };` leaves the loop with one
 (#303).
 
 The postfix condition must be `bool`, like every condition. It is evaluated
-before a `last`, `return` or `throw` payload; a false condition does not
-evaluate that payload.
+before a `last`, `return` or `throw` payload and before an assigned value; a
+false condition evaluates neither. `let` takes no postfix `if`, because the name
+would have no value when the condition is false (#1535).
 Control targets the nearest `for` or `loop`. A functional
 `map`/`filter`/`reduce` block cannot control an enclosing loop directly, but a
 nested explicit `loop` establishes its own boundary. Placement is checked
@@ -2340,7 +2349,7 @@ Returning the receiver requires an explicit result type and `self` expression;
 successor actions retain their existing `^Type` rules.
 
 Action types permit `(T) is void`; anonymous actions declare their own
-result explicitly, for example `(value is T) is void { ... }`. `async ... is void` and `async (T) is void` are supported for named actions,
+result explicitly, for example `(value is T) is void { ... }`. `async ... is void` and `async (T) is void` are supported for named and anonymous actions,
 roles, native declarations and bound callbacks. `void` is a result marker,
 not a type: there is no user-visible `Future<void>`, null or Unit value.
 `await command.commit();` waits for completion without producing a value.
@@ -2350,7 +2359,7 @@ collection or value-returning tail is invalid. Typed throws, panic, cancellation
 A call creates a lazy reusable completion handle: `let pending = command.commit();`
 may be followed by `await pending;` more than once. Its inferred internal
 completion contract has no source-level type spelling. `spawn` starts it eagerly.
-Anonymous actions cannot be async; an action that awaits is a named `async` action.
+An anonymous action may be async as well: `async (value is T) is void { ... }` (§18.5).
 
 Explicit receiver result:
 
@@ -2700,7 +2709,8 @@ Current boundaries are intentionally narrow:
 - action-value calls are positional and exact-arity; named calls are rejected;
 - anonymous parameters require explicit types and cannot be variadic;
 - a trailing comma in an anonymous parameter list is rejected;
-- no implicit currying, partial application, or async anonymous actions;
+- no implicit currying or partial application;
+- no conversion between synchronous and `async` actions: their types differ;
 - no recursion through the `let` that holds the action: the binding is not
   visible in its own initializer (use a named action);
 - action values cannot cross `any` or the native ABI;
@@ -2809,8 +2819,9 @@ main() is int {
 - **Startup warnings.** Every launch (`okkama run`, `okkama exec`, `sparrow`)
   first writes one line to standard error for each stub of the code it loads,
   imported modules included, whether or not it can run:
-  `unimplemented at "main.ok" line 9`. `okkama run -t` also reports the stubs
-  of test and fake bodies. The warnings do not change the exit status, and a
+  `unimplemented at "main.ok" line 9`. A fake is code of every build, so
+  its stubs are among them; `okkama run -t` also reports the stubs of test
+  bodies. The warnings do not change the exit status, and a
   built `.spb` keeps the list.
 - **Reaching one** is a panic with the same text at that site. Like any panic
   it passes every `catch`, runs the `defer`s and destroys of the scopes it
@@ -3405,8 +3416,9 @@ role Package {
 ```
 
 - A role may contain at most one `fake` block, registered as role metadata.
-- `Role.fake()` constructs the fake — **only in explicit test mode**. In
-  production mode the call is rejected.
+- `Role.fake()` constructs the fake in any build, tests and production code
+  alike (since 0.10.0, #1494). A role without a `fake` block has none, and the
+  call is rejected: `Role "Clock" has no fake`.
 - Fake `has` declarations define typed receiver state; every field must have
   a default, because fakes take no constructor parameters. Defaults evaluate
   per construction.
@@ -3462,10 +3474,11 @@ There is no implicit test timeout. Async tests are pruned in production and
 share discovery, naming and assertion rules with sync tests. No generated main
 wrapper is needed.
 
-Production parsing reads a test or fake header and skips its balanced body
+Production parsing reads a test's header and skips its balanced body
 without parsing it, so test-only inner grammar cannot affect production; the
 declaration is then removed before the program is checked
-(`okkama ast --mode production` still shows it, with a skipped body). Run tests with:
+(`okkama ast --mode production` still shows it, with a skipped body). A `fake`
+is code of every build and is parsed and checked in production too. Run tests with:
 
 ```text
 okkama run -t path/to/module.ok
@@ -3928,7 +3941,7 @@ arguments to infer from, a declared target supplies the specialization:
 
 <!-- check: fragment -->
 ```typescript okkama
-let echo is Echo<int> = Echo.fake();   // test mode only
+let echo is Echo<int> = Echo.fake();
 ```
 
 Without a target, fake construction fails rather than guessing.
@@ -3947,10 +3960,12 @@ import "money";                         // a module money.ok of your own: money.
 import "money" take Cash;               // the bare name Cash
 import "io/stdout" as out;                // the module under out: out.Stdout()
 import "io/stdout" as output take Stdout; // only Stdout, under output: output.Stdout()
+import "io/*";                            // every module of the folder: io.Stdout(), io.Stdin()
 ```
 
 - Imports appear after the module declaration and before other declarations.
-- No wildcard imports.
+- `"DIR/*"` imports a folder as one module (§26.3). `take` always lists its
+  names; there is no `take *`.
 - Alias (`as`) imports replace the basename namespace with the chosen name.
   Combined `as ... take` exposes only selected directly owned declarations in
   that namespace; aliases do not create bare bindings.
@@ -4089,6 +4104,17 @@ sources; past a bound, the import that crosses it is a compile-time error.
   namespace. Missing `take` names are semantic errors, reported before
   execution. Contracts and implementation dependencies are retained privately,
   never as implicit consumer bindings.
+- A **folder import**, `import "DIR/*";`, exposes the public declarations of
+  the `.ok` files directly in the folder, under the folder's name; `as` and
+  `take` work as above. A name means exactly what the import of the one file
+  that declares it would make it mean. The folder is looked up in every place
+  of §26.2, and the files of all of them are seen together; of two files with
+  one path the first found counts, as for an exact import. A name that two
+  files declare is an error where it is used or taken; a folder that no place
+  has is an error at the import. The importing file is not part of its own
+  folder's import. Only the files whose names are used are loaded, so the
+  others can neither break the build nor close a cycle. `*` is the whole last
+  part of the path: `"*"`, `"db/p*"` and `"*/pool"` are syntax errors.
 - **Dependency closure:** selected declarations keep the transitive closure
   needed for registration and execution, but it creates no consumer bindings.
   Constructors, actions, defaults, lifecycle blocks, and role fakes resolve
@@ -5171,7 +5197,8 @@ Explicitly not part of Okkama 1.0 — these are decisions, not gaps:
   Okkama does have narrowly scoped anonymous action values (Section 18.5),
   modeled as immutable callable objects; it does not add `fn`/`function`
   declarations, mutable closure cells, or automatic role conversion.
-- **Wildcard imports** — dependencies are named (Chapter 26).
+- **Unlisted bare names (`take *`)** — a folder import `"DIR/*"` gives a
+  namespace, and bare names are always listed (Chapter 26).
 - **Getters/setters and public fields** — behavior, not state (Chapter 16).
 
 Alias imports and named construction are implemented. There is no decimal
@@ -5264,7 +5291,7 @@ listing the cases is the safer habit.
 ### 30.4 Test with fakes, not mocks
 
 Depend on roles, and let the role's own `fake` stand in during tests
-(Chapter 23). Production code never knows the difference, because it only
+(Chapter 23). The code under test never knows the difference, because it only
 ever sees the role.
 
 ### 30.5 Small objects, fail fast
@@ -5550,6 +5577,14 @@ primitive values plus recursively transferable
 arrays and maps. Objects, Futures, closures and native handles cannot cross the
 boundary. Workers have no shared mutable state.
 
+`await` throws what the action threw in the worker, with its type and payload,
+so `catch e is Refused` and `catch e is Error` work as for a call in the same
+process (#1507). When the worker ends without an error of the program, `await`
+throws a `NativeFailure` with the domain `core.worker` and the code `panic`,
+`runtime` (a runtime failure, such as a division by zero), `exit` (the process
+was killed or exited without an answer) or `transport` (it could not be started,
+or its answer could not be read).
+
 Cancelling a process worker kills it. Its Future remains pending until the
 child has exited, has been reaped and its streams have closed; only then does
 await observe Cancelled, so the code after that await never runs beside the
@@ -5567,7 +5602,7 @@ absolute in the parent before the worker changes directory, so relative CLI
 source paths work too. An embedder that runs programs which `spawn` must pass
 Sparrow the worker command, and a `spawn` without one fails with
 `process workers require an explicit worker command`. Arguments and results
-cross as binary `OKW2` frames, an implementation detail rather than part of the
+cross as binary `OKW3` frames, an implementation detail rather than part of the
 language. This is process isolation, not exposed POSIX `fork` semantics.
 
 ### 31.5.2 Bounded typed channels
@@ -5791,7 +5826,7 @@ conformance cases under `conformance/cases/` and implementation tests under
   `try!`;
 - hidden successor actions; `hidden` declarations with the public-signature
   leak check;
-- enums; roles, conformance, role-typed dispatch; role fakes in test mode;
+- enums; roles, conformance, role-typed dispatch; role fakes;
 - exact generics on objects and roles, construction inference, generic
   fakes with declared targets, and explicit role evidence retained across
   concrete implementers;

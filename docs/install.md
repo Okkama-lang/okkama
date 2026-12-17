@@ -70,6 +70,32 @@ otherwise those natives report `unsupported`. `okkama` finds the standard
 library and any installed ICU relative to its executable. `okkama env` shows
 the installed locations.
 
+## What is installed
+
+`okkama -v`, `sparrow -v` and `blade -v` print the version. `--version` also says what the program was built from:
+
+```text
+$ okkama --version
+okkama 0.10.0
+commit    af2b86d2f728ba2003fc9df2fa73c4887fa99f4c
+tree      clean
+profile   release
+rustc     1.97.1 (LLVM 22.1.6)
+platform  linux-x86_64
+std       /usr/lib/okkama/std
+          506 files, sha256 4c1f09d2e7ab3381
+```
+
+- `commit` is the commit of the source. A build from a source archive has no Git metadata and says `unknown`.
+- `tree` is `modified` when the sources of the program differed from that commit.
+- `profile` is the build's cargo profile. `release, PGO` is a build optimized with a profile of runs (`make install-pgo`).
+- `std` is the standard library this `okkama` uses, and a digest of its modules. Two machines with the same digest have
+  the same standard library.
+
+To report a problem, add the output of `okkama --version` and `okkama env`, and the checksum of the program:
+`sha256sum "$(command -v okkama)"`, or `shasum -a 256 "$(command -v okkama)"` on macOS. Two builds of one commit can
+have different checksums.
+
 ## Your first program
 
 ```sh
@@ -115,10 +141,12 @@ with `okkama: Test run requires at least one test` (status 4).
 The [`vscode-okkama`](../vscode-okkama/) extension (VS Code 1.91+)
 provides highlighting and the
 `okkama lsp` language server — diagnostics, completion, signatures,
-references, rename and formatting. Each GitHub release carries it as
-`okkama-vscode-<version>.vsix` (**Extensions: Install from VSIX…**, or
-`code --install-extension FILE.vsix --force`); it does not include Okkama, which
-the release's packages install. From a checkout, `make vscode` packages and
+references, rename and formatting. Install it from the
+[Marketplace](https://marketplace.visualstudio.com/items?itemName=Okkama-lang.okkama-vscode)
+(`code --install-extension Okkama-lang.okkama-vscode`). Each GitHub release also
+carries it as `okkama-vscode-<version>.vsix` (**Extensions: Install from
+VSIX…**, or `code --install-extension FILE.vsix --force`). It does not include
+Okkama, which the release's packages install. From a checkout, `make vscode` packages and
 installs it when the VS Code CLI is available (requires Node.js 22.12+ and npm);
 otherwise install the generated VSIX manually. Set `okkama.serverPath` to the
 executable if automatic discovery selects another installation, and `okkama.stdlibPath` to

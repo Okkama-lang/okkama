@@ -1,0 +1,78 @@
+module app v1.0.0;
+
+// #1522: a statement waits for a lock another connection holds, for up to its
+// busy timeout. Cancelling it ends the wait at once: the case would run for a
+// minute otherwise. The connection stays usable, and the next statement waits
+// for its lock again and gets it.
+import "io/stdout" take Stdout;
+import "db/sqlite" take SqliteDatabase, SqliteConnection, SqliteOptions, SqliteJournal,
+    SqliteTransactionMode;
+import "db/transaction" take TransactionOptions;
+import "db/error" take DbFailure;
+import "fs/temp" take TemporaryDirectory;
+import "time/duration" take Duration;
+import "time/clock" take SystemClock;
+
+object Insert {
+    has connection is SqliteConnection;
+
+    Insert(connection is SqliteConnection) {
+        self.connection = connection;
+    }
+
+    async run(value is int) is string {
+        try {
+            await self.connection.execution("INSERT INTO t(x) VALUES (" + value.string() + ")");
+            "inserted";
+        }
+        catch e is DbFailure {
+            "failed";
+        };
+    }
+}
+
+async main() is int {
+    let out = Stdout();
+    let clock = SystemClock();
+    let scratch = TemporaryDirectory(prefix: "ocs-sqlite-cancel-");
+    defer scratch.close();
+    let database = SqliteDatabase(
+        path: scratch.path().child("locked.db"),
+        options: SqliteOptions(
+            read_only: false,
+            create: true,
+            foreign_keys: true,
+            busy_timeout: Duration(seconds: 60.rat()),
+            journal: SqliteJournal.default_mode
+        )
+    );
+    let holder = await database.connection();
+    let waiting = await database.connection();
+    await holder.execution("CREATE TABLE t(x INTEGER)");
+
+    let held = await holder.transaction(
+        options: TransactionOptions(),
+        mode: SqliteTransactionMode.immediate
+    );
+    let pending = spawn Insert(waiting).run(1);
+    await clock.wait(Duration(seconds: 1.rat() / 10.rat()));
+    pending.cancel();
+    out.writeln("cancelled: ", try {
+        await pending;
+    }
+    catch e is Cancelled {
+        "yes";
+    });
+
+    let second = spawn Insert(waiting).run(2);
+    await clock.wait(Duration(seconds: 1.rat() / 10.rat()));
+    await held.commit();
+    out.writeln("next: ", await second);
+    out.writeln("rows: ", (await waiting.query("SELECT count(*) AS n FROM t").one()).int("n"));
+
+    waiting.close();
+    await waiting.settled();
+    holder.close();
+    await holder.settled();
+    0;
+}

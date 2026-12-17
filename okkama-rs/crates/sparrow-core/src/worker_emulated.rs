@@ -8,7 +8,8 @@
 //! - **Only values cross.** The receiver's fields and the arguments are encoded in the parent and decoded in the
 //!   worker's runtime by the same codec as a process worker's (`worker_wire`), and the result comes back the same
 //!   way: an object, closure, Future or handle is refused at the spawn with `spawn cannot transfer …`.
-//! - **A failure comes back as text**: the worker's report, a runtime failure of the awaiting parent.
+//! - **A failure comes back as the same reply** as a process worker's (#1507): the worker's error with its type, or a
+//!   `NativeFailure` of `core.worker`.
 //! - **Output is passed on whole**, when the parent takes the result (the worker Future's driver runs), before it.
 //! - **Cancellation**: a worker cancelled before the parent took its result reports nothing; its output is dropped.
 //!
@@ -22,9 +23,9 @@
 use crate::drivers::Step;
 use crate::heap::Payload;
 use crate::primitives::State;
-use crate::runtime::{Ctx, FailureKind, Runtime};
+use crate::runtime::{Ctx, Runtime};
 use crate::word::{Repr, UNBOUND, Word};
-use crate::worker_wire::{Reader, encode, failure_text};
+use crate::worker_wire::{Reader, encode, refusal, reply, settled};
 use okkama_sparrow::TypeRef;
 
 /// The receiver fields a bound action (`worker.bind`) passes to its worker entry ahead of the call's arguments.
@@ -50,8 +51,7 @@ pub(crate) fn pool_close(_runtime: &mut Runtime, _frame: Word, _receiver: Word) 
 /// What an emulated worker reported, kept in its Future's driver slot until the parent takes it.
 #[derive(Debug)]
 struct Report {
-    /// The encoded result, or the failure text.
-    outcome: Result<Vec<u8>, String>,
+    reply: Vec<u8>,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
     result: Option<TypeRef>,
@@ -112,12 +112,17 @@ pub fn spawn(runtime: &mut Runtime, ctx: *mut Ctx, entry: Word, arguments: &[Wor
 // `worker::spawn`, docs/map/decisions.md).
 #[inline(never)]
 fn work(parent: &Runtime, limit: u64, function: usize, types: &[TypeRef], result: Option<TypeRef>, request: &[u8]) -> Report {
-    let report = |outcome, stdout, stderr| Report { outcome, stdout, stderr, result, started: false };
+    let report = |reply, stdout, stderr| Report { reply, stdout, stderr, result, started: false };
+    let refused = |message: &str| report(refusal("transport", message), Vec::new(), Vec::new());
     let mut runtime = match Runtime::with_limits(parent.loaded.clone(), parent.limits.clone()) {
         Ok(runtime) => Box::new(runtime),
-        Err(error) => return report(Err(error.0), Vec::new(), Vec::new()),
+        Err(error) => return refused(&error.0),
     };
-    if parent.interp.is_some() {
+    #[cfg(feature = "jit")]
+    if let Some(tier) = parent.tier() {
+        runtime.use_engine(crate::Engine::Tiered(tier));
+    }
+    if parent.interprets_only() {
         runtime.use_engine(crate::Engine::Interpreter);
     }
     // #1141: a worker's own workers are emulated too, as its parent's are (the flag is only set on a runtime that
@@ -131,25 +136,17 @@ fn work(parent: &Runtime, limit: u64, function: usize, types: &[TypeRef], result
     for &ty in types {
         match reader.value(&mut runtime, ty) {
             Ok(value) => arguments.push(value),
-            Err(message) => return report(Err(message), Vec::new(), Vec::new()),
+            Err(message) => return refused(&message),
         }
     }
     if let Err(message) = reader.finish() {
-        return report(Err(message), Vec::new(), Vec::new());
+        return refused(&message);
     }
     let marker = 0u8;
     let stack = (&marker as *const u8 as u64).saturating_sub(limit).saturating_add(crate::runtime::STACK_HEADROOM);
     let (value, stdout, stderr) =
-        okkama_runtime_core::stdout::capture_streams(|| runtime.run_function_with(function, &arguments, stack));
-    let outcome = value.map_err(|error| failure_text(error.0)).and_then(|value| {
-        let mut bytes = Vec::new();
-        match result {
-            Some(ty) => encode(&runtime, &mut bytes, value, ty)?,
-            None => bytes.push(0),
-        }
-        Ok(bytes)
-    });
-    report(outcome, stdout, stderr)
+        okkama_runtime_core::stdout::capture_streams(|| runtime.run_to_stop(function, &arguments, stack));
+    report(reply(&runtime, value, result), stdout, stderr)
 }
 
 /// The driver of an emulated worker's Future: at its first run (the spawn) wait for the scheduler's next round; then
@@ -166,26 +163,12 @@ pub fn drive(runtime: &mut Runtime, frame: Word, deliver: bool) -> Step {
         runtime.ready.push_back(frame);
         return Step::Pending;
     }
-    let outcome = std::mem::replace(&mut report.outcome, Ok(Vec::new()));
+    let reply = std::mem::take(&mut report.reply);
     let (stdout, stderr, result) = (std::mem::take(&mut report.stdout), std::mem::take(&mut report.stderr), report.result);
     let _ = okkama_runtime_core::stdout::write(&stdout);
     let _ = okkama_runtime_core::stdout::write_error(&stderr);
-    let decoded = outcome.and_then(|bytes| {
-        let mut reader = Reader::new(&bytes);
-        let value = match result {
-            Some(ty) => reader.value(runtime, ty)?,
-            None => {
-                if reader.take(1)?[0] != 0 {
-                    return Err("invalid worker response value".into());
-                }
-                UNBOUND
-            }
-        };
-        reader.finish()?;
-        Ok(value)
-    });
-    match decoded {
+    match settled(runtime, &reply, result) {
         Ok(value) => Step::Done(value),
-        Err(message) => Step::Failed(runtime.failure_new(FailureKind::Program(message))),
+        Err(failure) => Step::Failed(failure),
     }
 }

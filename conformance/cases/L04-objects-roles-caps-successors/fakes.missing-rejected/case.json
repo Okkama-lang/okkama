@@ -1,0 +1,57 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.fakes.missing-rejected",
+  "title": "Role.fake() on a role without a fake block is rejected",
+  "purpose": "The construct is invalid and must not complete.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "ROLE.FAKES",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 13
+      }
+    },
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.12",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.3",
+    "docs/OkkamaBible/chapters/en/15-testing.md#15.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for OCS 0.1.0 as L04.fakes.production-rejected; since #1494 (0.9) a fake works in every build, so the invalid case is a role with no fake",
+    "expected_basis": "#1494 (owner, 2026-12-13): Role.fake() constructs the role's fake in every build; a role without a fake block has none, and the checker refuses the call (\"Role \\\"Books\\\" has no fake\")."
+  },
+  "status": "mandatory",
+  "control_of": "L04.fakes.missing-rejected.control"
+}

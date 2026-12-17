@@ -120,6 +120,16 @@ fn malformed_large_and_missing_files_are_diagnostics() {
     std::fs::remove_file(&file.0).unwrap();
     assert_eq!(file.run("run").status.code(), Some(3));
 }
+/// #1500: `-v` is the version, `--version` (and `-V`) also what the binary was built from.
+#[test]
+fn the_version_is_short_or_says_what_was_built() {
+    let (short, full) = (okkama_build_info::short("sparrow"), okkama_build_info::full("sparrow"));
+    for (flag, expected) in [("-v", &short), ("--version", &full), ("-V", &full)] {
+        let output = Command::new(env!("CARGO_BIN_EXE_sparrow")).arg(flag).output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), *expected, "{flag}");
+    }
+}
 #[test]
 fn help_version_and_usage_are_explicit() {
     for args in [

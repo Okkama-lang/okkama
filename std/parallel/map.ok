@@ -40,8 +40,8 @@ import "time/duration" take Duration;
 // Batches preserve input order and never exceed workers active children. A batch
 // failure prevents later batches. Input/dispatch failure and caller cancellation
 // also cancel outstanding children and await their cleanup before settlement.
-// Worker failures retain the existing spawn diagnostics, not reconstructed child
-// Error objects. Empty inputs yield an empty sequence without dispatch.
+// An error an item throws is thrown by the await with its type; a worker that
+// panics or dies throws a NativeFailure of core.worker. Empty inputs yield an empty sequence without dispatch.
 
 // An ordered map done by process workers.
 object ParallelMapped<T, R> {
