@@ -472,17 +472,20 @@ pub enum ArrayPart {
 }
 
 impl ArrayPart {
-    /// Its expressions in the order they run: a guard first.
-    pub fn exprs(&self) -> Vec<&Expr> {
-        match self {
-            ArrayPart::Value(value) => vec![value],
-            ArrayPart::Range { start, end, .. } => vec![start, end],
-            ArrayPart::Guarded { guard, part } => {
-                let mut exprs = vec![guard];
-                exprs.extend(part.exprs());
-                exprs
-            }
-        }
+    /// Its expressions in the order they run: a guard first. Not recursive
+    /// (guards do not nest): a recursive walk here, inlined into the THIR
+    /// walkers, kept fat LTO busy for over half an hour (#1608).
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        let (guard, part) = match self {
+            ArrayPart::Guarded { guard, part } => (Some(guard), &**part),
+            part => (None, part),
+        };
+        let (first, second) = match part {
+            ArrayPart::Value(value) => (Some(value), None),
+            ArrayPart::Range { start, end, .. } => (Some(start), Some(end)),
+            ArrayPart::Guarded { .. } => (None, None),
+        };
+        guard.into_iter().chain(first).chain(second)
     }
 }
 
@@ -1214,8 +1217,16 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
             }
             args.iter().for_each(&mut *visit);
         }
-        ExprKind::Array(parts) => parts.iter().flat_map(ArrayPart::exprs).for_each(&mut *visit),
-        ExprKind::Map(entries) => entries.iter().flat_map(MapEntry::exprs).for_each(&mut *visit),
+        ExprKind::Array(parts) => {
+            for part in parts {
+                part.exprs().for_each(&mut *visit);
+            }
+        }
+        ExprKind::Map(entries) => {
+            for entry in entries {
+                entry.exprs().for_each(&mut *visit);
+            }
+        }
         ExprKind::Index { object, index, fallback } => {
             visit(object);
             visit(index);
