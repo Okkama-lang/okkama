@@ -12854,7 +12854,7 @@
     "std/collections/views.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, Taken, TakenWhile)"
+   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, Taken, TakenWhile, Windowed)"
   },
   {
    "aspects": {
@@ -35649,5 +35649,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "c565e108ecddff6e3bcbe6c20290d0b0e55ff16ef4b059e3489b297454e08901"
+ "suite_tree_sha256": "e57c1bfb01e4b70af107f43868a45a2b44a66bdef5dbcc2b1133fb31dfe40c70"
 }
