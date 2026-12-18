@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A regex case is a guarded wildcard built in analysis (#1580, 2026-12-18)
+
+Owner's spec (comment on #1580): `case m/P/ if g` is `case _ if subject =~ m/P/ && g` over the subject evaluated once,
+resolved by the end of analysis. My choices within it: the lexer starts a regex only at `m/` or `m{` right after `case`
+(a name `m` divided there needs a space, as `qw` does); the regex stands alone in its case (no lists, so no ambiguity
+about which groups exist); a name subject is read again as an explicit guard would read it, any other subject goes
+into a hidden local; an unnamed group is refused rather than ignored.
+
 ## A let exit ends only a whole `let`; any other `else` stays a value (#1605, 2026-12-18)
 
 An exit after `else` belongs to the `let` statement, not to the expression: the parser accepts it only at the depth of

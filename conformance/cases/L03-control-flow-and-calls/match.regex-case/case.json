@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.regex-case",
+  "title": "match.regex-case",
+  "purpose": "Observe regex cases: literal and regex cases mixed, brace and slash delimiters, an escaped delimiter, a flag, a guard reading a group, an optional group absent and present, the guard of the first hit only (\"ab\" with `(?<c>.)` falls through), the subject evaluated once per match.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-REGEX-CASE",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "read /health\nhealth\nread /users/42\nuser 42\nread /users/0\nnot found\nread /articles/a-b\narticle a-b -\nread /articles/x/2\narticle x 2\nread /STATIC/app.js\nstatic\nread ab\nnot found\nread \nnot found\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for regex cases in match (#1580, owner decision 2026-12-18)",
+    "expected_basis": "Bible 6.11 and language.md 4.1: `case m/P/ if g` is `case _ if subject =~ m/P/ && g` over the subject evaluated once; the search is that of `=~`."
+  },
+  "status": "mandatory"
+}

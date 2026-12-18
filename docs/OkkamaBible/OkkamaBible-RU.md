@@ -3940,6 +3940,16 @@ main() is int {
         out.writeln("November " + year);
     }
 
+    // A match case may be a regex: tried in order, its groups named in the guard and the body.
+    for ["/users/42", "/users/0", "/health"] -> path {
+        let page = match path {
+            case "/health": "health";
+            case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+            case _: "not found";
+        };
+        out.writeln(path + " -> " + page);
+    }
+
     // s/…/…/ gives a new string.
     out.writeln(log =~ s/(\d{4})-(\d\d)-(\d\d)/$3.$2.$1/g);
 
@@ -3967,6 +3977,9 @@ rollback on day 14
 deploy on day 16
 first rollback: 2026-11-14
 November 2026
+/users/42 -> user 42
+/users/0 -> not found
+/health -> health
 03.11.2026 deploy; 14.11.2026 rollback; 16.11.2026 deploy
 nested quantifiers: false
 InvalidRegex.located(13, "invalid regex expression")
@@ -3978,10 +3991,20 @@ InvalidRegex.located(13, "invalid regex expression")
   же, где он возник. С именованными группами это `bool`, а имена становятся
   переменными.
 - **Группа видна только там, где совпадение точно есть:** в ветке `if`,
-  справа от совпадения в `&&`, после `confirm`. Здесь нет `$1`, который
+  справа от совпадения в `&&`, после `confirm`, в guard и теле
+  regex-варианта. Здесь нет `$1`, который
   хранит значение от какого-то прежнего совпадения, — старейшей ловушки
   регексов Perl. Группа, которая может не участвовать в совпадении,
   `(?<rest>.*)?`, имеет тип `Maybe<string>`.
+- **Вариант `match` может быть регексом.** В `match` по строке
+  `case m{^/users/(?<id>\d+)$} if id != "0": …` пробуется по порядку вместе
+  с остальными вариантами. Субъект вычисляется один раз и ищется так же, как
+  ищет `=~`: `m/world/` находит `"hello world"`, а совпадение со всем текстом
+  пишет свои якоря, `m/^world$/`. Найденное связывает именованные группы для
+  guard и тела; ложный guard передаёт ход следующему варианту без повторного
+  поиска. Регекс — весь шаблон своего варианта, связывает только именованные
+  группы и не принимает `g`. Полноты он не доказывает, даже `m/.*/`, поэтому
+  `match`, который даёт значение, всё равно заканчивается `case _`.
 - **Замена возвращает новую строку**, как и любое действие неизменяемой
   строки. `$1`, `${name}` и `$0` обозначают группы только внутри замены, а
   группа, которой нет в шаблоне, — ошибка компиляции.
@@ -27737,7 +27760,7 @@ ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
 REGEX      = "qr" DELIMITED { FLAG } ;                   (* значение Regex *)
-MATCH      = "m" DELIMITED { FLAG } ;                    (* только после =~ или !~ *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* только после =~ или !~ либо сразу после "case" *)
 SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
                  | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* только после =~ *)
 DELIMITED  = "/" PATTERN "/"                            (* / внутри пишется \/; перевод строки только с флагом x *)
@@ -27957,7 +27980,7 @@ compact_if  = "if" expression ":" expression "else" ":" expression ;
 
 ```text
 match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
-match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
 pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)

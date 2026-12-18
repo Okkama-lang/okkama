@@ -3203,6 +3203,79 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.match.regex-case"
+     ],
+     "mandatory_cases": [
+      "L03.match.regex-case"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.match.regex-case"
+     ],
+     "mandatory_cases": [
+      "L03.match.regex-case"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.match.regex-case-global-rejected",
+      "L03.match.regex-case-guard-not-bool-rejected",
+      "L03.match.regex-case-not-alone-rejected",
+      "L03.match.regex-case-not-exhaustive-rejected",
+      "L03.match.regex-case-not-string-rejected",
+      "L03.match.regex-case-unnamed-group-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.match.regex-case-global-rejected",
+      "L03.match.regex-case-guard-not-bool-rejected",
+      "L03.match.regex-case-not-alone-rejected",
+      "L03.match.regex-case-not-exhaustive-rejected",
+      "L03.match.regex-case-not-string-rejected",
+      "L03.match.regex-case-unnamed-group-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.match.regex-case",
+      "L03.match.regex-case-global-rejected.control",
+      "L03.match.regex-case-guard-not-bool-rejected.control",
+      "L03.match.regex-case-not-alone-rejected.control",
+      "L03.match.regex-case-not-exhaustive-rejected.control",
+      "L03.match.regex-case-not-string-rejected.control",
+      "L03.match.regex-case-unnamed-group-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.match.regex-case",
+      "L03.match.regex-case-global-rejected.control",
+      "L03.match.regex-case-guard-not-bool-rejected.control",
+      "L03.match.regex-case-not-alone-rejected.control",
+      "L03.match.regex-case-not-exhaustive-rejected.control",
+      "L03.match.regex-case-not-string-rejected.control",
+      "L03.match.regex-case-unnamed-group-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.MATCH-REGEX-CASE",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "`case m/\u2026/ if guard` in a match over a string searches the subject evaluated once, in case order; its named groups are variables of the guard and body; it proves no coverage"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.next-last.lazy-payload"
      ],
      "mandatory_cases": [
@@ -35898,5 +35971,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "176e5a67cd4be82b5b81ed8c94e684627d0916f62155ec281a910287e80ff184"
+ "suite_tree_sha256": "e1d905d4123b978fb052a668a7ad6800c82bf4107f44136cbff3a6ce2734696b"
 }

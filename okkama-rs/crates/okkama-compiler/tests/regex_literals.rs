@@ -142,6 +142,18 @@ const MISTAKES: &[(&str, &str, &str)] = &[
     ("let a = line =~ m/a/ + \"y\";", "A match may find no text", "let a = (line =~ m/(a)/ else \"\") + \"y\";"),
     ("let a = line =~ m/a/ else \"x\";", "This match has no group", "let a = line =~ m/(a)/ else \"x\";"),
     ("let a = line =~ m/(?<x>a)/ else \"x\";", "This match names its group", "let a = line =~ m/(a)/ else \"x\";"),
+    // Regex cases (#1580).
+    ("let a = match line { case m/a/g: 1; case _: 2; };", "A regex case tests one match", "let a = match line { case m/a/: 1; case _: 2; };"),
+    ("let a = match line { case m/(a)/: 1; case _: 2; };", "A regex case binds named groups only", "let a = match line { case m/a/: 1; case _: 2; };"),
+    ("let a = match line { case m/(?<x>a)(b)/: x; case _: \"\"; };", "A regex case binds named groups only", "let a = match line { case m/(?<x>a)b/: x; case _: \"\"; };"),
+    ("let n = 5; let a = match n { case m/5/: 1; case _: 2; };", "A regex case looks at a string", "let n = 5; let a = match string(n) { case m/5/: 1; case _: 2; };"),
+    ("let a = match line { case m/a/q: 1; case _: 2; };", "There is no flag \"q\"", "let a = match line { case m/a/: 1; case _: 2; };"),
+    ("let a = match line { case m/(?<line>a)/: 1; case _: 2; };", "\"line\" is already a variable here", "let a = match line { case m/(?<found_line>a)/: 1; case _: 2; };"),
+    ("let a = match line { case m/a/ if 1: 1; case _: 2; };", "Guard must be bool, got int", ""),
+    ("let a = match line { case m/a/: 1; };", "match over string cannot cover every value", ""),
+    ("let a = match line { case m/.*/: 1; };", "match over string cannot cover every value", ""),
+    ("let a = match line { case m/(?<x>a)/: 1; case _: 2; }; out.writeln(x);", "in the guard and body of \"case m/…/\"", ""),
+    ("let a = match line { case m/(?<x>a)/: 1; case _: x.length(); };", "The group \"x\" has no value here", ""),
     // Habits of other languages.
     ("let a = line.contains(qr/,/);", "takes a string, not a Regex", "let a = line =~ m/,/;"),
     ("let a = line.split(/,/);", "A regex needs the text it looks at", "let a = qr/,/.parts(line);"),
@@ -220,4 +232,11 @@ fn the_groups_of_a_literal_guard_live_in_its_part() {
     let after = program(r#"let l = "a=1"; let a = [k if l =~ m/^(?<k>\w+)=/, k]; out.writeln(a.join(""));"#);
     let found: Vec<String> = errors(&after).into_iter().map(|found| found.message).collect();
     assert!(found.iter().any(|message| message.contains("The group \"k\" has no value here") && message.contains("in the element of \"[x if text =~ m/…/]\"")), "{found:?}");
+}
+
+/// #1580: the groups of a regex case are variables of its guard and body; each case has its own.
+#[test]
+fn the_groups_of_a_regex_case_live_in_its_guard_and_body() {
+    let inside = program(r#"let a = match line { case m/^(?<k>\w+)(?:=(?<v>.*))?$/ if k != "x": k + (v else ""); case m/(?<k>.)/: k; case _: ""; }; out.writeln(a);"#);
+    assert!(errors(&inside).is_empty(), "{:?}", errors(&inside));
 }

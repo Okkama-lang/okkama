@@ -10,6 +10,13 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **A match case may be a regex (#1580).** In a `match` over a string, `case m{^/users/(?<id>\d+)$} if id != "0"`
+  tries the subject, evaluated once, with the search of `=~`, in case order; a hit binds the named groups for the guard
+  and the body, and a false guard goes on to the next case with no second search. Compact and block cases, both
+  delimiters and every flag but `g` work; an unnamed group, `g`, a non-string subject and a regex beside other
+  patterns are errors with the text to write. A regex case proves no coverage, even `m/.*/`. It is the guarded case
+  `case _ if subject =~ m/…/ && guard`, with the same IR. Right after `case`, `m/` and `m{` start a regex (`case m / 2`
+  divides). Editors highlight it and show the groups' types; rename reaches the pattern.
 - **A `let` may leave when its value is absent (#1605).** `let price = prices[item] else next;`,
   `let line = reader.read() else last total;` and `let user = users.find(id) else return Reply.missing;` bind the value
   of a `Maybe`, or of an index or key read written as the whole value, and take the exit when it is absent. The source

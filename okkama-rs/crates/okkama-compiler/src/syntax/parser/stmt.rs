@@ -6,7 +6,7 @@ use crate::syntax::ast::{
     Block, CatchClause, ConfirmFallback, ElseBranch, Expr, ExprKind, ForBinding, IfStmt,
     MatchBody, MatchCase, Name, Stmt, StmtKind, TryBody,
 };
-use crate::syntax::token::TokenKind;
+use crate::syntax::token::{TokenKind, TokenValue};
 
 impl Parser<'_> {
     /// `block = "{" statement* "}"`
@@ -522,6 +522,17 @@ impl Parser<'_> {
 
     /// One pattern of a `match` case: `.name` there is a case shorthand (#1607).
     fn case_pattern(&mut self) -> PResult<Expr> {
+        // #1580: `case m/…/` is the whole pattern of its case, before its guard and body.
+        if self.check(TokenKind::Regex) {
+            let token = self.advance();
+            let Some(TokenValue::Regex(literal)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
+            if !matches!(self.peek_kind(), TokenKind::If | TokenKind::Colon | TokenKind::LeftBrace) {
+                return Err(self.error_here(
+                    "A regex case is the whole pattern of its case: `case m/…/ { … }`, with an optional guard `if …`. For another pattern, write another case.",
+                ));
+            }
+            return Ok(Expr { span: token.span, kind: ExprKind::Regex(literal) });
+        }
         let enclosing = std::mem::replace(&mut self.case_patterns, true);
         let pattern = self.expression();
         self.case_patterns = enclosing;

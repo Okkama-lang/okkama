@@ -428,10 +428,115 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// `case m/…/` (#1580): the regex literal of a case that is one, as the parser leaves it.
+    pub(super) fn regex_case(case: &ast::MatchCase) -> Option<&RegexLiteral> {
+        match case.patterns.as_slice() {
+            [pattern] => quote_of(pattern).filter(|literal| literal.command == RegexCommand::Match),
+            _ => None,
+        }
+    }
+
+    /// The subject of a match with a regex case, as the guards name it: a name is read again, as an explicit
+    /// `case _ if name =~ m/…/` reads it; any other subject is evaluated once into a hidden local, bound by the
+    /// returned statement before the match. A subject that is not a string is refused here: `None`.
+    pub(super) fn regex_case_subject(&mut self, written: &ast::Expr, subject: Expr) -> Option<(Option<Stmt>, Expr, ast::Name)> {
+        let ty = Self::ty_of(&subject).taken();
+        let span = written.span;
+        if ty != Ty::Str && !ty.is_error() && !subject.diverges {
+            let source = self.source_or(span, "text");
+            let message = format!("A regex case looks at a string, and the subject is {}.", self.type_name(&ty));
+            let mended = match &ty {
+                Ty::Int | Ty::Byte | Ty::Float | Ty::Rat | Ty::Char => Some(format!("string({source})")),
+                ty if *ty == maybe_text() => Some(format!("({source} else \"\")")),
+                _ => None,
+            };
+            match mended {
+                Some(mended) => self.error_fixed(span, format!("{message} Write: match {mended} {{ … }}"), span, mended),
+                None => self.error(span, message),
+            }
+            return None;
+        }
+        if let ast::ExprKind::Name(name) = &strip_grouping(written).kind {
+            return Some((None, subject, name.clone()));
+        }
+        let name = ast::Name { text: format!("$match{}", self.locals.len()), span };
+        let local = self.declare(&name, ty.clone(), false);
+        Some((Some(bind(local, subject, span)), read(local, ty, span), name))
+    }
+
+    /// The guard of `case m/…/ if guard`: `subject =~ m/…/ && guard`, so the groups are variables in the guard
+    /// and the body, and a false guard goes on to the next case without a second search.
+    pub(super) fn regex_case_guard(
+        &mut self,
+        literal: &RegexLiteral,
+        pattern: &ast::Expr,
+        subject: &ast::Name,
+        guard: Option<&ast::Expr>,
+        bindings: &mut Vec<Stmt>,
+    ) -> Block {
+        let at = literal.span;
+        let refusal = if literal.flags.global() {
+            let once = literal.without_flag('g');
+            let source = self.source_or(subject.span, "text");
+            Some((
+                format!(
+                    "A regex case tests one match, and the flag \"g\" asks for every match. Remove it. Write: {once}. To walk the matches: for {source} =~ {} -> found {{ … }}",
+                    literal.text()
+                ),
+                once,
+            ))
+        } else if literal.groups.iter().any(|group| group.name.is_none()) {
+            let plain = literal.without_captures();
+            Some((
+                format!(
+                    "A regex case binds named groups only; a group without a name gives its text as a Maybe<string>. Parentheses that only group are (?:…). Write: {plain}, or give it a name: {}",
+                    literal.with_names()
+                ),
+                plain,
+            ))
+        } else {
+            None
+        };
+        if let Some((message, mended)) = refusal {
+            self.error_fixed(at, message, at, mended);
+            // The named groups are poisoned names: no echo in the guard or the body.
+            for group in literal.named() {
+                let name = ast::Name { text: group.name.clone().expect("a named group"), span: group.span };
+                let local = self.declare(&name, Ty::Error, false);
+                bindings.push(Stmt { kind: StmtKind::Let { local, value: Self::poisoned(group.span), once: false }, span: group.span });
+            }
+            if let Some(guard) = guard {
+                let _ = self.condition(guard, "Guard");
+            }
+            let mut stmts = bindings.clone();
+            stmts.push(Stmt { kind: StmtKind::Expr(Self::poisoned(pattern.span)), span: pattern.span });
+            return Block { stmts, span: pattern.span };
+        }
+        let name = ast::Expr { kind: ast::ExprKind::Name(subject.clone()), span: subject.span };
+        let test = ast::Expr {
+            kind: ast::ExprKind::RegexMatch { negated: false, op_span: at, subject: Box::new(name), literal: Box::new(literal.clone()) },
+            span: pattern.span,
+        };
+        let (mut value, mut bound) = self.condition(&test, "Guard");
+        let mut span = pattern.span;
+        if let Some(guard) = guard {
+            self.push_scope();
+            self.bind_groups(bound.clone());
+            let (rhs, more) = self.condition(guard, "Guard");
+            self.pop_scope();
+            bound.extend(more);
+            span = span.to(guard.span);
+            let diverges = value.diverges;
+            value = Self::typed(ExprKind::Logical { and: true, left: Box::new(value), right: Box::new(rhs) }, Ty::Bool, span);
+            value.diverges = diverges;
+        }
+        self.guard_block(value, bound, bindings, span)
+    }
+
     /// Why a name that is a group of some match has no value where it is read.
     pub(super) fn group_out_of_sight(&self, name: &str) -> Option<String> {
         self.group_names.iter().any(|known| known == name).then(|| {
-            format!("The group \"{name}\" has no value here: its match may not have happened. It is a variable in the branch of \"if text =~ m/…/\", to the right of it in \"&&\", in the body of \"for … -> x if x =~ m/…/\", in the element of \"[x if text =~ m/…/]\" and after \"confirm text =~ m/…/ else throw …\"")
+            format!("The group \"{name}\" has no value here: its match may not have happened. It is a variable in the branch of \"if text =~ m/…/\", to the right of it in \"&&\", in the body of \"for … -> x if x =~ m/…/\", in the element of \"[x if text =~ m/…/]\", in the guard and body of \"case m/…/\" and after \"confirm text =~ m/…/ else throw …\"")
         })
     }
 }

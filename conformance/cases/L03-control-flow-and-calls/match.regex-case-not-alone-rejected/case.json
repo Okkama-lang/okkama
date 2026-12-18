@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.regex-case-not-alone-rejected",
+  "title": "match.regex-case-not-alone-rejected",
+  "purpose": "Verify a regex case is the whole pattern of its case: a list with another pattern is a syntax error.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-REGEX-CASE",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for regex cases in match (#1580, owner decision 2026-12-18)",
+    "expected_basis": "The grammar: `case m/…/` stands alone before its guard and body."
+  },
+  "status": "mandatory",
+  "control_of": "L03.match.regex-case-not-alone-rejected.control"
+}

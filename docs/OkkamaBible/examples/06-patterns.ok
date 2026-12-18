@@ -42,6 +42,16 @@ main() is int {
         out.writeln("November " + year);
     }
 
+    // A match case may be a regex: tried in order, its groups named in the guard and the body.
+    for ["/users/42", "/users/0", "/health"] -> path {
+        let page = match path {
+            case "/health": "health";
+            case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+            case _: "not found";
+        };
+        out.writeln(path + " -> " + page);
+    }
+
     // s/…/…/ gives a new string.
     out.writeln(log =~ s/(\d{4})-(\d\d)-(\d\d)/$3.$2.$1/g);
 

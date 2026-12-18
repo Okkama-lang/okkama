@@ -321,10 +321,20 @@ says what is done with it: `m/…/` looks for a match, `s/…/…/` replaces and
   matched is handled where it arises. With named groups it is a `bool`, and
   the names become variables.
 - **A group is visible only where the match is certain:** in the branch of
-  the `if`, to the right of the match in `&&`, after `confirm`. There is no
+  the `if`, to the right of the match in `&&`, after `confirm`, in the guard
+  and the body of a regex case. There is no
   `$1` that keeps its value from some earlier match, the oldest trap of
   Perl's regexes. A group that may take no part in a match,
   `(?<rest>.*)?`, is a `Maybe<string>`.
+- **A match case may be a regex.** In a `match` over a string,
+  `case m{^/users/(?<id>\d+)$} if id != "0": …` is tried in order with the
+  other cases. The subject, evaluated once, is searched as `=~` searches:
+  `m/world/` finds `"hello world"`, and a whole-text match writes its
+  anchors, `m/^world$/`. A hit binds the named groups for the guard and the
+  body; a false guard goes on to the next case, with no second search. The
+  regex is the whole pattern of its case, binds named groups only and takes
+  no `g`. It proves no coverage, even `m/.*/`, so a match that gives a value
+  still ends with `case _`.
 - **Substitution returns a new string**, as every action of an immutable
   string does. `$1`, `${name}` and `$0` stand for groups in the replacement
   only, and a group that the pattern does not have is a compile-time error.

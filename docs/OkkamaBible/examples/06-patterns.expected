@@ -3,6 +3,9 @@ rollback on day 14
 deploy on day 16
 first rollback: 2026-11-14
 November 2026
+/users/42 -> user 42
+/users/0 -> not found
+/health -> health
 03.11.2026 deploy; 14.11.2026 rollback; 16.11.2026 deploy
 nested quantifiers: false
 InvalidRegex.located(13, "invalid regex expression")

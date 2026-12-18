@@ -11,6 +11,8 @@
   type annotation (#1562).
 - Highlighted word lists (#1566): `qw/GET POST/` and `qw{…}`, over several
   lines too, with their escapes.
+- A regex case, `case m/^#/` or `case m{^/users/(?<id>\d+)$}`, is highlighted
+  as a regex with its groups (#1580).
 - A case written by its match subject, `case .north` or
   `.received(.cash(amount))`, has the colour of an enum case (#1607); with
   Okkama 0.12 the language server completes the cases after `case .`, and

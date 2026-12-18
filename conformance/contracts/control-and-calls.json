@@ -426,6 +426,24 @@
       "family": "Control flow and calls"
     },
     {
+      "id": "CTRL.MATCH-REGEX-CASE",
+      "title": "`case m/…/ if guard` in a match over a string searches the subject evaluated once, in case order; its named groups are variables of the guard and body; it proves no coverage",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.11",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
       "id": "CTRL.REGEX-REPLACE",
       "title": "text =~ s/…/…/ returns the string with the first or every match replaced",
       "scope": "language",

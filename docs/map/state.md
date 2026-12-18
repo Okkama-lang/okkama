@@ -16,6 +16,19 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1580 — regex cases in match (2026-12-18; 0.11)
+
+Lexer: `m/` and `m{` right after `case` lex as a regex (`scan_token`). Parser: `case_pattern` takes a `Regex` token as
+the whole pattern (only `if`, `:` or `{` may follow). Analysis: `match_body` sees a regex case (`Checker::regex_case`,
+regex.rs), names the subject for the guards (`regex_case_subject`: a name is read again, anything else goes into a
+hidden `$match{n}` local bound before the match, a non-string subject is refused) and turns each such case into a
+wildcard pattern with the guard `subject =~ m/…/ && guard` (`regex_case_guard`, through `condition` and the new
+`guard_block` of variants.rs); `g` and unnamed groups are refused there, their named groups poisoned. Nothing reaches
+lowering: IR equals the explicit guarded match (name subject: identical; call subject: same instructions, one constant
+reordered). Tests: parser, `regex_literals.rs` mistakes (every fix compiles), LSP hover/rename, `t/op/regex-case.ok`
+(20, 4 configs, compared with explicit guards), OCS `CTRL.MATCH-REGEX-CASE` (`L03.match.regex-case` + six negatives
+with controls), VS Code tokens. Docs: Book 6.1, Bible 6.11 (+ example 06-patterns) and grammar (EN/RU), agents 4.1.
+
 ## #1605 — let-else exits (2026-12-18; 0.11)
 
 `ast::StmtKind::Let.exit` (a `Return`/`Next`/`Last` statement without condition). The parser opens
