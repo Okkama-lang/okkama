@@ -1531,6 +1531,31 @@ if a {
 
 Условие должно быть `bool`. Цепочки `else if` поддерживаются.
 
+<!-- check: body pre="let found is Maybe<string> = Maybe.some(\"ada\");" -->
+```typescript okkama
+if let name = found {
+    name.length();
+} else {
+    0;
+}
+```
+
+`if let name = source { … }` выполняет блок, когда `source` — значение типа
+`Maybe<T>` — содержит значение, и связывает это значение с именем `name`. Тип
+имени — `T`: снимается ровно один слой, так что `Maybe<Maybe<int>>` даёт
+`Maybe<int>`. Присутствующие `false`, `0` и `""` тоже входят в блок. Источник
+вычисляется один раз. При `none` выполняется блок `else`, если он есть;
+`else if` и `else if let` сцепляются как обычно. Имя существует только внутри
+блока: его нет ни в источнике, ни в блоке `else`, ни после инструкции. Это тот
+же `match` с ветками `Maybe.some(name)` и `Maybe.none`, и ведёт он себя так же
+во всём (`return`, `next`, `last`, `defer`, отказы).
+
+Источник не типа `Maybe` — ошибка (`` `if let` needs a Maybe, and this is
+int ``), а обычный `if` по-прежнему принимает только `bool`; получив `Maybe`,
+он подсказывает `if let`. `if let` — инструкция с блоком: у неё нет
+компактной формы, аннотации типа и значения. Для значения — `match` или
+запасное значение (`found else "nobody"`).
+
 ### 12.4 `match`
 
 <!-- check: body decl="enum Status = (ready, failed, done, paused);" pre="let status = Status.paused;" -->

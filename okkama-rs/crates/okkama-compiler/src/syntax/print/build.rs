@@ -332,8 +332,13 @@ fn if_stmt_node(stmt: &IfStmt) -> Node {
         Some(ElseBranch::Block(block)) => Value::node(block_node(block)),
         Some(ElseBranch::If(nested)) => Value::node(if_stmt_node(nested)),
     };
-    Node::new("IfStatement", stmt.span)
-        .field("condition", Value::node(expr_node(&stmt.condition)))
+    let node = Node::new("IfStatement", stmt.span);
+    // `if let` (#1604) only: a plain `if` prints as before.
+    let node = match &stmt.binding {
+        Some(binding) => node.field("binding", name(binding)),
+        None => node,
+    };
+    node.field("condition", Value::node(expr_node(&stmt.condition)))
         .field("then", Value::node(block_node(&stmt.then_block)))
         .field("else", else_branch)
 }

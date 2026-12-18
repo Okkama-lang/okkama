@@ -307,7 +307,7 @@ successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;        
 object fields are not mutable." A local's name may be upper-case (`let X = 1;`).
 
 ```text
-if_stmt     = "if" expression block [ "else" ( if_stmt | block ) ]
+if_stmt     = "if" [ "let" BINDING "=" ] expression block [ "else" ( if_stmt | block ) ]   (* "let": the source is a Maybe *)
             | compact_if ;                          (* compact form is an expression statement *)
 compact_if  = "if" expression ":" expression "else" ":" expression ;
 ```

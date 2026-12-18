@@ -15,7 +15,7 @@ fn errors(text: &str) -> Vec<SemanticError> {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
-        source: None,
+        source: Some(&source),
     };
     match analysis::analyze(vec![module]) {
         Ok(_) => Vec::new(),
@@ -3491,5 +3491,32 @@ fn guarded_literal_parts_are_checked_like_all_others() {
     assert_eq!(
         check("let yes = true; let _m = [\"k\": 1 if yes, \"k\": 2 if !yes];"),
         ["Duplicate key in map literal: \"k\"", "Map key \"k\" first appears here"]
+    );
+}
+
+/// #1604: `if let` takes a `Maybe` and binds its value, of the exact payload type, in the block only; an
+/// ordinary `if` keeps asking for a bool and points at `if let`.
+#[test]
+fn if_let_binds_the_value_of_a_maybe_in_its_block() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let m is Maybe<int> = Maybe.some(1); if let x = m { let _y is int = x; }").is_empty());
+    assert!(check("let m is Maybe<Maybe<int>> = Maybe.some(Maybe.none); if let x = m { let _y is Maybe<int> = x; }").is_empty());
+    assert!(check("let m is Maybe<int> = Maybe.none; if let m = m { let _y is int = m; } else { let _z is Maybe<int> = m; }").is_empty());
+    assert!(check("let m is Maybe<int> = Maybe.none; if let a = m { } else if let b = m { let _y is int = b; }").is_empty());
+    assert_eq!(check("let m is Maybe<int> = Maybe.some(1); if let x = m { } let _y = x;"), ["Undefined variable \"x\""]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.some(1); if let x = m { } else { let _y = x; }"), ["Undefined variable \"x\""]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.some(1); if let x = m { let _y is string = x; }"), ["Cannot initialize variable \"_y\" of type string with int"]);
+    assert_eq!(
+        check("if let x = 5 { let _y = x; }"),
+        ["`if let` needs a Maybe, and this is int; for a bool, write `if condition { … }`, for other values use match"]
+    );
+    assert_eq!(
+        check("if let x = true { }"),
+        ["`if let` needs a Maybe, and this is bool; for a bool, write `if condition { … }`, for other values use match"]
+    );
+    assert_eq!(check("if let x = nowhere { x.go(); }"), ["Undefined variable \"nowhere\""]);
+    assert_eq!(
+        check("let m is Maybe<int> = Maybe.some(1); if m { }"),
+        ["If condition must be bool, got Maybe<int>. To run the block when it holds a value, and name the value, write: if let value = m { … }"]
     );
 }

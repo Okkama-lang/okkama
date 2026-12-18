@@ -1293,6 +1293,11 @@ impl Parser<'_> {
     /// nesting limit.
     fn if_expression(&mut self, start: Span) -> PResult<Expr> {
         self.nested(|parser| {
+            if parser.check(TokenKind::Let) {
+                return Err(parser.error_here(
+                    "`if let` is a statement, not a value; for a value, match the Maybe or write `maybe else default`.",
+                ));
+            }
             let condition = parser.expression()?;
             parser.expect_if_body()?;
             if parser.check(TokenKind::Colon) {

@@ -309,7 +309,7 @@ assigned; object fields are not mutable.» Имя локальной привя�
 прописным (`let X = 1;`).
 
 ```text
-if_stmt     = "if" expression block [ "else" ( if_stmt | block ) ]
+if_stmt     = "if" [ "let" BINDING "=" ] expression block [ "else" ( if_stmt | block ) ]   (* "let": the source is a Maybe *)
             | compact_if ;                          (* compact form is an expression statement *)
 compact_if  = "if" expression ":" expression "else" ":" expression ;
 ```

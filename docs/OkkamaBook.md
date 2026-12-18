@@ -1480,6 +1480,32 @@ if a {
 
 The condition must be `bool`. `else if` chains are supported.
 
+<!-- check: body pre="let found is Maybe<string> = Maybe.some(\"ada\");" -->
+```typescript okkama
+if let name = found {
+    name.length();
+} else {
+    0;
+}
+```
+
+`if let name = source { … }` runs its block when `source`, a `Maybe<T>`,
+holds a value, with the value bound to `name`. The name has the type `T`:
+exactly one layer is unwrapped, so a `Maybe<Maybe<int>>` gives a
+`Maybe<int>`. Present `false`, `0` and `""` all enter the block. The source is
+evaluated once. On `none` the `else` block runs, if there is one; `else if`
+and `else if let` chain as usual. The name exists only inside the block: not
+in the source, not in the `else` block and not after the statement. The
+statement is the `match` with the cases `Maybe.some(name)` and `Maybe.none`,
+and behaves like it in every respect (`return`, `next`, `last`, `defer`,
+failures).
+
+A source that is not a `Maybe` is an error (`` `if let` needs a Maybe, and
+this is int ``), and an ordinary `if` still takes only a `bool`; given a
+`Maybe` it points at `if let`. `if let` is a statement with a block: it has
+no compact form, no type annotation and no value. For a value, use `match` or
+a fallback (`found else "nobody"`).
+
 ### 12.4 `match`
 
 <!-- check: body decl="enum Status = (ready, failed, done, paused);" pre="let status = Status.paused;" -->

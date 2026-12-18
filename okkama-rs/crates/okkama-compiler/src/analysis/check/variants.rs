@@ -181,6 +181,98 @@ impl Checker<'_, '_> {
         )
     }
 
+    /// `if let name = source { … } else { … }` (#1604): sugar for the match
+    /// `case Maybe.some(name) { … } case Maybe.none { … }`, built from the
+    /// same arms, so binding, scope and coverage follow the match. The source
+    /// is evaluated once; its type must be a `Maybe`.
+    pub(super) fn if_let(
+        &mut self,
+        stmt: &ast::IfStmt,
+        name: &ast::Name,
+        want: bool,
+        expected: Expected<'_>,
+    ) -> Expr {
+        let source = Self::consume(self.value(&stmt.condition, Expected::Free));
+        let ty = Self::ty_of(&source).taken();
+        let span = stmt.span;
+        let at = stmt.condition.span;
+        let pattern = |case: &str, args: Vec<ast::Argument>| {
+            let receiver = ast::Expr { kind: ast::ExprKind::Name(ast::Name { text: "Maybe".into(), span: at }), span: at };
+            let callee = ast::Expr {
+                kind: ast::ExprKind::Get { object: Box::new(receiver), name: ast::Name { text: case.into(), span: at } },
+                span: at,
+            };
+            if args.is_empty() {
+                callee
+            } else {
+                ast::Expr { kind: ast::ExprKind::Call { callee: Box::new(callee), args }, span: at }
+            }
+        };
+        let otherwise = match &stmt.else_branch {
+            None => ast::Block { stmts: Vec::new(), span: stmt.then_block.span },
+            Some(ast::ElseBranch::Block(block)) => block.clone(),
+            Some(ast::ElseBranch::If(nested)) => ast::Block {
+                stmts: vec![ast::Stmt { kind: ast::StmtKind::If((**nested).clone()), span: nested.span }],
+                span: nested.span,
+            },
+        };
+        match ty {
+            Ty::Variant(id, args) if id == EnumId(0) => {
+                let bound = ast::Argument {
+                    name: None,
+                    value: ast::Expr { kind: ast::ExprKind::Name(name.clone()), span: name.span },
+                    span: name.span,
+                    shorthand: false,
+                };
+                let body = ast::MatchBody {
+                    subject: stmt.condition.clone(),
+                    cases: vec![
+                        ast::MatchCase {
+                            patterns: vec![pattern("some", vec![bound])],
+                            guard: None,
+                            body: stmt.then_block.clone(),
+                            compact: false,
+                            span: name.span.to(stmt.then_block.span),
+                        },
+                        ast::MatchCase {
+                            patterns: vec![pattern("none", Vec::new())],
+                            guard: None,
+                            body: otherwise,
+                            compact: false,
+                            span: at,
+                        },
+                    ],
+                    else_block: None,
+                    else_compact: false,
+                    else_case: false,
+                    else_keyword: span,
+                    span,
+                };
+                self.variant_match(&body, source, id, args, want, expected, span)
+            }
+            other => {
+                if !other.is_error() {
+                    let found = self.type_name(&other);
+                    self.error(
+                        at,
+                        format!("`if let` needs a Maybe, and this is {found}; for a bool, write `if condition {{ … }}`, for other values use match"),
+                    );
+                }
+                // The blocks are still checked, the name standing for an unknown value.
+                self.push_scope();
+                self.declare(name, Ty::Error, false);
+                let then_value = self.block(&stmt.then_block, want, expected);
+                self.pop_scope();
+                let else_value = self.block(&otherwise, want, expected);
+                let stmts = [source, then_value, else_value]
+                    .into_iter()
+                    .map(|value| Stmt { span: value.span, kind: StmtKind::Expr(value) })
+                    .collect();
+                Self::unit(ExprKind::Block(Block { stmts, span }), span)
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn variant_match(
         &mut self,

@@ -4210,6 +4210,13 @@ require(4) gave none
    `Maybe.none`, если он бросил любую ошибку. Его пара `try!` утверждает, что
    вызов не может отказать, и превращает брошенную ошибку в панику.
 
+Когда важен только случай со значением, `if let` — короткая форма такого
+`match`: `if let name = users.find(1) { out.writeln("hello, " + name); }`
+выполняет блок со значением, связанным с `name`, и ничего не делает при
+`none`; случай `none` берёт на себя блок `else`. Источник вычисляется один
+раз, снимается ровно один слой, а имя существует только внутри блока. Это
+инструкция, а не значение: значение по-прежнему дают `else` или `match`.
+
 Обратите внимание, чего в списке *нет*: способа достать значение, не решив.
 Нет `.get()`, который бросает, нет `!`, который утверждает, нет неявного
 разворачивания при присваивании. Каждый выход из `Maybe` называет, что
@@ -26802,9 +26809,8 @@ main() is int {
         Ticket(title: "wifi", status: Status.open)
     ];
     for queue -> ticket {
-        match ticket.line() {
-            case Maybe.some(text) { out.writeln(text); }
-            case Maybe.none { }
+        if let text = ticket.line() {
+            out.writeln(text);
         }
     }
     0;
@@ -27908,7 +27914,7 @@ assigned; object fields are not mutable.» Имя локальной привя�
 прописным (`let X = 1;`).
 
 ```text
-if_stmt     = "if" expression block [ "else" ( if_stmt | block ) ]
+if_stmt     = "if" [ "let" BINDING "=" ] expression block [ "else" ( if_stmt | block ) ]   (* "let": the source is a Maybe *)
             | compact_if ;                          (* compact form is an expression statement *)
 compact_if  = "if" expression ":" expression "else" ":" expression ;
 ```

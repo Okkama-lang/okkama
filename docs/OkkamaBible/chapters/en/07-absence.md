@@ -81,6 +81,13 @@ with absence: fallbacks, matching, nesting and conversion from errors.
    error. Its counterpart `try!` asserts that a call cannot fail and turns a
    thrown error into a panic.
 
+When only the present case matters, `if let` is the short form of that
+`match`: `if let name = users.find(1) { out.writeln("hello, " + name); }` runs
+the block with the value bound to `name` and does nothing on `none`; an
+`else` block takes the `none` case. The source is evaluated once, exactly one
+layer is unwrapped, and the name exists only inside the block. It is a
+statement, not a value: a value still comes from `else` or `match`.
+
 Notice what is *not* in the list: a way to take the value out without
 deciding. There is no `.get()` that throws, no `!` that asserts, no implicit
 unwrapping at an assignment. Every exit from a `Maybe` names what happens in

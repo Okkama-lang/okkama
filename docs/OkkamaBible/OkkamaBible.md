@@ -4163,6 +4163,13 @@ require(4) gave none
    error. Its counterpart `try!` asserts that a call cannot fail and turns a
    thrown error into a panic.
 
+When only the present case matters, `if let` is the short form of that
+`match`: `if let name = users.find(1) { out.writeln("hello, " + name); }` runs
+the block with the value bound to `name` and does nothing on `none`; an
+`else` block takes the `none` case. The source is evaluated once, exactly one
+layer is unwrapped, and the name exists only inside the block. It is a
+statement, not a value: a value still comes from `else` or `match`.
+
 Notice what is *not* in the list: a way to take the value out without
 deciding. There is no `.get()` that throws, no `!` that asserts, no implicit
 unwrapping at an assignment. Every exit from a `Maybe` names what happens in
@@ -26561,9 +26568,8 @@ main() is int {
         Ticket(title: "wifi", status: Status.open)
     ];
     for queue -> ticket {
-        match ticket.line() {
-            case Maybe.some(text) { out.writeln(text); }
-            case Maybe.none { }
+        if let text = ticket.line() {
+            out.writeln(text);
         }
     }
     0;
@@ -27652,7 +27658,7 @@ successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;        
 object fields are not mutable." A local's name may be upper-case (`let X = 1;`).
 
 ```text
-if_stmt     = "if" expression block [ "else" ( if_stmt | block ) ]
+if_stmt     = "if" [ "let" BINDING "=" ] expression block [ "else" ( if_stmt | block ) ]   (* "let": the source is a Maybe *)
             | compact_if ;                          (* compact form is an expression statement *)
 compact_if  = "if" expression ":" expression "else" ":" expression ;
 ```

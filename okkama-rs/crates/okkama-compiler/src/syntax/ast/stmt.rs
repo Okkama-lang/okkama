@@ -109,6 +109,9 @@ pub enum ConfirmFallback {
 /// `if cond { } else if ... else { }` in statement position.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfStmt {
+    /// `if let name = source { … }` (#1604): `condition` is the source, a
+    /// `Maybe<T>`; the block runs on `some` with the payload bound to `name`.
+    pub binding: Option<Name>,
     pub condition: Expr,
     pub then_block: Block,
     pub else_branch: Option<ElseBranch>,

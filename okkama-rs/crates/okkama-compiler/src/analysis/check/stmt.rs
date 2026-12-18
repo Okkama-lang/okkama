@@ -132,6 +132,7 @@ impl Checker<'_, '_> {
                         guarded = ast::Block {
                             stmts: vec![ast::Stmt {
                                 kind: ast::StmtKind::If(ast::IfStmt {
+                                    binding: None,
                                     condition: guard.clone(),
                                     then_block: body.clone(),
                                     else_branch: None,
@@ -814,6 +815,9 @@ impl Checker<'_, '_> {
         want: bool,
         expected: Expected<'_>,
     ) -> Expr {
+        if let Some(name) = &stmt.binding {
+            return self.if_let(stmt, name, want, expected);
+        }
         let else_part = match &stmt.else_branch {
             None => None,
             Some(ast::ElseBranch::Block(block)) => Some(ElsePart::Block(block)),
