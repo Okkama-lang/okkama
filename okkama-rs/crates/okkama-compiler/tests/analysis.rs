@@ -3630,14 +3630,19 @@ fn interval_patterns_are_checked_against_the_domain() {
         ("match c { case 'a'..byte(9): 1; else { 0; } };", "Interval bound byte(9) is byte, and the match is on char; both bounds have the subject's type"),
         ("match b { case byte(300)..: 1; else { 0; } };", "Interval bound: Cannot convert int value 300 to byte: expected 0..255"),
         ("match s { case \"a\"..: 1; else { 0; } };", "An interval pattern matches an int, a char or a byte, and the subject is string; use a guard: `case _ if …`"),
-        ("match n { case 0..50: 1; case 50..100: 2; case 0..100: 3; else { 0; } };", "Unreachable case: earlier cases already cover 0..100"),
-        ("match n { case 200..300: 1; case 204: 2; else { 0; } };", "Unreachable case: earlier cases already cover 204"),
+        ("match n { case 0..50: 1; case 50..100: 2; case 0..100: 3; else { 0; } };", "Unreachable case: earlier cases already cover 0..100 (0..50, 50..100)"),
+        ("match n { case 200..300: 1; case 204: 2; else { 0; } };", "Unreachable case: earlier cases already cover 204 (200..300)"),
         ("match b { case byte(0)..: 1; else { 0; } };", "Unreachable else: the cases already cover every value"),
         ("let x = match n { case ..0: -1; case 1..: 1; };", "match over int does not cover 0, so it has no value here; add the cases or an `else` branch"),
         ("let x = match b { case ..byte(127): 1; case byte(128)..: 2; };", "match over byte does not cover byte(127), so it has no value here; add the cases or an `else` branch"),
     ] {
         assert_eq!(program(arms), [expected], "{arms}");
     }
+    // A byte field takes `byte(…)` literals beside intervals, and together they cover it.
+    assert_eq!(
+        messages("enum Packet = (data(value is byte)); object K { K() {} f(p is Packet) is int { match p { case Packet.data(byte(0)): 0; case Packet.data(byte(1)..): 1; }; } } main() is int { 0; }"),
+        Vec::<String>::new()
+    );
     // A partial overlap and a literal before its interval are legal; a guarded interval covers nothing.
     assert_eq!(program("match n { case 0..100: 1; case 50..150: 2; case 204: 3; case 200..300: 4; else { 0; } };"), Vec::<String>::new());
     assert_eq!(program("let x = match n { case ..0 if limit > 0: -1; case ..0: -2; case 0..: 1; };"), Vec::<String>::new());

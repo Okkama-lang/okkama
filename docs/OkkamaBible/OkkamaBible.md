@@ -27825,6 +27825,8 @@ interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expressio
   one bound exist only in a case pattern. A bare `..` is refused: "An interval
   needs at least one bound: `..b`, `..=b` or `a..`; for any value write `_`."
   So is `a..=` without its last value, and so is a chain such as `1..2..3`.
+  An `if` right after `a..` starts the guard, so an `if` expression as the
+  upper bound of a range value is written in parentheses: `case 0..(if c: 5 else: 9):`.
   Over a subject of any other type a closed range is a range value, compared
   with `==`.
 

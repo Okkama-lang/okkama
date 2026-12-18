@@ -554,6 +554,14 @@ impl Checker<'_, '_> {
                 self.error(span, "Expected a binding or _ in variant pattern");
                 return pat(PatKind::Error);
             }
+            // #1603: in an int, char or byte field a conversion such as `byte(0)`, or an operator over constants,
+            // is a constant; `Enum.case(…)` still goes to the variant check and its message.
+            ast::ExprKind::Call { callee, .. } | ast::ExprKind::Binary { left: callee, .. }
+                if matches!(callee.kind, ast::ExprKind::Name(_) | ast::ExprKind::Literal(_))
+                    && (Variants { reg: self.reg }).domain(ty).is_some() =>
+            {
+                return self.literal_pattern(pattern, span, field, ty);
+            }
             ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
             ast::ExprKind::Get { .. } | ast::ExprKind::ImpliedCase(_) => (inner, &[][..]),
             _ => {
@@ -670,10 +678,18 @@ impl Checker<'_, '_> {
             self.error(span, "Float patterns are not supported; compare in the case body");
             return pat(PatKind::Error);
         }
-        let value = self.value(pattern, Expected::Required(ty));
+        let mut value = self.value(pattern, Expected::Required(ty));
         let found = Self::ty_of(&value);
         if ty.is_error() || found.is_error() {
             return pat(PatKind::Error);
+        }
+        // #1603: a constant int, char or byte (`byte(0)`, `ns.LIMIT`) is its value, beside intervals.
+        if (Variants { reg: self.reg }).domain(ty).is_some()
+            && found.taken() == *ty
+            && !matches!(value.kind, ExprKind::Constant(_))
+            && let Ok(constant) = super::consts::constant_scalar(self.reg, &value)
+        {
+            value = Self::typed(ExprKind::Constant(constant), ty.clone(), value.span);
         }
         match &value.kind {
             ExprKind::Constant(Constant::Float(_)) => {
@@ -1155,7 +1171,19 @@ impl Checker<'_, '_> {
         };
         for &row in &report.redundant {
             if !opaque[row] {
-                let message = self.redundant_message(&rows, &guarded, row, pats[row]);
+                let mut message = self.redundant_message(&rows, &guarded, row, pats[row]);
+                // #1603: an interval or a literal names the earlier cases that cover it.
+                if matches!(rows[row], Pattern::Range { .. } | Pattern::Lit { .. }) && message.starts_with("Unreachable") {
+                    let covering: Vec<String> = (0..row)
+                        .filter(|&earlier| {
+                            !guarded[earlier] && !report.redundant.contains(&earlier) && patterns::overlap(&rows[earlier], &rows[row])
+                        })
+                        .map(|earlier| self.typed_pat_text(pats[earlier]))
+                        .collect();
+                    if !covering.is_empty() {
+                        message.push_str(&format!(" ({})", covering.join(", ")));
+                    }
+                }
                 self.error(pats[row].span, message);
             }
         }
@@ -1592,6 +1620,6 @@ fn constant_text(constant: &Constant) -> String {
         Constant::Str(text) => format!("{text:?}"),
         Constant::Char(ch) => format!("{ch:?}"),
         Constant::Bool(value) => value.to_string(),
-        Constant::Byte(value) => value.to_string(),
+        Constant::Byte(value) => format!("byte({value})"),
     }
 }

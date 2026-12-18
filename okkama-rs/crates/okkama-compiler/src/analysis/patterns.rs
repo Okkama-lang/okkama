@@ -152,6 +152,21 @@ pub fn empty_in(domain: Domain, lo: &Bound, hi: &Bound) -> bool {
     })
 }
 
+/// Do two patterns of a domain column share a value (#1603)? A wildcard shares every value; cases are not intervals.
+pub fn overlap(left: &Pattern, right: &Pattern) -> bool {
+    if matches!(left, Pattern::Wild) || matches!(right, Pattern::Wild) {
+        return true;
+    }
+    let (Some((a_lo, a_hi)), Some((b_lo, b_hi))) = (interval(left), interval(right)) else {
+        return false;
+    };
+    let below = |lo: &Bound, hi: &Bound| match (lo, hi) {
+        (Some(lo), Some(hi)) => !less(hi, lo),
+        _ => true,
+    };
+    below(&a_lo, &b_hi) && below(&b_lo, &a_hi)
+}
+
 /// Does every piece lie in one of `heads`?
 fn covers(pieces: &[(Bound, Bound)], heads: &[(Bound, Bound)]) -> bool {
     pieces.iter().all(|piece| heads.iter().any(|head| holds(head, piece)))

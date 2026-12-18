@@ -12,6 +12,10 @@ range is an interval only over an int, char or byte subject, elsewhere it keeps 
 pattern; a bound is evaluated by the module `const` evaluator, so whatever a `const` may hold is a bound; constant
 scalar value patterns are folded as well, so `case byte(127)` counts toward coverage beside intervals; the missing
 value is named only for matches with intervals, the older "cannot cover every value" stays for plain literal matches.
+After Codex's review: an `if` right after `a..` in a case pattern starts the guard, so an `if` expression as the
+upper bound of a range value needs parentheses (a range subject with such a bound is the only form that changed);
+`byte(0)` and other constant scalars are accepted in payload fields; an unreachable interval or literal names the
+earlier unguarded cases that overlap it, in the message (diagnostics carry no related spans).
 
 ## A spread in an array literal adds elements as they are (#1600, 2026-12-18)
 

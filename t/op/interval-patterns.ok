@@ -21,6 +21,8 @@ enum Response = (status(code is int), text(body is string));
 
 enum Reading = (level(value is int), sensor(id is int, value is int));
 
+enum Packet = (data(value is byte));
+
 object Probe {
     has reads is Atomic<int>;
     has guards is Atomic<int>;
@@ -240,6 +242,14 @@ object Probe {
         };
     }
 
+    packet(p is Packet) is int {
+        match p {
+            case Packet.data(byte(0)): 0;
+            case Packet.data(byte(1)..SMALL): 1;
+            case Packet.data(SMALL..=byte(255)): 2;
+        };
+    }
+
     statement(n is int) is int {
         let seen = Atomic(0);
         match n {
@@ -265,7 +275,7 @@ object Probe {
 }
 
 main() is int {
-    let t = Tap(59);
+    let t = Tap(62);
     let p = Probe();
     t = t.is(p.sign(-5), -1, "..0 holds the negatives");
     t = t.is(p.sign(0), 0, "the literal between the intervals");
@@ -383,6 +393,13 @@ main() is int {
         "negative,negative,low sensor,sensor,level",
         "intervals across payload fields"
     );
+    t = t.is(p.packet(Packet.data(byte(0))), 0, "a byte literal in a payload beside intervals");
+    t = t.is(
+        p.packet(Packet.data(byte(15))),
+        1,
+        "a byte interval in a payload ends before its bound"
+    );
+    t = t.is(p.packet(Packet.data(byte(255))), 2, "byte literals and intervals cover the field");
     t = t.is(p.statement(3), 1, "a statement match may leave values out");
     t = t.is(p.statement(0), 0, "no arm runs for a value left out");
     t = t.is(p.range(1, 3), "one to three", "a range subject keeps its equality");
