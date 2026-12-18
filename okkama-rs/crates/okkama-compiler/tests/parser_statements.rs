@@ -139,6 +139,24 @@ fn a_case_shorthand_stands_only_in_match_patterns() {
     assert_eq!(formatted, text);
 }
 
+/// #1580: right after `case`, `m/…/` and `m{…}` are a regex, the whole pattern of the case, before its guard and
+/// body; a name `m` divided there takes a space, and a regex anywhere else in a pattern list is not one.
+#[test]
+fn a_regex_case_is_the_whole_pattern_of_its_case() {
+    assert_eq!(
+        body_sexpr(r#"match s { case "": 0; case m/^\s*#/: 1; case m{^/u/(?<id>\d+)$} if id != "0" { 2; } case m/a\/b/i: 3; case m / 2: 4; }"#),
+        r#"(MatchStatement subject=s cases=[(MatchCase patterns=[""] body={0}) (MatchCase patterns=[(RegexLiteral command=m pattern="^\\s*#" replacement=_ flags="")] body={1}) (MatchCase patterns=[(RegexLiteral command=m pattern="^/u/(?<id>\\d+)$" replacement=_ flags="")] guard=(!= id "0") body={2}) (MatchCase patterns=[(RegexLiteral command=m pattern="a\\/b" replacement=_ flags="i")] body={3}) (MatchCase patterns=[(/ m 2)] body={4})] else=_)"#
+    );
+    let refused = "A regex case is the whole pattern of its case: `case m/…/ { … }`, with an optional guard `if …`. For another pattern, write another case.";
+    for body in [r#"match s { case m/a/, "b": 1; }"#, "match s { case m/a/ + 1: 1; }", "match s { case m/a/ -> 1; }"] {
+        assert_rejects(&wrap(body), refused);
+    }
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let s = \"a\";\n    match s {\n        case m/^\\s*#/: 1;\n        case m{^/u/(?<id>\\d+)$} if id != \"0\": 2;\n        case m/a\\/b/ix: 3;\n        case _: 4;\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("regex-case.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+}
+
 /// #1605: `let x = source else return|next|last` ends a whole let; the source is bare, the exit a statement.
 #[test]
 fn a_let_may_end_with_an_exit() {

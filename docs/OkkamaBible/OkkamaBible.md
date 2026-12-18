@@ -3891,6 +3891,16 @@ main() is int {
         out.writeln("November " + year);
     }
 
+    // A match case may be a regex: tried in order, its groups named in the guard and the body.
+    for ["/users/42", "/users/0", "/health"] -> path {
+        let page = match path {
+            case "/health": "health";
+            case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+            case _: "not found";
+        };
+        out.writeln(path + " -> " + page);
+    }
+
     // s/…/…/ gives a new string.
     out.writeln(log =~ s/(\d{4})-(\d\d)-(\d\d)/$3.$2.$1/g);
 
@@ -3918,6 +3928,9 @@ rollback on day 14
 deploy on day 16
 first rollback: 2026-11-14
 November 2026
+/users/42 -> user 42
+/users/0 -> not found
+/health -> health
 03.11.2026 deploy; 14.11.2026 rollback; 16.11.2026 deploy
 nested quantifiers: false
 InvalidRegex.located(13, "invalid regex expression")
@@ -3929,10 +3942,20 @@ InvalidRegex.located(13, "invalid regex expression")
   matched is handled where it arises. With named groups it is a `bool`, and
   the names become variables.
 - **A group is visible only where the match is certain:** in the branch of
-  the `if`, to the right of the match in `&&`, after `confirm`. There is no
+  the `if`, to the right of the match in `&&`, after `confirm`, in the guard
+  and the body of a regex case. There is no
   `$1` that keeps its value from some earlier match, the oldest trap of
   Perl's regexes. A group that may take no part in a match,
   `(?<rest>.*)?`, is a `Maybe<string>`.
+- **A match case may be a regex.** In a `match` over a string,
+  `case m{^/users/(?<id>\d+)$} if id != "0": …` is tried in order with the
+  other cases. The subject, evaluated once, is searched as `=~` searches:
+  `m/world/` finds `"hello world"`, and a whole-text match writes its
+  anchors, `m/^world$/`. A hit binds the named groups for the guard and the
+  body; a false guard goes on to the next case, with no second search. The
+  regex is the whole pattern of its case, binds named groups only and takes
+  no `g`. It proves no coverage, even `m/.*/`, so a match that gives a value
+  still ends with `case _`.
 - **Substitution returns a new string**, as every action of an immutable
   string does. `$1`, `${name}` and `$0` stand for groups in the replacement
   only, and a group that the pattern does not have is a compile-time error.
@@ -27482,7 +27505,7 @@ ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
 REGEX      = "qr" DELIMITED { FLAG } ;                   (* a Regex value *)
-MATCH      = "m" DELIMITED { FLAG } ;                    (* only after =~ or !~ *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* only after =~ or !~, or right after "case" *)
 SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
                  | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* only after =~ *)
 DELIMITED  = "/" PATTERN "/"                            (* a / inside is \/; line breaks only with the flag x *)
@@ -27700,7 +27723,7 @@ branch needs parentheses: `if c: (x else y) else: z`.
 
 ```text
 match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
-match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
 pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)

@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+main() is int {
+    let line = "a";
+    let n = 5;
+    let _k = match string(n) { case m/5/: 1; case _: 2; };
+    0;
+}

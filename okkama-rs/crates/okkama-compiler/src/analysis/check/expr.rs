@@ -1125,6 +1125,15 @@ impl Checker<'_, '_> {
     ) -> Expr {
         let subject = Self::consume(self.value(&body.subject, Expected::Free));
         let subject_ty = Self::ty_of(&subject).taken();
+        // #1580: `case m/…/ if guard` is `case _ if subject =~ m/…/ && guard` over the evaluated subject.
+        let (bound_subject, subject, regex_subject) = if body.cases.iter().any(|case| Self::regex_case(case).is_some()) {
+            match self.regex_case_subject(&body.subject, subject) {
+                Some((bound, subject, name)) => (bound, subject, Some(name)),
+                None => return Self::poisoned(body.subject.span),
+            }
+        } else {
+            (None, subject, None)
+        };
         if let Ty::Variant(id, args) = &subject_ty {
             return self.variant_match(body, subject, *id, args.clone(), want, expected, span);
         }
@@ -1137,7 +1146,11 @@ impl Checker<'_, '_> {
             self.push_scope();
             let mut patterns = Vec::new();
             let mut poisoned = Vec::new();
-            for pattern in &case.patterns {
+            let regex = regex_subject.as_ref().and_then(|name| Self::regex_case(case).map(|literal| (literal, name)));
+            if regex.is_some() {
+                patterns.push(Pat { span: case.patterns[0].span, ty: subject_ty.clone(), kind: PatKind::Wild });
+            }
+            for pattern in case.patterns.iter().filter(|_| regex.is_none()) {
                 // #1438: a role is never taken apart by a variant pattern.
                 if self.role_variant_pattern(pattern, &subject_ty, &mut poisoned) {
                     refused = true;
@@ -1183,7 +1196,10 @@ impl Checker<'_, '_> {
                     kind: PatKind::Value(value),
                 });
             }
-            let guard = case.guard.as_ref().map(|condition| self.case_guard(condition, &poisoned));
+            let guard = match regex {
+                Some((literal, name)) => Some(self.regex_case_guard(literal, &case.patterns[0], name, case.guard.as_ref(), &mut poisoned)),
+                None => case.guard.as_ref().map(|condition| self.case_guard(condition, &poisoned)),
+            };
             let out = self.block(&case.body, want, expected);
             arms.push(out.clone());
             let mut body = self.block_of(out);
@@ -1217,7 +1233,7 @@ impl Checker<'_, '_> {
             self.join(&refs, want, span)
         };
         let else_block = else_value.map(|value| self.block_of(value));
-        Expr {
+        let matched = Expr {
             kind: ExprKind::Match(Box::new(Match {
                 subject,
                 arms: cases,
@@ -1228,6 +1244,14 @@ impl Checker<'_, '_> {
             ty,
             diverges,
             span,
+        };
+        match bound_subject {
+            Some(bound) => {
+                let (ty, diverges) = (matched.ty.clone(), matched.diverges);
+                let stmts = vec![bound, Stmt { kind: StmtKind::Expr(matched), span }];
+                Expr { kind: ExprKind::Block(crate::analysis::thir::Block { stmts, span }), ty, diverges, span }
+            }
+            None => matched,
         }
     }
 

@@ -1128,11 +1128,47 @@ only group are `(?:…)`.
 
 **A group is a variable where its match is certain:** in the branch of the
 `if`, to the right of the match in `&&`, after `confirm … else …`, in the
-statement before a postfix `if`, in the body of a guarded `case`. It is not
+statement before a postfix `if`, in the body of a guarded `case`, in the guard
+and body of a regex case. It is not
 visible in `else`, under `||` or `!`, or after the `if`. It is a `string` when
 every match has the group and a `Maybe<string>` when it may be missing
 (`(?<n>a)?`, `(?<x>a)|(?<y>b)`). Its name must be free: a variable with that
 name in scope is an error.
+
+**A regex case** (#1580): in a `match` over a string, `case m/…/ [if guard]`
+is `case _ if subject =~ m/…/ && guard` on the subject evaluated once. The
+search is that of `=~` (no anchors added); cases are tried in order; on a hit
+the named groups are variables of the guard and the body; a false guard goes on
+to the next case with no second search. The regex stands alone in its case,
+binds named groups only (an unnamed group is an error; group with `(?:…)`),
+takes any flag but `g`, and proves no coverage: a valued match still needs
+`case _`. A non-string subject is an error. After `case`, `m/` and `m{` always
+start a regex (`case m / 2` divides).
+
+```typescript okkama,run
+module routes;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    for ["/users/42", "/users/0", "ab", "/health"] -> path {
+        let page = match path {
+            case "/health": "health";
+            case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+            case m/(?<c>.)/ if c == "b": "starts with b";
+            case _: "not found";
+        };
+        Stdout().writeln(path, " ", page);
+    }
+    0;
+}
+```
+```output
+/users/42 user 42
+/users/0 not found
+ab not found
+/health health
+```
 
 **Substitution** returns a new string; the old one stays. Without `g` it
 replaces the first match. In the replacement `$1` and `${name}` are groups
@@ -1952,7 +1988,7 @@ primary     = literal | "qr/…/" | NAME | "self" | "(" expression ")"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;
 if          = "if" expression block [ "else" ( if | block ) ]
             | "if" expression ":" expression "else" ":" expression ;
-match       = "match" expression "{" { "case" ( "_" [ "if" expression ] | expression { "," expression } [ "if" expression ] )   (* in these patterns "." name is a case, #1607 *)
+match       = "match" expression "{" { "case" ( "_" [ "if" expression ] | expression { "," expression } [ "if" expression ] | MATCH [ "if" expression ] )   (* in these patterns "." name is a case, #1607; MATCH: m/…/ over a string, #1580 *)
                 ( block | ":" [ "throw" ] expression ";" ) | "else" block } "}" ;
 try         = "try" block catch { catch } ;                   (* at least one catch *)
 catch       = "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block ;

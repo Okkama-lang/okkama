@@ -1,0 +1,346 @@
+module t v1.0.0;
+
+// t/op: regex cases in a match over a string (#1580). `case m/P/ if guard` is `case _ if subject =~ m/P/ &&
+// guard` over the subject evaluated once: the same search as `=~` (no anchors added), the cases tried in order,
+// one search per tried case, the guard only after a hit and with the groups of that hit, a false guard going on
+// to the next case, and no proof of coverage. Each answer is compared with the explicit guarded match.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (now);
+
+// Counts what runs: the subject, the guards, a throwing guard.
+object Probe {
+    has subjects is Atomic<int>;
+    has guards is Atomic<string>;
+
+    Probe() {
+        subjects = Atomic(0);
+        guards = Atomic("");
+    }
+
+    subject(text is string) is string {
+        subjects.replace(subjects.value() + 1);
+        text;
+    }
+
+    pass(name is string, verdict is bool) is bool {
+        guards.replace(guards.value() + name + ";");
+        verdict;
+    }
+
+    crack() is bool {
+        throw Stop.now;
+    }
+
+    subjects() is int {
+        subjects.value();
+    }
+
+    guards() is string {
+        guards.value();
+    }
+}
+
+object Lines {
+    Lines();
+
+    // The owner's examples.
+    route(path is string) is string {
+        match path {
+            case "/health" {
+                "health";
+            }
+            case m{^/users/(?<id>\d+)$} if id != "0" {
+                "user " + id;
+            }
+            case m{^/articles/(?<slug>[\w-]+)$} {
+                "article " + slug;
+            }
+            case _ {
+                "not found";
+            }
+        }
+    }
+
+    route_explicit(path is string) is string {
+        match path {
+            case "/health" {
+                "health";
+            }
+            case _ if path =~ m{^/users/(?<id>\d+)$} && id != "0" {
+                "user " + id;
+            }
+            case _ if path =~ m{^/articles/(?<slug>[\w-]+)$} {
+                "article " + slug;
+            }
+            case _ {
+                "not found";
+            }
+        }
+    }
+
+    kind(line is string) is string {
+        match line {
+            case "": "empty";
+            case m/^\s*#/: "comment";
+            case m/^\[.+\]$/: "section";
+            case m/^\w+\s*=/: "assignment";
+            case _: "unknown";
+        }
+    }
+
+    kind_explicit(line is string) is string {
+        match line {
+            case "": "empty";
+            case _ if line =~ m/^\s*#/: "comment";
+            case _ if line =~ m/^\[.+\]$/: "section";
+            case _ if line =~ m/^\w+\s*=/: "assignment";
+            case _: "unknown";
+        }
+    }
+
+    // Search, anchors, zero width, Unicode, alternatives and every flag.
+    shape(text is string) is string {
+        match text {
+            case m/^world$/: "exactly world";
+            case m/world/: "has world";
+            case m/^\p{Lu}\p{Ll}+$/: "capitalised";
+            case m/^(?:cat|dog)s?$/: "pet";
+            case m/^b$/m: "a line b";
+            case m/a.b/s: "a any b";
+            case m/^HELLO/i: "hello";
+            case m/^ \d+ \s* - \s* \d+ $/x: "range";
+            case m/^\w+$/a: "ascii word";
+            case m/^x.y$/is: "x any y";
+            case m/^$/: "empty";
+            case _: "other";
+        }
+    }
+
+    shape_explicit(text is string) is string {
+        match text {
+            case _ if text =~ m/^world$/: "exactly world";
+            case _ if text =~ m/world/: "has world";
+            case _ if text =~ m/^\p{Lu}\p{Ll}+$/: "capitalised";
+            case _ if text =~ m/^(?:cat|dog)s?$/: "pet";
+            case _ if text =~ m/^b$/m: "a line b";
+            case _ if text =~ m/a.b/s: "a any b";
+            case _ if text =~ m/^HELLO/i: "hello";
+            case _ if text =~ m/^ \d+ \s* - \s* \d+ $/x: "range";
+            case _ if text =~ m/^\w+$/a: "ascii word";
+            case _ if text =~ m/^x.y$/is: "x any y";
+            case _ if text =~ m/^$/: "empty";
+            case _: "other";
+        }
+    }
+
+    // Required and optional groups; a name repeated in sibling cases.
+    pair(text is string) is string {
+        match text {
+            case m/^(?<name>\w+)(?:=(?<value>.*))?$/: name + " " + ((value else "absent") + "|");
+            case m/^(?<name>-+)$/: "dashes " + name.length().string();
+            case _: "no";
+        }
+    }
+
+    pair_explicit(text is string) is string {
+        match text {
+            case _ if text =~ m/^(?<name>\w+)(?:=(?<value>.*))?$/: name + " " +
+                ((value else "absent") + "|");
+            case _ if text =~ m/^(?<name>-+)$/: "dashes " + name.length().string();
+            case _: "no";
+        }
+    }
+
+    // The first hit decides the group; a false guard goes on, with no second search in the same case.
+    first(text is string) is string {
+        match text {
+            case m/(?<c>.)/ if c == "b": "b first";
+            case _: "fallback";
+        }
+    }
+
+    // A slash escaped inside slashes, and a slash inside braces.
+    paths(text is string) is string {
+        match text {
+            case m/^a\/b$/: "slashes";
+            case m{^c/d$}: "braces";
+            case _: "neither";
+        }
+    }
+}
+
+main() is int {
+    let t = Tap(20);
+    let lines = Lines();
+
+    let paths = ["/health", "/users/42", "/users/0", "/articles/a-b", "/articles/", "/x", ""];
+    t = t.is(
+        paths.map() -> p {
+            lines.route(p);
+        }.join(","),
+        "health,user 42,not found,article a-b,not found,not found,not found",
+        "the routing example: literal, guarded regex, regex and fallback"
+    );
+    t = t.is(
+        paths.map() -> p {
+            lines.route(p);
+        }.join(","),
+        paths.map() -> p {
+            lines.route_explicit(p);
+        }.join(","),
+        "routing equals the explicit guarded match"
+    );
+    let configs = ["", "  # note", "[main]", "port = 80", "port", "[", "#"];
+    t = t.is(
+        configs.map() -> l {
+            lines.kind(l);
+        }.join(","),
+        "empty,comment,section,assignment,unknown,unknown,comment",
+        "the config example in compact cases"
+    );
+    t = t.is(
+        configs.map() -> l {
+            lines.kind(l);
+        }.join(","),
+        configs.map() -> l {
+            lines.kind_explicit(l);
+        }.join(","),
+        "compact cases equal the explicit guarded match"
+    );
+
+    let shapes = [
+        "world",
+        "hello world",
+        "Émile",
+        "cats",
+        "dog",
+        "a\nb",
+        "a\nb!",
+        "hello there",
+        "HeLLo",
+        "3 - 4",
+        "abc",
+        "émile",
+        "X\nY",
+        "",
+        "?"
+    ];
+    t = t.is(
+        shapes.map() -> s {
+            lines.shape(s);
+        }.join(","),
+        "exactly world,has world,capitalised,pet,pet,a line b,a any b,hello,hello,range,ascii word,other,x any y,empty,other",
+        "search, anchors, Unicode, alternatives and the flags i, m, s, x, a and is"
+    );
+    t = t.is(
+        shapes.map() -> s {
+            lines.shape(s);
+        }.join(","),
+        shapes.map() -> s {
+            lines.shape_explicit(s);
+        }.join(","),
+        "every shape equals the explicit guarded match"
+    );
+
+    let pairs = ["key", "key=", "key=v=w", "---", "a b"];
+    t = t.is(
+        pairs.map() -> p {
+            lines.pair(p);
+        }.join(","),
+        "key absent|,key |,key v=w|,dashes 3,no",
+        "an optional group: absent, present and empty, present; a name repeated in a sibling case"
+    );
+    t = t.is(
+        pairs.map() -> p {
+            lines.pair(p);
+        }.join(","),
+        pairs.map() -> p {
+            lines.pair_explicit(p);
+        }.join(","),
+        "groups equal the explicit guarded match"
+    );
+    t = t.is(
+        lines.first("ab"),
+        "fallback",
+        "the guard sees the first hit, \"a\"; it is not searched again"
+    );
+    t = t.is(lines.first("ba"), "b first", "the first hit \"b\" passes the guard");
+    t = t.is(lines.first(""), "fallback", "empty input: no hit");
+    t = t.is(
+        ["a/b", "c/d", "a\\/b"].map() -> p {
+            lines.paths(p);
+        }.join(","),
+        "slashes,braces,neither",
+        "an escaped slash and a slash in braces"
+    );
+
+    let probe = Probe();
+    let picked = match probe.subject("item-7") {
+        case m/^order/ if probe.pass("order", true): "order";
+        case m/^item-(?<n>\d+)$/ if probe.pass("item " + n, false): "item, guard false";
+        case m/^item/ if probe.pass("item again", true): "item";
+        case m/item/ if probe.pass("never", true): "late";
+        case _: "fallback";
+    };
+    t = t.is(picked, "item", "the first case whose search and guard pass wins");
+    t = t.is(probe.subjects(), 1, "the subject is evaluated once");
+    t = t.is(
+        probe.guards(),
+        "item 7;item again;",
+        "a guard runs only after its hit, with its groups, in order; nothing after the winner"
+    );
+
+    let missed = match probe.subject("zzz") {
+        case m/a/ if probe.pass("a", true): "a";
+        case m/(?<y>y)/ if probe.pass("y " + y, true): "y";
+        case _: "fallback";
+    };
+    t = t.is(
+        missed + " " + probe.subjects().string(),
+        "fallback 2",
+        "every miss: the fallback, the subject once more"
+    );
+    t = t.is(probe.guards(), "item 7;item again;", "a miss skips its guard");
+
+    let thrown = try {
+        match "boom" {
+            case m/^b/ if probe.crack(): "cracked";
+            case _: "fallback";
+        };
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(thrown, "stopped", "a throwing guard propagates");
+    let thrown_subject = try {
+        match (if probe.crack(): "x" else: "y") {
+            case m/x/: "x";
+            case _: "other";
+        };
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(thrown_subject, "stopped", "a throwing subject propagates before any case");
+
+    let words = Atomic("");
+    for ["k=v", "k", "-"] -> line {
+        match line {
+            case m/^(?<k>\w)=(?<v>\w)$/ {
+                words.replace(words.value() + k + v + ";");
+            }
+            case m/^(?<k>\w)$/ {
+                words.replace(words.value() + k + ";");
+                next;
+            }
+            case _ {
+                last;
+            }
+        }
+        words.replace(words.value() + "after;");
+    }
+    t = t.is(words.value(), "kv;after;k;", "next and last in the body of a regex case");
+    t.done();
+}

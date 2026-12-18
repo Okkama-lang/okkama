@@ -101,7 +101,7 @@ ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
 REGEX      = "qr" DELIMITED { FLAG } ;                   (* значение Regex *)
-MATCH      = "m" DELIMITED { FLAG } ;                    (* только после =~ или !~ *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* только после =~ или !~ либо сразу после "case" *)
 SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
                  | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* только после =~ *)
 DELIMITED  = "/" PATTERN "/"                            (* / внутри пишется \/; перевод строки только с флагом x *)
@@ -321,7 +321,7 @@ compact_if  = "if" expression ":" expression "else" ":" expression ;
 
 ```text
 match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
-match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
 pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)

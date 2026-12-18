@@ -21,7 +21,7 @@
 //!   carriage returns included (#310, superseding D-030's Go rule); a CR
 //!   between tokens is whitespace.
 //! * a regex literal (#1546) starts after `=~` or `!~`, where nothing else can stand, and at `qr/` or `qr{`
-//!   anywhere; elsewhere `/` divides.
+//!   anywhere; `m/` and `m{` right after `case` start one too (#1580); elsewhere `/` divides.
 //! * a word list (#1566) starts at `qw/` or `qw{` anywhere, as `qr` does: `qw//` is the empty list, and a name
 //!   `qw` divided or followed by a comment needs a space (`qw / 2`).
 //!
@@ -224,6 +224,11 @@ impl Lexer<'_> {
         use TokenKind as K;
         let byte = self.peek();
         if self.tokens.last().is_some_and(|token| matches!(token.kind, K::Matches | K::NotMatches)) && self.regex_operand() {
+            return;
+        }
+        // #1580: a match case may be a regex, `case m/…/`; a name `m` divided there needs a space (`case m / 2`).
+        if self.tokens.last().is_some_and(|token| token.kind == K::Case) && matches!(&self.bytes[self.pos..], [b'm', b'/' | b'{', ..]) {
+            self.regex(self.pos + 1, RegexCommand::Match);
             return;
         }
         if !byte.is_ascii() {

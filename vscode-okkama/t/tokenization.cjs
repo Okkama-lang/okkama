@@ -176,6 +176,18 @@ let checks = 0;
   check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, '/usr/', 'string.regexp.okkama');
   check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, 'x', 'string.regexp.okkama');
   check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, 'n', 'string.regexp.okkama', true);
+  // Regex cases (#1580): `m/` and `m{` right after `case`; a guard and a body after them are ordinary code.
+  const routed = String.raw`match p { case m{^/users/(?<id>\d+)$} if id != "0": id; }`;
+  check(routed, 0, 'case', 'keyword.control.conditional.okkama');
+  check(routed, 0, 'm', 'keyword.other.regexp.okkama');
+  check(routed, 0, 'id', 'variable.other.group.regexp.okkama');
+  check(routed, 0, String.raw`\d`, 'constant.character.escape.regexp.okkama');
+  check(routed, 0, 'if', 'keyword.control.conditional.okkama');
+  check(routed, 0, '"0"', 'string.regexp.okkama', true);
+  check('match p { case m/^#/i: "c"; }', 0, '#', 'string.regexp.okkama');
+  check('match p { case m/^#/i: "c"; }', 0, 'i', 'keyword.other.regexp.okkama');
+  check('match p { case m/^#/i: "c"; }', 0, '"c"', 'string.regexp.okkama', true);
+  check('match p { case m / 2: 0; }', 0, '/ 2', 'string.regexp.okkama', true);
   const laid = 'if d !~ m{\n  ^ (\\d{4})  # the year\n  - \\d\\d\n}x { year; }\nlet n = 1;';
   check(laid, 1, '# the year', 'comment.line.number-sign.regexp.okkama');
   check(laid, 2, '\\d\\d', 'string.regexp.okkama', true);

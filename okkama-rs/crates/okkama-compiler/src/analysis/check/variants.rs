@@ -430,13 +430,18 @@ impl Checker<'_, '_> {
     /// suspension points.
     pub(super) fn case_guard(&mut self, condition: &ast::Expr, bindings: &[Stmt]) -> Block {
         let (value, bound) = self.condition(condition, "Guard");
+        self.guard_block(value, bound, bindings, condition.span)
+    }
+
+    /// A checked guard with the groups it makes certain: they are variables in the case's body.
+    pub(super) fn guard_block(&mut self, value: Expr, bound: Vec<super::regex::Bound>, bindings: &[Stmt], span: Span) -> Block {
         self.bind_groups(bound);
         if let Some(at) = crate::analysis::thir::first_in(&value, &|expr| matches!(expr.kind, ExprKind::Await(_))) {
             self.error(at, "Guards cannot await; await before the match");
         }
         let mut stmts = bindings.to_vec();
-        stmts.push(Stmt { kind: StmtKind::Expr(value), span: condition.span });
-        Block { stmts, span: condition.span }
+        stmts.push(Stmt { kind: StmtKind::Expr(value), span });
+        Block { stmts, span }
     }
 
     /// The payload field names and types of `case` of the variant `ty`.

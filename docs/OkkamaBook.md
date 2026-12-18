@@ -844,6 +844,29 @@ every match. `text =~ m/…/g` is a walk for `for`, and each match has the
 actions of Section 31.3. Braces may replace the slashes, which is kind to
 paths: `m{^/usr/(\w+)}`.
 
+<!-- check: body pre="let path = \"/users/7\";" -->
+```typescript okkama
+let page = match path {
+    case "/health": "health";
+    case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+    case m/^\/static\//i: "static";
+    case _: "not found";
+};
+```
+
+In a `match` over a string, a case may be a regex (#1580). It is tried in
+order with the other cases, on the subject evaluated once, with the search of
+`=~`: `m/world/` finds `"hello world"`, and a whole-text match writes `^` and
+`$`. A hit binds the named groups for the guard and the body; a false guard
+goes on to the next case without a second search, so for `"ab"`,
+`case m/(?<c>.)/ if c == "b"` sees `"a"` and fails. The regex is the whole
+pattern of its case (`case m/a/, "b"` is a syntax error), binds named groups
+only (an unnamed group is refused with `(?:…)` as the fix) and takes no `g`.
+Any flag but `g` is allowed. A regex case proves no coverage, even `m/.*/`: a
+match that gives a value ends with `case _`. Right after `case`, `m/` and
+`m{` always start a regex; a name `m` divided there takes a space,
+`case m / 2`.
+
 A wrong regex is a compile-time error, and the message shows the text to write
 instead, made from your own pattern:
 

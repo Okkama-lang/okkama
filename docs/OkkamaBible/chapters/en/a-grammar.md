@@ -101,7 +101,7 @@ ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
 REGEX      = "qr" DELIMITED { FLAG } ;                   (* a Regex value *)
-MATCH      = "m" DELIMITED { FLAG } ;                    (* only after =~ or !~ *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* only after =~ or !~, or right after "case" *)
 SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
                  | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* only after =~ *)
 DELIMITED  = "/" PATTERN "/"                            (* a / inside is \/; line breaks only with the flag x *)
@@ -319,7 +319,7 @@ branch needs parentheses: `if c: (x else y) else: z`.
 
 ```text
 match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
-match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
 pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
