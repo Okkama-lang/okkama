@@ -4715,7 +4715,7 @@ and changes its own ends (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 `tail()`, `body()`), and a set answers `membership(x)`. `Sorted(xs)` and
 `SortedBy(origin:, key:)` order stably; `LowerBound`, `UpperBound` and
 `PositionOf` answer `index()`. Views (`Mapped`, `Filtered`, `Taken`,
-`Chunked`, `Pairwise`, `Reversed`, `Sliced`, …) are lazy and walked with
+`Chunked`, `Windowed`, `Pairwise`, `Reversed`, `Sliced`, …) are lazy and walked with
 `for`, and `Reduced(…).total()` folds.
 
 `math`, `numbers` and `checksum`: `PI`, `TAU` and `E` are module constants;

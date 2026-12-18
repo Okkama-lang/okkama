@@ -12,6 +12,15 @@ The accepted `enhancement` tickets were sorted by cost. In v0.11 now: #1567, #15
 then #1569 (medium). #1572 carries `question`: the owner is unsure it is worth it. #1568 and #1571 are too large before the
 freeze of 2026-12-27; #1570 has no syntax yet.
 
+## #1574 — `Windowed<T>` in `collections/views` (2026-12-18; 0.11)
+
+- `Windowed(origin: Iterating<T>, size: int) does Iterating<@T>`, next to `Chunked` and `Pairwise`. The cursor carries
+  the window and a cursor past it; a step is `window.drop(1) + [next]`, so arrays share the common part.
+- Measured (0.10.0 PGO, n = 10⁵): k = 2 like `Pairwise` (0.02 s), k = 64 0.02 s, k = 1000 0.07 s; recomputing each
+  window from the source took 1.72 s at k = 1000. First window over 10⁶: reads k items. Keeping all 10⁵ windows of 64:
+  84 MB, about one copy each; a window keeps nothing of the source.
+- Tests: std test in views.ok, `t/op/windowed.ok` (16); example `collections/views` prints local peaks.
+
 ## #1566 — word lists `qw/…/` and `qw{…}` (2026-12-18; 0.11)
 
 The lexer reads `qw/`/`qw{` (as it reads `qr`) into `TokenKind::WordList` with `TokenValue::Words`; the parser makes

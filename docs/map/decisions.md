@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `Windowed` carries its window (#1574, 2026-12-18)
+
+The cursor of `Windowed` holds the current window and builds the next as `window.drop(1) + [item]`; it does not
+recompute a window from the source on `item()`. Persistent arrays make a step cheap (k = 1000: 0.07 s against 1.72 s
+over 10⁵ items). The price: a step reads the next source item when the cursor advances, not when the window is read.
+No stride, padding or partial windows (scope of the ticket); `Pairwise` stays for named access.
+
 ## The collection threshold does not remember the last peak (#1559, 2026-12-17)
 
 - Tried: threshold = max(alive, SHARE of a recent peak), the peak fading to KEEP at every collection. The `alloc` kernel at eleven sizes,

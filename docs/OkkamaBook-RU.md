@@ -4903,7 +4903,7 @@ URL-safe), Base32, Base85, hex, quoted-printable, ASCII и Latin-1 устрое�
 `tail()`, `body()`), множество отвечает `membership(x)`. `Sorted(xs)` и
 `SortedBy(origin:, key:)` сортируют стабильно; `LowerBound`, `UpperBound` и
 `PositionOf` отвечают `index()`. Представления (`Mapped`, `Filtered`, `Taken`,
-`Chunked`, `Pairwise`, `Reversed`, `Sliced`, …) ленивы и обходятся `for`, а
+`Chunked`, `Windowed`, `Pairwise`, `Reversed`, `Sliced`, …) ленивы и обходятся `for`, а
 `Reduced(…).total()` сворачивает.
 
 `math`, `numbers` и `checksum`: `PI`, `TAU` и `E` — константы модуля;

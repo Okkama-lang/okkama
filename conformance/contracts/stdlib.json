@@ -758,7 +758,7 @@
     },
     {
       "id": "STD.COLLECTIONS.VIEWS",
-      "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, Taken, TakenWhile)",
+      "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, Taken, TakenWhile, Windowed)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/views.ok"

@@ -1,0 +1,154 @@
+module t v1.0.0;
+
+// t/op: sliding windows (#1574). `Windowed(origin: s, size: k)` walks every run of k adjacent items of s,
+// one item apart, as an array; only whole windows, so a source of n items gives max(0, n - k + 1) of
+// them. The size must be positive. The first window reads only k items of the source, windows stay as
+// they were while the walk goes on, and a second walk starts again from the first window.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+import "collections/views" take Windowed, Pairwise, Mapped, Taken, Chunked;
+import "error" take InvalidArgument;
+
+// 1..limit, counting every item read.
+object Counted does Iterating<int> {
+    has limit is int;
+    has reads is Atomic<int>;
+
+    Counted(limit is int) {
+        self.limit = limit;
+        reads = Atomic(0);
+    }
+
+    cursor() is Cursor<int> {
+        CountedCursor(at: 1, limit: limit, reads: reads);
+    }
+
+    read() is int {
+        reads.value();
+    }
+}
+
+object CountedCursor does Cursor<int> {
+    has at is int;
+    has limit is int;
+    has reads is Atomic<int>;
+
+    CountedCursor(:at, :limit, :reads);
+
+    available() is bool {
+        at <= limit;
+    }
+
+    item() is int {
+        reads.replace(reads.value() + 1);
+        at;
+    }
+
+    successor() is Cursor<int> {
+        CountedCursor(at: at + 1, limit: limit, reads: reads);
+    }
+}
+
+main() is int {
+    let t = Tap(16);
+    let text = (windows is Windowed<int>) is string {
+        windows.map() -> window {
+            window.map() -> item {
+                item.string();
+            }.join("");
+        }.join(",");
+    };
+    let numbers = [1, 2, 3, 4, 5];
+    t = t.is(text(Windowed(origin: numbers, size: 3)), "123,234,345", "size three, one item apart");
+    t = t.is(text(Windowed(origin: numbers, size: 2)), "12,23,34,45", "size two");
+    t = t.is(text(Windowed(origin: numbers, size: 1)), "1,2,3,4,5", "size one: every item alone");
+    t = t.is(
+        text(Windowed(origin: numbers, size: 5)),
+        "12345",
+        "the size of the source: one window"
+    );
+    t = t.is(text(Windowed(origin: numbers, size: 6)), "", "longer than the source: no window");
+    let nothing is @int = [];
+    t = t.is(text(Windowed(origin: nothing, size: 3)), "", "an empty source");
+    t = t.is(text(Windowed(origin: [7], size: 1)), "7", "one item, size one");
+
+    let refused = (size is int) is string {
+        try {
+            Windowed(origin: numbers, size: size);
+            "accepted";
+        }
+        catch InvalidArgument.because(reason) {
+            reason;
+        }
+    };
+    t = t.is(
+        refused(0) + "; " + refused(-2),
+        "window size must be positive; window size must be positive",
+        "a size below one"
+    );
+
+    let counted = Counted(1000000);
+    let seen = Atomic("");
+    for Windowed(origin: counted, size: 3) -> window {
+        seen.replace(window.size().string());
+        last;
+    }
+    t = t.is(
+        seen.value() + " " + counted.read().string(),
+        "3 3",
+        "the first window reads three items, not the source"
+    );
+
+    let walk = Windowed(origin: numbers, size: 3).cursor();
+    let saved = walk.item();
+    let later = walk.successor().successor();
+    t = t.ok(
+        saved == [1, 2, 3] && walk.item() == [1, 2, 3] && later.item() == [3, 4, 5],
+        "a window and a position stay as they were"
+    );
+    let kept = Windowed(origin: numbers, size: 2).map() -> window {
+        window;
+    };
+    t = t.ok(kept == [[1, 2], [2, 3], [3, 4], [4, 5]], "every window kept while the walk went on");
+
+    let twice = Windowed(origin: numbers, size: 4);
+    t = t.is(text(twice) + "|" + text(twice), "1234,2345|1234,2345", "a second walk starts again");
+
+    let doubled is (int) is int = (n is int) is int {
+        n * 2;
+    };
+    t = t.is(
+        text(Windowed(origin: Mapped(origin: numbers, mapping: doubled), size: 2)),
+        "24,46,68,810",
+        "a lazy source"
+    );
+    let sums = Windowed(origin: [1..=6], size: 3).map() -> window {
+        window.reduce(0) -> sum, n {
+            sum + n;
+        };
+    };
+    t = t.ok(sums == [6, 9, 12, 15], "windows folded one by one");
+
+    seen.replace("");
+    for Windowed(origin: numbers, size: 2) -> pair {
+        next if pair[0] == 2;
+        last if pair[0] == 4;
+        seen.replace(seen.value() + pair[0].string() + pair[1].string() + " ");
+    }
+    t = t.is(seen.value(), "12 34 ", "next and last");
+    let pairs = Pairwise(origin: numbers).map() -> pair {
+        [pair.first(), pair.second()];
+    };
+    let windows = Taken(origin: Windowed(origin: numbers, size: 2), count: 10).map() -> window {
+        window;
+    };
+    t = t.ok(
+        pairs == windows
+            && Chunked(origin: numbers, size: 2).map() -> chunk {
+                chunk;
+            } == [[1, 2], [3, 4], [5]],
+        "size two is Pairwise as arrays; Chunked keeps its own groups"
+    );
+    t.done();
+}
