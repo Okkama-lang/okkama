@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "math/aggregate" take Extremes, Numbers;
+import "math/aggregate" take Extremes, ExtremesBy, Numbers;
 import "collections/sequence" take EmptySequence;
 
 object Empty {
@@ -25,5 +25,9 @@ main() is int {
     c = c.same_float("hypotenuse", Numbers([3.0, 4.0]).hypotenuse(), 5.0);
     c = c.same_float("empty sum", Numbers(Empty().floats()).sum(), 0.0);
     c = c.same_text("empty minimum", try { let probe = Extremes(Empty().ints()).minimum(); "no error"; } catch e is EmptySequence { "EmptySequence"; }, "EmptySequence");
+    let lengths = ExtremesBy(origin: ["plum", "fig", "pear"], key: (word is string) is int { word.length(); });
+    c = c.same_text("least key", lengths.minimum(), "fig");
+    c = c.same_text("greatest key, first of equal keys", lengths.maximum(), "plum");
+    c = c.same_text("empty by key", try { let probe = ExtremesBy(origin: Empty().ints(), key: (n is int) is int { n; }).maximum(); "no error"; } catch e is EmptySequence { "EmptySequence"; }, "EmptySequence");
     c.done();
 }

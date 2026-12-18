@@ -5110,7 +5110,7 @@
     },
     {
       "id": "STD.MATH.AGGREGATE",
-      "title": "std math/aggregate public contract (Extremes, Numbers, Vectors)",
+      "title": "std math/aggregate public contract (Extremes, ExtremesBy, Numbers, Vectors)",
       "family": "Standard library: math",
       "spec_refs": [
         "std/math/aggregate.ok"

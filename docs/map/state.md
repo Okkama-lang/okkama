@@ -10,7 +10,19 @@ is in.
 
 The accepted `enhancement` tickets were sorted by cost. In v0.11 now: #1567, #1576, #1566 and #1574 (easy, in that order),
 then #1569 (medium). #1572 carries `question`: the owner is unsure it is worth it. #1568 and #1571 are too large before the
-freeze of 2026-12-27; #1570 has no syntax yet.
+freeze of 2026-12-27; #1570 has no syntax yet. All five are merged.
+
+Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes the std ones #1583, #1589, #1587, #1590,
+then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
+freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
+
+## #1583 — `ExtremesBy` in `math/aggregate` (2026-12-18; 0.11)
+
+`ExtremesBy<T, K: Comparing<K>>(origin:, key:)`: `minimum()`/`maximum()` give the first item of the least/greatest key.
+A private `extreme(wanted)` folds with a `Ranked` (item and key) seed over `CursorItems`; one walk per call, n key calls,
+n - 1 comparisons. Tests: std test, `t/op/extremes-by.ok` (18), OCS `L09.math.aggregates` (+3) and
+`L09.math.extremes-by-incomparable-key` (reject). 10⁵ generated items: 0.01 s, 17 MB against 0.05 s, 24 MB for
+`SortedBy(…).first()` + `.last()`.
 
 ## #1569 — guarded elements and entries of literals (2026-12-18; 0.11)
 

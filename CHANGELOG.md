@@ -68,6 +68,11 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
   walks `[1, 2, 3]`, `[2, 3, 4]`, `[3, 4, 5]`: only whole windows, one item apart, from any `Iterating`. A size below
   one is an `InvalidArgument`. The first window reads only `size` items, and a step shares the window with the one
   before, so windows of 1,000 over 100,000 numbers take 70 ms.
+- **The item with the least or greatest key: `ExtremesBy(origin:, key:)` in `math/aggregate` (#1583).**
+  `ExtremesBy(origin: ["plum", "fig", "pear"], key: …length…)` gives `"fig"` as `minimum()` and `"plum"` as
+  `maximum()`: the item itself, which need not be comparable, and the first of equal keys. Each call walks the source
+  once and computes every key once; an empty source is an `EmptySequence`. Over 100,000 items it takes 10 ms against
+  50 ms for `SortedBy(…).first()` and `.last()`.
 
 - `lower()`, `upper()` and the regex flag `i` follow Unicode 18.0 (it was 17.0). Of the letters that existed before, only
   `ɷ`, `ɼ`, `ꭋ` and `ꭌ` change: they got capitals. `trim()` removes the same characters, and character properties,

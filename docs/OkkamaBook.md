@@ -4720,7 +4720,9 @@ and changes its own ends (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 
 `math`, `numbers` and `checksum`: `PI`, `TAU` and `E` are module constants;
 `Extremes(xs).minimum()`, `Numbers(xs).sum()` and
-`Vectors(left:, right:).dot()` aggregate. A `BigRational` computes with
+`Vectors(left:, right:).dot()` aggregate. `ExtremesBy(origin:, key:)` gives
+the item itself with the least or greatest key, the first of equal keys, in
+one walk per call; `SortedBy` is for the whole order. A `BigRational` computes with
 `a.plus(b)`, `a.minus(b)`, `a.times(b)` and `a.divided(b)`, and
 `ShortestFloat(x).decimal()` is the shortest decimal that reads back as the
 same float. `Crc32(bytes).checksum()`, `Adler32` and `Crc16Ccitt` checksum.

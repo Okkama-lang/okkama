@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+import "math/aggregate" take ExtremesBy;
+
+main() is int {
+    let by = ExtremesBy(origin: [1, 2], key: (n is int) is bool { n > 1; });
+    by.minimum();
+    0;
+}

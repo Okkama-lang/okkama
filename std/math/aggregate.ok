@@ -3,6 +3,7 @@ module math/aggregate v1.0.0;
 import "collections/iteration" take Iterating, CursorItems;
 import "collections/sequence" take Sequencing, EmptySequence;
 import "collections/combining" take StrictlyZipped, UnequalSizes;
+import "collections/ordering" take Ranked;
 import "compare" take Comparing, Order;
 import "runtime/math_aggregate" take aggregate_square_root;
 
@@ -11,12 +12,21 @@ import "runtime/math_aggregate" take aggregate_square_root;
 //
 //     let smallest is int = Extremes(numbers).minimum();
 //     let largest is int = Extremes([3, 9, 4]).maximum();
+//     let shortest is string = ExtremesBy(origin: words, key: (word is string) is int {
+//         word.length();
+//     }).minimum();
 //     let total is float = Numbers(measurements).accurate_sum();
 //     let length is float = Numbers(coordinates).hypotenuse();
 //     let gap is float = Vectors(left: first, right: second).distance();
 //
 // Extremes uses intrinsic Comparing<T> and throws EmptySequence for an empty
-// source. sum, accurate_sum and dot return 0.0 for empty input; product
+// source. ExtremesBy compares a key of each item instead, so the items need
+// not be comparable, and gives back the item itself; on equal keys the first
+// such item wins. Each of its actions walks the source once by itself: n
+// items take n key calls and n - 1 comparisons, and nothing but the best item
+// so far and its key is kept. Calling both actions walks the source twice;
+// SortedBy is for when the whole order is wanted, and its last() is the last
+// item of the greatest key, not the first. sum, accurate_sum and dot return 0.0 for empty input; product
 // returns 1.0; hypotenuse returns 0.0.
 //
 // sum is a plain left fold. accurate_sum uses Neumaier compensation and is the
@@ -61,6 +71,49 @@ object Extremes<T: Comparing<T>> {
                 maximum;
             }
         };
+    }
+}
+
+// The items with the least and the greatest key (#1583).
+object ExtremesBy<T, K: Comparing<K>> {
+    has origin is Iterating<T>;
+    has key is (T) is K;
+
+    // The extremes of origin by key: `ExtremesBy(origin: words, key: (word is
+    // string) is int { word.length(); })`. Nothing is read until an action asks.
+    ExtremesBy(origin is Iterating<T>, key is (T) is K) {
+        self.origin = origin;
+        self.key = key;
+    }
+
+    // The first item with the least key; EmptySequence when there are none.
+    minimum() is T {
+        self.extreme(Order.less);
+    }
+
+    // The first item with the greatest key; EmptySequence when there are none.
+    maximum() is T {
+        self.extreme(Order.greater);
+    }
+
+    // One walk: an item replaces the best so far only when its key orders
+    // `wanted` against the best key, so the first of equal keys stays; every
+    // key is computed once and the best one is kept, not recomputed.
+    hidden extreme(wanted is Order) is T {
+        let cursor = origin.cursor();
+        confirm cursor.available() else throw EmptySequence.empty;
+        let first = cursor.item();
+        let seed = Ranked(item: first, key: key(first));
+        let found = CursorItems(cursor: cursor.successor()).reduce(seed) -> best, item {
+            let measure = key(item);
+            if measure.order(best.key()) == wanted {
+                Ranked(item: item, key: measure);
+            }
+            else {
+                best;
+            }
+        };
+        found.item();
     }
 }
 
@@ -217,6 +270,24 @@ test "extremes of a source, and an empty one is refused" {
     let empty is @int = [];
     test.ok(try {
         Extremes(empty).minimum();
+        false;
+    }
+    catch e is EmptySequence {
+        true;
+    });
+}
+
+test "extremes by a key: the item itself, the first of equal keys" {
+    let lengths = ExtremesBy(origin: ["plum", "fig", "pear"], key: (word is string) is int {
+        word.length();
+    });
+    test.is(lengths.minimum(), "fig");
+    test.is(lengths.maximum(), "plum");
+    let empty is @string = [];
+    test.ok(try {
+        ExtremesBy(origin: empty, key: (word is string) is int {
+            word.length();
+        }).maximum();
         false;
     }
     catch e is EmptySequence {
