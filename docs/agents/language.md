@@ -1365,7 +1365,7 @@ cake 0
 ```
 
 **`match`** compares the subject with each case by `==`, or takes a variant
-apart with patterns (3.6; a `catch` pattern is one level deep; no ranges). There is no fall-through. `case a, b`
+apart with patterns (3.6; a `catch` pattern is one level deep). There is no fall-through. `case a, b`
 lists values; `case _` or `else { … }` takes the rest; `case p: value;` is a
 compact case. `case p, q if cond` adds a guard to the case: a `bool` checked
 after a pattern matched, which sees the case's bindings (read, never moved);
@@ -1383,7 +1383,17 @@ field's type after substitution: `case .north`, `case .received(.cash(amount))`,
 `case .some(.some(n))`; it is the qualified case, and the spellings mix. A name
 the enum lacks is `Direction has no case "up"; its cases: .north, .south`; a
 place with no enum is `` Case `.x` needs an enum at this place … ``; outside a
-pattern it is a syntax error. A `match` used as a value,
+pattern it is a syntax error. Over an `int`, a `char` or a `byte`, at the top
+or in a payload field, a case may be an interval (#1603): `a..b` (a <= x < b),
+`a..=b`, `..b`, `..=b`, `a..`. Bounds are constants of the subject's exact type
+(literals, named constants, `byte(127)`; no int/char/byte conversion); a
+variable bound is refused, use a guard. The range is never built, only compared.
+Empty or reversed intervals (`10..10`, `20..10`, `..byte(0)`) are errors;
+overlaps are legal and the first case wins; a case covered by earlier ones is
+unreachable. Intervals and literals can cover the type (`..0`, `0`, `1..`; byte
+0..255; char without the surrogates), and a value match with a gap names it:
+`match over int does not cover 0`. Elsewhere `1..5` stays a range value, and
+over a range subject `case 1..3` is `==`. A `match` used as a value,
 or over a variant, must cover every case or have a remainder; `true` and
 `false` cover a bool.
 

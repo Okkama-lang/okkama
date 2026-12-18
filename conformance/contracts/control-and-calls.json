@@ -112,6 +112,24 @@
       "family": "Control flow and calls"
     },
     {
+      "id": "CTRL.MATCH-INTERVAL",
+      "title": "an interval case pattern `a..b`, `a..=b`, `..b`, `..=b` or `a..` matches an int, a char or a byte between constant bounds of its type",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
       "id": "CTRL.MATCH-EXHAUSTIVENESS",
       "title": "A match used as a value, or over a variant, covers every case or has a remainder; a statement match over a plain enum may leave cases out",
       "scope": "language",

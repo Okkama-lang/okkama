@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Interval patterns compare constant bounds; coverage is symbolic (#1603, 2026-12-19)
+
+Owner's accepted design (comment on #1603): five forms on int, char and byte; constant bounds of the exact type; empty
+and reversed intervals refused; overlaps legal; full coverage and missing witnesses. My choices within it: a closed
+range is an interval only over an int, char or byte subject, elsewhere it keeps `==`; open forms parse only in a case
+pattern; a bound is evaluated by the module `const` evaluator, so whatever a `const` may hold is a bound; constant
+scalar value patterns are folded as well, so `case byte(127)` counts toward coverage beside intervals; the missing
+value is named only for matches with intervals, the older "cannot cover every value" stays for plain literal matches.
+
 ## A spread in an array literal adds elements as they are (#1600, 2026-12-18)
 
 Spec of #1600: the elements of an array or variadic binding, one level, each source once, a guard over the whole

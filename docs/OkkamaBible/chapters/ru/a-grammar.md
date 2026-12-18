@@ -324,7 +324,8 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
 - `case _` и `else` оба означают остаток. У `match` не больше одного из них,
@@ -339,10 +340,17 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
 - Образцы разбираются как выражения; проверка принимает значения, `_` и
   образцы вариантов, поля которых — имена, `_`, литералы (целые, в том числе
   отрицательные и `0x`/`0b`, строки, символы и `bool`), варианты без данных
-  или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` или диапазон отвергается, а имя
-  константы нельзя связать заново. На верхнем уровне `float`, константа и
-  диапазон могут быть образцами-значениями: они сравниваются через `==`, и
-  диапазон никогда не проверяет принадлежность (раздел 9.4).
+  или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` отвергается, а имя
+  константы нельзя связать заново. На верхнем уровне `float` и константа
+  могут быть образцами-значениями: они сравниваются через `==`.
+- Интервал (#1603) сопоставляет `int`, `char` или `byte`, на верхнем уровне
+  или в поле варианта: `a..b`, `a..=b`, `..b`, `..=b` и `a..` (раздел 9.4).
+  Его границы — константы типа субъекта. Формы с одной границей бывают только
+  в образце случая. Голое `..` отвергается: «An interval needs at least one
+  bound: `..b`, `..=b` or `a..`; for any value write `_`.» Так же отвергаются
+  `a..=` без последнего значения и цепочка вроде `1..2..3`. Для субъекта
+  любого другого типа замкнутый диапазон — значение-диапазон, оно
+  сравнивается через `==`.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;

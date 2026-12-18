@@ -533,7 +533,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         // tree: a case pattern here would lose its payload tests (the last
         // arm of a covering match below is not tested at all).
         if let Some(pat) =
-            body.arms.iter().flat_map(|arm| &arm.pats).find(|pat| !matches!(pat.kind, thir::PatKind::Value(_) | thir::PatKind::Wild))
+            body.arms.iter().flat_map(|arm| &arm.pats).find(|pat| !matches!(pat.kind, thir::PatKind::Value(_) | thir::PatKind::Interval { .. } | thir::PatKind::Wild))
         {
             return Err(LoweringError::internal(pat.span, "a variant pattern in a match without a decision tree"));
         }
@@ -623,6 +623,46 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.join(arms, base, want, span)
     }
 
+    /// `lo <= subject` and `subject < hi` (`<=` when `inclusive`), for the bounds given (#1603): the two
+    /// comparisons with a branch between them, or one, or `==` when they name one value.
+    fn interval_test(&mut self, subject: &Typed, lo: Option<Typed>, hi: Option<Typed>, inclusive: bool, span: Span) -> Result<Typed> {
+        let kind = match subject.ty.taken() {
+            Type::Byte => CompareKind::Byte,
+            Type::Char => CompareKind::Char,
+            _ => CompareKind::Int,
+        };
+        let compare = |lowerer: &mut Self, op, value: Typed| {
+            lowerer.binary_values(BinaryOp::Compare(kind, op), subject.clone(), value, span)
+        };
+        let high = if inclusive { thir::CompareOp::Le } else { thir::CompareOp::Lt };
+        match (lo, hi) {
+            (Some(lo), None) => compare(self, thir::CompareOp::Ge, lo),
+            (None, Some(hi)) => compare(self, high, hi),
+            (None, None) => Ok(self.constant(Constant::Bool(true), span)),
+            (Some(lo), Some(hi)) => {
+                let base = self.vars.len();
+                let above = compare(self, thir::CompareOp::Ge, lo)?;
+                let hit = self.b.new_block();
+                let miss = self.b.new_block();
+                self.b.terminate(
+                    TermKind::Cond { condition: above.value, then_target: Target::new(hit), else_target: Target::new(miss) },
+                    span,
+                );
+                let mut arms: Vec<Arm> = Vec::new();
+                self.b.switch_to(hit);
+                let below = compare(self, high, hi)?;
+                arms.extend(self.arm(Out::Value(below)));
+                self.b.switch_to(miss);
+                let no = self.constant(Constant::Bool(false), span);
+                arms.extend(self.arm(Out::Value(no)));
+                match self.join(arms, base, true, span)? {
+                    Out::Value(value) => Ok(value),
+                    _ => Err(LoweringError::internal(span, "an interval test without a value")),
+                }
+            }
+        }
+    }
+
     /// `subject == p1 || subject == p2 || …` с коротким замыканием.
     fn case_matches(
         &mut self,
@@ -634,13 +674,26 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let mut arms: Vec<Arm> = Vec::new();
         let first_span = patterns.first().map_or(span, |pattern| pattern.span);
         for (index, pattern) in patterns.iter().enumerate() {
-            let thir::PatKind::Value(pattern) = &pattern.kind else {
-                return Err(LoweringError::internal(pattern.span, "a scalar match holds value patterns"));
+            let equal = match &pattern.kind {
+                thir::PatKind::Value(value) => {
+                    let Some(value) = self.value(value)? else {
+                        break;
+                    };
+                    self.pattern_equal(subject, value, pattern.span)?
+                }
+                // #1603: the bounds are constants; the subject is compared with them directly.
+                thir::PatKind::Interval { lo, hi, inclusive } => {
+                    let mut bound = |bound: &'r Option<thir::Expr>| -> Result<Option<Typed>> {
+                        match bound {
+                            Some(bound) => Ok(self.value(bound)?),
+                            None => Ok(None),
+                        }
+                    };
+                    let (lo, hi) = (bound(lo)?, bound(hi)?);
+                    self.interval_test(subject, lo, hi, *inclusive, pattern.span)?
+                }
+                _ => return Err(LoweringError::internal(pattern.span, "a scalar match holds value patterns")),
             };
-            let Some(value) = self.value(pattern)? else {
-                break;
-            };
-            let equal = self.pattern_equal(subject, value, pattern.span)?;
             if index + 1 == patterns.len() {
                 arms.extend(self.arm(Out::Value(equal)));
                 break;
@@ -826,8 +879,30 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 self.decision(&branch.then, walk)?;
                 break;
             }
-            let value = self.head_value(&branch.head, ty, branch.span)?;
-            let equal = self.pattern_equal(&tag, value, branch.span)?;
+            let equal = match &branch.head {
+                // #1603: a piece of the domain is tested by its bounds.
+                Head::Range(lo, hi) => {
+                    let mut bound = |value: &Option<IntValue>| -> Result<Option<Typed>> {
+                        let Some(value) = value else { return Ok(None) };
+                        let constant = match ty {
+                            crate::analysis::ty::Ty::Char => Constant::Char(
+                                value.to_string().parse::<u32>().ok().and_then(char::from_u32).ok_or_else(|| LoweringError::internal(branch.span, "a char bound outside Unicode"))?,
+                            ),
+                            crate::analysis::ty::Ty::Byte => Constant::Byte(
+                                value.to_string().parse::<u8>().map_err(|_| LoweringError::internal(branch.span, "a byte bound outside 0..=255"))?,
+                            ),
+                            _ => Constant::Int(value.clone()),
+                        };
+                        Ok(Some(self.constant(constant, branch.span)))
+                    };
+                    let (lo, hi) = (bound(lo)?, bound(hi)?);
+                    self.interval_test(&tag, lo, hi, true, branch.span)?
+                }
+                head => {
+                    let value = self.head_value(head, ty, branch.span)?;
+                    self.pattern_equal(&tag, value, branch.span)?
+                }
+            };
             let taken = self.b.new_block();
             let next = self.b.new_block();
             let arm = walk.tree.rows[branch.row];
@@ -879,6 +954,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 self.constant(constant, span)
             }
             (Head::Case(_), _) => return Err(LoweringError::internal(span, "a case of a type without cases")),
+            (Head::Range(..), _) => return Err(LoweringError::internal(span, "an interval is tested by its bounds")),
         })
     }
 

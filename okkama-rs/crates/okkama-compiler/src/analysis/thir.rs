@@ -690,6 +690,13 @@ pub enum PatKind {
     },
     /// A value a scalar match compares with `==`.
     Value(Expr),
+    /// An interval of an int, a char or a byte (#1603): `lo <= x` when `lo` is given, and `x < hi` (`x <= hi` when
+    /// `inclusive`) when `hi` is; both bounds are constants of the subject's type, compared directly.
+    Interval {
+        lo: Option<Expr>,
+        hi: Option<Expr>,
+        inclusive: bool,
+    },
     /// A pattern already reported.
     Error,
 }

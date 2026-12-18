@@ -1611,6 +1611,27 @@ match status {
   Patterns inside payloads — nested variants, literals, guards on variant
   cases — are in Section 24.1.
 
+- Over an `int`, a `char` or a `byte` a case may be an **interval** (#1603):
+  `a..b` (end excluded), `a..=b`, `..b`, `..=b` or `a..`. The bounds are
+  constants of the subject's type: literals, named constants, or constant
+  expressions such as `byte(127)`. The subject is compared with them and the
+  range is never built. Earlier cases win an overlap. An empty interval
+  (`10..10`) and a case the earlier ones cover in full are errors. Intervals
+  and literals together may cover every value:
+
+  <!-- check: body pre="let code = 204;" -->
+  ```typescript okkama
+  let class = match code {
+      case ..200: "informational";
+      case 204: "no content";
+      case 200..300: "successful";
+      case 300..: "other";
+  };
+  ```
+
+  A run-time limit is a guard, `case _ if code < limit`. Elsewhere `1..5` is
+  still a range value.
+
 ### 12.5 `for`
 
 <!-- check: body decl="object User { User(); name() is string { \"Ada\"; } }" pre="let users = [User()];" -->
@@ -3875,9 +3896,11 @@ pattern may also be a literal — an int (decimal, hex or binary, with a
 leading `-`), a string, a char, `true` or `false` — or a case of a
 payload-free enum (`case Expr.bin(Op.add, l, r)`), matched by the scalar `==`
 (#1241); a float is refused (`Float patterns are not supported; compare in
-the case body`), and a name always binds. An int, string or char field is
-covered only by `_` or a name (its gap is named `_`), a bool by `true` and
-`false`. A case may end with a guard, `case P if cond` (#1242): `cond` is a
+the case body`), and a name always binds. An int, char or byte field may also
+hold an interval (`case Response.status(200..300)`, Section 12.4). Such a field
+is covered by `_`, a name, or intervals and literals that leave no gap; a
+string field only by `_` or a name (its gap is named `_`); a bool by `true`
+and `false`. A case may end with a guard, `case P if cond` (#1242): `cond` is a
 `bool` over the case's bindings, checked after a pattern matched; when it is
 false, matching goes on with the next cases. A guarded case never counts
 toward covering, may call actions and throw, and may not await. A variant is

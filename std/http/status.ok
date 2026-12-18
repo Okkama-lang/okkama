@@ -494,19 +494,19 @@ object StatusCode {
         }
     }
 
-    // Its class, from the first digit.
+    // Its class, from the first digit: a code is 100 through 599.
     class() is StatusClass {
-        match (origin / 100).int() {
-            case 1 {
+        match origin {
+            case ..200 {
                 StatusClass.informational;
             }
-            case 2 {
+            case 200..300 {
                 StatusClass.successful;
             }
-            case 3 {
+            case 300..400 {
                 StatusClass.redirection;
             }
-            case 4 {
+            case 400..500 {
                 StatusClass.client_error;
             }
             else {
@@ -757,6 +757,19 @@ test "numbers outside the range and other cases of named codes are refused" {
         },
         700
     );
+}
+
+test "every code from 100 through 599 is classed by its first digit" {
+    let classes = [
+        StatusClass.informational,
+        StatusClass.successful,
+        StatusClass.redirection,
+        StatusClass.client_error,
+        StatusClass.server_error
+    ];
+    for 100..600 -> code {
+        test.is(StatusCode(code).class(), classes[(code / 100).int() - 1]);
+    }
 }
 
 test "extension status classification needs no phrase" {

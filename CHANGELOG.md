@@ -10,6 +10,18 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **A match case may be an interval (#1603).** Over an `int`, a `char` or a `byte`, `case 200..300`, `case 'a'..='z'`,
+  `case ..0`, `case ..=b` and `case 1..` test that the subject lies between constant bounds, at the top or in a payload
+  field (`case Response.status(200..300)`), beside literals and other intervals in one case. Bounds are constants of
+  the subject's exact type: literals in any spelling, named and imported constants, constant expressions such as
+  `byte(127)`; a variable is refused with a pointer to a guard, and there is no conversion between int, char and byte.
+  The subject is evaluated once and compared with the bounds; the range is never built, so a huge interval costs two
+  comparisons. Empty and reversed intervals are errors (`10..10` with "write `10..=10`", `20..10`, `..byte(0)`);
+  overlaps are legal and the first case wins; a case the earlier ones cover in full is unreachable. Intervals and
+  literals together cover the type (`..0`, `0`, `1..`; byte 0 to 255; every char without the surrogates), and a value
+  match with a gap names it: "match over int does not cover 0". A bare `..`, `a..=` and chained ranges are syntax
+  errors; outside a case pattern `1..5` is still a range value, and over a range subject a range case is `==`. Constant
+  int, char and byte patterns such as `case byte(127)` now count toward coverage. `StatusCode.class()` uses intervals.
 - **An array literal spreads arrays (#1600).** `[0, middle..., 9]`, `["build", flags... if release, target]` and, in a
   variadic action, `[first, values..., last]` add the elements of an array or a variadic binding in their order, one
   level. Spreads go anywhere in the literal, as often as needed, next to elements and ranges; each source is evaluated

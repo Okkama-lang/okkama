@@ -3268,6 +3268,87 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.match.interval"
+     ],
+     "mandatory_cases": [
+      "L03.match.interval"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.match.interval"
+     ],
+     "mandatory_cases": [
+      "L03.match.interval"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.match.interval-bare-rejected",
+      "L03.match.interval-dynamic-bound-rejected",
+      "L03.match.interval-empty-rejected",
+      "L03.match.interval-missing-rejected",
+      "L03.match.interval-mixed-type-rejected",
+      "L03.match.interval-reversed-rejected",
+      "L03.match.interval-subject-rejected",
+      "L03.match.interval-unreachable-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.match.interval-bare-rejected",
+      "L03.match.interval-dynamic-bound-rejected",
+      "L03.match.interval-empty-rejected",
+      "L03.match.interval-missing-rejected",
+      "L03.match.interval-mixed-type-rejected",
+      "L03.match.interval-reversed-rejected",
+      "L03.match.interval-subject-rejected",
+      "L03.match.interval-unreachable-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.match.interval",
+      "L03.match.interval-bare-rejected.control",
+      "L03.match.interval-dynamic-bound-rejected.control",
+      "L03.match.interval-empty-rejected.control",
+      "L03.match.interval-missing-rejected.control",
+      "L03.match.interval-mixed-type-rejected.control",
+      "L03.match.interval-reversed-rejected.control",
+      "L03.match.interval-subject-rejected.control",
+      "L03.match.interval-unreachable-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.match.interval",
+      "L03.match.interval-bare-rejected.control",
+      "L03.match.interval-dynamic-bound-rejected.control",
+      "L03.match.interval-empty-rejected.control",
+      "L03.match.interval-missing-rejected.control",
+      "L03.match.interval-mixed-type-rejected.control",
+      "L03.match.interval-reversed-rejected.control",
+      "L03.match.interval-subject-rejected.control",
+      "L03.match.interval-unreachable-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.MATCH-INTERVAL",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "an interval case pattern `a..b`, `a..=b`, `..b`, `..=b` or `a..` matches an int, a char or a byte between constant bounds of its type"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.match.regex-case"
      ],
      "mandatory_cases": [
@@ -36036,5 +36117,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "51413883c5834471ac3c2b69564a91c60dd076c9fd800b00f1ace3721e67648f"
+ "suite_tree_sha256": "617409e700ca0b897b81d59e0a6af70a0f0a5457b0b643c69a6c1cb9091956d3"
 }

@@ -65,6 +65,14 @@ pub enum ExprKind {
         start: Box<Expr>,
         end: Box<Expr>,
     },
+    /// An interval pattern with one bound (#1603): `..b`, `..=b` or `a..`, only in a case pattern. A closed
+    /// `a..b` is a `Range`, read as an interval when the subject is an int, a char or a byte.
+    Interval {
+        inclusive: bool,
+        op_span: Span,
+        start: Option<Box<Expr>>,
+        end: Option<Box<Expr>>,
+    },
     /// `callee(args)` — calls, constructions and primitive casts such as
     /// `byte(112)` all share this node; telling them apart is semantic.
     Call {
@@ -387,6 +395,11 @@ impl ExprKind {
             } => {
                 take(left);
                 take(right);
+            }
+            ExprKind::Interval { start, end, .. } => {
+                for bound in [start, end].into_iter().flatten() {
+                    take(bound);
+                }
             }
             ExprKind::Index {
                 object,

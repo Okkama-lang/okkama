@@ -1118,6 +1118,11 @@ impl<'r, 'a> Builder<'r, 'a> {
     fn pattern(&mut self, pat: &thir::Pat, body: &Body, object: Option<ObjectId>) {
         match &pat.kind {
             thir::PatKind::Value(value) => self.expr(value, body, object),
+            thir::PatKind::Interval { lo, hi, .. } => {
+                for bound in [lo, hi].into_iter().flatten() {
+                    self.expr(bound, body, object);
+                }
+            }
             thir::PatKind::Case { id, case, fields, .. } => {
                 // The case name ends the pattern's head, before its payload patterns.
                 let text = self.text().get(pat.span.range()).unwrap_or("");

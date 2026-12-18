@@ -322,7 +322,8 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
 - `case _` and `else` both name the remainder. A match has at most one of
@@ -336,10 +337,17 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
 - Patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
-  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal or range is rejected, and
-  a constant's name cannot be rebound. At the top level, floats, constants
-  and ranges may be value patterns: they compare with `==`, and a range never
-  tests membership (Section 9.4).
+  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal is rejected, and
+  a constant's name cannot be rebound. At the top level, floats and constants
+  may be value patterns: they compare with `==`.
+- An interval (#1603) matches an `int`, a `char` or a `byte`, at the top level
+  or in a payload field: `a..b`, `a..=b`, `..b`, `..=b` and `a..`
+  (Section 9.4). Its bounds are constants of the subject's type. The forms with
+  one bound exist only in a case pattern. A bare `..` is refused: "An interval
+  needs at least one bound: `..b`, `..=b` or `a..`; for any value write `_`."
+  So is `a..=` without its last value, and so is a chain such as `1..2..3`.
+  Over a subject of any other type a closed range is a range value, compared
+  with `==`.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;

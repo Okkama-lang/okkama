@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.interval-empty-rejected",
+  "title": "match.interval-empty-rejected",
+  "purpose": "Verify an interval that holds no value is refused: `10..10` excludes its only value.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-INTERVAL",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 8
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for interval patterns (#1603, accepted design 2026-12-18)",
+    "expected_basis": "Bible 9.4: an empty or reversed interval is a compile-time error; `a..=a` is the singleton."
+  },
+  "status": "mandatory",
+  "control_of": "L03.match.interval-empty-rejected.control"
+}

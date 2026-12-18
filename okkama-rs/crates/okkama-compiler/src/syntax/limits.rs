@@ -223,6 +223,11 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
             expr_node(left);
             expr_node(right);
         }
+        ExprKind::Interval { start, end, .. } => {
+            for bound in [start, end].into_iter().flatten() {
+                expr_node(bound);
+            }
+        }
         ExprKind::Index {
             object,
             index,

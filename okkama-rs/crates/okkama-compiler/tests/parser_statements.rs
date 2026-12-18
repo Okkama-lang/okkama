@@ -221,6 +221,30 @@ fn match_statements() {
     );
 }
 
+/// #1603: in a case pattern a range may lack one bound, `..b`, `..=b` or `a..`; a closed `a..b` stays a range.
+/// A bare `..`, `a..=` and chained ranges are refused, and outside a pattern the open forms are not parsed.
+#[test]
+fn a_case_pattern_takes_an_interval_with_one_bound() {
+    assert_eq!(
+        body_sexpr("match x { case ..0: 1; case 0..10, 10..=20: 2; case ..=-1 if f(): 3; case 100..: 4; case Response.status(200..): 5; }"),
+        "(MatchStatement subject=x cases=[(MatchCase patterns=[(interval .. _ 0)] body={1}) \
+         (MatchCase patterns=[(.. 0 10) (..= 10 20)] body={2}) \
+         (MatchCase patterns=[(interval ..= _ (- 1))] guard=(call f) body={3}) \
+         (MatchCase patterns=[(interval .. 100 _)] body={4}) \
+         (MatchCase patterns=[(call (. Response status) (interval .. 200 _))] body={5})] else=_)"
+    );
+    for (body, expected) in [
+        ("match x { case ..: 1; }", "An interval needs at least one bound"),
+        ("match x { case 1..=: 1; }", "An interval `a..=` needs its last value"),
+        ("match x { case 1..2..3: 1; }", "Range expressions cannot be chained."),
+        ("match x { case ..1..2: 1; }", "Range expressions cannot be chained."),
+        ("let r = 1..;", "Expect expression."),
+        ("let r = ..5;", "Expect expression."),
+    ] {
+        assert_rejects(&wrap(body), expected);
+    }
+}
+
 /// #1242: `case P [, P…] if cond` before a block or `: value;` is a guarded
 /// case; the guard covers every pattern of the case. A `catch` takes none.
 #[test]

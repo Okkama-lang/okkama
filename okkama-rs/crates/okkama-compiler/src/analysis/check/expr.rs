@@ -87,6 +87,14 @@ impl Checker<'_, '_> {
                     missing.join(", ")
                 ));
             }
+            // #1603: intervals leave nameable gaps, and the message names them.
+            if let Some(missing) = self.scalar_missing(&subject, &matched.arms) {
+                return Some(format!(
+                    "match over {} does not cover {}, so it has no value here; add the cases or {fallback}",
+                    self.type_name(&subject),
+                    missing.join(", ")
+                ));
+            }
             return Some(format!(
                 "match over {} cannot cover every value, so it has no value here; add {fallback} (or `case _`)",
                 self.type_name(&subject)
@@ -117,6 +125,11 @@ impl Checker<'_, '_> {
     pub(super) fn expr(&mut self, expr: &ast::Expr, want: bool, expected: Expected<'_>) -> Expr {
         let span = expr.span;
         match &expr.kind {
+            // #1603: the parser builds an open interval only in a case pattern.
+            ast::ExprKind::Interval { .. } => {
+                self.error(span, "An interval with one bound is a case pattern of a match on an int, a char or a byte");
+                Self::poisoned(span)
+            }
             // The parser builds a guarded element only inside an array literal.
             ast::ExprKind::Guarded { .. } => {
                 self.error(span, "A guard \"if condition\" follows an element of an array literal");
@@ -1184,7 +1197,24 @@ impl Checker<'_, '_> {
                     self.poison_pattern(pattern, &mut poisoned);
                     continue;
                 }
-                let value = self.value(pattern, Expected::Required(&subject_ty));
+                // #1603: an interval over an int, a char or a byte compares its constant bounds.
+                if let Some(interval) = self.interval_pattern(pattern, &subject_ty) {
+                    match interval.kind {
+                        PatKind::Error => refused = true,
+                        _ => patterns.push(interval),
+                    }
+                    continue;
+                }
+                let mut value = self.value(pattern, Expected::Required(&subject_ty));
+                // #1603: a constant int, char or byte (`byte(127)`, a named constant) is its value, so coverage
+                // sees it beside the intervals.
+                if matches!(subject_ty, Ty::Int | Ty::Char | Ty::Byte)
+                    && !matches!(value.kind, ExprKind::Constant(_))
+                    && Self::ty_of(&value).taken() == subject_ty
+                    && let Ok(constant) = super::consts::constant_scalar(self.reg, &value)
+                {
+                    value = Self::typed(ExprKind::Constant(constant), subject_ty.clone(), value.span);
+                }
                 // Совпадение — тот же `==`, что и в выражениях.
                 let probe =
                     Self::typed(ExprKind::Unreachable, subject_ty.clone(), body.subject.span);

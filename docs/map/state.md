@@ -16,6 +16,26 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1603 — interval patterns for int, char and byte (2026-12-19; 0.11)
+
+Parser: in a case pattern (`case_patterns`) a prefix `..b`/`..=b` (`open_below`) and a trailing `a..` before `:`, `{`,
+`if`, `,`, `)` or `]` (`open_above`) build `ast::ExprKind::Interval { start, end: Option }`; both are `#[inline(never)]`
+so the recursive `unary`/`binary` frames stay small. A closed `a..b` stays `Range`. Bare `..`, `a..=` and chains are
+syntax errors. THIR `PatKind::Interval { lo, hi, inclusive }`, bounds folded to `Constant`s. Analysis:
+`interval_pattern` (check/variants.rs) in the scalar `match_body` and in `payload_pattern`: subject int/char/byte
+(`Variants::domain`), a closed range over any other subject returns `None` and stays `==`; bounds of the exact type via
+`consts::constant_scalar` (the `const` evaluator); empty/reversed against the domain (`patterns::empty_in`). Constant
+scalar value patterns (`case byte(127)`, named constants) are folded too, so coverage sees them. Coverage (patterns.rs):
+`Pattern::Range` with inclusive `Bound`s, `Domain {Int, Byte, Char}` (char pieces skip the surrogates), `segments` cuts
+the domain at the bounds (never enumerates), interval branches in `useful`/`missing`, `Builder::build_pieces` for the
+variant tree. A value match with a gap names it through `scalar_missing` ("match over int does not cover 0"). Lowering:
+`interval_test` (Ge, then Lt/Le, branch-joined) in `case_matches`; `Head::Range` in the tree switch. `StatusCode.class()`
+uses intervals (std test over 100–599). Tests: patterns unit tests (5 new), analysis
+`interval_patterns_are_checked_against_the_domain`, parser `a_case_pattern_takes_an_interval_with_one_bound`,
+`t/op/interval-patterns.ok` (59, 4 configs), OCS `CTRL.MATCH-INTERVAL` (`L03.match.interval` + 8 negatives with
+controls). Docs: Bible 9.4, 16, A.3 and Book 12.4, 24.1 (EN/RU), agents 5. Found on the way: #1614 (parser_robustness
+overflows locally in debug, predates this).
+
 ## #1600 — spread in array literals (2026-12-18; 0.11)
 
 THIR `ArrayPart::Spread(Expr)` (the expr is the `Unpack`). Analysis: `array_literal` (check/expr.rs) reads

@@ -167,6 +167,7 @@ pub fn sexpr_node(node: &Node) -> String {
         "Binary" => format!("({} {} {})", f("operator"), f("left"), f("right")),
         "StreamWrite" => format!("(<- {} {})", f("sink"), f("source")),
         "Range" => format!("({} {} {})", f("operator"), f("start"), f("end")),
+        "Interval" => format!("(interval {} {} {})", f("operator"), f("start"), f("end")),
         "Call" => format!("(call {}{})", f("callee"), args(node)),
         "ArrayCast" => format!("(@{}{})", f("target"), args(node)),
         "Get" => format!("(. {} {})", f("object"), f("name")),
