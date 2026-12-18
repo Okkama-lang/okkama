@@ -453,13 +453,18 @@ literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
 ```text
 anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
-array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
-map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
+array_literal = "[" "]" | "[" element { "," element } [ "," ] "]" ;
+element       = expression [ "if" expression ] ;
+map_literal   = "[" ":" "]" | "[" entry { "," entry } [ "," ] "]" ;
+entry         = expression ":" expression [ "if" expression ] ;
 array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 ```
 
 - `(` начинает анонимное действие, если за ней идёт `)` либо `name is` /
   `a, b is`; иначе это группировка.
+- `if` после элемента или записи литерала — страж (§8.5, #1569): часть есть,
+  когда он истинен, и не вычисляется иначе. Условное значение перед стражем
+  стоит в скобках: «Put a conditional value in parentheses before its guard».
 - `async` прямо перед такой `(` делает действие асинхронным (#1499); перед
   любой другой `(` это обычное имя.
 - Анонимное действие не может быть вариативным или преемником, и у его

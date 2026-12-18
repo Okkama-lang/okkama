@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Guards in literals: a builder per guarded literal, a strict map put (#1569, 2026-12-18)
+
+A literal with a guarded part is built by a builder that branches around each guarded part, not by concatenating
+singleton arrays. A map with guards needs `mbuilder.insert`, a put that refuses a repeated key, so the rule of #954
+holds for the entries that are kept (SPB 21). A conditional value before a guard must be parenthesized:
+`[if a: x else: y if c]` would read as a guard of the whole conditional, so the parser refuses it and says what to write.
+A guarded part never counts for "the literal is not empty".
+
 ## `Windowed` carries its window (#1574, 2026-12-18)
 
 The cursor of `Windowed` holds the current window and builds the next as `window.drop(1) + [item]`; it does not

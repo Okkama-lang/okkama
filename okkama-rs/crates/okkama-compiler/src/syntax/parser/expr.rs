@@ -1219,20 +1219,12 @@ impl Parser<'_> {
         let first = self.expression()?;
         if self.eat(TokenKind::Colon) {
             let value = self.expression()?;
-            let mut entries = vec![MapEntry {
-                span: first.span.to(value.span),
-                key: first,
-                value,
-            }];
+            let mut entries = vec![self.map_entry(first, value)?];
             while self.eat(TokenKind::Comma) && !self.check(TokenKind::RightBracket) {
                 let key = self.expression()?;
                 self.consume(TokenKind::Colon, "Expect \":\" after map key.")?;
                 let value = self.expression()?;
-                entries.push(MapEntry {
-                    span: key.span.to(value.span),
-                    key,
-                    value,
-                });
+                entries.push(self.map_entry(key, value)?);
             }
             let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after map literal.")?;
             return Ok(Expr {
@@ -1240,15 +1232,58 @@ impl Parser<'_> {
                 kind: ExprKind::Map { entries },
             });
         }
-        let mut elements = vec![first];
+        let mut elements = vec![self.element(first)?];
         while self.eat(TokenKind::Comma) && !self.check(TokenKind::RightBracket) {
-            elements.push(self.expression()?);
+            let element = self.expression()?;
+            elements.push(self.element(element)?);
         }
         let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after array literal.")?;
         Ok(Expr {
             span: start.to(close.span),
             kind: ExprKind::Array { elements },
         })
+    }
+
+    /// An array element, with its guard if `if` follows (#1569).
+    fn element(&mut self, value: Expr) -> PResult<Expr> {
+        let Some(guard) = self.literal_guard(&value)? else {
+            return Ok(value);
+        };
+        Ok(Expr {
+            span: value.span.to(guard.span),
+            kind: ExprKind::Guarded {
+                value: Box::new(value),
+                guard: Box::new(guard),
+            },
+        })
+    }
+
+    /// A map entry, with its guard if `if` follows (#1569).
+    fn map_entry(&mut self, key: Expr, value: Expr) -> PResult<MapEntry> {
+        let guard = self.literal_guard(&value)?;
+        let end = guard.as_ref().map_or(value.span, |guard| guard.span);
+        Ok(MapEntry {
+            span: key.span.to(end),
+            key,
+            value,
+            guard,
+        })
+    }
+
+    /// `if condition` after an element or entry of a collection literal. A
+    /// conditional value before it is parenthesized, so that
+    /// `(if a: x else: y) if c` cannot be read as a guard of `y` alone.
+    fn literal_guard(&mut self, value: &Expr) -> PResult<Option<Expr>> {
+        if !self.check(TokenKind::If) {
+            return Ok(None);
+        }
+        if matches!(value.kind, ExprKind::If { .. }) {
+            return Err(self.error_here(
+                "Put a conditional value in parentheses before its guard: \"(if … else …) if condition\".",
+            ));
+        }
+        self.advance();
+        Ok(Some(self.expression()?))
     }
 
     /// After `if` in expression position: `expr block "else" (if_expr |

@@ -741,20 +741,13 @@ pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
             }
         }
         ExprKind::Array(parts) => {
-            for part in parts {
-                match part {
-                    thir::ArrayPart::Value(value) => walk_expr(value, visit),
-                    thir::ArrayPart::Range { start, end, .. } => {
-                        walk_expr(start, visit);
-                        walk_expr(end, visit);
-                    }
-                }
+            for part in parts.iter().flat_map(thir::ArrayPart::exprs) {
+                walk_expr(part, visit);
             }
         }
-        ExprKind::Map(pairs) => {
-            for (key, value) in pairs {
-                walk_expr(key, visit);
-                walk_expr(value, visit);
+        ExprKind::Map(entries) => {
+            for part in entries.iter().flat_map(thir::MapEntry::exprs) {
+                walk_expr(part, visit);
             }
         }
         ExprKind::Index {
@@ -951,23 +944,8 @@ fn children_of<'b>(
             }
             out.extend(args.iter());
         }
-        ExprKind::Array(parts) => {
-            for part in parts {
-                match part {
-                    thir::ArrayPart::Value(value) => out.push(value),
-                    thir::ArrayPart::Range { start, end, .. } => {
-                        out.push(start);
-                        out.push(end);
-                    }
-                }
-            }
-        }
-        ExprKind::Map(pairs) => {
-            for (key, value) in pairs {
-                out.push(key);
-                out.push(value);
-            }
-        }
+        ExprKind::Array(parts) => out.extend(parts.iter().flat_map(thir::ArrayPart::exprs)),
+        ExprKind::Map(entries) => out.extend(entries.iter().flat_map(thir::MapEntry::exprs)),
         ExprKind::Index {
             object,
             index,

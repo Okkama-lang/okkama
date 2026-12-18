@@ -918,3 +918,28 @@ fn compact_case_names_the_rejected_statement() {
         common::parse_ok(&format!("module app; main() is int {{ let a = match 1 {{ case 1: {value}; case _: 2; }}; 0; }}"));
     }
 }
+
+/// #1569: an element or an entry of a collection literal takes a guard after it; a conditional value
+/// before a guard is parenthesized.
+#[test]
+fn a_literal_element_or_entry_takes_a_guard() {
+    assert_eq!(
+        expr_sexpr("[\"build\", \"--release\" if release, 1..=3 if wide, [4 if deep] if nested]"),
+        "(array \"build\" (\"--release\" if release) ((..= 1 3) if wide) ((array (4 if deep)) if nested))"
+    );
+    assert_eq!(
+        expr_sexpr("[\"Accept\": json, \"Authorization\": token if signed && token != \"\"]"),
+        "(map \"Accept\":json \"Authorization\":token if (&& signed (!= token \"\")))"
+    );
+    assert_eq!(expr_sexpr("[(if a: 1 else: 2) if c]"), "(array ((group (if a {1} {2})) if c))");
+    assert_rejects(
+        "module app; main() is int { let v = [if a: 1 else: 2 if c]; 0; }",
+        "Put a conditional value in parentheses before its guard: \"(if … else …) if condition\".",
+    );
+    for broken in ["[1 if]", "[1 if c if d]", "[\"k\": 1 if]", "[1 if c: 2]"] {
+        assert!(
+            common::parse_in(&format!("module app; main() is int {{ let v = {broken}; 0; }}"), okkama_compiler::syntax::ParseMode::Full).is_err(),
+            "{broken}"
+        );
+    }
+}

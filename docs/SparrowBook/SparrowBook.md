@@ -5,7 +5,7 @@ Sparrow is the bytecode of Okkama: `okkama build` writes it,
 the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tweed) verifies it
 and runs it, as machine code or on its interpreter (chapter 17). This book teaches its
 text form, Sparrow assembly (`.spa`), well enough to read what the compiler produces
-and to write programs by hand. It describes SPB version 20, the format of Okkama
+and to write programs by hand. It describes SPB version 21, the format of Okkama
 0.7.9 to 0.10.0.
 
 Every example lives in [examples/](examples/) and is assembled, checked and
@@ -61,7 +61,7 @@ got 300`). `run` and `test` also take budgets (`--max-steps`, `--max-memory`,
 
 ```text
 ; Hello from Sparrow assembly: a native writes the UTF-8 bytes of a string.
-sparrow 20
+sparrow 21
 module "hello" "1.0.0"
 type t0 int
 type t1 str
@@ -103,7 +103,7 @@ result. Comments start with `;`.
 ## 3. The shape of a file
 
 ```text
-sparrow 20                      ; format version
+sparrow 21                      ; format version
 module "name" "version"         ; the module's name and version (may be "")
 type t0 …                       ; the type table, in order
 enum enum0 "Name" ["a", "b"]    ; enums with their cases
@@ -197,7 +197,7 @@ Integer arithmetic never overflows: results that leave 64 bits become BigInt.
 
 ```text
 ; 30! with a loop: exact integers grow into BigInt transparently.
-sparrow 20
+sparrow 21
 module "factorial" "1.0.0"
 type t0 int
 type t1 bool
@@ -267,7 +267,7 @@ taken, all at once — every source is read before any destination is written.
 
 ```text
 ; Fibonacci with edge moves: the jump back writes both loop registers at once.
-sparrow 20
+sparrow 21
 module "fibonacci" "1.0.0"
 type t0 int
 type t1 bool
@@ -317,7 +317,7 @@ constants use `\n`, `\r`, `\t`, `\"`, `\\` and `\u{…}`.
 ```text
 ; Objects, a role with two implementations, dispatch through role slots and
 ; a successor (a changed copy of an immutable object).
-sparrow 20
+sparrow 21
 module "shapes" "1.0.0"
 type t0 int
 type t1 object obj0
@@ -407,7 +407,7 @@ $ sparrow run shapes.spb; echo $?
 ```text
 ; Arrays are built through a linear builder; `arr.lookup` and `map.lookup`
 ; branch on whether the element exists.
-sparrow 20
+sparrow 21
 module "collections" "1.0.0"
 type t0 int
 type t1 array t0
@@ -482,7 +482,7 @@ version 14).
 ```text
 ; A closure value: `fn.closure` fills the leading parameters of its function
 ; with captures; `call.fn` passes the rest.
-sparrow 20
+sparrow 21
 module "closures" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0
@@ -528,7 +528,7 @@ $ sparrow run closures.spb; echo $?
 ```text
 ; Throwing and catching: an object that does the builtin Error role is
 ; thrown; a handler range sends failures to a `catch`, which matches the type.
-sparrow 20
+sparrow 21
 module "errors" "1.0.0"
 type t0 int
 type t1 str
@@ -615,7 +615,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: register r2 may b
 ; Ownership regions: an object with `destroy` is tracked and adopted by the
 ; region of its scope; leaving the region runs `destroy`, on the failure path
 ; too (`region.unwind`).
-sparrow 20
+sparrow 21
 module "resources" "1.0.0"
 type t0 int
 type t1 str
@@ -689,7 +689,7 @@ keeps what is reachable from `rK` (a value being returned).
 ```text
 ; Async functions: a call makes a cold future, `await` runs it to its value,
 ; `fut.spawn` starts one now so it runs while the caller goes on.
-sparrow 20
+sparrow 21
 module "tasks" "1.0.0"
 type t0 int
 type t1 future t0
@@ -736,7 +736,7 @@ or observes one. An async function is compiled as a resumable state machine;
 ```text
 ; A test profile: `tests` lists parameterless functions; `sparrow test` runs
 ; each on a fresh runtime and reports it. A failure fails the test.
-sparrow 20
+sparrow 21
 module "testing" "1.0.0"
 type t0 int
 type t1 bool
@@ -946,6 +946,7 @@ edge moves; `[…]` a list.
 | 116 | `mbuilder.new rD` | an empty map builder |
 | 117 | `mbuilder.put rD, rX, rX, rX` | put one entry; the result is the builder to use next |
 | 118 | `mbuilder.finish rD, rX` | the built map |
+| 165 | `mbuilder.insert rD, rX, rX, rX, N` | put entry `entry` (from 0) of a map literal with guards (#1569); a key already in the builder fails the literal, as `map.new` does |
 | 120 | `call rD/_, fN, [rX, …]` | direct call; an async callee gives a cold future |
 | 121 | `fn.closure rD, fN, [rX, …]` | a closure: captures fill the function's first parameters |
 | 122 | `call.fn rD/_, rX, [rX, …]` | call a closure with the remaining arguments |

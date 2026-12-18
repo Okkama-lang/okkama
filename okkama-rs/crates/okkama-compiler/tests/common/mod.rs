@@ -214,14 +214,16 @@ pub fn sexpr_node(node: &Node) -> String {
                 .map(|e| format!(" {}", sexpr(e)))
                 .collect::<String>()
         ),
+        "GuardedElement" => format!("({} if {})", f("value"), f("guard")),
         "MapLiteral" => format!(
             "(map{})",
             list(field(node, "entries"))
                 .iter()
                 .map(|entry| {
                     let entry = entry.as_node().unwrap();
+                    let guard = entry.get("guard").map_or(String::new(), |guard| format!(" if {}", sexpr(guard)));
                     format!(
-                        " {}:{}",
+                        " {}:{}{guard}",
                         sexpr(field(entry, "key")),
                         sexpr(field(entry, "value"))
                     )

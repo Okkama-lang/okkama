@@ -997,6 +997,16 @@ Ada Lovelace
 | `string` | `"text"` | immutable code points; `+` joins strings only; no `<` |
 | `@T` | `[1, 2]`, `@@int` | immutable array |
 | `%K:V` | `["a": 1]`, `[:]` | immutable map, iterated in sorted key order |
+
+**Guarded parts of a literal (#1569).** `["build", "--release" if release]`,
+`["Accept": json, "Authorization": token if signed]`, `[0, 1..=3 if wide]`:
+the guard (a `bool`) runs first; when false the part is absent and none of it
+is evaluated (key, value, range bounds). Parts run left to right, each at
+most once. The type comes from every part, kept or skipped (`["x" if no]` is
+an empty `@string`). Regex groups of a guard are names in its part only. A
+constant key twice is an error whatever the guards; computed keys repeat only
+if both entries are kept, and then fail the literal. A conditional value
+before a guard is parenthesized: `[(if v: "-v" else: "-q") if logging]`.
 | range | `0..3`, `1..=5` | a value; start ≤ end; no chaining |
 | `Maybe<T>` | `Maybe.some(1)`, `Maybe<int>.none` | absence (5) |
 | `Presence<T>` | `Presence.some(v)`, `Presence<T>.none`, `Presence<T>.missing` | set, clear or leave a value |

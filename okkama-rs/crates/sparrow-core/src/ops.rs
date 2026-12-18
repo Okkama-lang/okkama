@@ -2169,6 +2169,24 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
             }
             Ok(builder)
         }
+        I::MapBuilderInsert { builder: register, key, value: item, entry, .. } => {
+            let (key_kind, key_type) = map_key(runtime, function, *register);
+            let (builder, key, item) = (value(register), value(key), value(item));
+            let k = runtime.checked_key(key, key_kind, key_type)?;
+            let map = runtime.heap.payload_mut::<MapValue>(builder).expect("map builder");
+            let charged = (!map.entries.is_persistent()).then(|| MAP_ENTRY_BYTES + k.owned_bytes());
+            // A literal names each key once (#954), also with guards (#1569).
+            let fresh = map.entries.upsert(k, (key, item));
+            if fresh && let Some(bytes) = charged {
+                map.owned.set(map.owned.get().map(|owned| owned + bytes));
+                runtime.heap.charge_external(bytes);
+            }
+            if !fresh {
+                let (key_kind, key_type) = map_key(runtime, function, *register);
+                return Err(duplicate_literal_key(runtime, key, key_kind, key_type, *entry as usize));
+            }
+            Ok(builder)
+        }
         I::WorkerBind { action, entry, fields, .. } => {
             let fields = fields.iter().map(|r| (value(r), kinds[r.0 as usize].repr())).collect();
             Ok(crate::worker::bind(runtime, value(action), value(entry), fields))

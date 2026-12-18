@@ -251,8 +251,15 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         }
         ExprKind::AnonymousAction { body, .. } | ExprKind::Loop { body } => push(Node::Block(body)),
         ExprKind::Array { elements } => elements.iter().for_each(expr_node),
+        ExprKind::Guarded { value, guard } => {
+            expr_node(guard);
+            expr_node(value);
+        }
         ExprKind::Map { entries } => {
             for entry in entries {
+                if let Some(guard) = &entry.guard {
+                    expr_node(guard);
+                }
                 expr_node(&entry.key);
                 expr_node(&entry.value);
             }

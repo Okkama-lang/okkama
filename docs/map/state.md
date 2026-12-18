@@ -12,6 +12,20 @@ The accepted `enhancement` tickets were sorted by cost. In v0.11 now: #1567, #15
 then #1569 (medium). #1572 carries `question`: the owner is unsure it is worth it. #1568 and #1571 are too large before the
 freeze of 2026-12-27; #1570 has no syntax yet.
 
+## #1569 — guarded elements and entries of literals (2026-12-18; 0.11)
+
+- AST `ExprKind::Guarded { value, guard }` (only as an array element; the parser builds it) and `MapEntry::guard`.
+  THIR `ArrayPart::Guarded { guard, part }` and `thir::MapEntry { guard, key, value }`; `exprs()` gives the expressions
+  in evaluation order for the walkers. Analysis: `condition()` per guard ("Element guard" / "Entry guard"), a scope of
+  its own for the regex groups; the type comes from all parts; constant duplicate keys as before.
+- Lowering (`collections.rs`): a literal with a guard goes through a builder; `guarded_part` branches like `if_expr`
+  (snapshot/restore/join), the part's values in a scope of their own (`part_value`), the other way passes the builder
+  on. Unguarded literals take the old path: IR of 85 examples and 76 t/ files is byte for byte the same.
+- Maps use the new `mbuilder.insert` (IR `MapBuilderInsert`, opcode 165, SPB 21): fails on a key the builder has,
+  naming the written entry. `std/http/routing.ok` `allowed()` uses guards.
+- Tests: `t/op/literal-guard.ok` (21, also gc-stress and OKKAMA_VERIFY_OWNERSHIP), parser, fmt, analysis,
+  regex_literals, maps_954_tests, mnemonics `guarded-map.spa`.
+
 ## #1574 — `Windowed<T>` in `collections/views` (2026-12-18; 0.11)
 
 - `Windowed(origin: Iterating<T>, size: int) does Iterating<@T>`, next to `Chunked` and `Pairwise`. The cursor carries

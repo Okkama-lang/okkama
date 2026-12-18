@@ -857,7 +857,7 @@ impl<'a> Typing<'a> {
                 Type::MapBuilder(..) => Ok(()),
                 other => Err(format!("mbuilder.new defines a map builder, not {}", self.name(other))),
             },
-            I::MapBuilderPut { dst, builder, key, value } => {
+            I::MapBuilderPut { dst, builder, key, value } | I::MapBuilderInsert { dst, builder, key, value, .. } => {
                 let ty = self.ty(*builder);
                 let Type::MapBuilder(k, v) = ty else {
                     return Err(format!("r{} is not a map builder", builder.0));
@@ -1356,7 +1356,7 @@ mod abi_tests {
     fn native_abi_types_match_by_one_contract_with_two_handle_rules() {
         use crate::abi::{Signature, Type as A};
         let program = crate::assemble_unverified(
-            r#"sparrow 20
+            r#"sparrow 21
 module "abi-1223" "1.0.0"
 type t0 int
 type t1 float

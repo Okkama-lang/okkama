@@ -386,6 +386,9 @@ instructions! {
     MapBuilderNew = 116, "mbuilder.new" { dst: Dst }
     MapBuilderPut = 117, "mbuilder.put" { dst: Dst, builder: Register, key: Register, value: Register }
     MapBuilderFinish = 118, "mbuilder.finish" { dst: Dst, builder: Register }
+    /// Запись `entry` (с 0) литерала словаря со стражами (#1569): ключ, уже
+    /// бывший в сборщике, — отказ литерала, как у `map.new` (#954).
+    MapBuilderInsert = 165, "mbuilder.insert" { dst: Dst, builder: Register, key: Register, value: Register, entry: u32 }
 
     /// Прямой вызов; результат async-функции — холодный Future.
     Call = 120, "call" { dst: Option<Dst>, function: FuncRef, args: Vec<Register> }

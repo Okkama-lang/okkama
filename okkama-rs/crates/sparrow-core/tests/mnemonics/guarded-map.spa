@@ -1,0 +1,24 @@
+; Map literals with guards (#1569): `mbuilder.insert` puts entry N of the literal; a key the builder
+; already has fails the literal (sparrow-core's maps_954_tests check that failure).
+sparrow 21
+module "mnemonics-guarded-map" "1.0.0"
+type t0 int
+type t1 str
+type t2 map t1 t0
+type t3 mbuilder t1 t0
+function f0 "main" {
+ registers [t3, t1, t1, t0, t2, t0]
+ params []
+ result t0
+ 0: mbuilder.new r0
+ 1: const r1, str "a"
+ 2: const r2, str "b"
+ 3: const r3, int 1
+ 4: mbuilder.insert r0, r0, r1, r3, 0
+ 5: mbuilder.insert r0, r0, r2, r3, 2
+ 6: mbuilder.finish r4, r0
+ 7: map.len r5, r4
+ 8: const r5, int 0
+ 9: ret r5
+}
+entry f0

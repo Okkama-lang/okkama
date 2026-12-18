@@ -381,7 +381,7 @@ pub enum ExprKind {
         order: Option<Box<[usize]>>,
     },
     Array(Vec<ArrayPart>),
-    Map(Vec<(Expr, Expr)>),
+    Map(Vec<MapEntry>),
     Range {
         start: Box<Expr>,
         end: Box<Expr>,
@@ -463,6 +463,43 @@ pub enum ArrayPart {
         end: Expr,
         inclusive: bool,
     },
+    /// `part if guard` (#1569): the guard runs first; when it is false the
+    /// part is neither evaluated nor in the array. Never nested.
+    Guarded {
+        guard: Expr,
+        part: Box<ArrayPart>,
+    },
+}
+
+impl ArrayPart {
+    /// Its expressions in the order they run: a guard first.
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            ArrayPart::Value(value) => vec![value],
+            ArrayPart::Range { start, end, .. } => vec![start, end],
+            ArrayPart::Guarded { guard, part } => {
+                let mut exprs = vec![guard];
+                exprs.extend(part.exprs());
+                exprs
+            }
+        }
+    }
+}
+
+/// `key: value` of a map literal, or `key: value if guard` (#1569): the guard
+/// runs first; when it is false neither key nor value is evaluated.
+#[derive(Clone, Debug)]
+pub struct MapEntry {
+    pub guard: Option<Expr>,
+    pub key: Expr,
+    pub value: Expr,
+}
+
+impl MapEntry {
+    /// Its expressions in the order they run: guard, key, value.
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.guard.iter().chain([&self.key, &self.value])
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -807,11 +844,8 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
                     Callee::Ctor { .. } | Callee::Native(_) | Callee::Test(_) => false,
                 }
         }
-        ExprKind::Array(parts) => parts.iter().any(|part| match part {
-            ArrayPart::Value(value) => expr_uses_receiver(value),
-            ArrayPart::Range { start, end, .. } => expr_uses_receiver(start) || expr_uses_receiver(end),
-        }),
-        ExprKind::Map(entries) => entries.iter().any(|(key, value)| expr_uses_receiver(key) || expr_uses_receiver(value)),
+        ExprKind::Array(parts) => parts.iter().flat_map(ArrayPart::exprs).any(expr_uses_receiver),
+        ExprKind::Map(entries) => entries.iter().flat_map(MapEntry::exprs).any(expr_uses_receiver),
         ExprKind::Index { object, index, fallback } => {
             expr_uses_receiver(object) || expr_uses_receiver(index) || fallback.as_deref().is_some_and(expr_uses_receiver)
         }
@@ -876,8 +910,12 @@ fn linear_value(expr: &Expr, acc: LocalId, map: bool, allowed: &mut usize) -> bo
             let mut parts = Vec::new();
             flatten_concat(*op, expr, &mut parts);
             let starts_with_acc = matches!(&parts[0].kind, ExprKind::Local(local) if *local == acc);
-            // A map grows by literal entries: a builder has no merge.
-            let literals = !map || parts[1..].iter().all(|part| matches!(part.kind, ExprKind::Map(_)));
+            // A map grows by literal entries: a builder has no merge. A
+            // guarded entry (#1569) keeps the literal whole.
+            let literals = !map
+                || parts[1..].iter().all(|part| {
+                    matches!(&part.kind, ExprKind::Map(entries) if entries.iter().all(|entry| entry.guard.is_none()))
+                });
             if starts_with_acc && literals {
                 *allowed += 1;
             }
@@ -999,14 +1037,8 @@ pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
                     Callee::Ctor { .. } | Callee::Native(_) | Callee::Test(_) => 0,
                 }
         }
-        ExprKind::Array(parts) => parts
-            .iter()
-            .map(|part| match part {
-                ArrayPart::Value(value) => one(value),
-                ArrayPart::Range { start, end, .. } => one(start) + one(end),
-            })
-            .sum(),
-        ExprKind::Map(entries) => entries.iter().map(|(key, value)| one(key) + one(value)).sum(),
+        ExprKind::Array(parts) => parts.iter().flat_map(ArrayPart::exprs).map(one).sum(),
+        ExprKind::Map(entries) => entries.iter().flat_map(MapEntry::exprs).map(one).sum(),
         ExprKind::Index { object, index, fallback } => one(object) + one(index) + fallback.as_deref().map_or(0, one),
         ExprKind::Functional(found) => {
             source_mentions(&found.source, local)
@@ -1182,23 +1214,8 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
             }
             args.iter().for_each(&mut *visit);
         }
-        ExprKind::Array(parts) => {
-            for part in parts {
-                match part {
-                    ArrayPart::Value(value) => visit(value),
-                    ArrayPart::Range { start, end, .. } => {
-                        visit(start);
-                        visit(end);
-                    }
-                }
-            }
-        }
-        ExprKind::Map(entries) => {
-            for (key, value) in entries {
-                visit(key);
-                visit(value);
-            }
-        }
+        ExprKind::Array(parts) => parts.iter().flat_map(ArrayPart::exprs).for_each(&mut *visit),
+        ExprKind::Map(entries) => entries.iter().flat_map(MapEntry::exprs).for_each(&mut *visit),
         ExprKind::Index { object, index, fallback } => {
             visit(object);
             visit(index);

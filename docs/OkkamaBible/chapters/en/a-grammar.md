@@ -450,13 +450,19 @@ literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
 ```text
 anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
-array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
-map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
+array_literal = "[" "]" | "[" element { "," element } [ "," ] "]" ;
+element       = expression [ "if" expression ] ;
+map_literal   = "[" ":" "]" | "[" entry { "," entry } [ "," ] "]" ;
+entry         = expression ":" expression [ "if" expression ] ;
 array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 ```
 
 - A `(` starts an anonymous action when it is followed by `)` or by
   `name is` / `a, b is`; otherwise it is a grouping.
+- `if` after an element or an entry of a literal is a guard (§8.5, #1569):
+  the part is there when it holds and is not evaluated otherwise. A
+  conditional value before a guard stands in parentheses:
+  "Put a conditional value in parentheses before its guard".
 - `async` right before such a `(` makes the action async (#1499); before any
   other `(` it is an ordinary name.
 - Anonymous actions cannot be variadic or successors, and their parameters

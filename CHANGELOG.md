@@ -10,6 +10,12 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **Guarded elements and entries in collection literals (#1569).** `["build", "--release" if release]` has
+  `"--release"` only when `release` holds, and `["Accept": json, "Authorization": token if signed]` has the second
+  entry only when `signed` does. The guard runs first; a skipped part is not evaluated at all, neither key nor value nor
+  the bounds of a range. The type comes from every part, so an all-skipped literal is still a typed empty array or map.
+  Regex groups of a guard are names in its part. Repeated constant keys stay an error; computed keys that repeat fail
+  only when both entries are kept. A conditional value before a guard goes in parentheses.
 - **Regexes are part of the language (#1546).** `line =~ m/^(?<key>\w+)=(?<value>.*)$/` matches, `!~` asks for the
   opposite, `text =~ s/\s+/ /g` gives a new string, `for text =~ m/\d+/g -> found { … }` walks over the matches and
   `qr/…/` is a `Regex`. The command is always written; braces may replace the slashes (`m{^/usr/}`); the flags are `i`,
@@ -84,6 +90,8 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Runtime and tools
 
+- SPB 21: the instruction `mbuilder.insert` puts an entry of a map literal with guards and refuses a key it already has
+  (#1569). Files of SPB 20 are refused by version; recompile them.
 - The releases are built with Rust 1.100.1 (LLVM 23). A build from source needs Rust 1.100; extensions still need only
   1.97 (#1172).
 - A conversion between `int` and `rat` takes 4 ns less, so programs with `rat` run 4 to 8% faster (#1172).

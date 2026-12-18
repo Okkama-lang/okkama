@@ -16,7 +16,7 @@ fn f(x: f64) -> String {
 
 /// A module with types t0 float, t1 bool, t2 failure, t3 int and `functions` (f0 first).
 fn module(functions: &str) -> String {
-    format!("sparrow 20\nmodule \"float-groups\" \"1.0.0\"\ntype t0 float\ntype t1 bool\ntype t2 failure\ntype t3 int\n{functions}")
+    format!("sparrow 21\nmodule \"float-groups\" \"1.0.0\"\ntype t0 float\ntype t1 bool\ntype t2 failure\ntype t3 int\n{functions}")
 }
 
 /// What a call shows: the result's bits or the failure text, and the uncaught trace as (function, pc).

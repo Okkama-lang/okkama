@@ -211,3 +211,13 @@ fn the_groups_of_a_for_guard_live_in_its_body() {
     let found: Vec<String> = errors(&after).into_iter().map(|found| found.message).collect();
     assert!(found.iter().any(|message| message.contains("The group \"k\" has no value here")), "{found:?}");
 }
+
+/// #1569: the groups of a guard's match are names in its element or entry alone.
+#[test]
+fn the_groups_of_a_literal_guard_live_in_its_part() {
+    let inside = program(r#"let l = "a=1"; let m = [k: v if l =~ m/^(?<k>\w+)=(?<v>\d*)$/]; let a = [k if l =~ m/^(?<k>\w+)=/]; out.writeln(m.size().string() + a.join(""));"#);
+    assert!(errors(&inside).is_empty(), "{:?}", errors(&inside));
+    let after = program(r#"let l = "a=1"; let a = [k if l =~ m/^(?<k>\w+)=/, k]; out.writeln(a.join(""));"#);
+    let found: Vec<String> = errors(&after).into_iter().map(|found| found.message).collect();
+    assert!(found.iter().any(|message| message.contains("The group \"k\" has no value here") && message.contains("in the element of \"[x if text =~ m/…/]\"")), "{found:?}");
+}
