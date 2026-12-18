@@ -11,6 +11,7 @@ use crate::analysis::ty::{EnumId, ParamId, RoleId, Ty};
 use crate::ir::IntValue;
 use crate::source::Span;
 use crate::syntax::ast;
+use crate::syntax::token::{StrLiteral, StringForm};
 
 impl Checker<'_, '_> {
     /// Выражение в позиции значения: ошибка, если значения нет.
@@ -227,6 +228,7 @@ impl Checker<'_, '_> {
             }
             ast::ExprKind::Match(body) => self.match_body(body, want, expected, span),
             ast::ExprKind::Array { elements } => self.array_literal(elements, expected, span),
+            ast::ExprKind::WordList(words) => self.word_list(words, span),
             ast::ExprKind::Map { entries } => self.map_literal(entries, expected, span),
             ast::ExprKind::Range {
                 inclusive,
@@ -1595,6 +1597,19 @@ impl Checker<'_, '_> {
     /// `[a, b, 1..=3]`: элементы одного точного типа; диапазоны раскрываются.
     /// С целевым `@E` каждый элемент пересекает границу `E`; разнородные
     /// элементы — только под явным `@any`, каждый в box (R08, #315).
+    /// `qw/GET POST/` (#1566): the array literal of its words, always an `@string`, empty or not.
+    fn word_list(&mut self, words: &[String], span: Span) -> Expr {
+        let elements: Vec<ast::Expr> = words
+            .iter()
+            .map(|word| ast::Expr {
+                kind: ast::ExprKind::Literal(ast::Literal::String(StrLiteral { value: word.clone(), form: StringForm::Quoted })),
+                span,
+            })
+            .collect();
+        let strings = Ty::Array(Box::new(Ty::Str));
+        self.array_literal(&elements, Expected::required(Some(&strings)), span)
+    }
+
     fn array_literal(&mut self, elements: &[ast::Expr], expected: Expected<'_>, span: Span) -> Expr {
         // Цель — `@E` или роль массивов `Sequencing<E>`/`Iterating<E>`.
         let target = match expected.ty() {

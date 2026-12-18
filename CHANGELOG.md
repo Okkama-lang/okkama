@@ -43,6 +43,11 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
   runs once per element before the body, and `last` stops before the next one. The named groups of a regex the guard
   matches are variables of the body: `for lines -> line if line =~ m/^(?<key>\w+)=(?<value>.*)$/ { … }`. Arrays,
   ranges, `keys()`, `characters()`, `Iterating`, `Batching` and `for await` all take one.
+- **Word lists (#1566).** `qw/GET POST PUT/` is `["GET", "POST", "PUT"]`, and `qw{…}` is the same with braces, which
+  suit words with slashes and lists over several lines. The compiler splits the words on whitespace; the value is an
+  ordinary `@string`, empty for `qw//`. Punctuation belongs to the words, so `qw/GET, POST/` holds `"GET,"`; the linter
+  warns about such commas and quotes (`word-list-comma`, `word-list-quotes`). **Breaking:** `qw/` and `qw{` always
+  start a list, as `qr/` does; a name `qw` divides with a space, `qw / 2`.
 
 ### Standard library
 

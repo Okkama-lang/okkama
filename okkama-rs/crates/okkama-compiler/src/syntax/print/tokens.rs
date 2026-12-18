@@ -36,6 +36,10 @@ fn value_text(value: &TokenValue) -> String {
             }
             out
         }
+        TokenValue::Words(words) => {
+            let quoted: Vec<String> = words.iter().map(|word| quote(word)).collect();
+            format!("words [{}]", quoted.join(" "))
+        }
     }
 }
 
@@ -124,6 +128,17 @@ fn write_value(writer: &mut JsonWriter<'_>, value: &TokenValue) {
             }
             writer.key("flags");
             writer.string(&literal.letters);
+        }
+        TokenValue::Words(words) => {
+            writer.key("type");
+            writer.string("words");
+            writer.key("words");
+            writer.open_array();
+            for word in words {
+                writer.array_element();
+                writer.string(word);
+            }
+            writer.close_array();
         }
     }
     writer.close_object();

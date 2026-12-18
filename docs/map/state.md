@@ -21,6 +21,15 @@ freeze of 2026-12-27; #1570 has no syntax yet.
   84 MB, about one copy each; a window keeps nothing of the source.
 - Tests: std test in views.ok, `t/op/windowed.ok` (16); example `collections/views` prints local peaks.
 
+## #1566 — word lists `qw/…/` and `qw{…}` (2026-12-18; 0.11)
+
+The lexer reads `qw/`/`qw{` (as it reads `qr`) into `TokenKind::WordList` with `TokenValue::Words`; the parser makes
+`ExprKind::WordList`, and analysis checks it as the array literal of its words with the target `@string`
+(`check/expr.rs::word_list`), so lowering sees an ordinary array. fmt prints the literal as written. Lints
+`word-list-comma` and `word-list-quotes` in `ide/lint.rs`. VS Code highlights it (extension 0.14.0, unreleased).
+Tests: t/op/word-list.ok (16), lexer, fmt, analysis, ide; tokenization.cjs. The playground still colours `qw` as a
+name and a division: the site update goes with 0.12.0.
+
 ## #1576 — a guarded `for` (2026-12-18; 0.11)
 
 `StmtKind::For.guard` holds `for s -> x if c { … }`. Analysis checks it as `for s -> x { if c { … } }` (the `if` is

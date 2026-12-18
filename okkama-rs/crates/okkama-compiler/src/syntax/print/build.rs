@@ -529,6 +529,7 @@ fn expr_node(expr: &Expr) -> Node {
         ExprKind::Name(variable) => Node::new("NameExpression", span).field("name", name(variable)),
         ExprKind::SelfValue => Node::new("SelfExpression", span),
         ExprKind::Regex(literal) => regex_literal_node(literal),
+        ExprKind::WordList(words) => Node::new("WordList", span).field("words", Value::List(words.iter().map(|word| text(word)).collect())),
         ExprKind::RegexMatch { negated, op_span: _, subject, literal } => Node::new("RegexMatch", span)
             .field("operator", Value::word(if *negated { "!~" } else { "=~" }))
             .field("subject", Value::node(expr_node(subject)))

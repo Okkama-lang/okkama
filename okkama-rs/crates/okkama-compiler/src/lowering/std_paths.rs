@@ -412,7 +412,7 @@ impl Rewrite {
                 self.expr(value, false);
                 self.expr(fallback, false);
             }
-            ExprKind::Literal(_) | ExprKind::SelfValue | ExprKind::OwnerField { .. } => {}
+            ExprKind::Literal(_) | ExprKind::WordList(_) | ExprKind::SelfValue | ExprKind::OwnerField { .. } => {}
             ExprKind::Name(name) => {
                 if name.text == "std" {
                     self.fail(

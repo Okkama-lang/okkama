@@ -4794,6 +4794,28 @@ Ranges expand inside array literals: `[9, 0, 2..=4, 1]` is the array
 `9 0 2 3 4 1`. `a..b` excludes its end and `a..=b` includes it; bounds are
 integers and the start may not exceed the end.
 
+A list of words has its own literal, as in Perl: `qw/GET POST PUT/` is
+`["GET", "POST", "PUT"]`. The compiler splits the words on whitespace, so
+nothing happens at run time, and the value is an ordinary `@string`, even
+`qw//` with no words: `if qw/jpg png webp/.contains(extension) { … }`.
+Braces may replace the slashes, which suits words with slashes and long
+lists over several lines:
+
+```okkama
+let types = qw{
+    application/json
+    text/plain    image/png
+};
+```
+
+Every character other than whitespace belongs to a word: `qw/GET, POST/`
+is `["GET,", "POST"]`, and the linter points out such commas and quotes.
+Only the delimiter and the backslash are escaped (`\/` in slashes, `\{` and
+`\}` in braces, `\\` in both); there is no interpolation, and a word cannot
+contain a space. For `"New York"`, write an ordinary array literal. `qw`
+followed at once by `/` or `{` always starts a list, so a name `qw` divides
+with a space: `qw / 2`.
+
 `ordering()` sorts an array whose elements can be compared. It compares
 them through the standard role `Comparing` of the `compare` module, so the
 program imports that role even to sort numbers or strings, as the example
@@ -27403,6 +27425,7 @@ SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
 DELIMITED  = "/" PATTERN "/"                            (* a / inside is \/; line breaks only with the flag x *)
            | "{" PATTERN "}" ;                          (* balanced; a lone brace is \{ or \} *)
 FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
+WORDS      = "qw" ( "/" { char } "/" | "{" { char } "}" ) ;  (* an @string of the words, split at compile time *)
 ```
 
 There are no octal literals (`0o17` is the lexical error "octal literals are not supported", #968) and no `\0` escape. Writing `1.` leaves the dot for
@@ -27739,7 +27762,7 @@ primary = literal | "self" | name
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | REGEX | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
 ```
 
 ```text

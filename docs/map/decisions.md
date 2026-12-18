@@ -4716,3 +4716,13 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
 - `for s -> x if c { body }` means `for s -> x { if c { body } }`, for every source and for `for await`; it is
   never lowered to a `filter`. A non-`bool` guard is `For guard must be bool`.
 - The named groups of a regex the guard matches follow the rules of `if`: variables of the body for one step.
+
+
+## Word lists `qw/…/` and `qw{…}` (#1566, owner's spec, 2026-12-18)
+
+- Split on runs of ASCII whitespace by the lexer; always an `@string`, `qw//` and `qw{}` included.
+- Escapes: `\/` in slashes, `\{` `\}` in braces, `\\` in both; any other backslash stays. Braces nest in pairs,
+  as in `m{…}`. No interpolation, quotes, comments or escaped whitespace.
+- `qw/` and `qw{` always start a list, like `qr`: `qw//` is the empty list, not a name and a comment; `qw / 2`
+  divides. An unfinished list names its closing delimiter and stops at its line.
+- Commas and quotes are word content; the lint warns only when every word looks like part of an enumeration.

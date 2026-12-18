@@ -882,6 +882,11 @@ impl Parser<'_> {
                 let Some(TokenValue::Regex(literal)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
                 Ok(Expr { span: start, kind: ExprKind::Regex(literal) })
             }
+            TokenKind::WordList => {
+                let token = self.advance();
+                let Some(TokenValue::Words(words)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
+                Ok(Expr { span: start, kind: ExprKind::WordList(words) })
+            }
             TokenKind::LeftParen => self.parenthesized(start),
             TokenKind::LeftBracket => {
                 self.advance();
@@ -1030,7 +1035,9 @@ impl Parser<'_> {
                 Some(TokenValue::Str(value)) => Literal::String(value),
                 Some(TokenValue::Char(value)) => Literal::Char(value),
                 // Literal tokens always carry a value, and a regex is no literal here; stay total anyway.
-                Some(TokenValue::Regex(_)) | None => return Err(self.error_at(&token, "Expect expression.")),
+                Some(TokenValue::Regex(_) | TokenValue::Words(_)) | None => {
+                    return Err(self.error_at(&token, "Expect expression."));
+                }
             },
         };
         Ok(Expr {

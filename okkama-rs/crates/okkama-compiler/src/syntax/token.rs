@@ -30,6 +30,8 @@ pub enum TokenKind {
     Char,
     /// `m/…/`, `s/…/…/` (after `=~` or `!~` only) and `qr/…/` (#1546).
     Regex,
+    /// `qw/…/` or `qw{…}` (#1566): the words, split at compile time.
+    WordList,
     Identifier,
 
     // Arithmetic.
@@ -236,6 +238,7 @@ impl TokenKind {
             String => "STRING",
             Char => "CHAR",
             Regex => "REGEX",
+            WordList => "WORD_LIST",
             Identifier => "IDENTIFIER",
             Plus => "PLUS",
             Minus => "MINUS",
@@ -448,6 +451,8 @@ pub enum TokenValue {
     Str(StrLiteral),
     Char(char),
     Regex(Box<RegexLiteral>),
+    /// The words of a `qw` list (#1566).
+    Words(Vec<String>),
 }
 
 /// One token: kind, byte span and (for literals) the decoded value.

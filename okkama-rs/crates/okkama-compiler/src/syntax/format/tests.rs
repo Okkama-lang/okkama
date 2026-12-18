@@ -820,3 +820,10 @@ fn a_shorthand_argument_keeps_its_form() {
     let text = "module app v1.0.0;\n\nmain() is int {\n    let a = Article(:id, title: title, :published);\n    let b = Mailer().send(\n        :recipient,\n        body: rendered,\n    );\n    0;\n}\n";
     assert_eq!(fmt(text), text);
 }
+
+#[test]
+fn a_word_list_keeps_its_delimiters_and_lines() {
+    // #1566: fmt keeps the delimiter the author chose and the lines of a long list.
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let methods = qw/GET POST/;\n    let routes = qw{/login   /logout};\n    let months = qw{\n        January February\n        March\n    };\n    let nothing = qw//;\n    0;\n}\n";
+    assert_eq!(fmt(text), text);
+}

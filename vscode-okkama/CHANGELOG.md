@@ -9,6 +9,8 @@
   Okkama 0.12 or a nightly of 0.11 (#1546).
 - An action called `is`, as in `t.is(a, b)`, no longer takes the colours of a
   type annotation (#1562).
+- Highlighted word lists (#1566): `qw/GET POST/` and `qw{…}`, over several
+  lines too, with their escapes.
 
 ## 0.13.1
 

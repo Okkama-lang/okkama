@@ -95,6 +95,7 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 | `char` | `'x'`, `'\u{41}'`, `'\''` | one code point |
 | `bool` | `true`, `false` | |
 | `Regex` | `qr/^\d+$/i`, `qr{^/usr/}` | checked at compile time; `m/…/` and `s/…/…/` stand only after `=~` (4.1) |
+| `@string` | `qw/GET POST/`, `qw{/a /b}`, `qw//` | words split on whitespace at compile time (#1566); punctuation is part of a word; escapes only `\/`, `\{ \}`, `\\`; `qw/` and `qw{` always start one |
 
 `byte` and `rat` have no literals: write `byte(255)`, `1 / 3`, `rat(1, 3)`.
 

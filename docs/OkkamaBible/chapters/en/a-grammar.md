@@ -107,6 +107,7 @@ SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
 DELIMITED  = "/" PATTERN "/"                            (* a / inside is \/; line breaks only with the flag x *)
            | "{" PATTERN "}" ;                          (* balanced; a lone brace is \{ or \} *)
 FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
+WORDS      = "qw" ( "/" { char } "/" | "{" { char } "}" ) ;  (* an @string of the words, split at compile time *)
 ```
 
 There are no octal literals (`0o17` is the lexical error "octal literals are not supported", #968) and no `\0` escape. Writing `1.` leaves the dot for
@@ -443,7 +444,7 @@ primary = literal | "self" | name
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | REGEX | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
 ```
 
 ```text
