@@ -1,0 +1,408 @@
+module t v1.0.0;
+
+// t/op: interval patterns (#1603) on int, char and byte: `a..b`, `a..=b`, `..b`, `..=b` and `a..`. A bound is a
+// constant of the subject's own type; the arm compares the subject with it, never builds the range. Arms are tried
+// in order, the first whose guard passes wins, the subject is evaluated once, and the unguarded intervals and
+// literals together may cover every value, the surrogate gap of char and the 0..255 of byte included.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "shapes" take SIDE, AREA;
+import "shapes" as geo;
+
+const LOW = 10;
+
+const HIGH = LOW * 2;
+
+const SMALL = byte(16);
+
+const HUGE = 100000000000000000000000000000;
+
+enum Response = (status(code is int), text(body is string));
+
+enum Reading = (level(value is int), sensor(id is int, value is int));
+
+enum Packet = (data(value is byte));
+
+object Probe {
+    has reads is Atomic<int>;
+    has guards is Atomic<int>;
+
+    Probe() {
+        reads = Atomic(0);
+        guards = Atomic(0);
+    }
+
+    // The subject with a visible effect.
+    read(n is int) is int {
+        reads.replace(reads.value() + 1);
+        n;
+    }
+
+    readCount() is int {
+        reads.value();
+    }
+
+    guardCount() is int {
+        guards.value();
+    }
+
+    // A guard with a visible effect.
+    allow(answer is bool) is bool {
+        guards.replace(guards.value() + 1);
+        answer;
+    }
+
+    sign(n is int) is int {
+        match self.read(n) {
+            case ..0: -1;
+            case 0: 0;
+            case 1..: 1;
+        };
+    }
+
+    halfOpen(n is int) is string {
+        match n {
+            case 10..20: "in";
+            else {
+                "out";
+            }
+        };
+    }
+
+    closed(n is int) is string {
+        match n {
+            case 10..=20: "in";
+            else {
+                "out";
+            }
+        };
+    }
+
+    below(n is int) is string {
+        match n {
+            case ..20: "in";
+            else {
+                "out";
+            }
+        };
+    }
+
+    upTo(n is int) is string {
+        match n {
+            case ..=20: "in";
+            else {
+                "out";
+            }
+        };
+    }
+
+    from(n is int) is string {
+        match n {
+            case 20..: "in";
+            else {
+                "out";
+            }
+        };
+    }
+
+    spelled(n is int) is string {
+        match n {
+            case 0x10..0b10_0000: "hex";
+            case -1_000..=-1: "negative";
+            case 1_000_000..: "million";
+            else {
+                "other";
+            }
+        };
+    }
+
+    named(n is int) is string {
+        match n {
+            case LOW..HIGH: "local";
+            case SIDE..LOW: "imported";
+            case HIGH..=geo.AREA * 2: "namespaced";
+            else {
+                "other";
+            }
+        };
+    }
+
+    huge(n is int) is string {
+        match n {
+            case ..-HUGE: "far below";
+            case -HUGE..HUGE: "near";
+            case HUGE..=HUGE: "at";
+            case HUGE..: "far above";
+        };
+    }
+
+    singleton(n is int) is string {
+        match n {
+            case 7..=7: "seven";
+            else {
+                "other";
+            }
+        };
+    }
+
+    overlap(n is int) is string {
+        match n {
+            case 0..100: "first";
+            case 50..150: "second";
+            else {
+                "none";
+            }
+        };
+    }
+
+    specific(n is int) is string {
+        match n {
+            case 204: "no content";
+            case 200..300: "successful";
+            else {
+                "other";
+            }
+        };
+    }
+
+    alternatives(n is int) is string {
+        match n {
+            case 1..5, 10..20: "a";
+            case 5, 6..10: "b";
+            else {
+                "c";
+            }
+        };
+    }
+
+    guarded(n is int, answer is bool) is string {
+        match n {
+            case 0..10 if self.allow(answer): "guarded";
+            case 0..10: "fallthrough";
+            case _ if self.allow(true): "rest";
+            else {
+                "never";
+            }
+        };
+    }
+
+    kind(c is char) is string {
+        match c {
+            case 'a'..='z': "lower";
+            case 'A'..='Z': "upper";
+            case '0'..='9': "digit";
+            case 'а'..='я': "cyrillic";
+            case '\u{1F600}'..='\u{1F64F}': "emoji";
+            else {
+                "other";
+            }
+        };
+    }
+
+    plane(c is char) is string {
+        match c {
+            case ..='\u{D7FF}': "low";
+            case '\u{E000}'..'\u{10000}': "high";
+            case '\u{10000}'..: "supplementary";
+        };
+    }
+
+    ascii(b is byte) is bool {
+        match b {
+            case byte(0)..=byte(127): true;
+            case byte(128)..=byte(255): false;
+        };
+    }
+
+    control(b is byte) is string {
+        match b {
+            case ..byte(32): "control";
+            case byte(32)..byte(int(SMALL) * 8 - 1): "printable";
+            case byte(127): "delete";
+            case byte(128)..: "high";
+        };
+    }
+
+    response(r is Response) is string {
+        match r {
+            case Response.status(..200): "informational";
+            case Response.status(200..300): "successful";
+            case Response.status(300..): "other";
+            case Response.text(_): "text";
+        };
+    }
+
+    reading(r is Reading) is string {
+        match r {
+            case Reading.level(..0): "negative";
+            case Reading.sensor(_, ..0): "negative";
+            case Reading.sensor(1..=9, 0..): "low sensor";
+            case Reading.sensor(_, _): "sensor";
+            case Reading.level(0..): "level";
+        };
+    }
+
+    packet(p is Packet) is int {
+        match p {
+            case Packet.data(byte(0)): 0;
+            case Packet.data(byte(1)..SMALL): 1;
+            case Packet.data(SMALL..=byte(255)): 2;
+        };
+    }
+
+    statement(n is int) is int {
+        let seen = Atomic(0);
+        match n {
+            case 1..10 {
+                seen.replace(1);
+            }
+            case 10.. {
+                seen.replace(2);
+            }
+        }
+        seen.value();
+    }
+
+    range(a is int, b is int) is string {
+        let r = a..b;
+        match r {
+            case 1..3: "one to three";
+            else {
+                "other";
+            }
+        };
+    }
+}
+
+main() is int {
+    let t = Tap(62);
+    let p = Probe();
+    t = t.is(p.sign(-5), -1, "..0 holds the negatives");
+    t = t.is(p.sign(0), 0, "the literal between the intervals");
+    t = t.is(p.sign(7), 1, "1.. holds the positives");
+    t = t.is(p.sign(-HUGE), -1, "a negative far beyond 64 bits");
+    t = t.is(p.sign(HUGE), 1, "a positive far beyond 64 bits");
+    t = t.is(p.readCount(), 5, "the subject is evaluated once per match");
+    let edges = [9, 10, 19, 20, 21];
+    t = t.is(
+        edges.map() -> n {
+            p.halfOpen(n);
+        }.join(","),
+        "out,in,in,out,out",
+        "a..b: start in, end out"
+    );
+    t = t.is(
+        edges.map() -> n {
+            p.closed(n);
+        }.join(","),
+        "out,in,in,in,out",
+        "a..=b: both ends in"
+    );
+    t = t.is(
+        edges.map() -> n {
+            p.below(n);
+        }.join(","),
+        "in,in,in,out,out",
+        "..b: the end out"
+    );
+    t = t.is(
+        edges.map() -> n {
+            p.upTo(n);
+        }.join(","),
+        "in,in,in,in,out",
+        "..=b: the end in"
+    );
+    t = t.is(
+        edges.map() -> n {
+            p.from(n);
+        }.join(","),
+        "out,out,out,in,in",
+        "a..: the start in"
+    );
+    t = t.is(p.spelled(16), "hex", "a hexadecimal bound");
+    t = t.is(p.spelled(31), "hex", "a binary bound with a separator, excluded at 32");
+    t = t.is(p.spelled(32), "other", "the excluded end of a binary bound");
+    t = t.is(p.spelled(-1000), "negative", "a negative bound with a separator");
+    t = t.is(p.spelled(0), "other", "past a negative inclusive end");
+    t = t.is(p.spelled(1000000), "million", "an open interval from a large bound");
+    t = t.is(p.named(10), "local", "a local constant bound");
+    t = t.is(p.named(19), "local", "a constant expression bound, excluded at 20");
+    t = t.is(p.named(4), "imported", "an imported constant bound");
+    t = t.is(p.named(32), "namespaced", "a namespaced constant in a bound expression");
+    t = t.is(p.named(33), "other", "past the namespaced end");
+    t = t.is(p.huge(-HUGE - 1), "far below", "..-HUGE");
+    t = t.is(p.huge(-HUGE), "near", "-HUGE..HUGE starts at -HUGE");
+    t = t.is(p.huge(HUGE - 1), "near", "-HUGE..HUGE ends before HUGE");
+    t = t.is(p.huge(HUGE), "at", "a singleton of a huge int");
+    t = t.is(p.huge(HUGE + 1), "far above", "HUGE.. after the singleton");
+    t = t.is(p.singleton(7), "seven", "a..=a holds a");
+    t = t.is(p.singleton(8), "other", "a..=a holds nothing else");
+    t = t.is(p.overlap(120), "second", "a partly overlapped arm still selects the rest");
+    t = t.is(p.overlap(60), "first", "the earlier arm wins the overlap");
+    t = t.is(p.specific(204), "no content", "a literal before its interval");
+    t = t.is(p.specific(205), "successful", "the interval after the literal");
+    t = t.is(
+        [1, 4, 5, 9, 10, 19, 20].map() -> n {
+            p.alternatives(n);
+        }.join(","),
+        "a,a,b,b,a,a,c",
+        "intervals and literals as alternatives"
+    );
+    t = t.is(p.guarded(3, true), "guarded", "a passing guard");
+    t = t.is(p.guarded(3, false), "fallthrough", "a false guard continues with the next arm");
+    t = t.is(p.guarded(30, false), "rest", "a guard after no structural match is skipped");
+    t = t.is(p.guardCount(), 3, "guards run only after their interval matches");
+    t = t.is(
+        ['q', 'Q', '5', 'ж', '😀', '!', 'é'].map() -> c {
+            p.kind(c);
+        }.join(","),
+        "lower,upper,digit,cyrillic,emoji,other,other",
+        "char intervals by scalar value, no case folding"
+    );
+    t = t.is(p.plane('\u{0}'), "low", "the lowest char");
+    t = t.is(p.plane('\u{D7FF}'), "low", "the last char below the surrogates");
+    t = t.is(p.plane('\u{E000}'), "high", "the first char above the surrogates");
+    t = t.is(p.plane('\u{FFFF}'), "high", "the last char of the first plane");
+    t = t.is(p.plane('\u{10000}'), "supplementary", "the first supplementary char");
+    t = t.is(p.plane('\u{10FFFF}'), "supplementary", "the highest char");
+    t = t.is(p.ascii(byte(0)), true, "byte 0");
+    t = t.is(p.ascii(byte(127)), true, "byte 127");
+    t = t.is(p.ascii(byte(128)), false, "byte 128");
+    t = t.is(p.ascii(byte(255)), false, "byte 255");
+    t = t.is(
+        [byte(0), byte(31), byte(32), byte(126), byte(127), byte(128), byte(255)].map() -> b {
+            p.control(b);
+        }.join(","),
+        "control,control,printable,printable,delete,high,high",
+        "byte intervals with a constant expression"
+    );
+    t = t.is(p.response(Response.status(100)), "informational", "an interval in a payload");
+    t = t.is(p.response(Response.status(204)), "successful", "a closed interval in a payload");
+    t = t.is(p.response(Response.status(599)), "other", "an open interval in a payload");
+    t = t.is(p.response(Response.text("x")), "text", "the other case");
+    t = t.is(
+        [
+            Reading.level(-1),
+            Reading.sensor(3, -2),
+            Reading.sensor(3, 5),
+            Reading.sensor(10, 5),
+            Reading.level(4)
+        ].map() -> r {
+            p.reading(r);
+        }.join(","),
+        "negative,negative,low sensor,sensor,level",
+        "intervals across payload fields"
+    );
+    t = t.is(p.packet(Packet.data(byte(0))), 0, "a byte literal in a payload beside intervals");
+    t = t.is(
+        p.packet(Packet.data(byte(15))),
+        1,
+        "a byte interval in a payload ends before its bound"
+    );
+    t = t.is(p.packet(Packet.data(byte(255))), 2, "byte literals and intervals cover the field");
+    t = t.is(p.statement(3), 1, "a statement match may leave values out");
+    t = t.is(p.statement(0), 0, "no arm runs for a value left out");
+    t = t.is(p.range(1, 3), "one to three", "a range subject keeps its equality");
+    t = t.is(p.range(1, 4), "other", "an unequal range value");
+    t.done();
+}

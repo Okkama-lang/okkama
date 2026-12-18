@@ -167,12 +167,15 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns have three forms:
+Patterns have four forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
-  must be of the subject's category, and `case 1..5` against an `int` is
-  rejected rather than read as a range test (Chapter 9).
+  must be of the subject's category.
+- **An interval.** Over an `int`, a `char` or a `byte`, `case 200..300`,
+  `case 'a'..='z'` or `case ..0` tests that the subject lies between constant
+  bounds, at the top level or in a payload field: `case Response.status(200..300)`
+  (issue #1603, Section 9.4).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
   hold a variant pattern of its own, within the parser nesting and coverage-analysis complexity limits:

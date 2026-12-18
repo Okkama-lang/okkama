@@ -25,6 +25,7 @@ the path with `payload_type`: `Maybe` is built in (`some`, field 0 = its argumen
 `payload:Enum.case` (field types written with the enum's parameters) and `params:Enum` (`ide/index.rs`), substituted
 textually with the key's type arguments (`type_args`, `substitute`). Test: `nested_implied_cases_complete_from_the_
 payload_field` (direct, qualified, second field, after a sibling pattern, `Maybe<Maybe<D>>`, `Slot<D>`).
+
 ## #1602 — `[Color...]` enum case spread (2026-12-19; 0.11)
 
 Built on #1600. Analysis: `array_literal` asks `enum_spread` (check/expr.rs) first for an `Unpack` element: a name or
@@ -38,6 +39,26 @@ for, arguments, casts) with "only inside an array literal". std: the `Completion
 SameSite lists in cookie are not full enumerations and stay. Tests: analysis, LSP (hover and definition), `t/op/
 enum-spread.ok` (19, 4 configs, imports by name and module), OCS `COLL.ENUM-SPREAD` (`L05.collections.enum-spread` +
 five negatives with controls). Docs: Book 8.1, Bible 8.1 and A.4 (EN/RU), agents 4.
+
+## #1603 — interval patterns for int, char and byte (2026-12-19; 0.11)
+
+Parser: in a case pattern (`case_patterns`) a prefix `..b`/`..=b` (`open_below`) and a trailing `a..` before `:`, `{`,
+`if`, `,`, `)` or `]` (`open_above`) build `ast::ExprKind::Interval { start, end: Option }`; both are `#[inline(never)]`
+so the recursive `unary`/`binary` frames stay small. A closed `a..b` stays `Range`. Bare `..`, `a..=` and chains are
+syntax errors. THIR `PatKind::Interval { lo, hi, inclusive }`, bounds folded to `Constant`s. Analysis:
+`interval_pattern` (check/variants.rs) in the scalar `match_body` and in `payload_pattern`: subject int/char/byte
+(`Variants::domain`), a closed range over any other subject returns `None` and stays `==`; bounds of the exact type via
+`consts::constant_scalar` (the `const` evaluator); empty/reversed against the domain (`patterns::empty_in`). Constant
+scalar value patterns (`case byte(127)`, named constants) are folded too, so coverage sees them. Coverage (patterns.rs):
+`Pattern::Range` with inclusive `Bound`s, `Domain {Int, Byte, Char}` (char pieces skip the surrogates), `segments` cuts
+the domain at the bounds (never enumerates), interval branches in `useful`/`missing`, `Builder::build_pieces` for the
+variant tree. A value match with a gap names it through `scalar_missing` ("match over int does not cover 0"). Lowering:
+`interval_test` (Ge, then Lt/Le, branch-joined) in `case_matches`; `Head::Range` in the tree switch. `StatusCode.class()`
+uses intervals (std test over 100–599). Tests: patterns unit tests (5 new), analysis
+`interval_patterns_are_checked_against_the_domain`, parser `a_case_pattern_takes_an_interval_with_one_bound`,
+`t/op/interval-patterns.ok` (59, 4 configs), OCS `CTRL.MATCH-INTERVAL` (`L03.match.interval` + 8 negatives with
+controls). Docs: Bible 9.4, 16, A.3 and Book 12.4, 24.1 (EN/RU), agents 5. Found on the way: #1614 (parser_robustness
+overflows locally in debug, predates this).
 
 ## #1600 — spread in array literals (2026-12-18; 0.11)
 
@@ -454,6 +475,7 @@ Fixes of the stable line found by Renewal, RoomBook and TaskRunner: #1506 (Futur
 inside its level's Arounds; cross-level follow-up #1512 in 0.9), #1505 A (SqliteJournal.default_mode keeps WAL;
 SQLite concurrency docs), #1498 (authorizer docs), #1504 (web docs), #1508 (FileEntry.stat follows links). Local:
 OCS 1844/1844 on both engines, crate tests incl. signals, t/, examples, micro, std tests, docs, Bible rebuilt.
+
 ## #1505 workstream A + #1498 — feature/1505 (2026-12-14, ready for review; base release/082)
 
 Worktree f1505, target t-1505. All five RoomBook observations reproduced on the tree (DbBusy on a shared connection,
@@ -471,6 +493,7 @@ The first fixes-only release of the stable line (#1493: 0.8.x on main, unstable 
 case with an exit), #1489 (#[cold]), #1490 (trace line cut), #1492 (--stats hinted room); #1310 was already fixed in
 0.7.3. Docs: SDK 0.1.1 on crates.io, CHANGELOG 0.8.0 wording, Bible §16 (compact case), Book (trace cut). Local: OCS
 1843/1843 on both engines, t/, examples, micro, std tests, docs checks, Bible rebuilt.
+
 ## #1503 — feature/1503 (2026-12-14, ready for review; base release/082 = main d65cba2df)
 
 Worktree f1503, target t-1503. std/web/routing.ok: at each level (table, Scope) the level's exception scope now
@@ -540,6 +563,7 @@ Worktree p-080-1470, target t-080-1470. Rules in decisions.md (top).
   workers get it through `describe`. The program's own `text()` is never cut.
 - `trap` helper coverage moved to tests/helpers/trap.ok (a failed `confirm`). Book §14.4 EN/RU and Bible 10.4 EN/RU
   quote the forms; book_diagnostics.py has both 14.4 cases.
+
 ## #1471 — feature/1471 (2026-12-12, ready for review; base release/080 6fc8babae)
 
 Worktree p-080-1471, target t-080-1471. Rules in decisions.md (top).
@@ -555,6 +579,7 @@ Worktree p-080-1471, target t-080-1471. Rules in decisions.md (top).
 - #1472 (same branch, own commit): `self.none = …` parses as a field bind (`is_member_field_bind` takes a `none` field;
   `self.` uses `consume_member_identifier`); `^none = …` already parsed. Tests: parser_statements, analysis; OCS
   `L04.field.named-none` (OBJ.FIELDS boundary, SUCC.DECL normal).
+
 ## #1474 and #1476 — feature/1474 (2026-12-12, ready for review; base release/080 6fc8babae)
 
 Worktree p-080-1474, target t-080-1474. Rules in decisions.md (top).
@@ -625,6 +650,7 @@ Worktree p-0710-1464, target t-0710-1464. Rules in decisions.md (top).
 - Checks: clippy -D warnings (okkama-compiler, blade, blade-cli, sparrow-core); cargo test of the four (blade's
   binary tests need OKKAMA_TEST_BIN_DIR=<target>/release); mutations red for each fix; t/ both engines 51334;
   OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`; examples 76/76; maps; notices.
+
 ## #1461 and #1463 — feature/1461-1463 (2026-12-12, ready for review; base release/0710 18a8a1256)
 
 Worktree p-0710-1461, target t-0710-1461. Rules in decisions.md (top).
@@ -640,6 +666,7 @@ Worktree p-0710-1461, target t-0710-1461. Rules in decisions.md (top).
   Bible `--check` (0.8.0); maps; third-party notices.
 - Open: `okkama ext declare` still writes `any` for an export whose signature has it (the file then fails the
   check); the #1350 message still prints the use as a byte range (`at app:169..175`).
+
 ## #1459 / #1462 — feature/1459-1462 (2026-12-12, implementation ready; unrestricted acceptance blocked)
 
 Worktree p-0710-1459, target t-0710-1459, base ff1dd47de. No commit or push; measurements do not apply.
@@ -697,6 +724,7 @@ Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).
   arguments) and `DbConnection` reaches `DbExecuting` only by narrowing; 664 of 3960 corpus files stop checking.
   Not merged; it needs declared role extension (`role List<T> is Iterating<T>`, a language change) or another
   ruling. Attempt and scan kept in the session scratchpad (narrowing-strict-attempt.patch).
+
 ## #1460 part 2 — feature/1460b (2026-12-12, ready for review)
 
 Worktree p-0710-1460b, target t-0710-1460b, base release/0710 18a8a1256. Every `SystemClock()` std made for
@@ -731,6 +759,7 @@ TCP line name the clock.
   examples 76/76; micro check 779; Bible `--check`; std inventory current (no public declaration changed);
   `cargo test -p okkama-cli` 690 passed; OCS full-release 1820/1820 on JIT and interpreter; `ocs validate`.
   Start-up of a program importing net/tcp and os/port: instructions unchanged (29.86M → 29.85M, median of 5).
+
 ## #1455 / #1458 small diagnostics — feature/1455-1458 (2026-12-12)
 
 Worktree p-0710-1455; target t-0710-1455. No commit or push (owner task).
@@ -834,6 +863,7 @@ phase table, historical paired runs and test evidence: `bench/startup/results/14
 - Tier proposal: `okkama-docs/docs/design/1404-tier-design.md`, with lazy entries, bridge roots/loans, traces,
   handlers, captures and OSR; #1147's long-loop objection retained. Review the phase table before Part B.
   Coordinator later: cold CLI/empty and warmed ladder timings in the quiet window. Docker was not run (forbidden).
+
 ## #1182 JIT seals blocks as their last predecessor is emitted — feature/1182 (2026-12-12)
 
 Worktree p-0710-1182, target t-0710-1182. `SPARROW_CORE_SEAL=early|late`, default late (flip after the quiet
@@ -848,6 +878,7 @@ params / stack-mapped params, late → early: 08 189/49 → 116/31, 06 467/144 �
 liveness pass, half the sweeps/end check. Tests: sparrow-core (late and early) green; t/ release sparrow +
 sparrow-interp, and early release sparrow + gc-stress, and early **debug** sparrow + gc-stress: 163 files, 51,334
 checks pass; OCS full-release 1820/1820 on the JIT (late), the JIT under early (debug) and the interpreter.
+
 ## SDK 0.1.1 prepared — feature/sdk-011 from release/0710 (2026-12-12)
 
 okkama-ext-abi, okkama-ext-macros and okkama-ext are 0.1.1 (okkama-ext: abi 0.1.1, macros =0.1.1), the owner's
@@ -859,6 +890,7 @@ okkama-ext README names 0.1.1 and `extras::revision()`; extras.rs's docs say rev
 and blade in an installed layout). Candidate sha256: okkama-ext-abi 131f2b26…cde0c, okkama-ext-macros
 98b91aa8…664b4, okkama-ext 10108110…651bb. Not published: the owner's handoff is okkama-work/sdk-publish-0711
 (README.md, publish-sdk.sh with the tag commit and sha256 to fill in after v0.7.10).
+
 ## #1172 preparation — feature/1172 (2026-12-12)
 
 Preparation only; pins unchanged, no timing, commit or push. Binding inputs: release protocol and
@@ -1136,6 +1168,7 @@ fixtures.json, both *-manifest.json files, provenance.json, sparrow-instructions
 macos-count, verification.json, OCS/t-suite/clippy/test/mutation logs. Defaults ON (owner, 2026-12-12); still pending: the
 coordinator's quiet-window single-binary A/B (point/first-row/write/batch/scan, ladder, idle CPU and tail/
 unrelated-task delay). No inline admission, public std change, commits, push, CHANGELOG or Docker.
+
 ## #1444 every may-reach-identity test through `interesting` — feature/1444 on feature/1183 (2026-12-12)
 
 Worktree p-0710-1444, target t-0710-1444. Fable's §8a: `fields_may_reach_identity` (so `created_built` and
@@ -1184,6 +1217,7 @@ value array has either) excludes regions, packets and lent holders from `inert_e
 like a map builder: its slots are pushed every time, no index, no summary (`Walked` record), not plain. Test
 `a_region_met_by_a_walk_is_walked_every_time_and_never_inert` runs in both builds; mutation (detection off) red in
 both and in `region_payload`.
+
 ## #1448 package.sh without --target under macOS bash 3.2 — feature/1448 (2026-12-12)
 
 `tools/package.sh` expanded the empty `CARGO_TARGET` array as `"${CARGO_TARGET[@]}"`, which `/bin/bash` 3.2 under
@@ -1244,6 +1278,7 @@ succeeds; okkama/sparrow/blade minos 12.0 + `LC_DYLD_CHAINED_FIXUPS`; `tools/pac
 serde_derive, serde_repr, tokio_macros dylibs minos 11.0, `LC_DYLD_INFO`, no chains (as before #1173).
 Separate defect found: `tools/package.sh` without `--target` fails under macOS `/bin/bash` 3.2
 (`CARGO_TARGET[@]: unbound variable`, empty array under `set -u`); CI always passes `--target` on macOS.
+
 ## #1186 06-collections: int arrays as GC leaves, learned builder sizes — feature/1186 (2026-12-12)
 
 Worktree p-0710-1186, target t-0710-1186, branch feature/1186 from release/0710 (with #1185 merged). Design: Fable
@@ -1261,6 +1296,7 @@ Worktree p-0710-1186, target t-0710-1186, branch feature/1186 from release/0710 
 - Steady instructions per repetition ((N=12 − N=4)/8, threads 0, median of 5, one binary): 06 139.4 → 135.4 M
   (−2.9%); 10-app 668.6 → 670.2 (+0.24%); every other ladder program within ±0.1%. Timing (≤ 6 ms) is the quiet
   window's.
+
 ## #1184 float groups — feature/1184 (2026-12-12)
 
 Worktree p-0710-1184, target t-0710-1184, branch feature/1184 from release/0710. Design: Fable §7, CP0
@@ -1296,6 +1332,7 @@ with "duplicate extension symbol … in two extensions". Tests (okkama-cli `test
 `repeated_and_canonical_paths_share_one_descriptor` (repeat, symlink, hard link, all three; a copy keeps the
 error text), `a_hard_link_to_an_attached_library_is_not_attached_again` now asserts the run succeeds. Mutation
 (no handle map): both red.
+
 ## #1183 INERT header bit — feature/1183 from release/0710 (2026-12-12)
 
 Worktree p-0710-1183, target t-0710-1183. CP0 (okkama-docs/docs/design/0710-1183-cp0.md) and Fable's verdict
@@ -1372,6 +1409,7 @@ remembers what it proved".
   +0.6% in a quiet batch) and was moved to the collection and stream arms.
 
 Open: the coordinator's quiet-window micro A/B of the async cells (cancel, cancel-async-cleanup, channel, event-wake).
+
 ## #1185 memory — feature/1185 (2026-12-12)
 
 Worktree p-0710-1185, target t-0710-1185, branch feature/1185 from release/0710. Design: Fable §5
@@ -1435,6 +1473,7 @@ they sit in room that was committed anyway.
 Open: the quiet-window ladder A/B (off vs callees) by the coordinator; then the default (my proposal: `callees`)
 and whether `page` stays. Seen, not changed: speculation emits the demanded function itself when a callee calls
 it back (mutual recursion), a unit never installed.
+
 ## #1222 JIT literals shared across inline sites — feature/1222 (2026-12-12)
 
 Worktree p-0710-1222, target t-0710-1222. `Runtime::literals` (`literals.rs`): literals by `(function, pc)`,
@@ -1445,6 +1484,7 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+
 ## #1300 large `@byte` without a copy — feature/1300 from feature/1289 (2026-12-12)
 
 Worktree p-0710-1300, target t-0710-1300. Revision 2 of `okk_extras` (§13c): retained view + adopted block.
@@ -1497,6 +1537,7 @@ Worktree p-0710-1321, target t-0710-1321. Mechanism only (no entries); contract:
   attach sample) runs, attach never called; new host × an extension built against crates.io okkama-ext 0.1.0 runs
   (both engines, plain/checked). Rows added to docs/extensions.md's tested table.
 - Open: the brief said "revision 1"; §13a says 0 = no entries, taken. SDK needs 0.1.1 before publishing again.
+
 ## #1173 process startup attribution — feature/1173, release/0710 (2026-12-12)
 
 Worktree `p-0710-1173`, target `t-0710-1173`, base `f22c1721a` (v0.7.9). Investigation followed by
@@ -1825,6 +1866,7 @@ Follow-up on feature/1351-corpora (after #1352 merged): t/gen roles and structur
 
 Not done here: Bible build.py/--check and the generated OkkamaBible*.md (release step);
 CHANGELOG; the role-rejection conformance cases (#1352, with the flip).
+
 ## #1349 DEC-04 follow-up — feature/1349-equality (2026-12-12)
 
 Worktree p-0790-1349, after #1349/#1350 and merge of release/079. Uncommitted.
@@ -1931,6 +1973,7 @@ also cannot hold VariantNew (`Maybe<any>.none`), so that contract row is an earl
 Generic constructor payloads in fixtures use an already typed `any`; constructor on the left
 uses explicit type arguments when context cannot infer them. `next` payload names use `child`
 or `tail`, because `next` is reserved. No CHANGELOG, commits or push in this task.
+
 ## #1438 variant pattern on a role — feature/1438-role-pattern on release/079 782f16e95 (2026-12-12)
 
 Worktree okkama-work/p-0790-patterns, target t-0790-patterns; card In Progress. `check/variants.rs`
@@ -1978,6 +2021,7 @@ Most from the #1400 Fable review (okkama-docs/docs/design/1400-fable-review.md I
 - Verified: OCS `L01.lex.based`, `L02.eval-order`, `L06.hidden`, `L00.entry`, `L06.const` all PASS on the JIT and
   with `SPARROW_CORE_INTERPRET=1` (host, adapter build in t-0790-findings); `./ocs validate`; docs/agents/check.py
   36/36; std `run -t` of template/engine, template/html, http/message. Mutants red for every fix.
+
 ## #1241 literal subpatterns, #1242 case guards — feature/1241-1242-patterns on release/079 (2026-12-12)
 
 Worktree okkama-work/p-0790-patterns, target t-0790-patterns; contract: the owner's #1241/#1242 sections of
@@ -2031,12 +2075,14 @@ matching in Sparrow's `native_regex.rs`, the message in std `regex/pattern.ok` `
   same way (t-0790-base): `__TEXT,__const` +49,152, `__DATA_CONST,__const` +12,672, `__text` +5,888.
 - Open for the owner: `gc=`/`General_Category=`, long `Script_Extensions=`, bare script names (`\p{Greek}`),
   `Any`/`ASCII`/`Assigned`, `=Yes`/`=No` are refused as unknown (adding any later keeps old patterns valid).
+
 ## #289 variants as map keys — feature/289-variant-keys on release/079 (2026-12-12)
 
 Analysis (`registry.rs` key_problem / variant_key_problem / mark_key_params), IR `is_map_key`, Sparrow `ops.rs` key
 building. Tests: analysis `variants_are_map_keys_when_their_payloads_are`, `parameters_under_a_key_variant_are_key_parameters`;
 OCS `L05.map.variant-keys`, `L05.map.variant-key-rejected` (22 L05.map/generic.key cases pass on JIT and interpreter).
 Docs: language.md maps, Bible 16 (EN/RU), road-ahead entry removed, Book 24.1.
+
 ## #1402 `...` stubs — feature/1402-stubs on release/079 2e916cd81 (2026-12-12)
 
 Worktree okkama-work/p-0790-1402, not pushed, not merged. Commits bc89d08f0 (implementation), 78e9f5cf3 (language
@@ -2063,6 +2109,7 @@ reference §6.1), 606bc92b1 (VS Code 0.13.0), 8ff368004 (conformance CTRL.STUB +
   already behaved so; tests added (okkama-cli `stubs` 4 tests, parser rejections, OCS 14 cases: Docker 14/14 on
   the JIT and the interpreter; the run cases built and run by `okkama exec` and `sparrow`, both engines, 20/20;
   order mutant red). The CHANGELOG lines (root and vscode-okkama) are left to the merge.
+
 ## #1400 language gate, slices 1-3 — feature/1400-gate on release/079 (2026-12-12)
 
 Worktree okkama-work/p-0790-1400, target okkama-work/t-0790-1400. Plan: okkama-docs
@@ -2401,7 +2448,9 @@ text: CHANGELOG.md, docs/map/state.md, docs/map/decisions.md (both entries kept)
 current, no Bible chapters touched. Worktree okkama-work/p-0750-int. Checks: CI, Audit, Miri on the PR into
 release/075, Wave on wave/075-int-3 (incl. the VSIX job), all at the exact candidate SHA. Differential: none (#1398
 is tooling, no runtime or compiler change).
+
 ## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth, on release/075 30ad5d072 (2026-12-07)
+
 ## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth-3, on release/075 15c7ed0c0 (2026-12-10)
 
 Found by the independent review of #1391 (r075/review-1391.md; probe r075/p1391/deep). Cause: `of_the_end` (tasks.rs)

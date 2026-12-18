@@ -1,0 +1,12 @@
+module app v1.0.0;
+
+const LIMIT = 10;
+
+main() is int {
+    let n = "b";
+    let _x = match n {
+        case "a"..: 1;
+        case _: 2;
+    };
+    0;
+}

@@ -5959,8 +5959,8 @@ several values, and `else` takes the rest. There is no fall-through and no
 `break`: each case is its own block, and cases that share a body list their
 values in one `case`, as `case "A", "B"` does above.
 
-A case value is compared, not tested. `case 1..5` compares an `int` with a
-range and is rejected as such. A condition on a value is a *guard*, written
+A case value is compared, not tested; an interval is the one exception (see
+below). A condition on a value is a *guard*, written
 after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
 value matches and its guard is `true`; otherwise the next case is tried. A
 guard is a `bool`, it cannot `await`, and a guarded case never counts toward
@@ -5968,6 +5968,65 @@ covering every possibility. A `match` that produces a value needs an `else`,
 unless its cases cover every possibility, which enums and `bool` can do:
 `case true` and `case false` need no `else` (issue #1241, Chapter 16). All
 its branches must have one type.
+
+### Interval cases
+
+Over an `int`, a `char` or a `byte` a case may name an interval (issue #1603):
+
+| Pattern | Matches `x` when |
+|---|---|
+| `a..b` | `a <= x && x < b` |
+| `a..=b` | `a <= x && x <= b` |
+| `..b` | `x < b` |
+| `..=b` | `x <= b` |
+| `a..` | `x >= a` |
+
+```typescript okkama
+let sign = match number {
+    case ..0: -1;
+    case 0: 0;
+    case 1..: 1;
+};
+let kind = match character {
+    case 'a'..='z': "lower";
+    case 'A'..='Z': "upper";
+    case '0'..='9': "digit";
+    case _: "other";
+};
+let ascii = match octet {
+    case byte(0)..=byte(127): true;
+    case byte(128)..=byte(255): false;
+};
+```
+
+The bounds are constants of the subject's own type: literals in any spelling,
+named constants (imported ones too), and constant expressions such as
+`byte(127)` or `LIMIT * 2`. There is no conversion between `int`, `char` and
+`byte`, so `case 0..='9'` over an `int` is an error. A variable is refused: a
+limit known only at run time is a guard, `case _ if x < limit`. The subject is
+evaluated once and compared with the bounds. The interval is never built and
+never walked, so `case 0..100000000000000000000` costs two comparisons. A
+`char` is ordered by its Unicode scalar value, with no case folding or
+collation. A `byte` runs from 0 to 255.
+
+An interval that holds no value is an error: `10..10` excludes its only
+value (write `10..=10` for it), `20..10` runs backwards, and `..byte(0)` has
+nothing below it. Cases are tried in order, so overlaps are legal and the
+earlier case wins: `case 204` before `case 200..300` takes 204 alone, and
+`50..150` after `0..100` still takes 100 to 149. A case that the earlier
+unguarded cases cover in full is unreachable and an error, as `0..100` is after
+`0..50` and `50..100`. Intervals and literals together can cover every value,
+so `sign` and `ascii` above need no `else`; `kind` needs its `case _`, since
+letters and digits leave other characters out. Coverage of `char` skips the
+surrogates U+D800 to U+DFFF, which are not `char` values: `..='\u{D7FF}'` and
+`'\u{E000}'..` cover every `char`. When a match that produces a value leaves a gap, the
+error names it: with only `..0` and `1..` it is "match over int does not
+cover 0". An interval also works in a payload field,
+`case Response.status(200..300)`, and as one of several patterns in a case.
+
+The forms with one bound exist only in a case pattern, and a closed range
+keeps its meaning everywhere else: `1..5` is a range value, `for 0..n` walks
+it, and over a range subject `case 1..3` compares two ranges with `==`.
 
 ### Compact cases
 
@@ -13977,12 +14036,15 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns have three forms:
+Patterns have four forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
-  must be of the subject's category, and `case 1..5` against an `int` is
-  rejected rather than read as a range test (Chapter 9).
+  must be of the subject's category.
+- **An interval.** Over an `int`, a `char` or a `byte`, `case 200..300`,
+  `case 'a'..='z'` or `case ..0` tests that the subject lies between constant
+  bounds, at the top level or in a payload field: `case Response.status(200..300)`
+  (issue #1603, Section 9.4).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
   hold a variant pattern of its own, within the parser nesting and coverage-analysis complexity limits:
@@ -27752,7 +27814,8 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
 - `case _` and `else` both name the remainder. A match has at most one of
@@ -27766,10 +27829,19 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
 - Patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
-  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal or range is rejected, and
-  a constant's name cannot be rebound. At the top level, floats, constants
-  and ranges may be value patterns: they compare with `==`, and a range never
-  tests membership (Section 9.4).
+  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal is rejected, and
+  a constant's name cannot be rebound. At the top level, floats and constants
+  may be value patterns: they compare with `==`.
+- An interval (#1603) matches an `int`, a `char` or a `byte`, at the top level
+  or in a payload field: `a..b`, `a..=b`, `..b`, `..=b` and `a..`
+  (Section 9.4). Its bounds are constants of the subject's type. The forms with
+  one bound exist only in a case pattern. A bare `..` is refused: "An interval
+  needs at least one bound: `..b`, `..=b` or `a..`; for any value write `_`."
+  So is `a..=` without its last value, and so is a chain such as `1..2..3`.
+  An `if` right after `a..` starts the guard, so an `if` expression as the
+  upper bound of a range value is written in parentheses: `case 0..(if c: 5 else: 9):`.
+  Over a subject of any other type a closed range is a range value, compared
+  with `==`.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;

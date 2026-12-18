@@ -270,6 +270,13 @@ impl Parser<'_> {
             }
             self.advance();
             let op_span = self.previous().span;
+            // #1603: `a..` with no end, in a case pattern only.
+            if let Operator::Range { inclusive } = operator
+                && self.case_patterns
+                && self.pattern_ends()
+            {
+                return self.open_above(left, inclusive, op_span);
+            }
             // Left associativity: the right operand only takes operators
             // that bind strictly tighter.
             let right = self.binary(level + 1)?;
@@ -390,10 +397,51 @@ impl Parser<'_> {
 
     // ===== prefix forms ======================================================
 
+    /// Does the case pattern end here (#1603): the token after an open interval `a..`?
+    fn pattern_ends(&self) -> bool {
+        matches!(
+            self.peek_kind(),
+            TokenKind::Colon | TokenKind::LeftBrace | TokenKind::If | TokenKind::Comma | TokenKind::RightParen | TokenKind::RightBracket
+        )
+    }
+
+    /// `a..`, an interval open above (#1603); `a..=` lacks its last value. Kept out of [`Self::binary`] so the
+    /// recursive frame stays small.
+    #[inline(never)]
+    fn open_above(&mut self, left: Expr, inclusive: bool, op_span: Span) -> PResult<Expr> {
+        if inclusive {
+            return Err(self.error_at_span(op_span, "An interval `a..=` needs its last value: write `a..=b`, or `a..` for every value from `a` on."));
+        }
+        let span = left.span.to(op_span);
+        Ok(Expr { span, kind: ExprKind::Interval { inclusive, op_span, start: Some(Box::new(left)), end: None } })
+    }
+
+    /// `..b` and `..=b`, intervals open below (#1603), after the operator. Kept out of [`Self::unary`] so the
+    /// recursive frame stays small.
+    #[inline(never)]
+    fn open_below(&mut self) -> PResult<Expr> {
+        let inclusive = self.advance().kind == TokenKind::DotDotEqual;
+        let op_span = self.previous().span;
+        if self.pattern_ends() {
+            return Err(self.error_at_span(op_span, "An interval needs at least one bound: `..b`, `..=b` or `a..`; for any value write `_`."));
+        }
+        let level = LEVELS.iter().position(|level| level.chaining == Chaining::Single).expect("the range level");
+        let end = self.binary(level + 1)?;
+        if binary_operator(self.peek_kind()).is_some_and(|(next, _)| next == level) {
+            return Err(self.error_here("Range expressions cannot be chained."));
+        }
+        let span = op_span.to(end.span);
+        Ok(Expr { span, kind: ExprKind::Interval { inclusive, op_span, start: None, end: Some(Box::new(end)) } })
+    }
+
     /// Prefix forms. Each prefix operator recurses through [`Self::operand`],
     /// which counts against the nesting limit (`- - - x` is three levels).
     fn unary(&mut self) -> PResult<Expr> {
         let start = self.peek().span;
+        // #1603: `..b` and `..=b` in a case pattern only.
+        if self.case_patterns && matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEqual) {
+            return self.open_below();
+        }
         let op = match self.peek_kind() {
             TokenKind::Bang => Some(UnaryOp::Not),
             TokenKind::Minus => Some(UnaryOp::Negate),

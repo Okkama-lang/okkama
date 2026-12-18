@@ -445,6 +445,11 @@ impl Rewrite {
                 self.expr(left, false);
                 self.expr(right, false);
             }
+            ExprKind::Interval { start, end, .. } => {
+                for bound in [start, end].into_iter().flatten() {
+                    self.expr(bound, false);
+                }
+            }
             ExprKind::Call { callee, args } => {
                 self.expr(callee, true);
                 self.args(args);

@@ -584,6 +584,18 @@ fn expr_node(expr: &Expr) -> Node {
             )
             .field("start", Value::node(expr_node(start)))
             .field("end", Value::node(expr_node(end))),
+        ExprKind::Interval {
+            inclusive,
+            op_span: _,
+            start,
+            end,
+        } => Node::new("Interval", span)
+            .field(
+                "operator",
+                Value::word(if *inclusive { "..=" } else { ".." }),
+            )
+            .field("start", opt_node(start.as_deref(), expr_node))
+            .field("end", opt_node(end.as_deref(), expr_node)),
         ExprKind::Call { callee, args } => Node::new("Call", span)
             .field("callee", Value::node(expr_node(callee)))
             .field("arguments", list(args, argument_node)),

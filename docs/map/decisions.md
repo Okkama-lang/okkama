@@ -12,6 +12,19 @@ cases join as they are, as any spread (#1600), so `@any` needs them written out;
 existing guarded builder with the cases pushed in its branch (a spread of a literal array is appended part by part),
 not one guard per case and not an intermediate array.
 
+## Interval patterns compare constant bounds; coverage is symbolic (#1603, 2026-12-19)
+
+Owner's accepted design (comment on #1603): five forms on int, char and byte; constant bounds of the exact type; empty
+and reversed intervals refused; overlaps legal; full coverage and missing witnesses. My choices within it: a closed
+range is an interval only over an int, char or byte subject, elsewhere it keeps `==`; open forms parse only in a case
+pattern; a bound is evaluated by the module `const` evaluator, so whatever a `const` may hold is a bound; constant
+scalar value patterns are folded as well, so `case byte(127)` counts toward coverage beside intervals; the missing
+value is named only for matches with intervals, the older "cannot cover every value" stays for plain literal matches.
+After Codex's review: an `if` right after `a..` in a case pattern starts the guard, so an `if` expression as the
+upper bound of a range value needs parentheses (a range subject with such a bound is the only form that changed);
+`byte(0)` and other constant scalars are accepted in payload fields; an unreachable interval or literal names the
+earlier unguarded cases that overlap it, in the message (diagnostics carry no related spans).
+
 ## A spread in an array literal adds elements as they are (#1600, 2026-12-18)
 
 Spec of #1600: the elements of an array or variadic binding, one level, each source once, a guard over the whole
@@ -443,6 +456,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
   `… (N more characters)`. The printed report and the embedder's `Uncaught::message` cut alike. No existing limit
   fitted (test output capture is 64 KiB of a stream, in okkama-cli). The program's own `e.text()` is never cut, and
   `inspect` of a failure value is not a report.
+
 ## rat to float rounds once; a key that holds itself is refused (#1474, #1476, 2026-12-12; tickets, settled by me)
 
 - `rat.float()` / `float(rat)` is the nearest binary64 to the exact fraction, ties to even, one rounding (no
@@ -462,6 +476,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
 - An example whose intended output waits on a fix is marked: `docs/OkkamaBible/examples/NAME.pending` (the issue;
   `build.py --check` skips it) or the `PENDING` table of `docs/tools/book_diagnostics.py`. The fix's change removes
   the marker.
+
 ## ext declare refuses `any`; the environment snapshot is UTF-8 only (#1467, 2026-12-12; settled by me)
 
 - `okkama ext declare` refuses an export that takes or returns `any` at any depth, with the compiler's #1463 reason
@@ -516,6 +531,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
 - #1465: a failure to set keep-alive or no-delay on a stream just connected or accepted is `connection_reset` for
   ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN and EINVAL (macOS/BSD after a reset): the values are always valid, so
   only a gone connection fails them (`option_failure`). Other errors keep `host`'s codes.
+
 ## Key types through object–variant cycles; diagnostics said once (#1461, #1463, 2026-12-12; owner tickets, settled by me)
 
 - #1461: a key type may close a cycle through objects and variants (`object Holder { has inner is Link; }`,
@@ -553,6 +569,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
   allowed), facing anything but another such constructor on the right, is checked after the right operand and takes
   the right's variant type as its expected type, as the right one does from the left. Only the checking order
   changes; operands still run once, left to right. Two bare constructors still report "Cannot infer" (as before).
+
 ## The rest of std takes its clock from the caller (#1460 part 2, 2026-12-12; coordinator's rule, settled by me)
 
 - Rule (Bible §22.6): (1) a public object that uses time ends with `clock is Timing = SystemClock()` and passes it
@@ -610,6 +627,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
   invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults (Fable's review, 2026-12-12).
 - Mechanism tests of #1147/#457/#1442 that exercise a stale unit pin `skip_stale` off; `jit/startup_tests.rs`
   covers the rules.
+
 ## JIT block sealing: as the last predecessor is emitted (#1182, 2026-12-12; design Fable §10, CP0 verdict and additions)
 
 - `SPARROW_CORE_SEAL=early|late` (read once by the first JIT; default `early` since #1529). `early` in
@@ -676,6 +694,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
   Static short-class admission, call-history prediction and worker-first improvements are alternatives for
   approval, not adopted execution policies. A prefetch=true diagnostic also needs separate authorization
   under D-7(a)'s narrower runtime-edit boundary.
+
 ## macOS 12 is set per package, not workspace-wide (#1446, 2026-12-12; settled by me, within #1173)
 
 - The owner's #1173 contract stands: okkama, sparrow and blade ship with minos 12.0 and chained fixups.
@@ -687,6 +706,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
 - Rejected: `-no_fixup_chains` for proc-macros (no per-crate-type hook in cargo for third-party crates);
   setting the variable only in release/package scripts (plain `cargo build` would ship 11.0 binaries); a
   `-mmacosx-version-min` link-arg for bins (relies on the driver's last-flag-wins over rustc's own flag).
+
 ## Int arrays as collector leaves; builder sizes learned per site (#1186, 2026-12-12; Fable §9 and its CP0 verdict)
 
 - `heap::SMALLS = 1 << 31`, the header's last free bit: a flat Int array (not SHARED, TRIE, BUFFER or PACKED)
@@ -808,6 +828,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
   and the epoch. The CLI's root-cleanup and REPL harnesses set it to 1, so the gate profile checks too.
 - `SPARROW_CORE_STATS` line `end walk steps` (`tasks::END_WALK_STEPS_STAT`): frames the end's walks examined, the
   cross-check's not counted.
+
 ## INERT: header bit 30 for empty structure indexes (#1183, 2026-12-12; Fable's design and CP0 verdict, implementer)
 
 - `heap::INERT` (1 << 30): the container reaches no identity and never will. `Heap::set_inert` is the bit's only
@@ -916,6 +937,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
   is compiled again (anonymous FuncId), so published code is always what #1147 would publish.
 - A callee that fails to compile or define is left out of the batch and fails at its own first call.
 - `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) was off by default; the A/B showed no gain (#1453).
+
 ## Large `@byte` without a copy on the VM thread: `okk_extras` revision 2 (#1300, 2026-12-12; owner D-1300 a, design Fable's 0710 note §13c)
 
 - Five entries, signatures as §13c: `bytes_retain`/`bytes_release` (a retained view), `bytes_alloc`/`bytes_finish`/
@@ -1016,6 +1038,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
 - Not equal counts by design: the JIT still makes the literals of code it compiles but never runs (an inlined callee
   on a cold branch, a closure entry compiled ahead) and its engine texts ahead; the interpreter only those of the
   functions it calls. The bound is the number of distinct literals, not of sites.
+
 ## #7 inline-first of blocking native work: HOLD, investigation before any code (owner, 2026-11-08 and 2026-12-12)
 
 - Stays in the backlog (2026-11-08): PostgreSQL and server databases come first. The 2026-11-09 review of the
@@ -1094,6 +1117,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
 - Module const evaluation uses the same expression checker; its existing inability to store
   variant values is retained. No constant expressiveness is added for the otherwise
   inexpressible module-constant constructor row.
+
 ## A variant pattern on a role (#1438, 2026-12-12; ruling by the coordinator, wording settled by me)
 
 - A value of a role type is never taken apart into one of its implementations (#1400 grid C09), so a variant
@@ -1176,6 +1200,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
   never a range endpoint. With ascii, `\P{X}` is the complement of the ASCII part of X (like `\W`).
 - Not decided (owner): `gc=`, `Script_Extensions=` (long), bare script names, `Any`/`ASCII`/`Assigned`, `=Yes`; they
   are unknown names now.
+
 ## Variants with payloads are map keys (#289, owner sketch accepted 2026-12-12)
 
 - A variant is a key type when every payload of every case is a key type: scalar, payload-free enum, value object
@@ -1186,6 +1211,7 @@ No stride, padding or partial windows (scope of the ticket); `Pairwise` stays fo
   in case order), then payloads. IR `Type::is_map_key` and Sparrow's `key`/`is_key`/key naming accept `Variant`.
 - A type parameter in a key variant's arguments (`%Maybe<T>:V`) is a key parameter (#242) via
   `Registry::mark_key_params`.
+
 ## `...` stubs: the owner's rulings (#1402, owner 2026-12-12)
 
 1. A stub that runs is a panic (bug class): no `catch` sees it, defers run, exit 1.
@@ -1216,6 +1242,7 @@ Choices the owner's specification left open, settled in the implementation:
   launch that started it already warned).
 - **No new syntax**: `...` stays the lexer's ellipsis token; at the start of a statement it is a stub, after an
   expression an unpack. Variadic parameters and ranges are unchanged.
+
 ## The 0.8.0 language gate: scopes, anchors, report, gate and oracles (#1400 slices 1-3; owner 2026-12-12)
 
 - Owner, 2026-12-12: Fable's recommendations on DEC-01 to DEC-11 are accepted (okkama-docs
@@ -1295,6 +1322,7 @@ Choices the owner's specification left open, settled in the implementation:
 - Owner, 2026-12-11: the CHANGELOG lists only work in this repository (language, std, runtime, tools). External
   packages live in their repos (main by pull request, develop as sandbox); a release made only of packages is closed
   without a release and its version is skipped, once every package on its board is done.
+
 ## A request cut off by the server's stop ends as `shutdown`, said where the server stops (#1533; owner 2026-12-16)
 
 `ExchangeEnd.shutdown`, log level info, no cause. It is reported by `close()` of the peer (HTTP/1.1) or of the session
@@ -1310,6 +1338,7 @@ failure. It means no response had begun; one that had stays `cut(status)`, which
   report counts, so a handler cannot rewrite what the server said after it.
 - Log lines keep their format; `-` for no status and an `end` field only when no whole response went out. The time
   taken now ends when the response was written.
+
 ## A refused argument names what it clearly meant, inside CliFailure's message (#1403 part 2; owner 2026-12-11)
 
 - Owner chose sketch A: no new API; the message itself ends with "; did you mean --NAME?" and `main` prints
@@ -1324,6 +1353,7 @@ failure. It means no response had begun; one that had stays `cut(status)`, which
 - #1237: the Dockerfile pin cannot name a release in that release's own commit (its checksum and tag revision do not
   exist yet), so a manual Image run names the version and reads both from the release itself. The pin stays the
   version the read-only builds check.
+
 ## #1421: cancel-async-cleanup's slowdown was code, and a close's rare parts stay out of its loop (2026-12-11)
 
 - Measured, not assumed (the ticket's guess, #1356's walk and `finished_keep`, was wrong: neither runs in the cell).
@@ -3128,6 +3158,7 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   `SPARROW_CORE_RELOADS` are errors (`env_switch::count` / `choice`).
 - #1203: an inlined instruction carries its origin (`ir::Inst.origin`); only it has the callee's rights.
 - #1197: `\p{…}` stays unsupported (named in the error); supporting it is the owner's std decision.
+
 ## Release 0.6.8: the tag moved to main's tip (2026-11-29; owner's explicit permission for this one tag)
 
 - The first v0.6.8 tag (966574f6f) failed its release gate on a CI fetch (#1209), so nothing was published. The owner

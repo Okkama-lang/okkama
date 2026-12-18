@@ -184,8 +184,8 @@ several values, and `else` takes the rest. There is no fall-through and no
 `break`: each case is its own block, and cases that share a body list their
 values in one `case`, as `case "A", "B"` does above.
 
-A case value is compared, not tested. `case 1..5` compares an `int` with a
-range and is rejected as such. A condition on a value is a *guard*, written
+A case value is compared, not tested; an interval is the one exception (see
+below). A condition on a value is a *guard*, written
 after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
 value matches and its guard is `true`; otherwise the next case is tried. A
 guard is a `bool`, it cannot `await`, and a guarded case never counts toward
@@ -193,6 +193,65 @@ covering every possibility. A `match` that produces a value needs an `else`,
 unless its cases cover every possibility, which enums and `bool` can do:
 `case true` and `case false` need no `else` (issue #1241, Chapter 16). All
 its branches must have one type.
+
+### Interval cases
+
+Over an `int`, a `char` or a `byte` a case may name an interval (issue #1603):
+
+| Pattern | Matches `x` when |
+|---|---|
+| `a..b` | `a <= x && x < b` |
+| `a..=b` | `a <= x && x <= b` |
+| `..b` | `x < b` |
+| `..=b` | `x <= b` |
+| `a..` | `x >= a` |
+
+```typescript okkama
+let sign = match number {
+    case ..0: -1;
+    case 0: 0;
+    case 1..: 1;
+};
+let kind = match character {
+    case 'a'..='z': "lower";
+    case 'A'..='Z': "upper";
+    case '0'..='9': "digit";
+    case _: "other";
+};
+let ascii = match octet {
+    case byte(0)..=byte(127): true;
+    case byte(128)..=byte(255): false;
+};
+```
+
+The bounds are constants of the subject's own type: literals in any spelling,
+named constants (imported ones too), and constant expressions such as
+`byte(127)` or `LIMIT * 2`. There is no conversion between `int`, `char` and
+`byte`, so `case 0..='9'` over an `int` is an error. A variable is refused: a
+limit known only at run time is a guard, `case _ if x < limit`. The subject is
+evaluated once and compared with the bounds. The interval is never built and
+never walked, so `case 0..100000000000000000000` costs two comparisons. A
+`char` is ordered by its Unicode scalar value, with no case folding or
+collation. A `byte` runs from 0 to 255.
+
+An interval that holds no value is an error: `10..10` excludes its only
+value (write `10..=10` for it), `20..10` runs backwards, and `..byte(0)` has
+nothing below it. Cases are tried in order, so overlaps are legal and the
+earlier case wins: `case 204` before `case 200..300` takes 204 alone, and
+`50..150` after `0..100` still takes 100 to 149. A case that the earlier
+unguarded cases cover in full is unreachable and an error, as `0..100` is after
+`0..50` and `50..100`. Intervals and literals together can cover every value,
+so `sign` and `ascii` above need no `else`; `kind` needs its `case _`, since
+letters and digits leave other characters out. Coverage of `char` skips the
+surrogates U+D800 to U+DFFF, which are not `char` values: `..='\u{D7FF}'` and
+`'\u{E000}'..` cover every `char`. When a match that produces a value leaves a gap, the
+error names it: with only `..0` and `1..` it is "match over int does not
+cover 0". An interval also works in a payload field,
+`case Response.status(200..300)`, and as one of several patterns in a case.
+
+The forms with one bound exist only in a case pattern, and a closed range
+keeps its meaning everywhere else: `1..5` is a range value, `for 0..n` walks
+it, and over a range subject `case 1..3` compares two ranges with `==`.
 
 ### Compact cases
 

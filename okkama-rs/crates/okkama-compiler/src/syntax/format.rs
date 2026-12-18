@@ -1647,6 +1647,20 @@ impl<'s> Printer<'s> {
                 self.word(if *inclusive { "..=" } else { ".." });
                 self.expr(end);
             }
+            ExprKind::Interval {
+                inclusive,
+                start,
+                end,
+                ..
+            } => {
+                if let Some(start) = start {
+                    self.expr(start);
+                }
+                self.word(if *inclusive { "..=" } else { ".." });
+                if let Some(end) = end {
+                    self.expr(end);
+                }
+            }
             ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Get { .. }) => self.chain(expr),
             ExprKind::Call { callee, args } => {
                 self.expr(callee);

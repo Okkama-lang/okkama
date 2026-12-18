@@ -117,6 +117,17 @@ pub(super) fn constant_key(reg: &Registry<'_>, key: &Expr) -> Option<okkama_runt
     okkama_runtime_core::heap::MapKey::from_value(&value).ok()
 }
 
+/// The scalar an interval bound (#1603) stands for, computed by the rules of a
+/// module `const`: an int, a char or a byte. The error says why it is not one.
+pub(super) fn constant_scalar(reg: &Registry<'_>, bound: &Expr) -> Result<Constant, String> {
+    match (Eval { reg }).expr(bound)? {
+        Value::Int(value) => Ok(Constant::Int(value.to_string())),
+        Value::Char(value) => Ok(Constant::Char(value)),
+        Value::Byte(value) => Ok(Constant::Byte(value)),
+        _ => Err("its value is not an int, a char or a byte".into()),
+    }
+}
+
 /// A short spelling of a constant key for a diagnostic.
 pub(super) fn key_text(key: &okkama_runtime_core::heap::MapKey) -> String {
     use okkama_runtime_core::heap::MapKey;
