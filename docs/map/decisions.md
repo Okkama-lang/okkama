@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `ExtremesBy` keeps no result between calls (#1583, 2026-12-18)
+
+Each of `minimum()` and `maximum()` walks the source by itself; calling both walks twice. A cached pair would make one
+call pay for the other and hold the items alive. The fold reuses `Ranked` from `collections/ordering` as the carried
+item and key, so no new hidden object is needed.
+
 ## Guards in literals: a builder per guarded literal, a strict map put (#1569, 2026-12-18)
 
 A literal with a guarded part is built by a builder that branches around each guarded part, not by concatenating

@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.math.extremes-by-incomparable-key",
+  "title": "ExtremesBy needs a comparable key",
+  "purpose": "A key type without Comparing, such as bool, is refused before the program runs.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.MATH.AGGREGATE",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 6
+      }
+    }
+  },
+  "spec_refs": [
+    "std/math/aggregate.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1583 from the cited contract text",
+    "expected_basis": "math/aggregate: ExtremesBy<T, K: Comparing<K>>; bool has no Comparing (compare header)."
+  },
+  "status": "mandatory"
+}

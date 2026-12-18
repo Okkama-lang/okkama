@@ -4908,7 +4908,9 @@ URL-safe), Base32, Base85, hex, quoted-printable, ASCII и Latin-1 устрое�
 
 `math`, `numbers` и `checksum`: `PI`, `TAU` и `E` — константы модуля;
 `Extremes(xs).minimum()`, `Numbers(xs).sum()` и
-`Vectors(left:, right:).dot()` агрегируют. `BigRational` считает через
+`Vectors(left:, right:).dot()` агрегируют. `ExtremesBy(origin:, key:)`
+отдаёт сам элемент с наименьшим или наибольшим ключом, первый из равных, за
+один обход на вызов; `SortedBy` — когда нужен весь порядок. `BigRational` считает через
 `a.plus(b)`, `a.minus(b)`, `a.times(b)` и `a.divided(b)`, а
 `ShortestFloat(x).decimal()` — кратчайшая десятичная запись, которая читается
 обратно в тот же float. Контрольные суммы: `Crc32(bytes).checksum()`, `Adler32`

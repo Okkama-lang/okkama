@@ -23204,10 +23204,12 @@
     },
     "invalid": {
      "cases": [
-      "L09.math.aggregates"
+      "L09.math.aggregates",
+      "L09.math.extremes-by-incomparable-key"
      ],
      "mandatory_cases": [
-      "L09.math.aggregates"
+      "L09.math.aggregates",
+      "L09.math.extremes-by-incomparable-key"
      ],
      "requirement": "required"
     },
@@ -23229,7 +23231,7 @@
     "std/math/aggregate.ok"
    ],
    "status": "mandatory",
-   "title": "std math/aggregate public contract (Extremes, Numbers, Vectors)"
+   "title": "std math/aggregate public contract (Extremes, ExtremesBy, Numbers, Vectors)"
   },
   {
    "aspects": {
@@ -35649,5 +35651,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "e57c1bfb01e4b70af107f43868a45a2b44a66bdef5dbcc2b1133fb31dfe40c70"
+ "suite_tree_sha256": "391a6f2686137158afebe07363be5ff931f92ca2ee0ca4531e4ef6100033c395"
 }

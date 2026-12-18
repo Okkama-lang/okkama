@@ -29,7 +29,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - minimum\nok 2 - maximum\nok 3 - sum\nok 4 - product\nok 5 - hypotenuse\nok 6 - empty sum\nok 7 - empty minimum\nchecks: 7, failed: 0\n"
+      "text": "ok 1 - minimum\nok 2 - maximum\nok 3 - sum\nok 4 - product\nok 5 - hypotenuse\nok 6 - empty sum\nok 7 - empty minimum\nok 8 - least key\nok 9 - greatest key, first of equal keys\nok 10 - empty by key\nchecks: 10, failed: 0\n"
     }
   },
   "spec_refs": [
@@ -40,7 +40,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "math/aggregate header: Minimum/Maximum use intrinsic order and throw EmptySequence when empty; Sum of no values is 0.0; exact binary values give 0.75, 8 and the 3-4-5 hypotenuse 5."
+    "expected_basis": "math/aggregate header: Minimum/Maximum use intrinsic order and throw EmptySequence when empty; Sum of no values is 0.0; exact binary values give 0.75, 8 and the 3-4-5 hypotenuse 5. ExtremesBy (#1583): the first item of the least or greatest key; \"fig\" (3) is the shortest, \"plum\" and \"pear\" (4) tie and the first wins; an empty source throws EmptySequence."
   },
   "status": "mandatory"
 }
