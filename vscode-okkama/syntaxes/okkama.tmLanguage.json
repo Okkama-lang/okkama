@@ -1092,6 +1092,18 @@
           }
         },
         {
+          "comment": "A case named by its match subject (#1607): case .north, .received(.cash(amount)).",
+          "match": "(?:(?<=\\bcase )|(?<=[(,])|(?<=[(,] ))(\\.)([a-z_][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.okkama"
+            },
+            "2": {
+              "name": "constant.other.enum.okkama"
+            }
+          }
+        },
+        {
           "comment": "Case of an applied generic enum: Maybe<int>.none, Reading<T>.empty.",
           "match": "(?<=>)(\\.)([a-z_][a-zA-Z0-9_]*)\\b",
           "captures": {

@@ -494,6 +494,14 @@ impl Parser<'_> {
         Ok(IfStmt { binding, condition, then_block, else_branch, span: start.to(end) })
     }
 
+    /// One pattern of a `match` case: `.name` there is a case shorthand (#1607).
+    fn case_pattern(&mut self) -> PResult<Expr> {
+        let enclosing = std::mem::replace(&mut self.case_patterns, true);
+        let pattern = self.expression();
+        self.case_patterns = enclosing;
+        pattern
+    }
+
     /// After `match`: `expr "{" ("case" patterns ("if" expr)? body | "else" body)* "}"`, where a body is a block
     /// or, in the compact form (#893), `":" expression ";"`. `case _` is the remainder, another spelling of `else`;
     /// `if expr` is the case's guard (#1242).
@@ -526,9 +534,9 @@ impl Parser<'_> {
                 if else_block.is_some() {
                     return Err(self.error_at(&keyword, "Match else branch must come after every case."));
                 }
-                let mut patterns = vec![self.expression()?];
+                let mut patterns = vec![self.case_pattern()?];
                 while self.eat(TokenKind::Comma) {
-                    patterns.push(self.expression()?);
+                    patterns.push(self.case_pattern()?);
                 }
                 // A guard (#1242): the case runs only when it holds.
                 let guard = if self.eat(TokenKind::If) { Some(self.expression()?) } else { None };

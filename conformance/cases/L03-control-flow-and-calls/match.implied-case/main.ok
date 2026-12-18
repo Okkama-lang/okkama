@@ -1,0 +1,60 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Direction = (north, south, east, west);
+enum Other = (north, up);
+enum Payment = (cash(amount is int), card(amount is int, token is string));
+enum Event = (received(payment is Payment), rejected(payment is Payment, reason is string));
+
+object Names {
+    has out is Stdout;
+    Names() { out = Stdout(); }
+    looked(d is Direction) is Direction {
+        out.writeln("look");
+        d;
+    }
+    short(d is Direction) is string {
+        match self.looked(d) {
+            case .north: "N";
+            case .south: "S";
+            case .east, Direction.west: "EW";
+        }
+    }
+    other(o is Other) is string {
+        match o { case .north: "other north"; case .up: "up"; }
+    }
+    event(e is Event) is string {
+        match e {
+            case .received(.cash(amount)) { "cash " + amount.string(); }
+            case .received(Payment.card(amount, token)) { "card " + amount.string() + " " + token; }
+            case Event.rejected(.cash(_), reason): "rejected cash: " + reason;
+            case .rejected(_, reason) if reason == "fraud": "fraud";
+            case .rejected(.card(amount, _), reason): "rejected card " + amount.string() + ": " + reason;
+        }
+    }
+    deep(m is Maybe<Maybe<int>>) is string {
+        match m {
+            case .some(.some(n)): "n=" + (n + 1).string();
+            case .some(.none): "inner none";
+            case .none: "none";
+        }
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let names = Names();
+    out.writeln(names.short(Direction.north));
+    out.writeln(names.short(Direction.west));
+    out.writeln(names.other(Other.north));
+    out.writeln(names.event(Event.received(Payment.cash(5))));
+    out.writeln(names.event(Event.received(Payment.card(7, "t"))));
+    out.writeln(names.event(Event.rejected(Payment.cash(1), "late")));
+    out.writeln(names.event(Event.rejected(Payment.card(2, "z"), "fraud")));
+    out.writeln(names.event(Event.rejected(Payment.card(2, "z"), "slow")));
+    out.writeln(names.deep(Maybe.some(Maybe.some(41))));
+    out.writeln(names.deep(Maybe.some(Maybe.none)));
+    out.writeln(names.deep(Maybe.none));
+    0;
+}

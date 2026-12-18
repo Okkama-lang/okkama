@@ -1,0 +1,184 @@
+module t v1.0.0;
+
+// t/op: a case written by its match subject (#1607), `case .north` and `.received(.cash(amount))`. The enum
+// is the one the pattern's position expects: the subject's, or a payload field's after substitution, imported
+// or behind a namespace alike. It means what the qualified case means: same arms, same order of guards, the
+// subject evaluated once; the two spellings mix in one match.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "http/status" take Status;
+import "http/status" as codes;
+
+enum Direction = (north, south, east, west);
+
+enum Payment = (cash(amount is int), card(amount is int, token is string));
+
+enum Event = (received(payment is Payment), rejected(payment is Payment, reason is string));
+
+enum Other = (north, up);
+
+object Names {
+    has looks is Atomic<int>;
+
+    Names() {
+        looks = Atomic(0);
+    }
+
+    // The subject with a visible effect.
+    looked(d is Direction) is Direction {
+        looks.replace(looks.value() + 1);
+        d;
+    }
+
+    looks() is int {
+        looks.value();
+    }
+
+    short(d is Direction) is string {
+        match self.looked(d) {
+            case .north: "N";
+            case .south: "S";
+            case .east, Direction.west: "EW";
+        }
+    }
+
+    qualified(d is Direction) is string {
+        match self.looked(d) {
+            case Direction.north: "N";
+            case Direction.south: "S";
+            case Direction.east, Direction.west: "EW";
+        }
+    }
+
+    other(o is Other) is string {
+        match o {
+            case .north: "other north";
+            case .up: "up";
+        }
+    }
+
+    event(e is Event) is string {
+        match e {
+            case .received(.cash(amount)) {
+                "cash " + amount.string();
+            }
+            case .received(Payment.card(amount, token)) {
+                "card " + amount.string() + " " + token;
+            }
+            case Event.rejected(.cash(_), reason): "rejected cash: " + reason;
+            case .rejected(_, reason) if reason == "fraud": "fraud";
+            case .rejected(.card(amount, _), reason): "rejected card " + amount.string() + ": " +
+                reason;
+        }
+    }
+
+    deep(m is Maybe<Maybe<int>>) is string {
+        match m {
+            case .some(.some(n)): "n=" + (n + 1).string();
+            case .some(.none): "inner none";
+            case .none: "none";
+        }
+    }
+
+    status(s is Status) is string {
+        match s {
+            case .continue: "continue";
+            case .ok, .created: "fine";
+            case .other(code) if code >= 500: "other server " + code.string();
+            case .other(code): "other " + code.string();
+            case _: "registered";
+        }
+    }
+
+    spaced(s is codes.Status) is string {
+        match s {
+            case .not_found: "missing";
+            case codes.Status.gone: "gone";
+            case _: "else";
+        }
+    }
+}
+
+main() is int {
+    let t = Tap(20);
+    let names = Names();
+    t = t.is(names.short(Direction.north), "N", "a payload-free case");
+    t = t.is(names.short(Direction.west), "EW", "alternatives mix both spellings");
+    let all = [Direction.north, Direction.south, Direction.east, Direction.west];
+    let shortened = all.map() -> d {
+        names.short(d);
+    }.join(",");
+    let spelled = all.map() -> d {
+        names.qualified(d);
+    }.join(",");
+    t = t.is(shortened, spelled, "the same choices as the qualified cases");
+    t = t.is(names.looks(), 10, "the subject is evaluated once per match");
+    t = t.is(
+        names.other(Other.north),
+        "other north",
+        "the same case name of another enum: the subject decides"
+    );
+    t = t.is(
+        names.event(Event.received(Payment.cash(5))),
+        "cash 5",
+        "a nested case from the payload type"
+    );
+    t = t.is(
+        names.event(Event.received(Payment.card(7, "t"))),
+        "card 7 t",
+        "a qualified nested case"
+    );
+    t = t.is(
+        names.event(Event.rejected(Payment.cash(1), "late")),
+        "rejected cash: late",
+        "shorthand inside a qualified case"
+    );
+    t = t.is(
+        names.event(Event.rejected(Payment.card(2, "z"), "fraud")),
+        "fraud",
+        "a guard that holds"
+    );
+    t = t.is(
+        names.event(Event.rejected(Payment.card(2, "z"), "slow")),
+        "rejected card 2: slow",
+        "a false guard goes on to the next case"
+    );
+    t = t.is(
+        names.deep(Maybe.some(Maybe.some(41))),
+        "n=42",
+        "Maybe<Maybe<int>>: .some(.some(n)) binds an int"
+    );
+    t = t.is(names.deep(Maybe.some(Maybe.none)), "inner none", ".some(.none)");
+    t = t.is(names.deep(Maybe.none), "none", ".none");
+    t = t.is(
+        names.status(Status.continue),
+        "continue",
+        "an imported enum; a case named like a keyword"
+    );
+    t = t.is(names.status(Status.created), "fine", "alternatives of an imported enum");
+    t = t.is(
+        names.status(Status.other(599)),
+        "other server 599",
+        "a payload case of an imported enum, guarded"
+    );
+    t = t.is(names.status(Status.other(418)), "other 418", "a false guard, then the plain case");
+    t = t.is(names.status(Status.not_found), "registered", "the remainder");
+    t = t.is(names.spaced(codes.Status.not_found), "missing", "an enum behind a namespace");
+
+    let tally = Atomic(0);
+    for [Payment.cash(3), Payment.card(4, "k"), Payment.cash(5)] -> payment {
+        match payment {
+            case .cash(amount) {
+                let add = (n is int) is int {
+                    n + amount;
+                };
+                tally.replace(add(tally.value()));
+            }
+            case .card(_, _) {
+                next;
+            }
+        }
+    }
+    t = t.is(tally.value(), 8, "a closure in a case captures its binding; next leaves the case");
+    t.done();
+}

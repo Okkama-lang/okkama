@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.implied-case-unknown-rejected",
+  "title": "match.implied-case-unknown-rejected",
+  "purpose": "Verify `.case` names a case of the subject's enum only: a case of another enum is unknown here.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-IMPLIED-CASE",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 9
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for case shorthand in match patterns (#1607, owner decision 2026-12-18, phase 1)",
+    "expected_basis": "language.md 5: the enum of `.case` is the subject's; no other enum is searched."
+  },
+  "status": "mandatory",
+  "control_of": "L03.match.implied-case-unknown-rejected.control"
+}

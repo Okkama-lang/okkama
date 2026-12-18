@@ -1526,6 +1526,12 @@ match status {
 - Case values are expressions compared with ordinary (strict) equality; a
   case may list several values.
 - `else` handles the unmatched remainder.
+- In a pattern, `.name` is the case `name` of the enum the pattern's place
+  expects: the subject's, or a payload field's type inside a variant pattern
+  (`case .north`, `case .received(.cash(amount))`, `case .some(.some(n))`).
+  It means exactly the qualified case, and both spellings mix. A name the
+  enum lacks, or a place that expects no enum, is an error; outside patterns
+  (guards, branches, other expressions) write `Direction.north`.
 - Matching *on* an opaque `any` value is rejected.
 - A `match` over a payload enum, an error enum, `Maybe` or `Presence` must
   cover every case or have `else`: `Non-exhaustive match: missing closed`.

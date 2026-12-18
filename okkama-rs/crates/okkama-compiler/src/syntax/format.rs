@@ -1571,6 +1571,10 @@ impl<'s> Printer<'s> {
             }
             // A word list keeps its delimiters and its lines as written (#1566).
             ExprKind::Literal(_) | ExprKind::Regex(_) | ExprKind::WordList(_) => self.word(self.slice(expr.span)),
+            ExprKind::ImpliedCase(name) => {
+                self.word(".");
+                self.word(&name.text);
+            }
             ExprKind::RegexMatch { negated, op_span, subject, literal } => {
                 self.expr(subject);
                 self.word(if *negated { " !~" } else { " =~" });

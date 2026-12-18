@@ -188,6 +188,11 @@ let checks = 0;
   for (const broken of ['if a =~ m/(x { 1; }', 'if a =~ m/[/] { 1; }', 'let b = a =~ s/x/y;', 'let b = a =~ s/x;', 'let b = qr/x;']) {
     check(broken + '\nlet after = 1;', 1, 'let', 'keyword.declaration.okkama');
   }
+  // Case shorthand (#1607): after `case`, `(` and `,` in a pattern; a method chain stays a member.
+  check('match d { case .north: 1; case .south, .east: 2; }', 0, 'north', 'constant.other.enum.okkama');
+  check('match d { case .north: 1; case .south, .east: 2; }', 0, 'east', 'constant.other.enum.okkama');
+  check('match e { case .received(.cash(amount)) { pay(amount); } }', 0, 'cash', 'constant.other.enum.okkama');
+  check('let n = items.size();', 0, 'size', 'constant.other.enum.okkama', true);
   // Word lists (#1566): `qw/…/` and `qw{…}`, over several lines too; a name `qw` with a space divides.
   check('let m = qw/GET POST/; let n = 1;', 0, 'qw', 'keyword.other.wordlist.okkama');
   check('let m = qw/GET POST/; let n = 1;', 0, 'GET POST', 'string.other.wordlist.okkama');

@@ -14059,6 +14059,20 @@ let state = match stage {
   `case Token.word("let")`, `case Expr.bin(Op.add, l, r)`. Он подходит, когда
   поле равно ему по тому же `==`, что и у образца-значения.
 
+Внутри образца вариант можно назвать **по месту** (с 0.12, #1607): `.name` —
+это вариант `name` того перечисления, которое ожидается в этом месте: на
+верхнем уровне — перечисления субъекта, внутри образца варианта — типа поля, с
+подставленными аргументами типа. `case .north`, `case
+.received(.cash(amount))` и для `Maybe<Maybe<int>>` `case .some(.some(n))`
+значат ровно `case Direction.north`, `case
+Event.received(Payment.cash(amount))` и `case Maybe.some(Maybe.some(n))`; обе
+записи смешиваются в одном `match` и даже в одном образце. Больше нигде имя не
+ищется: имени, которого нет у ожидаемого перечисления, — ошибка (`Direction has
+no case "up"; its cases: .north, .south`), как и месту, где перечисление не
+ожидается (`Case `.north` needs an enum at this place, and the value here is
+int`). Сокращение принадлежит образцам: охранное условие, тело ветви и любое
+другое выражение по-прежнему пишут `Direction.north`.
+
 Ветвь может заканчиваться **охранным условием** — `if` и `bool` (с 0.7.9,
 #1242):
 
@@ -27928,7 +27942,7 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …) *)
+pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
 ```
 
 - `case _` и `else` оба означают остаток. У `match` не больше одного из них,

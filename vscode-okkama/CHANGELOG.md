@@ -11,6 +11,10 @@
   type annotation (#1562).
 - Highlighted word lists (#1566): `qw/GET POST/` and `qw{…}`, over several
   lines too, with their escapes.
+- A case written by its match subject, `case .north` or
+  `.received(.cash(amount))`, has the colour of an enum case (#1607); with
+  Okkama 0.12 the language server completes the cases after `case .`, and
+  hover and go-to-definition work on both spellings.
 
 ## 0.13.1
 

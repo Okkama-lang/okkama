@@ -887,6 +887,17 @@ impl Parser<'_> {
                 let Some(TokenValue::Words(words)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
                 Ok(Expr { span: start, kind: ExprKind::WordList(words) })
             }
+            TokenKind::Dot => {
+                self.advance();
+                if !self.case_patterns {
+                    return Err(self.error_at_span(
+                        start,
+                        "A case written `.name` stands only in a match pattern, where the subject gives its enum; elsewhere write the enum: `Type.name`.",
+                    ));
+                }
+                let name = self.consume_member_name("Expect a case name after \".\".")?;
+                Ok(Expr { span: start.to(name.span), kind: ExprKind::ImpliedCase(name) })
+            }
             TokenKind::LeftParen => self.parenthesized(start),
             TokenKind::LeftBracket => {
                 self.advance();

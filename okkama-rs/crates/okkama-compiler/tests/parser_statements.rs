@@ -110,6 +110,35 @@ fn if_let_binds_a_name_before_the_source() {
     assert_eq!(formatted, text);
 }
 
+/// #1607: `.name` is a case shorthand in a `match` pattern only, at any depth of the pattern; a guard, a body,
+/// the subject, a catch pattern and every other place refuse it.
+#[test]
+fn a_case_shorthand_stands_only_in_match_patterns() {
+    assert_eq!(
+        body_sexpr("match d { case .north, .south: 1; case .received(.cash(a)) if a > 0 { a; } else { 0; } }"),
+        "(MatchStatement subject=d cases=[(MatchCase patterns=[(ImpliedCase name=north) (ImpliedCase name=south)] body={1}) (MatchCase patterns=[(call (ImpliedCase name=received) (call (ImpliedCase name=cash) a))] guard=(> a 0) body={a})] else={0})"
+    );
+    assert_eq!(
+        body_sexpr("match f { case .continue: 1; case Flow.stop: 2; }"),
+        "(MatchStatement subject=f cases=[(MatchCase patterns=[(ImpliedCase name=continue)] body={1}) (MatchCase patterns=[(. Flow stop)] body={2})] else=_)"
+    );
+    let refused = "A case written `.name` stands only in a match pattern, where the subject gives its enum; elsewhere write the enum: `Type.name`.";
+    for body in [
+        "let d = .north;",
+        "match d { case .north if d == .south: 1; }",
+        "match d { case .north: .south; }",
+        "match .north { case D.north: 1; }",
+        "f(.north);",
+    ] {
+        assert_rejects(&wrap(body), refused);
+    }
+    assert_rejects(&wrap("try { f(); } catch .bad { 0; }"), "Expect an error name or an error pattern after \"catch\".");
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    match e {\n        case .received(.cash(amount)): amount;\n        case .north, D.south: 0;\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("implied.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+}
+
 #[test]
 fn if_statements_chain_else_if() {
     assert_eq!(

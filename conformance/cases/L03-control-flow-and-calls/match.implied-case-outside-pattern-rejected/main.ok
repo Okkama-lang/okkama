@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+enum Direction = (north, south, east);
+enum Other = (north, up);
+
+main() is int {
+    let d is Direction = .north;
+    let _x = d;
+    0;
+}

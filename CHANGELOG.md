@@ -10,6 +10,15 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **A match pattern may name a case by its place (#1607).** `case .north`, `case .received(.cash(amount))` and, for a
+  `Maybe<Maybe<int>>`, `case .some(.some(n))`: `.name` is the case of the enum the pattern's position expects, the
+  subject's or a payload field's type after substitution. It is the qualified case, with the same coverage, duplicate
+  and guard rules and the same code; both spellings mix. Nothing else is searched: an unknown name is
+  `Direction has no case "up"; its cases: .north, .south`, a position that expects no enum is an error, and outside a
+  match pattern the shorthand is a syntax error. Editors highlight it, complete the cases after `case .`, and hover and
+  go-to-definition work on case patterns in both spellings.
+- **A refused case pattern declares its names (#1607).** `case Maybe.som(n): n;` reports the unknown case only, not
+  also `Undefined variable "n"`.
 - **`if let` binds the value of a `Maybe` (#1604).** `if let text = ticket.line() { out.writeln(text); }` runs the block
   when the source holds a value, with the value bound to `text`; `else` takes `none`, and `else if let` chains. The
   source is evaluated once, exactly one layer is unwrapped (`Maybe<Maybe<int>>` gives a `Maybe<int>`), present `false`,

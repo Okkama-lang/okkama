@@ -16,8 +16,36 @@ pub enum Context {
     Member { anchor: (u32, u32), literal: bool },
     /// Имена из `take` импорта `path`.
     Take { path: String },
+    /// `case .` or `case a, .` (#1607): the cases of the match subject's enum; `brace` is the `{` of the match.
+    ImpliedCase { brace: usize },
     /// Имя в выражении или объявлении.
     Plain,
+}
+
+/// The `{` of the `match` whose case pattern list ends at `end`, just before a `.` (#1607): after `case` or after a
+/// `,` on a line that starts with `case`.
+fn implied_case_match(text: &str, end: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let line_start = text[..end].rfind('\n').map_or(0, |at| at + 1);
+    let line = text[line_start..end].trim_start();
+    let after_case = text[..end].ends_with("case") && (end == 4 || !is_ident(bytes[end - 5]));
+    if !(after_case || (bytes[end - 1] == b',' && line.starts_with("case "))) {
+        return None;
+    }
+    // The innermost `{` still open before the case: the match's.
+    let mut depth = 0usize;
+    for at in (0..line_start).rev() {
+        match bytes[at] {
+            b'}' => depth += 1,
+            // A match head: `match subject {`, the subject free of braces and statements.
+            b'{' if depth == 0 => {
+                return text[..at].rfind("match ").filter(|head| !text[*head..at].contains(['{', '}', ';'])).map(|_| at);
+            }
+            b'{' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 fn is_ident(byte: u8) -> bool {
@@ -60,6 +88,9 @@ impl Context {
         }
         if end == 0 {
             return Context::Plain;
+        }
+        if let Some(brace) = implied_case_match(text, end) {
+            return Context::ImpliedCase { brace };
         }
         match bytes[end - 1] {
             b')' => match matching_open(bytes, end - 1, b'(', b')') {
@@ -471,6 +502,23 @@ impl Inspection {
                     .or_else(|| self.members.get(&format!("static:{name}")))
                     .cloned()
                     .unwrap_or_default()
+            }
+            Context::ImpliedCase { brace } => {
+                let Some(key) = self.infer(analyzed, text, brace, 0) else { return Vec::new() };
+                let name = key.split('<').next().unwrap_or(&key);
+                if name == "Maybe" {
+                    return ["some", "none"]
+                        .map(|case| Completion {
+                            label: case.to_string(),
+                            kind: CompletionKind::EnumMember,
+                            detail: format!("Maybe.{case}"),
+                            documentation: String::new(),
+                            insert: case.to_string(),
+                            snippet: false,
+                        })
+                        .to_vec();
+                }
+                self.members.get(&format!("static:{name}")).cloned().unwrap_or_default()
             }
             Context::Take { path } => self
                 .members

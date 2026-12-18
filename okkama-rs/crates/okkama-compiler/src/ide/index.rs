@@ -783,8 +783,8 @@ impl<'r, 'a> Builder<'r, 'a> {
             ExprKind::Match(found) => {
                 self.expr(&found.subject, body, object);
                 for arm in &found.arms {
-                    for pattern in arm.values() {
-                        self.expr(pattern, body, object);
+                    for pat in &arm.pats {
+                        self.pattern(pat, body, object);
                     }
                     // The guard's binding `let`s repeat the body's: only its condition.
                     if let Some(condition) = arm.condition() {
@@ -1111,6 +1111,24 @@ impl<'r, 'a> Builder<'r, 'a> {
             ast::Item::Enum(decl) if decl.name.text == info.name => Some(decl),
             _ => None,
         })
+    }
+
+    /// A pattern's cases (#1607): `Enum.case(…)` and `.case(…)` lead to the case, at any depth; values are
+    /// ordinary expressions.
+    fn pattern(&mut self, pat: &thir::Pat, body: &Body, object: Option<ObjectId>) {
+        match &pat.kind {
+            thir::PatKind::Value(value) => self.expr(value, body, object),
+            thir::PatKind::Case { id, case, fields, .. } => {
+                // The case name ends the pattern's head, before its payload patterns.
+                let text = self.text().get(pat.span.range()).unwrap_or("");
+                let head = text.find('(').map_or(text, |at| &text[..at]).trim_end();
+                self.enum_case(Span::new(pat.span.start, pat.span.start + head.len() as u32), id.0, *case);
+                for field in fields {
+                    self.pattern(field, body, object);
+                }
+            }
+            thir::PatKind::Wild | thir::PatKind::Bind(_) | thir::PatKind::Error => {}
+        }
     }
 
     fn enum_case(&mut self, span: Span, id: usize, case: usize) {

@@ -114,6 +114,9 @@ pub(crate) struct Parser<'s> {
     /// `confirm size >= pair[1] else panic "short";` keeps its handler (#521).
     /// Every nested expression clears it: `(xs[i] else 0)` is a fallback.
     confirm_condition: bool,
+    /// While parsing the patterns of a `match` case: `.name` is a case of the
+    /// enum the pattern's position expects (#1607). Elsewhere it is an error.
+    case_patterns: bool,
     /// Recovering mode (editors): errors go to `errors` and parsing goes on.
     recovering: bool,
     errors: Vec<Diagnostic>,
@@ -145,6 +148,7 @@ impl<'s> Parser<'s> {
             external_cap_owner: None,
             for_source: false,
             confirm_condition: false,
+            case_patterns: false,
             recovering: false,
             errors: Vec::new(),
             damaged: false,
@@ -252,6 +256,7 @@ impl<'s> Parser<'s> {
             self.external_cap_owner = None;
             self.for_source = false;
             self.confirm_condition = false;
+            self.case_patterns = false;
             match self.module_item() {
                 Ok(item) if !self.damaged => items.push(item),
                 Ok(_) => {}

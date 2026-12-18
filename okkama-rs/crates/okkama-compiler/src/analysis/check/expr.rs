@@ -234,6 +234,14 @@ impl Checker<'_, '_> {
             ast::ExprKind::Match(body) => self.match_body(body, want, expected, span),
             ast::ExprKind::Array { elements } => self.array_literal(elements, expected, span),
             ast::ExprKind::WordList(words) => self.word_list(words, span),
+            // #1607: only a pattern position gives `.name` its enum (variants.rs `implied_case`).
+            ast::ExprKind::ImpliedCase(name) => {
+                self.error(
+                    span,
+                    format!("A case written `.{}` stands only as a match pattern over an enum; here write the enum: `Type.{}`", name.text, name.text),
+                );
+                Self::poisoned(span)
+            }
             ast::ExprKind::Map { entries } => self.map_literal(entries, expected, span),
             ast::ExprKind::Range {
                 inclusive,
@@ -1138,6 +1146,29 @@ impl Checker<'_, '_> {
                 // `case _ if cond` (#1242, owner 2026-12-12): a guarded remainder; the guard reads the subject.
                 if case.guard.is_some() && case.patterns.len() == 1 && Self::is_wildcard(pattern) {
                     patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Wild });
+                    continue;
+                }
+                // #1607: `.name` is a case of the subject's enum; a payload-free case takes no bindings.
+                let (implied, called) = match &pattern.kind {
+                    ast::ExprKind::ImpliedCase(name) => (Some(name), false),
+                    ast::ExprKind::Call { callee, .. } => match &callee.kind {
+                        ast::ExprKind::ImpliedCase(name) => (Some(name), true),
+                        _ => (None, false),
+                    },
+                    _ => (None, false),
+                };
+                if let Some(name) = implied {
+                    match self.implied_case(name, pattern.span, &subject_ty) {
+                        Some((id, case)) if !called => {
+                            let value = Self::typed(ExprKind::EnumCase { ty: id, case }, subject_ty.clone(), pattern.span);
+                            patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Value(value) });
+                            continue;
+                        }
+                        Some(_) => self.error(pattern.span, "Wrong number of variant pattern bindings"),
+                        None => {}
+                    }
+                    refused = true;
+                    self.poison_pattern(pattern, &mut poisoned);
                     continue;
                 }
                 let value = self.value(pattern, Expected::Required(&subject_ty));
