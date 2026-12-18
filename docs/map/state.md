@@ -12,6 +12,14 @@ The accepted `enhancement` tickets were sorted by cost. In v0.11 now: #1567, #15
 then #1569 (medium). #1572 carries `question`: the owner is unsure it is worth it. #1568 and #1571 are too large before the
 freeze of 2026-12-27; #1570 has no syntax yet.
 
+## #1576 — a guarded `for` (2026-12-18; 0.11)
+
+`StmtKind::For.guard` holds `for s -> x if c { … }`. Analysis checks it as `for s -> x { if c { … } }` (the `if` is
+built in `check/stmt.rs`), so types, regex groups, `next`/`last` and every later stage need nothing new;
+`Checker.for_guard` only makes its type error say `For guard`. The AST walkers that see source expressions
+(`limits.rs`, `std_paths.rs`, fmt, printer) walk the guard. Tests: t/op/loop-guard.ok (15, three configs), parser,
+analysis, regex_literals; Bible 9.5, grammar, `docs/agents/language.md`.
+
 ## #1567 — shorthand named arguments `:name` (2026-12-18; 0.11)
 
 `Argument.shorthand` marks `:name`, which the parser expands into `name: name` (label and value share the identifier's

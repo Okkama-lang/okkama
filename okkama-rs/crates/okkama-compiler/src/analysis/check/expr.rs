@@ -998,7 +998,8 @@ impl Checker<'_, '_> {
         expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let (check, bound) = self.condition(condition, "If condition");
+        let label = if self.for_guard == Some(condition.span) { "For guard" } else { "If condition" };
+        let (check, bound) = self.condition(condition, label);
         self.push_scope();
         self.bind_groups(bound);
         let then_value = self.block(then_block, want, expected);

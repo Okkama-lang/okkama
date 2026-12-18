@@ -1306,6 +1306,10 @@ many
   `m.values()`, `text.characters()`, or an object that does `Iterating<T>` or
   `Batching<T>` (`collections/iteration`). One binding; an index comes from a
   range: `for 0..xs.size() -> i`.
+- `for users -> user if user.active() { … }` (#1576) is
+  `for users -> user { if user.active() { … } }`: a `bool` guard once per
+  element, before the body; the groups of a regex it matches are variables of
+  the body. `for await` takes a guard too.
 - `loop { … }` repeats until `last`, `return` or a failure; `last value;`
   gives the loop a value.
 - `next;` and `last;` act on the nearest loop (no labels) and take a postfix

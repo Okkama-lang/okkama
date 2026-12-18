@@ -243,6 +243,17 @@ is not a source by itself, but its characters are:
 `for text.characters() -> letter` (Chapter 6). There is exactly one binding. An index comes from a range:
 `for 0..names.size() -> i`.
 
+A guard after the binding picks the elements the body sees:
+`for users -> user if user.active() { user.notify(); }`. It is exactly
+`for users -> user { if user.active() { … } }`: the guard is a `bool`, it runs
+once per element, after the binding and before the body, and a false guard goes
+on to the next element. Nothing is filtered ahead of time, so `last` in the body
+stops before the next guard runs. The named groups of a regex the guard matches
+are variables of the body (Chapter 6):
+`for lines -> line if line =~ m/^(?<key>\w+)=(?<value>.*)$/ { … }`. A guard
+says which elements take part; `next if` still serves to give up on an element
+halfway through its body.
+
 ### `loop`
 
 `loop { … }` repeats until `last`, `return` or a failure leaves it. It is an

@@ -4702,3 +4702,10 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
 - One plain name, written right after the colon: `: name`, `:a.b` and `:42` are syntax errors that name the long form.
 - fmt never rewrites `name: name` into `:name` or back. Renaming a local that a shorthand reads keeps the label:
   `Customer(:name)` becomes `Customer(name: client)`.
+
+
+## A guarded `for` (#1576, owner's spec, 2026-12-18)
+
+- `for s -> x if c { body }` means `for s -> x { if c { body } }`, for every source and for `for await`; it is
+  never lowered to a `filter`. A non-`bool` guard is `For guard must be bool`.
+- The named groups of a regex the guard matches follow the rules of `if`: variables of the body for one step.

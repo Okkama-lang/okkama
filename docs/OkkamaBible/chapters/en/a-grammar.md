@@ -340,7 +340,7 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
   tests membership (Section 9.4).
 
 ```text
-for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
+for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;
 for_binding = BINDING ;                            (* one name *)
 loop_stmt   = "loop" block ;
 next_stmt   = "next" [ "if" expression ] ";" ;     (* never a value *)

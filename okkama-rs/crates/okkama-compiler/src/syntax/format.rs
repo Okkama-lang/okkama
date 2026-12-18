@@ -1351,6 +1351,7 @@ impl<'s> Printer<'s> {
                 is_async,
                 source,
                 bindings,
+                guard,
                 body,
             } => {
                 self.word(if *is_async { "for await " } else { "for " });
@@ -1361,6 +1362,10 @@ impl<'s> Printer<'s> {
                         self.word(", ");
                     }
                     self.word(&binding.name.text);
+                }
+                if let Some(guard) = guard {
+                    self.word(" if ");
+                    self.expr(guard);
                 }
                 self.word(" ");
                 self.header_block(body);

@@ -319,8 +319,11 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
         StmtKind::Block(block) => push(Node::Block(block)),
         StmtKind::If(stmt) => push(Node::If(stmt)),
         StmtKind::Match(body) => push(Node::Match(body)),
-        StmtKind::For { source, body, .. } => {
+        StmtKind::For { source, guard, body, .. } => {
             push(Node::Expr(source));
+            if let Some(guard) = guard {
+                push(Node::Expr(guard));
+            }
             push(Node::Block(body));
         }
     }

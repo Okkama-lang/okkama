@@ -58,11 +58,13 @@ pub enum StmtKind {
     If(IfStmt),
     /// `match` in statement position.
     Match(MatchBody),
-    /// `for source -> a, b { }`
+    /// `for source -> a, b { }`, or `for source -> a if guard { }` (#1576): the body runs only for the
+    /// elements the guard admits, as if it were `if guard { … }`.
     For {
         is_async: bool,
         source: Expr,
         bindings: Vec<ForBinding>,
+        guard: Option<Expr>,
         body: Block,
     },
     /// `next;` or `next if cond;`

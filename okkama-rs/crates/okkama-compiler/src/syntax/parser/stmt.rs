@@ -574,7 +574,7 @@ impl Parser<'_> {
         }, true))
     }
 
-    /// `for source "->" binding ("," binding)* block`.
+    /// `for source "->" binding ("," binding)* ("if" expr)? block`.
     ///
     /// A top-level arrow in the source always belongs to the `for` itself,
     /// so a functional call there is not completed and a functional source
@@ -600,11 +600,18 @@ impl Parser<'_> {
         while self.eat(TokenKind::Comma) {
             bindings.push(self.for_binding()?);
         }
+        // #1576: a guard after the bindings, read like the condition of an `if`.
+        let guard = if self.eat(TokenKind::If) {
+            Some(self.expression()?)
+        } else {
+            None
+        };
         let body = self.block()?;
         Ok(StmtKind::For {
             is_async,
             source,
             bindings,
+            guard,
             body,
         })
     }

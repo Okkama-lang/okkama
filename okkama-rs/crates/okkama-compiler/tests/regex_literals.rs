@@ -201,3 +201,13 @@ fn the_message_shows_its_fix() {
         assert!(found[0].message.contains(&fix.text), "{line}: {:?} is not in {:?}", fix.text, found[0].message);
     }
 }
+
+/// #1576: the named groups a `for` guard proves are variables of the body, for one step, and not after the loop.
+#[test]
+fn the_groups_of_a_for_guard_live_in_its_body() {
+    let inside = program(r#"for ["a=1"] -> l if l =~ m/^(?<k>\w+)=(?<v>\d*)$/ && k != "x" { out.writeln(k + v); }"#);
+    assert!(errors(&inside).is_empty(), "{:?}", errors(&inside));
+    let after = program(r#"for ["a=1"] -> l if l =~ m/^(?<k>\w+)=/ { } out.writeln(k);"#);
+    let found: Vec<String> = errors(&after).into_iter().map(|found| found.message).collect();
+    assert!(found.iter().any(|message| message.contains("The group \"k\" has no value here")), "{found:?}");
+}
