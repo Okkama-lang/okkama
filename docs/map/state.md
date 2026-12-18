@@ -6,6 +6,14 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). #1546 (regexes)
 is in.
 
+## Early micro A/B for 0.12.0 (2026-12-18)
+
+v0.10.0 (Rust 1.97.1) against develop ff0492e7d (Rust 1.100.1), A1 B1 B2 A2, 68 cells: geomean −1.2% over the 26 fully
+VALID pairs; report `okkama-docs/benchmarks/reports/2026-12-18-v0.12.0-pre/micro.html`. `int-big` −20%, `map-miss` +20% and
+`map-merge-overlap` +11% are the depth in the VM thread's stack, not code (#1565: same IR, same speed under `--stacks` at most
+depths). The final report on the release candidate runs these cells of the candidate under `--stacks`; the base toolchains
+stay in `okkama-work/tc-0120-base-s{1,2}`.
+
 ## #1563 — the playground's regex colours and quick fix (2026-12-18; 0.11)
 
 `commands::Finding` keeps the diagnostic's `fix`; `okkama-wasm` puts it into each diagnostic as `fix: {span, range, text}`
