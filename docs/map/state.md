@@ -16,6 +16,19 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1607 — `.case` in match patterns (2026-12-18; 0.11, phase 1)
+
+`ast::ExprKind::ImpliedCase(Name)`, parsed only while `Parser::case_patterns` is set (the patterns of a match case,
+`stmt.rs` `case_pattern`); anywhere else `.name` is a syntax error, and `value()` refuses it if it ever reaches an
+expression. `Checker::implied_case` (variants.rs) resolves it against the expected type only: the subject in
+`case_pattern` and in the scalar path of `match_body`, a payload field's substituted type in `payload_pattern`. A
+refused case pattern now poisons its names. IDE: `index.rs` `pattern` gives every case pattern (both spellings, any
+depth) a symbol; `complete.rs` `Context::ImpliedCase` completes the subject's cases after `case .` and `case a, .`.
+VS Code grammar colours `.case` after `case`, `(`, `,`. Tests: parser, analysis, IDE (hover, definition,
+completion), `t/op/case-shorthand.ok` (20), OCS `CTRL.MATCH-IMPLIED-CASE` (`L03.match.implied-case` + four
+negatives with controls). IR of `std/http/status.ok` with all 63 `case Status.` written `case .`: identical.
+Not in phase 1 (owner): other typed contexts; nested-payload completion after `(.` is not offered.
+
 ## #1604 — `if let` (2026-12-18; 0.11)
 
 `ast::IfStmt.binding` (the name); the parser takes `if let NAME =` before the condition of a statement `if` and of each

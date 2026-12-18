@@ -42,6 +42,9 @@ pub enum ExprKind {
     Regex(Box<RegexLiteral>),
     /// `qw/GET POST/` or `qw{…}` (#1566): an `@string` of the words, split by the lexer.
     WordList(Vec<String>),
+    /// `.name` in a `match` pattern (#1607): a case of the enum that the
+    /// pattern's position expects, the subject's or a payload field's.
+    ImpliedCase(Name),
     /// `subject =~ m/…/`, `subject !~ m/…/` or `subject =~ s/…/…/` (#1546).
     RegexMatch {
         negated: bool,
@@ -421,6 +424,7 @@ impl ExprKind {
             | ExprKind::Literal(_)
             | ExprKind::Regex(_)
             | ExprKind::WordList(_)
+            | ExprKind::ImpliedCase(_)
             | ExprKind::Name(_)
             | ExprKind::SelfValue
             | ExprKind::OwnerField { .. }

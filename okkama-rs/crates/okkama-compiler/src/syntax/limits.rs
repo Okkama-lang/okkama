@@ -278,6 +278,7 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         ExprKind::TypeValue(_)
         | ExprKind::Regex(_)
         | ExprKind::WordList(_)
+        | ExprKind::ImpliedCase(_)
         | ExprKind::Literal(_)
         | ExprKind::Name(_)
         | ExprKind::SelfValue

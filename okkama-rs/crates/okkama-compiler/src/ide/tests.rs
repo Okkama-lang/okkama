@@ -1374,3 +1374,43 @@ fn a_folder_import_offers_every_name_of_the_folder() {
     assert_eq!(messages, ["Import \"shop/*\" has no declaration \"Mone\"", "`Mone` is imported but never used"]);
     assert_eq!(typed.members["module:shop/*"].len(), 5);
 }
+
+/// #1607: a case written `.case` in a pattern hovers and leads to its declaration like `Enum.case`, payload
+/// cases at any depth included; the payload bindings stay locals.
+#[test]
+fn implied_and_qualified_case_patterns_lead_to_the_case() {
+    let text = "module app v1.0.0;\n\nenum D = (north, south);\nenum P = (cash(a is int), card(a is int));\nenum E = (paid(p is P));\n\nmain() is int {\n    let d = D.north;\n    let e = E.paid(P.cash(1));\n    let _x = match d { case .north: 1; case D.south: 2; };\n    let _y = match e { case .paid(.cash(a)): a; case E.paid(P.card(b)): b; };\n    0;\n}\n";
+    let inspection = inspect(text);
+    for (needle, hover, line, character) in [
+        ("case .north", "D.north", 2, 10),
+        ("case D.south", "D.south", 2, 17),
+        ("case .paid", "E.paid", 4, 10),
+        (".cash(a)", "P.cash", 3, 10),
+        ("P.card(b)", "P.card", 3, 26),
+    ] {
+        let name = hover.split('.').nth(1).unwrap();
+        let start = text.find(needle).unwrap() + needle.find(name).unwrap();
+        let symbol = inspection.symbol_at(start as u32 + 1).unwrap_or_else(|| panic!("no symbol at {needle}"));
+        assert!(symbol.hover.contains(hover), "{needle}: {}", symbol.hover);
+        assert_eq!(symbol.definition.as_ref().unwrap().range.start, Position { line, character }, "{needle}");
+    }
+    let binding = at(&inspection, text, "a)): a", 0, 0);
+    assert!(binding.local && binding.hover.contains("int"), "{}", binding.hover);
+}
+
+/// #1607: after `case .` (and after a `,` in a case's patterns) the cases of the match subject's enum.
+#[test]
+fn implied_cases_complete_from_the_match_subject() {
+    let text = "module app v1.0.0;\n\nenum D = (north, south);\n\nmain() is int {\n    let d = D.north;\n    let _x = match d {\n        case D.north: 1;\n        case _: 2;\n    };\n    0;\n}\n";
+    let inspection = inspect(text);
+    let labels = |edited: &str, marker: &str| {
+        let offset = (edited.find(marker).unwrap() + marker.len()) as u32;
+        let mut found: Vec<String> = inspection.complete(text, edited, offset).into_iter().map(|c| c.label).collect();
+        found.sort();
+        found
+    };
+    let first = text.replace("        case D.north: 1;\n", "        case .\n");
+    assert_eq!(labels(&first, "case ."), ["north", "south"]);
+    let second = text.replace("case D.north: 1;", "case D.north, .");
+    assert_eq!(labels(&second, "D.north, ."), ["north", "south"]);
+}

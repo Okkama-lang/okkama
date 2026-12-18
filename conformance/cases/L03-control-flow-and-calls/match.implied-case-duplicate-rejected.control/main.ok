@@ -1,0 +1,14 @@
+module app v1.0.0;
+
+enum Direction = (north, south, east);
+enum Other = (north, up);
+
+main() is int {
+    let d = Direction.north;
+    let _x = match d {
+        case .north: 1;
+        case Direction.south: 2;
+        case _: 3;
+    };
+    0;
+}

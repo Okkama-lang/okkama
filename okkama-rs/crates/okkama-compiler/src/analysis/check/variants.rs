@@ -301,8 +301,10 @@ impl Checker<'_, '_> {
                     pats.push(Pat { kind: PatKind::Wild, ty: subject_ty.clone(), span: pattern.span });
                     continue;
                 }
-                if let Some(pat) = self.case_pattern(pattern, &subject_ty, &subject, alternatives, &mut bindings) {
-                    pats.push(pat);
+                match self.case_pattern(pattern, &subject_ty, &subject, alternatives, &mut bindings) {
+                    Some(pat) => pats.push(pat),
+                    // The names of a refused pattern exist, with an error type: no undefined variable after it.
+                    None => self.poison_pattern(strip_grouping(pattern), &mut bindings),
                 }
             }
             let guard = arm.guard.as_ref().map(|condition| self.case_guard(condition, &bindings));
@@ -371,24 +373,31 @@ impl Checker<'_, '_> {
             ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
             _ => (pattern, &[][..]),
         };
-        let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind else {
-            self.error(pattern.span, "Expected an enum variant pattern");
-            return None;
-        };
-        match self.variant_receiver(object) {
-            Some((other, explicit)) if other == *id => {
-                if explicit.is_some_and(|explicit| explicit != *types) {
-                    self.error(pattern.span, "Pattern has different enum type arguments");
+        let case = match &strip_grouping(callee).kind {
+            // #1607: `.name` is a case of the subject's enum.
+            ast::ExprKind::ImpliedCase(name) => self.implied_case(name, callee.span, ty)?.1,
+            ast::ExprKind::Get { object, name } => {
+                match self.variant_receiver(object) {
+                    Some((other, explicit)) if other == *id => {
+                        if explicit.is_some_and(|explicit| explicit != *types) {
+                            self.error(pattern.span, "Pattern has different enum type arguments");
+                        }
+                    }
+                    _ => {
+                        self.error(pattern.span, "Pattern belongs to a different enum");
+                        return None;
+                    }
                 }
+                let Some(case) = self.reg.enums[id.0].cases.iter().position(|c| c == &name.text) else {
+                    self.error(name.span, "Unknown enum variant");
+                    return None;
+                };
+                case
             }
             _ => {
-                self.error(pattern.span, "Pattern belongs to a different enum");
+                self.error(pattern.span, "Expected an enum variant pattern");
                 return None;
             }
-        }
-        let Some(case) = self.reg.enums[id.0].cases.iter().position(|c| c == &name.text) else {
-            self.error(name.span, "Unknown enum variant");
-            return None;
         };
         let fields = self.payload_types(ty, case);
         // A reported pattern still names its case, so the case counts as covered.
@@ -524,7 +533,7 @@ impl Checker<'_, '_> {
                 return self.literal_pattern(pattern, span, field, ty);
             }
             ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
-            ast::ExprKind::Get { .. } => (inner, &[][..]),
+            ast::ExprKind::Get { .. } | ast::ExprKind::ImpliedCase(_) => (inner, &[][..]),
             _ => {
                 self.error(span, "Expected a binding or _ in variant pattern");
                 self.poison_pattern(pattern, bindings);
@@ -532,6 +541,30 @@ impl Checker<'_, '_> {
             }
         };
         let checked = 'checked: {
+            // #1607: `.name` is a case of the field's own enum, after substitution.
+            if let ast::ExprKind::ImpliedCase(name) = &strip_grouping(callee).kind {
+                if ty.is_error() {
+                    break 'checked None;
+                }
+                let Some((id, case)) = self.implied_case(name, callee.span, ty) else {
+                    break 'checked None;
+                };
+                let Ty::Variant(_, types) = ty else {
+                    if matches!(inner.kind, ast::ExprKind::Call { .. }) {
+                        self.error(span, "Wrong number of variant pattern bindings");
+                        break 'checked None;
+                    }
+                    let value = Self::typed(ExprKind::EnumCase { ty: id, case }, ty.clone(), span);
+                    break 'checked Some(pat(PatKind::Value(value)));
+                };
+                let fields = self.payload_types(ty, case);
+                if args.len() != fields.len() {
+                    self.error(span, "Wrong number of variant pattern bindings");
+                    break 'checked None;
+                }
+                let fields = self.payload_patterns(id.0, case, args, &fields, &at, true, bindings);
+                break 'checked Some(pat(PatKind::Case { id, args: types.clone(), case, fields }));
+            }
             let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind else {
                 self.error(span, "Expected a binding or _ in variant pattern");
                 break 'checked None;
@@ -684,6 +717,44 @@ impl Checker<'_, '_> {
         true
     }
 
+    /// `.name` in a pattern (#1607): the case of the enum `ty`, the type the
+    /// pattern's position expects (the subject's, or a payload field's after
+    /// substitution). Nothing else is searched: another type is an error.
+    pub(super) fn implied_case(&mut self, name: &ast::Name, span: Span, ty: &Ty) -> Option<(EnumId, usize)> {
+        let id = match ty.taken() {
+            Ty::Variant(id, _) | Ty::Enum(id) => id,
+            Ty::Error => return None,
+            other => {
+                let found = self.type_name(&other);
+                self.error(
+                    span,
+                    format!("Case `.{}` needs an enum at this place, and the value here is {found}; write the case with its enum", name.text),
+                );
+                return None;
+            }
+        };
+        let cases = &self.reg.enums[id.0].cases;
+        if let Some(case) = cases.iter().position(|c| c == &name.text) {
+            return Some((id, case));
+        }
+        let mut close: Vec<(usize, &String)> = cases
+            .iter()
+            .map(|case| (crate::diagnostics::edit_distance(case, &name.text), case))
+            .filter(|(distance, _)| {
+                let length = name.text.chars().count();
+                *distance < length && *distance <= if length <= 4 { 1 } else { 2 }
+            })
+            .collect();
+        close.sort();
+        let hint = match close.first() {
+            Some((_, case)) => format!("; did you mean `.{case}`?"),
+            None => format!("; its cases: {}", cases.iter().map(|case| format!(".{case}")).collect::<Vec<_>>().join(", ")),
+        };
+        let owner = self.type_name(&ty.taken());
+        self.error(name.span, format!("{owner} has no case \"{}\"{hint}", name.text));
+        None
+    }
+
     /// `let`s of the names inside a refused payload pattern, with an error type.
     fn poison_bindings(&mut self, args: &[ast::Argument], bindings: &mut Vec<Stmt>) {
         for arg in args {
@@ -691,7 +762,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn poison_pattern(&mut self, pattern: &ast::Expr, bindings: &mut Vec<Stmt>) {
+    pub(super) fn poison_pattern(&mut self, pattern: &ast::Expr, bindings: &mut Vec<Stmt>) {
         match &pattern.kind {
             ast::ExprKind::Name(name) if name.text != "_" => {
                 let local = self.declare(name, Ty::Error, false);
@@ -711,6 +782,7 @@ impl Checker<'_, '_> {
         match &pattern.kind {
             ast::ExprKind::Grouping(inner) => self.pattern_text(inner),
             ast::ExprKind::Name(name) => name.text.clone(),
+            ast::ExprKind::ImpliedCase(name) => format!(".{}", name.text),
             ast::ExprKind::Get { object, name } => format!("{}.{}", self.pattern_text(object), name.text),
             ast::ExprKind::Call { callee, args } => {
                 let args: Vec<String> = args.iter().map(|arg| self.pattern_text(&arg.value)).collect();

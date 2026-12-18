@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `.case` is parsed only in match patterns and resolved only from the expected type (#1607, 2026-12-18)
+
+The owner's phase 1 limits the shorthand to match patterns, so the parser accepts `.name` only while it reads a
+case's patterns; every other place is a syntax error with the qualified spelling as the fix, which keeps phase 2
+open. Resolution never searches: the enum is the subject's type or the payload field's after substitution, and
+the resolved pattern is the qualified one, so coverage, duplicates and the IR are shared.
+
 ## `if let` is a match built in analysis (#1604, 2026-12-18)
 
 The accepted design asks for front-end sugar with no new lowering. The checker synthesizes the AST of

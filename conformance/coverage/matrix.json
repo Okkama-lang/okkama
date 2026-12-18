@@ -3073,6 +3073,71 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.match.implied-case"
+     ],
+     "mandatory_cases": [
+      "L03.match.implied-case"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.match.implied-case"
+     ],
+     "mandatory_cases": [
+      "L03.match.implied-case"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.match.implied-case-duplicate-rejected",
+      "L03.match.implied-case-not-enum-rejected",
+      "L03.match.implied-case-outside-pattern-rejected",
+      "L03.match.implied-case-unknown-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.match.implied-case-duplicate-rejected",
+      "L03.match.implied-case-not-enum-rejected",
+      "L03.match.implied-case-outside-pattern-rejected",
+      "L03.match.implied-case-unknown-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.match.implied-case",
+      "L03.match.implied-case-duplicate-rejected.control",
+      "L03.match.implied-case-not-enum-rejected.control",
+      "L03.match.implied-case-outside-pattern-rejected.control",
+      "L03.match.implied-case-unknown-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.match.implied-case",
+      "L03.match.implied-case-duplicate-rejected.control",
+      "L03.match.implied-case-not-enum-rejected.control",
+      "L03.match.implied-case-outside-pattern-rejected.control",
+      "L03.match.implied-case-unknown-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.MATCH-IMPLIED-CASE",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "a match pattern `.case` names a case of the enum its position expects: the subject's or a payload field's"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.next-last.lazy-payload"
      ],
      "mandatory_cases": [
@@ -35768,5 +35833,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "9e7bfa6be9703255627da61f65c4320cf621e3cf2e3c6ee9f3a411f275b07000"
+ "suite_tree_sha256": "f5531715471fde3e1d52bcf965df408a0e727d42cb85314280a0992a83eec568"
 }

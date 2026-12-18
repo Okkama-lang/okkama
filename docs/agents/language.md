@@ -1300,7 +1300,13 @@ cases cover it. `case _ if cond` is a guarded remainder: it takes any value
 that reaches it when `cond` holds, may stand before other cases, and is an
 error only when earlier unguarded cases already cover every value. In a
 scalar `match` a name is a value compared by `==`, never a binding, so a
-guard reads the subject itself: `case _ if n < 0`. A `match` used as a value,
+guard reads the subject itself: `case _ if n < 0`. In a pattern, `.name` (#1607)
+is the case of the enum the pattern's place expects, the subject's or a payload
+field's type after substitution: `case .north`, `case .received(.cash(amount))`,
+`case .some(.some(n))`; it is the qualified case, and the spellings mix. A name
+the enum lacks is `Direction has no case "up"; its cases: .north, .south`; a
+place with no enum is `` Case `.x` needs an enum at this place … ``; outside a
+pattern it is a syntax error. A `match` used as a value,
 or over a variant, must cover every case or have a remainder; `true` and
 `false` cover a bool.
 
@@ -1340,6 +1346,33 @@ A pass +
 B pass +
 C retake -
 many
+```
+
+```typescript okkama,run
+module shorthand;
+
+import "io/stdout" take Stdout;
+
+enum Payment = (cash(amount is int), card(amount is int, token is string));
+enum Event = (received(payment is Payment), rejected(reason is string));
+
+main() is int {
+    let events = [Event.received(Payment.cash(5)), Event.received(Payment.card(7, "t")), Event.rejected("late")];
+    for events -> event {
+        let line = match event {
+            case .received(.cash(amount)): "cash " + amount.string();
+            case Event.received(.card(amount, _)): "card " + amount.string();
+            case .rejected(reason): "rejected: " + reason;
+        };
+        Stdout().writeln(line);
+    }
+    0;
+}
+```
+```output
+cash 5
+card 7
+rejected: late
 ```
 
 **Loops.** There is no `while`, `do` or C-style `for`.
@@ -1886,7 +1919,7 @@ primary     = literal | "qr/…/" | NAME | "self" | "(" expression ")"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;
 if          = "if" expression block [ "else" ( if | block ) ]
             | "if" expression ":" expression "else" ":" expression ;
-match       = "match" expression "{" { "case" ( "_" [ "if" expression ] | expression { "," expression } [ "if" expression ] )
+match       = "match" expression "{" { "case" ( "_" [ "if" expression ] | expression { "," expression } [ "if" expression ] )   (* in these patterns "." name is a case, #1607 *)
                 ( block | ":" [ "throw" ] expression ";" ) | "else" block } "}" ;
 try         = "try" block catch { catch } ;                   (* at least one catch *)
 catch       = "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block ;

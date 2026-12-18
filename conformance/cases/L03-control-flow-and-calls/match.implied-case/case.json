@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.implied-case",
+  "title": "match.implied-case",
+  "purpose": "Observe `.case` patterns: payload-free and payload cases, the same case name on another enum decided by the subject, nested cases from the payload type, Maybe<Maybe<int>>, both spellings mixed, false guards falling through, the subject evaluated once.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-IMPLIED-CASE",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "look\nN\nlook\nEW\nother north\ncash 5\ncard 7 t\nrejected cash: late\nfraud\nrejected card 2: slow\nn=42\ninner none\nnone\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for case shorthand in match patterns (#1607, owner decision 2026-12-18, phase 1)",
+    "expected_basis": "language.md 5 and Bible 16.3: a `.case` pattern is the qualified case of the enum its position expects; matching, guards and bindings are unchanged."
+  },
+  "status": "mandatory"
+}

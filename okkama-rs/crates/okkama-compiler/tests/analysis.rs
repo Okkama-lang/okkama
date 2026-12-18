@@ -3520,3 +3520,31 @@ fn if_let_binds_the_value_of_a_maybe_in_its_block() {
         ["If condition must be bool, got Maybe<int>. To run the block when it holds a value, and name the value, write: if let value = m { … }"]
     );
 }
+
+/// #1607: `.name` in a pattern is a case of the enum its position expects: the subject's, or a payload field's
+/// after substitution. Coverage, duplicates and payload rules are the qualified pattern's.
+#[test]
+fn a_case_shorthand_resolves_against_the_expected_enum() {
+    let decls = "enum D = (north, south); enum A = (x, y); enum B = (x, z); enum P = (cash(a is int), card(a is int, t is string)); enum E = (paid(p is P), lost); object O { O(); }";
+    let check = |body: &str| messages(&format!("{decls} main() is int {{ {body} 0; }}"));
+    assert!(check("let d = D.north; let _x is int = match d { case .north: 1; case .south: 2; };").is_empty());
+    assert!(check("let b = B.x; let _x = match b { case .x: 1; case .z: 2; };").is_empty());
+    assert!(check("let e = E.lost; let _x is int = match e { case .paid(.cash(a)): a; case E.paid(P.card(a, _)): a; case .lost: 0; };").is_empty());
+    assert!(check("let e = E.lost; let _x is int = match e { case E.paid(.cash(a)): a; case .paid(P.card(a, t)) if t == \"x\": a; case _: 0; };").is_empty());
+    assert!(check("let m is Maybe<Maybe<int>> = Maybe.none; let _x is int = match m { case .some(.some(n)): n; case .some(.none): 0; case .none: 0; };").is_empty());
+    assert!(check("let m is Maybe<D> = Maybe.none; let _x = match m { case .some(.north): 1; case .some(D.south): 2; case .none: 3; };").is_empty());
+    assert_eq!(check("let d = D.north; let _x = match d { case .nort: 1; case _: 2; };"), ["D has no case \"nort\"; did you mean `.north`?"]);
+    assert_eq!(check("let b = B.x; let _x = match b { case .y: 1; case _: 2; };"), ["B has no case \"y\"; its cases: .x, .z"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _x = match m { case .som(n): n; case _: 2; };"), ["Maybe<int> has no case \"som\"; did you mean `.some`?"]);
+    let not_enum = |found: &str| format!("Case `.x` needs an enum at this place, and the value here is {found}; write the case with its enum");
+    assert_eq!(check("let s = \"a\"; let _x = match s { case .x: 1; case _: 2; };"), [not_enum("string")]);
+    assert_eq!(check("let n = 1; let _x = match n { case .x: 1; case _: 2; };"), [not_enum("int")]);
+    assert_eq!(check("let o = O(); let _x = match o { case .x: 1; case _: 2; };"), [not_enum("O")]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(.x): 1; case _: 2; };"), [not_enum("int")]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(a, b): 1; case _: 2; };"), ["Wrong number of variant pattern bindings"]);
+    assert_eq!(check("let d = D.north; let _x = match d { case .north(n): n; case _: 2; };"), ["Wrong number of variant pattern bindings"]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .card(a, t): a; };"), ["Non-exhaustive match: missing cash"]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(a) if a > 0: a; case .card(a, _): a; };"), ["Non-exhaustive match: missing cash"]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(a): a; case P.cash(b): b; case _: 0; };"), ["Duplicate variant pattern"]);
+    assert_eq!(check("let d = D.north; let _x = match d { case .north: 1; case D.north: 2; case _: 3; };"), ["Duplicate variant pattern"]);
+}
