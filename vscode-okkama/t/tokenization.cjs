@@ -188,6 +188,17 @@ let checks = 0;
   for (const broken of ['if a =~ m/(x { 1; }', 'if a =~ m/[/] { 1; }', 'let b = a =~ s/x/y;', 'let b = a =~ s/x;', 'let b = qr/x;']) {
     check(broken + '\nlet after = 1;', 1, 'let', 'keyword.declaration.okkama');
   }
+  // Word lists (#1566): `qw/…/` and `qw{…}`, over several lines too; a name `qw` with a space divides.
+  check('let m = qw/GET POST/; let n = 1;', 0, 'qw', 'keyword.other.wordlist.okkama');
+  check('let m = qw/GET POST/; let n = 1;', 0, 'GET POST', 'string.other.wordlist.okkama');
+  check('let m = qw/GET POST/; let n = 1;', 0, 'n', 'string.other.wordlist.okkama', true);
+  check('let m = qw{/a {b} \\} c}; let n = 1;', 0, 'b', 'string.other.wordlist.okkama');
+  check('let m = qw{/a {b} \\} c}; let n = 1;', 0, 'c', 'string.other.wordlist.okkama');
+  check('let m = qw{/a {b} \\} c}; let n = 1;', 0, 'n', 'string.other.wordlist.okkama', true);
+  check('let m = qw{\n  text/plain\n  image/png\n};\nlet n = 1;', 2, 'image/png', 'string.other.wordlist.okkama');
+  check('let m = qw{\n  text/plain\n  image/png\n};\nlet n = 1;', 4, 'let', 'keyword.declaration.okkama');
+  check('let h = qw / 2;', 0, '/', 'keyword.operator.arithmetic.okkama');
+  check('let b = qw/x;\nlet after = 1;', 1, 'let', 'keyword.declaration.okkama');
   // Whole std modules close every context they open: caps, catch patterns,
   // hidden objects and actions, raw strings, choices.
   for (const file of ['std/json.ok', 'std/web/request.ok', 'std/config/ini.ok',

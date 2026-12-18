@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 43 files, 27948 lines
+## front — 43 files, 28063 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1128 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -17,7 +17,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/comparable.rs` 293 — Compositional static equality and finite declaration summaries (#1349).
 - `okkama-compiler/src/analysis/check/consts.rs` 365 — `const NAME = value;` модуля (#153): значение вычисляет компилятор.
 - `okkama-compiler/src/analysis/check/expected.rs` 47 — What a position expects of an expression's type (#1553).
-- `okkama-compiler/src/analysis/check/expr.rs` 2070 — Выражения: литералы, имена, операторы, условные и составные формы.
+- `okkama-compiler/src/analysis/check/expr.rs` 2083 — Выражения: литералы, имена, операторы, условные и составные формы.
 - `okkama-compiler/src/analysis/check/frame.rs` 265 — Local non-escaping Cell actions (#957). One lexical walk per body, with
 - `okkama-compiler/src/analysis/check/generics.rs` 419 — Вывод аргументов generic-объекта на месте конструирования (§6.5).
 - `okkama-compiler/src/analysis/check/mod.rs` 1067 — Проверка тел: имена, типы, вызовы, управление потоком.
@@ -26,25 +26,25 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/analysis/check/variants.rs` 1100 — Nominal variant construction, pattern bindings, and optional fallback.
 - `okkama-compiler/src/analysis/check/regex/habits.rs` 151 — Regex habits of other languages (#1546): `text.split(qr/,/)`, `text == qr/…/`, `regex.test(text)`, a match whe
 - `okkama-compiler/src/syntax/format.rs` 1795 — Форматтер исходников Okkama (`okkama fmt`, форматирование в редакторе).
-- `okkama-compiler/src/syntax/limits.rs` 304 — Бюджет синтаксического дерева (H-03): глубина и число узлов.
+- `okkama-compiler/src/syntax/limits.rs` 305 — Бюджет синтаксического дерева (H-03): глубина и число узлов.
 - `okkama-compiler/src/syntax/mod.rs` 65 — The syntactic front end: tokens, lexer, AST, parser, pruning, printers.
 - `okkama-compiler/src/syntax/prune.rs` 242 — Production pruning: removing test-only declarations from a parsed tree.
 - `okkama-compiler/src/syntax/regex.rs` 492 — Regex literals (#1546): `m/…/`, `s/…/…/` and `qr/…/`, each also with braces (`m{…}`, `s{…}{…}`, `qr{…}`).
-- `okkama-compiler/src/syntax/token.rs` 445 — Tokens produced by the lexer.
-- `okkama-compiler/src/syntax/ast/expr.rs` 346 — Expressions.
+- `okkama-compiler/src/syntax/token.rs` 448 — Tokens produced by the lexer.
+- `okkama-compiler/src/syntax/ast/expr.rs` 348 — Expressions.
 - `okkama-compiler/src/syntax/ast/mod.rs` 295 — The typed abstract syntax tree.
 - `okkama-compiler/src/syntax/ast/stmt.rs` 121 — Statements and blocks.
 - `okkama-compiler/src/syntax/ast/types.rs` 45 — Type expressions and action result specifications.
-- `okkama-compiler/src/syntax/lexer/mod.rs` 788 — The Okkama lexer.
+- `okkama-compiler/src/syntax/lexer/mod.rs` 861 — The Okkama lexer.
 - `okkama-compiler/src/syntax/parser/decl.rs` 867 — Module items and object/role members.
-- `okkama-compiler/src/syntax/parser/expr.rs` 1211 — Expressions.
+- `okkama-compiler/src/syntax/parser/expr.rs` 1218 — Expressions.
 - `okkama-compiler/src/syntax/parser/mod.rs` 589 — The Okkama parser.
 - `okkama-compiler/src/syntax/parser/stmt.rs` 578 — Blocks and statements.
 - `okkama-compiler/src/syntax/parser/types.rs` 195 — Type expressions, result specifications and generic parameter lists.
-- `okkama-compiler/src/syntax/print/build.rs` 604 — Conversion of the typed AST into the printer [`Node`] description.
+- `okkama-compiler/src/syntax/print/build.rs` 605 — Conversion of the typed AST into the printer [`Node`] description.
 - `okkama-compiler/src/syntax/print/json.rs` 189 — The `json` format: deterministic, pretty-printed JSON.
 - `okkama-compiler/src/syntax/print/mod.rs` 92 — AST and token printers.
-- `okkama-compiler/src/syntax/print/tokens.rs` 110 — Token dumps (`okkama tokens`).
+- `okkama-compiler/src/syntax/print/tokens.rs` 125 — Token dumps (`okkama tokens`).
 - `okkama-compiler/src/syntax/print/tree.rs` 95 — The `tree` format: an indented tree with node kinds and labelled fields.
 - `okkama-compiler/src/syntax/regex/explain.rs` 415 — Why a pattern or a replacement is refused, in words, and the text that mends it (#1546). The runtime's parser 
 
@@ -92,7 +92,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/codegen/sparrow/mod.rs` 741 — Проверенный IR → программа Sparrow (SPB).
 - `okkama-compiler/src/codegen/sparrow/registers.rs` 279 — Регистры Sparrow: значения IR, которые никогда не живут одновременно,
 
-## compiler — 23 files, 8010 lines
+## compiler — 23 files, 8038 lines
 
 - `okkama-compiler/src/commands.rs` 522 — What the read-only commands report, as values (#1078): `okkama check`, `fmt`, `tokens`, `ast`, `ir` and
 - `okkama-compiler/src/host.rs` 125 — What the compiler asks of the machine it runs on besides the sources and the loader its caller hands it
@@ -109,7 +109,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/doc/render.rs` 674 — Reference pages from the documentation model (#512): terminal text and
 - `okkama-compiler/src/ide/complete.rs` 964 — Дополнение и подсказка сигнатуры.
 - `okkama-compiler/src/ide/index.rs` 1196 — Индекс корневого файла: обход THIR (локальные, поля, вызовы,
-- `okkama-compiler/src/ide/lint.rs` 985 — Линтер (`okkama lint`, предупреждения в редакторе): корректный код, который,
+- `okkama-compiler/src/ide/lint.rs` 1013 — Линтер (`okkama lint`, предупреждения в редакторе): корректный код, который,
 - `okkama-compiler/src/ide/mod.rs` 302 — Сведения о программе для редактора (сервер языка, `okkama lsp`).
 - `okkama-compiler/src/ide/module_files.rs` 209 — The other files of an open file's module, for the editor (#1399).
 - `okkama-compiler/src/ide/outline.rs` 288 — Структура файла по синтаксическому дереву (без анализа).

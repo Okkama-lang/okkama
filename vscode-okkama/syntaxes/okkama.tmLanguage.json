@@ -16,6 +16,9 @@
       "include": "#regexes"
     },
     {
+      "include": "#wordLists"
+    },
+    {
       "include": "#numbers"
     },
     {
@@ -1099,6 +1102,99 @@
               "name": "constant.other.enum.okkama"
             }
           }
+        }
+      ]
+    },
+    "wordLists": {
+      "comment": "qw/GET POST/ and qw{...} (#1566): whitespace-separated words, over several lines too. A slash list that ends its line runs to the closing slash; otherwise an unfinished one ends with its line.",
+      "patterns": [
+        {
+          "name": "string.other.wordlist.okkama",
+          "begin": "(\\bqw)(/)(?=\\s*$)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.wordlist.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(/)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.okkama",
+              "match": "\\\\[\\\\/]"
+            }
+          ]
+        },
+        {
+          "name": "string.other.wordlist.okkama",
+          "begin": "(\\bqw)(/)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.wordlist.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(/)|$",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.okkama",
+              "match": "\\\\[\\\\/]"
+            }
+          ]
+        },
+        {
+          "name": "string.other.wordlist.okkama",
+          "begin": "(\\bqw)(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.wordlist.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(\\})",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.okkama",
+              "match": "\\\\[\\\\{}]"
+            },
+            {
+              "include": "#wordListBraces"
+            }
+          ]
+        }
+      ]
+    },
+    "wordListBraces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "name": "constant.character.escape.okkama",
+          "match": "\\\\[\\\\{}]"
+        },
+        {
+          "include": "#wordListBraces"
         }
       ]
     }

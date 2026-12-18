@@ -40,6 +40,8 @@ pub enum ExprKind {
     },
     /// `qr/…/`: a `Regex` (#1546).
     Regex(Box<RegexLiteral>),
+    /// `qw/GET POST/` or `qw{…}` (#1566): an `@string` of the words, split by the lexer.
+    WordList(Vec<String>),
     /// `subject =~ m/…/`, `subject !~ m/…/` or `subject =~ s/…/…/` (#1546).
     RegexMatch {
         negated: bool,
@@ -405,6 +407,7 @@ impl ExprKind {
             ExprKind::TypeValue(_)
             | ExprKind::Literal(_)
             | ExprKind::Regex(_)
+            | ExprKind::WordList(_)
             | ExprKind::Name(_)
             | ExprKind::SelfValue
             | ExprKind::OwnerField { .. }

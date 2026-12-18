@@ -12,6 +12,8 @@
 //! | `non-exhaustive-match` | `match` по enum без payload без `else` пропускает варианты (для payload-enum это ошибка анализа) |
 //! | `doc-note` | комментарий, который не документирует ни одно объявление, или обзор модуля по обе стороны импортов |
 //! | `missing-docs` | отсутствует документация публичного объявления; ошибка только в завершённых волнах std |
+//! | `word-list-comma` | слова `qw/…/` (#1566) выглядят как перечисление через запятую: каждое, кроме последнего, кончается `,`, а запятая войдёт в строку |
+//! | `word-list-quotes` | каждое слово `qw/…/` в кавычках, а кавычки войдут в строку |
 //! | `accessor` | публичное действие публичного объекта без параметров, чьё тело — только его поле (style guide 1.2, #1195); note: код выхода не меняет |
 //!
 //! Правила намеренно консервативны: ложное предупреждение хуже пропущенного.
@@ -47,6 +49,7 @@ pub fn lint(
         linter.accessor(body);
     }
     linter.imports(root);
+    linter.word_lists();
     linter.hidden_actions(root);
     linter.declarations(registry.modules[root].program);
     linter
@@ -351,6 +354,36 @@ impl Linter<'_, '_> {
     }
 
     // ---- исходник ----
+
+    /// #1566: punctuation is word content in `qw/…/`, so commas or quotes carried over from an array literal end
+    /// up in the strings. Only a list that looks wholly like that is flagged.
+    fn word_lists(&mut self) {
+        let lexed = lexer::lex(self.source.text());
+        for token in &lexed.tokens {
+            let Some(crate::syntax::token::TokenValue::Words(words)) = &token.value else { continue };
+            let Some((_, init)) = words.split_last() else { continue };
+            if !init.is_empty() && init.iter().all(|word| word.ends_with(',')) {
+                self.warn(
+                    token.span,
+                    "word-list-comma",
+                    "Possible unintended commas in a word list. Words are separated by whitespace. Commas become part of the resulting strings.".to_string(),
+                    false,
+                );
+            }
+            let quoted = |word: &String| {
+                let word = word.trim_end_matches(',');
+                word.len() >= 2 && (word.starts_with('"') && word.ends_with('"') || word.starts_with('\'') && word.ends_with('\''))
+            };
+            if words.iter().all(quoted) {
+                self.warn(
+                    token.span,
+                    "word-list-quotes",
+                    "Possible unintended quotes in a word list. Words need no quotes. Quotes become part of the resulting strings.".to_string(),
+                    false,
+                );
+            }
+        }
+    }
 
     fn imports(&mut self, root: usize) {
         let program = self.registry.modules[root].program;

@@ -3464,3 +3464,13 @@ fn a_for_guard_is_a_bool_and_its_names_stay_in_the_loop() {
     assert_eq!(check("for [1] -> n if n > 0 { } let _u = n;"), ["Undefined variable \"n\""]);
     assert_eq!(check("for [1] -> n if m > 0 { }"), ["Undefined variable \"m\""]);
 }
+
+/// #1566: a word list is an `@string`, also when it is empty, and nothing else.
+#[test]
+fn a_word_list_is_an_array_of_strings() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let a is @string = qw//; let b is @string = qw{a b}; let _c = a + b; let _d = qw{}.contains(\"x\");").is_empty());
+    assert_eq!(check("let _a is @int = qw/a/;"), ["Cannot initialize variable \"_a\" of type @int with @string"]);
+    assert_eq!(check("let _a is @int = qw{};"), ["Cannot initialize variable \"_a\" of type @int with @string"]);
+    assert_eq!(check("let _a = qw/1/ + [1];"), ["Operator + needs two collections of the same type, got @string and @int"]);
+}

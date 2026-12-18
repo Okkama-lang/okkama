@@ -22,6 +22,8 @@
 //!   between tokens is whitespace.
 //! * a regex literal (#1546) starts after `=~` or `!~`, where nothing else can stand, and at `qr/` or `qr{`
 //!   anywhere; elsewhere `/` divides.
+//! * a word list (#1566) starts at `qw/` or `qw{` anywhere, as `qr` does: `qw//` is the empty list, and a name
+//!   `qw` divided or followed by a comment needs a space (`qw / 2`).
 //!
 //! After an error the lexer resynchronises locally (it finishes the current
 //! literal or skips the bad character) so one mistake produces one
@@ -441,6 +443,81 @@ impl Lexer<'_> {
             Some(literal) => self.add_value(TokenKind::Regex, TokenValue::Regex(Box::new(literal))),
             None => self.refused_regex(command),
         }
+    }
+
+    /// `qw/…/` or `qw{…}` (#1566), whose delimiter is at byte `open`: the words between the delimiters, split on
+    /// runs of ASCII whitespace. Only the delimiter and the backslash are escaped: `\/` in slashes, `\{` and `\}`
+    /// in braces, `\\` in both; any other backslash stays as it is. Braces may nest in pairs, as in `m{…}`. Nothing
+    /// else is read: no interpolation, quotes or comments.
+    fn word_list(&mut self, open: usize) {
+        let braces = self.bytes[open] == b'{';
+        let close = if braces { b'}' } else { b'/' };
+        let mut words = Vec::new();
+        let mut word = String::new();
+        let mut depth = 0usize;
+        let mut at = open + 1;
+        let end = loop {
+            let Some(&byte) = self.bytes.get(at) else { break None };
+            match byte {
+                b'\\' => match self.bytes.get(at + 1).copied() {
+                    Some(b'\\') => {
+                        word.push('\\');
+                        at += 2;
+                    }
+                    Some(b'/') if !braces => {
+                        word.push('/');
+                        at += 2;
+                    }
+                    Some(escaped @ (b'{' | b'}')) if braces => {
+                        word.push(escaped as char);
+                        at += 2;
+                    }
+                    _ => {
+                        word.push('\\');
+                        at += 1;
+                    }
+                },
+                b'{' if braces => {
+                    depth += 1;
+                    word.push('{');
+                    at += 1;
+                }
+                b'}' if braces && depth > 0 => {
+                    depth -= 1;
+                    word.push('}');
+                    at += 1;
+                }
+                _ if byte == close => break Some(at),
+                _ if byte.is_ascii_whitespace() => {
+                    if !word.is_empty() {
+                        words.push(std::mem::take(&mut word));
+                    }
+                    at += 1;
+                }
+                _ => {
+                    let scalar = self.text[at..].chars().next().unwrap_or('\u{fffd}');
+                    word.push(scalar);
+                    at += scalar.len_utf8();
+                }
+            }
+        };
+        match end {
+            Some(close_at) => {
+                if !word.is_empty() {
+                    words.push(word);
+                }
+                self.pos = close_at + 1;
+            }
+            None => {
+                let closing = if braces { "}" } else { "/" };
+                let span = Span::new(self.offset(self.start), self.offset(open + 1));
+                self.error(format!("The word list has no closing \"{closing}\"."), span);
+                // Resume after the line that opened it, so one mistake makes one diagnostic.
+                self.pos = self.text[open..].find('\n').map_or(self.bytes.len(), |line| open + line);
+                words.clear();
+            }
+        }
+        self.add_value(TokenKind::WordList, TokenValue::Words(words));
     }
 
     /// The token of a literal with a mistake, which is reported.
@@ -900,6 +977,10 @@ impl Lexer<'_> {
         let text = &self.text[self.start..self.pos];
         if text == "qr" && matches!(self.peek(), b'/' | b'{') {
             self.regex(self.pos, RegexCommand::Quote);
+            return;
+        }
+        if text == "qw" && matches!(self.peek(), b'/' | b'{') {
+            self.word_list(self.pos);
             return;
         }
         if text == "endl" {
