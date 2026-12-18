@@ -139,6 +139,8 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 - The language server offers the replacement shown by an error as a quick fix (#1546).
 - The diagnostics of `okkama-wasm` carry that replacement as `fix` (`span`, `range`, `text`), so the playground can
   apply it with one click (#1563).
+- Completion after `.` in a nested payload pattern offers the cases of the field's enum: `case .received(.`,
+  `case .moved(.north, .`, and for a `Maybe<Maybe<T>>` subject `case .some(.some(.`, after generic substitution (#1611).
 
 ### Fixed
 
