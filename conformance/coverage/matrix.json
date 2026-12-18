@@ -12823,9 +12823,12 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.collections.split-while"
+     ],
+     "mandatory_cases": [
+      "L09.collections.split-while"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -12840,9 +12843,12 @@
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.collections.split-while"
+     ],
+     "mandatory_cases": [
+      "L09.collections.split-while"
+     ],
      "requirement": "required"
     }
    },
@@ -12854,7 +12860,7 @@
     "std/collections/views.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, Taken, TakenWhile, Windowed)"
+   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)"
   },
   {
    "aspects": {
@@ -34280,8 +34286,6 @@
    "STD.COLLECTIONS.SEQUENCE [boundary]",
    "STD.COLLECTIONS.SEQUENCE [invalid]",
    "STD.COLLECTIONS.SET [invalid]",
-   "STD.COLLECTIONS.VIEWS [normal]",
-   "STD.COLLECTIONS.VIEWS [boundary]",
    "STD.COLLECTIONS.VIEWS [invalid]",
    "STD.COMPRESSION.BROTLI [normal]",
    "STD.COMPRESSION.BROTLI [boundary]",
@@ -35353,7 +35357,6 @@
    "STD.COLLECTIONS.ORDERING",
    "STD.COLLECTIONS.REPETITION",
    "STD.COLLECTIONS.SEQUENCE",
-   "STD.COLLECTIONS.VIEWS",
    "STD.COMPRESSION.BROTLI",
    "STD.COMPRESSION.DEFLATE",
    "STD.COMPRESSION.GZIP",
@@ -35696,5 +35699,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "2de1e575b72e3bb8cfec96e3cc769f31f0b2102141b1e523360486d9f13ae285"
+ "suite_tree_sha256": "5dade61fbe94794c843f361583ba558a761ce98db7c6fa9c492a077df0e32b2c"
 }

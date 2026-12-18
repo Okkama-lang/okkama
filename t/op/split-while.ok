@@ -1,0 +1,240 @@
+module t v1.0.0;
+
+// t/op: a source split where a condition first fails (#1587). `SplitWhile(origin:, condition:)`:
+// `prefix()` is the longest first run for which condition holds, `remainder()` walks the rest from the
+// first failing item, later items unchecked even when they hold. One search serves both actions in any
+// order and any number of times: k accepted items take k + 1 condition calls when an item fails, k when
+// the source ends. The search takes one cursor, reads each item once and never moves past the failing
+// item; the remainder may be unbounded. A failure of the source or the condition comes out at once.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+import "collections/views" take SplitWhile, Taken;
+
+enum Stop is Error = (now);
+
+// items, then counting up from the last one forever when `endless`; counts cursors, reads and steps;
+// moving past index `fence` (when not negative) before `opened` throws.
+object Source does Iterating<int> {
+    has items is @int;
+    has endless is bool;
+    has fence is int;
+    has failing is int;
+    has opened is Atomic<bool>;
+    has cursors is Atomic<int>;
+    has reads is Atomic<int>;
+
+    Source(items is @int, endless is bool, fence is int, failing is int) {
+        self.items = items;
+        self.endless = endless;
+        self.fence = fence;
+        self.failing = failing;
+        opened = Atomic(false);
+        cursors = Atomic(0);
+        reads = Atomic(0);
+    }
+
+    cursor() is Cursor<int> {
+        cursors.replace(cursors.value() + 1);
+        SourceCursor(source: self, at: 0);
+    }
+
+    open() is void {
+        opened.replace(true);
+    }
+
+    opened() is bool {
+        opened.value();
+    }
+
+    items() is @int {
+        items;
+    }
+
+    endless() is bool {
+        endless;
+    }
+
+    fence() is int {
+        fence;
+    }
+
+    failing() is int {
+        failing;
+    }
+
+    read() is void {
+        reads.replace(reads.value() + 1);
+    }
+
+    reads() is int {
+        reads.value();
+    }
+
+    cursors() is int {
+        cursors.value();
+    }
+}
+
+object SourceCursor does Cursor<int> {
+    has source is Source;
+    has at is int;
+
+    SourceCursor(:source, :at);
+
+    available() is bool {
+        source.endless() || at < source.items().size();
+    }
+
+    item() is int {
+        source.read();
+        confirm at != source.failing() else throw Stop.now;
+        if at < source.items().size() {
+            source.items()[at];
+        }
+        else {
+            source.items()[source.items().size() - 1] + at - source.items().size() + 1;
+        }
+    }
+
+    successor() is Cursor<int> {
+        confirm source.fence() < 0 || at < source.fence() || source.opened() else throw Stop.now;
+        SourceCursor(source: source, at: at + 1);
+    }
+}
+
+main() is int {
+    let t = Tap(18);
+    let calls = Atomic(0);
+    let small = (n is int) is bool {
+        calls.replace(calls.value() + 1);
+        n < 5;
+    };
+    let walked = (items is Iterating<int>) is string {
+        items.map() -> n {
+            n.string();
+        }.join(",");
+    };
+    let shown = (origin is @int) is string {
+        let parts = SplitWhile(origin: origin, condition: small);
+        parts.prefix().map() -> n {
+            n.string();
+        }.join(",") + "|" + walked(parts.remainder());
+    };
+
+    t = t.is(
+        shown([1, 2, 3, 10, 2]),
+        "1,2,3|10,2",
+        "the example: later small items stay in the rest"
+    );
+    calls.replace(0);
+    t = t.is(
+        shown([1, 5, 2]) + " " + calls.value().string(),
+        "1|5,2 2",
+        "[1, 5, 2]: two condition calls"
+    );
+    let nothing is @int = [];
+    t = t.is(shown(nothing), "|", "an empty source: both sides empty");
+    t = t.is(shown([3]) + " " + shown([7]), "3| |7", "one item that holds, one that fails");
+    calls.replace(0);
+    t = t.is(
+        shown([1, 2, 3]) + " " + calls.value().string(),
+        "1,2,3| 3",
+        "all hold: k calls for k items"
+    );
+    t = t.is(shown([9, 1, 2]), "|9,1,2", "the first item fails: an empty prefix, the whole rest");
+    t = t.is(shown([2, 2, 9, 9, 2, 2]), "2,2|9,9,2,2", "repeated values kept on both sides");
+
+    calls.replace(0);
+    let source = Source(items: [1, 2, 3, 8, 4], endless: false, fence: -1, failing: -1);
+    let parts = SplitWhile(origin: source, condition: small);
+    t = t.is(
+        source.cursors() + source.reads() + calls.value(),
+        0,
+        "making the split reads nothing"
+    );
+    let rest_first = walked(parts.remainder());
+    let prefix_after = parts.prefix();
+    t = t.is(
+        rest_first + " " + prefix_after.size().string() + " " + calls.value().string(),
+        "8,4 3 4",
+        "the rest first, then the prefix: one search, k + 1 calls"
+    );
+    let reads_after = source.reads();
+    let again = parts.prefix().size() + parts.prefix().size();
+    walked(parts.remainder());
+    t = t.is(
+        again.string() + " " + source.cursors().string() + " " + calls.value().string(),
+        "6 1 4",
+        "asking again searches no more: one cursor, no more calls"
+    );
+    t = t.ok(source.reads() > reads_after, "walking the rest again reads the source again");
+
+    calls.replace(0);
+    let fenced = Source(items: [1, 2, 3, 8, 4], endless: false, fence: 3, failing: -1);
+    let held = SplitWhile(origin: fenced, condition: small);
+    let head = held.prefix();
+    let tail = held.remainder();
+    t = t.is(
+        head.size().string() + " " + fenced.reads().string(),
+        "3 4",
+        "the prefix and the rest take nothing past the failing item"
+    );
+    fenced.open();
+    t = t.is(walked(tail), "8,4", "the rest walks on once the source allows it");
+
+    let endless = Source(items: [1, 2, 6], endless: true, fence: -1, failing: -1);
+    let unbounded = SplitWhile(origin: endless, condition: small);
+    t = t.is(
+        walked(Taken(origin: unbounded.remainder(), count: 4)) + " | " +
+            unbounded.prefix().size().string(),
+        "6,7,8,9 | 2",
+        "a finite prefix before an unbounded rest"
+    );
+
+    let broken = Source(items: [1, 2, 3, 4], endless: false, fence: -1, failing: 2);
+    let failed = try {
+        SplitWhile(origin: broken, condition: small).prefix().size().string();
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(
+        failed + " " + broken.reads().string(),
+        "stopped 3",
+        "a failing source stops the search at once"
+    );
+
+    let picky_source = Source(items: [1, 2, 3, 4], endless: false, fence: -1, failing: -1);
+    let picky = (n is int) is bool {
+        confirm n != 2 else throw Stop.now;
+        true;
+    };
+    let refused = try {
+        walked(SplitWhile(origin: picky_source, condition: picky).remainder());
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(
+        refused + " " + picky_source.reads().string(),
+        "stopped 2",
+        "a failing condition stops the search"
+    );
+
+    let long = SplitWhile(origin: [0..100000], condition: (n is int) is bool {
+        n < 99999;
+    });
+    t = t.is(
+        long.prefix().size().string() + " " + walked(long.remainder()),
+        "99999 99999",
+        "a long prefix: a loop, not a deep stack"
+    );
+    t = t.ok(
+        SplitWhile(origin: ["a", "bb", "ccc", "d"], condition: (text is string) is bool {
+            text.length() < 3;
+        }).prefix() == ["a", "bb"],
+        "strings keep their type"
+    );
+    t.done();
+}

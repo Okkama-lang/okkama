@@ -1,0 +1,51 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "collections/views" take SplitWhile;
+
+main() is int {
+    let c = Checks();
+    let small = (n is int) is bool {
+        n < 5;
+    };
+    let joined = (items is @int) is string {
+        items.map() -> n {
+            n.string();
+        }.join(",");
+    };
+    let parts = SplitWhile(origin: [1, 2, 3, 10, 2], condition: small);
+    c = c.same_text("prefix", joined(parts.prefix()), "1,2,3");
+    c = c.same_text(
+        "remainder keeps later matches",
+        joined(parts.remainder().map() -> n {
+            n;
+        }),
+        "10,2"
+    );
+    let nothing is @int = [];
+    let empty = SplitWhile(origin: nothing, condition: small);
+    c = c.same_text(
+        "empty source",
+        joined(empty.prefix()) + "|" + joined(empty.remainder().map() -> n {
+            n;
+        }),
+        "|"
+    );
+    let all = SplitWhile(origin: [1, 2], condition: small);
+    c = c.same_text(
+        "all hold",
+        joined(all.prefix()) + "|" + joined(all.remainder().map() -> n {
+            n;
+        }),
+        "1,2|"
+    );
+    let none_hold = SplitWhile(origin: [9, 1], condition: small);
+    c = c.same_text(
+        "first fails",
+        joined(none_hold.prefix()) + "|" + joined(none_hold.remainder().map() -> n {
+            n;
+        }),
+        "|9,1"
+    );
+    c.done();
+}

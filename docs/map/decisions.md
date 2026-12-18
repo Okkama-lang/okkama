@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `SplitWhile` searches with a loop and a successor, not views (#1587, 2026-12-18)
+
+`TakenWhile` over `CursorSteps` would call `successor()` on the failing item (a step holds the next cursor) and read
+each item twice. The search keeps a `SplitWhileScan` (cursor, prefix) rebound in a `loop`: one `item()` and one
+condition call per inspected item, no step past the boundary, a flat stack for long prefixes.
+
 ## An empty separator is refused by `SplitFirst` / `SplitLast` (#1589, 2026-12-18)
 
 The spec proposed it and it stays: `find("")` answers 0, so an empty separator would split before the first character

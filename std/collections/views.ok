@@ -19,6 +19,17 @@ import "size" take Sizing;
 // Mapped, Filtered, Taken, Dropped and their while variants are lazy.
 // Flattened removes exactly one Iterating layer. Pairwise emits adjacent pairs;
 // Windowed emits adjacent runs of any size as arrays, one item apart.
+// SplitWhile gives both sides of TakenWhile and DroppedWhile from one search:
+//
+//     let parts = SplitWhile(origin: [1, 2, 3, 10, 2], condition: (n is int) is bool { n < 5; });
+//     parts.prefix();       // [1, 2, 3]
+//     parts.remainder();    // walks 10, 2
+//
+// The search runs once, when either action is first asked: k accepted items
+// take k + 1 condition calls when an item fails, k when the source ends; the
+// prefix is kept as an array and the remainder is the source's own cursor at
+// the first failing item, never read past it during the search. A source
+// whose items all hold forever never finishes the search.
 // Accumulated emits its explicit initial value before consuming the origin.
 // Reduced projects the final accumulated value.
 //
@@ -449,6 +460,69 @@ hidden object DroppedWhileCursorSearch<T> {
                 step.following();
             }
         }
+    }
+}
+
+// The longest first run of origin for which condition holds, and the rest
+// from the first item for which it fails (#1587).
+object SplitWhile<T> {
+    has origin is Iterating<T>;
+    has condition is (T) is bool;
+
+    // origin split where condition first fails; nothing is read until asked.
+    SplitWhile(:origin, :condition);
+
+    // The items before the first one for which condition fails.
+    prefix() is @T {
+        self.boundary().prefix();
+    }
+
+    // The items from the first one for which condition fails, the later ones
+    // unchecked.
+    remainder() is Iterating<T> {
+        CursorItems(cursor: self.boundary().at());
+    }
+
+    // The search, once for both actions (#491).
+    hidden boundary() is SplitWhileScan<T> {
+        once let found = self.search();
+        found;
+    }
+
+    // Reads each item once and calls condition once on it; stops on the first
+    // failing item without moving past it.
+    hidden search() is SplitWhileScan<T> {
+        let nothing is @T = [];
+        let scan = SplitWhileScan(at: origin.cursor(), prefix: nothing);
+        loop {
+            last if !scan.at().available();
+            let item = scan.at().item();
+            last if !condition(item);
+            scan = scan.accepted(item);
+        }
+        scan;
+    }
+}
+
+// A cursor and the items accepted before it.
+hidden object SplitWhileScan<T> {
+    has at is Cursor<T>;
+    has prefix is @T;
+
+    SplitWhileScan(:at, :prefix);
+
+    at() is Cursor<T> {
+        at;
+    }
+
+    prefix() is @T {
+        prefix;
+    }
+
+    // item, read at the cursor, accepted: the cursor moves on.
+    accepted(item is T) is ^SplitWhileScan<T> {
+        ^prefix = prefix + [item];
+        ^at = at.successor();
     }
 }
 
@@ -934,6 +1008,26 @@ test "windows of one size, one item apart, only whole ones" {
             reason;
         },
         "window size must be positive"
+    );
+}
+
+test "split while a condition holds: the prefix and the rest" {
+    let small = (n is int) is bool {
+        n < 5;
+    };
+    let parts = SplitWhile(origin: [1, 2, 3, 10, 2], condition: small);
+    test.ok(parts.prefix() == [1, 2, 3]);
+    test.ok(
+        parts.remainder().map() -> n {
+            n;
+        } == [10, 2]
+    );
+    let all = SplitWhile(origin: [1, 2], condition: small);
+    test.ok(
+        all.prefix() == [1, 2]
+            && all.remainder().map() -> n {
+                n;
+            } == []
     );
 }
 

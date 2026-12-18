@@ -4721,7 +4721,9 @@ and changes its own ends (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 `SortedBy(origin:, key:)` order stably; `LowerBound`, `UpperBound` and
 `PositionOf` answer `index()`. Views (`Mapped`, `Filtered`, `Taken`,
 `Chunked`, `Windowed`, `Pairwise`, `Reversed`, `Sliced`, …) are lazy and walked with
-`for`, and `Reduced(…).total()` folds.
+`for`, and `Reduced(…).total()` folds. `SplitWhile(origin:, condition:)` gives
+both sides at once: `prefix()`, the first run that holds, and `remainder()`,
+from the first item that fails, found in one search.
 
 `math`, `numbers` and `checksum`: `PI`, `TAU` and `E` are module constants;
 `Extremes(xs).minimum()`, `Numbers(xs).sum()` and
