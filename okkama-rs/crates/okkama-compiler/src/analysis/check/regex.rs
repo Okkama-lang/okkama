@@ -420,7 +420,7 @@ impl Checker<'_, '_> {
     /// Why a name that is a group of some match has no value where it is read.
     pub(super) fn group_out_of_sight(&self, name: &str) -> Option<String> {
         self.group_names.iter().any(|known| known == name).then(|| {
-            format!("The group \"{name}\" has no value here: its match may not have happened. It is a variable in the branch of \"if text =~ m/…/\", to the right of it in \"&&\", and after \"confirm text =~ m/…/ else throw …\"")
+            format!("The group \"{name}\" has no value here: its match may not have happened. It is a variable in the branch of \"if text =~ m/…/\", to the right of it in \"&&\", in the body of \"for … -> x if x =~ m/…/\" and after \"confirm text =~ m/…/ else throw …\"")
         })
     }
 }

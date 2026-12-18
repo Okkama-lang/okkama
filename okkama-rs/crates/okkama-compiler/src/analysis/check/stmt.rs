@@ -118,8 +118,33 @@ impl Checker<'_, '_> {
                 is_async,
                 source,
                 bindings,
+                guard,
                 body,
             } => {
+                // #1576: `for s -> x if c { body }` is `for s -> x { if c { body } }`: the guard is the
+                // condition of an `if` around the body, so its type, the captures of a regex it matches
+                // and `next`/`last` inside the body follow the rules of `if`.
+                let guarded;
+                let body = match guard {
+                    Some(guard) => {
+                        self.for_guard = Some(guard.span);
+                        let span = guard.span.to(body.span);
+                        guarded = ast::Block {
+                            stmts: vec![ast::Stmt {
+                                kind: ast::StmtKind::If(ast::IfStmt {
+                                    condition: guard.clone(),
+                                    then_block: body.clone(),
+                                    else_branch: None,
+                                    span,
+                                }),
+                                span,
+                            }],
+                            span,
+                        };
+                        &guarded
+                    }
+                    None => body,
+                };
                 if *is_async {
                     self.for_await_stmt(source, bindings, body, span)
                 } else {

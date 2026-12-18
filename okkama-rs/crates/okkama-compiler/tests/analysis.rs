@@ -3453,3 +3453,14 @@ fn every_stub_site_is_kept_and_its_panic_names_it() {
         ["unimplemented at \"lib/shop.ok\" line 5", "unimplemented at \"lib/shop.ok\" line 11"]
     );
 }
+
+/// #1576: the guard of a `for` is a `bool` and sees the binding, which is gone after the loop (the regex
+/// groups of a guard: tests/regex_literals.rs).
+#[test]
+fn a_for_guard_is_a_bool_and_its_names_stay_in_the_loop() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert_eq!(check("for [1, 2] -> n if n { }"), ["For guard must be bool, got int"]);
+    assert_eq!(check("for [1, 2] -> n if Maybe.some(true) { }"), ["For guard must be bool, got Maybe<bool>"]);
+    assert_eq!(check("for [1] -> n if n > 0 { } let _u = n;"), ["Undefined variable \"n\""]);
+    assert_eq!(check("for [1] -> n if m > 0 { }"), ["Undefined variable \"m\""]);
+}

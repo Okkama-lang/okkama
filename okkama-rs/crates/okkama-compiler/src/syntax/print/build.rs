@@ -404,16 +404,20 @@ fn stmt_node(stmt: &Stmt) -> Node {
             is_async,
             source,
             bindings,
+            guard,
             body,
-        } => Node::new(if *is_async { "ForAwaitStatement" } else { "ForStatement" }, span)
-            .field("source", Value::node(expr_node(source)))
-            .field(
-                "bindings",
-                list(bindings, |binding| {
-                    Node::new("ForBinding", binding.name.span).field("name", name(&binding.name))
-                }),
-            )
-            .field("body", Value::node(block_node(body))),
+        } => for_guard(
+            Node::new(if *is_async { "ForAwaitStatement" } else { "ForStatement" }, span)
+                .field("source", Value::node(expr_node(source)))
+                .field(
+                    "bindings",
+                    list(bindings, |binding| {
+                        Node::new("ForBinding", binding.name.span).field("name", name(&binding.name))
+                    }),
+                ),
+            guard.as_ref(),
+        )
+        .field("body", Value::node(block_node(body))),
         StmtKind::Unimplemented => Node::new("UnimplementedStatement", span),
         StmtKind::Next { condition } => Node::new("NextStatement", span)
             .field("condition", opt_node(condition.as_ref(), expr_node)),
@@ -453,6 +457,14 @@ fn postfix(node: Node, condition: Option<&Expr>) -> Node {
 }
 
 // ----- expressions -----------------------------------------------------------
+
+/// The guard of `for … -> x if guard { }` (#1576); an unguarded `for` keeps its old tree.
+fn for_guard(node: Node, guard: Option<&Expr>) -> Node {
+    match guard {
+        Some(guard) => node.field("guard", Value::node(expr_node(guard))),
+        None => node,
+    }
+}
 
 fn argument_node(argument: &Argument) -> Node {
     let node = Node::new("Argument", argument.span)

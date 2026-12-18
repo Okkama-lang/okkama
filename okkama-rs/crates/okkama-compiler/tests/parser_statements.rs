@@ -541,6 +541,27 @@ fn statement_match_and_try_take_one_optional_semicolon() {
     assert_eq!(formatted, syntax::format::format(&again).unwrap());
 }
 
+/// #1576: a guard after the bindings, before the body; `for await` takes one as well.
+#[test]
+fn a_for_takes_a_guard_after_its_bindings() {
+    assert_eq!(
+        body_sexpr("for users -> user if user.active() { user.notify(); }"),
+        "(ForStatement source=users bindings=[(ForBinding name=user)] guard=(call (. user active)) body={(call (. user notify))})"
+    );
+    assert_eq!(
+        body_sexpr("for pairs -> key, value if key != value && ready { key; }"),
+        "(ForStatement source=pairs bindings=[(ForBinding name=key) (ForBinding name=value)] guard=(&& (!= key value) ready) body={key})"
+    );
+    assert!(body_sexpr("for await source -> row if row > 0 { next; }").contains("ForAwaitStatement source=source bindings=[(ForBinding name=row)] guard=(> row 0)"));
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    for lines -> line if line =~ m/^(?<key>\\w+)=/ && key != \"debug\" {\n        next;\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("guard.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+    let wrap = |body: &str| format!("module app v1.0.0;\nmain() is int {{\n{body}\n0; }}");
+    assert!(parse_in(&wrap("for rows -> row if { }"), ParseMode::Full).is_err());
+    assert!(parse_in(&wrap("for rows -> row if ready;"), ParseMode::Full).is_err());
+}
+
 #[test]
 fn for_await_preserves_syntax_and_formatting() {
     use okkama_compiler::{SourceFile, syntax};

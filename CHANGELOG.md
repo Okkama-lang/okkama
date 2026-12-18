@@ -38,6 +38,11 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
   call-site twin of the shorthand constructor `Article(:id, :title, :published);`. It works wherever the long form
   does, for constructors and actions, and mixes with long named arguments; a missing name is an ordinary
   `Undefined variable` error. Renaming the local in the editor writes the label out: `Article(:id, title: heading)`.
+- **A `for` takes a guard (#1576).** `for users -> user if user.active() { user.notify(); }` runs the body only for
+  the elements the guard admits; it is `for users -> user { if user.active() { … } }`, so the guard is a `bool` that
+  runs once per element before the body, and `last` stops before the next one. The named groups of a regex the guard
+  matches are variables of the body: `for lines -> line if line =~ m/^(?<key>\w+)=(?<value>.*)$/ { … }`. Arrays,
+  ranges, `keys()`, `characters()`, `Iterating`, `Batching` and `for await` all take one.
 
 ### Standard library
 

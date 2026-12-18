@@ -114,6 +114,9 @@ pub(super) struct Checker<'r, 'a> {
     pub catch_depth: usize,
     /// Текст ошибки `role.narrow` для текущей границы (`let x is R = …`).
     pub narrow_message: Option<String>,
+    /// The guard of a `for` (#1576), checked as the condition of the `if` it becomes: its errors say
+    /// `For guard`, not `If condition`.
+    pub for_guard: Option<Span>,
     /// Внешнее тело анонимного действия.
     pub outer: Option<Outer>,
     /// (outer local, inner local) in the order of first use in the body;
@@ -507,6 +510,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             deferred: 0,
             catch_depth: 0,
             narrow_message: None,
+            for_guard: None,
             outer: None,
             captures: Vec::new(),
             pending_captures: Vec::new(),
