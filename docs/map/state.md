@@ -16,6 +16,13 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1587 — `SplitWhile` in `collections/views` (2026-12-18; 0.11)
+
+`SplitWhile<T>(origin:, condition:)`: `prefix() is @T`, `remainder() is Iterating<T>` (`CursorItems` over the saved
+cursor). The search is a `loop` with the successor `SplitWhileScan.accepted(item)` (cursor and prefix), shared through
+`once let` in a hidden `boundary()`. Each item is read once, the failing item's cursor is not advanced. Tests: std test,
+`t/op/split-while.ok` (18: a fenced source, an endless tail, 10⁵-item prefix), OCS `L09.collections.split-while`.
+
 ## #1589 — `SplitFirst` / `SplitLast` in `strings/split` (2026-12-18; 0.11)
 
 New module `std/strings/split.ok`: `left() is string`, `right() is Maybe<string>`; the position comes from `find` /

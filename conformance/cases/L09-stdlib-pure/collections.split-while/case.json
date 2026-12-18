@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.collections.split-while",
+  "title": "a source split where a condition first fails",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.COLLECTIONS.VIEWS",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - prefix\nok 2 - remainder keeps later matches\nok 3 - empty source\nok 4 - all hold\nok 5 - first fails\nchecks: 5, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/collections/views.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1587 from the cited contract text",
+    "expected_basis": "collections/views header: SplitWhile's prefix is the longest first run that holds, the remainder starts with the first failing item and keeps later items unchecked."
+  },
+  "status": "mandatory"
+}
