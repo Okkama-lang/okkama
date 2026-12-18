@@ -17,7 +17,8 @@ import "size" take Sizing;
 //     );
 //
 // Mapped, Filtered, Taken, Dropped and their while variants are lazy.
-// Flattened removes exactly one Iterating layer. Pairwise emits adjacent pairs.
+// Flattened removes exactly one Iterating layer. Pairwise emits adjacent pairs;
+// Windowed emits adjacent runs of any size as arrays, one item apart.
 // Accumulated emits its explicit initial value before consuming the origin.
 // Reduced projects the final accumulated value.
 //
@@ -31,6 +32,12 @@ import "size" take Sizing;
 //
 //     let batches = Chunked(origin: rows, size: 100);
 //     let rows_again = Flattened(origin: batches);
+//
+// Windowed gives overlapping windows of one size, only whole ones:
+//
+//     for Windowed(origin: readings, size: 3) -> three {
+//         alarm.raise() if three[0] < three[1] && three[1] > three[2];
+//     }
 //
 // Accumulated is a running fold and includes the initial value. Reduced gives
 // only the final fold result:
@@ -496,6 +503,69 @@ hidden object ChunkedCursor<T> does Cursor<@T> {
     }
 }
 
+// Every run of size adjacent items of origin, one item apart: [a, b, c],
+// [b, c, d], … Only whole windows; a shorter origin gives none.
+object Windowed<T> does Iterating<@T> {
+    has origin is Iterating<T>;
+    has amount is int;
+
+    // Windows of size over origin; size must be positive.
+    Windowed(origin is Iterating<T>, size is int) {
+        confirm size > 0 else throw InvalidArgument.because("window size must be positive");
+        self.origin = origin;
+        amount = size;
+    }
+
+    // Walks the windows; the first one reads only size items of origin.
+    cursor() is Cursor<@T> {
+        let start = origin.cursor();
+        WindowedCursor(
+            window: Taken(origin: CursorItems(cursor: start), count: amount).map() -> value {
+                value;
+            },
+            ahead: Dropped(origin: CursorItems(cursor: start), count: amount).cursor(),
+            size: amount,
+        );
+    }
+}
+
+// Each window is the one before it without its first item and with the next
+// one; arrays share the common part, so a step costs no copy of the window.
+hidden object WindowedCursor<T> does Cursor<@T> {
+    has window is @T;
+    has ahead is Cursor<T>;
+    has amount is int;
+
+    WindowedCursor(window is @T, ahead is Cursor<T>, size is int) {
+        self.window = window;
+        self.ahead = ahead;
+        amount = size;
+    }
+
+    available() is bool {
+        window.size() == amount;
+    }
+
+    item() is @T {
+        confirm self.available() else throw IterationEnded.ended;
+        window;
+    }
+
+    successor() is Cursor<@T> {
+        confirm self.available() else throw IterationEnded.ended;
+        if ahead.available() {
+            WindowedCursor(
+                window: window.drop(1) + [ahead.item()],
+                ahead: ahead.successor(),
+                size: amount,
+            );
+        }
+        else {
+            WindowedCursor(window: window.drop(1), ahead: ahead, size: amount);
+        }
+    }
+}
+
 // The items of each inner collection of origin, one level down.
 object Flattened<T> does Iterating<T> {
     has origin is Iterating<Iterating<T>>;
@@ -828,6 +898,43 @@ test "chunks, pairs, running and final folds" {
     test.is(Reduced(origin: numbers, initial: 0, action: plus).total(), 15);
     let nothing is @int = [];
     test.is(Reduced(origin: nothing, initial: 7, action: plus).total(), 7);
+}
+
+test "windows of one size, one item apart, only whole ones" {
+    let numbers = [1, 2, 3, 4, 5];
+    let text = (size is int) is string {
+        Windowed(origin: numbers, size: size).map() -> window {
+            window.map() -> item {
+                item.string();
+            }.join("");
+        }.join(",");
+    };
+    test.is(text(1), "1,2,3,4,5");
+    test.is(text(2), "12,23,34,45");
+    test.is(text(3), "123,234,345");
+    test.is(text(5), "12345");
+    test.is(text(6), "");
+    let nothing is @int = [];
+    test.is(
+        Windowed(origin: nothing, size: 3).map() -> window {
+            window.size();
+        }.size(),
+        0
+    );
+    let first = Windowed(origin: numbers, size: 3).cursor();
+    let saved = first.item();
+    let second = first.successor();
+    test.ok(saved == [1, 2, 3] && second.item() == [2, 3, 4] && first.item() == [1, 2, 3]);
+    test.is(
+        try {
+            Windowed(origin: numbers, size: 0);
+            "accepted";
+        }
+        catch InvalidArgument.because(reason) {
+            reason;
+        },
+        "window size must be positive"
+    );
 }
 
 test "reversed, sliced and flattened views" {

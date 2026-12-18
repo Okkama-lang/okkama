@@ -1,6 +1,6 @@
 module examples/collections/views v1.0.0;
 
-import "collections/views" take Filtered, Mapped, Taken, Chunked, Pairwise, Reduced;
+import "collections/views" take Filtered, Mapped, Taken, Chunked, Windowed, Pairwise, Reduced;
 import "io/stdout" take Stdout;
 
 // Lazy views: nothing is copied until a for walks them, and they compose.
@@ -29,6 +29,14 @@ main() is int {
         }
     };
     out.writeln("rises: ", rises);
+
+    // Local peaks: a reading above both of its neighbours.
+    for Windowed(origin: readings, size: 3) -> three {
+        if three[0] < three[1] && three[1] > three[2] {
+            out.writeln("peak ", three[1]);
+        }
+    }
+
     let plus is (int, int) is int = (total is int, value is int) is int { total + value; };
     out.writeln("sum: ", Reduced(origin: readings, initial: 0, action: plus).total());
     0;

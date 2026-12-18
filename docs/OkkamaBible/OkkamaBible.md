@@ -5466,7 +5466,7 @@ still waiting before: 3, after: 4
 
 The library also has `List` (a persistent linked list), `Frequencies`
 (counts in first-occurrence order), `Sorted` and its binary-search
-projections, lazy views (`Mapped`, `Filtered`, `Chunked` and others), and
+projections, lazy views (`Mapped`, `Filtered`, `Chunked`, `Windowed` and others), and
 combinatorial cursors. Each is an object that does some of `Iterating`,
 `Sizing` and `Sequencing`, so `for`, `reduce` and the other operations of
 Section 8.2 accept it as they accept an array.

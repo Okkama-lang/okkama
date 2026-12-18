@@ -53,6 +53,10 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 - Regexes are 10 to 700 times faster: a walk over 40,000 pairs of one text takes 27 ms instead of 0.8 s, `replaced` over
   40,000 gaps 1 ms instead of 0.76 s, 40,000 checks of short texts 4 ms instead of 53. A text may have any length (the
   limit was 1,048,576 characters). No pattern can hang a program, as before (#1546).
+- **Sliding windows: `Windowed(origin:, size:)` in `collections/views` (#1574).** For `[1, 2, 3, 4, 5]` and size 3 it
+  walks `[1, 2, 3]`, `[2, 3, 4]`, `[3, 4, 5]`: only whole windows, one item apart, from any `Iterating`. A size below
+  one is an `InvalidArgument`. The first window reads only `size` items, and a step shares the window with the one
+  before, so windows of 1,000 over 100,000 numbers take 70 ms.
 
 - `lower()`, `upper()` and the regex flag `i` follow Unicode 18.0 (it was 17.0). Of the letters that existed before, only
   `ɷ`, `ɼ`, `ꭋ` and `ꭌ` change: they got capitals. `trim()` removes the same characters, and character properties,
