@@ -25,6 +25,9 @@ freeze of 2026-12-27; #1570 has no syntax yet.
   naming the written entry. `std/http/routing.ok` `allowed()` uses guards.
 - Tests: `t/op/literal-guard.ok` (21, also gc-stress and OKKAMA_VERIFY_OWNERSHIP), parser, fmt, analysis,
   regex_literals, maps_954_tests, mnemonics `guarded-map.spa`.
+- #1608: the first `ArrayPart::exprs` was recursive and returned a `Vec`; inlined through `thir::each_child` into
+  the walkers (`analysis::once`), it kept the fat-LTO release build of okkama_compiler busy past every CI timeout.
+  Now a flat iterator (guards do not nest); release okkama-cli builds in 2.5 min again.
 
 ## #1574 — `Windowed<T>` in `collections/views` (2026-12-18; 0.11)
 

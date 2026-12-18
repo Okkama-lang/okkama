@@ -12,6 +12,10 @@ holds for the entries that are kept (SPB 21). A conditional value before a guard
 `[if a: x else: y if c]` would read as a guard of the whole conditional, so the parser refuses it and says what to write.
 A guarded part never counts for "the literal is not empty".
 
+The THIR helpers that list a part's expressions stay flat, never recursive (#1608): `each_child` is inlined into
+every walker, and a recursive helper behind it made fat LTO run for over half an hour. Debug, gate and checked builds
+do not show it; only a release build with `codegen-units = 1` does, so a change to the THIR walkers needs one.
+
 ## `Windowed` carries its window (#1574, 2026-12-18)
 
 The cursor of `Windowed` holds the current window and builds the next as `window.drop(1) + [item]`; it does not
