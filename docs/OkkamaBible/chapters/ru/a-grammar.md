@@ -107,6 +107,7 @@ SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
 DELIMITED  = "/" PATTERN "/"                            (* / внутри пишется \/; перевод строки только с флагом x *)
            | "{" PATTERN "}" ;                          (* скобки парные; одиночная пишется \{ или \} *)
 FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
+WORDS      = "qw" ( "/" { char } "/" | "{" { char } "}" ) ;  (* @string из слов, разделённых при компиляции *)
 ```
 
 Восьмеричных литералов нет (`0o17` — лексическая ошибка «octal literals are not supported», #968), как
@@ -446,7 +447,7 @@ primary = literal | "self" | name
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | REGEX | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
 ```
 
 ```text

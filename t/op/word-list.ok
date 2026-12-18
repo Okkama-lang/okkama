@@ -1,0 +1,54 @@
+module t v1.0.0;
+
+// t/op: word lists `qw/…/` and `qw{…}` (#1566). The compiler splits the words on whitespace and the list is an
+// ordinary `@string`: order, spelling, punctuation and duplicates kept, no interpolation, no runtime split.
+import "tap" take Tap;
+import "cell" take Cell;
+
+object Methods {
+    has allowed is @string;
+
+    Methods(:allowed);
+
+    accepts(method is string) is bool {
+        allowed.contains(method);
+    }
+}
+
+main() is int {
+    let t = Tap(16);
+    let methods = qw/GET POST PUT DELETE/;
+    t = t.ok(methods == ["GET", "POST", "PUT", "DELETE"], "slashes");
+    t = t.ok(qw{GET POST PUT DELETE} == methods, "braces mean the same");
+    let types = qw{
+        application/json
+        text/plain    image/png
+    };
+    t = t.ok(
+        types == ["application/json", "text/plain", "image/png"],
+        "several lines, runs of spaces"
+    );
+    let nothing is @string = [];
+    t = t.ok(qw{} == nothing, "an empty list in braces is an @string");
+    t = t.ok(qw// == nothing, "an empty list in slashes too");
+    t = t.is(qw/one one two/.size(), 3, "duplicates are kept");
+    t = t.is(qw/1 2 true/[0], "1", "every word is a string");
+    t = t.is(qw/привет мир/[1], "мир", "Unicode words");
+    t = t.ok(qw/GET, POST/ == ["GET,", "POST"], "a comma is part of a word");
+    t = t.ok(
+        qw/\/login a\\b c\d/ == ["/login", "a\\b", "c\\d"],
+        "escaped slash and backslash; other backslashes stay"
+    );
+    t = t.ok(qw{\{ a{b}c} == ["{", "a{b}c"], "escaped and paired braces");
+    t = t.ok(qw/GET HEAD OPTIONS/.contains("HEAD"), "a method on the literal");
+    t = t.ok(!qw/jpg png/.contains("gif"), "contains answers false too");
+    let seen = Cell("");
+    for qw/debug info warning/ -> level {
+        seen.replace(seen.value() + level + " ");
+    }
+    t = t.is(seen.value(), "debug info warning ", "a for over a word list");
+    t = t.ok(Methods(allowed: qw/GET HEAD/).accepts("GET"), "an argument");
+    let qw = 10;
+    t = t.is((qw / 2).int(), 5, "a name qw still divides with a space");
+    t.done();
+}

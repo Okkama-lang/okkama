@@ -1103,6 +1103,15 @@ fn renaming_a_local_keeps_the_label_of_its_shorthand_argument() {
     );
 }
 
+/// #1566: a word list that looks wholly like a comma-separated or quoted enumeration is a warning; punctuation
+/// that is word content is not.
+#[test]
+fn a_word_list_with_commas_or_quotes_is_a_warning() {
+    let text = "module app v1.0.0;\nmain() is int {\n    let a = qw/GET, POST, PUT/;\n    let b = qw/\"x\" \"y\"/;\n    let c = qw/a, b c/;\n    let d = qw/one/;\n    let e = qw{text/plain foo.bar 1,5};\n    a.size() + b.size() + c.size() + d.size() + e.size();\n}\n";
+    let found: Vec<(String, u32)> = lints(text).into_iter().filter(|(code, _)| code.starts_with("word-list")).collect();
+    assert_eq!(found, [("word-list-comma".to_string(), 2), ("word-list-quotes".to_string(), 3)]);
+}
+
 /// #1008: snake-case reaches every local: a statement-level `loop`, a
 /// functional block's binding, a `let` inside an `if` expression and an
 /// anonymous action's parameter; a declared parameter is warned once.

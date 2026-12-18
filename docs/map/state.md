@@ -12,6 +12,15 @@ The accepted `enhancement` tickets were sorted by cost. In v0.11 now: #1567, #15
 then #1569 (medium). #1572 carries `question`: the owner is unsure it is worth it. #1568 and #1571 are too large before the
 freeze of 2026-12-27; #1570 has no syntax yet.
 
+## #1566 — word lists `qw/…/` and `qw{…}` (2026-12-18; 0.11)
+
+The lexer reads `qw/`/`qw{` (as it reads `qr`) into `TokenKind::WordList` with `TokenValue::Words`; the parser makes
+`ExprKind::WordList`, and analysis checks it as the array literal of its words with the target `@string`
+(`check/expr.rs::word_list`), so lowering sees an ordinary array. fmt prints the literal as written. Lints
+`word-list-comma` and `word-list-quotes` in `ide/lint.rs`. VS Code highlights it (extension 0.14.0, unreleased).
+Tests: t/op/word-list.ok (16), lexer, fmt, analysis, ide; tokenization.cjs. The playground still colours `qw` as a
+name and a division: the site update goes with 0.12.0.
+
 ## #1576 — a guarded `for` (2026-12-18; 0.11)
 
 `StmtKind::For.guard` holds `for s -> x if c { … }`. Analysis checks it as `for s -> x { if c { … } }` (the `if` is
