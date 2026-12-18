@@ -463,6 +463,9 @@ pub enum ArrayPart {
         end: Expr,
         inclusive: bool,
     },
+    /// `xs...` (#1600): the elements of an array, or of a variadic binding,
+    /// in order, one level deep. The expression is the `Unpack`, an array.
+    Spread(Expr),
     /// `part if guard` (#1569): the guard runs first; when it is false the
     /// part is neither evaluated nor in the array. Never nested.
     Guarded {
@@ -481,7 +484,7 @@ impl ArrayPart {
             part => (None, part),
         };
         let (first, second) = match part {
-            ArrayPart::Value(value) => (Some(value), None),
+            ArrayPart::Value(value) | ArrayPart::Spread(value) => (Some(value), None),
             ArrayPart::Range { start, end, .. } => (Some(start), Some(end)),
             ArrayPart::Guarded { .. } => (None, None),
         };

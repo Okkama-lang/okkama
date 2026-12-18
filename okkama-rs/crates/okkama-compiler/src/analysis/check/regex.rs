@@ -116,7 +116,7 @@ impl Checker<'_, '_> {
     }
 
     /// The source at `span`, or `other` where there is none.
-    fn source_or(&self, span: Span, other: &str) -> String {
+    pub(super) fn source_or(&self, span: Span, other: &str) -> String {
         self.reg.source_text(self.module, span).unwrap_or(other).to_string()
     }
 

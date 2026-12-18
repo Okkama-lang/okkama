@@ -1606,6 +1606,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         enum Part {
             Value(Typed),
             Range(ValueId, ValueId, bool),
+            Spread(ValueId),
         }
         let array_type = self.expr_type(expr)?;
         // Гетерогенный литерал — `@any` (R08): каждый элемент в box.
@@ -1636,6 +1637,13 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     };
                     values.push(Part::Range(first.value, last.value, *inclusive));
                 }
+                // #1600: the elements of an array, appended at once.
+                ArrayPart::Spread(value) => {
+                    let Some(array) = self.value(value)? else {
+                        return Ok(Out::Diverged);
+                    };
+                    values.push(Part::Spread(self.take(array, value.span).value));
+                }
                 // Сохранение в агрегат потребляет successor.
                 ArrayPart::Value(value) => {
                     let Some(typed) = self.value(value)? else {
@@ -1657,7 +1665,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 .into_iter()
                 .map(|part| match part {
                     Part::Value(value) => value.value,
-                    Part::Range(..) => unreachable!("checked above"),
+                    Part::Range(..) | Part::Spread(_) => unreachable!("checked above"),
                 })
                 .collect();
             return Ok(Out::Value(self.emit(
@@ -1683,6 +1691,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     end,
                     inclusive,
                 },
+                Part::Spread(array) => InstKind::BuilderAppend { builder: builder.value, array },
             };
             builder = self.emit(kind, builder_type.clone(), span);
         }
@@ -1731,6 +1740,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         end: last.value,
                         inclusive: *inclusive,
                     }
+                }
+                ArrayPart::Spread(value) => {
+                    let Some(array) = self.value(value)? else {
+                        return Ok(Out::Diverged);
+                    };
+                    InstKind::BuilderAppend { builder: builder.value, array: self.take(array, value.span).value }
                 }
                 ArrayPart::Value(value) => {
                     let Some(typed) = self.value(value)? else {
@@ -1808,6 +1823,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     end: last.value,
                     inclusive: *inclusive,
                 }
+            }
+            ArrayPart::Spread(value) => {
+                let Some(array) = self.part_value(value, scoped)? else {
+                    return Ok(None);
+                };
+                InstKind::BuilderAppend { builder: builder.value, array: self.take(array, value.span).value }
             }
             ArrayPart::Value(value) => {
                 let Some(typed) = self.part_value(value, scoped)? else {

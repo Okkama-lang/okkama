@@ -1,0 +1,143 @@
+module t v1.0.0;
+
+// t/op: a spread `xs...` inside an array literal (#1600). The source is an array or a variadic binding; its
+// elements join the array in their order, one level opens, and the source is evaluated once, in its place
+// among the parts, left to right. A guard decides for the whole spread; a skipped source is not evaluated.
+// The elements join as they are: their type is the array's element type. An empty source adds nothing and
+// still gives its type.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (now);
+
+const BASE = [1, 2];
+
+const ALL = [0, BASE..., 3, BASE...];
+
+// Records each evaluation in a log.
+object Probe {
+    has log is Atomic<string>;
+
+    Probe() {
+        log = Atomic("");
+    }
+
+    note(step is string) is void {
+        log.replace(log.value() + step + ";");
+    }
+
+    log() is string {
+        log.value();
+    }
+
+    ints(name is string, xs is @int) is @int {
+        self.note(name);
+        xs;
+    }
+
+    one(name is string, x is int) is int {
+        self.note(name);
+        x;
+    }
+
+    flag(name is string, b is bool) is bool {
+        self.note(name);
+        b;
+    }
+
+    crack() is @int {
+        self.note("crack");
+        throw Stop.now;
+    }
+
+    // A variadic binding spreads as an array does.
+    framed(values is ...int) is @int {
+        [0, values..., 9];
+    }
+
+    twice(values is ...string) is @string {
+        [values..., "|", values...];
+    }
+}
+
+object Bag<T> {
+    has items is @T;
+
+    Bag(:items) {}
+
+    around(edge is T) is @T {
+        [edge, items..., edge];
+    }
+}
+
+main() is int {
+    let t = Tap(22);
+
+    let middle = [4, 5, 6];
+    t = t.ok([1, middle..., 7] == [1, 4, 5, 6, 7], "the elements join in their order");
+    t = t.ok([middle...] == middle, "a lone spread is a copy");
+    t = t.ok([middle..., middle...] == [4, 5, 6, 4, 5, 6], "a source may spread more than once");
+    t = t.ok([1..4, middle..., 7..=9] == [1, 2, 3, 4, 5, 6, 7, 8, 9], "spreads sit next to ranges");
+
+    let empty is @int = [];
+    t = t.ok([1, empty..., 2] == [1, 2], "an empty source adds nothing");
+    let blank is @string = [];
+    let typed = [blank...];
+    t = t.is(typed.size(), 0, "an empty spread gives an empty array");
+    t = t.ok([typed..., "a"] == ["a"], "and it keeps its element type");
+
+    let nested = [[1, 2], [3]];
+    t = t.ok([nested..., [4]] == [[1, 2], [3], [4]], "one level opens");
+    t = t.is([nested..., [4]].size(), 3, "the inner arrays stay whole");
+
+    let p = Probe();
+    let got = [p.one("a", 1), p.ints("b", [2, 3])..., p.one("c", 4), p.ints("d", [5])...];
+    t = t.ok(got == [1, 2, 3, 4, 5], "values from calls");
+    t = t.is(p.log(), "a;b;c;d;", "each part is evaluated once, left to right");
+
+    let q = Probe();
+    let kept = [0, q.ints("kept", [1, 2])... if q.flag("yes", true), 3];
+    let skipped = [0, q.ints("skipped", [1, 2])... if q.flag("no", false), 3];
+    t = t.ok(kept == [0, 1, 2, 3], "a true guard keeps the spread");
+    t = t.ok(skipped == [0, 3], "a false guard drops the whole spread");
+    t = t.is(q.log(), "yes;kept;no;", "the guard runs first; a skipped source is not evaluated");
+
+    let release = false;
+    let flags = ["--locked", "--offline"];
+    t = t.is(
+        ["build", flags... if release, "--target", "native"].join(" "),
+        "build --target native",
+        "a command line without its optional flags"
+    );
+
+    let r = Probe();
+    let cracked = try {
+        [r.one("before", 1), r.crack()..., r.one("after", 2)].size();
+    }
+    catch Stop.now {
+        -1;
+    };
+    t = t.is(
+        cracked.string() + " " + r.log(),
+        "-1 before;crack;",
+        "a failing source stops the literal"
+    );
+
+    let v = Probe();
+    t = t.ok(v.framed() == [0, 9], "a variadic binding with no values");
+    t = t.ok(v.framed(5) == [0, 5, 9], "a variadic binding with one value");
+    t = t.ok(v.twice("a", "b") == ["a", "b", "|", "a", "b"], "a variadic binding may spread twice");
+
+    t = t.ok(ALL == [0, 1, 2, 3, 1, 2], "a module constant spreads another");
+    t = t.ok(
+        Bag(items: ["x", "y"]).around("-") == ["-", "x", "y", "-"],
+        "a spread of a generic array"
+    );
+    t = t.is(
+        ['<', "ok".characters()..., '>'].size(),
+        4,
+        "the characters of a string spread from characters()"
+    );
+
+    t.done();
+}

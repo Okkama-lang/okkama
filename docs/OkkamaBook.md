@@ -929,6 +929,12 @@ let empty = [];
   `[10, 20, 30][1]` is `20`. Out-of-bounds indexing is a runtime error unless
   an `else` fallback is present: `xs[9] else 0;`
 - Ranges expand inside array literals: `[0, 2..=4, 9]` is `[0, 2, 3, 4, 9]`.
+- An array or a variadic binding spreads inside a literal (#1600):
+  `[0, middle..., 9]`. Spreads go anywhere, as often as needed; each source
+  evaluates once in its place, opens one level, and may carry a guard
+  (`[flags... if release]`, a skipped source is not evaluated). Elements join
+  as they are, so they must already have the array's element type; a string
+  spreads its characters as `s.characters()...`.
 
 ### 8.2 Maps
 
@@ -2767,8 +2773,8 @@ in any position and explicitly convert each expanded element. No recursive
 flattening or any unboxing occurs. Empty sources contribute zero arguments;
 their retained element type still supplies generic constructor evidence.
 An array-valued expression may be unpacked directly, for example
-`@byte(@int(1, 2)...);`. It evaluates once. Named, array-literal and return
-spread remain invalid.
+`@byte(@int(1, 2)...);`. It evaluates once. An array literal takes spreads
+too (§8.1). Named and return spread remain invalid.
 On the right of a stream write, `out <- @string(1, 2, 3)... <- "\n";`
 writes `123` followed by a newline. The complete array expression evaluates
 once, then each element uses ordinary stream-source validation. An empty

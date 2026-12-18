@@ -10,6 +10,13 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **An array literal spreads arrays (#1600).** `[0, middle..., 9]`, `["build", flags... if release, target]` and, in a
+  variadic action, `[first, values..., last]` add the elements of an array or a variadic binding in their order, one
+  level. Spreads go anywhere in the literal, as often as needed, next to elements and ranges; each source is evaluated
+  once in its place, and a guard covers the whole spread, a skipped source not evaluated. Elements join as they are, so
+  they already have the array's element type: an `@int` into `@float` or `@any` is an error, and so are a scalar (with
+  "Make an array of it first") and a string (with `s.characters()...`). Module constants spread too. The literal is
+  built once, with no intermediate arrays. A map literal still takes no spread.
 - **A match case may be a regex (#1580).** In a `match` over a string, `case m{^/users/(?<id>\d+)$} if id != "0"`
   tries the subject, evaluated once, with the search of `=~`, in case order; a hit binds the named groups for the guard
   and the body, and a false guard goes on to the next case with no second search. Compact and block cases, both

@@ -1,0 +1,7 @@
+module app v1.0.0;
+
+main() is int {
+    let ints is @int = [1];
+    let all is @any = ["a", ints[0]];
+    0;
+}

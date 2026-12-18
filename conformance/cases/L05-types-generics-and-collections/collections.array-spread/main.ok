@@ -1,0 +1,50 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+const BASE = [1, 2];
+
+const ALL = [0, BASE..., 3];
+
+object Trace {
+    has out is Stdout;
+
+    Trace(:out) {}
+
+    ints(name is string, xs is @int) is @int {
+        out.writeln(name);
+        xs;
+    }
+
+    flag(name is string, b is bool) is bool {
+        out.writeln(name);
+        b;
+    }
+
+    show(xs is @int) is string {
+        xs.map() -> x {
+            x.string();
+        }.join(" ");
+    }
+
+    framed(values is ...int) is @int {
+        [0, values..., 9];
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let t = Trace(:out);
+    let middle = [4, 5];
+    out.writeln(t.show([1, middle..., 6, middle...]));
+    out.writeln(t.show([0..2, t.ints("a", [7])..., t.ints("b", [8, 9])...]));
+    out.writeln(t.show([1, t.ints("kept", [2])... if t.flag("yes", true), 3]));
+    out.writeln(t.show([1, t.ints("skipped", [2])... if t.flag("no", false), 3]));
+    out.writeln(t.show(t.framed()) + " | " + t.show(t.framed(5, 6)));
+    out.writeln(t.show(ALL));
+    let nested = [[1, 2], [3]];
+    out.writeln([nested..., [4]].size().string());
+    let blank is @string = [];
+    out.writeln([blank..., "x"].join(","));
+    0;
+}

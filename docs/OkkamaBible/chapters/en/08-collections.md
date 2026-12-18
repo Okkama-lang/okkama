@@ -42,6 +42,19 @@ Ranges expand inside array literals: `[9, 0, 2..=4, 1]` is the array
 `9 0 2 3 4 1`. `a..b` excludes its end and `a..=b` includes it; bounds are
 integers and the start may not exceed the end.
 
+An array or a variadic binding spreads inside a literal with a postfix `...`
+(issue #1600): `[0, middle..., 9]` holds `0`, the elements of `middle` in their
+order, and `9`. Spreads go anywhere in the literal and as often as needed,
+next to elements and ranges, and each source is evaluated once, in its place
+among the parts. Only one level opens: a spread of an `@@int` adds `@int`
+elements. A guard decides for the whole spread, and a skipped source is not
+evaluated: `["build", flags... if release, target]`. The elements join as they
+are, so their type is the array's element type: an `@int` spread into an
+`@float` literal or an `@any` array is an error, and a typed empty source still
+counts as evidence of the type. A string is not an array; its characters spread
+as `name.characters()...`. A module constant may spread another one: `const ALL
+= [0, BASE..., 9];`.
+
 A list of words has its own literal, as in Perl: `qw/GET POST PUT/` is
 `["GET", "POST", "PUT"]`. The compiler splits the words on whitespace, so
 nothing happens at run time, and the value is an ordinary `@string`, even

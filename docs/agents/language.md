@@ -997,6 +997,13 @@ Ada Lovelace
 | `string` | `"text"` | immutable code points; `+` joins strings only; no `<` |
 | `@T` | `[1, 2]`, `@@int` | immutable array |
 | `%K:V` | `["a": 1]`, `[:]` | immutable map, iterated in sorted key order |
+| range | `0..3`, `1..=5` | a value; start ≤ end; no chaining |
+| `Maybe<T>` | `Maybe.some(1)`, `Maybe<int>.none` | absence (5) |
+| `Presence<T>` | `Presence.some(v)`, `Presence<T>.none`, `Presence<T>.missing` | set, clear or leave a value |
+| `Future<T>` | an async call | 3.10 |
+| `(A, B) is R` | an anonymous or bound action | `async (A) is R` when async |
+| `any` | any value but an action | opaque: store and pass only |
+| object, role, enum | `Rect`, `Shape`, `Unit` | nominal |
 
 **Guarded parts of a literal (#1569).** `["build", "--release" if release]`,
 `["Accept": json, "Authorization": token if signed]`, `[0, 1..=3 if wide]`:
@@ -1007,13 +1014,14 @@ an empty `@string`). Regex groups of a guard are names in its part only. A
 constant key twice is an error whatever the guards; computed keys repeat only
 if both entries are kept, and then fail the literal. A conditional value
 before a guard is parenthesized: `[(if v: "-v" else: "-q") if logging]`.
-| range | `0..3`, `1..=5` | a value; start ≤ end; no chaining |
-| `Maybe<T>` | `Maybe.some(1)`, `Maybe<int>.none` | absence (5) |
-| `Presence<T>` | `Presence.some(v)`, `Presence<T>.none`, `Presence<T>.missing` | set, clear or leave a value |
-| `Future<T>` | an async call | 3.10 |
-| `(A, B) is R` | an anonymous or bound action | `async (A) is R` when async |
-| `any` | any value but an action | opaque: store and pass only |
-| object, role, enum | `Rect`, `Shape`, `Unit` | nominal |
+
+**Spread in an array literal (#1600).** `[0, middle..., 9]` adds the
+elements of an array or a variadic binding in order, one level; spreads go
+anywhere, as often as needed, and each source runs once in its place. A guard
+covers the whole spread, `[flags... if release]`, and a skipped source is not
+evaluated. Elements join as they are: they already have the array's element
+type (an `@int` into `@float` or `@any` is an error). A string is not an
+array: `s.characters()...`. A map literal takes no spread.
 
 **Arithmetic stays in its category.** `+ - * %` keep it, `/` on two `int`s
 gives a `rat`, `%` has the sign of the dividend, division by zero is a
