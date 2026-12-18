@@ -33,6 +33,11 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 - **A tail `...T` converts like `...string` when the target makes `T` a `string` (#1556):** `let names is
   Bag<string> = Bag("a", 1);`. Without a target the arguments stay exact equations. **Breaking:** a constructor that
   refuses a call no longer supplies type arguments to another constructor.
+- **Shorthand named arguments (#1567).** `Article(:id, :title, published: true)` is
+  `Article(id: id, title: title, published: true)`: `:name` passes the local, parameter or field of that name, the
+  call-site twin of the shorthand constructor `Article(:id, :title, :published);`. It works wherever the long form
+  does, for constructors and actions, and mixes with long named arguments; a missing name is an ordinary
+  `Undefined variable` error. Renaming the local in the editor writes the label out: `Article(:id, title: heading)`.
 
 ### Standard library
 

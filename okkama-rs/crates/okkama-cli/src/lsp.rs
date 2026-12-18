@@ -851,12 +851,21 @@ impl Server {
         let (uri, found, lines) = self
             .occurrences(params)
             .ok_or("the file must parse before renaming")?;
+        let text = params
+            .pointer("/textDocument/uri")
+            .and_then(Value::as_str)
+            .and_then(|uri| self.documents.get(uri))
+            .map(|document| document.text.to_string())
+            .unwrap_or_default();
         let uri = Uri::from_str(&uri).map_err(|error| error.to_string())?;
         let edits = found
             .iter()
-            .map(|symbol| lsp_types::TextEdit {
-                range: lsp_range(lines.range(symbol.span)),
-                new_text: name.to_string(),
+            .map(|symbol| {
+                let (span, new_text) = ide::rename_edit(&text, symbol.span, name);
+                lsp_types::TextEdit {
+                    range: lsp_range(lines.range(span)),
+                    new_text,
+                }
             })
             .collect();
         let mut changes = HashMap::new();

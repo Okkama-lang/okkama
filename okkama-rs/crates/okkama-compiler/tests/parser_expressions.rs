@@ -611,6 +611,27 @@ fn panic_takes_a_whole_expression() {
 }
 
 #[test]
+fn a_shorthand_argument_is_the_named_argument_of_its_name() {
+    // #1567: `:id` reads as `id: id`, alone or mixed with long named arguments.
+    assert_eq!(expr_sexpr("Customer(:id, :name)"), "(call Customer id:id name:name)");
+    assert_eq!(
+        expr_sexpr("Customer(:id, address: billing, :name,)"),
+        "(call Customer id:id address:billing name:name)"
+    );
+    assert_eq!(expr_sexpr("mailer.send(:to)"), "(call (. mailer send) to:to)");
+    for (source, expected) in [
+        ("Customer(:name.trim())", "A shorthand argument is one name; write the named argument \"name: expression\""),
+        ("Customer(:customer.name)", "A shorthand argument is one name"),
+        ("Customer(:a + 1)", "A shorthand argument is one name"),
+        ("Customer(:42)", "Expect a name after \":\": a shorthand argument is one name"),
+        ("Customer(:)", "Expect a name after \":\""),
+        ("Customer(: id)", "with no space after the colon"),
+    ] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ {source}; 0; }}"), expected);
+    }
+}
+
+#[test]
 fn named_constructor_projections_are_removed() {
     for source in [
         "value ParsedInt(answer)",

@@ -1773,6 +1773,13 @@ impl<'s> Printer<'s> {
             args,
             end,
             |p, arg| {
+                if arg.shorthand
+                    && let Some(name) = &arg.name
+                {
+                    p.word(":");
+                    p.word(&name.text);
+                    return;
+                }
                 if let Some(name) = &arg.name {
                     p.word(&name.text);
                     p.word(": ");

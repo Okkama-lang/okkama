@@ -399,7 +399,7 @@ unary      = ( "!" | "-" | "~" ) unary
 postfix    = primary { "::" name | "." name | call [ functional ]
                      | "[" expression "]" [ "else" fallback ] | "..." } ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
-argument   = [ name ":" ] expression ;
+argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
 
 Приоритеты от самого слабого к самому сильному. Все бинарные уровни

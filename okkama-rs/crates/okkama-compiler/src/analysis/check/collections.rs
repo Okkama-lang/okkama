@@ -248,6 +248,7 @@ impl Checker<'_, '_> {
                 name: None,
                 value: expr(ast::ExprKind::Name(binding.name.clone())),
                 span: binding.name.span,
+                shorthand: false,
             }],
         });
         let matched = ast::Stmt {

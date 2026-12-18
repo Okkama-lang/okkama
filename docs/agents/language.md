@@ -283,6 +283,10 @@ for an action called for its effect. The value is the last expression.
 - Calls are positional or named (any order), never mixed. Arguments run as
   written, named ones too; the defaults a call leaves out run after them, in
   declaration order.
+- `:name` is the named argument `name: name` (#1567), legal wherever that is:
+  `Article(:id, :title, published: true)`, `mailer.send(:to, body: text)`. It
+  is one plain name (`:a.b`, `:42` and `: a` are syntax errors) and resolves as
+  the long form's value would. fmt keeps either form as written.
 - Overloads differ by parameter count, parameter types or variadic shape;
   names and result types never tell them apart. A tie is an error.
 - One last parameter may be variadic, `values is ...T`, called positionally;

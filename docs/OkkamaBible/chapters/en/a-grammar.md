@@ -396,7 +396,7 @@ unary      = ( "!" | "-" | "~" ) unary
 postfix    = primary { "::" name | "." name | call [ functional ]
                      | "[" expression "]" [ "else" fallback ] | "..." } ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
-argument   = [ name ":" ] expression ;
+argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
 
 Precedence from loosest to tightest. Every binary level is left-associative

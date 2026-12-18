@@ -845,7 +845,7 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         }
-        let args = [ast::Argument { name: None, value: right.clone(), span: right.span }];
+        let args = [ast::Argument { name: None, value: right.clone(), span: right.span, shorthand: false }];
         let call = self.role_action(lhs, action, &args, span);
         let (operand, result) = match &call.kind {
             ExprKind::Call { args, .. } if !call.diverges => (

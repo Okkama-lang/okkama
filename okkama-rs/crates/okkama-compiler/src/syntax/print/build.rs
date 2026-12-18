@@ -455,9 +455,15 @@ fn postfix(node: Node, condition: Option<&Expr>) -> Node {
 // ----- expressions -----------------------------------------------------------
 
 fn argument_node(argument: &Argument) -> Node {
-    Node::new("Argument", argument.span)
+    let node = Node::new("Argument", argument.span)
         .field("name", opt_name(argument.name.as_ref()))
-        .field("value", Value::node(expr_node(&argument.value)))
+        .field("value", Value::node(expr_node(&argument.value)));
+    // `:name` (#1567); the long form keeps its old tree.
+    if argument.shorthand {
+        node.field("shorthand", Value::Bool(true))
+    } else {
+        node
+    }
 }
 
 fn string_literal_node(literal: &StrLiteral, span: Span) -> Node {

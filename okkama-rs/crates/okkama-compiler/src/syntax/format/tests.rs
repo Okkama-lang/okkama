@@ -813,3 +813,10 @@ fn a_regex_is_copied_as_written() {
     let spread = "module a;\n\nmain() is int {\n    let found = x =~ m{\n        (\\d+)  # digits\n    }x;\n    0;\n}\n";
     assert_eq!(fmt(spread), spread);
 }
+
+#[test]
+fn a_shorthand_argument_keeps_its_form() {
+    // #1567: `:name` stays short and `name: name` stays long; fmt rewrites neither.
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let a = Article(:id, title: title, :published);\n    let b = Mailer().send(\n        :recipient,\n        body: rendered,\n    );\n    0;\n}\n";
+    assert_eq!(fmt(text), text);
+}

@@ -204,6 +204,7 @@ impl Checker<'_, '_> {
             name: Some(ast::Name { text: name.into(), span }),
             span: value.span,
             value,
+            shorthand: false,
         };
         let origin = ast::Expr { kind: ast::ExprKind::Name(name), span: subject.span };
         let call = ast::Expr {
@@ -449,7 +450,7 @@ fn quoted(literal: &RegexLiteral) -> ast::Expr {
         kind: ast::ExprKind::Literal(ast::Literal::String(StrLiteral { value: literal.pattern.clone(), form: StringForm::Quoted })),
         span,
     };
-    let argument = |value| ast::Argument { name: None, value, span };
+    let argument = |value| ast::Argument { name: None, value, span, shorthand: false };
     let mut args = vec![argument(pattern)];
     let flags: Vec<ast::Expr> = ["ascii", "ignore_case", "multiline", "dot_all", "verbose"]
         .iter()

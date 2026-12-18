@@ -1081,6 +1081,28 @@ fn rename_refuses_every_reserved_word() {
     }
 }
 
+/// #1567: a shorthand argument `:name` reads the local, so it leads to the local's declaration, and renaming
+/// the local keeps the argument's label: `Customer(:name)` becomes `Customer(name: client)`.
+#[test]
+fn renaming_a_local_keeps_the_label_of_its_shorthand_argument() {
+    let text = "module app v1.0.0;\nobject Customer {\n    has id is int;\n    has name is string;\n    Customer(:id, :name);\n}\nmain() is int {\n    let id = 1;\n    let name = \"Ada\";\n    let _c = Customer(:id, :name);\n    let _d = Customer(\n        id: 2,\n        :name,\n    );\n    name.length();\n}\n";
+    let inspection = inspect(text);
+    let shorthand = text.rfind(":name)").unwrap() as u32 + 1;
+    let symbol = inspection.symbol_at(shorthand).expect("a symbol on the shorthand");
+    assert_eq!(symbol.definition.as_ref().expect("a definition").range.start.line, 8);
+    let found = inspection.occurrences(shorthand);
+    assert_eq!(found.len(), 4, "{found:?}");
+    let mut edited = text.to_string();
+    for symbol in found.iter().rev() {
+        let (span, new) = rename_edit(text, symbol.span, "client");
+        edited.replace_range(span.start as usize..span.end as usize, &new);
+    }
+    assert_eq!(
+        edited,
+        "module app v1.0.0;\nobject Customer {\n    has id is int;\n    has name is string;\n    Customer(:id, :name);\n}\nmain() is int {\n    let id = 1;\n    let client = \"Ada\";\n    let _c = Customer(:id, name: client);\n    let _d = Customer(\n        id: 2,\n        name: client,\n    );\n    client.length();\n}\n"
+    );
+}
+
 /// #1008: snake-case reaches every local: a statement-level `loop`, a
 /// functional block's binding, a `let` inside an `if` expression and an
 /// anonymous action's parameter; a declared parameter is warned once.

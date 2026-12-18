@@ -4694,3 +4694,11 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
 - **Devil books** follow the stable line.
 - **Why:** people building on 0.8 get only fixes; features accumulate where the curious can try them through the
   nightlies.
+
+
+## Shorthand named arguments `:name` (#1567, owner's spec, 2026-12-18)
+
+- `:name` is exactly `name: name`, expanded by the parser; it needs no rule of its own in analysis.
+- One plain name, written right after the colon: `: name`, `:a.b` and `:42` are syntax errors that name the long form.
+- fmt never rewrites `name: name` into `:name` or back. Renaming a local that a shorthand reads keeps the label:
+  `Customer(:name)` becomes `Customer(name: client)`.
