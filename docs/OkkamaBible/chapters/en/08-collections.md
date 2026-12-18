@@ -225,6 +225,33 @@ keys of `n`, whatever their values, and a key `m` does not have changes
 nothing. The operands keep their elements, as everywhere. Both work in a
 module constant too, `const REST = [1, 2] - [2];` (issue #1437, Chapter 19).
 
+An element or an entry of a literal may carry a guard, `if condition`,
+written after it as in a postfix `if` (issue #1569). When the guard holds the
+part is in the collection; when it does not, the part is absent, and nothing
+of it is evaluated:
+
+```typescript okkama
+let args = ["build", "--release" if release, "--verbose" if verbose];
+let headers = [
+    "Accept": "application/json",
+    "Authorization": token if authenticated,
+];
+let first = [numbers[0] if numbers.size() > 0];
+```
+
+The guard runs first, then its part; parts run left to right, each at most
+once. A skipped entry evaluates neither its key nor its value, and a skipped
+range neither of its bounds: `[0, 1..=3 if wide, 10]` is `[0, 1, 2, 3, 10]`
+or `[0, 10]`. The type comes from every part, kept or skipped, so
+`["--release" if release]` is an `@string` even when it is empty, and
+`[42 if false, "a"]` is the error it always was. The guard is a `bool`. The
+groups of a regex it matches are names in that element or entry alone:
+`[key: value if line =~ m/^(?<key>\w+)=(?<value>.+)$/]`. A constant key
+written twice is an error whatever the guards; computed keys that repeat fail
+the literal only when both entries are kept. A guard decides whether a part is
+there; a conditional value decides what it is, and stands in parentheses
+before a guard: `[(if verbose: "-v" else: "-q") if logging]`.
+
 One idiom rebuilds the whole array: it makes a new array with `map` at each
 step, and each step visits every element, so growing a collection this way
 does quadratic total work:

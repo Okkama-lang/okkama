@@ -68,7 +68,7 @@ function f2 "big" {{
     text
 }
 
-const PRELUDE: &str = "sparrow 20\nmodule \"sharing\" \"1.0.0\"\ntype t0 int\ntype t1 str\ntype t2 byte\n\
+const PRELUDE: &str = "sparrow 21\nmodule \"sharing\" \"1.0.0\"\ntype t0 int\ntype t1 str\ntype t2 byte\n\
                        type t3 array t2\ntype t4 fn [] -> t1\n";
 
 /// The whole program: `main` (f7) prints what `sites_a`, `sites_b` and the closure call return.
@@ -238,7 +238,7 @@ fn every_site_of_an_engine_text_roots_one_string() {
              5: ret r1\n}}\n"
         )
     };
-    let source = format!("sparrow 20\nmodule \"texts\" \"1.0.0\"\ntype t0 int\ntype t1 bool\n{}{}", function(0), function(1));
+    let source = format!("sparrow 21\nmodule \"texts\" \"1.0.0\"\ntype t0 int\ntype t1 bool\n{}{}", function(0), function(1));
     let mut runtime = runtime(&source);
     compile(&mut runtime, 0).unwrap();
     compile(&mut runtime, 1).unwrap();

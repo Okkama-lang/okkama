@@ -625,18 +625,10 @@ object Routes does Handling {
         let start is @string = [];
         let names is @string = matching.ordering().reduce(start) -> kept, index {
             let name = routes[index].method_token();
-            let named is @string = if name == "" || kept.contains(name) {
-                kept;
-            }
-            else {
-                kept + [name];
-            };
-            if name == "GET" && !named.contains("HEAD") {
-                named + ["HEAD"];
-            }
-            else {
-                named;
-            }
+            kept + [
+                name if name != "" && !kept.contains(name),
+                "HEAD" if name == "GET" && !kept.contains("HEAD")
+            ];
         };
         names;
     }

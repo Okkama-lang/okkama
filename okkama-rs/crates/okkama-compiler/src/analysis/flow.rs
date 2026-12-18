@@ -50,7 +50,7 @@ use std::collections::BTreeSet;
 
 use super::registry::{CtorShape, Registry};
 use super::thir::{
-    ArrayPart, Block, Body, BodyOwner, Builtin, Callee, CastPart, Coercion, Expr, ExprKind, Fallback,
+    ArrayPart, Block, Body, BodyOwner, Builtin, Callee, CastPart, Coercion, Expr, ExprKind, Fallback, MapEntry,
     LocalId, Source, Stmt, StmtKind,
 };
 use super::ty::Ty;
@@ -808,6 +808,46 @@ impl<'r> Flow<'r, '_> {
     /// Значение в передающей позиции (аргумент, элемент агрегата, поле):
     /// значение-действие уносит обязательства своих захватов (#322),
     /// `Future<^C>` — обязательство successor (#754).
+    /// One entry of a map literal; a guarded entry (#1569) is a branch: its
+    /// key and value run only on the path where the guard holds.
+    fn map_entry(&mut self, entry: &'r MapEntry, state: &mut State) -> Option<()> {
+        let Some(guard) = &entry.guard else {
+            self.expr(&entry.key, true, state)?;
+            return self.transfer(&entry.value, state);
+        };
+        self.expr(guard, true, state)?;
+        let mut kept = state.clone();
+        let mut arms = vec![state.clone()];
+        if self.expr(&entry.key, true, &mut kept).is_some() && self.transfer(&entry.value, &mut kept).is_some() {
+            arms.push(kept);
+        }
+        *state = State::join(arms).expect("the skipping path is live");
+        Some(())
+    }
+
+    /// One part of an array literal; a guarded part (#1569) is a branch that
+    /// joins the path where the guard is false.
+    fn array_part(&mut self, part: &'r ArrayPart, state: &mut State) -> Option<()> {
+        match part {
+            ArrayPart::Value(value) => self.transfer(value, state),
+            ArrayPart::Range { start, end, .. } => {
+                self.expr(start, true, state)?;
+                self.expr(end, true, state)?;
+                Some(())
+            }
+            ArrayPart::Guarded { guard, part } => {
+                self.expr(guard, true, state)?;
+                let mut kept = state.clone();
+                let mut arms = vec![state.clone()];
+                if self.array_part(part, &mut kept).is_some() {
+                    arms.push(kept);
+                }
+                *state = State::join(arms).expect("the skipping path is live");
+                Some(())
+            }
+        }
+    }
+
     fn transfer(&mut self, expr: &'r Expr, state: &mut State) -> Option<()> {
         let held = self.expr(expr, true, state)?;
         if carries(expr) {
@@ -1132,22 +1172,13 @@ impl<'r> Flow<'r, '_> {
             }
             ExprKind::Array(parts) => {
                 for part in parts {
-                    match part {
-                        ArrayPart::Value(value) => {
-                            self.transfer(value, state)?;
-                        }
-                        ArrayPart::Range { start, end, .. } => {
-                            self.expr(start, true, state)?;
-                            self.expr(end, true, state)?;
-                        }
-                    }
+                    self.array_part(part, state)?;
                 }
                 none()
             }
             ExprKind::Map(entries) => {
-                for (key, value) in entries {
-                    self.expr(key, true, state)?;
-                    self.transfer(value, state)?;
+                for entry in entries {
+                    self.map_entry(entry, state)?;
                 }
                 none()
             }

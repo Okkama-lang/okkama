@@ -1489,6 +1489,14 @@ pub enum InstKind {
         key: ValueId,
         value: ValueId,
     },
+    /// Entry `entry` (from 0) of a map literal with guards (#1569): a key
+    /// already in the builder fails the literal, as `map.new` does (#954).
+    MapBuilderInsert {
+        builder: ValueId,
+        key: ValueId,
+        value: ValueId,
+        entry: u32,
+    },
     MapBuilderFinish(ValueId),
 }
 
@@ -1709,6 +1717,12 @@ macro_rules! instruction_operands {
                     builder,
                     key,
                     value,
+                }
+                | InstKind::MapBuilderInsert {
+                    builder,
+                    key,
+                    value,
+                    ..
                 } => vec![$m!(builder), $m!(key), $m!(value)],
             }
     };

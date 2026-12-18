@@ -117,6 +117,11 @@ impl Checker<'_, '_> {
     pub(super) fn expr(&mut self, expr: &ast::Expr, want: bool, expected: Expected<'_>) -> Expr {
         let span = expr.span;
         match &expr.kind {
+            // The parser builds a guarded element only inside an array literal.
+            ast::ExprKind::Guarded { .. } => {
+                self.error(span, "A guard \"if condition\" follows an element of an array literal");
+                Self::poisoned(span)
+            }
             ast::ExprKind::Throw(value) => {
                 let value = self.thrown(value);
                 Self::diverged(
@@ -1627,10 +1632,24 @@ impl Checker<'_, '_> {
             Value(Expr),
             Range(Expr, Expr, bool),
         }
-        let mut parts = Vec::new();
+        // Each part with its guard (#1569) and the element it was written as.
+        let mut parts: Vec<(Option<Expr>, Part, &ast::Expr)> = Vec::new();
         let mut diverges = false;
-        for element in elements {
-            if let ast::ExprKind::Range {
+        for written in elements {
+            let (element, guard) = match &written.kind {
+                ast::ExprKind::Guarded { value, guard } => (&**value, Some(&**guard)),
+                _ => (written, None),
+            };
+            // The guard runs first; groups of a regex it matches are named in
+            // the element alone.
+            let guard = guard.map(|guard| {
+                let (check, bound) = self.condition(guard, "Element guard");
+                diverges |= check.diverges;
+                self.push_scope();
+                self.bind_groups(bound);
+                check
+            });
+            let part = if let ast::ExprKind::Range {
                 inclusive,
                 start,
                 end,
@@ -1638,17 +1657,21 @@ impl Checker<'_, '_> {
             } = &element.kind
             {
                 let (first, last) = self.range_bounds(start, end);
-                diverges |= first.diverges || last.diverges;
-                parts.push(Part::Range(first, last, *inclusive));
-                continue;
+                diverges |= guard.is_none() && (first.diverges || last.diverges);
+                Part::Range(first, last, *inclusive)
+            } else {
+                let value = self.value(element, Expected::required(target.as_ref()));
+                diverges |= guard.is_none() && value.diverges;
+                Part::Value(value)
+            };
+            if guard.is_some() {
+                self.pop_scope();
             }
-            let value = self.value(element, Expected::required(target.as_ref()));
-            diverges |= value.diverges;
-            parts.push(Part::Value(value));
+            parts.push((guard, part, element));
         }
         let types: Vec<Ty> = parts
             .iter()
-            .filter_map(|part| match part {
+            .filter_map(|(_, part, _)| match part {
                 Part::Value(value) if !value.diverges => Some(Self::ty_of(value).taken()),
                 Part::Value(_) => None,
                 Part::Range(..) => Some(Ty::Int),
@@ -1681,8 +1704,8 @@ impl Checker<'_, '_> {
             return out;
         };
         let mut checked = Vec::new();
-        for (part, element) in parts.into_iter().zip(elements) {
-            checked.push(match part {
+        for (guard, part, element) in parts {
+            let part = match part {
                 Part::Range(start, end, inclusive) => {
                     if element_type != Ty::Int
                         && element_type != Ty::Any
@@ -1707,6 +1730,13 @@ impl Checker<'_, '_> {
                     element.span,
                     "Array element",
                 )),
+            };
+            checked.push(match guard {
+                Some(guard) => ArrayPart::Guarded {
+                    guard,
+                    part: Box::new(part),
+                },
+                None => part,
             });
         }
         let mut out = Self::typed(ExprKind::Array(checked), Ty::array(element_type), span);
@@ -1730,11 +1760,25 @@ impl Checker<'_, '_> {
             _ => None,
         };
         let mut pairs = Vec::new();
+        let mut guards = Vec::new();
         let mut diverges = false;
         for entry in entries {
+            // The guard runs first (#1569); groups of a regex it matches are
+            // named in the key and the value of its entry alone.
+            let guard = entry.guard.as_ref().map(|guard| {
+                let (check, bound) = self.condition(guard, "Entry guard");
+                diverges |= check.diverges;
+                self.push_scope();
+                self.bind_groups(bound);
+                check
+            });
             let key = self.value(&entry.key, Expected::required(target.as_ref().map(|(key, _)| key)));
             let value = self.value(&entry.value, Expected::required(target.as_ref().map(|(_, value)| value)));
-            diverges |= key.diverges || value.diverges;
+            diverges |= guard.is_none() && (key.diverges || value.diverges);
+            if guard.is_some() {
+                self.pop_scope();
+            }
+            guards.push(guard);
             pairs.push((key, value));
         }
         let keys: Vec<Ty> = pairs
@@ -1807,7 +1851,7 @@ impl Checker<'_, '_> {
         // compute and that are one map key are an error here; keys it cannot
         // compute are checked when the literal is built.
         let mut seen = std::collections::BTreeMap::new();
-        for ((key, value), entry) in pairs.into_iter().zip(entries) {
+        for (((key, value), guard), entry) in pairs.into_iter().zip(guards).zip(entries) {
             let key = self.coerce(key, &key_type, entry.key.span, "Map key");
             let value = self.coerce(value, &value_type, entry.value.span, "Map value");
             if !key_type.is_error()
@@ -1821,7 +1865,7 @@ impl Checker<'_, '_> {
                     seen.insert(constant, entry.key.span);
                 }
             }
-            checked.push((key, value));
+            checked.push(crate::analysis::thir::MapEntry { guard, key, value });
         }
         let mut out = Self::typed(ExprKind::Map(checked), Ty::map(key_type, value_type), span);
         out.diverges = diverges;

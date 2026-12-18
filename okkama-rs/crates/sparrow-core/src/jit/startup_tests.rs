@@ -12,7 +12,7 @@ fn runtime(text: &str) -> Box<Runtime> {
 
 /// `main` calls `make`, which makes a closure of `add` over one capture and calls it.
 const CLOSURE: &str = r#"
-sparrow 20
+sparrow 21
 module "held" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0
@@ -70,7 +70,7 @@ fn a_synchronous_compile_still_compiles_its_closure_entries() {
 
 /// `main` calls `warm` always, `cold` only on its way to a trap, and `both` on either way.
 const COLD: &str = r#"
-sparrow 20
+sparrow 21
 module "cold" "1.0.0"
 type t0 int
 type t1 bool
@@ -130,7 +130,7 @@ fn speculation_passes_over_cold_callees() {
 
 /// `p` calls `g`, then `f`, which calls `g`: `g` is published before `f` is called, so `f` emitted ahead is stale.
 const STALE: &str = r#"
-sparrow 20
+sparrow 21
 module "stale" "1.0.0"
 type t0 int
 function f0 "g" {
@@ -174,7 +174,7 @@ fn speculation_drops_a_unit_that_calls_one_emitted_ahead() {
 /// `y` and `w`, never `z` (its small-int version is compiled at its call); when `z` is published, `y` and `w` are
 /// stale and leave the pool.
 const CHAIN: &str = r#"
-sparrow 20
+sparrow 21
 module "chain" "1.0.0"
 type t0 int
 function f0 "z" {
@@ -234,7 +234,7 @@ fn a_unit_emitted_ahead_leaves_the_pool_when_a_callee_it_calls_lazily_is_publish
 /// As `STALE`, with a `g` no call inlines (it loops): `f`'s call of the waiting `g` is lazy for sure, so `f` is not even
 /// emitted ahead.
 const STALE_LOOP: &str = r#"
-sparrow 20
+sparrow 21
 module "stale-loop" "1.0.0"
 type t0 int
 type t1 bool
@@ -296,7 +296,7 @@ fn lazy_sites(runtime: &Runtime, function: usize) -> usize {
 
 /// `p` calls `g` through a closure (a call no bytecode rule sees), then `f`, which calls `g`.
 const HIDDEN: &str = r#"
-sparrow 20
+sparrow 21
 module "hidden" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0

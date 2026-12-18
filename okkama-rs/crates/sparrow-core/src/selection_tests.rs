@@ -4,7 +4,7 @@ use crate::primitives::{Channel, Selection};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const PROGRAM: &str = r#"sparrow 20
+const PROGRAM: &str = r#"sparrow 21
 module "selection-509" "1.0.0"
 type t0 int
 type t1 object obj0
@@ -935,7 +935,7 @@ fn a_spawned_committed_receive_publishes_before_its_awaiting_task_is_cancelled()
 /// that nothing of the end awaits any more, is not the end's, and the end's memo must not say it is.
 #[test]
 fn a_listener_settling_while_its_entry_runs_makes_the_ends_memo_stale() {
-    const RACE: &str = r#"sparrow 20
+    const RACE: &str = r#"sparrow 21
 module "race-1396" "1.0.0"
 type t0 int
 type t1 future t0

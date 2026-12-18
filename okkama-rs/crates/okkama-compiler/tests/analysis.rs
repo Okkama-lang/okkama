@@ -3474,3 +3474,22 @@ fn a_word_list_is_an_array_of_strings() {
     assert_eq!(check("let _a is @int = qw{};"), ["Cannot initialize variable \"_a\" of type @int with @string"]);
     assert_eq!(check("let _a = qw/1/ + [1];"), ["Operator + needs two collections of the same type, got @string and @int"]);
 }
+
+/// #1569: a guard is a bool; the type of a literal comes from every part, kept or skipped; constant
+/// keys are one each, guards or not (the groups of a guard's match: regex_literals.rs).
+#[test]
+fn guarded_literal_parts_are_checked_like_all_others() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let yes = true; let a is @string = [\"x\" if yes]; let m is %string:int = [\"k\": 1 if yes]; let _b = a + [\"y\"]; let _n = m;").is_empty());
+    assert_eq!(check("let _a = [\"x\" if 42];"), ["Element guard must be bool, got int"]);
+    assert_eq!(check("let _m = [\"k\": 1 if Maybe.some(true)];"), ["Entry guard must be bool, got Maybe<bool>"]);
+    assert_eq!(
+        check("let _a = [42 if false, \"hello\" if true];"),
+        ["Array elements have incompatible types int and string; declare an explicit @any boundary to allow heterogeneous values"]
+    );
+    assert_eq!(check("let no = false; let _a is @int = [\"x\" if no];"), ["Array element must be int, got string"]);
+    assert_eq!(
+        check("let yes = true; let _m = [\"k\": 1 if yes, \"k\": 2 if !yes];"),
+        ["Duplicate key in map literal: \"k\"", "Map key \"k\" first appears here"]
+    );
+}

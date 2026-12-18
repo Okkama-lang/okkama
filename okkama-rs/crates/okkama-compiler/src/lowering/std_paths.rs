@@ -470,8 +470,15 @@ impl Rewrite {
                     self.expr(element, false);
                 }
             }
+            ExprKind::Guarded { value, guard } => {
+                self.expr(guard, false);
+                self.expr(value, false);
+            }
             ExprKind::Map { entries } => {
                 for entry in entries {
+                    if let Some(guard) = &mut entry.guard {
+                        self.expr(guard, false);
+                    }
                     self.expr(&mut entry.key, false);
                     self.expr(&mut entry.value, false);
                 }

@@ -1,0 +1,222 @@
+module t v1.0.0;
+
+// t/op: guarded elements and entries of collection literals (#1569). `[x if c]` has x when c holds and
+// nothing otherwise; `[k: v if c]` has the entry when c holds, and neither k nor v is evaluated when
+// it does not. The guard runs first; parts run left to right, each at most once. The type comes from
+// every part, skipped or not. A range is kept or skipped whole. Groups of a regex the guard matches
+// are names in that element or entry alone. Two included entries with one key fail the literal.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (now);
+
+object Res {
+    has name is string;
+    has log is Atomic<string>;
+
+    Res(:name, :log);
+
+    label() is string {
+        name;
+    }
+
+    destroy {
+        log.replace(log.value() + "~" + name);
+    }
+}
+
+object Trace {
+    has log is Atomic<string>;
+
+    Trace() {
+        log = Atomic("");
+    }
+
+    // `value`, after noting `text`.
+    int(text is string, value is int) is int {
+        log.replace(log.value() + text);
+        value;
+    }
+
+    bool(text is string, value is bool) is bool {
+        log.replace(log.value() + text);
+        value;
+    }
+
+    string(text is string) is string {
+        log.replace(log.value() + text);
+        text;
+    }
+
+    fail() is int {
+        log.replace(log.value() + "!");
+        throw Stop.now;
+    }
+
+    text() is string {
+        log.value();
+    }
+
+    clear() is void {
+        log.replace("");
+    }
+}
+
+main() is int {
+    let t = Tap(21);
+    let yes = true;
+    let no = false;
+    let args = ["build", "--release" if yes, "--verbose" if no, "--debug" if yes];
+    t = t.is(args.join(" "), "build --release --debug", "kept and skipped elements");
+    let ends = ["first" if no, "middle", "last" if no];
+    t = t.is(ends.join(","), "middle", "first and last guarded");
+    let all = [1 if yes, 2 if yes, 3 if yes];
+    t = t.ok(all == [1, 2, 3], "every element kept");
+    let nothing = ["a" if no, "b" if no];
+    let grown = nothing + ["z"];
+    t = t.is(
+        nothing.size().string() + grown.join(""),
+        "0z",
+        "every element skipped: an empty @string"
+    );
+
+    let trace = Trace();
+    let order = [
+        trace.int("1", 1),
+        trace.int("3", 3) if trace.bool("2", yes),
+        trace.int("5", 5) if trace.bool("4", no),
+        trace.int("6", 6)
+    ];
+    t = t.ok(
+        trace.text() == "12346" && order == [1, 3, 6],
+        "the guard first, then its element; left to right"
+    );
+    trace.clear();
+    let safe = [trace.fail() if no, 7];
+    t = t.ok(
+        trace.text() == "" && safe == [7],
+        "a skipped element that would throw is never evaluated"
+    );
+    let thrown = try {
+        [trace.fail() if yes, 8].size().string();
+    }
+    catch Stop.now {
+        "caught";
+    };
+    t = t.is(thrown + trace.text(), "caught!", "a kept element that throws throws");
+
+    trace.clear();
+    let ranges = [
+        0,
+        trace.int("a", 1)..=trace.int("b", 3) if trace.bool("g", yes),
+        10,
+        trace.int("c", 20)..=trace.int("d", 21) if trace.bool("h", no)
+    ];
+    t = t.ok(
+        ranges == [0, 1, 2, 3, 10] && trace.text() == "gabh",
+        "a range is kept or skipped whole; its bounds only when kept"
+    );
+    let matrix = [[1, 2], [3, 4 if no, 5] if yes, [6] if no];
+    t = t.ok(matrix == [[1, 2], [3, 5]], "nested literals with guards");
+
+    let token = "t0k";
+    let headers = ["Accept": "text/plain", "Authorization": token if yes, "X-Trace": "on" if no];
+    t = t.is(
+        headers.size().string() + " " + headers["Authorization"],
+        "2 t0k",
+        "kept and skipped entries"
+    );
+    trace.clear();
+    let skipped = [trace.string("k"): trace.int("v", 1) if trace.bool("g", no), "z": 2];
+    t = t.is(
+        trace.text() + skipped.size().string(),
+        "g1",
+        "a skipped entry evaluates neither key nor value"
+    );
+    trace.clear();
+    let kept = [trace.string("k"): trace.int("v", 1) if trace.bool("g", yes)];
+    t = t.is(trace.text() + kept["k"].string(), "gkv1", "guard, then key, then value");
+    let none_of = ["a": 1 if no];
+    let typed is %string:int = none_of + ["b": 2];
+    t = t.is(
+        none_of.size().string() + typed.size().string(),
+        "01",
+        "every entry skipped: an empty %string:int"
+    );
+
+    let a = "same";
+    let b = "same";
+    let one = [a: 1 if yes, b: 2 if no];
+    let other = [a: 1 if no, b: 2 if yes];
+    t = t.is(
+        one[a].string() + other[b].string(),
+        "12",
+        "a skipped entry takes no part in the check of keys"
+    );
+
+    let line = "host=localhost";
+    let settings = [key: value if line =~ m/^(?<key>\w+)=(?<value>.+)$/];
+    let ids = [id if "id=7" =~ m/^id=(?<id>\d+)$/, name if "x" =~ m/^name=(?<name>.+)$/];
+    t = t.is(
+        settings["host"] + " " + ids.join(","),
+        "localhost 7",
+        "groups of a guard's match in its element or entry"
+    );
+
+    let verbose = false;
+    let picked = [(if verbose: "--verbose" else: "--quiet") if yes, "-x" if verbose];
+    let always = [if verbose: 1 else: 0];
+    t = t.is(
+        picked.join(" ") + always.size().string(),
+        "--quiet1",
+        "a conditional value is not a guard"
+    );
+
+    let log = Atomic("");
+    let held = [Res(name: "A", log: log) if yes, Res(name: "B", log: log) if no];
+    t = t.is(
+        held.size().string() + held[0].label() + log.value(),
+        "1A",
+        "a skipped object is never made"
+    );
+    {
+        let gone = [Res(name: "C", log: log) if yes, Res(name: "D", log: log)];
+    }
+    t = t.is(
+        log.value(),
+        "~D~C",
+        "kept objects go with their array, the last first, as in any array"
+    );
+    log.replace("");
+    {
+        let moved = Res(name: "M", log: log);
+        let maybe = [moved if no];
+        log.replace(log.value() + maybe.size().string());
+    }
+    {
+        let moved = Res(name: "N", log: log);
+        let maybe = [moved if yes];
+        log.replace(log.value() + maybe.size().string());
+    }
+    t = t.is(
+        log.value(),
+        "0~M1~N",
+        "a local moved into a guarded element is freed once either way"
+    );
+
+    let mix is @any = [1, "a" if yes, 2.5 if no];
+    let loose is %string:any = ["n": 1, "s": "x" if yes, "f": 2.5 if no];
+    t = t.is(
+        mix.size().string() + loose.size().string(),
+        "22",
+        "guards in @any and %K:any literals"
+    );
+    let kept_names = ["GET"];
+    let name = "GET";
+    let methods = kept_names + [
+        name if name != "" && !kept_names.contains(name),
+        "HEAD" if name == "GET" && !kept_names.contains("HEAD")
+    ];
+    t = t.is(methods.join(","), "GET,HEAD", "the routing case of the ticket");
+    t.done();
+}

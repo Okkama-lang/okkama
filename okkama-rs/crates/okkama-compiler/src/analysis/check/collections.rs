@@ -682,6 +682,8 @@ fn literal_size(expr: &Expr) -> Option<bool> {
             let mut unknown = false;
             for part in parts {
                 match part {
+                    // A guarded part may be absent (#1569).
+                    crate::analysis::thir::ArrayPart::Guarded { .. } => unknown = true,
                     crate::analysis::thir::ArrayPart::Value(_) => return Some(true),
                     crate::analysis::thir::ArrayPart::Range {
                         start,
@@ -704,7 +706,9 @@ fn literal_size(expr: &Expr) -> Option<bool> {
             }
             if unknown { None } else { Some(false) }
         }
-        ExprKind::Map(entries) => Some(!entries.is_empty()),
+        ExprKind::Map(entries) if entries.iter().any(|entry| entry.guard.is_none()) => Some(true),
+        ExprKind::Map(entries) if !entries.is_empty() => None,
+        ExprKind::Map(_) => Some(false),
         ExprKind::ArrayCast { parts, .. } => {
             if parts
                 .iter()

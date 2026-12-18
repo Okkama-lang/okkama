@@ -334,7 +334,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 }
                 (Type::MapBuilder(key_type, value_type), thir::ExprKind::Map(entries)) => {
                     let (key_type, value_type) = ((**key_type).clone(), (**value_type).clone());
-                    for (key, value) in entries {
+                    // `linear_value` admits only unguarded entries here.
+                    for thir::MapEntry { key, value, .. } in entries {
                         let Some(key) = self.value(key)? else {
                             return Ok(Out::Diverged);
                         };

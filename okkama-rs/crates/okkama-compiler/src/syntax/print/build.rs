@@ -625,12 +625,19 @@ fn expr_node(expr: &Expr) -> Node {
         ExprKind::Array { elements } => {
             Node::new("ArrayLiteral", span).field("elements", list(elements, expr_node))
         }
+        ExprKind::Guarded { value, guard } => Node::new("GuardedElement", span)
+            .field("value", Value::node(expr_node(value)))
+            .field("guard", Value::node(expr_node(guard))),
         ExprKind::Map { entries } => Node::new("MapLiteral", span).field(
             "entries",
             list(entries, |entry| {
-                Node::new("MapEntry", entry.span)
+                let node = Node::new("MapEntry", entry.span)
                     .field("key", Value::node(expr_node(&entry.key)))
-                    .field("value", Value::node(expr_node(&entry.value)))
+                    .field("value", Value::node(expr_node(&entry.value)));
+                match &entry.guard {
+                    Some(guard) => node.field("guard", Value::node(expr_node(guard))),
+                    None => node,
+                }
             }),
         ),
         ExprKind::If {

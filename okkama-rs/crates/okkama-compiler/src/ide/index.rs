@@ -816,20 +816,13 @@ impl<'r, 'a> Builder<'r, 'a> {
                 self.exprs(args, body, object);
             }
             ExprKind::Array(parts) => {
-                for part in parts {
-                    match part {
-                        thir::ArrayPart::Value(value) => self.expr(value, body, object),
-                        thir::ArrayPart::Range { start, end, .. } => {
-                            self.expr(start, body, object);
-                            self.expr(end, body, object);
-                        }
-                    }
+                for part in parts.iter().flat_map(thir::ArrayPart::exprs) {
+                    self.expr(part, body, object);
                 }
             }
-            ExprKind::Map(pairs) => {
-                for (key, value) in pairs {
-                    self.expr(key, body, object);
-                    self.expr(value, body, object);
+            ExprKind::Map(entries) => {
+                for part in entries.iter().flat_map(thir::MapEntry::exprs) {
+                    self.expr(part, body, object);
                 }
             }
             ExprKind::Range { start, end, .. } => {

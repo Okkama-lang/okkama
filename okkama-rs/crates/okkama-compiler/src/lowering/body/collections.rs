@@ -1610,12 +1610,16 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let array_type = self.expr_type(expr)?;
         // Гетерогенный литерал — `@any` (R08): каждый элемент в box.
         let boxed = array_type == Type::Array(Box::new(Type::Any));
+        if parts.iter().any(|part| matches!(part, ArrayPart::Guarded { .. })) {
+            return self.guarded_array(parts, array_type, boxed, span);
+        }
         if parts.len() > LARGE_LITERAL {
             return self.streamed_array(parts, array_type, boxed, span);
         }
         let mut values = Vec::new();
         for part in parts {
             match part {
+                ArrayPart::Guarded { .. } => unreachable!("a guarded literal is built by guarded_array"),
                 ArrayPart::Range { .. } if boxed => {
                     return Err(unsupported(span, "ranges inside `@any` literals"));
                 }
@@ -1706,6 +1710,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let mut builder = self.emit(InstKind::BuilderNew, builder_type.clone(), span);
         for part in parts {
             let kind = match part {
+                ArrayPart::Guarded { .. } => unreachable!("a guarded literal is built by guarded_array"),
                 ArrayPart::Range { .. } if boxed => {
                     return Err(unsupported(span, "ranges inside `@any` literals"));
                 }
@@ -1752,18 +1757,218 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         )))
     }
 
+    /// A literal with guarded parts (#1569): one builder goes through the
+    /// parts in order, and a guard branches around its part; the branches
+    /// join with the builder each of them leaves.
+    fn guarded_array(&mut self, parts: &'r [ArrayPart], array_type: Type, boxed: bool, span: Span) -> Result<Out> {
+        let Type::Array(element) = &array_type else {
+            unreachable!("array literals are arrays")
+        };
+        let mut builder = self.emit(InstKind::BuilderNew, Type::Builder(element.clone()), span);
+        for part in parts {
+            let next = match part {
+                ArrayPart::Guarded { guard, part } => {
+                    self.guarded_part(guard, builder, span, |lowerer, builder| lowerer.array_part_into(part, builder, boxed, true, span))?
+                }
+                part => self.array_part_into(part, builder, boxed, false, span)?,
+            };
+            let Some(next) = next else {
+                return Ok(Out::Diverged);
+            };
+            builder = next;
+        }
+        Ok(Out::Value(self.emit(InstKind::BuilderFinish(builder.value), array_type, span)))
+    }
+
+    /// One part added to `builder`, or `None` when it leaves. A guarded part
+    /// is `scoped`: what its expressions make on the way is freed in its branch.
+    fn array_part_into(
+        &mut self,
+        part: &'r ArrayPart,
+        builder: Typed,
+        boxed: bool,
+        scoped: bool,
+        span: Span,
+    ) -> Result<Option<Typed>> {
+        let kind = match part {
+            ArrayPart::Guarded { .. } => unreachable!("guards do not nest"),
+            ArrayPart::Range { .. } if boxed => {
+                return Err(unsupported(span, "ranges inside `@any` literals"));
+            }
+            ArrayPart::Range { start, end, inclusive } => {
+                let Some(first) = self.part_value(start, scoped)? else {
+                    return Ok(None);
+                };
+                let Some(last) = self.part_value(end, scoped)? else {
+                    return Ok(None);
+                };
+                InstKind::BuilderAppendRange {
+                    builder: builder.value,
+                    start: first.value,
+                    end: last.value,
+                    inclusive: *inclusive,
+                }
+            }
+            ArrayPart::Value(value) => {
+                let Some(typed) = self.part_value(value, scoped)? else {
+                    return Ok(None);
+                };
+                let typed = self.take(typed, value.span);
+                let typed = if boxed && typed.ty != Type::Any {
+                    self.emit(InstKind::AnyBox(typed.value), Type::Any, value.span)
+                } else {
+                    typed
+                };
+                InstKind::BuilderPush { builder: builder.value, value: typed.value }
+            }
+        };
+        Ok(Some(self.emit(kind, builder.ty.clone(), span)))
+    }
+
+    /// `then` when `guard` holds (#1569), with the builder as it is; the
+    /// guard runs first and the other way keeps the builder unchanged.
+    fn guarded_part(
+        &mut self,
+        guard: &'r thir::Expr,
+        builder: Typed,
+        span: Span,
+        then: impl FnOnce(&mut Self, Typed) -> Result<Option<Typed>>,
+    ) -> Result<Option<Typed>> {
+        let Some(check) = self.value(guard)? else {
+            return Ok(None);
+        };
+        let base = self.vars.len();
+        let then_start = self.b.new_block();
+        let else_start = self.b.new_block();
+        self.b.terminate(
+            TermKind::Cond {
+                condition: check.value,
+                then_target: Target::new(then_start),
+                else_target: Target::new(else_start),
+            },
+            guard.span,
+        );
+        let env = self.snapshot();
+        self.b.switch_to(then_start);
+        let added = match then(self, builder.clone())? {
+            Some(added) if self.b.is_open() => Out::Value(added),
+            _ => Out::Diverged,
+        };
+        let mut arms: Vec<Arm> = self.arm(added).into_iter().collect();
+        self.restore(&env);
+        self.b.switch_to(else_start);
+        arms.extend(self.arm(Out::Value(builder)));
+        Ok(match self.join(arms, base, true, span)? {
+            Out::Value(builder) => Some(builder),
+            _ => None,
+        })
+    }
+
+    /// The value of `expr`; `scoped`, in a scope of its own, as a branch block
+    /// computes its value: what it makes on the way is freed at its end and
+    /// the value leaves it (a guarded part, #1569).
+    fn part_value(&mut self, expr: &'r thir::Expr, scoped: bool) -> Result<Option<Typed>> {
+        if !scoped {
+            return self.value(expr);
+        }
+        self.push_scope();
+        let own = self.top_cleanup();
+        self.open_cleanup(expr.span);
+        let result = self.value(expr).and_then(|value| {
+            let Some(value) = value else {
+                return Ok(None);
+            };
+            if !self.b.is_open() {
+                return Ok(None);
+            }
+            let depth = self.position(own);
+            if !self.exit_scopes(depth, Some(&value), expr.span)? {
+                return Ok(None);
+            }
+            Ok(Some(value))
+        });
+        let closed = match &result {
+            Ok(_) => self.close_cleanup(expr.span),
+            Err(_) => {
+                self.cleanups.pop();
+                Ok(())
+            }
+        };
+        self.scopes.pop();
+        let value = result?;
+        closed?;
+        if let Some(value) = &value {
+            self.track(value, expr.span);
+        }
+        Ok(value)
+    }
+
+    /// A map literal with guarded entries (#1569): a builder that refuses a
+    /// key it already has, as the literal does (#954), so a skipped entry
+    /// takes no part in the check.
+    fn guarded_map(&mut self, entries: &'r [thir::MapEntry], ty: Type, boxed: bool, span: Span) -> Result<Out> {
+        let Type::Map(key, value) = &ty else {
+            unreachable!("map literals are maps")
+        };
+        let mut builder = self.emit(InstKind::MapBuilderNew, Type::MapBuilder(key.clone(), value.clone()), span);
+        for (index, entry) in entries.iter().enumerate() {
+            let index = u32::try_from(index).map_err(|_| unsupported(span, "a map literal of more than 2^32 entries"))?;
+            let next = match &entry.guard {
+                Some(guard) => self.guarded_part(guard, builder, span, |lowerer, builder| {
+                    lowerer.map_entry_into(entry, index, builder, boxed, true, span)
+                })?,
+                None => self.map_entry_into(entry, index, builder, boxed, false, span)?,
+            };
+            let Some(next) = next else {
+                return Ok(Out::Diverged);
+            };
+            builder = next;
+        }
+        Ok(Out::Value(self.emit(InstKind::MapBuilderFinish(builder.value), ty, span)))
+    }
+
+    /// One entry inserted into `builder`, or `None` when it leaves.
+    fn map_entry_into(
+        &mut self,
+        entry: &'r thir::MapEntry,
+        index: u32,
+        builder: Typed,
+        boxed: bool,
+        scoped: bool,
+        span: Span,
+    ) -> Result<Option<Typed>> {
+        let Some(key) = self.part_value(&entry.key, scoped)? else {
+            return Ok(None);
+        };
+        let key = self.take(key, span);
+        let Some(value) = self.part_value(&entry.value, scoped)? else {
+            return Ok(None);
+        };
+        let value = self.take(value, span);
+        let value = if boxed && value.ty != Type::Any {
+            self.emit(InstKind::AnyBox(value.value), Type::Any, span)
+        } else {
+            value
+        };
+        let inserted = InstKind::MapBuilderInsert { builder: builder.value, key: key.value, value: value.value, entry: index };
+        Ok(Some(self.emit(inserted, builder.ty.clone(), span)))
+    }
+
     /// `[k: v, …]`: пары слева направо (ключ, затем значение).
     pub(super) fn map_literal(
         &mut self,
-        entries: &'r [(thir::Expr, thir::Expr)],
+        entries: &'r [thir::MapEntry],
         expr: &'r thir::Expr,
         span: Span,
     ) -> Result<Out> {
         let ty = self.expr_type(expr)?;
         // Гетерогенные значения — `%K:any` (R08): каждое значение в box.
         let boxed = matches!(&ty, Type::Map(_, value) if **value == Type::Any);
+        if entries.iter().any(|entry| entry.guard.is_some()) {
+            return self.guarded_map(entries, ty, boxed, span);
+        }
         let mut pairs = Vec::new();
-        for (key, value) in entries {
+        for thir::MapEntry { key, value, .. } in entries {
             let Some(key) = self.value(key)? else {
                 return Ok(Out::Diverged);
             };

@@ -1695,6 +1695,11 @@ impl<'s> Printer<'s> {
                     |element| element.span,
                 );
             }
+            ExprKind::Guarded { value, guard } => {
+                self.expr(value);
+                self.word(" if ");
+                self.expr(guard);
+            }
             ExprKind::Map { entries } => {
                 if entries.is_empty() {
                     self.word("[:]");
@@ -1708,6 +1713,10 @@ impl<'s> Printer<'s> {
                             p.expr(&entry.key);
                             p.word(": ");
                             p.expr(&entry.value);
+                            if let Some(guard) = &entry.guard {
+                                p.word(" if ");
+                                p.expr(guard);
+                            }
                         },
                         |entry| entry.span,
                     );

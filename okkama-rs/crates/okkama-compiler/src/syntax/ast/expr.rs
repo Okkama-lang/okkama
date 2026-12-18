@@ -120,6 +120,12 @@ pub enum ExprKind {
     Array {
         elements: Vec<Expr>,
     },
+    /// `value if guard`, only as an element of an array literal (#1569): the
+    /// element is there when the guard holds; the guard runs first.
+    Guarded {
+        value: Box<Expr>,
+        guard: Box<Expr>,
+    },
     /// `[k: v]` (`[:]` is empty)
     Map {
         entries: Vec<MapEntry>,
@@ -180,11 +186,13 @@ pub struct Argument {
     pub shorthand: bool,
 }
 
-/// `key: value` in a map literal.
+/// `key: value` in a map literal, or `key: value if guard` (#1569): the
+/// guard runs first, and when it is false neither key nor value is evaluated.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapEntry {
     pub key: Expr,
     pub value: Expr,
+    pub guard: Option<Expr>,
     pub span: Span,
 }
 
@@ -398,8 +406,13 @@ impl ExprKind {
             }
             ExprKind::ArrayCast { args, .. } => out.extend(args.drain(..).map(|arg| arg.value)),
             ExprKind::Array { elements } => out.append(elements),
+            ExprKind::Guarded { value, guard } => {
+                take(guard);
+                take(value);
+            }
             ExprKind::Map { entries } => {
                 for entry in entries.drain(..) {
+                    out.extend(entry.guard);
                     out.push(entry.key);
                     out.push(entry.value);
                 }

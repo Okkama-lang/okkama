@@ -211,7 +211,17 @@ impl Eval<'_, '_> {
             ExprKind::Array(parts) => {
                 let mut items = Vec::new();
                 for part in parts {
+                    // A constant guard (#1569) keeps or drops its part here.
+                    let part = match part {
+                        ArrayPart::Guarded { guard, part } => match self.expr(guard)? {
+                            Value::Bool(true) => &**part,
+                            Value::Bool(false) => continue,
+                            _ => return Err("a guard is a bool".into()),
+                        },
+                        part => part,
+                    };
                     match part {
+                        ArrayPart::Guarded { .. } => unreachable!("guards do not nest"),
                         ArrayPart::Value(value) => items.push(self.expr(value)?),
                         ArrayPart::Range { start, end, inclusive } => {
                             let (start, end) = (self.expr(start)?, self.expr(end)?);
@@ -232,8 +242,15 @@ impl Eval<'_, '_> {
             }
             ExprKind::Map(entries) => {
                 let mut pairs = Vec::new();
-                for (key, value) in entries {
-                    pairs.push((self.expr(key)?, self.expr(value)?));
+                for entry in entries {
+                    if let Some(guard) = &entry.guard {
+                        match self.expr(guard)? {
+                            Value::Bool(true) => {}
+                            Value::Bool(false) => continue,
+                            _ => return Err("a guard is a bool".into()),
+                        }
+                    }
+                    pairs.push((self.expr(&entry.key)?, self.expr(&entry.value)?));
                 }
                 ops::map_new(pairs).map_err(fault)
             }

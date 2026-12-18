@@ -827,3 +827,10 @@ fn a_word_list_keeps_its_delimiters_and_lines() {
     let text = "module app v1.0.0;\n\nmain() is int {\n    let methods = qw/GET POST/;\n    let routes = qw{/login   /logout};\n    let months = qw{\n        January February\n        March\n    };\n    let nothing = qw//;\n    0;\n}\n";
     assert_eq!(fmt(text), text);
 }
+
+#[test]
+fn guarded_elements_and_entries_keep_their_guards() {
+    // #1569: fmt prints `value if guard` and breaks a long literal one part per line.
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let args = [\"build\", \"--release\" if release, 1..=3 if wide];\n    let headers = [\"Accept\": json, \"Authorization\": token if signed];\n    let picked = [(if verbose: \"--verbose\" else: \"--quiet\") if logging];\n    let long = [\n        \"build\",\n        \"--release\" if release_requested_by_the_user,\n        \"--verbose\" if verbose_output_requested_by_the_user\n    ];\n    0;\n}\n";
+    assert_eq!(fmt(text), text);
+}
