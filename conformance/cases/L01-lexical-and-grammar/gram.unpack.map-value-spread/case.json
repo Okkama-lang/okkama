@@ -1,7 +1,7 @@
 {
   "schema": "ocs-case/2",
-  "id": "L01.gram.unpack.array-literal-spread",
-  "title": "array literal spread is invalid",
+  "id": "L01.gram.unpack.map-value-spread",
+  "title": "map literal value spread is invalid",
   "purpose": "Invalid source is rejected before execution.",
   "level": "L01",
   "contracts": [
@@ -48,9 +48,9 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "spec 11.8.1: array/map literal spread remains invalid. Stage check: the reference checks this before execution (Bible 4.9); settled by running okkama check (#1400, MECH-03)."
+    "origin": "authored for OCS 0.1.0 from the cited contract text; replaces L01.gram.unpack.array-literal-spread: since #1600 an array literal takes a spread, so the negative moved to a map value",
+    "expected_basis": "Bible A.4: postfix `...` unpacks as a let value, a for source, a variadic argument and an element of an array literal (#1600); a map literal takes no spread. Stage check: settled by running okkama check (#1400, MECH-03)."
   },
   "status": "mandatory",
-  "control_of": "L01.gram.unpack.array-literal-spread.control"
+  "control_of": "L01.gram.unpack.map-value-spread.control"
 }

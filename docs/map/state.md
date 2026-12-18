@@ -16,6 +16,21 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1600 — spread in array literals (2026-12-18; 0.11)
+
+THIR `ArrayPart::Spread(Expr)` (the expr is the `Unpack`). Analysis: `array_literal` (check/expr.rs) reads
+`xs...` through `literal_spread`: a variadic local as is, any other operand with the literal's element type as a hint;
+a string is refused with `s.characters()...`, other non-arrays with "Make an array of it first". The spread's element
+type joins the literal's types unless it is `never`; at the end a spread of another element type is refused ("A spread
+adds its elements as they are"), so nothing is boxed or converted. Constants (`check/consts.rs`) extend with the
+elements; `literal_size` treats a spread as unknown; flow evaluates it as a value. Lowering (`body/collections.rs`): a
+spread forces the builder path and becomes `BuilderAppend{builder, array}` in `array_literal`, `streamed_array` and the
+guarded path (`array_part_into`). IR: `[0, xs..., 9]` is new, push, append, push, finish; `[0] + xs + [9]` makes three
+arrays and a concat. The old L01 negative (array-literal spread) became `L01.gram.unpack.map-value-spread`. Tests:
+analysis (`an_array_literal_spreads_arrays_of_its_element_type`), `t/op/array-spread.ok` (22, 4 configs), OCS
+`COLL.ARRAY-SPREAD` (`L05.collections.array-spread` + four negatives with controls). Docs: Book 8.1 and 18.4, Bible
+8.1 and A.4 (EN/RU), agents 4 (the #1569 paragraph moved out of the type table, which it had split).
+
 ## #1580 — regex cases in match (2026-12-18; 0.11)
 
 Lexer: `m/` and `m{` right after `case` lex as a regex (`scan_token`). Parser: `case_pattern` takes a `Regex` token as

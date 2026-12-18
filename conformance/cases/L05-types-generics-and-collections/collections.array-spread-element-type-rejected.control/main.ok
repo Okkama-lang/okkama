@@ -1,0 +1,8 @@
+module app v1.0.0;
+
+main() is int {
+    let ints is @int = [1];
+    let floats is @float = [2.5];
+    let all = [1.5, floats...];
+    0;
+}

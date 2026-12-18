@@ -1579,7 +1579,7 @@
     },
     "invalid": {
      "cases": [
-      "L01.gram.unpack.array-literal-spread",
+      "L01.gram.unpack.map-value-spread",
       "L03.variadic.bare-binding",
       "L03.variadic.missing-prefix",
       "L03.variadic.named-call",
@@ -1590,7 +1590,7 @@
       "L03.variadic.tail-type"
      ],
      "mandatory_cases": [
-      "L01.gram.unpack.array-literal-spread",
+      "L01.gram.unpack.map-value-spread",
       "L03.variadic.bare-binding",
       "L03.variadic.missing-prefix",
       "L03.variadic.named-call",
@@ -1604,8 +1604,8 @@
     },
     "normal": {
      "cases": [
-      "L01.gram.unpack.array-literal-spread.control",
       "L01.gram.unpack.forms",
+      "L01.gram.unpack.map-value-spread.control",
       "L03.overload.collection-literal-argument",
       "L03.variadic.bare-binding.control",
       "L03.variadic.calls",
@@ -1621,8 +1621,8 @@
       "L03.variadic.tail-type.control"
      ],
      "mandatory_cases": [
-      "L01.gram.unpack.array-literal-spread.control",
       "L01.gram.unpack.forms",
+      "L01.gram.unpack.map-value-spread.control",
       "L03.overload.collection-literal-argument",
       "L03.variadic.bare-binding.control",
       "L03.variadic.calls",
@@ -2207,6 +2207,71 @@
    ],
    "status": "mandatory",
    "title": "contains and index_of use the equality of #1348 (no constructor exception); reversed, take and drop return new arrays"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L05.collections.array-spread"
+     ],
+     "mandatory_cases": [
+      "L05.collections.array-spread"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.array-spread"
+     ],
+     "mandatory_cases": [
+      "L05.collections.array-spread"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.array-spread-any-boundary-rejected",
+      "L05.collections.array-spread-element-type-rejected",
+      "L05.collections.array-spread-scalar-rejected",
+      "L05.collections.array-spread-string-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.array-spread-any-boundary-rejected",
+      "L05.collections.array-spread-element-type-rejected",
+      "L05.collections.array-spread-scalar-rejected",
+      "L05.collections.array-spread-string-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.array-spread",
+      "L05.collections.array-spread-any-boundary-rejected.control",
+      "L05.collections.array-spread-element-type-rejected.control",
+      "L05.collections.array-spread-scalar-rejected.control",
+      "L05.collections.array-spread-string-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.array-spread",
+      "L05.collections.array-spread-any-boundary-rejected.control",
+      "L05.collections.array-spread-element-type-rejected.control",
+      "L05.collections.array-spread-scalar-rejected.control",
+      "L05.collections.array-spread-string-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.ARRAY-SPREAD",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "`xs...` in an array literal adds the elements of an array or variadic binding in order, one level, each source once; a guard covers the whole spread; elements join as they are"
   },
   {
    "aspects": {
@@ -7641,21 +7706,21 @@
     },
     "invalid": {
      "cases": [
-      "L01.gram.unpack.array-literal-spread"
+      "L01.gram.unpack.map-value-spread"
      ],
      "mandatory_cases": [
-      "L01.gram.unpack.array-literal-spread"
+      "L01.gram.unpack.map-value-spread"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L01.gram.unpack.array-literal-spread.control",
-      "L01.gram.unpack.forms"
+      "L01.gram.unpack.forms",
+      "L01.gram.unpack.map-value-spread.control"
      ],
      "mandatory_cases": [
-      "L01.gram.unpack.array-literal-spread.control",
-      "L01.gram.unpack.forms"
+      "L01.gram.unpack.forms",
+      "L01.gram.unpack.map-value-spread.control"
      ],
      "requirement": "required"
     }
@@ -35971,5 +36036,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "e1d905d4123b978fb052a668a7ad6800c82bf4107f44136cbff3a6ce2734696b"
+ "suite_tree_sha256": "51413883c5834471ac3c2b69564a91c60dd076c9fd800b00f1ace3721e67648f"
 }

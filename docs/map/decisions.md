@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A spread in an array literal adds elements as they are (#1600, 2026-12-18)
+
+Spec of #1600: the elements of an array or variadic binding, one level, each source once, a guard over the whole
+spread. My choices within it: no conversion at a spread, as for a variadic argument (#970), so an `@int` spread into
+an `@float` or `@any` literal is an error rather than a boxing; a string is not iterable here and the error writes
+`s.characters()...`; a map literal still takes no spread. The literal is one builder (`BuilderAppend`), never a
+concatenation.
+
 ## A regex case is a guarded wildcard built in analysis (#1580, 2026-12-18)
 
 Owner's spec (comment on #1580): `case m/P/ if g` is `case _ if subject =~ m/P/ && g` over the subject evaluated once,

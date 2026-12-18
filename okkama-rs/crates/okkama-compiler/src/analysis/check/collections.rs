@@ -684,6 +684,8 @@ fn literal_size(expr: &Expr) -> Option<bool> {
                 match part {
                     // A guarded part may be absent (#1569).
                     crate::analysis::thir::ArrayPart::Guarded { .. } => unknown = true,
+                    // A spread may be empty (#1600).
+                    crate::analysis::thir::ArrayPart::Spread(_) => unknown = true,
                     crate::analysis::thir::ArrayPart::Value(_) => return Some(true),
                     crate::analysis::thir::ArrayPart::Range {
                         start,

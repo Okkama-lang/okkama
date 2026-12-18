@@ -497,8 +497,9 @@ Any other operation name before `->` is an error: `Unsupported functional
 operation "each".`
 
 **Unpack and spread.** Postfix `...` unpacks an array or a variadic
-binding: `let all = values...;`, `f(first, rest...)`, `for values... -> v`.
-(rejected by the checker: elsewhere, for example inside an array literal.)
+binding: `let all = values...;`, `f(first, rest...)`, `for values... -> v`,
+and as an element of an array literal, `[first, rest..., last]` (§8.1, #1600).
+(rejected by the checker: elsewhere, for example inside a map literal.)
 
 **Spawn.** `spawn` needs a call operand. `spawn(` is an ordinary call of an
 action named `spawn`.

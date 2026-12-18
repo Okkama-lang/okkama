@@ -277,7 +277,7 @@ impl Checker<'_, '_> {
             ast::ExprKind::Unpack { .. } => {
                 self.error(
                     span,
-                    "Unpack is allowed only as a let value, a field value, a for source, a variadic argument or an array cast operand",
+                    "Unpack is allowed only as a let value, a field value, a for source, a variadic argument, an element of an array literal or an array cast operand",
                 );
                 Self::poisoned(span)
             }
@@ -1686,6 +1686,8 @@ impl Checker<'_, '_> {
         enum Part {
             Value(Expr),
             Range(Expr, Expr, bool),
+            // #1600: `xs...`, an array of its elements' type.
+            Spread(Expr, Ty),
         }
         // Each part with its guard (#1569) and the element it was written as.
         let mut parts: Vec<(Option<Expr>, Part, &ast::Expr)> = Vec::new();
@@ -1714,6 +1716,10 @@ impl Checker<'_, '_> {
                 let (first, last) = self.range_bounds(start, end);
                 diverges |= guard.is_none() && (first.diverges || last.diverges);
                 Part::Range(first, last, *inclusive)
+            } else if let ast::ExprKind::Unpack { operand } = &element.kind {
+                let (spread, item) = self.literal_spread(operand, target.as_ref(), element.span);
+                diverges |= guard.is_none() && spread.diverges;
+                Part::Spread(spread, item)
             } else {
                 let value = self.value(element, Expected::required(target.as_ref()));
                 diverges |= guard.is_none() && value.diverges;
@@ -1730,6 +1736,9 @@ impl Checker<'_, '_> {
                 Part::Value(value) if !value.diverges => Some(Self::ty_of(value).taken()),
                 Part::Value(_) => None,
                 Part::Range(..) => Some(Ty::Int),
+                // An empty untyped source adds no type; a typed empty one does.
+                Part::Spread(spread, item) if !spread.diverges && *item != Ty::Never => Some(item.clone()),
+                Part::Spread(..) => None,
             })
             .collect();
         let element_type = match &target {
@@ -1778,6 +1787,22 @@ impl Checker<'_, '_> {
                         inclusive,
                     }
                 }
+                Part::Spread(spread, item) => {
+                    if item == Ty::Never || item.is_error() || element_type.is_error() || spread.diverges {
+                        let array = Ty::array(element_type.clone());
+                        ArrayPart::Spread(self.coerce(spread, &array, element.span, "Array spread"))
+                    } else {
+                        if item != element_type {
+                            let message = format!(
+                                "A spread adds its elements as they are: they are {}, and this array holds {}",
+                                self.type_name(&item),
+                                self.type_name(&element_type)
+                            );
+                            self.error(element.span, message);
+                        }
+                        ArrayPart::Spread(spread)
+                    }
+                }
                 // Сохранение в агрегат потребляет successor.
                 Part::Value(value) => ArrayPart::Value(self.coerce(
                     value,
@@ -1797,6 +1822,47 @@ impl Checker<'_, '_> {
         let mut out = Self::typed(ExprKind::Array(checked), Ty::array(element_type), span);
         out.diverges = diverges;
         out
+    }
+
+    /// `xs...` in an array literal (#1600): an array or a variadic binding, as an `Unpack`, and its element type.
+    /// A string, a map, an iterator or a scalar is refused; a string names the array of its characters.
+    fn literal_spread(&mut self, operand: &ast::Expr, target: Option<&Ty>, span: Span) -> (Expr, Ty) {
+        let value = match &strip_grouping(operand).kind {
+            ast::ExprKind::Name(name) => match self.local(&name.text) {
+                Some(local) if self.locals[local.0].variadic => {
+                    let ty = self.locals[local.0].ty.clone();
+                    Self::typed(ExprKind::Local(local), ty, operand.span)
+                }
+                _ => self.value(operand, Expected::Free),
+            },
+            _ => {
+                let hint = target.map(|item| Ty::array(item.clone()));
+                match &hint {
+                    Some(hint) => self.value(operand, Expected::Hint(hint)),
+                    None => self.value(operand, Expected::Free),
+                }
+            }
+        };
+        let ty = Self::ty_of(&value).taken();
+        let item = match &ty {
+            Ty::Array(item) | Ty::Varargs(item) => (**item).clone(),
+            Ty::Error => Ty::Error,
+            Ty::Never => Ty::Never,
+            other => {
+                let message = format!("A spread in an array literal takes an array or a variadic binding, and this is {}.", self.type_name(other));
+                if *other == Ty::Str {
+                    let mended = format!("{}.characters()", self.source_or(operand.span, "text"));
+                    self.error_fixed(operand.span, format!("{message} For its characters, write: {mended}..."), operand.span, mended);
+                } else {
+                    self.error(operand.span, format!("{message} Make an array of it first."));
+                }
+                Ty::Error
+            }
+        };
+        let diverges = value.diverges;
+        let mut out = Self::typed(ExprKind::Unpack(Box::new(Self::consume(value))), Ty::array(item.clone()), span);
+        out.diverges = diverges;
+        (out, item)
     }
 
     /// `[k: v, …]`: ключи и значения — по одному точному типу; повтор ключа —

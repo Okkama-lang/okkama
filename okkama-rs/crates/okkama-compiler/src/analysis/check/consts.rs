@@ -223,6 +223,18 @@ impl Eval<'_, '_> {
                     match part {
                         ArrayPart::Guarded { .. } => unreachable!("guards do not nest"),
                         ArrayPart::Value(value) => items.push(self.expr(value)?),
+                        // #1600: a constant array's elements, one level deep.
+                        ArrayPart::Spread(value) => {
+                            let inner = match &value.kind {
+                                ExprKind::Unpack(inner) => &**inner,
+                                _ => value,
+                            };
+                            let array = self.expr(inner)?;
+                            match ArrayHeap.elements(&array) {
+                                Ok(elements) => items.extend(elements.iter().cloned()),
+                                Err(_) => return Err("a spread takes an array".into()),
+                            }
+                        }
                         ArrayPart::Range { start, end, inclusive } => {
                             let (start, end) = (self.expr(start)?, self.expr(end)?);
                             let (start, end) = (word(&start)?, word(&end)?);

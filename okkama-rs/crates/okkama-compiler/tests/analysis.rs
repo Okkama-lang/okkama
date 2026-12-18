@@ -3494,6 +3494,41 @@ fn guarded_literal_parts_are_checked_like_all_others() {
     );
 }
 
+/// #1600: a spread in an array literal takes an array or a variadic binding; its elements join as they are,
+/// so their type is the array's element type, and a map literal takes no spread.
+#[test]
+fn an_array_literal_spreads_arrays_of_its_element_type() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let xs = [1]; let yes = true; let a is @int = [0, xs..., 1..3, xs... if yes]; let _b = a + [xs...];").is_empty());
+    assert!(check("let blank is @string = []; let a = [blank...]; let _b is @string = a;").is_empty());
+    assert!(check("let n = [[1], [2]]; let _a is @@int = [n..., [3]];").is_empty());
+    assert_eq!(
+        check("let s = \"ab\"; let _a = ['x', s...];"),
+        ["A spread in an array literal takes an array or a variadic binding, and this is string. For its characters, write: s.characters()..."]
+    );
+    assert_eq!(
+        check("let n = 3; let _a = [0, n...];"),
+        ["A spread in an array literal takes an array or a variadic binding, and this is int. Make an array of it first."]
+    );
+    assert_eq!(
+        check("let xs is @int = [1]; let _a is @any = [\"a\", xs...];"),
+        ["A spread adds its elements as they are: they are int, and this array holds any"]
+    );
+    assert_eq!(
+        check("let xs is @int = [1]; let _a is @float = [xs...];"),
+        ["A spread adds its elements as they are: they are int, and this array holds float"]
+    );
+    assert_eq!(
+        check("let blank is @string = []; let _a is @int = [blank...];"),
+        ["A spread adds its elements as they are: they are string, and this array holds int"]
+    );
+    assert_eq!(check("let xs = [1]; let _a = [xs... if 1];"), ["Element guard must be bool, got int"]);
+    assert_eq!(
+        check("let xs = [1]; let _m = [\"k\": xs...];"),
+        ["Unpack is allowed only as a let value, a field value, a for source, a variadic argument, an element of an array literal or an array cast operand"]
+    );
+}
+
 /// #1604: `if let` takes a `Maybe` and binds its value, of the exact payload type, in the block only; an
 /// ordinary `if` keeps asking for a bool and points at `if let`.
 #[test]
