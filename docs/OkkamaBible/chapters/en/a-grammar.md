@@ -498,7 +498,8 @@ operation "each".`
 
 **Unpack and spread.** Postfix `...` unpacks an array or a variadic
 binding: `let all = values...;`, `f(first, rest...)`, `for values... -> v`,
-and as an element of an array literal, `[first, rest..., last]` (§8.1, #1600).
+and as an element of an array literal, `[first, rest..., last]` (§8.1, #1600),
+where a payload-free enum also lists its cases, `[Color...]` (#1602).
 (rejected by the checker: elsewhere, for example inside a map literal.)
 
 **Spawn.** `spawn` needs a call operand. `spawn(` is an ordinary call of an

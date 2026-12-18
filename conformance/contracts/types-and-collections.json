@@ -217,6 +217,24 @@
       "family": "Types, generics and collections"
     },
     {
+      "id": "COLL.ENUM-SPREAD",
+      "title": "`[E...]` lists every case of a payload-free enum in declaration order, inside an array literal only; a guard decides once for all of them; an enum with a payload case or another type is refused",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
       "id": "COLL.ARRAY-SEARCH-SHAPE",
       "title": "contains and index_of use the equality of #1348 (no constructor exception); reversed, take and drop return new arrays",
       "scope": "language",

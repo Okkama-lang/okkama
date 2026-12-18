@@ -1022,6 +1022,9 @@ covers the whole spread, `[flags... if release]`, and a skipped source is not
 evaluated. Elements join as they are: they already have the array's element
 type (an `@int` into `@float` or `@any` is an error). A string is not an
 array: `s.characters()...`. A map literal takes no spread.
+`[Color...]` (#1602) is every case of a payload-free enum in declaration order
+(`for [Color...] -> c`); a guard is evaluated once; an enum with any payload
+case (`Maybe` too) or another type is refused; only inside an array literal.
 
 **Arithmetic stays in its category.** `+ - * %` keep it, `/` on two `int`s
 gives a `rat`, `%` has the sign of the dividend, division by zero is a

@@ -342,6 +342,24 @@ fn lsp_a_regex_case_group_hovers_and_renames_in_its_case() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// #1602: the enum of `[Color...]` hovers as the enum and leads to its declaration.
+#[test]
+fn lsp_an_enum_spread_names_its_enum() {
+    let dir = scratch("enum-spread");
+    let text = "module app;\nenum Color = (red, green);\nmain() is int {\n    let all = [Color.red, Color...];\n    all.size();\n}\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]));
+    let hover = client.at("textDocument/hover", &main, 3, 28);
+    assert!(hover["contents"]["value"].as_str().unwrap_or_default().contains("enum Color"), "{hover}");
+    let definition = client.at("textDocument/definition", &main, 3, 28);
+    assert_eq!(definition["range"]["start"]["line"], json!(1), "{definition}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1546: an error that knows the right text offers it as a quick fix, and a regex group is a variable to rename.
 #[test]
 fn lsp_a_regex_mistake_has_a_quick_fix_and_a_group_is_renamed_in_its_pattern() {

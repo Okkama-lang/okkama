@@ -2337,6 +2337,75 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L05.collections.enum-spread"
+     ],
+     "mandatory_cases": [
+      "L05.collections.enum-spread"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.enum-spread"
+     ],
+     "mandatory_cases": [
+      "L05.collections.enum-spread"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.enum-spread-any-boundary-rejected",
+      "L05.collections.enum-spread-object-rejected",
+      "L05.collections.enum-spread-outside-literal-rejected",
+      "L05.collections.enum-spread-payload-guarded-rejected",
+      "L05.collections.enum-spread-payload-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.enum-spread-any-boundary-rejected",
+      "L05.collections.enum-spread-object-rejected",
+      "L05.collections.enum-spread-outside-literal-rejected",
+      "L05.collections.enum-spread-payload-guarded-rejected",
+      "L05.collections.enum-spread-payload-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.enum-spread",
+      "L05.collections.enum-spread-any-boundary-rejected.control",
+      "L05.collections.enum-spread-object-rejected.control",
+      "L05.collections.enum-spread-outside-literal-rejected.control",
+      "L05.collections.enum-spread-payload-guarded-rejected.control",
+      "L05.collections.enum-spread-payload-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.enum-spread",
+      "L05.collections.enum-spread-any-boundary-rejected.control",
+      "L05.collections.enum-spread-object-rejected.control",
+      "L05.collections.enum-spread-outside-literal-rejected.control",
+      "L05.collections.enum-spread-payload-guarded-rejected.control",
+      "L05.collections.enum-spread-payload-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.ENUM-SPREAD",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "`[E...]` lists every case of a payload-free enum in declaration order, inside an array literal only; a guard decides once for all of them; an enum with a payload case or another type is refused"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L05.iterable.empty-and-last"
      ],
      "mandatory_cases": [
@@ -36036,5 +36105,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "51413883c5834471ac3c2b69564a91c60dd076c9fd800b00f1ace3721e67648f"
+ "suite_tree_sha256": "5c50704252096d55c4b33df8a4fc02ca8a80e509b8e28738433d964745908aa7"
 }

@@ -55,6 +55,19 @@ counts as evidence of the type. A string is not an array; its characters spread
 as `name.characters()...`. A module constant may spread another one: `const ALL
 = [0, BASE..., 9];`.
 
+An enum without payloads spreads its cases the same way (issue #1602): with
+`enum Color = (red, green, blue);`, `[Color...]` is `[Color.red, Color.green,
+Color.blue]`, every case once in the order the enum declares them, so a case
+added to the enum appears in every such list. It mixes with other parts:
+`[Color.red, Color..., Color.blue]` holds five colours, and `[Color... if
+enabled]` is either all three or an empty `@Color`, its guard evaluated once.
+An imported enum spreads by the name it is known by, `[Unit...]` or
+`[geo.Unit...]`. Only an enum whose cases carry no payloads lists its cases: an
+enum with even one payload case, such as `Maybe`, is an error, even under a
+false guard, and so is any other type. This form exists only inside an array
+literal; to visit the cases, loop over the literal: `for [Color...] -> color {
+… }`.
+
 A list of words has its own literal, as in Perl: `qw/GET POST PUT/` is
 `["GET", "POST", "PUT"]`. The compiler splits the words on whitespace, so
 nothing happens at run time, and the value is an ordinary `@string`, even

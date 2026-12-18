@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `[E...]` is expanded in analysis, payload-free enums only (#1602, 2026-12-19)
+
+Owner's spec (comment on #1602) and word (2026-12-18, «только там», «не переборщи»): only payload-free enums, only
+inside an array literal, nothing more. My choices within it: error enums count (their cases carry no payloads); the
+cases join as they are, as any spread (#1600), so `@any` needs them written out; a guarded spread lowers through the
+existing guarded builder with the cases pushed in its branch (a spread of a literal array is appended part by part),
+not one guard per case and not an intermediate array.
+
 ## A spread in an array literal adds elements as they are (#1600, 2026-12-18)
 
 Spec of #1600: the elements of an array or variadic binding, one level, each source once, a guard over the whole

@@ -3529,6 +3529,36 @@ fn an_array_literal_spreads_arrays_of_its_element_type() {
     );
 }
 
+/// #1602: `[E...]` lists the cases of a payload-free enum in an array literal only; an enum with a payload
+/// case is refused even under a false guard, and so is any other type.
+#[test]
+fn an_enum_spreads_its_cases_in_an_array_literal() {
+    let check = |body: &str| {
+        messages(&format!(
+            "enum Color = (red, green); enum Shape = (square, circle(radius is int)); object Point {{ Point() {{}} }} main() is int {{ {body} 0; }}"
+        ))
+    };
+    assert!(check("let no = false; let a is @Color = [Color.red, Color..., Color... if no]; let _b = a;").is_empty());
+    assert!(check("let Color = [1]; let _a is @int = [Color...];").is_empty());
+    let payload = "Only the cases of an enum without payloads spread, and case \"circle\" of Shape carries a payload. List the values you want: [Shape.circle(…), …]";
+    assert_eq!(check("let _a = [Shape...];"), [payload]);
+    assert_eq!(check("let no = false; let _a = [Shape... if no];"), [payload]);
+    assert_eq!(
+        check("let _a = [Maybe<int>...];"),
+        ["Only the cases of an enum without payloads spread, and case \"some\" of Maybe carries a payload. List the values you want: [Maybe.some(…), …]"]
+    );
+    assert_eq!(check("let _a = [Point...];"), ["Point is a type, and only the cases of an enum spread: [Color...]"]);
+    assert_eq!(
+        check("let _a is @any = [Color...];"),
+        ["A spread adds its elements as they are: they are Color, and this array holds any"]
+    );
+    assert_eq!(check("let _a = [Color... if 1];"), ["Element guard must be bool, got int"]);
+    let elsewhere = ["The cases of an enum spread only inside an array literal: [Color...]"];
+    assert_eq!(check("let _a = Color...;"), elsewhere);
+    assert_eq!(check("for Color... -> c { c; }"), elsewhere);
+    assert_eq!(check("let _a = @byte(Color...);"), elsewhere);
+}
+
 /// #1604: `if let` takes a `Maybe` and binds its value, of the exact payload type, in the block only; an
 /// ordinary `if` keeps asking for a bool and points at `if let`.
 #[test]

@@ -1824,6 +1824,22 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     inclusive: *inclusive,
                 }
             }
+            // `[E...]` under a guard (#1602): the literal of the cases is appended part by part, with no
+            // array of its own.
+            ArrayPart::Spread(value)
+                if let thir::ExprKind::Unpack(inner) = &value.kind
+                    && let thir::ExprKind::Array(parts) = &inner.kind
+                    && parts.iter().all(|part| matches!(part, ArrayPart::Value(_))) =>
+            {
+                let mut builder = builder;
+                for part in parts {
+                    let Some(next) = self.array_part_into(part, builder, boxed, scoped, span)? else {
+                        return Ok(None);
+                    };
+                    builder = next;
+                }
+                return Ok(Some(builder));
+            }
             ArrayPart::Spread(value) => {
                 let Some(array) = self.part_value(value, scoped)? else {
                     return Ok(None);

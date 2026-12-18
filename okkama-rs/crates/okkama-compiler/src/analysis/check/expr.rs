@@ -7,6 +7,7 @@ use crate::analysis::thir::{
     ArithOp, ArrayPart, BinaryOp, BitOp, Catch, CatchAlt, CatchType, Coercion, CompareKind, CompareOp,
     Constant, Expr, ExprKind, Match, MatchArm, NumericKind, Pat, PatKind, Stmt, StmtKind, Try, UnaryOp,
 };
+use crate::analysis::registry::TypeRef;
 use crate::analysis::ty::{EnumId, ParamId, RoleId, Ty};
 use crate::ir::IntValue;
 use crate::source::Span;
@@ -1688,6 +1689,8 @@ impl Checker<'_, '_> {
             Range(Expr, Expr, bool),
             // #1600: `xs...`, an array of its elements' type.
             Spread(Expr, Ty),
+            // #1602: `Color...`, every case of a payload-free enum in declaration order.
+            Cases(Vec<Expr>, Ty),
         }
         // Each part with its guard (#1569) and the element it was written as.
         let mut parts: Vec<(Option<Expr>, Part, &ast::Expr)> = Vec::new();
@@ -1716,6 +1719,13 @@ impl Checker<'_, '_> {
                 let (first, last) = self.range_bounds(start, end);
                 diverges |= guard.is_none() && (first.diverges || last.diverges);
                 Part::Range(first, last, *inclusive)
+            } else if let ast::ExprKind::Unpack { operand } = &element.kind
+                && let Some(cases) = self.enum_spread(operand)
+            {
+                match cases {
+                    Some((cases, ty)) => Part::Cases(cases, ty),
+                    None => Part::Cases(Vec::new(), Ty::Error),
+                }
             } else if let ast::ExprKind::Unpack { operand } = &element.kind {
                 let (spread, item) = self.literal_spread(operand, target.as_ref(), element.span);
                 diverges |= guard.is_none() && spread.diverges;
@@ -1739,6 +1749,7 @@ impl Checker<'_, '_> {
                 // An empty untyped source adds no type; a typed empty one does.
                 Part::Spread(spread, item) if !spread.diverges && *item != Ty::Never => Some(item.clone()),
                 Part::Spread(..) => None,
+                Part::Cases(_, ty) => Some(ty.clone()),
             })
             .collect();
         let element_type = match &target {
@@ -1769,6 +1780,34 @@ impl Checker<'_, '_> {
         };
         let mut checked = Vec::new();
         for (guard, part, element) in parts {
+            if let Part::Cases(cases, item) = part {
+                if !item.is_error() && !element_type.is_error() && item != element_type {
+                    let message = format!(
+                        "A spread adds its elements as they are: they are {}, and this array holds {}",
+                        self.type_name(&item),
+                        self.type_name(&element_type)
+                    );
+                    self.error(element.span, message);
+                }
+                // Unguarded, the cases are the elements written out; a guard decides once for all of
+                // them, over the literal of the cases spread into this one (lowering appends its parts).
+                match guard {
+                    None => checked.extend(cases.into_iter().map(ArrayPart::Value)),
+                    Some(guard) => {
+                        let cases = Self::typed(
+                            ExprKind::Array(cases.into_iter().map(ArrayPart::Value).collect()),
+                            Ty::array(item.clone()),
+                            element.span,
+                        );
+                        let spread = Self::typed(ExprKind::Unpack(Box::new(cases)), Ty::array(item), element.span);
+                        checked.push(ArrayPart::Guarded {
+                            guard,
+                            part: Box::new(ArrayPart::Spread(spread)),
+                        });
+                    }
+                }
+                continue;
+            }
             let part = match part {
                 Part::Range(start, end, inclusive) => {
                     if element_type != Ty::Int
@@ -1787,6 +1826,7 @@ impl Checker<'_, '_> {
                         inclusive,
                     }
                 }
+                Part::Cases(..) => unreachable!("cases are added above"),
                 Part::Spread(spread, item) => {
                     if item == Ty::Never || item.is_error() || element_type.is_error() || spread.diverges {
                         let array = Ty::array(element_type.clone());
@@ -1822,6 +1862,86 @@ impl Checker<'_, '_> {
         let mut out = Self::typed(ExprKind::Array(checked), Ty::array(element_type), span);
         out.diverges = diverges;
         out
+    }
+
+    /// `Color...` in an array literal (#1602): `None` when the operand names no type, so it is a value
+    /// spread; otherwise the cases of a payload-free enum in declaration order and the enum's type, or
+    /// `Some(None)` after an error for an enum with a payload or another type.
+    fn enum_spread(&mut self, operand: &ast::Expr) -> Option<Option<(Vec<Expr>, Ty)>> {
+        let operand = strip_grouping(operand);
+        let id = match &operand.kind {
+            ast::ExprKind::TypeValue(ty) => match self.resolve_type(ty) {
+                Ty::Variant(id, _) => id,
+                Ty::Error => return Some(None),
+                other => {
+                    let message = format!(
+                        "{} is a type, and only the cases of an enum spread: [Color...]",
+                        self.type_name(&other)
+                    );
+                    self.error(operand.span, message);
+                    return Some(None);
+                }
+            },
+            ast::ExprKind::Name(name) if self.local(&name.text).is_none() => match self.reg.find_type(self.module, &name.text) {
+                Some(TypeRef::Enum(id)) => id,
+                Some(_) => {
+                    let message = format!("{} is a type, and only the cases of an enum spread: [Color...]", name.text);
+                    self.error(operand.span, message);
+                    return Some(None);
+                }
+                None => return None,
+            },
+            ast::ExprKind::Get { object, name } => match &strip_grouping(object).kind {
+                ast::ExprKind::Name(space) if self.local(&space.text).is_none() => {
+                    match self.reg.find_qualified(self.module, &space.text, &name.text) {
+                        Some(TypeRef::Enum(id)) => id,
+                        Some(_) => {
+                            let message = format!(
+                                "{}.{} is a type, and only the cases of an enum spread: [Color...]",
+                                space.text, name.text
+                            );
+                            self.error(operand.span, message);
+                            return Some(None);
+                        }
+                        None => return None,
+                    }
+                }
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let decl = &self.reg.enums[id.0];
+        if let Some(case) = decl.payloads.iter().position(|payload| !payload.is_empty()) {
+            let message = format!(
+                "Only the cases of an enum without payloads spread, and case \"{}\" of {} carries a payload. List the values you want: [{}.{}(…), …]",
+                decl.cases[case], decl.name, decl.name, decl.cases[case]
+            );
+            self.error(operand.span, message);
+            return Some(None);
+        }
+        if !decl.params.is_empty() {
+            let message = format!("Only the cases of a plain enum spread, and {} takes type parameters", decl.name);
+            self.error(operand.span, message);
+            return Some(None);
+        }
+        // Each case is the value `E.case` would be: an error enum is a variant without payloads.
+        let (variant, names) = (decl.variant, decl.cases.clone());
+        let cases: Vec<Expr> = names
+            .into_iter()
+            .enumerate()
+            .map(|(case, text)| match variant {
+                true => {
+                    let name = ast::Name { text, span: operand.span };
+                    self.variant_construct(id, None, &name, &[], Expected::Free, operand.span)
+                }
+                false => Self::typed(ExprKind::EnumCase { ty: id, case }, Ty::Enum(id), operand.span),
+            })
+            .collect();
+        let ty = match cases.first() {
+            Some(first) => Self::ty_of(first).taken(),
+            None => Ty::Enum(id),
+        };
+        Some(Some((cases, ty)))
     }
 
     /// `xs...` in an array literal (#1600): an array or a variadic binding, as an `Unpack`, and its element type.

@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.enum-spread",
+  "title": "collections.enum-spread",
+  "purpose": "Observe enum spreads: every case once in declaration order (not alphabetical), each occurrence adding them all next to elements, a guard run once and a false guard leaving none, a module constant, an error enum without payloads, a for loop over the cases.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ENUM-SPREAD",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "warn debug info error\ninfo warn debug info error warn debug info error\nyes\nwarn warn debug info error\nno\nwarn\nerror warn debug info error\n2\nwarn\ndebug\ninfo\nerror\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for enum case spread (#1602)",
+    "expected_basis": "Bible 8.1: [E...] is the cases of a payload-free enum written out in declaration order; a guard decides once for the whole spread."
+  },
+  "status": "mandatory"
+}
