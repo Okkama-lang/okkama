@@ -82,6 +82,11 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
   and `n < 5`, `prefix()` is `[1, 2, 3]` and `remainder()` walks `10, 2`: from the first item that fails, later items
   unchecked. One search serves both, k + 1 condition calls for k accepted items (`TakenWhile` and `DroppedWhile` together
   take 2k + 2), and it never reads past the failing item, so the rest may be endless.
+- **Runs of adjacent equal items: `GroupedRuns(origin:)` and `GroupedRunsBy(origin:, key:)` in `collections/views`
+  (#1590).** `GroupedRuns(origin: [200, 200, 500, 200])` walks `[200, 200]`, `[500]`, `[200]`; `GroupedRunsBy` groups
+  adjacent items with equal keys and keeps every item, equal keys or not. Each item is read and keyed once per walk, an
+  early stop reads one item past the last run, and a walk keeps only its current run, so endless input with finite runs
+  works.
 
 - `lower()`, `upper()` and the regex flag `i` follow Unicode 18.0 (it was 17.0). Of the letters that existed before, only
   `ɷ`, `ɼ`, `ꭋ` and `ꭌ` change: they got capitals. `trim()` removes the same characters, and character properties,

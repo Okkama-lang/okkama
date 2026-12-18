@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.collections.grouped-runs",
+  "title": "runs of adjacent equal items and keys",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.COLLECTIONS.VIEWS",
+      "aspects": [
+        "normal",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - runs of equal items\nok 2 - no runs in an empty source\nok 3 - runs by key keep every item\nchecks: 3, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/collections/views.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1590 from the cited contract text",
+    "expected_basis": "collections/views header: GroupedRuns gives each run of adjacent equal items, a value seen before starts a new run; GroupedRunsBy compares adjacent keys and keeps every item."
+  },
+  "status": "mandatory"
+}

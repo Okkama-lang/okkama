@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A runs cursor hands its lookahead to the next cursor (#1590, 2026-12-18)
+
+Finishing a run must read the first item of the next one. `GroupedRunsCursor` carries that item and its key into its
+successor instead of keeping a back reference or re-reading the source: every item is read and keyed once per walk,
+an early stop reads one item past the last run, and a cursor holds only its run and one item, never the runs before.
+
 ## `SplitWhile` searches with a loop and a successor, not views (#1587, 2026-12-18)
 
 `TakenWhile` over `CursorSteps` would call `successor()` on the failing item (a step holds the next cursor) and read

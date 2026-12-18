@@ -12824,9 +12824,11 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L09.collections.grouped-runs",
       "L09.collections.split-while"
      ],
      "mandatory_cases": [
+      "L09.collections.grouped-runs",
       "L09.collections.split-while"
      ],
      "requirement": "required"
@@ -12844,9 +12846,11 @@
     },
     "normal": {
      "cases": [
+      "L09.collections.grouped-runs",
       "L09.collections.split-while"
      ],
      "mandatory_cases": [
+      "L09.collections.grouped-runs",
       "L09.collections.split-while"
      ],
      "requirement": "required"
@@ -12860,7 +12864,7 @@
     "std/collections/views.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)"
+   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, GroupedRuns, GroupedRunsBy, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)"
   },
   {
    "aspects": {
@@ -35699,5 +35703,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "5dade61fbe94794c843f361583ba558a761ce98db7c6fa9c492a077df0e32b2c"
+ "suite_tree_sha256": "f0c3ab8a4186d416f0cb7711cda82c93e5b7715f452664e4ce8255f3fca6a324"
 }

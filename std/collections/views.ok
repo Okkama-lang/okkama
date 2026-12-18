@@ -19,6 +19,18 @@ import "size" take Sizing;
 // Mapped, Filtered, Taken, Dropped and their while variants are lazy.
 // Flattened removes exactly one Iterating layer. Pairwise emits adjacent pairs;
 // Windowed emits adjacent runs of any size as arrays, one item apart.
+// GroupedRuns gives each run of adjacent equal items as an array, and
+// GroupedRunsBy each run of adjacent items with equal keys; a value seen
+// before starts a new run when it comes back after another one:
+//
+//     GroupedRuns(origin: [200, 200, 500, 200]);    // [200, 200], [500], [200]
+//     GroupedRunsBy(origin: words, key: (word is string) is int { word.length(); });
+//
+// Runs are found as the walk asks: finishing one reads the first item of the
+// next one, which is carried on, not read or keyed again, so every item is
+// read and keyed once per walk and an early stop reads one item past the last
+// run asked for. A cursor keeps only its own run and that one item. Endless
+// input with finite runs can be walked; an endless run never ends.
 // SplitWhile gives both sides of TakenWhile and DroppedWhile from one search:
 //
 //     let parts = SplitWhile(origin: [1, 2, 3, 10, 2], condition: (n is int) is bool { n < 5; });
@@ -460,6 +472,148 @@ hidden object DroppedWhileCursorSearch<T> {
                 step.following();
             }
         }
+    }
+}
+
+// Each run of adjacent equal items of origin, as an array (#1590).
+object GroupedRuns<T> does Iterating<@T> {
+    has origin is Iterating<T>;
+
+    // origin in runs of equal items; nothing is read until a walk asks.
+    GroupedRuns(:origin);
+
+    // Walks the runs.
+    cursor() is Cursor<@T> {
+        let same is (T) is T = (item is T) is T {
+            item;
+        };
+        GroupedRunsCursor(at: origin.cursor(), carried: Maybe<RunItem<T, T>>.none, key: same);
+    }
+}
+
+// Each run of adjacent items of origin with equal keys, as an array (#1590).
+object GroupedRunsBy<T, K> does Iterating<@T> {
+    has origin is Iterating<T>;
+    has key is (T) is K;
+
+    // origin in runs of items with equal keys; nothing is read until a walk
+    // asks.
+    GroupedRunsBy(:origin, :key);
+
+    // Walks the runs.
+    cursor() is Cursor<@T> {
+        GroupedRunsCursor(at: origin.cursor(), carried: Maybe<RunItem<T, K>>.none, key: key);
+    }
+}
+
+// An item read from the source, with its key.
+hidden object RunItem<T, K> {
+    has item is T;
+    has key is K;
+
+    RunItem(:item, :key);
+
+    item() is T {
+        item;
+    }
+
+    key() is K {
+        key;
+    }
+}
+
+// A run starting at `at`; `carried` is that first item and its key when the
+// run before has read them already.
+hidden object GroupedRunsCursor<T, K> does Cursor<@T> {
+    has at is Cursor<T>;
+    has carried is Maybe<RunItem<T, K>>;
+    has key is (T) is K;
+
+    GroupedRunsCursor(:at, :carried, :key);
+
+    available() is bool {
+        match carried {
+            case Maybe.some(_): true;
+            case Maybe.none: at.available();
+        }
+    }
+
+    item() is @T {
+        confirm self.available() else throw IterationEnded.ended;
+        self.scan().run();
+    }
+
+    successor() is Cursor<@T> {
+        confirm self.available() else throw IterationEnded.ended;
+        let found = self.scan();
+        GroupedRunsCursor(at: found.at(), carried: found.lookahead(), key: key);
+    }
+
+    // The run, found once for item() and successor() (#491).
+    hidden scan() is GroupedRunsScan<T, K> {
+        once let found = self.walk();
+        found;
+    }
+
+    // Reads and keys each item once, up to the first one of another key.
+    hidden walk() is GroupedRunsScan<T, K> {
+        let first = match carried {
+            case Maybe.some(known): known;
+            case Maybe.none {
+                let item = at.item();
+                RunItem(item: item, key: key(item));
+            }
+        };
+        let scan = GroupedRunsScan(
+            run: [first.item()],
+            at: at.successor(),
+            lookahead: Maybe<RunItem<T, K>>.none,
+        );
+        loop {
+            last if !scan.at().available();
+            let item = scan.at().item();
+            let measure = key(item);
+            if measure == first.key() {
+                scan = scan.grown(item);
+            }
+            else {
+                scan = scan.stopped(RunItem(item: item, key: measure));
+                last;
+            }
+        }
+        scan;
+    }
+}
+
+// A run so far, the cursor after it, and the first item of the next run.
+hidden object GroupedRunsScan<T, K> {
+    has run is @T;
+    has at is Cursor<T>;
+    has lookahead is Maybe<RunItem<T, K>>;
+
+    GroupedRunsScan(:run, :at, :lookahead);
+
+    run() is @T {
+        run;
+    }
+
+    at() is Cursor<T> {
+        at;
+    }
+
+    lookahead() is Maybe<RunItem<T, K>> {
+        lookahead;
+    }
+
+    // item, of the run's key, joins it: the cursor moves on.
+    grown(item is T) is ^GroupedRunsScan<T, K> {
+        ^run = run + [item];
+        ^at = at.successor();
+    }
+
+    // upcoming has another key: the run ends, the cursor stays on it.
+    stopped(upcoming is RunItem<T, K>) is ^GroupedRunsScan<T, K> {
+        ^lookahead = Maybe.some(upcoming);
     }
 }
 
@@ -1029,6 +1183,19 @@ test "split while a condition holds: the prefix and the rest" {
                 n;
             } == []
     );
+}
+
+test "runs of adjacent equal items and keys" {
+    let runs = GroupedRuns(origin: [200, 200, 500, 200]).map() -> run {
+        run;
+    };
+    test.ok(runs == [[200, 200], [500], [200]]);
+    let lengths = GroupedRunsBy(origin: ["ab", "cd", "x", "ef"], key: (word is string) is int {
+        word.length();
+    }).map() -> run {
+        run;
+    };
+    test.ok(lengths == [["ab", "cd"], ["x"], ["ef"]]);
 }
 
 test "reversed, sliced and flattened views" {

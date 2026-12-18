@@ -1,0 +1,251 @@
+module t v1.0.0;
+
+// t/op: runs of adjacent equal items (#1590). `GroupedRuns(origin:)` walks each maximal run of adjacent
+// equal items as an array, `GroupedRunsBy(origin:, key:)` each run of adjacent items with equal keys; a
+// value seen before starts a new run when it comes back. Every item is kept, in order. Making a view reads
+// nothing; each walk starts afresh; finishing a run reads the first item of the next one and carries it
+// on, so each item is read and keyed once per walk, and stopping after a run reads at most one item past
+// it. Reading a run again or stepping without reading builds nothing again; earlier runs stay valid.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor, IterationEnded;
+import "collections/views" take GroupedRuns, GroupedRunsBy, Taken;
+
+enum Stop is Error = (now);
+
+object Job {
+    has name is string;
+    has team is string;
+
+    Job(:name, :team);
+
+    name() is string {
+        name;
+    }
+
+    team() is string {
+        team;
+    }
+}
+
+// items, then (when endless) runs of three equal numbers, 100, 103, 106, …; counts reads; reading
+// index `limit` or later throws.
+object Source does Iterating<int> {
+    has items is @int;
+    has endless is bool;
+    has limit is int;
+    has reads is Atomic<int>;
+
+    Source(items is @int, endless is bool, limit is int) {
+        self.items = items;
+        self.endless = endless;
+        self.limit = limit;
+        reads = Atomic(0);
+    }
+
+    cursor() is Cursor<int> {
+        SourceCursor(source: self, at: 0);
+    }
+
+    items() is @int {
+        items;
+    }
+
+    endless() is bool {
+        endless;
+    }
+
+    limit() is int {
+        limit;
+    }
+
+    read() is void {
+        reads.replace(reads.value() + 1);
+    }
+
+    reads() is int {
+        reads.value();
+    }
+}
+
+object SourceCursor does Cursor<int> {
+    has source is Source;
+    has at is int;
+
+    SourceCursor(:source, :at);
+
+    available() is bool {
+        source.endless() || at < source.items().size();
+    }
+
+    item() is int {
+        confirm source.limit() < 0 || at < source.limit() else throw Stop.now;
+        source.read();
+        if at < source.items().size() {
+            source.items()[at];
+        }
+        else {
+            let r = at - source.items().size();
+            100 + r - r % 3;
+        }
+    }
+
+    successor() is Cursor<int> {
+        SourceCursor(source: source, at: at + 1);
+    }
+}
+
+main() is int {
+    let t = Tap(21);
+    let shown = (runs is Iterating<@int>) is string {
+        runs.map() -> run {
+            run.map() -> n {
+                n.string();
+            }.join(",");
+        }.join(" ");
+    };
+    let runs = (items is @int) is string {
+        shown(GroupedRuns(origin: items));
+    };
+    let parity = (items is @int) is string {
+        shown(GroupedRunsBy(origin: items, key: (n is int) is int {
+            n % 2;
+        }));
+    };
+    let nothing is @int = [];
+
+    t = t.is(
+        runs([200, 200, 500, 200]),
+        "200,200 500 200",
+        "the example: a value back after another one starts anew"
+    );
+    t = t.is(runs(nothing) + "|" + parity(nothing), "|", "an empty source has no runs");
+    t = t.is(runs([7]) + " | " + parity([7]), "7 | 7", "one item: one run");
+    t = t.is(runs([4, 4, 4]), "4,4,4", "all equal: one run");
+    t = t.is(runs([1, 2, 3]), "1 2 3", "all different: runs of one");
+    t = t.is(runs([1, 2, 1, 2]), "1 2 1 2", "alternating values");
+    t = t.is(runs([5, 5, 6, 5, 5]), "5,5 6 5,5", "a value seen before, not adjacent");
+    t = t.is(
+        runs([1, 1, 2]) + " | " + runs([1, 2, 2, 2, 2, 2]),
+        "1,1 2 | 1 2,2,2,2,2",
+        "a last run of one, a long last run"
+    );
+    t = t.is(parity([1, 3, 2, 4, 6, 5]), "1,3 2,4,6 5", "runs by a key");
+
+    let lengths = GroupedRunsBy(origin: ["ab", "cd", "x", "ef"], key: (word is string) is int {
+        word.length();
+    }).map() -> run {
+        run;
+    };
+    t = t.ok(lengths == [["ab", "cd"], ["x"], ["ef"]], "the example by length");
+
+    let jobs = [
+        Job(name: "a", team: "red"),
+        Job(name: "b", team: "red"),
+        Job(name: "c", team: "blue"),
+        Job(name: "d", team: "red")
+    ];
+    let teams = GroupedRunsBy(origin: jobs, key: (job is Job) is string {
+        job.team();
+    }).map() -> run {
+        run.map() -> job {
+            job.name();
+        }.join("");
+    };
+    t = t.ok(teams == ["ab", "c", "d"], "distinct items with equal keys all kept");
+    let shapes = GroupedRunsBy(origin: [[1, 2], [3, 4], [5], [6, 7]], key: (row is @int) is int {
+        row.size();
+    }).map() -> run {
+        run.size();
+    };
+    t = t.ok(shapes == [2, 1, 1], "arrays as items, sizes as keys");
+    let none_yet is @int = [];
+    let rebuilt = GroupedRuns(origin: [3, 3, 1, 3, 2, 2]).reduce(none_yet) -> all, run {
+        all + run;
+    };
+    t = t.ok(rebuilt == [3, 3, 1, 3, 2, 2], "the runs together are the source, in order");
+
+    let keys = Atomic(0);
+    let source = Source(items: [1, 1, 2, 2, 3], endless: false, limit: -1);
+    let counted = GroupedRunsBy(origin: source, key: (n is int) is int {
+        keys.replace(keys.value() + 1);
+        n;
+    });
+    t = t.is(source.reads() + keys.value(), 0, "making the view reads nothing");
+    let walk = counted.cursor();
+    let first = walk.item();
+    let first_again = walk.item();
+    t = t.is(
+        first.size().string() + first_again.size().string() + " " + source.reads().string() + " " +
+            keys.value().string(),
+        "22 3 3",
+        "the first run reads three items, the third ahead; reading it again reads nothing"
+    );
+    let third = walk.successor().successor();
+    t = t.is(
+        third.item().size().string() + " " + source.reads().string() + " " + keys.value().string(),
+        "1 5 5",
+        "stepping without reading the second run: every item read and keyed once"
+    );
+    t = t.ok(
+        first == [1, 1] && !third.successor().available(),
+        "an earlier run stays as it was; the walk ends after the last run"
+    );
+    let ended = try {
+        third.successor().item();
+        "read";
+    }
+    catch IterationEnded.ended {
+        "ended";
+    };
+    t = t.is(
+        ended + " " + shown(counted),
+        "ended 1,1 2,2 3",
+        "an ended cursor refuses; a second walk starts afresh"
+    );
+
+    let fenced = Source(items: [8, 8, 9, 7], endless: false, limit: 3);
+    let stopped = GroupedRuns(origin: fenced).cursor().item();
+    let failed = try {
+        shown(GroupedRuns(origin: fenced));
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(
+        stopped.size().string() + " " + failed,
+        "2 stopped",
+        "a run needs only the first item after it; a failing read comes out when it is needed"
+    );
+
+    let picky = (n is int) is int {
+        confirm n != 3 else throw Stop.now;
+        n;
+    };
+    let refused = try {
+        let walk_on = GroupedRunsBy(origin: [1, 1, 2, 3, 3], key: picky).cursor();
+        let kept = walk_on.item().size().string();
+        kept + " " + walk_on.successor().item().size().string();
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(
+        refused,
+        "stopped",
+        "a key failing at the item after a run stops before that run is given"
+    );
+
+    let endless = Source(items: [1, 1], endless: true, limit: 50);
+    let taken = Taken(origin: GroupedRuns(origin: endless), count: 4).map() -> run {
+        run.map() -> n {
+            n.string();
+        }.join(",");
+    }.join(" ");
+    t = t.is(
+        taken + " / " + endless.reads().string(),
+        "1,1 100,100,100 103,103,103 106,106,106 / 12",
+        "endless input with finite runs: four runs read twelve items"
+    );
+    t.done();
+}
