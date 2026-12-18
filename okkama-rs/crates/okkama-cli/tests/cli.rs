@@ -4494,7 +4494,7 @@ main() is int { let bad is Compared<Pricing> = panic "unused"; 0; }
     assert!(report.contains(&format!("at {}:3:66", program.path())), "{report}");
     assert!(report.contains("Pricing is a role"), "{report}");
     for (statement, name) in [("next", "next"), ("last", "last"), ("return 1", "return")] {
-        let source = format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {statement}; 0; }}");
+        let source = format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = [m else {statement}]; 0; }}");
         let output = run_stdin(&["check", "-"], source.as_bytes());
         let report = stderr(&output);
         assert_eq!(output.status.code(), Some(1));

@@ -277,8 +277,14 @@ fn an_index_fallback_may_throw_or_panic() {
         body_sexpr("let c = m[k] else throw E.missing(k);"),
         format!("(LetStatement name=c type=_ value=(index m k else {thrown}))")
     );
-    // Control flow is still not a fallback.
-    assert_rejects("module app v1.0.0; main() is int { let c = m[k] else return 1; 0; }", "\"return\" is a statement. Use \"match\" or \"if\" for control flow.");
+    // #1605: the whole read of a let may end with an exit; anywhere else control flow is not a fallback.
+    assert_eq!(
+        body_sexpr("let c = m[k] else return 1;"),
+        "(LetStatement name=c type=_ value=(index m k) exit=(ReturnStatement value=1))"
+    );
+    let refused = "\"return\" is a statement. An exit ends only a whole let: `let x = source else return…;`; elsewhere use \"match\" or \"if\".";
+    assert_rejects("module app v1.0.0; main() is int { let c = m[n[k] else return 1]; 0; }", refused);
+    assert_rejects("module app v1.0.0; main() is int { f(m[k] else return 1); 0; }", refused);
 }
 
 #[test]
@@ -889,15 +895,21 @@ fn anonymous_actions_without_defaults_and_object_defaults_still_parse() {
     common::parse_ok("module app v1.0.0; object P { has n is int; P(n is int = 1) { self.n = n; } add(by is int = 1) is int { n + by; } } main() is int { 0; }");
 }
 
-/// #1458 F4: a fallback is a value, throw or panic; statement exits belong in if/match.
+/// #1458 F4: a fallback is a value, throw or panic; statement exits belong in if/match, or end a whole let (#1605).
 #[test]
 fn maybe_fallback_names_the_rejected_statement() {
     for statement in ["next", "last", "return 1"] {
         let name = statement.split_whitespace().next().unwrap();
-        assert_rejects(
-            &format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {statement}; 0; }}"),
-            &format!("After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{name}\" is a statement. Use \"match\" or \"if\" for control flow."),
-        );
+        let refused = format!("After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{name}\" is a statement. An exit ends only a whole let: `let x = source else {name}…;`; elsewhere use \"match\" or \"if\".");
+        for body in [
+            format!("let a = 10 + (m else {statement});"),
+            format!("out.writeln(m else {statement});"),
+            format!("a = m else {statement};"),
+            format!("let a = [m else {statement}];"),
+        ] {
+            assert_rejects(&format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; {body} 0; }}"), &refused);
+        }
+        common::parse_ok(&format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {statement}; 0; }}"));
     }
     for fallback in ["1", "throw Problem()", "panic \"absent\"", "if true { 1; } else { 2; }", "loop { last 1; }", "next()", "last()", "return()"] {
         common::parse_ok(&format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {fallback}; 0; }}"));

@@ -1289,10 +1289,26 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// The value a fallback gives (#1605): an expression, or the exit of a `let`, a block that diverges.
+    pub(super) fn fallback_value(&mut self, fallback: Fallback<'_>, expected: Expected<'_>) -> Expr {
+        match fallback {
+            Fallback::Value(value) => self.value(value, expected),
+            Fallback::Exit(exit) => {
+                let (checked, _) = self.stmt(exit, false, Expected::Free);
+                Expr {
+                    kind: ExprKind::Block(Block { stmts: vec![checked], span: exit.span }),
+                    ty: Some(Ty::Never),
+                    diverges: true,
+                    span: exit.span,
+                }
+            }
+        }
+    }
+
     pub(super) fn optional_fallback(
         &mut self,
         source: &ast::Expr,
-        fallback: &ast::Expr,
+        fallback: Fallback<'_>,
         expected: Expected<'_>,
         span: Span,
     ) -> Expr {
@@ -1303,7 +1319,20 @@ impl Checker<'_, '_> {
         let Ty::Variant(id, mut args) = Self::ty_of(&value) else {
             // A source that already failed has its error; the fallback adds none (#1439).
             if !Self::ty_of(&value).is_error() && !self.fallback_of_match(source) {
-                self.error(span, "Optional fallback requires Maybe<T>");
+                if let Fallback::Exit(exit) = fallback {
+                    let found = self.type_name(&Self::ty_of(&value));
+                    let keyword = match exit.kind {
+                        ast::StmtKind::Next { .. } => "next",
+                        ast::StmtKind::Last { .. } => "last",
+                        _ => "return",
+                    };
+                    self.error(
+                        source.span,
+                        format!("`let … else {keyword}` needs a Maybe or an index or key read as the whole value, and this is {found}"),
+                    );
+                } else {
+                    self.error(span, "Optional fallback requires Maybe<T>");
+                }
             }
             return Self::poisoned(span);
         };
@@ -1316,7 +1345,7 @@ impl Checker<'_, '_> {
         }
         // `try?` with no successful path is always `none`: the fallback gives `T`.
         let settled = if args[0] == Ty::Never {
-            let other = self.value(fallback, expected);
+            let other = self.fallback_value(fallback, expected);
             let ty = Self::ty_of(&other);
             if ty.is_error() {
                 return Self::poisoned(span);
@@ -1340,8 +1369,9 @@ impl Checker<'_, '_> {
         let other = match settled {
             Some(other) => other,
             None => {
-                let other = self.value(fallback, Expected::Required(&args[0]));
-                self.coerce(other, &args[0], fallback.span, "Fallback")
+                let other = self.fallback_value(fallback, Expected::Required(&args[0]));
+                let at = other.span;
+                self.coerce(other, &args[0], at, "Fallback")
             }
         };
         let result = Self::typed(
@@ -1371,6 +1401,13 @@ impl Checker<'_, '_> {
             span,
         )
     }
+}
+
+/// What follows the `else` of a fallback: a value, or the exit of a `let` (#1605).
+#[derive(Clone, Copy)]
+pub(super) enum Fallback<'a> {
+    Value(&'a ast::Expr),
+    Exit(&'a ast::Stmt),
 }
 
 /// A constant as a pattern prints it: `0`, `-1`, `"let"`, `'x'`.

@@ -3548,3 +3548,33 @@ fn a_case_shorthand_resolves_against_the_expected_enum() {
     assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(a): a; case P.cash(b): b; case _: 0; };"), ["Duplicate variant pattern"]);
     assert_eq!(check("let d = D.north; let _x = match d { case .north: 1; case D.north: 2; case _: 3; };"), ["Duplicate variant pattern"]);
 }
+
+/// #1605: `let x = source else next|last|return` binds the value of a Maybe, or of an index or key read, and
+/// leaves through the exit when it is absent; the exit is checked as the standalone statement would be.
+#[test]
+fn a_let_exit_binds_the_value_and_checks_the_exit_as_a_statement() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let m is Maybe<int> = Maybe.none; let n = m else return 1; let _k is int = n;").is_empty());
+    assert!(check("let m is Maybe<Maybe<int>> = Maybe.none; let n = m else return 1; let _k is Maybe<int> = n;").is_empty());
+    assert!(check("let xs = [1, 2]; let n = xs[5] else return 1; let _k is int = n;").is_empty());
+    assert!(check("let d is %string:int = [\"a\": 1]; let n = d[\"b\"] else return 1; let _k is int = n;").is_empty());
+    assert!(check("let m is Maybe<int> = Maybe.none; for 0..3 -> i { let n = m else next; let _k is int = n + i; }").is_empty());
+    assert!(check("let m is Maybe<int> = Maybe.none; for 0..3 -> i { let _n = m else last; }").is_empty());
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let n = m else return 1; let _k is string = n;"), ["Cannot initialize variable \"_k\" of type string with int"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _n = m else return;"), ["`return;` requires a value of type int"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _n = m else return \"x\";"), ["Return value must be int, got string"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _n = m else next;"), ["`next` used outside of a loop"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _n = m else last;"), ["`last` used outside of a loop"]);
+    assert_eq!(
+        check("for 0..3 -> i { let m is Maybe<int> = Maybe.none; let _f = () is void { let _n = m else next; }; }"),
+        ["`next` used outside of a loop"]
+    );
+    assert_eq!(
+        check("let _n = 5 else return 0;"),
+        ["`let … else return` needs a Maybe or an index or key read as the whole value, and this is int"]
+    );
+    assert_eq!(
+        check("for 0..3 -> i { let _n = i else next; }"),
+        ["`let … else next` needs a Maybe or an index or key read as the whole value, and this is int"]
+    );
+}

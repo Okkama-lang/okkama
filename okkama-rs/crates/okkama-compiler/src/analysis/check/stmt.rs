@@ -62,7 +62,9 @@ impl Checker<'_, '_> {
     ) -> (Stmt, Flow) {
         let span = stmt.span;
         let (kind, flow) = match &stmt.kind {
-            ast::StmtKind::Let { name, ty, value, once } => self.let_stmt(name, ty.as_ref(), value, *once),
+            ast::StmtKind::Let { name, ty, value, once, exit } => {
+                self.let_stmt(name, ty.as_ref(), value, *once, exit.as_deref())
+            }
             ast::StmtKind::Expr {
                 expr,
                 condition: None,
@@ -212,13 +214,28 @@ impl Checker<'_, '_> {
         ty: Option<&ast::TypeExpr>,
         value: &ast::Expr,
         once: bool,
+        exit: Option<&ast::Stmt>,
     ) -> (StmtKind, Flow) {
         // Locals declared from here on belong to the value itself (#491).
         let mark = self.locals.len();
         let declared = ty.map(|ty| self.resolve_type(ty));
         // `let xs = values...;` — новый массив из распаковки (§11.8.1).
-        let checked = match &strip_grouping(value).kind {
-            ast::ExprKind::Unpack { operand, .. } => self.unpacked(operand, value.span),
+        let checked = match (&strip_grouping(value).kind, exit) {
+            // #1605: an index or key read, or a Maybe, whose miss takes the exit; the name exists after it.
+            (ast::ExprKind::Index { object, index, fallback: None }, Some(exit)) => self.index(
+                object,
+                index,
+                Some(super::variants::Fallback::Exit(exit)),
+                Expected::required(declared.as_ref()),
+                value.span,
+            ),
+            (_, Some(exit)) => self.optional_fallback(
+                value,
+                super::variants::Fallback::Exit(exit),
+                Expected::required(declared.as_ref()),
+                value.span,
+            ),
+            (ast::ExprKind::Unpack { operand, .. }, None) => self.unpacked(operand, value.span),
             _ => self.value(value, Expected::required(declared.as_ref())),
         };
         let checked = match &declared {

@@ -1338,6 +1338,26 @@ missing. Without it, a missing index/key is a runtime error. Like the fallback
 of a `Maybe`, it may be `throw error` or `panic "…"` (#1267): the error is built
 only on the missing path.
 
+<!-- check: body pre="let prices is %string:int = [\"tea\": 3];\nlet seen is Maybe<int> = Maybe.some(1);" -->
+```typescript okkama
+for ["tea", "soup"] -> item {
+    let price = prices[item] else next;
+    price + 1;
+}
+let first = seen else return 1;
+```
+
+A `let` whose whole value is an index or key read, or a `Maybe`, may end with
+an exit in place of a fallback: `next`, `last [value]` or `return [value]`
+(#1605). The source is evaluated once. When the value is there, the name gets
+it, one layer unwrapped; when it is absent, the exit runs as the standalone
+statement would, and its value is computed only then. It is the `match` with
+the cases `Maybe.some(v): v` and `Maybe.none { exit; }`. The exit ends only a
+whole `let`: inside an expression (`(m else return 0) + 1`), an argument
+(`f(m else next)`) or a rebind it is a syntax error, and a value that is
+neither a `Maybe` nor such a read is refused (`` `let … else return` needs a
+Maybe or an index or key read as the whole value, and this is int ``).
+
 ### 11.6 `if` and `match` as expressions
 
 `if` is an expression when both branches are present; branches are blocks and

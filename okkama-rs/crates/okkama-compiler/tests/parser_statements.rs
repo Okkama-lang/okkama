@@ -139,6 +139,28 @@ fn a_case_shorthand_stands_only_in_match_patterns() {
     assert_eq!(formatted, text);
 }
 
+/// #1605: `let x = source else return|next|last` ends a whole let; the source is bare, the exit a statement.
+#[test]
+fn a_let_may_end_with_an_exit() {
+    for (body, expected) in [
+        ("let email = user.email() else return;", "(LetStatement name=email type=_ value=(call (. user email)) exit=(ReturnStatement value=_))"),
+        ("let price = quote() else return 0;", "(LetStatement name=price type=_ value=(call quote) exit=(ReturnStatement value=0))"),
+        ("let r = user.email() else next;", "(LetStatement name=r type=_ value=(call (. user email)) exit=(NextStatement condition=_))"),
+        ("let item = reader.read() else last;", "(LetStatement name=item type=_ value=(call (. reader read)) exit=(LastStatement value=_ condition=_))"),
+        ("let c is int = reader.read() else last 0;", "(LetStatement name=c type=int value=(call (. reader read)) exit=(LastStatement value=0 condition=_))"),
+        ("let p = prices[product] else next;", "(LetStatement name=p type=_ value=(index prices product) exit=(NextStatement condition=_))"),
+        ("let n = m else next();", "(LetStatement name=n type=_ value=(OptionalFallback value=m fallback=(call next)))"),
+    ] {
+        assert_eq!(body_sexpr(body), expected, "{body}");
+    }
+    assert_rejects(&wrap("let x = m else return 0 if ready;"), "`let` takes no postfix `if`: the name needs a value either way; write `if … { … } else { … }` as the value.");
+    assert_rejects(&wrap("let x = m else { 0; };"), "Expect \";\" after let declaration.");
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    for users -> user {\n        let email = user.email() else next;\n        let id is int = ids[user] else last;\n        let code = codes[email] else return 1;\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("let-exit.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+}
+
 #[test]
 fn if_statements_chain_else_if() {
     assert_eq!(

@@ -10,6 +10,13 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **A `let` may leave when its value is absent (#1605).** `let price = prices[item] else next;`,
+  `let line = reader.read() else last total;` and `let user = users.find(id) else return Reply.missing;` bind the value
+  of a `Maybe`, or of an index or key read written as the whole value, and take the exit when it is absent. The source
+  is evaluated once, one layer is unwrapped, and the exit is checked and runs as the standalone statement: `next` and
+  `last` on the innermost loop, `return` on the action, its value computed only when taken. It is the `match` with the
+  cases `Maybe.some` and `Maybe.none`, with the same IR. Inside an expression, an argument or a rebind an exit is still
+  a syntax error, now with a message that points at the whole-`let` form.
 - **A match pattern may name a case by its place (#1607).** `case .north`, `case .received(.cash(amount))` and, for a
   `Maybe<Maybe<int>>`, `case .some(.some(n))`: `.name` is the case of the enum the pattern's position expects, the
   subject's or a payload field's type after substitution. It is the qualified case, with the same coverage, duplicate

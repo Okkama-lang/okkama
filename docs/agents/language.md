@@ -1287,6 +1287,39 @@ nobody
 []
 ```
 
+**`let name = source else next|last [v]|return [v];`** (#1605) leaves when the
+value is absent: the source is a `Maybe<T>`, or an index or key read written as
+the whole value; it is evaluated once, and `name` gets the value (type `T`, one
+layer unwrapped). When it is absent, the exit runs as the standalone statement
+(the innermost loop for `next`/`last`, the action for `return`; its value is
+computed only then). It is `match source { case Maybe.some(v): v; case
+Maybe.none { exit; } }`. Only a whole `let` takes an exit: inside an
+expression, an argument or a rebind it is a syntax error; any other source is
+`` `let … else return` needs a Maybe or an index or key read as the whole
+value ``.
+
+```typescript okkama,run
+module leave;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let stock is %string:int = ["tea": 3, "cake": 0];
+    for ["tea", "soup", "cake"] -> item {
+        let count = stock[item] else next;
+        Stdout().writeln(item, " ", count);
+    }
+    let first is Maybe<int> = Maybe.none;
+    let n = first else return 0;
+    Stdout().writeln("unreachable ", n);
+    1;
+}
+```
+```output
+tea 3
+cake 0
+```
+
 **`match`** compares the subject with each case by `==`, or takes a variant
 apart with patterns (3.6; a `catch` pattern is one level deep; no ranges). There is no fall-through. `case a, b`
 lists values; `case _` or `else { … }` takes the rest; `case p: value;` is a
@@ -1890,7 +1923,7 @@ generics    = "<" Name [ ":" type ] { "," Name [ ":" type ] } ">" ;
 test        = [ "async" ] "test" STRING block ;
 
 block       = "{" { statement } "}" ;
-statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
+statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression [ "else" ( "next" | "last" [ expression ] | "return" [ expression ] ) ] ";"
             | name "=" expression [ "if" expression ] ";"              (* successor rebind; field bind in a constructor *)
             | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
             | "^" name "=" expression [ "if" expression ] ";"          (* successors only *)

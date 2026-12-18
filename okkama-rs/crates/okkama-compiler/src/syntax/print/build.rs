@@ -351,11 +351,17 @@ fn stmt_node(stmt: &Stmt) -> Node {
             ty,
             value,
             once,
+            exit,
         } => {
             let node = Node::new("LetStatement", span)
                 .field("name", name(binding))
                 .field("type", opt_node(ty.as_ref(), type_node))
                 .field("value", Value::node(expr_node(value)));
+            // Only a let with an exit (#1605) carries the field.
+            let node = match exit {
+                Some(exit) => node.field("exit", Value::node(stmt_node(exit))),
+                None => node,
+            };
             // Only `once let` carries the field, so plain lets print as before.
             if *once {
                 node.field("once", Value::Bool(true))

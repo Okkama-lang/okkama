@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A let exit ends only a whole `let`; any other `else` stays a value (#1605, 2026-12-18)
+
+An exit after `else` belongs to the `let` statement, not to the expression: the parser accepts it only at the depth of
+the `let`'s value, so `(m else return 0) + 1`, `f(m else next)`, `[m else next]` and a rebind keep the value-only
+fallback rule (`throw`/`panic` still work everywhere). A source of a `let` exit is a `Maybe`, or an index or key read
+as the whole value; the exit is checked as the standalone statement and lowered as the `none` arm of the same match, so
+nested `Maybe`s unwrap one layer and the IR equals the explicit match. Decided by me (ticket without an owner comment).
+
 ## `.case` is parsed only in match patterns and resolved only from the expected type (#1607, 2026-12-18)
 
 The owner's phase 1 limits the shorthand to match patterns, so the parser accepts `.name` only while it reads a

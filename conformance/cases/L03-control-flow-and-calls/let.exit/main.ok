@@ -1,0 +1,55 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Finder {
+    has out is Stdout;
+
+    Finder() {
+        out = Stdout();
+    }
+
+    find(n is int) is Maybe<int> {
+        out.writeln("find " + n.string());
+        if n > 0: Maybe.some(n * 10) else: Maybe.none;
+    }
+
+    fallback() is int {
+        out.writeln("fallback");
+        -1;
+    }
+
+    plus_one(n is int) is int {
+        let v = self.find(n) else return self.fallback();
+        v + 1;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let finder = Finder();
+    out.writeln(finder.plus_one(2).string());
+    out.writeln(finder.plus_one(-2).string());
+    for [1, -1, 3] -> n {
+        let v = finder.find(n) else next;
+        out.writeln("got " + v.string());
+    }
+    for [4, -4, 5] -> n {
+        let v = finder.find(n) else last;
+        out.writeln("took " + v.string());
+    }
+    let prices is %string:int = ["tea": 3];
+    let xs = [7];
+    for ["tea", "soup"] -> item {
+        let price = prices[item] else next;
+        let first = xs[0] else next;
+        out.writeln(item + " " + (price + first).string());
+    }
+    let held is %string:Maybe<int> = ["gone": Maybe.none];
+    let inner = held["gone"] else return 1;
+    out.writeln("held " + (inner else 0).string());
+    let zero is Maybe<int> = Maybe.some(0);
+    let z = zero else return 1;
+    out.writeln("zero " + z.string());
+    0;
+}

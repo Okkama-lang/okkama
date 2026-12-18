@@ -275,12 +275,15 @@ impl Rewrite {
     fn stmt(&mut self, stmt: &mut ast::Stmt) {
         use ast::StmtKind as S;
         match &mut stmt.kind {
-            S::Let { name, ty, value, .. } => {
+            S::Let { name, ty, value, exit, .. } => {
                 self.binding(name);
                 if let Some(ty) = ty {
                     self.ty(ty);
                 }
                 self.expr(value, false);
+                if let Some(exit) = exit {
+                    self.stmt(exit);
+                }
             }
             S::Defer { value } => self.expr(value, false),
             S::SuccessorAssign { value, condition, .. }

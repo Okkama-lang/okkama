@@ -1249,7 +1249,7 @@ impl<'s> Printer<'s> {
 
     fn stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
-            StmtKind::Let { name, ty, value, once } => {
+            StmtKind::Let { name, ty, value, once, exit } => {
                 if *once {
                     self.word("once ");
                 }
@@ -1261,6 +1261,21 @@ impl<'s> Printer<'s> {
                 }
                 self.word(" = ");
                 self.expr(value);
+                // #1605: the exit, written as its statement without the `;`.
+                if let Some(exit) = exit {
+                    let (keyword, value) = match &exit.kind {
+                        StmtKind::Next { .. } => ("next", None),
+                        StmtKind::Last { value, .. } => ("last", value.as_ref()),
+                        StmtKind::Return { value, .. } => ("return", value.as_ref()),
+                        _ => unreachable!("a let exit is return, next or last"),
+                    };
+                    self.word(" else ");
+                    self.word(keyword);
+                    if let Some(value) = value {
+                        self.word(" ");
+                        self.expr(value);
+                    }
+                }
                 self.word(";");
             }
             StmtKind::Defer { value } => {

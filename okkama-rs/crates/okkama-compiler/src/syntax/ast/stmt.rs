@@ -25,6 +25,10 @@ pub enum StmtKind {
         ty: Option<TypeExpr>,
         value: Expr,
         once: bool,
+        /// `let x = source else return v;` (#1605): the `return`, `next` or
+        /// `last` that runs when the source, a `Maybe` or an index or key
+        /// read, has no value. `value` is then the source alone.
+        exit: Option<Box<Stmt>>,
     },
     /// `defer expr;`
     Defer { value: Expr },

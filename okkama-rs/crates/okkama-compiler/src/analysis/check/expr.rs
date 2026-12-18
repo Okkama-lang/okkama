@@ -140,7 +140,7 @@ impl Checker<'_, '_> {
                 Self::poisoned(span)
             }
             ast::ExprKind::Coalesce { value, fallback } => {
-                self.optional_fallback(value, fallback, expected, span)
+                self.optional_fallback(value, super::variants::Fallback::Value(fallback), expected, span)
             }
             ast::ExprKind::Literal(literal) => self.literal(literal, span),
             ast::ExprKind::Regex(literal) => self.regex_value(literal),
@@ -264,7 +264,7 @@ impl Checker<'_, '_> {
                 object,
                 index,
                 fallback,
-            } => self.index(object, index, fallback.as_deref(), expected, span),
+            } => self.index(object, index, fallback.as_deref().map(super::variants::Fallback::Value), expected, span),
             ast::ExprKind::Functional {
                 operation,
                 receiver,
@@ -1904,11 +1904,11 @@ impl Checker<'_, '_> {
     }
 
     /// `xs[i]` и `xs[i] else fallback` (fallback — только при промахе).
-    fn index(
+    pub(super) fn index(
         &mut self,
         object: &ast::Expr,
         index: &ast::Expr,
-        fallback: Option<&ast::Expr>,
+        fallback: Option<super::variants::Fallback<'_>>,
         expected: Expected<'_>,
         span: Span,
     ) -> Expr {
@@ -1958,7 +1958,10 @@ impl Checker<'_, '_> {
             } else {
                 Expected::Required(&element)
             };
-            self.expr(fallback, true, hint)
+            match fallback {
+                super::variants::Fallback::Value(value) => self.expr(value, true, hint),
+                exit => self.fallback_value(exit, hint),
+            }
         });
         let (ty, diverges) = match &other {
             None => (Some(element), false),

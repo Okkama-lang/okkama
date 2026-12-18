@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.let.exit-return-type-rejected",
+  "title": "let.exit-return-type-rejected",
+  "purpose": "Verify `else return v` is checked against the action's result type.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.LET-EXIT",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for let-else exits (#1605)",
+    "expected_basis": "language.md 5: the exit is checked as the standalone statement; return's value has the action's type."
+  },
+  "status": "mandatory",
+  "control_of": "L03.let.exit-return-type-rejected.control"
+}

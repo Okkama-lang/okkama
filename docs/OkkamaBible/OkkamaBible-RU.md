@@ -4337,10 +4337,27 @@ Maybe.none;`, — и нужно написать, когда контекста 
   int, got string»), а не преобразование.
 - **Три вида запасного.** Выражение типа содержимого; `throw` с ошибкой, когда
   отсутствие нарушает контракт вызывающего (глава 10); `panic` с сообщением,
-  когда отсутствие означает, что неверна сама программа. Других нет: за `else`
-  не может стоять голое `return`, `next` или `last`, потому что запасное — это
-  значение, а управление, которое зависит от наличия, пишется через `match` или
-  `if`, где читатель его и ищет.
+  когда отсутствие означает, что неверна сама программа. Внутри выражения
+  других нет, потому что запасное там — значение: `(m else return 0) + 1` и
+  `f(m else next)` отвергаются.
+- **Выход завершает целый `let`.** Когда источник — всё значение `let`, за
+  `else` вместо значения может стоять `next`, `last` или `return`:
+
+  ```okkama
+  for orders -> id {
+      let price = prices[id] else next;
+      out.writeln(id + ": " + price.string());
+  }
+  ```
+
+  Источник — `Maybe` или чтение по индексу или ключу; он вычисляется один раз,
+  и имя получает его значение, развёрнутое на один слой. Когда значения нет,
+  выход срабатывает ровно как отдельная инструкция: `next` и `last` действуют
+  на ближайший цикл, `return` покидает действие, а значение после `last` или
+  `return` вычисляется только тогда. Это `match`
+  `case Maybe.some(v): v; case Maybe.none { exit; }`, записанный в одну строку.
+  `if let` (§7.3) выполняет блок, когда значение есть; выход из `let` держит
+  основной путь плоским и уходит, когда его нет.
 - **Запасные значения выстраиваются в цепочку.**
   `book.phone("brian") else office else "no number"` перебирает источники по
   порядку: правый `else` превращает `office` в строку, левый берёт её, если
@@ -27916,7 +27933,8 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 необязательную `;`.
 
 ```text
-let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
+let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
+let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)

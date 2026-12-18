@@ -4289,10 +4289,27 @@ carries no element type.
   int, got string"), not a conversion.
 - **Three kinds of fallback.** An expression of the payload type; `throw` with
   an error, when absence is a failure of the caller's contract (Chapter 10);
-  `panic` with a message, when absence means the program itself is wrong. These
-  are the only three: bare `return`, `next` and `last` cannot follow `else`, because
-  a fallback is a value, and control flow that depends on presence is written
-  as a `match` or an `if`, where a reader looks for it.
+  `panic` with a message, when absence means the program itself is wrong.
+  Inside an expression these are the only three, because a fallback there is
+  a value: `(m else return 0) + 1` and `f(m else next)` are refused.
+- **An exit ends a whole `let`.** When the source is the entire value of a
+  `let`, `else` may take `next`, `last` or `return` in place of a value:
+
+  ```okkama
+  for orders -> id {
+      let price = prices[id] else next;
+      out.writeln(id + ": " + price.string());
+  }
+  ```
+
+  The source is a `Maybe`, or an index or key read; it is evaluated once, and
+  the name gets its value, one layer unwrapped. When the value is absent, the
+  exit runs exactly as the standalone statement would: `next` and `last` act
+  on the innermost loop, `return` leaves the action, and a value after `last`
+  or `return` is computed only then. It is the `match`
+  `case Maybe.some(v): v; case Maybe.none { exit; }` written in one line.
+  `if let` (§7.3) runs a block when the value is there; a let exit keeps the
+  main path flat and leaves when it is not.
 - **Fallbacks chain.** `book.phone("brian") else office else "no number"`
   tries each source in order: the right-hand `else` turns `office` into a
   string, the left-hand one takes it when the first lookup misses.
@@ -27660,7 +27677,8 @@ statement, a compact `if` or a stub `...`. `if`, `match`, `loop` and `try` state
 one optional `;`.
 
 ```text
-let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
+let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
+let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
