@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+enum Color = (red, green);
+enum Shape = (square, circle(radius is int));
+
+object Point {
+    Point() {}
+}
+
+main() is int {
+    let _a = [Point...];
+    0;
+}

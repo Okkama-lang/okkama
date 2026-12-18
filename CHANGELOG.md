@@ -10,6 +10,12 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **`[Color...]` lists the cases of an enum (#1602).** Inside an array literal, a payload-free enum spreads every case
+  once, in declaration order: `for [CompletionShell...] -> shell { … }`, `[Color.red, Color..., Color.blue]`,
+  `[Level... if verbose]` (the guard runs once, false leaves a typed empty array). Imported enums spread by their
+  imported or qualified name. An enum with any payload case (`Maybe` too) is an error even under a false guard, and so
+  are other types and the form outside an array literal. Without a guard the IR equals the cases written out; with one,
+  the cases are pushed in the guard's branch, with no array of their own.
 - **An array literal spreads arrays (#1600).** `[0, middle..., 9]`, `["build", flags... if release, target]` and, in a
   variadic action, `[first, values..., last]` add the elements of an array or a variadic binding in their order, one
   level. Spreads go anywhere in the literal, as often as needed, next to elements and ranges; each source is evaluated

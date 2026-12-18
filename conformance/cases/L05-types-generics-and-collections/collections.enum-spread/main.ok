@@ -1,0 +1,46 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Level = (warn, debug, info, error);
+
+enum Stop is Error = (now, later);
+
+const LEVELS = [Level.error, Level...];
+
+object Trace {
+    has out is Stdout;
+
+    Trace(:out) {}
+
+    flag(name is string, b is bool) is bool {
+        out.writeln(name);
+        b;
+    }
+
+    show(levels is @Level) is string {
+        levels.map() -> l {
+            match l {
+                case Level.warn: "warn";
+                case Level.debug: "debug";
+                case Level.info: "info";
+                case Level.error: "error";
+            };
+        }.join(" ");
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let t = Trace(:out);
+    out.writeln(t.show([Level...]));
+    out.writeln(t.show([Level.info, Level..., Level...]));
+    out.writeln(t.show([Level.warn, Level... if t.flag("yes", true)]));
+    out.writeln(t.show([Level.warn, Level... if t.flag("no", false)]));
+    out.writeln(t.show(LEVELS));
+    out.writeln([Stop...].size().string());
+    for [Level...] -> l {
+        out.writeln(t.show([l]));
+    }
+    0;
+}

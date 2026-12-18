@@ -935,6 +935,11 @@ let empty = [];
   (`[flags... if release]`, a skipped source is not evaluated). Elements join
   as they are, so they must already have the array's element type; a string
   spreads its characters as `s.characters()...`.
+- A payload-free enum spreads its cases (#1602): `[Color...]` is every case
+  once, in declaration order, so `for [Color...] -> color { … }` visits them
+  all. It mixes with other parts and takes a guard, evaluated once. An enum
+  with a payload case (`Maybe` too) is refused even under a false guard; the
+  form exists only inside an array literal.
 
 ### 8.2 Maps
 

@@ -1,0 +1,115 @@
+module t v1.0.0;
+
+// t/op: `[Color...]` lists every case of a payload-free enum in declaration order (#1602), wherever an
+// element of an array literal may stand. Each occurrence adds every case once; a guard decides once for the
+// whole group, and the cases of a false one are absent. Imported enums spread by their imported or
+// qualified name. The expected sequences are written out, so a missing or reordered case is caught.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "shapes" as geo;
+import "shapes" take Unit;
+
+// Not alphabetical, on purpose.
+enum Level = (warn, debug, info, error);
+
+enum Lone = (only);
+
+enum Stop is Error = (now, later);
+
+const LEVELS = [Level...];
+
+const WIDE = [Level.error, Level..., Level.warn];
+
+// Counts its calls.
+object Probe {
+    has log is Atomic<string>;
+
+    Probe() {
+        log = Atomic("");
+    }
+
+    flag(name is string, b is bool) is bool {
+        log.replace(log.value() + name + ";");
+        b;
+    }
+
+    level(name is string, l is Level) is Level {
+        log.replace(log.value() + name + ";");
+        l;
+    }
+
+    crack() is bool {
+        log.replace(log.value() + "crack;");
+        throw Stop.now;
+    }
+
+    log() is string {
+        log.value();
+    }
+
+    names(levels is @Level) is string {
+        levels.map() -> l {
+            match l {
+                case Level.warn: "w";
+                case Level.debug: "d";
+                case Level.info: "i";
+                case Level.error: "e";
+            };
+        }.join("");
+    }
+}
+
+main() is int {
+    let t = Tap(19);
+    let p = Probe();
+
+    t = t.is(p.names([Level...]), "wdie", "every case in declaration order");
+    t = t.is([Level...].size(), 4, "each case once");
+    t = t.is(p.names([Level..., Level...]), "wdiewdie", "each occurrence adds every case");
+    t = t.is(p.names([Level.info, Level..., Level.warn]), "iwdiew", "cases next to elements");
+    let picked = [Level.debug];
+    t = t.is(p.names([picked..., Level...]), "dwdie", "next to an array spread");
+    t = t.ok([Level...][2] == Level.info, "indexing");
+    t = t.ok([Lone...] == [Lone.only], "a single case");
+    t = t.is([Stop...].size(), 2, "an error enum without payloads");
+    t = t.is(p.names(LEVELS) + " " + p.names(WIDE), "wdie ewdiew", "module constants");
+
+    let count = Atomic(0);
+    for [Level...] -> l {
+        count.replace(count.value() + (if l == Level.error: 10 else: 1));
+    }
+    t = t.is(count.value(), 13, "a for loop visits every case");
+
+    let kept = [
+        p.level("before", Level.warn),
+        Level... if p.flag("yes", true),
+        p.level("after", Level.error)
+    ];
+    t = t.is(p.names(kept), "wwdiee", "a true guard keeps every case");
+    t = t.is(p.log(), "before;yes;after;", "the guard runs once, in its place");
+    let q = Probe();
+    let skipped = [Level... if q.flag("no", false)];
+    t = t.is(skipped.size(), 0, "a false guard leaves a typed empty array");
+    t = t.is(q.names(skipped + [Level.info]), "i", "of the enum's type");
+    t = t.is(q.log(), "no;", "the guard runs once when false too");
+
+    let r = Probe();
+    let cracked = try {
+        [r.level("before", Level.warn), Level... if r.crack(), r.level("after", Level.error)]
+            .size();
+    }
+    catch Stop.now {
+        -1;
+    };
+    t = t.is(
+        cracked.string() + " " + r.log(),
+        "-1 before;crack;",
+        "a throwing guard stops the literal"
+    );
+
+    t = t.ok([Unit...] == [Unit.mm, Unit.cm], "an imported enum");
+    t = t.ok([geo.Unit...] == [geo.Unit.mm, geo.Unit.cm], "an enum through a module name");
+    t = t.ok([Unit.cm, geo.Unit...] == [Unit.cm, Unit.mm, Unit.cm], "both names are one enum");
+
+    t.done();
+}

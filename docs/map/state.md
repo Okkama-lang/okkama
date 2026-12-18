@@ -16,6 +16,20 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1602 — `[Color...]` enum case spread (2026-12-19; 0.11)
+
+Built on #1600. Analysis: `array_literal` asks `enum_spread` (check/expr.rs) first for an `Unpack` element: a name or
+`module.Name` that resolves to a type (not a local) is an enum spread; a payload case anywhere (`decl.payloads`) is
+refused naming the case, a generic enum and any other type too; each case is the value `E.case` gives (`EnumCase`, or
+`variant_construct` for error enums, which are variants without payloads). Unguarded, the cases become plain
+`ArrayPart::Value`s (IR equals the written-out literal, passes none and all); guarded, `Guarded{Spread(Unpack(Array))}`,
+and `array_part_into` appends the parts of a spread literal directly, so one branch pushes the cases and no array is
+built. The same type rule as #1600 (no boxing into `@any`). `unpacked` (check/call.rs) refuses an enum elsewhere (let,
+for, arguments, casts) with "only inside an array literal". std: the `CompletionShell` loop in `cli/command.ok`; the
+SameSite lists in cookie are not full enumerations and stay. Tests: analysis, LSP (hover and definition), `t/op/
+enum-spread.ok` (19, 4 configs, imports by name and module), OCS `COLL.ENUM-SPREAD` (`L05.collections.enum-spread` +
+five negatives with controls). Docs: Book 8.1, Bible 8.1 and A.4 (EN/RU), agents 4.
+
 ## #1600 — spread in array literals (2026-12-18; 0.11)
 
 THIR `ArrayPart::Spread(Expr)` (the expr is the `Unpack`). Analysis: `array_literal` (check/expr.rs) reads

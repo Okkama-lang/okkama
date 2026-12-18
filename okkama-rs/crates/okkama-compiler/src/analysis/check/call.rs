@@ -140,6 +140,15 @@ impl Checker<'_, '_> {
 
     /// Операнд `xs...`: массив или variadic-привязка; результат — новый массив.
     pub(super) fn unpacked(&mut self, operand: &ast::Expr, span: Span) -> Expr {
+        // #1602: the cases of an enum spread only inside an array literal.
+        if let Some(id) = self.enum_receiver(operand) {
+            let name = self.reg.enums[id.0].name.clone();
+            self.error(
+                operand.span,
+                format!("The cases of an enum spread only inside an array literal: [{name}...]"),
+            );
+            return Self::poisoned(span);
+        }
         let value = match &strip_grouping(operand).kind {
             ast::ExprKind::Name(name) => match self.local(&name.text) {
                 Some(local) if self.locals[local.0].variadic => {
