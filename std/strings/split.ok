@@ -1,0 +1,116 @@
+module strings/split v1.0.0;
+
+// Text cut in two at one occurrence of a separator: the first one
+// (SplitFirst) or the last one (SplitLast).
+//
+//     let assignment = SplitFirst(origin: "name=John=Doe", separator: "=");
+//     assignment.left();     // "name"
+//     assignment.right();    // Maybe.some("John=Doe")
+//
+//     let extension = SplitLast(origin: "archive.tar.gz", separator: ".");
+//     extension.left();      // "archive.tar"
+//     extension.right();     // Maybe.some("gz")
+//
+// The separator is literal text, found in the order the characters are
+// written (not as they are displayed). Only that one occurrence is taken out;
+// everything else stays as it is: no trimming, no unquoting, other
+// occurrences kept. Without the separator, left() is the whole text and
+// right() is none; a separator at the end gives a present empty right(), so
+// "path" and "path?" stay apart. On a hit, left() + separator + the right
+// text is the original. The separator is searched once per object, whichever
+// action asks first. An empty separator is an InvalidArgument, though a
+// plain search finds the empty text everywhere.
+
+import "error" take InvalidArgument;
+
+// Text cut at the first occurrence of a separator.
+object SplitFirst {
+    has origin is string;
+    has separator is string;
+
+    // origin cut at the first separator; InvalidArgument for an empty one.
+    SplitFirst(origin is string, separator is string) {
+        confirm separator != "" else throw InvalidArgument.because("separator must not be empty");
+        self.origin = origin;
+        self.separator = separator;
+    }
+
+    // The text before the separator, or all of it when there is none.
+    left() is string {
+        match self.position() {
+            case Maybe.some(at): origin.slice(0, at);
+            case Maybe.none: origin;
+        }
+    }
+
+    // The text after the separator, or none when there is no separator.
+    right() is Maybe<string> {
+        match self.position() {
+            case Maybe.some(at): Maybe.some(origin.slice(at + separator.length(), origin.length()));
+            case Maybe.none: Maybe<string>.none;
+        }
+    }
+
+    // Where the separator starts, searched once (#491).
+    hidden position() is Maybe<int> {
+        once let at = origin.find(separator);
+        at;
+    }
+}
+
+// Text cut at the last occurrence of a separator.
+object SplitLast {
+    has origin is string;
+    has separator is string;
+
+    // origin cut at the last separator; InvalidArgument for an empty one.
+    SplitLast(origin is string, separator is string) {
+        confirm separator != "" else throw InvalidArgument.because("separator must not be empty");
+        self.origin = origin;
+        self.separator = separator;
+    }
+
+    // The text before the separator, or all of it when there is none.
+    left() is string {
+        match self.position() {
+            case Maybe.some(at): origin.slice(0, at);
+            case Maybe.none: origin;
+        }
+    }
+
+    // The text after the separator, or none when there is no separator.
+    right() is Maybe<string> {
+        match self.position() {
+            case Maybe.some(at): Maybe.some(origin.slice(at + separator.length(), origin.length()));
+            case Maybe.none: Maybe<string>.none;
+        }
+    }
+
+    // Where the separator starts, searched once (#491).
+    hidden position() is Maybe<int> {
+        once let at = origin.find_last(separator);
+        at;
+    }
+}
+
+test "the first and the last separator" {
+    let first = SplitFirst(origin: "a=b=c", separator: "=");
+    let final = SplitLast(origin: "a=b=c", separator: "=");
+    test.is(first.left(), "a");
+    test.ok(first.right() == Maybe.some("b=c"));
+    test.is(final.left(), "a=b");
+    test.ok(final.right() == Maybe.some("c"));
+}
+
+test "no separator, one at the end, and an empty one" {
+    test.ok(SplitFirst(origin: "path", separator: "?").right() == Maybe<string>.none);
+    test.is(SplitFirst(origin: "path", separator: "?").left(), "path");
+    test.ok(SplitLast(origin: "path?", separator: "?").right() == Maybe.some(""));
+    test.ok(try {
+        SplitFirst(origin: "a", separator: "");
+        false;
+    }
+    catch InvalidArgument.because(reason) {
+        reason == "separator must not be empty";
+    });
+}

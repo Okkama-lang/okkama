@@ -24,6 +24,7 @@ import "http/header" take HttpAsciiLowercase, Header, HeaderField, HeaderName, H
 import "http/message" take Request;
 import "http/target" take OriginTarget;
 import "strings/parse" take Number, InvalidInteger;
+import "strings/split" take SplitFirst;
 import "time/duration" take Duration;
 import "http/date" take HttpDate, InvalidHttpDate;
 import "collections/set" take Set, OrderedSet;
@@ -644,11 +645,11 @@ hidden object CookieFieldPairs {
         };
         let empty is @string = [];
         lines.join(";").split(";").reduce(empty) -> kept, piece {
-            let at = piece.find("=");
-            match at {
-                case Maybe.some(position) {
-                    let name = piece.slice(0, position).trim();
-                    let raw = piece.slice(position + 1, piece.length()).trim();
+            let parts = SplitFirst(origin: piece, separator: "=");
+            match parts.right() {
+                case Maybe.some(rest) {
+                    let name = parts.left().trim();
+                    let raw = rest.trim();
                     let quoted = raw.length() >= 2 && raw.starts_with("\"") && raw.ends_with("\"");
                     let value = if quoted {
                         raw.slice(1, raw.length() - 1);

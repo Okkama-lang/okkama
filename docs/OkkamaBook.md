@@ -4701,6 +4701,11 @@ sends one.
 leading `+` is refused; each failure (`InvalidInteger`, …) carries the exact
 text.
 
+`strings/split` cuts text once: `SplitFirst(origin: "name=John=Doe",
+separator: "=")` gives `left()` `"name"` and `right()` `Maybe.some("John=Doe")`,
+`SplitLast` cuts at the last separator. Without the separator `left()` is the
+whole text and `right()` is none, so `"path"` and `"path?"` stay apart.
+
 `encoding` crosses between bytes and text explicitly.
 `Utf8Encoded(origin: text).bytes()` and `Utf8Decoded(origin: bytes).string()`
 convert UTF-8; UTF-16 and UTF-32 take a `ByteOrder`. Base64 (standard or

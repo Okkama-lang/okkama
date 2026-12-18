@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## An empty separator is refused by `SplitFirst` / `SplitLast` (#1589, 2026-12-18)
+
+The spec proposed it and it stays: `find("")` answers 0, so an empty separator would split before the first character
+with `SplitFirst` and at the end with `SplitLast`, a result nobody asks for on purpose. The constructor throws
+`InvalidArgument.because("separator must not be empty")`, documented in the module header.
+
 ## `ExtremesBy` keeps no result between calls (#1583, 2026-12-18)
 
 Each of `minimum()` and `maximum()` walks the source by itself; calling both walks twice. A cached pair would make one

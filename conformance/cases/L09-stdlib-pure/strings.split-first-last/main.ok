@@ -1,0 +1,37 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "strings/split" take SplitFirst, SplitLast;
+import "error" take InvalidArgument;
+
+main() is int {
+    let c = Checks();
+    let first = SplitFirst(origin: "name=John=Doe", separator: "=");
+    c = c.same_text("first left", first.left(), "name");
+    c = c.same_text("first right", first.right() else "none", "John=Doe");
+    let final_part = SplitLast(origin: "archive.tar.gz", separator: ".");
+    c = c.same_text("last left", final_part.left(), "archive.tar");
+    c = c.same_text("last right", final_part.right() else "none", "gz");
+    let missing = SplitFirst(origin: "path", separator: "?");
+    c = c.same_text("absent: whole left", missing.left(), "path");
+    c = c.same_text("absent: no right", missing.right() else "none", "none");
+    c = c.same_text(
+        "trailing: empty right",
+        SplitLast(origin: "path?", separator: "?").right() else "none",
+        ""
+    );
+    c = c.same_text(
+        "multi-character separator",
+        SplitLast(origin: "А→→Б→→В", separator: "→→").left(),
+        "А→→Б"
+    );
+    let refused = try {
+        SplitFirst(origin: "a", separator: "");
+        "accepted";
+    }
+    catch InvalidArgument.because(reason) {
+        reason;
+    };
+    c = c.same_text("empty separator", refused, "separator must not be empty");
+    c.done();
+}

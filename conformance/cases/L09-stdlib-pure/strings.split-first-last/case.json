@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.strings.split-first-last",
+  "title": "text cut at the first or last separator",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.STRINGS.SPLIT",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - first left\nok 2 - first right\nok 3 - last left\nok 4 - last right\nok 5 - absent: whole left\nok 6 - absent: no right\nok 7 - trailing: empty right\nok 8 - multi-character separator\nok 9 - empty separator\nchecks: 9, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/strings/split.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1589 from the cited contract text",
+    "expected_basis": "strings/split header: the first or last literal occurrence is taken out; without it left is the whole text and right is none; a trailing separator gives a present empty right; an empty separator is InvalidArgument \"separator must not be empty\"."
+  },
+  "status": "mandatory"
+}

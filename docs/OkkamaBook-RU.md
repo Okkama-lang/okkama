@@ -4889,6 +4889,11 @@ RFC 5322 через `bytes()`. `ParsedMail(bytes).message()` читает их �
 `Number("255").byte()` и `Truth("true").bool()`. Пробелы не обрезаются, ведущий
 `+` отвергается; каждый отказ (`InvalidInteger`, …) хранит исходный текст.
 
+`strings/split` режет текст один раз: `SplitFirst(origin: "name=John=Doe",
+separator: "=")` даёт `left()` `"name"` и `right()` `Maybe.some("John=Doe")`,
+`SplitLast` режет по последнему разделителю. Без разделителя `left()` — весь
+текст, а `right()` — none, так что `"path"` и `"path?"` различаются.
+
 `encoding` переводит байты в текст и обратно только явно.
 `Utf8Encoded(origin: text).bytes()` и `Utf8Decoded(origin: bytes).string()`
 работают с UTF-8; UTF-16 и UTF-32 требуют `ByteOrder`. Base64 (стандартный или
