@@ -1,0 +1,27 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "collections/views" take GroupedRuns, GroupedRunsBy;
+
+main() is int {
+    let c = Checks();
+    let sizes = GroupedRuns(origin: [200, 200, 500, 200]).map() -> run {
+        run.size().string();
+    }.join(",");
+    c = c.same_text("runs of equal items", sizes, "2,1,1");
+    let nothing is @int = [];
+    c = c.same_int(
+        "no runs in an empty source",
+        GroupedRuns(origin: nothing).map() -> run {
+            run.size();
+        }.size(),
+        0
+    );
+    let words = GroupedRunsBy(origin: ["ab", "cd", "x", "ef"], key: (word is string) is int {
+        word.length();
+    }).map() -> run {
+        run.join("+");
+    }.join(" ");
+    c = c.same_text("runs by key keep every item", words, "ab+cd x ef");
+    c.done();
+}

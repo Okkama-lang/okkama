@@ -4720,7 +4720,7 @@ and changes its own ends (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 `tail()`, `body()`), and a set answers `membership(x)`. `Sorted(xs)` and
 `SortedBy(origin:, key:)` order stably; `LowerBound`, `UpperBound` and
 `PositionOf` answer `index()`. Views (`Mapped`, `Filtered`, `Taken`,
-`Chunked`, `Windowed`, `Pairwise`, `Reversed`, `Sliced`, …) are lazy and walked with
+`Chunked`, `Windowed`, `Pairwise`, `GroupedRuns`, `GroupedRunsBy`, `Reversed`, `Sliced`, …) are lazy and walked with
 `for`, and `Reduced(…).total()` folds. `SplitWhile(origin:, condition:)` gives
 both sides at once: `prefix()`, the first run that holds, and `remainder()`,
 from the first item that fails, found in one search.

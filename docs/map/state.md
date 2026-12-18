@@ -16,6 +16,15 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1590 — `GroupedRuns` / `GroupedRunsBy` in `collections/views` (2026-12-18; 0.11)
+
+Both are `Iterating<@T>` over one hidden `GroupedRunsCursor<T, K>` (`GroupedRuns` keys by identity). A cursor finds
+its run once (`once let`) with a `loop` over the successor `GroupedRunsScan` and hands the first item of the next run,
+with its key, to the next cursor (`RunItem`), so nothing is read or keyed twice and no chain of runs is kept. Equality
+is the runtime `==` of T or K, as in `Frequencies`. Tests: std test, `t/op/grouped-runs.ok` (21: exact read and key
+counts for keys [1, 1, 2, 2, 3], a fenced and an endless source), OCS `L09.collections.grouped-runs`. 10⁵ items in
+0.01 s for one run, runs of 10 or runs of 1.
+
 ## #1587 — `SplitWhile` in `collections/views` (2026-12-18; 0.11)
 
 `SplitWhile<T>(origin:, condition:)`: `prefix() is @T`, `remainder() is Iterating<T>` (`CursorItems` over the saved
