@@ -7109,6 +7109,22 @@
       }
     },
     {
+      "id": "STD.STRINGS.SPLIT",
+      "title": "std strings/split public contract (SplitFirst, SplitLast)",
+      "family": "Standard library: strings",
+      "spec_refs": [
+        "std/strings/split.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.TEMPLATE.COMPILE",
       "title": "std template/compile public contract (InvalidTemplateLimits, TemplateFailure, TemplateInstruction, TemplateOutputLimitExceeded, TemplateProgram, TextTemplate)",
       "family": "Standard library: template",

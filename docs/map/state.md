@@ -16,6 +16,14 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1589 — `SplitFirst` / `SplitLast` in `strings/split` (2026-12-18; 0.11)
+
+New module `std/strings/split.ok`: `left() is string`, `right() is Maybe<string>`; the position comes from `find` /
+`find_last` once per object (`once let` in a hidden `position()`); an empty separator is `InvalidArgument`
+("separator must not be empty"). `http/target` (origin-form query) and `http/cookie` (pairs) use `SplitFirst`.
+Tests: std tests, `t/op/split-first-last.ok` (14), new query tests in `http/target`, OCS `L09.strings.split-first-last`
+(contract `STD.STRINGS.SPLIT`). Cost equals manual find + slice on 100,000-character texts.
+
 ## #1583 — `ExtremesBy` in `math/aggregate` (2026-12-18; 0.11)
 
 `ExtremesBy<T, K: Comparing<K>>(origin:, key:)`: `minimum()`/`maximum()` give the first item of the least/greatest key.

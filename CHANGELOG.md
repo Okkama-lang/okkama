@@ -73,6 +73,11 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
   `maximum()`: the item itself, which need not be comparable, and the first of equal keys. Each call walks the source
   once and computes every key once; an empty source is an `EmptySequence`. Over 100,000 items it takes 10 ms against
   50 ms for `SortedBy(…).first()` and `.last()`.
+- **Text cut at one separator: `SplitFirst` and `SplitLast` in the new `strings/split` (#1589).**
+  `SplitFirst(origin: "name=John=Doe", separator: "=")` gives `left()` `"name"` and `right()` `Maybe.some("John=Doe")`;
+  `SplitLast(origin: "archive.tar.gz", separator: ".")` gives `"archive.tar"` and `"gz"`. Without the separator `right()`
+  is none, with one at the end it is a present `""`. Nothing else is trimmed or changed, and an empty separator is an
+  `InvalidArgument`. `http/target` and `http/cookie` read their `?` and `=` with it.
 
 - `lower()`, `upper()` and the regex flag `i` follow Unicode 18.0 (it was 17.0). Of the letters that existed before, only
   `ɷ`, `ɼ`, `ꭋ` and `ꭌ` change: they got capitals. `trim()` removes the same characters, and character properties,

@@ -20,6 +20,7 @@ import "http/method" take Method;
 import "url/value" take UrlParts, UrlComponentText, ParsedUrl, InvalidUrl;
 import "url/percent" take UrlComponent;
 import "encoding/single_byte" take AsciiEncoded, UnrepresentableAsciiCharacter;
+import "strings/split" take SplitFirst;
 
 // Which form a target has.
 enum RequestTargetKind = (origin, absolute, authority, asterisk);
@@ -329,20 +330,8 @@ object ParsedRequestTarget {
                 }
                 else {
                     if origin.starts_with("/") {
-                        let mark = origin.find("?") else -1;
-                        let query is Maybe<string> = if mark < 0 {
-                            Maybe<string>.none;
-                        }
-                        else {
-                            Maybe.some(origin.slice(mark + 1, origin.length()));
-                        };
-                        let path = if mark < 0 {
-                            origin;
-                        }
-                        else {
-                            origin.slice(0, mark);
-                        };
-                        OriginTarget(path: path, query: query);
+                        let parts = SplitFirst(origin: origin, separator: "?");
+                        OriginTarget(path: parts.left(), query: parts.right());
                     }
                     else {
                         AbsoluteTarget(ParsedUrl(origin).parts());
@@ -408,4 +397,12 @@ test "origin-form keeps double slash path and explicit query" {
     test.ok(target.kind() == RequestTargetKind.origin && target.path() == "//a/b");
     test.ok(target.query() == Maybe.some("") && target.string() == "//a/b?");
     test.ok(!RequestTargetMethod(method: Method.get, kind: RequestTargetKind.asterisk).valid());
+}
+
+test "origin-form query: missing, empty and with more question marks" {
+    let bare = ParsedRequestTarget(origin: "/a", method: Method.get).target();
+    test.ok(bare.path() == "/a" && bare.query() == Maybe<string>.none && bare.string() == "/a");
+    let repeated = ParsedRequestTarget(origin: "/a?x=1?y=2", method: Method.get).target();
+    test.ok(repeated.path() == "/a" && repeated.query() == Maybe.some("x=1?y=2"));
+    test.is(repeated.string(), "/a?x=1?y=2");
 }

@@ -27619,6 +27619,51 @@
   {
    "aspects": {
     "boundary": {
+     "cases": [
+      "L09.strings.split-first-last"
+     ],
+     "mandatory_cases": [
+      "L09.strings.split-first-last"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [
+      "L09.strings.split-first-last"
+     ],
+     "mandatory_cases": [
+      "L09.strings.split-first-last"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L09.strings.split-first-last"
+     ],
+     "mandatory_cases": [
+      "L09.strings.split-first-last"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.STRINGS.SPLIT",
+   "discrepancies": [],
+   "family": "Standard library: strings",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/strings/split.ok"
+   ],
+   "status": "mandatory",
+   "title": "std strings/split public contract (SplitFirst, SplitLast)"
+  },
+  {
+   "aspects": {
+    "boundary": {
      "cases": [],
      "gap": true,
      "mandatory_cases": [],
@@ -35651,5 +35696,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "391a6f2686137158afebe07363be5ff931f92ca2ee0ca4531e4ef6100033c395"
+ "suite_tree_sha256": "2de1e575b72e3bb8cfec96e3cc769f31f0b2102141b1e523360486d9f13ae285"
 }
