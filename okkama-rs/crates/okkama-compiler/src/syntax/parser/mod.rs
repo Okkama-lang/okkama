@@ -117,6 +117,9 @@ pub(crate) struct Parser<'s> {
     /// While parsing the patterns of a `match` case: `.name` is a case of the
     /// enum the pattern's position expects (#1607). Elsewhere it is an error.
     case_patterns: bool,
+    /// The nesting depth of a `let` initializer's top level (#1605): there an
+    /// `else return|next|last` is left to the `let` as its exit.
+    let_exit: Option<usize>,
     /// Recovering mode (editors): errors go to `errors` and parsing goes on.
     recovering: bool,
     errors: Vec<Diagnostic>,
@@ -149,6 +152,7 @@ impl<'s> Parser<'s> {
             for_source: false,
             confirm_condition: false,
             case_patterns: false,
+            let_exit: None,
             recovering: false,
             errors: Vec::new(),
             damaged: false,
@@ -257,6 +261,7 @@ impl<'s> Parser<'s> {
             self.for_source = false;
             self.confirm_condition = false;
             self.case_patterns = false;
+            self.let_exit = None;
             match self.module_item() {
                 Ok(item) if !self.damaged => items.push(item),
                 Ok(_) => {}

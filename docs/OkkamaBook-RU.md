@@ -1382,6 +1382,26 @@ prices[name] else throw Missing.item(name);
 `Maybe`, он может быть `throw error` или `panic "…"` (#1267): ошибка строится
 только на пути промаха.
 
+<!-- check: body pre="let prices is %string:int = [\"tea\": 3];\nlet seen is Maybe<int> = Maybe.some(1);" -->
+```typescript okkama
+for ["tea", "soup"] -> item {
+    let price = prices[item] else next;
+    price + 1;
+}
+let first = seen else return 1;
+```
+
+`let`, всё значение которого — чтение по индексу или ключу либо `Maybe`, может
+заканчиваться выходом вместо фолбэка: `next`, `last [значение]` или
+`return [значение]` (#1605). Источник вычисляется один раз. Когда значение есть,
+имя получает его, развёрнутое на один слой; когда его нет, выход срабатывает
+как отдельная инструкция, и его значение вычисляется только тогда. Это `match`
+со случаями `Maybe.some(v): v` и `Maybe.none { exit; }`. Выход завершает только
+целый `let`: внутри выражения (`(m else return 0) + 1`), в аргументе
+(`f(m else next)`) или в перепривязке это синтаксическая ошибка, а значение,
+которое не `Maybe` и не такое чтение, отвергается (`` `let … else return`
+needs a Maybe or an index or key read as the whole value, and this is int ``).
+
 ### 11.6 `if` и `match` как выражения
 
 `if` является выражением, когда присутствуют обе ветки; ветки — блоки, и

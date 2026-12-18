@@ -309,7 +309,17 @@ impl Parser<'_> {
             None
         };
         self.consume(TokenKind::Equal, "Expect \"=\" after variable name.")?;
-        let value = self.expression()?;
+        // The initializer's own top level is one level down, in `expression_with_fallback`.
+        let enclosing = self.let_exit.replace(self.depth + 1);
+        let value = self.expression();
+        self.let_exit = enclosing;
+        let value = value?;
+        let exit = if self.check(TokenKind::Else) && self.exit_at(1) {
+            self.advance();
+            Some(Box::new(self.let_exit_statement()?))
+        } else {
+            None
+        };
         if self.check(TokenKind::If) {
             // Unlike an assignment (#1535), the name would have no value when the condition is false.
             return Err(self.error_here(
@@ -317,7 +327,23 @@ impl Parser<'_> {
             ));
         }
         self.consume(TokenKind::Semicolon, "Expect \";\" after let declaration.")?;
-        Ok(StmtKind::Let { name, ty, value, once })
+        Ok(StmtKind::Let { name, ty, value, once, exit })
+    }
+
+    /// After `let x = source else` (#1605): `return [value]`, `next` or `last [value]`, the statement that runs
+    /// when the source has no value.
+    fn let_exit_statement(&mut self) -> PResult<Stmt> {
+        let keyword = self.advance();
+        let value = |parser: &mut Self| -> PResult<Option<Expr>> {
+            if parser.check(TokenKind::Semicolon) || parser.check(TokenKind::If) { Ok(None) } else { parser.expression().map(Some) }
+        };
+        let kind = match keyword.kind {
+            TokenKind::Next => StmtKind::Next { condition: None },
+            TokenKind::Last => StmtKind::Last { value: value(self)?, condition: None },
+            _ => StmtKind::Return { value: value(self)?, condition: None },
+        };
+        let end = self.previous().span;
+        Ok(Stmt { kind, span: keyword.span.to(end) })
     }
 
     /// After `try`: `block catch_clause+`. Shared by the statement and the

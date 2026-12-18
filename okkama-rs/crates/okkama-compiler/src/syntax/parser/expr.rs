@@ -56,6 +56,7 @@ impl Parser<'_> {
             if optional
                 && parser.check(TokenKind::Else)
                 && !matches!(parser.nth(1).kind, TokenKind::LeftBrace | TokenKind::Colon)
+                && !parser.let_exit_follows()
             {
                 parser.advance();
                 let fallback = parser.fallback()?;
@@ -74,14 +75,25 @@ impl Parser<'_> {
         result
     }
 
-    /// A fallback supplies a value; statement exits belong in a match or if (#1458).
+    /// `else return|next|last` at the top level of a `let` initializer (#1605): the `let`'s exit, which the
+    /// expression leaves unread.
+    pub(super) fn let_exit_follows(&self) -> bool {
+        self.let_exit == Some(self.depth) && self.check(TokenKind::Else) && self.exit_at(1)
+    }
+
+    /// `return`, `next` or `last` as a statement at token `offset` from here, not a call or a member of a name
+    /// spelled so (`next()`).
+    pub(super) fn exit_at(&self, offset: usize) -> bool {
+        matches!(self.nth(offset).kind, TokenKind::Next | TokenKind::Last | TokenKind::Return)
+            && !matches!(self.nth(offset + 1).kind, TokenKind::LeftParen | TokenKind::Dot | TokenKind::DoubleColon)
+    }
+
+    /// A fallback supplies a value; statement exits belong in a match or if (#1458), or end a `let` (#1605).
     fn fallback(&mut self) -> PResult<Expr> {
-        if matches!(self.peek_kind(), TokenKind::Next | TokenKind::Last | TokenKind::Return)
-            && !matches!(self.nth(1).kind, TokenKind::LeftParen | TokenKind::Dot | TokenKind::DoubleColon)
-        {
+        if self.exit_at(0) {
             let construct = self.lexeme(self.peek());
             return Err(self.error_here(format!(
-                "After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{construct}\" is a statement. Use \"match\" or \"if\" for control flow."
+                "After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{construct}\" is a statement. An exit ends only a whole let: `let x = source else {construct}…;`; elsewhere use \"match\" or \"if\"."
             )));
         }
         self.value_or_throw()
@@ -598,6 +610,7 @@ impl Parser<'_> {
                 let fallback = if !self.confirm_condition
                     && self.check(TokenKind::Else)
                     && self.nth(1).kind != TokenKind::Colon
+                    && !self.let_exit_follows()
                     && self.eat(TokenKind::Else)
                 {
                     Some(Box::new(self.fallback()?))

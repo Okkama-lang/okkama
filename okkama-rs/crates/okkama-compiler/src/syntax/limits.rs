@@ -293,7 +293,13 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
         }
     };
     match &stmt.kind {
-        StmtKind::Let { value, .. } | StmtKind::Defer { value } => push(Node::Expr(value)),
+        StmtKind::Let { value, exit, .. } => {
+            push(Node::Expr(value));
+            if let Some(exit) = exit {
+                push(Node::Stmt(exit));
+            }
+        }
+        StmtKind::Defer { value } => push(Node::Expr(value)),
         StmtKind::SuccessorAssign { value, condition, .. }
         | StmtKind::FieldBind { value, condition, .. }
         | StmtKind::SelfFieldBind { value, condition, .. } => {

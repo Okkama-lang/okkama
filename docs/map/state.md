@@ -16,6 +16,18 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1605 — let-else exits (2026-12-18; 0.11)
+
+`ast::StmtKind::Let.exit` (a `Return`/`Next`/`Last` statement without condition). The parser opens
+`Parser::let_exit = Some(depth + 1)` around the value of a `let`: at that depth only, `else` followed by
+`next`/`last`/`return` (not by `(`, `.`, `::`) is left to the `let` (`let_exit_follows`, also in the index postfix),
+and `let_exit_statement` reads it; anywhere else `fallback()` refuses it with a message pointing at the whole-`let`
+form. Analysis: `variants.rs` `Fallback::{Value, Exit}`; an exit is checked as the standalone statement and becomes a
+`Never` block in the `none` arm of `optional_fallback`, or the miss arm of `index()` for an index or key read. Nothing
+reaches lowering: IR of `let n = m else next;` equals the explicit match. Tests: parser (statements and the updated
+expression refusals), analysis, `t/op/let-exit.ok` (22, 4 configs), OCS `CTRL.LET-EXIT` (`L03.let.exit` + four
+negatives with controls). Docs: Book 11.5, Bible 7.5 and grammar (EN/RU), agents 5 and grammar.
+
 ## #1607 — `.case` in match patterns (2026-12-18; 0.11, phase 1)
 
 `ast::ExprKind::ImpliedCase(Name)`, parsed only while `Parser::case_patterns` is set (the patterns of a match case,

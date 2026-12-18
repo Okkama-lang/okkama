@@ -2852,6 +2852,71 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.let.exit"
+     ],
+     "mandatory_cases": [
+      "L03.let.exit"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.let.exit"
+     ],
+     "mandatory_cases": [
+      "L03.let.exit"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.let.exit-nested-rejected",
+      "L03.let.exit-not-maybe-rejected",
+      "L03.let.exit-outside-loop-rejected",
+      "L03.let.exit-return-type-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.let.exit-nested-rejected",
+      "L03.let.exit-not-maybe-rejected",
+      "L03.let.exit-outside-loop-rejected",
+      "L03.let.exit-return-type-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.let.exit",
+      "L03.let.exit-nested-rejected.control",
+      "L03.let.exit-not-maybe-rejected.control",
+      "L03.let.exit-outside-loop-rejected.control",
+      "L03.let.exit-return-type-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.let.exit",
+      "L03.let.exit-nested-rejected.control",
+      "L03.let.exit-not-maybe-rejected.control",
+      "L03.let.exit-outside-loop-rejected.control",
+      "L03.let.exit-return-type-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.LET-EXIT",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "`let name = source else next|last|return` binds the value of a Maybe or of an index or key read; when it is absent the exit runs as the standalone statement"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.loop.value-and-tail"
      ],
      "mandatory_cases": [
@@ -35833,5 +35898,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "f5531715471fde3e1d52bcf965df408a0e727d42cb85314280a0992a83eec568"
+ "suite_tree_sha256": "df1bc769ce782b1b6cb264b9db85aa94a04189f4986500483f3c11f8c01349ee"
 }

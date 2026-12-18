@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.let.exit",
+  "title": "let.exit",
+  "purpose": "Observe `let … else` exits: return with a value computed only when absent, next and last in loops, a missing key and an index read, a key holding none bound one layer unwrapped, a present zero, the source evaluated once.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.LET-EXIT",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "find 2\n21\nfind -2\nfallback\n-1\nfind 1\ngot 10\nfind -1\nfind 3\ngot 30\nfind 4\ntook 40\nfind -4\ntea 10\nheld 0\nzero 0\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for let-else exits (#1605)",
+    "expected_basis": "language.md 5 and Bible 7.5: the binding is the match `case Maybe.some(v): v; case Maybe.none: exit;`; the exit is the standalone statement."
+  },
+  "status": "mandatory"
+}
