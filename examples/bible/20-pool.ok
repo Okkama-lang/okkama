@@ -48,7 +48,7 @@ object Job {
 async main() is int {
     let pool = Pool(2);
     let go = Event();
-    let jobs is @Future<int> = [1, 2, 3, 4].map() -> id { spawn Job(pool: pool, go: go, id: id).run(); };
+    let jobs is @Future<int> = [1, 2, 3, 4].map() -> id { spawn Job(:pool, :go, :id).run(); };
     Stdout().writeln("main: four jobs started");
     go.set();
     let all is AllFutures<int> = AllFutures(origins: jobs);

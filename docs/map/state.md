@@ -6,6 +6,19 @@
 GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). #1546 (regexes)
 is in.
 
+## Syntax sugar for 0.12 (owner, 2026-12-18; 0.11)
+
+The accepted `enhancement` tickets were sorted by cost. In v0.11 now: #1567, #1576, #1566 and #1574 (easy, in that order),
+then #1569 (medium). #1572 carries `question`: the owner is unsure it is worth it. #1568 and #1571 are too large before the
+freeze of 2026-12-27; #1570 has no syntax yet.
+
+## #1567 — shorthand named arguments `:name` (2026-12-18; 0.11)
+
+`Argument.shorthand` marks `:name`, which the parser expands into `name: name` (label and value share the identifier's
+span), so analysis, lowering and codegen see the long form. fmt prints `:name` back; `ide::rename_edit` writes the
+label out when a renamed local is a shorthand (`name: new`). Tests: t/op/call-shorthand.ok, parser, fmt and ide tests;
+Bible 13.2 and grammar, `docs/agents/language.md`.
+
 ## Early micro A/B for 0.12.0 (2026-12-18)
 
 v0.10.0 (Rust 1.97.1) against develop ff0492e7d (Rust 1.100.1), A1 B1 B2 A2, 68 cells: geomean −1.2% over the 26 fully

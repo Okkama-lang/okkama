@@ -267,6 +267,22 @@ impl Inspection {
     }
 }
 
+/// The edit that renames the occurrence of a local at `span` to `new` (#1567). An occurrence written as the
+/// shorthand argument `:name` is both the label and the value, so renaming the local keeps the label and writes
+/// the named argument out: `Customer(:name)` becomes `Customer(name: new)`. Only a call argument has a colon
+/// right after its `(` or `,`.
+pub fn rename_edit(text: &str, span: Span, new: &str) -> (Span, String) {
+    let start = span.start as usize;
+    let before = text.get(..start).unwrap_or_default();
+    if let Some(head) = before.strip_suffix(':')
+        && head.trim_end().ends_with(['(', ','])
+    {
+        let label = text.get(start..span.end as usize).unwrap_or_default();
+        return (Span::new(span.start - 1, span.end), format!("{label}: {new}"));
+    }
+    (span, new.to_string())
+}
+
 /// Единица столбца позиции LSP (`positionEncoding`, #48): UTF-16 — значение
 /// по умолчанию протокола, UTF-8 и UTF-32 — по согласию клиента.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]

@@ -696,7 +696,7 @@ impl Parser<'_> {
                     kind: ExprKind::Get { object: Box::new(test()), name: Name { text: name.into(), span: start } },
                     span: start,
                 }),
-                args: args.into_iter().map(|value| Argument { name: None, span: value.span, value }).collect(),
+                args: args.into_iter().map(|value| Argument { name: None, span: value.span, value, shorthand: false }).collect(),
             },
             span,
         };
@@ -785,6 +785,9 @@ impl Parser<'_> {
                 "Constructor projections have been removed; use Type(args).method().",
             ));
         }
+        if self.check(TokenKind::Colon) {
+            return self.shorthand_argument();
+        }
         if self.check_name() && self.check_next(TokenKind::Colon) {
             let token = self.advance();
             let name = self.name_of(&token);
@@ -794,6 +797,7 @@ impl Parser<'_> {
                 span: name.span.to(value.span),
                 name: Some(name),
                 value,
+                shorthand: false,
             });
         }
         let value = self.expression()?;
@@ -801,6 +805,41 @@ impl Parser<'_> {
             span: value.span,
             name: None,
             value,
+            shorthand: false,
+        })
+    }
+
+    /// `:name`, the shorthand of the named argument `name: name` (#1567), as the shorthand constructor
+    /// declaration `Customer(:id)` names its fields. It is one plain name: anything else after the colon
+    /// asks for the long form.
+    fn shorthand_argument(&mut self) -> PResult<Argument> {
+        let colon = self.advance();
+        if !self.check_name() {
+            return Err(self.error_here(
+                "Expect a name after \":\": a shorthand argument is one name, \":name\" for \"name: name\".",
+            ));
+        }
+        if self.peek().span.start != colon.span.end {
+            return Err(self.error_here(
+                "A shorthand argument is written \":name\", with no space after the colon.",
+            ));
+        }
+        let token = self.advance();
+        let name = self.name_of(&token);
+        if !self.check(TokenKind::Comma) && !self.check(TokenKind::RightParen) {
+            let text = name.text.clone();
+            return Err(self.error_here(format!(
+                "A shorthand argument is one name; write the named argument \"{text}: expression\" for anything else."
+            )));
+        }
+        Ok(Argument {
+            span: colon.span.to(name.span),
+            value: Expr {
+                span: name.span,
+                kind: ExprKind::Name(name.clone()),
+            },
+            name: Some(name),
+            shorthand: true,
         })
     }
 

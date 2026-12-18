@@ -1,0 +1,119 @@
+module t v1.0.0;
+
+// t/op: shorthand named arguments `:name` (#1567). `:name` is the named argument `name: name`
+// wherever that one is legal: constructors (shorthand and full), actions, overloads, defaults,
+// mixed with long named arguments, in any order; the name resolves as the long form's value does.
+import "tap" take Tap;
+
+object Article {
+    has id is int;
+    has title is string;
+    has published is bool = false;
+
+    Article(:id, :title, :published);
+
+    // Fields by their plain names: only the change stands out.
+    publish() is Article {
+        Article(:id, :title, published: true);
+    }
+
+    // A parameter shadows the field of the same name, as in `title: title`.
+    renamed(title is string) is Article {
+        Article(:id, :title, :published);
+    }
+
+    show() is string {
+        id.string() + " " + title + " " + published.string();
+    }
+}
+
+object Point {
+    has x is int;
+    has y is int;
+
+    // A full constructor takes shorthand arguments as well.
+    Point(x is int, y is int) {
+        self.x = x;
+        self.y = y;
+    }
+
+    show() is string {
+        x.string() + "," + y.string();
+    }
+}
+
+object Mailer {
+    has sent is int = 0;
+
+    Mailer(:sent);
+
+    send(recipient is string, subject is string, body is string = "-") is string {
+        recipient + "/" + subject + "/" + body;
+    }
+
+    // Overloads are chosen on the expanded arguments.
+    describe(value is int) is string {
+        "int " + value.string();
+    }
+
+    describe(value is string) is string {
+        "string " + value;
+    }
+}
+
+object Log {
+    has items is @string;
+
+    Log(:items);
+
+    add(item is string) is Log {
+        Log(items: items + [item]);
+    }
+
+    size() is int {
+        items.size();
+    }
+}
+
+main() is int {
+    let t = Tap(12);
+    let id = 7;
+    let title = "hello";
+    let published = false;
+    t = t.is(Article(:id, :title, :published).show(), "7 hello false", "a shorthand constructor");
+    t = t.is(Article(:title, :published, :id).show(), "7 hello false", "in any order");
+    t = t.is(Article(:id, :title).show(), "7 hello false", "a defaulted field left out");
+    t = t.is(
+        Article(:id, title: title + "!").show(),
+        "7 hello! false",
+        "mixed with a long named argument"
+    );
+    let article = Article(:id, :title);
+    t = t.is(article.publish().show(), "7 hello true", "fields by their names");
+    t = t.is(article.renamed("new").show(), "7 new false", "a parameter shadows a field");
+    let x = 3;
+    let y = 4;
+    t = t.is(Point(:y, :x).show(), "3,4", "a full constructor");
+    let recipient = "bob";
+    let subject = "hi";
+    let mailer = Mailer();
+    t = t.is(mailer.send(:recipient, :subject), "bob/hi/-", "an action with a default");
+    t = t.is(
+        mailer.send(
+            :subject,
+            :recipient,
+            body: "text",
+        ),
+        "bob/hi/text",
+        "multiline, with a trailing comma"
+    );
+    let value = 5;
+    t = t.is(mailer.describe(:value), "int 5", "overload on int");
+    {
+        let value = "five";
+        t = t.is(mailer.describe(:value), "string five", "an inner local shadows");
+    }
+    let items = ["a"];
+    t = t.is(Log(:items).add("b").size(), 2, "an array argument");
+    t.done();
+}

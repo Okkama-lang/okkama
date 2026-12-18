@@ -167,12 +167,15 @@ pub enum Literal {
     Bool(bool),
 }
 
-/// A call argument: positional `expr` or named `name: expr`.
+/// A call argument: positional `expr`, named `name: expr`, or the shorthand `:name` (#1567). The parser
+/// expands the shorthand into the named argument `name: name`, whose label and value share the span of the
+/// identifier; `shorthand` only tells the formatter and the editor how it was written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
     pub name: Option<Name>,
     pub value: Expr,
     pub span: Span,
+    pub shorthand: bool,
 }
 
 /// `key: value` in a map literal.
