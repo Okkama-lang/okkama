@@ -16,6 +16,16 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1611 — nested implied-case completion (2026-12-19; 0.11)
+
+`ide/complete.rs`: `Context::NestedCase { brace, path }` comes from `nested_case_path`, which walks back from `(.` or
+`, .` over each enclosing `.case(` / `Enum.case(` (counting commas for the field index) to the case's pattern list
+(`implied_case_match`, only with no paren left open on the line). The completer infers the subject's type and goes down
+the path with `payload_type`: `Maybe` is built in (`some`, field 0 = its argument); other enums use the index keys
+`payload:Enum.case` (field types written with the enum's parameters) and `params:Enum` (`ide/index.rs`), substituted
+textually with the key's type arguments (`type_args`, `substitute`). Test: `nested_implied_cases_complete_from_the_
+payload_field` (direct, qualified, second field, after a sibling pattern, `Maybe<Maybe<D>>`, `Slot<D>`).
+
 ## #1580 — regex cases in match (2026-12-18; 0.11)
 
 Lexer: `m/` and `m{` right after `case` lex as a regex (`scan_token`). Parser: `case_pattern` takes a `Regex` token as

@@ -1414,3 +1414,37 @@ fn implied_cases_complete_from_the_match_subject() {
     let second = text.replace("case D.north: 1;", "case D.north, .");
     assert_eq!(labels(&second, "D.north, ."), ["north", "south"]);
 }
+
+/// #1611: after `(.` or `, .` in a payload pattern, the cases of the enum that payload field expects, after
+/// generic substitution, at any depth.
+#[test]
+fn nested_implied_cases_complete_from_the_payload_field() {
+    let text = "module app v1.0.0;\n\nenum D = (north, south);\nenum Payment = (cash(amount is int), card(number is string));\nenum Event = (received(payment is Payment), moved(from is D, to is Payment));\nenum Slot<T> = (empty, full(item is T));\n\nmain() is int {\n    let e = Event.moved(D.north, Payment.cash(1));\n    let m = Maybe.some(Maybe.some(D.south));\n    let s = Slot.full(D.north);\n    let _x = match e {\n        case _: 1;\n    };\n    let _y = match m {\n        case _: 1;\n    };\n    let _z = match s {\n        case _: 1;\n    };\n    0;\n}\n";
+    let inspection = inspect(text);
+    let labels = |edited: &str, marker: &str| {
+        let offset = (edited.find(marker).unwrap() + marker.len()) as u32;
+        let mut found: Vec<String> = inspection.complete(text, edited, offset).into_iter().map(|c| c.label).collect();
+        found.sort();
+        found
+    };
+    let in_e = |pattern: &str| text.replacen("        case _: 1;\n", &format!("        case {pattern}\n        case _: 1;\n"), 1);
+    assert_eq!(labels(&in_e(".received(."), ".received(."), ["card", "cash"]);
+    assert_eq!(labels(&in_e("Event.received(."), "Event.received(."), ["card", "cash"]);
+    assert_eq!(labels(&in_e(".moved(."), ".moved(."), ["north", "south"]);
+    assert_eq!(labels(&in_e(".moved(.north, ."), ".moved(.north, ."), ["card", "cash"]);
+    assert_eq!(labels(&in_e(".moved(D.north, Payment.cash(1)), .received(."), "), .received(."), ["card", "cash"]);
+    let in_m = |pattern: &str| {
+        let at = text.find("match m {\n").unwrap() + "match m {\n".len();
+        format!("{}        case {pattern}\n{}", &text[..at], &text[at..])
+    };
+    assert_eq!(labels(&in_m(".some(."), ".some(."), ["none", "some"]);
+    assert_eq!(labels(&in_m(".some(.some(."), ".some(.some(."), ["north", "south"]);
+    let in_s = |pattern: &str| {
+        let at = text.find("match s {\n").unwrap() + "match s {\n".len();
+        format!("{}        case {pattern}\n{}", &text[..at], &text[at..])
+    };
+    assert_eq!(labels(&in_s(".full(."), ".full(."), ["north", "south"]);
+    // An ordinary call inside an expression is not a pattern.
+    let call = text.replace("    0;\n}", "    let _w = D.north;\n    let _v = Maybe.some(.\n    0;\n}");
+    assert!(!labels(&call, "Maybe.some(.").contains(&"north".to_string()));
+}

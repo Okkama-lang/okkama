@@ -499,6 +499,37 @@ impl<'r, 'a> Builder<'r, 'a> {
                     })
                     .collect();
                 self.members.insert(format!("static:{name}"), cases);
+                // #1611: the payload fields of each case, their types written with the enum's parameters, and those
+                // parameters, so a nested `(.` completes the cases of the field's enum.
+                let info = info.clone();
+                let params = info
+                    .params
+                    .iter()
+                    .map(|param| self.ty(&Ty::Param(*param)))
+                    .map(|param| Completion {
+                        label: param.clone(),
+                        kind: CompletionKind::Enum,
+                        detail: String::new(),
+                        documentation: String::new(),
+                        insert: param,
+                        snippet: false,
+                    })
+                    .collect();
+                self.members.insert(format!("params:{name}"), params);
+                for (case, payload) in info.cases.iter().zip(&info.payloads) {
+                    let fields = payload
+                        .iter()
+                        .map(|(field, ty)| Completion {
+                            label: field.clone(),
+                            kind: CompletionKind::Field,
+                            detail: self.ty(ty),
+                            documentation: String::new(),
+                            insert: field.clone(),
+                            snippet: false,
+                        })
+                        .collect();
+                    self.members.insert(format!("payload:{name}.{case}"), fields);
+                }
             }
         }
         for (alias, namespace) in &module.namespaces {
