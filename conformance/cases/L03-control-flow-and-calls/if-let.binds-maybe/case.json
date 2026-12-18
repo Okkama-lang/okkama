@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.if-let.binds-maybe",
+  "title": "if-let.binds-maybe",
+  "purpose": "Observe if let over a Maybe: the source evaluated once, some runs the block with the value, none runs the else or nothing, else if let chains, present false/0/\"\" enter, one layer unwrapped, the name may shadow the source, last and return leave from the blocks.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.IF-LET",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "find 3\nsome 30\nfind -1\nfind -2\nelse\nfind -3\nfind 4\nb 40\nflag false\nzero 0\nempty []\ninner -1\nshadow 6\nfind 2\nloop 20\nfind -1\nfind -1\nfind 6\nfirst 60\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for `if let` (#1604, accepted design 2026-12-18)",
+    "expected_basis": "language.md 5 and Bible 7.3: if let is the match with the cases Maybe.some(name) and Maybe.none; each find call prints once; the value has type T with one layer removed."
+  },
+  "status": "mandatory"
+}

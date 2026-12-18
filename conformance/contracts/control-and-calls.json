@@ -40,6 +40,24 @@
       "family": "Control flow and calls"
     },
     {
+      "id": "CTRL.IF-LET",
+      "title": "if let binds the value of a Maybe in its block; the source is evaluated once; none takes the else",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
       "id": "CTRL.MATCH",
       "title": "match compares cases with strict equality; multi-value cases; else branch",
       "scope": "language",

@@ -4,7 +4,7 @@ use super::{PResult, Parser};
 use crate::source::Span;
 use crate::syntax::ast::{
     Block, CatchClause, ConfirmFallback, ElseBranch, Expr, ExprKind, ForBinding, IfStmt,
-    MatchBody, MatchCase, Stmt, StmtKind, TryBody,
+    MatchBody, MatchCase, Name, Stmt, StmtKind, TryBody,
 };
 use crate::syntax::token::TokenKind;
 
@@ -438,12 +438,16 @@ impl Parser<'_> {
     /// expression it is.
     fn if_statement_or_compact(&mut self, start: Span) -> PResult<Result<IfStmt, Expr>> {
         self.nested(|parser| {
+            let binding = parser.if_binding()?;
             let condition = parser.expression()?;
             parser.expect_if_body()?;
             if parser.check(TokenKind::Colon) {
+                if binding.is_some() {
+                    return Err(parser.error_here("`if let` takes a block: `if let name = value { … }`."));
+                }
                 return parser.compact_if(start, condition).map(Err);
             }
-            parser.finish_if_statement(start, condition).map(Ok)
+            parser.finish_if_statement(start, binding, condition).map(Ok)
         })
     }
 
@@ -451,12 +455,26 @@ impl Parser<'_> {
     /// chains recurse, so each link counts against the nesting limit.
     fn if_statement(&mut self, start: Span) -> PResult<IfStmt> {
         self.nested(|parser| {
+            let binding = parser.if_binding()?;
             let condition = parser.expression()?;
-            parser.finish_if_statement(start, condition)
+            parser.finish_if_statement(start, binding, condition)
         })
     }
 
-    fn finish_if_statement(&mut self, start: Span, condition: Expr) -> PResult<IfStmt> {
+    /// `let name =` after `if` (#1604): the conditional binding of a `Maybe`.
+    fn if_binding(&mut self) -> PResult<Option<Name>> {
+        if !self.eat(TokenKind::Let) {
+            return Ok(None);
+        }
+        let name = self.consume_binding_name("Expect a name after \"if let\".")?;
+        if self.check(TokenKind::Is) {
+            return Err(self.error_here("`if let` takes no type: the name gets the type of the Maybe's value."));
+        }
+        self.consume(TokenKind::Equal, "Expect \"=\" after the name of `if let`.")?;
+        Ok(Some(name))
+    }
+
+    fn finish_if_statement(&mut self, start: Span, binding: Option<Name>, condition: Expr) -> PResult<IfStmt> {
         let then_block = self.block()?;
         let mut else_branch = None;
         if self.eat(TokenKind::Else) {
@@ -473,7 +491,7 @@ impl Parser<'_> {
             Some(ElseBranch::Block(block)) => block.span,
             Some(ElseBranch::If(nested)) => nested.span,
         };
-        Ok(IfStmt { condition, then_block, else_branch, span: start.to(end) })
+        Ok(IfStmt { binding, condition, then_block, else_branch, span: start.to(end) })
     }
 
     /// After `match`: `expr "{" ("case" patterns ("if" expr)? body | "else" body)* "}"`, where a body is a block

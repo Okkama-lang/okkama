@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+main() is int {
+    let count is Maybe<int> = Maybe.some(3);
+    if let n = count {
+        let _m = n;
+    }
+    0;
+}

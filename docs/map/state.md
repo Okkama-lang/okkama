@@ -16,6 +16,16 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1604 — `if let` (2026-12-18; 0.11)
+
+`ast::IfStmt.binding` (the name); the parser takes `if let NAME =` before the condition of a statement `if` and of each
+`else if`, and refuses the compact form, a type and expression position. `Checker::if_let` (analysis/check/variants.rs)
+checks the source once, requires `Maybe` (EnumId 0) and builds a `MatchBody` with `Maybe.some(name)` → the block and
+`Maybe.none` → the else (an `else if` wrapped in a block, or empty) for `variant_match`; nothing reaches lowering. `if`
+over a `Maybe` gets a hint (analysis/check/regex.rs `condition`). Tests: parser, analysis, IDE hover, std_paths (`std`
+reserved), `t/op/if-let.ok` (24), OCS contract `CTRL.IF-LET` with `L03.if-let.*` (one run, four negatives with
+controls). IR of if-let and the equivalent match: identical before and after passes. Bible example 25-after uses it.
+
 ## #1590 — `GroupedRuns` / `GroupedRunsBy` in `collections/views` (2026-12-18; 0.11)
 
 Both are `Iterating<@T>` over one hidden `GroupedRunsCursor<T, K>` (`GroupedRuns` keys by identity). A cursor finds

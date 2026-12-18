@@ -84,6 +84,32 @@ fn statement_errors() {
     }
 }
 
+/// #1604: `if let name = source` binds the value of a `Maybe`; a block form statement only.
+#[test]
+fn if_let_binds_a_name_before_the_source() {
+    assert_eq!(
+        body_sexpr("if let text = ticket.line() { text; }"),
+        "(IfStatement binding=text condition=(call (. ticket line)) then={text} else=_)"
+    );
+    assert_eq!(
+        body_sexpr("if let a = f() { a; } else if let b = g() { b; } else if ready { 0; } else { 1; }"),
+        "(IfStatement binding=a condition=(call f) then={a} else=(IfStatement binding=b condition=(call g) then={b} else=(IfStatement condition=ready then={0} else={1})))"
+    );
+    for (body, expected) in [
+        ("if let x = m: 1 else: 2;", "`if let` takes a block: `if let name = value { … }`."),
+        ("if let x is int = m { }", "`if let` takes no type: the name gets the type of the Maybe's value."),
+        ("if let x m { }", "Expect \"=\" after the name of `if let`."),
+        ("if let = m { }", "Expect a name after \"if let\"."),
+        ("let v = if let x = m { x; } else { 0; };", "`if let` is a statement, not a value; for a value, match the Maybe or write `maybe else default`."),
+    ] {
+        assert_rejects(&wrap(body), expected);
+    }
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    if let text = ticket.line() {\n        out.writeln(text);\n    }\n    else if let other = backup() {\n        out.writeln(other);\n    }\n    else {\n        out.writeln(\"none\");\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("if-let.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+}
+
 #[test]
 fn if_statements_chain_else_if() {
     assert_eq!(

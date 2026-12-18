@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.if-let.name-after-block-rejected.control",
+  "title": "positive control of L03.if-let.name-after-block-rejected",
+  "purpose": "The fixture of L03.if-let.name-after-block-rejected with its one offending expression repaired (`let _after = found;` in place of `let _after = n;`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.IF-LET",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1604 as the positive control of L03.if-let.name-after-block-rejected",
+    "expected_basis": "The program of L03.if-let.name-after-block-rejected with `let _after = found;` in place of `let _after = n;`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

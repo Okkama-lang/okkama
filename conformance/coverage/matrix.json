@@ -2787,6 +2787,71 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.if-let.binds-maybe"
+     ],
+     "mandatory_cases": [
+      "L03.if-let.binds-maybe"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.if-let.binds-maybe"
+     ],
+     "mandatory_cases": [
+      "L03.if-let.binds-maybe"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.if-let.compact-rejected",
+      "L03.if-let.maybe-condition-rejected",
+      "L03.if-let.name-after-block-rejected",
+      "L03.if-let.not-a-maybe-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.if-let.compact-rejected",
+      "L03.if-let.maybe-condition-rejected",
+      "L03.if-let.name-after-block-rejected",
+      "L03.if-let.not-a-maybe-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.if-let.binds-maybe",
+      "L03.if-let.compact-rejected.control",
+      "L03.if-let.maybe-condition-rejected.control",
+      "L03.if-let.name-after-block-rejected.control",
+      "L03.if-let.not-a-maybe-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.if-let.binds-maybe",
+      "L03.if-let.compact-rejected.control",
+      "L03.if-let.maybe-condition-rejected.control",
+      "L03.if-let.name-after-block-rejected.control",
+      "L03.if-let.not-a-maybe-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.IF-LET",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "if let binds the value of a Maybe in its block; the source is evaluated once; none takes the else"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.loop.value-and-tail"
      ],
      "mandatory_cases": [
@@ -35703,5 +35768,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "f0c3ab8a4186d416f0cb7711cda82c93e5b7715f452664e4ce8255f3fca6a324"
+ "suite_tree_sha256": "9e7bfa6be9703255627da61f65c4320cf621e3cf2e3c6ee9f3a411f275b07000"
 }

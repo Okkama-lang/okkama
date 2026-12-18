@@ -332,6 +332,17 @@ impl Checker<'_, '_> {
             if self.regex_condition(expr, &Self::ty_of(&value), what) {
                 return (Self::poisoned(expr.span), Vec::new());
             }
+            // #1604: a Maybe is not a condition; `if let` tests it and names the value.
+            let ty = Self::ty_of(&value).taken();
+            if what == "If condition" && matches!(ty, Ty::Variant(EnumId(0), _)) {
+                let source = self.source_or(expr.span, "value");
+                let found = self.type_name(&ty);
+                self.error(
+                    expr.span,
+                    format!("{what} must be bool, got {found}. To run the block when it holds a value, and name the value, write: if let value = {source} {{ … }}"),
+                );
+                return (Self::poisoned(expr.span), Vec::new());
+            }
             self.expect(&value, &Ty::Bool, expr.span, what);
             return (value, Vec::new());
         };

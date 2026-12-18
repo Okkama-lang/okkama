@@ -10,6 +10,12 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **`if let` binds the value of a `Maybe` (#1604).** `if let text = ticket.line() { out.writeln(text); }` runs the block
+  when the source holds a value, with the value bound to `text`; `else` takes `none`, and `else if let` chains. The
+  source is evaluated once, exactly one layer is unwrapped (`Maybe<Maybe<int>>` gives a `Maybe<int>`), present `false`,
+  `0` and `""` enter the block, and the name lives in the block only. It is the `match` with the cases `Maybe.some` and
+  `Maybe.none`, with the same IR. A source that is not a `Maybe` is an error; an ordinary `if` over a `Maybe` is still an
+  error, now pointing at `if let`. A statement with a block only: no compact form, no type, no value.
 - **Guarded elements and entries in collection literals (#1569).** `["build", "--release" if release]` has
   `"--release"` only when `release` holds, and `["Accept": json, "Authorization": token if signed]` has the second
   entry only when `signed` does. The guard runs first; a skipped part is not evaluated at all, neither key nor value nor

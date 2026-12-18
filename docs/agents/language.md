@@ -1256,6 +1256,37 @@ every branch; `else if` chains work everywhere. The compact form
 `if c: a else: b` has one expression per branch and does not mix with
 blocks.
 
+**`if let name = source { … } else { … }`** (#1604) is the statement form of
+`match source { case Maybe.some(name) { … } case Maybe.none { … } }`: the
+source must be a `Maybe<T>` and is evaluated once; the block sees `name` of
+type `T` (one layer unwrapped); the optional `else` (or `else if [let]`) takes
+`none`. The name is visible only in the block. No compact form, no type, no
+value: `` `if let` is a statement, not a value ``. An ordinary `if` over a
+`Maybe` is an error that suggests `if let`.
+
+```typescript okkama,run
+module binding;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let names is @Maybe<string> = [Maybe.some("ada"), Maybe.none, Maybe.some("")];
+    for names -> found {
+        if let name = found {
+            Stdout().writeln("[", name, "]");
+        } else {
+            Stdout().writeln("nobody");
+        }
+    }
+    0;
+}
+```
+```output
+[ada]
+nobody
+[]
+```
+
 **`match`** compares the subject with each case by `==`, or takes a variant
 apart with patterns (3.6; a `catch` pattern is one level deep; no ranges). There is no fall-through. `case a, b`
 lists values; `case _` or `else { … }` takes the rest; `case p: value;` is a
@@ -1831,7 +1862,8 @@ statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
             | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
             | "^" name "=" expression [ "if" expression ] ";"          (* successors only *)
             | "for" [ "await" ] expression "->" NAME block
-            | "loop" block | if | match | try | block
+            | "loop" block | if | "if" "let" NAME "=" expression block [ "else" ( if | block ) ]
+            | match | try | block
             | ( "next" | "last" [ expression ] | "return" [ expression ]
               | "throw" [ expression ] ) [ "if" expression ] ";"
             | "defer" expression ";"

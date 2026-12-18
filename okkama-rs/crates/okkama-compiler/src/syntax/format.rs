@@ -1426,6 +1426,11 @@ impl<'s> Printer<'s> {
 
     fn if_stmt(&mut self, found: &IfStmt) {
         self.word("if ");
+        if let Some(name) = &found.binding {
+            self.word("let ");
+            self.word(&name.text);
+            self.word(" = ");
+        }
         self.expr(&found.condition);
         self.word(" ");
         self.header_block(&found.then_block);

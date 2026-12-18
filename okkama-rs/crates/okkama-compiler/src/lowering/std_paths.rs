@@ -344,6 +344,9 @@ impl Rewrite {
 
     fn if_stmt(&mut self, stmt: &mut ast::IfStmt) {
         self.expr(&mut stmt.condition, false);
+        if let Some(name) = &stmt.binding {
+            self.binding(name);
+        }
         self.block(&mut stmt.then_block);
         match &mut stmt.else_branch {
             Some(ast::ElseBranch::Block(block)) => self.block(block),
@@ -604,6 +607,7 @@ mod tests {
     fn reserved_word_and_module_only_paths_are_errors() {
         for (body, message) in [
             ("main() is int { let std = 1; 0; }", "\"std\" is reserved"),
+            ("main() is int { if let std = m { } 0; }", "\"std\" is reserved"),
             ("main() is int { let m = std.io.stdout; 0; }", "names a module, not a declaration"),
             ("main() is int { let m = std; 0; }", "\"std\" is not a value"),
             ("main() is int { std.Stdout(); 0; }", "names a module before the declaration"),

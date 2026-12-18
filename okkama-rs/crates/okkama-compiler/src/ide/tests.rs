@@ -297,6 +297,18 @@ fn locals_hover_with_their_type_and_lead_to_their_binding() {
     );
 }
 
+/// #1604: the name of `if let` is a local of the payload type, defined at the name, renamed in its block.
+#[test]
+fn an_if_let_name_hovers_with_the_payload_type() {
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let found is Maybe<string> = Maybe.some(\"a\");\n    if let word = found {\n        let _n = word.length();\n    }\n    0;\n}\n";
+    let inspection = inspect(text);
+    let symbol = at(&inspection, text, "word.length", 0, 1);
+    assert!(symbol.hover.contains("string"), "{}", symbol.hover);
+    assert!(symbol.local);
+    let definition = symbol.definition.as_ref().unwrap();
+    assert_eq!(definition.range.start, Position { line: 4, character: 11 });
+}
+
 #[test]
 fn methods_of_imported_objects_show_signature_and_doc() {
     let inspection = inspect(MAIN);
