@@ -6,7 +6,29 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
-Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
+## [0.12.0] — 2026-12-19
+
+The third stable line, made of what the development line 0.11 added to 0.10. It is mostly the language: code says
+what it means in fewer words. `match` takes arrays apart (`case ["assets", file...]`), tests intervals
+(`case 200..300`) and regexes (`case m{^/users/(?<id>\d+)$}`); `value in collection` asks a collection; `xs[+]`
+reduces and `xs[0, #]` selects; `$` is the current element of `filter` and `map`; a `for` takes a guard; `qw/GET
+HEAD/` is a word list; `f(:name)` passes a variable by its name; `if let` and `let … else` handle absence; an action
+can forward to a field with `uses`. Regexes are part of the language and are checked by the compiler, and they run 10
+to 700 times faster. Every change is pinned in the conformance suite and in the t/ suite, including twelve programs
+where the new features work together.
+
+**What to check when you upgrade from 0.10:**
+
+- A standalone `_` no longer names a variable or a parameter; use a name (#1570).
+- `qw/` and `qw{` always start a word list, and `m/`, `m{` right after `case` start a regex: a name `qw` or `m`
+  that divides needs a space, `qw / 2` (#1566, #1580).
+- `Regex("a|ab")` takes its alternatives in order, as Perl does, and finds `a` in `ab`; put the longer one first to
+  prefer it (#1546).
+- A `reduce` block that changes the type of its accumulator is an error, and an overload called with the accumulator
+  is chosen by the accumulator's own type (#1555). A constructor that refuses a call no longer supplies type arguments
+  to another one (#1556).
+- `.spb` files of SPB 20 are refused by version: recompile them (#1569).
+- `lower()`, `upper()` and the regex flag `i` follow Unicode 18.0. Building from source needs Rust 1.100 (#1172).
 
 ### Language
 
@@ -11538,7 +11560,12 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/Okkama-lang/okkama/compare/v0.10.0...v0.12.0
+[0.10.0]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...v0.10.0
+[0.8.3]: https://github.com/Okkama-lang/okkama/compare/v0.8.2...v0.8.3
+[0.8.2]: https://github.com/Okkama-lang/okkama/compare/v0.8.1...v0.8.2
+[0.8.1]: https://github.com/Okkama-lang/okkama/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Okkama-lang/okkama/compare/v0.7.10...v0.8.0
 [0.7.10]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...v0.7.9

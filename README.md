@@ -67,6 +67,54 @@ The standard library covers HTTP, PostgreSQL and SQLite, JSON, XML, CSV and TOML
 expressions, async tasks and tests written next to the code. Its reference is
 [on the website](https://okkama-lang.github.io/man/) and in the terminal as `okkama man`.
 
+## Say it the short way
+
+Strict types don't have to mean long code. Here is part of a small access-log reader:
+
+```typescript
+route() is string {
+    match path {
+        case [] if method in qw/GET HEAD/: "home";
+        case ["users", id] if id =~ m/^\d+$/: "user " + id;
+        case ["assets", file...]: "asset " + file.join("/");
+        else { "unknown"; }
+    };
+}
+
+family() is string {
+    match status {
+        case 200..300: "ok";
+        case 400..500: "client error";
+        else { "server error"; }
+    };
+}
+```
+
+```typescript
+let requests = lines.filter($ =~ m/^[A-Z]+ /).map(Request($));
+for requests -> request if !request.sent(qw/OPTIONS HEAD/) {
+    out.writeln(request.summary());
+}
+let times = requests.map($.millis());
+let total = times[+] else 0;
+let count = times.size();
+out.writeln(Totals(:total, :count).text());
+out.writeln("first and last: ", times[0, #].map($.string()).join(" and "));
+```
+
+- **Match the shape of the data:** `case ["assets", file...]` takes an array apart, `case 200..300` is a range of
+  numbers, and a guard such as `if id =~ m/^\d+$/` tests a regex; a regex can also be a case of its own, with its
+  named groups as variables.
+- **Ask a collection directly:** `method in qw/GET HEAD/` checks membership, `times[+]` adds up the elements,
+  `times[0, #]` picks the first and the last, and `$` stands for the current element.
+- **Filter where you loop:** `for requests -> request if …` runs the body only for the elements that pass.
+- **Pass a variable by its name:** `Totals(:total, :count)` means `Totals(total: total, count: count)`, for
+  constructors and actions alike.
+
+Regular expressions are part of the language, so the compiler checks a pattern before the program runs and gives
+the types of its groups. A missing case in a `match` is a compile error. The whole program is
+[examples/syntax/requests.ok](examples/syntax/requests.ok).
+
 ## Bring the Rust code you already trust
 
 Keep your domain logic in Okkama. Wrap the Rust functions you need with the
@@ -103,7 +151,7 @@ Pairing with a coding agent? Run `okkama agents` for a language guide from your 
 
 ## Status
 
-Okkama 0.10 is the current stable line. See the [release notes](CHANGELOG.md) before upgrading. The
+Okkama 0.12 is the current stable line. See the [release notes](CHANGELOG.md) before upgrading. The
 [conformance suite](conformance/README.md) runs on both engines, the JIT and the interpreter.
 
 [Contributing](CONTRIBUTING.md) · [Trust model](docs/security-model.md) ·

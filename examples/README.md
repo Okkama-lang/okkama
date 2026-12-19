@@ -10,6 +10,14 @@ itself, so it runs from any directory:
 Next to each program, `NAME.expected` holds its output. `examples/check.py`
 runs every program on Sparrow and compares the output.
 
+## syntax
+
+The language itself rather than a module.
+
+| Program | Task |
+|---|---|
+| `syntax/requests.ok` | read an access log: array patterns, interval and regex tests in `match`, `in` and `qw`, `$`, a guarded `for`, `[+]` and `[0, #]`, `:name` arguments |
+
 ## fs/file
 
 | Program | Task |

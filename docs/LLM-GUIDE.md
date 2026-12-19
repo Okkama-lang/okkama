@@ -25,8 +25,8 @@ the instruction table in `okkama-sparrow`); everything else lives outside the re
   compiler change would help, explain the risk and ask (or file an issue).
 - **Commits and branches** (trunk-based, owner, 2026-11-27; two lines since
   2026-12-13; §10): fixes go on feature branches of the current stable release
-  branch (`release/010N` from `main`); new features go on feature branches of
-  `develop` (the unstable 0.11) and never into a stable release branch. A merge
+  branch (`release/012N` from `main`); new features go on feature branches of
+  `develop` (the unstable 0.13) and never into a stable release branch. A merge
   into `develop` is a nightly build. `main` changes only through a
   pull request (a ruleset refuses direct pushes); tags are pushed by the owner.
   Never `git commit -a`: name the paths. Commit messages end with the
@@ -808,19 +808,19 @@ Trunk-based (owner, 2026-11-27):
 Two lines since 0.8.0 (owner, 2026-12-13, #1493). An even minor is stable, an odd
 minor is unstable, and a patch is a fix:
 
-- **Stable, `main` (0.10.x):** fixes only, through `release/010N` as above. They
+- **Stable, `main` (0.12.x):** fixes only, through `release/012N` as above. They
   ship as releases: tag, packages, image, Latest. The site, the README on
   `main` and the Bible link describe this line.
-- **Unstable, `develop` (version `0.11.0-dev`):** new features land here and only
+- **Unstable, `develop` (version `0.13.0-dev`):** new features land here and only
   here, on `feature/<ticket>` branches cut from `develop` and merged back. They
   ship only as nightlies: no release and no tag, unless the owner asks for a
-  pre-release such as `v0.11.0-alpha.1` (not Latest). Docs in `develop` describe
-  0.11.
+  pre-release such as `v0.13.0-alpha.1` (not Latest). Docs in `develop` describe
+  0.13.
 - **After every stable release, merge `main` into `develop`,** so every fix
-  reaches 0.11. Nothing flows from `develop` into `main` until the next stable
+  reaches 0.13. Nothing flows from `develop` into `main` until the next stable
   release.
-- **When 0.11 is ready,** `release/0120` is cut from `develop`; its PR into `main`
-  is 0.12.0, as `release/0100` was 0.10.0. A `stable/0.10` branch, from the last 0.10.x tag, is made only if 0.10
+- **When 0.13 is ready,** `release/0140` is cut from `develop`; its PR into `main`
+  is 0.14.0, as `release/0120` was 0.12.0. A `stable/0.12` branch, from the last 0.12.x tag, is made only if 0.12
   needs a fix after that.
 - **The devil books follow the stable line.** They are re-synced when a stable
   release changes the code they describe.
@@ -845,15 +845,15 @@ of every month; 0.10.0 is the exception:
 
 Milestones (owner, 2026-12-17). Three are open at a time:
 
-- `v0.11`, the unstable line: the main working milestone. It holds what we intend
-  to do in 0.11 and ship in 0.12. Its due date is the freeze.
-- `v0.12.0`, the stable release: only what the release itself needs. Its due date
+- `v0.13`, the unstable line: the main working milestone. It holds what we intend
+  to do in 0.13 and ship in 0.14. Its due date is the freeze.
+- `v0.14.0`, the stable release: only what the release itself needs. Its due date
   is the release day.
 - `Backlog`: not decided whether it goes into a release.
 
 A finding goes into the unstable milestone; after the freeze, into the stable one
 if the release needs it. After a stable release close both and open the next pair
-(`v0.13`, `v0.14.0`) with the dates of the calendar.
+(`v0.15`, `v0.16.0`) with the dates of the calendar.
 
 Steps:
 

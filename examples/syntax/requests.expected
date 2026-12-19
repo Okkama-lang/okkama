@@ -1,0 +1,9 @@
+GET home: ok
+GET user 42: ok
+POST unknown: client error
+GET asset css/site.css: redirect
+DELETE admin: server error
+total 451ms over 6 requests
+first and last: 12 and 340
+in between: 85, 9, 4, 1
+failed: unknown, admin

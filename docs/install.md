@@ -79,7 +79,7 @@ the installed locations.
 
 ```text
 $ okkama --version
-okkama 0.10.0
+okkama 0.12.0
 commit    af2b86d2f728ba2003fc9df2fa73c4887fa99f4c
 tree      clean
 profile   release
