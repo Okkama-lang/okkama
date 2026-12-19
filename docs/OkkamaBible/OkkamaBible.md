@@ -4951,6 +4951,9 @@ would otherwise write `reduce(false) -> found, x { found || x.overdue(); }`
 and walk the whole array (issue #150). A search for an equal element needs
 no block at all: `xs.contains(y)`.
 
+For a first-element-seeded operator fold, use `values[+]` (§9.3); its result
+is `Maybe<T>`. Collection orderings such as `values[<=]` return `bool`.
+
 ### Current element: `$`
 
 For a one-binding `map` or `filter`, put a single positional expression
@@ -6055,7 +6058,7 @@ Operators, loosest first:
 | `*  /  %` | multiplication, division, remainder |
 | `=~  !~` | a match against a regex (Chapter 6) |
 | `!  -  ~` | not, negation, bitwise complement |
-| postfix | calls, member access, indexing, unpacking `...` |
+| postfix | calls, member access, indexing, `[op]`, unpacking `...` |
 
 The table departs from C in two places:
 
@@ -6092,6 +6095,258 @@ Every operator requires operands of the right category and converts nothing:
   declares: `a + b` is `a.plus(b)` when the type of `a` does `Adding`, and
   `a < b` asks `a.order(b)` through `Comparing` (§14.7). An object without
   those roles has no operators.
+
+### Postfix reductions and collection comparisons
+
+`values[+]` folds a flat array or an integer range from left to right, using
+its first element as the accumulator: `[10, 3, 2][-]` computes `(10 - 3) - 2`.
+The reduction operators are `+`, `-`, `*`, `/`, `%`, `&`, `|` and `^`; `+`
+also joins string elements. The result is `Maybe<T>`: an empty input gives
+`Maybe.none`, a singleton gives `Maybe.some(element)` without calling the
+operator, and a longer input gives `Maybe.some(result)`. No identity is
+invented. `values[+] else 0` supplies an explicit, lazy fallback; it handles
+only empty input, and an operator's errors propagate normally.
+
+```typescript okkama
+module bible/postfix_reduce v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let numbers = [1, 2, 3, 4, 5];
+    out.writeln((numbers[+] else 0).string(), " ", (numbers[*] else 1).string());
+    out.writeln(([10, 3, 2][-] else 0).string());
+    out.writeln(([rat(100, 1), rat(5, 1), rat(2, 1)][/] else rat(0, 1)).string());
+    out.writeln(([20, 6, 3][%] else 0).string());
+    out.writeln(
+        ([7, 3][&] else 0).string(),
+        " ",
+        ([4, 1][|] else 0).string(),
+        " ",
+        ([7, 3][^] else 0).string()
+    );
+    out.writeln(["Hello", ", ", "world!"][+] else "");
+    let empty is @int = [];
+    out.writeln((empty[+] else 17).string(), " ", ([42][+] else 0).string());
+    out.writeln(empty[<].string(), " ", [5][>=].string());
+    out.writeln([1, 2, 2][<].string(), " ", [1, 2, 2][<=].string());
+    out.writeln([3, 2, 1][>].string(), " ", [3, 3, 3][>=].string());
+    out.writeln([1, 3, 2][<].string());
+    out.writeln(
+        ((1..6)[*] else 1).string(),
+        " ",
+        ((1..1)[+] else 17).string(),
+        " ",
+        ((1..=1)[+] else 0).string()
+    );
+    let prices = ["apple": 100, "banana": 200];
+    out.writeln((prices.values()[+] else 0).string());
+    let rows = [[1, 2], [3, 4]];
+    out.writeln(rows.map() -> row {
+        (row[+] else 0).string();
+    }.join(","));
+    out.writeln(
+        numbers[0].string(),
+        " ",
+        (numbers[-1] else 9).string(),
+        " ",
+        numbers[1 + 1].string()
+    );
+    out.writeln((numbers.reduce(100) -> sum, n {
+        sum + n;
+    }).string());
+    0;
+}
+```
+
+Output:
+
+```text
+15 120
+5
+10
+2
+3 5 4
+Hello, world!
+17 42
+true true
+false true
+true true
+false
+120 17 1
+300
+3,7
+1 9 3
+115
+```
+
+Every step must satisfy `T op T → T` by the ordinary operator rules,
+including `Adding<T, T>` and the other operator roles (§14.7). There is no
+promotion: `int / int` gives `rat`, so `@int` cannot use `[/]`. Type checking
+still applies to empty and singleton inputs; the element type must be known
+and must not be `any`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = [10, 2, 5];
+    let result = values[/];
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-postfix-division-rejected.ok:5:25: semantic error: Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element.
+```
+
+`values[<]`, `[<=]`, `[>]` and `[>=]` give a strict `bool`. They compare
+adjacent elements, like `a < b < c`, never a boolean with the next element.
+Empty and singleton inputs satisfy all four orderings. Repeated values fail
+strict ordering but may satisfy non-strict ordering: `[1, 2, 2][<]` is false,
+`[1, 2, 2][<=]` is true. Ordinary ordering rules apply, including
+`Comparing<T>`. Traversal stops at the first failed pair.
+
+```typescript okkama
+module bible/postfix_order v1.0.0;
+
+import "io/stdout" take Stdout;
+import "operators" take Adding;
+import "compare" take Comparing, Order;
+
+enum Stop is Error = (operator, empty);
+
+object Amount does Adding<Amount, Amount>, Comparing<Amount> {
+    has n is int;
+
+    Amount(:n);
+
+    value() is int {
+        n;
+    }
+
+    plus(other is Amount) is Amount {
+        Stdout().writeln("add ", n.string(), " ", other.value().string());
+        throw Stop.operator if other.value() == 99;
+        Amount(n: n + other.value());
+    }
+
+    order(other is Amount) is Order {
+        Stdout().writeln("compare ", n.string(), " ", other.value().string());
+        throw Stop.operator if other.value() == 99;
+        n.order(other.value());
+    }
+}
+
+object Probe {
+    Probe();
+
+    values() is @Amount {
+        Stdout().writeln("source");
+        [Amount(n: 1), Amount(n: 2), Amount(n: 3)];
+    }
+
+    fallback() is Amount {
+        Stdout().writeln("fallback");
+        Amount(n: 17);
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let probe = Probe();
+    out.writeln((probe.values()[+] else probe.fallback()).value().string());
+    let empty is @Amount = [];
+    out.writeln((empty[+] else probe.fallback()).value().string());
+    out.writeln(([Amount(n: 42)][+] else throw Stop.empty).value().string());
+    out.writeln([Amount(n: 3), Amount(n: 2), Amount(n: 99)][<].string());
+    try {
+        let result = [Amount(n: 1), Amount(n: 99)][+] else probe.fallback();
+        out.writeln(result.value().string());
+    }
+    catch Stop.operator {
+        out.writeln("operator error");
+    }
+    0;
+}
+```
+
+Output:
+
+```text
+source
+add 1 2
+add 3 3
+6
+fallback
+17
+42
+compare 3 2
+false
+add 1 99
+operator error
+```
+
+The source expression is evaluated once, and traversal follows its iteration
+order in one pass with constant auxiliary traversal space. A non-empty
+reduction makes exactly `n - 1` operator calls; a comparison makes at most
+`n - 1`. No pairs or intermediate collections are built, ranges are not
+materialized, and operations are neither reordered nor reassociated.
+
+Only flat arrays and integer ranges are sources. A string itself, a map,
+a nested collection or an arbitrary iteration source is rejected. Select
+`entries.keys()[+]` or `entries.values()[+]` explicitly for a map, or process
+flat rows with `matrix.map() -> row { row[+] else 0; }`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = ["a": 1];
+    let result = values[+];
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-postfix-map-rejected.ok:5:25: semantic error: Cannot apply [+] to %string:int. A map contains both keys and values. Select .keys()[+] or .values()[+] before applying an operator reduction.
+```
+
+This is a postfix operation, at the same precedence as indexing and calls:
+`order.prices()[+] else 0`, `!timestamps[<]`, `(prices[+] else 0) > budget`.
+Only a standalone supported operator in the brackets selects it;
+`numbers[0]`, `numbers[index + 1]` and `numbers[-1]` remain index expressions.
+The reduction's `else` is the ordinary `Maybe` fallback, not an index fallback.
+Equality, logical operators and shifts are not supported in brackets.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = [1, 2];
+    let result = values[==];
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-postfix-operator-rejected.ok:5:27: syntax error at "]": Unsupported standalone operator `==` in postfix collection operation.
+  |
+5 |     let result = values[==];
+  |                           ^
+```
+
+An explicit initial accumulator still uses
+`values.reduce(100) -> sum, value { sum + value; }` (§8.2). There is no seed
+inside brackets, no prefix `[+] values`, and operators are not action values
+or arguments such as `values.reduce(0, +)`.
 
 ## 9.4 Choosing
 
@@ -6192,8 +6447,8 @@ several values, and `else` takes the rest. There is no fall-through and no
 `break`: each case is its own block, and cases that share a body list their
 values in one `case`, as `case "A", "B"` does above.
 
-A case value is compared, not tested. `case 1..5` compares an `int` with a
-range and is rejected as such. A condition on a value is a *guard*, written
+A case value is compared, not tested; an interval is the one exception (see
+below). A condition on a value is a *guard*, written
 after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
 value matches and its guard is `true`; otherwise the next case is tried. A
 guard is a `bool`, it cannot `await`, and a guarded case never counts toward
@@ -6201,6 +6456,65 @@ covering every possibility. A `match` that produces a value needs an `else`,
 unless its cases cover every possibility, which enums and `bool` can do:
 `case true` and `case false` need no `else` (issue #1241, Chapter 16). All
 its branches must have one type.
+
+### Interval cases
+
+Over an `int`, a `char` or a `byte` a case may name an interval (issue #1603):
+
+| Pattern | Matches `x` when |
+|---|---|
+| `a..b` | `a <= x && x < b` |
+| `a..=b` | `a <= x && x <= b` |
+| `..b` | `x < b` |
+| `..=b` | `x <= b` |
+| `a..` | `x >= a` |
+
+```typescript okkama
+let sign = match number {
+    case ..0: -1;
+    case 0: 0;
+    case 1..: 1;
+};
+let kind = match character {
+    case 'a'..='z': "lower";
+    case 'A'..='Z': "upper";
+    case '0'..='9': "digit";
+    case _: "other";
+};
+let ascii = match octet {
+    case byte(0)..=byte(127): true;
+    case byte(128)..=byte(255): false;
+};
+```
+
+The bounds are constants of the subject's own type: literals in any spelling,
+named constants (imported ones too), and constant expressions such as
+`byte(127)` or `LIMIT * 2`. There is no conversion between `int`, `char` and
+`byte`, so `case 0..='9'` over an `int` is an error. A variable is refused: a
+limit known only at run time is a guard, `case _ if x < limit`. The subject is
+evaluated once and compared with the bounds. The interval is never built and
+never walked, so `case 0..100000000000000000000` costs two comparisons. A
+`char` is ordered by its Unicode scalar value, with no case folding or
+collation. A `byte` runs from 0 to 255.
+
+An interval that holds no value is an error: `10..10` excludes its only
+value (write `10..=10` for it), `20..10` runs backwards, and `..byte(0)` has
+nothing below it. Cases are tried in order, so overlaps are legal and the
+earlier case wins: `case 204` before `case 200..300` takes 204 alone, and
+`50..150` after `0..100` still takes 100 to 149. A case that the earlier
+unguarded cases cover in full is unreachable and an error, as `0..100` is after
+`0..50` and `50..100`. Intervals and literals together can cover every value,
+so `sign` and `ascii` above need no `else`; `kind` needs its `case _`, since
+letters and digits leave other characters out. Coverage of `char` skips the
+surrogates U+D800 to U+DFFF, which are not `char` values: `..='\u{D7FF}'` and
+`'\u{E000}'..` cover every `char`. When a match that produces a value leaves a gap, the
+error names it: with only `..0` and `1..` it is "match over int does not
+cover 0". An interval also works in a payload field,
+`case Response.status(200..300)`, and as one of several patterns in a case.
+
+The forms with one bound exist only in a case pattern, and a closed range
+keeps its meaning everywhere else: `1..5` is a range value, `for 0..n` walks
+it, and over a range subject `case 1..3` compares two ranges with `==`.
 
 ### Compact cases
 
@@ -9776,7 +10090,7 @@ else.
 
 Public actions are the object's interface: `total() is int { … }`. Their full
 treatment, with overloading, default arguments and successors, is Chapter
-13. Two points belong here.
+13. Three points belong here.
 
 - **Calls to the object's own actions go through `self`.** Inside `Cash`,
   `self.in_cents(digit)` calls the helper. A bare `in_cents(digit)` is
@@ -9788,6 +10102,37 @@ treatment, with overloading, default arguments and successors, is Chapter
   made. A hidden action is an implementation detail, free to change; a public
   one is a promise. The word means the same as before a hidden object or enum
   (Chapter 19): not part of the public contract.
+- **`uses field;` forwards one action to a field.** In place of a body that
+  only passes the call on, an action may name the field that does the work:
+
+  ```typescript
+  object Conversation {
+      has origin is Connection;
+
+      Conversation(:origin);
+
+      closed() is bool uses origin;
+      close() is void uses origin;
+  }
+  ```
+
+  `closed() is bool uses origin;` means exactly
+  `closed() is bool { origin.closed(); }`. The full signature stays on the
+  wrapper, so its contract is readable without opening the field's type, and
+  nothing changes on the wrapper when that type grows. The target is the
+  public action of the same name on the field's declared type, a role
+  included; its parameter names, order and types, its result and its `async`
+  must match exactly, or the declaration is an error that shows both
+  signatures: `Delegation signature mismatch on Counter: expected total(count
+  is int) is int; actual total(step is int) is int`. Defaults belong to the
+  wrapper: a call that leaves an argument out gets the wrapper's default, and
+  the target receives every argument explicitly. Only a direct field of the
+  object may follow `uses`; a local, a parameter, a chain or a call is a
+  syntax error. Ordinary and hidden actions, sync and async, may delegate;
+  constructors, `destroy` and successor actions keep their bodies. Anything
+  beyond a plain forward, such as a conversion or a different name, needs a
+  written body. `uses` is a word only in this position; elsewhere it is an
+  ordinary name.
 
 ## 12.8 Caps: a read-only view of an object
 
@@ -14210,12 +14555,15 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns have three forms:
+Patterns have four forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
-  must be of the subject's category, and `case 1..5` against an `int` is
-  rejected rather than read as a range test (Chapter 9).
+  must be of the subject's category.
+- **An interval.** Over an `int`, a `char` or a `byte`, `case 200..300`,
+  `case 'a'..='z'` or `case ..0` tests that the subject lies between constant
+  bounds, at the top level or in a payload field: `case Response.status(200..300)`
+  (issue #1603, Section 9.4).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
   hold a variant pattern of its own, within the parser nesting and coverage-analysis complexity limits:
@@ -27865,7 +28213,8 @@ native object or a type parameter: `"Maybe" is the name of a system enum`.
 They remain free as binding names.
 
 ```text
-action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
+action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result
+                 ( block | "uses" LOWER_NAME ";" ) ;   (* uses: an object action only *)
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
 param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
@@ -27987,7 +28336,8 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
 - `case _` and `else` both name the remainder. A match has at most one of
@@ -28001,10 +28351,19 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
 - Patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
-  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal or range is rejected, and
-  a constant's name cannot be rebound. At the top level, floats, constants
-  and ranges may be value patterns: they compare with `==`, and a range never
-  tests membership (Section 9.4).
+  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal is rejected, and
+  a constant's name cannot be rebound. At the top level, floats and constants
+  may be value patterns: they compare with `==`.
+- An interval (#1603) matches an `int`, a `char` or a `byte`, at the top level
+  or in a payload field: `a..b`, `a..=b`, `..b`, `..=b` and `a..`
+  (Section 9.4). Its bounds are constants of the subject's type. The forms with
+  one bound exist only in a case pattern. A bare `..` is refused: "An interval
+  needs at least one bound: `..b`, `..=b` or `a..`; for any value write `_`."
+  So is `a..=` without its last value, and so is a chain such as `1..2..3`.
+  An `if` right after `a..` starts the guard, so an `if` expression as the
+  upper bound of a range value is written in parentheses: `case 0..(if c: 5 else: 9):`.
+  Over a subject of any other type a closed range is a range value, compared
+  with `==`.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;
@@ -28061,7 +28420,10 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ]
+                     | "[" collection_op "]" | "..." } ;
+collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
+              | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
@@ -28086,7 +28448,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | multiplicative | `*` `/` `%` |
 | regex | `=~` `!~` |
 | prefix | `!` `-` `~` `await` `spawn` `panic` |
-| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `...` |
+| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `[op]`, `...` |
 
 These levels have some consequences:
 
