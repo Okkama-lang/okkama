@@ -5954,13 +5954,13 @@ always the conditional's, never a fallback.
 
 ### `match`
 
-`match` compares a subject with each case's values using `==`. A case may list
-several values, and `else` takes the rest. There is no fall-through and no
+`match` compares ordinary case values with its subject using `==`, or tests
+a structural pattern. A case may list several values, and `else` takes the rest. There is no fall-through and no
 `break`: each case is its own block, and cases that share a body list their
 values in one `case`, as `case "A", "B"` does above.
 
-A case value is compared, not tested; an interval is the one exception (see
-below). A condition on a value is a *guard*, written
+Ordinary case values are compared; intervals and structural patterns test
+the subject (see below). A condition on a value is a *guard*, written
 after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
 value matches and its guard is `true`; otherwise the next case is tried. A
 guard is a `bool`, it cannot `await`, and a guarded case never counts toward
@@ -6027,6 +6027,299 @@ cover 0". An interval also works in a payload field,
 The forms with one bound exist only in a case pattern, and a closed range
 keeps its meaning everywhere else: `1..5` is a range value, `for 0..n` walks
 it, and over a range subject `case 1..3` compares two ranges with `==`.
+
+### Structural array cases
+
+A bracketed case is an array pattern (#1601): `case [x, y]` binds two
+items rather than comparing an array value. **This changes the meaning of
+direct array cases.** Names inside the brackets always bind, even when an
+outer variable has the same spelling; ordinary collision and shadowing rules
+apply, and a constant cannot be rebound. There is no per-item `let`.
+To compare existing values, write `let expected = [x, y]; case expected`,
+or `case _ if numbers == [x, y]` to compare when that case is reached.
+Computed items such as `[x + 1]` are refused with these migration forms.
+
+Without a rest, the length must match exactly: `[]` takes only an empty
+array, `[x]` one item, `[2, 2]` two equal literals. A wrong length or a
+failed item test tries the next case. Length is checked before reading an
+item, including in nested arrays; a mismatch never causes an indexing error.
+Only arrays match: strings, maps and iterators are not converted. For `@T`,
+a plain name binds a `T`; `_` ignores an item. Literals and intervals use
+the usual pattern rules (float patterns are refused). Names and wildcards
+alone require no equality comparison of the array or its items.
+
+One postfix `name...` or `_...` may appear at any position **per array
+level**. Fixed items before it match from the start, those after it from the
+end. The rest is the one contiguous span between them, in order, possibly
+empty, of type `@T`; there is no search or backtracking:
+
+| Pattern | Required length | Remainder |
+|---|---|---|
+| `[first, rest...]` | at least 1 | after the first item |
+| `[rest..., last_item]` | at least 1 | before the last item |
+| `[first, middle..., last_item]` | at least 2 | between the two ends |
+| `[first, _..., last_item]` | at least 2 | ignored |
+| `[all...]` or `[_...]` | any, including 0 | the whole array |
+
+Two rests at one level are an error, even if one is ignored. An ignored
+rest does not copy, allocate or walk the skipped span; an unused named rest
+is not materialized. A used rest follows ordinary array slice semantics and
+is extracted once for the guard and body together.
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Token = (identifier(name is string), assign, number(value is int));
+
+enum Event = (command(args is @string), idle);
+
+object Patterns {
+    Patterns();
+
+    command(args is @string) is string {
+        match args {
+            case []: "help";
+            case ["version"]: "version";
+            case ["run", file, options...]: file + ":" + options.join(",");
+            case ["build", sources...]: sources.join(",");
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    fixed(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [x]: x;
+            case [2, 2]: 22;
+            case [_, _]: 2;
+            else {
+                -1;
+            }
+        };
+    }
+
+    middle(xs is @int) is @int {
+        match xs {
+            case [1, rest..., 9]: rest;
+            else {
+                [-1];
+            }
+        };
+    }
+
+    start(xs is @int) is int {
+        match xs {
+            case [rest..., 9]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    end(xs is @int) is int {
+        match xs {
+            case [1, rest...]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    nested(xs is @@int) is int {
+        match xs {
+            case [[a, b], [c, d]]: a + b + c + d;
+            else {
+                -1;
+            }
+        };
+    }
+
+    tokens(xs is @Token) is string {
+        match xs {
+            case [Token.identifier(name), Token.assign, Token.number(value)]: name + value.string();
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    event(e is Event) is string {
+        match e {
+            case Event.command(["run", file]): file;
+            case _: "other";
+        };
+    }
+
+    read() is @int {
+        Stdout().writeln("subject");
+        [1, 2, 9];
+    }
+
+    allow(xs is @int) is bool {
+        Stdout().writeln("guard ", xs.size().string());
+        false;
+    }
+
+    ordered() is int {
+        match self.read() {
+            case [0, rest...] if self.allow(rest): 0;
+            case [1, rest..., 9] if self.allow(rest): 1;
+            case [1, _..., 9] {
+                2;
+            }
+            else {
+                -1;
+            }
+        };
+    }
+
+    cover(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [_, _...]: 1;
+        };
+    }
+
+    all(xs is @int) is @int {
+        match xs {
+            case [rest...]: rest;
+        };
+    }
+
+    equal(xs is @int) is int {
+        let expected = [1, 2];
+        match xs {
+            case expected: 1;
+            case _ if xs == [3, 4]: 2;
+            else {
+                0;
+            }
+        };
+    }
+
+    bind(xs is @int) is int {
+        let x = 100;
+        match xs {
+            case [x]: x;
+            else {
+                -1;
+            }
+        };
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Patterns();
+    out.writeln(p.command([]), " ", p.command(["version"]), " ", p.command(["run"]));
+    out.writeln(
+        p.command(["run", "main.ok"]),
+        " ",
+        p.command(["run", "main.ok", "--verbose", "--debug"])
+    );
+    out.writeln(
+        p.fixed([]).string(),
+        " ",
+        p.fixed([7]).string(),
+        " ",
+        p.fixed([2, 2]).string(),
+        " ",
+        p.fixed([2, 3]).string(),
+        " ",
+        p.fixed([1, 2, 3]).string()
+    );
+    out.writeln(
+        p.middle([1, 9]).size().string(),
+        " ",
+        p.middle([1, 2, 3, 9]).size().string(),
+        " ",
+        p.middle([1]).size().string()
+    );
+    out.writeln(p.start([9]).string(), " ", p.start([2, 9]).string(), " ", p.start([]).string());
+    out.writeln(p.end([1]).string(), " ", p.end([1, 2]).string(), " ", p.end([]).string());
+    out.writeln(p.nested([[1, 2], [3, 4]]).string(), " ", p.nested([[1], [2, 3]]).string());
+    out.writeln(p.tokens([Token.identifier("x"), Token.assign, Token.number(5)]));
+    out.writeln(p.event(Event.command(["run", "main.ok"])), " ", p.event(Event.command(["run"])));
+    out.writeln(p.ordered().string());
+    out.writeln(
+        p.cover([]).string(),
+        " ",
+        p.cover([1]).string(),
+        " ",
+        p.all([]).size().string(),
+        " ",
+        p.all([1, 2]).size().string()
+    );
+    out.writeln(
+        p.equal([1, 2]).string(),
+        " ",
+        p.equal([3, 4]).string(),
+        " ",
+        p.equal([9]).string(),
+        " ",
+        p.bind([7]).string()
+    );
+    0;
+}
+```
+
+Output:
+
+```text
+help version invalid
+main.ok: main.ok:--verbose,--debug
+0 7 22 2 -1
+0 2 1
+0 1 -1
+0 1 -1
+10 -1
+x5
+main.ok other
+subject
+guard 1
+2
+0 1 0 2
+1 2 0 7
+```
+
+Arrays and variants nest both ways: `[[a, b], [c, d]]`,
+`[Token.identifier(name), Token.assign, Token.number(value)]` and
+`Event.command(["run", file])`. Each level checks its own length and type.
+Commas inside the brackets separate items, not case alternatives. Existing
+restrictions on bindings in alternatives still apply.
+
+The subject is evaluated once and cases are tried in order. After the whole
+pattern succeeds, its bindings are visible only in that case's guard and
+body. The guard runs once; false continues to the next case without leaking
+bindings. Compact and block cases have the same rules. Coverage includes
+lengths and item tests: `[]` and `[_, _...]` cover every array, but `[]` and
+`[1, _...]` do not. A guarded case proves no coverage; duplicates and cases
+hidden by earlier unguarded cases are errors. Where coverage cannot be
+proved, add `else` or `case _`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let result = match [2] {
+        case [1 + 1]: 0;
+        else {
+            0;
+        }
+    };
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-array-patterns-rejected.ok:5:15: semantic error: Computed elements are not structural array patterns; write `let expected = [...]; case expected` or `case _ if xs == [...]`
+```
 
 ### Compact cases
 
@@ -14036,7 +14329,7 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns have four forms:
+Patterns have five forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
@@ -14060,6 +14353,11 @@ Patterns have four forms:
   enum: `case Expr.add(Expr.num(0), x)`, `case Token.word("let")`,
   `case Expr.bin(Op.add, l, r)`. It matches when the field equals it by the
   same `==` a value pattern uses.
+- **An array pattern** (#1601, Section 9.4). Array payloads accept
+  `case Event.command(["run", file])`; conversely, array items may be variants:
+  `case [Token.identifier(name), Token.assign, Token.number(value)]`. Each
+  nested array checks its length before reading items; names bind only in the
+  successful case, including its guard.
 
 Inside a pattern, a case may be written **by its place** (since 0.12, #1607):
 `.name` is the case `name` of the enum that place expects, the subject's at
@@ -27814,7 +28112,9 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = array_pattern | expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+array_pattern = "[" [ array_item { "," array_item } [ "," ] ] "]" ;
+array_item = pattern | ( name | "_" ) "..." ;   (* at most one rest per array level; names bind in fixed positions *)
 interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
@@ -27826,7 +28126,9 @@ interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expressio
   when it holds. One guard covers every pattern of its case, it cannot
   `await`, and a guarded case never counts toward exhaustiveness.
   `case _ if c` is a guarded case, not the remainder.
-- Patterns are parsed as expressions. The checker accepts values, `_`, and
+- Direct brackets denote an array pattern (§9.4, #1601), including inside
+  a variant payload; they never denote an array value comparison. Other
+  patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
   cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal is rejected, and

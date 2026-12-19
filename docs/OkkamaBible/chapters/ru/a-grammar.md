@@ -324,7 +324,9 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = array_pattern | expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+array_pattern = "[" [ array_item { "," array_item } [ "," ] ] "]" ;
+array_item = pattern | ( name | "_" ) "..." ;   (* at most one rest per array level; names bind in fixed positions *)
 interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
@@ -337,7 +339,9 @@ interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expressio
   случая, не может делать `await`, а случай с условием никогда не
   засчитывается в исчерпывающую проверку. `case _ if c` — случай с условием,
   а не остаток.
-- Образцы разбираются как выражения; проверка принимает значения, `_` и
+- Квадратные скобки задают образец массива (§9.4, #1601), в том числе
+  в поле варианта; сравнения со значением массива они не означают.
+  Остальные образцы разбираются как выражения; проверка принимает значения, `_` и
   образцы вариантов, поля которых — имена, `_`, литералы (целые, в том числе
   отрицательные и `0x`/`0b`, строки, символы и `bool`), варианты без данных
   или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` отвергается, а имя

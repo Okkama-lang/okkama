@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.array-computed-rejected",
+  "title": "match.array-computed-rejected",
+  "purpose": "Reject Computed elements are not structural array patterns; the paired control repairs only the offending construct.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-ARRAY",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for structural array patterns (#1601, accepted design 2026-12-18)",
+    "expected_basis": "Bible 9.4 and grammar A.3: Computed elements are not structural array patterns."
+  },
+  "status": "mandatory",
+  "control_of": "L03.match.array-computed-rejected.control"
+}

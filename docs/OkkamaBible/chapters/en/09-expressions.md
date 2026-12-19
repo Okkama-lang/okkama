@@ -179,13 +179,13 @@ always the conditional's, never a fallback.
 
 ### `match`
 
-`match` compares a subject with each case's values using `==`. A case may list
-several values, and `else` takes the rest. There is no fall-through and no
+`match` compares ordinary case values with its subject using `==`, or tests
+a structural pattern. A case may list several values, and `else` takes the rest. There is no fall-through and no
 `break`: each case is its own block, and cases that share a body list their
 values in one `case`, as `case "A", "B"` does above.
 
-A case value is compared, not tested; an interval is the one exception (see
-below). A condition on a value is a *guard*, written
+Ordinary case values are compared; intervals and structural patterns test
+the subject (see below). A condition on a value is a *guard*, written
 after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
 value matches and its guard is `true`; otherwise the next case is tried. A
 guard is a `bool`, it cannot `await`, and a guarded case never counts toward
@@ -252,6 +252,63 @@ cover 0". An interval also works in a payload field,
 The forms with one bound exist only in a case pattern, and a closed range
 keeps its meaning everywhere else: `1..5` is a range value, `for 0..n` walks
 it, and over a range subject `case 1..3` compares two ranges with `==`.
+
+### Structural array cases
+
+A bracketed case is an array pattern (#1601): `case [x, y]` binds two
+items rather than comparing an array value. **This changes the meaning of
+direct array cases.** Names inside the brackets always bind, even when an
+outer variable has the same spelling; ordinary collision and shadowing rules
+apply, and a constant cannot be rebound. There is no per-item `let`.
+To compare existing values, write `let expected = [x, y]; case expected`,
+or `case _ if numbers == [x, y]` to compare when that case is reached.
+Computed items such as `[x + 1]` are refused with these migration forms.
+
+Without a rest, the length must match exactly: `[]` takes only an empty
+array, `[x]` one item, `[2, 2]` two equal literals. A wrong length or a
+failed item test tries the next case. Length is checked before reading an
+item, including in nested arrays; a mismatch never causes an indexing error.
+Only arrays match: strings, maps and iterators are not converted. For `@T`,
+a plain name binds a `T`; `_` ignores an item. Literals and intervals use
+the usual pattern rules (float patterns are refused). Names and wildcards
+alone require no equality comparison of the array or its items.
+
+One postfix `name...` or `_...` may appear at any position **per array
+level**. Fixed items before it match from the start, those after it from the
+end. The rest is the one contiguous span between them, in order, possibly
+empty, of type `@T`; there is no search or backtracking:
+
+| Pattern | Required length | Remainder |
+|---|---|---|
+| `[first, rest...]` | at least 1 | after the first item |
+| `[rest..., last_item]` | at least 1 | before the last item |
+| `[first, middle..., last_item]` | at least 2 | between the two ends |
+| `[first, _..., last_item]` | at least 2 | ignored |
+| `[all...]` or `[_...]` | any, including 0 | the whole array |
+
+Two rests at one level are an error, even if one is ignored. An ignored
+rest does not copy, allocate or walk the skipped span; an unused named rest
+is not materialized. A used rest follows ordinary array slice semantics and
+is extracted once for the guard and body together.
+
+{{example:09-array-patterns}}
+
+Arrays and variants nest both ways: `[[a, b], [c, d]]`,
+`[Token.identifier(name), Token.assign, Token.number(value)]` and
+`Event.command(["run", file])`. Each level checks its own length and type.
+Commas inside the brackets separate items, not case alternatives. Existing
+restrictions on bindings in alternatives still apply.
+
+The subject is evaluated once and cases are tried in order. After the whole
+pattern succeeds, its bindings are visible only in that case's guard and
+body. The guard runs once; false continues to the next case without leaking
+bindings. Compact and block cases have the same rules. Coverage includes
+lengths and item tests: `[]` and `[_, _...]` cover every array, but `[]` and
+`[1, _...]` do not. A guarded case proves no coverage; duplicates and cases
+hidden by earlier unguarded cases are errors. Where coverage cannot be
+proved, add `else` or `case _`.
+
+{{example:09-array-patterns-rejected}}
 
 ### Compact cases
 

@@ -477,6 +477,24 @@
         "interaction": "n/a: an expression of type string like any other"
       },
       "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.MATCH-ARRAY",
+      "title": "Direct bracketed match patterns destructure arrays with exact lengths or one contiguous rest per level, composing with variants and ordered guards",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
     }
   ]
 }

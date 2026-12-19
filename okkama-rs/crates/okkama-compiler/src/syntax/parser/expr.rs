@@ -803,7 +803,13 @@ impl Parser<'_> {
 
     /// Arguments after `(` up to and including `)`.
     fn finish_call(&mut self, callee: Expr) -> PResult<Expr> {
-        let args = self.arguments()?;
+        // Only variant-shaped calls contain structural subpatterns. Computed value calls
+        // parse their arguments as ordinary expressions, including array guards and spreads.
+        let patterns = self.case_patterns && Self::pattern_callee(&callee);
+        let enclosing = std::mem::replace(&mut self.case_patterns, patterns);
+        let args = self.arguments();
+        self.case_patterns = enclosing;
+        let args = args?;
         let close = self.previous().span;
         Ok(Expr {
             span: callee.span.to(close),
@@ -812,6 +818,23 @@ impl Parser<'_> {
                 args,
             },
         })
+    }
+
+    fn pattern_callee(callee: &Expr) -> bool {
+        fn type_receiver(expr: &Expr) -> bool {
+            match &expr.kind {
+                ExprKind::Name(name) | ExprKind::Get { name, .. } => is_type_word(&name.text),
+                ExprKind::TypeValue(_) => true,
+                ExprKind::Grouping(inner) => type_receiver(inner),
+                _ => false,
+            }
+        }
+        match &callee.kind {
+            ExprKind::ImpliedCase(_) => true,
+            ExprKind::Get { object, .. } => type_receiver(object),
+            ExprKind::Grouping(inner) => Self::pattern_callee(inner),
+            _ => false,
+        }
     }
 
     /// `(arg ("," arg)* ","?)` after the `(`; consumes the `)`.
@@ -962,7 +985,7 @@ impl Parser<'_> {
             TokenKind::LeftParen => self.parenthesized(start),
             TokenKind::LeftBracket => {
                 self.advance();
-                self.bracket_literal(start)
+                if self.case_patterns { self.array_pattern(start) } else { self.bracket_literal(start) }
             }
             TokenKind::Loop => {
                 self.advance();
@@ -1262,6 +1285,29 @@ impl Parser<'_> {
                 body,
             },
         })
+    }
+
+    /// Structural array patterns have their own boundary (#1601), independent of literal guards and maps.
+    #[inline(never)]
+    fn array_pattern(&mut self, start: Span) -> PResult<Expr> {
+        let mut elements = Vec::new();
+        let mut rest = false;
+        while !self.check(TokenKind::RightBracket) {
+            let element = self.expression()?;
+            if let ExprKind::Unpack { operand } = &element.kind {
+                if !matches!(operand.kind, ExprKind::Name(_)) {
+                    return Err(self.error_at_span(element.span, "An array rest pattern is name... or _..."));
+                }
+                if rest {
+                    return Err(self.error_at_span(element.span, "Only one rest pattern is allowed per array level"));
+                }
+                rest = true;
+            }
+            elements.push(element);
+            if !self.eat(TokenKind::Comma) || self.check(TokenKind::RightBracket) { break; }
+        }
+        let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after array pattern.")?;
+        Ok(Expr { span: start.to(close.span), kind: ExprKind::Array { elements } })
     }
 
     /// After `[`: `[]`, `[:]`, `[a, b,]` or `[k: v, ...,]`. The first

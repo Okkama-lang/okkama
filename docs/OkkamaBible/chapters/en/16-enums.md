@@ -167,7 +167,7 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns have four forms:
+Patterns have five forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
@@ -191,6 +191,11 @@ Patterns have four forms:
   enum: `case Expr.add(Expr.num(0), x)`, `case Token.word("let")`,
   `case Expr.bin(Op.add, l, r)`. It matches when the field equals it by the
   same `==` a value pattern uses.
+- **An array pattern** (#1601, Section 9.4). Array payloads accept
+  `case Event.command(["run", file])`; conversely, array items may be variants:
+  `case [Token.identifier(name), Token.assign, Token.number(value)]`. Each
+  nested array checks its length before reading items; names bind only in the
+  successful case, including its guard.
 
 Inside a pattern, a case may be written **by its place** (since 0.12, #1607):
 `.name` is the case `name` of the enum that place expects, the subject's at

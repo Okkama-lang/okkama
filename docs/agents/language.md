@@ -1367,8 +1367,8 @@ tea 3
 cake 0
 ```
 
-**`match`** compares the subject with each case by `==`, or takes a variant
-apart with patterns (3.6; a `catch` pattern is one level deep). There is no fall-through. `case a, b`
+**`match`** compares ordinary case values with the subject by `==`, or takes
+an array or a variant apart with patterns (3.6; a `catch` pattern is one level deep). There is no fall-through. `case a, b`
 lists values; `case _` or `else { … }` takes the rest; `case p: value;` is a
 compact case. `case p, q if cond` adds a guard to the case: a `bool` checked
 after a pattern matched, which sees the case's bindings (read, never moved);
@@ -1399,6 +1399,51 @@ unreachable. Intervals and literals can cover the type (`..0`, `0`, `1..`; byte
 over a range subject `case 1..3` is `==`. A `match` used as a value,
 or over a variant, must cover every case or have a remainder; `true` and
 `false` cover a bool.
+
+**Structural array patterns** (#1601): direct `case [x, y]` always binds,
+even with outer names; normal collisions/shadowing and the ban on rebinding
+constants apply. Compare values with `let expected = [x, y]; case expected`
+or `case _ if xs == [x, y]`. Computed elements are refused with this migration.
+Only arrays match, no string/map/iterator conversion. `[]` is empty only;
+without rest the length is exact. One `name...` or `_...` per level may occur
+anywhere: prefix from the start, suffix from the end, one contiguous ordered
+remainder, possibly empty, type `@T` for `@T`; fixed names bind `T`.
+`[a, rest...]` and `[rest..., z]` need one item, `[a, rest..., z]` two;
+`[all...]`/`[_...]` take every length. No backtracking. Ignored rests do not
+allocate, copy or traverse; unused named rests are not materialized; used
+rests follow slice semantics and are extracted once for guard and body.
+Literals, intervals, `_`, nested arrays and variants work in both directions
+(`[[a, b], [c, d]]`, `[Token.number(n)]`, `Event.command(["run", file])`),
+with usual type/nesting checks and no float patterns. No equality is needed
+for a name or `_`. Subject once, arms in order, length before reads at every
+level; mismatch falls through safely. Bindings live in guard/body only;
+guard once after structural success, false continues. Compact/block forms
+agree; commas inside arrays are items, alternatives keep binding restrictions.
+`[]` plus `[_, _...]` is exhaustive; `[]` plus `[1, _...]` is not. Guarded
+and named-value cases prove no coverage. Duplicates/shadowed arms are errors;
+add `else` or `case _` when coverage is not proved.
+
+```typescript okkama,run
+module array_patterns;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let args = ["run", "main.ok", "--debug"];
+    let line = match args {
+        case ["run", file, options...] if file != "": file + ":" + options.join(",");
+        else {
+            "invalid";
+        }
+    };
+    Stdout().writeln(line);
+    0;
+}
+```
+
+```output
+main.ok:--debug
+```
 
 ```typescript okkama,run
 module choosing;

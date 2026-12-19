@@ -1448,3 +1448,25 @@ fn nested_implied_cases_complete_from_the_payload_field() {
     let call = text.replace("    0;\n}", "    let _w = D.north;\n    let _v = Maybe.some(.\n    0;\n}");
     assert!(!labels(&call, "Maybe.some(.").contains(&"north".to_string()));
 }
+
+#[test]
+fn array_patterns_binding_types_navigation_and_rename() {
+    // #1601: names in brackets are declarations even with an outer local of the same spelling.
+    let text = "module app v1.0.0; object A { A(); f(xs is @string) is string { let head = 1; match xs { case [head, tail...] if tail.size() > 0: head + tail[0]; else { \"\"; } } } }";
+    let inspection = inspect(text);
+    let offset = text.find("head +").unwrap() as u32;
+    let symbol = inspection.symbol_at(offset).expect("bound name");
+    assert!(symbol.hover.contains("string"), "{}", symbol.hover);
+    let occurrences = inspection.occurrences(offset);
+    assert_eq!(occurrences.len(), 2, "{occurrences:?}");
+    let mut edited = text.to_string();
+    for symbol in occurrences.iter().rev() {
+        let (span, new) = rename_edit(text, symbol.span, "first");
+        edited.replace_range(span.start as usize..span.end as usize, &new);
+    }
+    assert!(edited.contains("let head = 1"));
+    assert!(edited.contains("[first, tail...]"));
+    assert!(edited.contains("first + tail[0]"));
+    let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
+    assert!(tail.hover.contains("@string"), "{}", tail.hover);
+}

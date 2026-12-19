@@ -6011,13 +6011,13 @@ fallback` внутри ветви берётся в скобки, как в `kit
 
 ### `match`
 
-`match` сравнивает субъект со значениями каждой ветви через `==`. Ветвь может
-перечислять несколько значений, а `else` забирает остальное. Проваливания и
+`match` сравнивает обычные значения ветвей с субъектом через `==`
+или проверяет структурный образец. Ветвь может перечислять несколько значений, а `else` забирает остальное. Проваливания и
 `break` нет: у каждой ветви свой блок, а ветви с общим телом перечисляют свои
 значения в одном `case`, как `case "A", "B"` выше.
 
-Значение ветви сравнивается, а не проверяется; единственное исключение —
-интервал (см. ниже). Условие на значение — *охранное условие*,
+Обычное значение ветви сравнивается с субъектом; интервалы и структурные
+образцы проверяют его свойства (см. ниже). Условие на значение — *охранное условие*,
 которое пишется после ветви: `case _ if n < 0` (тикет #1242). Ветвь
 выбирается, когда значение подошло и условие дало `true`; иначе проверяется
 следующая. Охранное условие — `bool`, в нём нельзя `await`, и ветвь с ним
@@ -6087,6 +6087,303 @@ U+D800–U+DFFF: это не значения `char`, и `..='\u{D7FF}'` вме�
 везде в остальных местах значит прежнее: `1..5` — значение-диапазон,
 `for 0..n` его обходит, а для субъекта-диапазона `case 1..3` сравнивает два
 диапазона через `==`.
+
+### Сопоставление массивов по структуре
+
+Ветвь с квадратными скобками — образец массива (#1601): `case [x, y]`
+связывает два элемента с именами, а не сравнивает массивы. **Смысл ранее
+написанных ветвей с массивами меняется.** Имена внутри скобок всегда создают
+привязки, даже если снаружи есть одноимённая переменная. Действуют обычные
+правила совпадения имён и затенения; имя константы связать заново нельзя.
+Писать `let` перед отдельными элементами не нужно и нельзя. Для сравнения
+с готовыми значениями запишите `let expected = [x, y]; case expected`,
+а для сравнения в момент проверки ветви — `case _ if numbers == [x, y]`.
+Вычисляемые элементы вроде `[x + 1]` отвергаются с подсказкой этих форм.
+
+Без остатка длина должна совпадать точно: `[]` подходит только пустому
+массиву, `[x]` — одному элементу, `[2, 2]` — двум двойкам. Если длина или
+элемент не подошли, проверяется следующая ветвь. Длина проверяется до чтения
+элемента на каждом уровне вложенности: несовпадение не вызывает ошибки
+индексации. Строки, словари и итераторы в массив не преобразуются. В `@T`
+обычное имя получает тип `T`, а `_` пропускает элемент. Литералы и интервалы
+подчиняются обычным правилам образцов (`float` не допускается). Для имён и
+`_` не требуется сравнивать ни массив целиком, ни его элементы.
+
+На каждом уровне массива разрешён один остаток `name...` или `_...` —
+в начале, середине или конце. Элементы перед ним отсчитываются от начала,
+после него — от конца. Остаток — единственный непрерывный участок между
+ними, в исходном порядке, возможно пустой, с типом `@T`. Поиска подходящего
+разбиения и возврата к другим разбиениям нет:
+
+| Образец | Требуемая длина | Остаток |
+|---|---|---|
+| `[first, rest...]` | не меньше 1 | после первого элемента |
+| `[rest..., last_item]` | не меньше 1 | до последнего элемента |
+| `[first, middle..., last_item]` | не меньше 2 | между краями |
+| `[first, _..., last_item]` | не меньше 2 | пропускается |
+| `[all...]` или `[_...]` | любая, включая 0 | весь массив |
+
+Два остатка на одном уровне запрещены, даже если один пропускается.
+Пропускаемый участок не копируется, не обходится и не требует выделения
+памяти; неиспользуемый именованный остаток не создаётся. Используемый
+остаток следует обычным правилам срезов массива и извлекается один раз
+для охранного условия и тела вместе.
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Token = (identifier(name is string), assign, number(value is int));
+
+enum Event = (command(args is @string), idle);
+
+object Patterns {
+    Patterns();
+
+    command(args is @string) is string {
+        match args {
+            case []: "help";
+            case ["version"]: "version";
+            case ["run", file, options...]: file + ":" + options.join(",");
+            case ["build", sources...]: sources.join(",");
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    fixed(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [x]: x;
+            case [2, 2]: 22;
+            case [_, _]: 2;
+            else {
+                -1;
+            }
+        };
+    }
+
+    middle(xs is @int) is @int {
+        match xs {
+            case [1, rest..., 9]: rest;
+            else {
+                [-1];
+            }
+        };
+    }
+
+    start(xs is @int) is int {
+        match xs {
+            case [rest..., 9]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    end(xs is @int) is int {
+        match xs {
+            case [1, rest...]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    nested(xs is @@int) is int {
+        match xs {
+            case [[a, b], [c, d]]: a + b + c + d;
+            else {
+                -1;
+            }
+        };
+    }
+
+    tokens(xs is @Token) is string {
+        match xs {
+            case [Token.identifier(name), Token.assign, Token.number(value)]: name + value.string();
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    event(e is Event) is string {
+        match e {
+            case Event.command(["run", file]): file;
+            case _: "other";
+        };
+    }
+
+    read() is @int {
+        Stdout().writeln("subject");
+        [1, 2, 9];
+    }
+
+    allow(xs is @int) is bool {
+        Stdout().writeln("guard ", xs.size().string());
+        false;
+    }
+
+    ordered() is int {
+        match self.read() {
+            case [0, rest...] if self.allow(rest): 0;
+            case [1, rest..., 9] if self.allow(rest): 1;
+            case [1, _..., 9] {
+                2;
+            }
+            else {
+                -1;
+            }
+        };
+    }
+
+    cover(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [_, _...]: 1;
+        };
+    }
+
+    all(xs is @int) is @int {
+        match xs {
+            case [rest...]: rest;
+        };
+    }
+
+    equal(xs is @int) is int {
+        let expected = [1, 2];
+        match xs {
+            case expected: 1;
+            case _ if xs == [3, 4]: 2;
+            else {
+                0;
+            }
+        };
+    }
+
+    bind(xs is @int) is int {
+        let x = 100;
+        match xs {
+            case [x]: x;
+            else {
+                -1;
+            }
+        };
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Patterns();
+    out.writeln(p.command([]), " ", p.command(["version"]), " ", p.command(["run"]));
+    out.writeln(
+        p.command(["run", "main.ok"]),
+        " ",
+        p.command(["run", "main.ok", "--verbose", "--debug"])
+    );
+    out.writeln(
+        p.fixed([]).string(),
+        " ",
+        p.fixed([7]).string(),
+        " ",
+        p.fixed([2, 2]).string(),
+        " ",
+        p.fixed([2, 3]).string(),
+        " ",
+        p.fixed([1, 2, 3]).string()
+    );
+    out.writeln(
+        p.middle([1, 9]).size().string(),
+        " ",
+        p.middle([1, 2, 3, 9]).size().string(),
+        " ",
+        p.middle([1]).size().string()
+    );
+    out.writeln(p.start([9]).string(), " ", p.start([2, 9]).string(), " ", p.start([]).string());
+    out.writeln(p.end([1]).string(), " ", p.end([1, 2]).string(), " ", p.end([]).string());
+    out.writeln(p.nested([[1, 2], [3, 4]]).string(), " ", p.nested([[1], [2, 3]]).string());
+    out.writeln(p.tokens([Token.identifier("x"), Token.assign, Token.number(5)]));
+    out.writeln(p.event(Event.command(["run", "main.ok"])), " ", p.event(Event.command(["run"])));
+    out.writeln(p.ordered().string());
+    out.writeln(
+        p.cover([]).string(),
+        " ",
+        p.cover([1]).string(),
+        " ",
+        p.all([]).size().string(),
+        " ",
+        p.all([1, 2]).size().string()
+    );
+    out.writeln(
+        p.equal([1, 2]).string(),
+        " ",
+        p.equal([3, 4]).string(),
+        " ",
+        p.equal([9]).string(),
+        " ",
+        p.bind([7]).string()
+    );
+    0;
+}
+```
+
+Вывод:
+
+```text
+help version invalid
+main.ok: main.ok:--verbose,--debug
+0 7 22 2 -1
+0 2 1
+0 1 -1
+0 1 -1
+10 -1
+x5
+main.ok other
+subject
+guard 1
+2
+0 1 0 2
+1 2 0 7
+```
+
+Массивы и варианты вкладываются друг в друга: `[[a, b], [c, d]]`,
+`[Token.identifier(name), Token.assign, Token.number(value)]` и
+`Event.command(["run", file])`. Каждый уровень проверяет свои длину и тип.
+Запятые в скобках разделяют элементы, а не альтернативы ветви. Сохраняются
+обычные ограничения на привязки в альтернативах.
+
+Субъект вычисляется один раз, ветви проверяются по порядку. После успеха
+всего образца его имена доступны только охранному условию и телу этой ветви.
+Условие вычисляется один раз; при `false` проверяется следующая ветвь,
+а привязки не выходят наружу. Краткие ветви и ветви с блоками равноправны.
+Покрытие учитывает длину и проверки элементов: `[]` и `[_, _...]` покрывают
+все массивы, а `[]` и `[1, _...]` — нет. Ветвь с условием не доказывает
+покрытие; повторы и ветви, полностью закрытые предыдущими безусловными
+ветвями, — ошибки. Если полноту покрытия доказать нельзя, нужен `else`
+или `case _`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let result = match [2] {
+        case [1 + 1]: 0;
+        else {
+            0;
+        }
+    };
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+09-array-patterns-rejected.ok:5:15: semantic error: Computed elements are not structural array patterns; write `let expected = [...]; case expected` or `case _ if xs == [...]`
+```
 
 ### Короткие ветки
 
@@ -14165,7 +14462,7 @@ let state = match stage {
 значение — значение `match`. `else` забирает всё, что не подошло ни под один
 `case`.
 
-У образцов четыре формы:
+У образцов пять форм:
 
 - **Значение.** `case Priority.low, Priority.normal`, `case 404`, `case
   "GET"`. Предмет сравнивается через `==`, поэтому действуют правила
@@ -14190,6 +14487,12 @@ let state = match stage {
   перечисления без данных: `case Expr.add(Expr.num(0), x)`,
   `case Token.word("let")`, `case Expr.bin(Op.add, l, r)`. Он подходит, когда
   поле равно ему по тому же `==`, что и у образца-значения.
+
+- **Образец массива** (#1601, раздел 9.4). Поле-массив допускает
+  `case Event.command(["run", file])`; элементы массива могут быть вариантами:
+  `case [Token.identifier(name), Token.assign, Token.number(value)]`.
+  У каждого вложенного массива длина проверяется до чтения элементов; имена
+  доступны только в подошедшей ветви, включая её охранное условие.
 
 Внутри образца вариант можно назвать **по месту** (с 0.12, #1607): `.name` —
 это вариант `name` того перечисления, которое ожидается в этом месте: на
@@ -28075,7 +28378,9 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = array_pattern | expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+array_pattern = "[" [ array_item { "," array_item } [ "," ] ] "]" ;
+array_item = pattern | ( name | "_" ) "..." ;   (* at most one rest per array level; names bind in fixed positions *)
 interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
@@ -28088,7 +28393,9 @@ interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expressio
   случая, не может делать `await`, а случай с условием никогда не
   засчитывается в исчерпывающую проверку. `case _ if c` — случай с условием,
   а не остаток.
-- Образцы разбираются как выражения; проверка принимает значения, `_` и
+- Квадратные скобки задают образец массива (§9.4, #1601), в том числе
+  в поле варианта; сравнения со значением массива они не означают.
+  Остальные образцы разбираются как выражения; проверка принимает значения, `_` и
   образцы вариантов, поля которых — имена, `_`, литералы (целые, в том числе
   отрицательные и `0x`/`0b`, строки, символы и `bool`), варианты без данных
   или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` отвергается, а имя

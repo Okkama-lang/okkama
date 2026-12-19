@@ -1,0 +1,1 @@
+09-array-patterns-rejected.ok:5:15: semantic error: Computed elements are not structural array patterns; write `let expected = [...]; case expected` or `case _ if xs == [...]`

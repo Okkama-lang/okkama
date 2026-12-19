@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.array-coverage-rejected.control",
+  "title": "match.array-coverage-rejected.control",
+  "purpose": "Positive control of match.array-coverage-rejected: repair the invalid construct.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-ARRAY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for structural array patterns (#1601, accepted design 2026-12-18)",
+    "expected_basis": "The cited array pattern rules accept the repaired fixture."
+  },
+  "status": "mandatory"
+}

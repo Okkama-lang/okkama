@@ -3676,9 +3676,104 @@ fn interval_patterns_are_checked_against_the_domain() {
     // A partial overlap and a literal before its interval are legal; a guarded interval covers nothing.
     assert_eq!(program("match n { case 0..100: 1; case 50..150: 2; case 204: 3; case 200..300: 4; else { 0; } };"), Vec::<String>::new());
     assert_eq!(program("let x = match n { case ..0 if limit > 0: -1; case ..0: -2; case 0..: 1; };"), Vec::<String>::new());
-    // Inside a value a pattern compares by `==`, an open interval is no value.
+    // #1601: brackets are structural; an open interval now tests the array element.
     assert_eq!(
         messages("main() is int { let xs = [1]; match xs { case [..5]: 1; else { 0; } }; 0; }"),
-        ["An interval with one bound is a case pattern of a match on an int, a char or a byte"]
+        Vec::<String>::new()
     );
+}
+
+// Structural array patterns (#1601).
+#[test]
+fn array_patterns_bind_and_compose() {
+    for text in [
+        "object A { A(); f(xs is @byte) is int { match xs { case [byte(0), byte(1)..=byte(9)]: 1; else { 0; } } } }",
+        "object A { A(); f(xs is @int) is int { match xs { case []: 0; case [x]: x; case [x, middle..., y]: x + y + middle.size(); } } }",
+        "object A { A(); f(xs is @int) is int { let x = 99; match xs { case [x]: x; else { 0; } } } }",
+        "enum E = (data(xs is @int)); object A { A(); f(e is E) is int { match e { case E.data([x, _...]): x; else { 0; } } } }",
+        "enum E = (data(x is int)); object A { A(); f(xs is @E) is int { match xs { case [E.data(x)]: x; else { 0; } } } }",
+        "object A { A(); f(xs is @@int) is int { match xs { case [[x], [y]]: x + y; else { 0; } } } }",
+        "object A { A(); f(xs is @int) is int { let expected = [1, 2]; match xs { case expected: 1; case _ if xs == [2, 3]: 2; else { 0; } } } }",
+        "object A { A(); f(xs is @int) is int { match xs { case [tail..., x] if x > 0: tail.size(); else { 0; } } } }",
+    ] { assert_eq!(messages(text), Vec::<String>::new(), "{text}"); }
+}
+
+#[test]
+fn array_patterns_diagnostics() {
+    for (pattern, expected) in [
+        ("[x, x]", "already"),
+        ("[1 + 2]", "Computed elements are not structural array patterns"),
+        ("[\"x\"]", "cannot match"),
+    ] {
+        let found = messages(&format!("object A {{ A(); f(xs is @int) is int {{ match xs {{ case {pattern}: 1; else {{ 0; }} }} }} }}"));
+        assert!(found.iter().any(|m| m.contains(expected)), "{found:?}");
+    }
+    let found = messages("object A { A(); f(xs is @int) is int { match xs { case [1]: 1; } } }");
+    assert!(found.iter().any(|m| m.contains("Non-exhaustive")), "{found:?}");
+    let found = messages("object A { A(); f(xs is @int) is int { match xs { case [_...]: 1; case []: 2; } } }");
+    assert!(found.iter().any(|m| m.contains("Unreachable pattern []")), "{found:?}");
+}
+
+#[test]
+fn array_patterns_coverage_scope_and_types() {
+    // #1601: lengths alone cannot cover failing element tests.
+    for arms in [
+        "case []: 0; case [true, _...]: 1;",
+        "case [_...] if true: 0;",
+        "case [true, _...]: 0; case [_..., false]: 1;",
+    ] {
+        let found = messages(&format!("object A {{ A(); f(xs is @bool) is int {{ match xs {{ {arms} }} }} }}"));
+        assert!(found.iter().any(|m| m.contains("Non-exhaustive")), "{found:?}");
+    }
+    for arms in [
+        "case []: 0; case [true, _...]: 1; case [false, _...]: 2;",
+        "case []: 0; case [_, _...]: 1;",
+        "case [_...]: 0;",
+    ] {
+        let found = messages(&format!("object A {{ A(); f(xs is @bool) is int {{ match xs {{ {arms} }} }} }}"));
+        assert!(found.is_empty(), "{found:?}");
+    }
+    for (subject, pattern, expected) in [
+        ("1", "[x]", "An array pattern matches an array"),
+        ("[1]", "[1, 2]", ""),
+        ("[1]", "[x]", ""),
+    ] {
+        let found = messages(&format!("object A {{ A(); f() is int {{ match {subject} {{ case {pattern}: 0; else {{ 1; }} }} }} }}"));
+        if expected.is_empty() { assert!(found.is_empty(), "{found:?}"); }
+        else { assert!(found.iter().any(|m| m.contains(expected)), "{found:?}"); }
+    }
+    let found = messages("object A { A(); f(xs is @int) is int { match xs { case [x]: x; else { 0; } }; x; } }");
+    assert!(found.iter().any(|m| m.contains("Undefined variable \"x\"")), "{found:?}");
+    let found = messages("object A { A(); f(xs is @int) is int { match xs { case [1, _...]: 1; case [1, _, _...]: 2; else { 0; } } } }");
+    assert!(found.iter().any(|m| m.contains("Unreachable pattern")), "{found:?}");
+}
+
+#[test]
+fn array_patterns_alternatives_reject_bindings() {
+    for (ty, pattern, body) in [
+        ("@int", "[x], []", "x"),
+        ("@int", "[], [x]", "x"),
+        ("@int", "[tail..., 1], []", "tail.size()"),
+        ("@int", "[], [1, tail...]", "tail.size()"),
+        ("@int", "[1, tail..., 2], []", "tail.size()"),
+        ("@int", "[tail...], [1]", "tail.size()"),
+        ("@int", "[x], [] if x > 0", "x"),
+        ("@@int", "[[x]], []", "x"),
+        ("@Maybe<int>", "[Maybe.some(x)], []", "x"),
+    ] {
+        let found = messages(&format!("main() is int {{ let xs is {ty} = []; match xs {{ case {pattern}: {body}; else {{ 0; }} }}; }}"));
+        assert!(found.iter().any(|m| m == "Array binding patterns require a separate case arm"), "{pattern}: {found:?}");
+    }
+    for pattern in ["[1], []", "[_, _, _...], []"] {
+        let found = messages(&format!("main() is int {{ let xs is @int = []; match xs {{ case {pattern}: 1; else {{ 0; }} }}; }}"));
+        assert!(found.is_empty(), "{pattern}: {found:?}");
+    }
+}
+
+#[test]
+fn array_patterns_computed_calls_keep_literal_arguments() {
+    for (subject, argument) in [("1", "[1 if true]"), ("2", "[left..., right...]")] {
+        let found = messages(&format!("object A {{ A(); count(xs is @int) is int {{ xs.size(); }} f() is int {{ let left = [1]; let right = [2]; match {subject} {{ case self.count({argument}): 7; else {{ 0; }} }}; }} }} main() is int {{ A().f(); }}"));
+        assert!(found.is_empty(), "{argument}: {found:?}");
+    }
 }

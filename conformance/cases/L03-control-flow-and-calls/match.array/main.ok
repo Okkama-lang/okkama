@@ -1,0 +1,198 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Token = (identifier(name is string), assign, number(value is int));
+
+enum Event = (command(args is @string), idle);
+
+object Patterns {
+    Patterns();
+
+    command(args is @string) is string {
+        match args {
+            case []: "help";
+            case ["version"]: "version";
+            case ["run", file, options...]: file + ":" + options.join(",");
+            case ["build", sources...]: sources.join(",");
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    fixed(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [x]: x;
+            case [2, 2]: 22;
+            case [_, _]: 2;
+            else {
+                -1;
+            }
+        };
+    }
+
+    middle(xs is @int) is @int {
+        match xs {
+            case [1, rest..., 9]: rest;
+            else {
+                [-1];
+            }
+        };
+    }
+
+    start(xs is @int) is int {
+        match xs {
+            case [rest..., 9]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    end(xs is @int) is int {
+        match xs {
+            case [1, rest...]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    nested(xs is @@int) is int {
+        match xs {
+            case [[a, b], [c, d]]: a + b + c + d;
+            else {
+                -1;
+            }
+        };
+    }
+
+    tokens(xs is @Token) is string {
+        match xs {
+            case [Token.identifier(name), Token.assign, Token.number(value)]: name + value.string();
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    event(e is Event) is string {
+        match e {
+            case Event.command(["run", file]): file;
+            case _: "other";
+        };
+    }
+
+    read() is @int {
+        Stdout().writeln("subject");
+        [1, 2, 9];
+    }
+
+    allow(xs is @int) is bool {
+        Stdout().writeln("guard ", xs.size().string());
+        false;
+    }
+
+    ordered() is int {
+        match self.read() {
+            case [0, rest...] if self.allow(rest): 0;
+            case [1, rest..., 9] if self.allow(rest): 1;
+            case [1, _..., 9] {
+                2;
+            }
+            else {
+                -1;
+            }
+        };
+    }
+
+    cover(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [_, _...]: 1;
+        };
+    }
+
+    all(xs is @int) is @int {
+        match xs {
+            case [rest...]: rest;
+        };
+    }
+
+    equal(xs is @int) is int {
+        let expected = [1, 2];
+        match xs {
+            case expected: 1;
+            case _ if xs == [3, 4]: 2;
+            else {
+                0;
+            }
+        };
+    }
+
+    bind(xs is @int) is int {
+        let x = 100;
+        match xs {
+            case [x]: x;
+            else {
+                -1;
+            }
+        };
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Patterns();
+    out.writeln(p.command([]), " ", p.command(["version"]), " ", p.command(["run"]));
+    out.writeln(
+        p.command(["run", "main.ok"]),
+        " ",
+        p.command(["run", "main.ok", "--verbose", "--debug"])
+    );
+    out.writeln(
+        p.fixed([]).string(),
+        " ",
+        p.fixed([7]).string(),
+        " ",
+        p.fixed([2, 2]).string(),
+        " ",
+        p.fixed([2, 3]).string(),
+        " ",
+        p.fixed([1, 2, 3]).string()
+    );
+    out.writeln(
+        p.middle([1, 9]).size().string(),
+        " ",
+        p.middle([1, 2, 3, 9]).size().string(),
+        " ",
+        p.middle([1]).size().string()
+    );
+    out.writeln(p.start([9]).string(), " ", p.start([2, 9]).string(), " ", p.start([]).string());
+    out.writeln(p.end([1]).string(), " ", p.end([1, 2]).string(), " ", p.end([]).string());
+    out.writeln(p.nested([[1, 2], [3, 4]]).string(), " ", p.nested([[1], [2, 3]]).string());
+    out.writeln(p.tokens([Token.identifier("x"), Token.assign, Token.number(5)]));
+    out.writeln(p.event(Event.command(["run", "main.ok"])), " ", p.event(Event.command(["run"])));
+    out.writeln(p.ordered().string());
+    out.writeln(
+        p.cover([]).string(),
+        " ",
+        p.cover([1]).string(),
+        " ",
+        p.all([]).size().string(),
+        " ",
+        p.all([1, 2]).size().string()
+    );
+    out.writeln(
+        p.equal([1, 2]).string(),
+        " ",
+        p.equal([3, 4]).string(),
+        " ",
+        p.equal([9]).string(),
+        " ",
+        p.bind([7]).string()
+    );
+    0;
+}

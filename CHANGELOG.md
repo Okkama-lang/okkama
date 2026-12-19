@@ -10,6 +10,15 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **Match arrays by structure (#1601).** `case ["run", file, options...]` binds a file and a typed array remainder;
+  without rest the length must match exactly, and one `name...` or `_...` per level may stand at either end or in
+  the middle, taking the contiguous span between fixed prefix and suffix, possibly empty. Arrays and variants nest
+  both ways; length is checked before item reads, the subject runs once, and bindings belong to the guard and body.
+  A false guard continues to the next case. Ignored and unused rests are not materialized; a used rest follows slice
+  semantics and is extracted once. Coverage accounts for lengths and item tests; guarded cases prove no coverage.
+  Only arrays match; multiple rests, computed items, wrong types, duplicate names and unreachable cases are errors.
+  **Compatibility:** direct `case [x, y]` always binds names, regardless of outer variables. To compare values, write
+  `let expected = [x, y]; case expected` or `case _ if xs == [x, y]`; computed-item diagnostics show this migration.
 - **`[Color...]` lists the cases of an enum (#1602).** Inside an array literal, a payload-free enum spreads every case
   once, in declaration order: `for [CompletionShell...] -> shell { … }`, `[Color.red, Color..., Color.blue]`,
   `[Level... if verbose]` (the guard runs once, false leaves a typed empty array). Imported enums spread by their

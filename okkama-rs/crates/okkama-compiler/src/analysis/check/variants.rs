@@ -16,6 +16,7 @@ use crate::{source::Span, syntax::ast};
 /// (#1241); any other type has no finite set of cases.
 struct Variants<'r, 'a> {
     reg: &'r Registry<'a>,
+    array_limit: Option<usize>,
 }
 
 impl Signature for Variants<'_, '_> {
@@ -25,11 +26,14 @@ impl Signature for Variants<'_, '_> {
         match ty {
             Ty::Variant(id, _) | Ty::Enum(id) => Some(self.reg.enums[id.0].cases.len()),
             Ty::Bool => Some(2),
+            // #1601: the final constructor represents every length at or above the limit.
+            Ty::Array(_) => self.array_limit.map(|limit| limit + 1),
             _ => None,
         }
     }
 
     fn fields(&self, ty: &Ty, case: usize) -> Vec<Ty> {
+        if let (Ty::Array(element), Some(_)) = (ty, self.array_limit) { return vec![*element.clone(); case]; }
         let Ty::Variant(id, types) = ty else {
             return Vec::new();
         };
@@ -173,7 +177,7 @@ impl Checker<'_, '_> {
         )
     }
 
-    fn variant_temp(&mut self, value: Expr) -> (Stmt, Expr) {
+    pub(super) fn variant_temp(&mut self, value: Expr) -> (Stmt, Expr) {
         let span = value.span;
         let ty = Self::ty_of(&value);
         let name = ast::Name {
@@ -305,8 +309,8 @@ impl Checker<'_, '_> {
             let mut bindings = Vec::new();
             let alternatives = arm.patterns.len() > 1;
             for pattern in &arm.patterns {
-                // `case _ if cond` (#1242, owner 2026-12-12): a guarded remainder.
-                if arm.guard.is_some() && !alternatives && Self::is_wildcard(pattern) {
+                // #1601: an explicit remainder also closes structural payload matches.
+                if !alternatives && Self::is_wildcard(pattern) {
                     pats.push(Pat { kind: PatKind::Wild, ty: subject_ty.clone(), span: pattern.span });
                     continue;
                 }
@@ -316,8 +320,9 @@ impl Checker<'_, '_> {
                     None => self.poison_pattern(strip_grouping(pattern), &mut bindings),
                 }
             }
-            let guard = arm.guard.as_ref().map(|condition| self.case_guard(condition, &bindings));
+            let mut guard = arm.guard.as_ref().map(|condition| self.case_guard(condition, &bindings));
             let out = self.block(&arm.body, want, expected);
+            Self::trim_array_rests(&mut bindings, &out, &mut guard);
             outs.push(out.clone());
             let mut block = self.block_of(out);
             bindings.append(&mut block.stmts);
@@ -336,7 +341,8 @@ impl Checker<'_, '_> {
         let (ty, diverges) = self.join(&outs.iter().collect::<Vec<_>>(), want, span);
         let result = Expr {
             kind: ExprKind::Match(Box::new(Match {
-                subject: Self::typed(ExprKind::VariantTag(Box::new(subject)), Ty::Int, span),
+                // #1601: structural rows inspect the original variant, not only its tag.
+                subject: if tree.is_some() { Self::typed(ExprKind::VariantTag(Box::new(subject)), Ty::Int, span) } else { subject },
                 arms,
                 else_block: other.map(|e| self.block_of(e)),
                 exhaustive: exhaustive && body.else_block.is_none(),
@@ -499,7 +505,7 @@ impl Checker<'_, '_> {
     /// A pattern for payload `field` of type `ty`, whose value `at` reads:
     /// `_`, a binding, or (when `nested`) a case of a variant at any depth (#288).
     #[allow(clippy::too_many_arguments)]
-    fn payload_pattern(
+    pub(super) fn payload_pattern(
         &mut self,
         pattern: &ast::Expr,
         span: Span,
@@ -513,6 +519,8 @@ impl Checker<'_, '_> {
         // No grouping: `((x))` is refused as before nesting (#288).
         let inner = pattern;
         let (callee, args) = match &inner.kind {
+            // #1601: brackets always denote structure, including variant payloads.
+            ast::ExprKind::Array { elements } => return self.array_pattern(elements, ty, at, span, bindings),
             ast::ExprKind::Name(name) if name.text == "_" => return pat(PatKind::Wild),
             ast::ExprKind::Name(name) => {
                 // #1244: a pattern never rebinds a constant. A name that is a constant of the module is refused, not
@@ -558,7 +566,7 @@ impl Checker<'_, '_> {
             // is a constant; `Enum.case(…)` still goes to the variant check and its message.
             ast::ExprKind::Call { callee, .. } | ast::ExprKind::Binary { left: callee, .. }
                 if matches!(callee.kind, ast::ExprKind::Name(_) | ast::ExprKind::Literal(_))
-                    && (Variants { reg: self.reg }).domain(ty).is_some() =>
+                    && (Variants { reg: self.reg, array_limit: None }).domain(ty).is_some() =>
             {
                 return self.literal_pattern(pattern, span, field, ty);
             }
@@ -664,6 +672,95 @@ impl Checker<'_, '_> {
         })
     }
 
+    /// Check one array level and build only the expressions its bindings read (#1601).
+    /// Alternatives share one arm body, so no alternative may introduce array bindings (#1572).
+    pub(super) fn array_pattern_binds(pattern: &ast::Expr) -> bool {
+        match &pattern.kind {
+            ast::ExprKind::Name(name) => name.text != "_",
+            ast::ExprKind::Array { elements } => elements.iter().any(Self::array_pattern_binds),
+            ast::ExprKind::Unpack { operand } | ast::ExprKind::Grouping(operand) => Self::array_pattern_binds(operand),
+            ast::ExprKind::Call { callee, args } if matches!(strip_grouping(callee).kind, ast::ExprKind::Get { .. } | ast::ExprKind::ImpliedCase(_)) => args.iter().any(|arg| Self::array_pattern_binds(&arg.value)),
+            _ => false,
+        }
+    }
+
+    pub(super) fn array_pattern(&mut self, elements: &[ast::Expr], ty: &Ty, at: Expr, span: Span, bindings: &mut Vec<Stmt>) -> Pat {
+        let Ty::Array(element_ty) = ty else {
+            if !ty.is_error() {
+                let found = self.type_name(ty);
+                self.error(span, format!("An array pattern matches an array, and this value is {found}"));
+            }
+            for element in elements { self.poison_pattern(element, bindings); }
+            return Pat { kind: PatKind::Error, ty: ty.clone(), span };
+        };
+        let rest = elements.iter().position(|e| matches!(e.kind, ast::ExprKind::Unpack { .. }));
+        let fixed = elements.len() - usize::from(rest.is_some());
+        let integer = |n: usize| Self::typed(ExprKind::Constant(Constant::Int(n.to_string())), Ty::Int, span);
+        let size = Self::typed(ExprKind::Call {
+            callee: crate::analysis::thir::Callee::Builtin { receiver: Box::new(at.clone()), op: crate::analysis::thir::Builtin::ArraySize },
+            args: Vec::new(), order: None,
+        }, Ty::Int, span);
+        let mut fields = Vec::new();
+        for (i, item) in elements.iter().enumerate() {
+            if let ast::ExprKind::Unpack { operand } = &item.kind {
+                if Some(i) != rest { self.error(item.span, "Only one rest pattern is allowed per array level"); }
+                if !matches!(operand.kind, ast::ExprKind::Name(_)) {
+                    self.error(item.span, "An array rest pattern is name... or _...");
+                    continue;
+                }
+                if Self::is_wildcard(operand) { continue; }
+                let end = self.binary_values(ast::BinaryOp::Subtract, size.clone(), integer(fixed - i), span);
+                let slice = Self::typed(ExprKind::Call {
+                    callee: crate::analysis::thir::Callee::Builtin { receiver: Box::new(at.clone()), op: crate::analysis::thir::Builtin::ArraySlice },
+                    args: vec![integer(i), end], order: None,
+                }, ty.clone(), item.span);
+                self.payload_pattern(operand, operand.span, "rest", ty, slice, true, bindings);
+                continue;
+            }
+            let index = if rest.is_some_and(|r| i > r) {
+                self.binary_values(ast::BinaryOp::Subtract, size.clone(), integer(elements.len() - i), span)
+            } else { integer(i) };
+            let value = Self::typed(ExprKind::Index { object: Box::new(at.clone()), index: Box::new(index), fallback: None }, *element_ty.clone(), item.span);
+            // Computations in brackets need an explicit equality migration (#1601).
+            let variant = match &item.kind {
+                ast::ExprKind::Get { object, .. } => self.enum_receiver(object).is_some() || self.variant_pattern_enum(item).is_some(),
+                ast::ExprKind::Call { callee, .. } => matches!(callee.kind, ast::ExprKind::ImpliedCase(_))
+                    || matches!(&callee.kind, ast::ExprKind::Name(name) if name.text == "byte" && **element_ty == Ty::Byte)
+                    || self.variant_pattern_enum(item).is_some(),
+                _ => false,
+            };
+            let supported = variant
+                || matches!(item.kind, ast::ExprKind::Name(_) | ast::ExprKind::Literal(_) | ast::ExprKind::Array { .. } | ast::ExprKind::ImpliedCase(_) | ast::ExprKind::Range { .. } | ast::ExprKind::Interval { .. })
+                || matches!(&item.kind, ast::ExprKind::Unary { op: ast::UnaryOp::Negate, operand, .. } if matches!(operand.kind, ast::ExprKind::Literal(_)));
+            if !supported {
+                self.error(item.span, "Computed elements are not structural array patterns; write `let expected = [...]; case expected` or `case _ if xs == [...]`");
+                fields.push(Pat { kind: PatKind::Error, ty: *element_ty.clone(), span: item.span });
+            } else {
+                fields.push(self.payload_pattern(item, item.span, "array item", element_ty, value, true, bindings));
+            }
+        }
+        Pat { kind: PatKind::Array { fields, rest }, ty: ty.clone(), span }
+    }
+
+    /// An unused named rest never materializes a slice (#1601).
+    pub(super) fn trim_array_rests(bindings: &mut Vec<Stmt>, out: &Expr, guard: &mut Option<Block>) {
+        let unused = |stmt: &Stmt, expr: &Expr| match &stmt.kind {
+            StmtKind::Let { local, value: Expr { kind: ExprKind::Call { callee: crate::analysis::thir::Callee::Builtin { op: crate::analysis::thir::Builtin::ArraySlice, .. }, .. }, .. }, .. } =>
+                crate::analysis::thir::first_in(expr, &|e| match &e.kind {
+                    ExprKind::Local(found) => found == local,
+                    ExprKind::Closure { captures, .. } => captures.iter().any(|(outer, _)| outer == local),
+                    _ => false,
+                }).is_none(),
+            _ => false,
+        };
+        bindings.retain(|stmt| !unused(stmt, out));
+        if let Some(guard) = guard
+            && let Some(Stmt { kind: StmtKind::Expr(condition), .. }) = guard.stmts.last().cloned()
+        {
+            guard.stmts.retain(|stmt| !unused(stmt, &condition));
+        }
+    }
+
     /// A literal for payload `field` of type `ty` (#1241): the payload equals
     /// it by the scalar `==`. A float is refused: NaN and `-0.0` make its
     /// equality a trap.
@@ -684,7 +781,7 @@ impl Checker<'_, '_> {
             return pat(PatKind::Error);
         }
         // #1603: a constant int, char or byte (`byte(0)`, `ns.LIMIT`) is its value, beside intervals.
-        if (Variants { reg: self.reg }).domain(ty).is_some()
+        if (Variants { reg: self.reg, array_limit: None }).domain(ty).is_some()
             && found.taken() == *ty
             && !matches!(value.kind, ExprKind::Constant(_))
             && let Ok(constant) = super::consts::constant_scalar(self.reg, &value)
@@ -721,7 +818,7 @@ impl Checker<'_, '_> {
         };
         let span = pattern.span;
         let refused = |ty: &Ty| Some(Pat { kind: PatKind::Error, ty: ty.clone(), span });
-        let sig = Variants { reg: self.reg };
+        let sig = Variants { reg: self.reg, array_limit: None };
         let Some(domain) = sig.domain(ty) else {
             if !open && !ty.is_error() {
                 return None;
@@ -899,6 +996,8 @@ impl Checker<'_, '_> {
                     span: pattern.span,
                 });
             }
+            ast::ExprKind::Array { elements } => { for element in elements { self.poison_pattern(element, bindings); } }
+            ast::ExprKind::Unpack { operand } => self.poison_pattern(operand, bindings),
             ast::ExprKind::Grouping(inner) => self.poison_pattern(inner, bindings),
             ast::ExprKind::Call { args, .. } => self.poison_bindings(args, bindings),
             _ => {}
@@ -954,6 +1053,11 @@ impl Checker<'_, '_> {
                 }
                 let fields: Vec<String> = fields.iter().map(|field| self.typed_pat_text(field)).collect();
                 format!("{name}({})", fields.join(", "))
+            }
+            PatKind::Array { fields, rest } => {
+                let mut items: Vec<_> = fields.iter().map(|p| self.typed_pat_text(p)).collect();
+                if let Some(at) = rest { items.insert(*at, "_...".into()); }
+                format!("[{}]", items.join(", "))
             }
             PatKind::Bind(local) => self.locals[local.0].name.clone(),
             PatKind::Interval { lo, hi, inclusive } => {
@@ -1023,6 +1127,9 @@ impl Checker<'_, '_> {
         body: &ast::MatchBody,
         span: Span,
     ) -> (bool, Option<Box<VariantTree>>) {
+        if arms.iter().flat_map(|arm| &arm.pats).any(Self::contains_array) {
+            return (self.structural_coverage(ty, arms, body, span), None);
+        }
         let mut rows = Vec::new();
         let mut owners = Vec::new();
         let mut reported = Vec::new();
@@ -1037,7 +1144,7 @@ impl Checker<'_, '_> {
                 pats.push(pat);
             }
         }
-        let sig = Variants { reg: self.reg };
+        let sig = Variants { reg: self.reg, array_limit: None };
         let mut budget = Budget::new();
         let checked = patterns::check(&sig, ty, &rows, &reported, &guarded, body.else_block.is_none(), &mut budget)
             .and_then(|report| Ok((report, patterns::decide(&sig, ty, &rows, &guarded, &mut budget)?)));
@@ -1092,6 +1199,95 @@ impl Checker<'_, '_> {
         (exhaustive, Some(Box::new(VariantTree { tree, rows: owners })))
     }
 
+    pub(super) fn contains_array(pat: &Pat) -> bool {
+        match &pat.kind {
+            PatKind::Array { .. } => true,
+            PatKind::Case { fields, .. } => fields.iter().any(Self::contains_array),
+            _ => false,
+        }
+    }
+
+    /// Exact lengths below the boundary and one stable >= boundary constructor (#1601).
+    /// Above twice the largest fixed width no prefix can overlap any suffix in this match.
+    pub(super) fn structural_coverage(&mut self, ty: &Ty, arms: &[MatchArm], body: &ast::MatchBody, span: Span) -> bool {
+        fn width(pat: &Pat) -> usize {
+            match &pat.kind {
+                PatKind::Array { fields, .. } => fields.len().max(fields.iter().map(width).max().unwrap_or(0)),
+                PatKind::Case { fields, .. } => fields.iter().map(width).max().unwrap_or(0),
+                _ => 0,
+            }
+        }
+        fn expand(pat: &Pat, limit: usize) -> Option<Vec<Pattern>> {
+            let (fields, lengths) = match &pat.kind {
+                PatKind::Array { fields, rest } => {
+                    let choices = fields.iter().map(|p| expand(p, limit)).collect::<Option<Vec<_>>>()?;
+                    return patterns::array_constructors(choices, *rest, limit, pat.span).ok();
+                }
+                PatKind::Case { fields, case, .. } => (fields, vec![*case]),
+                _ => return Some(vec![Checker::pattern(pat)]),
+            };
+            let mut out = Vec::new();
+            for case in lengths {
+                let choices: Vec<Vec<Pattern>> = fields.iter().map(|p| expand(p, limit)).collect::<Option<_>>()?;
+                let mut combinations = vec![Vec::new()];
+                for choice in choices {
+                    let mut next = Vec::new();
+                    for prefix in combinations {
+                        for item in &choice {
+                            if next.len() >= 4096 { return None; }
+                            let mut row = prefix.clone(); row.push(item.clone()); next.push(row);
+                        }
+                    }
+                    combinations = next;
+                }
+                for fields in combinations {
+                    out.push(Pattern::Case { case, fields, span: pat.span });
+                    if out.len() > 4096 { return None; }
+                }
+            }
+            Some(out)
+        }
+        let limit = arms.iter().flat_map(|a| &a.pats).map(width).max().unwrap_or(0) * 2 + 1;
+        if limit > 256 {
+            self.error(span, "Match is too complex to check; split it into nested matches");
+            return false;
+        }
+        let mut rows = Vec::new();
+        let mut guarded = Vec::new();
+        let mut reported = Vec::new();
+        let mut groups = Vec::new();
+        for arm in arms {
+            for pat in &arm.pats {
+                let Some(expanded) = expand(pat, limit) else {
+                    self.error(span, "Match is too complex to check; split it into nested matches"); return false;
+                };
+                let opaque = matches!(pat.kind, PatKind::Value(_)) && Self::scalar_pattern(pat).is_none();
+                let start = rows.len();
+                for row in expanded {
+                    rows.push(row); guarded.push(arm.guard.is_some() || opaque); reported.push(Self::reported(pat));
+                }
+                groups.push((start..rows.len(), pat));
+            }
+        }
+        let sig = Variants { reg: self.reg, array_limit: Some(limit) };
+        let Ok(report) = patterns::check(&sig, ty, &rows, &reported, &guarded, false, &mut Budget::new()) else {
+            self.error(span, "Match is too complex to check; split it into nested matches"); return false;
+        };
+        for (range, pat) in groups {
+            if !Self::reported(pat) && range.clone().all(|row| report.redundant.contains(&row)) {
+                let text = self.typed_pat_text(pat);
+                self.error(pat.span, format!("Unreachable pattern {text}: earlier cases already cover it"));
+            }
+        }
+        if report.covered && let Some(other) = &body.else_block {
+            self.error(other.span, "Unreachable else: the cases already cover every value");
+        }
+        if !report.covered && body.else_block.is_none() {
+            self.error(span, "Non-exhaustive match: array element or length tests may fail; add else or case _");
+        }
+        report.covered
+    }
+
     /// A checked pattern as the pattern algorithms see it.
     fn pattern(pat: &Pat) -> Pattern {
         match &pat.kind {
@@ -1100,6 +1296,8 @@ impl Checker<'_, '_> {
                 fields: fields.iter().map(Self::pattern).collect(),
                 span: pat.span,
             },
+            // #1601: array rows are expanded by structural_coverage before usefulness.
+            PatKind::Array { .. } => Pattern::Wild,
             PatKind::Value(_) | PatKind::Interval { .. } => Self::scalar_pattern(pat).unwrap_or(Pattern::Wild),
             PatKind::Wild | PatKind::Bind(_) | PatKind::Error => Pattern::Wild,
         }
@@ -1161,7 +1359,7 @@ impl Checker<'_, '_> {
     /// and never reported. Whether the unguarded rows cover every value.
     pub(super) fn scalar_coverage(&mut self, ty: &Ty, arms: &[MatchArm]) -> bool {
         let (rows, guarded, opaque, pats) = Self::scalar_rows(arms);
-        let sig = Variants { reg: self.reg };
+        let sig = Variants { reg: self.reg, array_limit: None };
         let reported = vec![false; rows.len()];
         // A flat match of cases and literals is checked outside the budget; intervals (#1603) take the walk.
         let Ok(report) = patterns::check(&sig, ty, &rows, &reported, &guarded, false, &mut Budget::new()) else {
@@ -1218,7 +1416,7 @@ impl Checker<'_, '_> {
             return None;
         }
         let (rows, guarded, _, _) = Self::scalar_rows(arms);
-        let sig = Variants { reg: self.reg };
+        let sig = Variants { reg: self.reg, array_limit: None };
         let reported = vec![false; rows.len()];
         let report = patterns::check(&sig, ty, &rows, &reported, &guarded, true, &mut Budget::new()).ok()?;
         let mut missing: Vec<String> =
@@ -1233,7 +1431,7 @@ impl Checker<'_, '_> {
     fn reported(pat: &Pat) -> bool {
         match &pat.kind {
             PatKind::Error => true,
-            PatKind::Case { fields, .. } => fields.iter().any(Self::reported),
+            PatKind::Case { fields, .. } | PatKind::Array { fields, .. } => fields.iter().any(Self::reported),
             PatKind::Wild | PatKind::Bind(_) | PatKind::Value(_) | PatKind::Interval { .. } => false,
         }
     }

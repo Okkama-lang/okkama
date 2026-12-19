@@ -834,3 +834,13 @@ fn guarded_elements_and_entries_keep_their_guards() {
     let text = "module app v1.0.0;\n\nmain() is int {\n    let args = [\"build\", \"--release\" if release, 1..=3 if wide];\n    let headers = [\"Accept\": json, \"Authorization\": token if signed];\n    let picked = [(if verbose: \"--verbose\" else: \"--quiet\") if logging];\n    let long = [\n        \"build\",\n        \"--release\" if release_requested_by_the_user,\n        \"--verbose\" if verbose_output_requested_by_the_user\n    ];\n    0;\n}\n";
     assert_eq!(fmt(text), text);
 }
+
+#[test]
+fn array_patterns_round_trip() {
+    fmt(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../t/op/array-patterns.ok")));
+    // #1601: formatting preserves rest positions and nested composition.
+    let text = fmt("module app v1.0.0; object A { A(); f(xs is @int) is int { match xs { case []: 0; case [first, middle..., last_item] if first > 0: middle.size(); case [head..., 0]: head.size(); case [_, _...]: 1; } } }");
+    assert!(text.contains("[first, middle..., last_item]"));
+    assert!(text.contains("[head..., 0]"));
+    assert!(text.contains("[_, _...]"));
+}

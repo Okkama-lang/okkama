@@ -688,6 +688,8 @@ pub enum PatKind {
         case: usize,
         fields: Vec<Pat>,
     },
+    /// Structural array matching (#1601); rest is the split position among fixed fields.
+    Array { fields: Vec<Pat>, rest: Option<usize> },
     /// A value a scalar match compares with `==`.
     Value(Expr),
     /// An interval of an int, a char or a byte (#1603): `lo <= x` when `lo` is given, and `x < hi` (`x <= hi` when
