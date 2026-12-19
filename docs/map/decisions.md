@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Two template engines in std: `template` (Mustache) and `template2` (generated) (owner 2026-12-20)
+
+Templates must not take Json built by hand in a controller. `template2` is a generator, run by Blade build hooks
+(#1621), that turns templates in the syntax of Mojolicious (`%` lines and `<%= %>`) with Okkama code and expressions
+into ordinary Okkama modules, so the compiler checks them; the compiler knows nothing about templates (#1622). No raw
+output syntax: a value of type `Html` is written as it is, a string is always escaped by context. `template` keeps its
+Mustache syntax and is fixed for ordinary pages (#1623). Both stay for now; one may be removed later.
+
 ## Recursive checker frames stay small (2026-12-19, Claude)
 
 - A chain as deep as the tree budget (128 links) must pass every phase on a 2 MiB stack in a debug build
