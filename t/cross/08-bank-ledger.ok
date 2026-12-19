@@ -1,0 +1,93 @@
+module cross/p08_bank_ledger;
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Banking is Error = (overdraft(balance is int, debit is int), invalid);
+object Receipt {
+    has journal is Atomic<string>;
+    Receipt(:journal);
+    destroy { journal.replace(journal.value() + "closed;"); }
+}
+object Account {
+    has cents is int;
+    has entries is @int = [];
+    Account(:cents);
+    posted(delta is int) is ^Account {
+        confirm delta != 0 else throw Banking.invalid;
+        confirm cents + delta >= 0 else throw Banking.overdraft(cents, -delta);
+        ^cents = cents + delta;
+        ^entries = [entries..., delta];
+    }
+    balance() is int { cents; }
+    entries() is @int { entries; }
+}
+object Ledger {
+    Ledger();
+    replay(deltas is @int) is Account {
+        let account = Account(cents: 10);
+        for deltas -> delta if delta in -100..=100 {
+            try { account = account.posted(delta); } catch e is Banking {}
+        }
+        account;
+    }
+    band(amount is int) is string {
+        match amount { case 0: "empty"; case 1..=10: "small"; else { "funded"; } };
+    }
+    inspected(journal is Atomic<string>) is int {
+        let receipt = Receipt(:journal);
+        let borrowed = receipt;
+        defer journal.replace(journal.value() + "deferred;");
+        throw Banking.invalid;
+    }
+}
+main() is int {
+    let t = Tap(40);
+    let ledger = Ledger();
+    let original = Account(cents: 10);
+    let credited = original.posted(5);
+    let journal = Atomic("");
+    let failure = try { ledger.inspected(journal); false; } catch e is Banking {
+        journal.replace(journal.value() + "caught;"); true;
+    };
+    t = t.is(ledger.replay([]).balance(), 10, "balance []");
+    t = t.is(ledger.replay([]).entries().size(), 0, "accepted postings []");
+    t = t.is(ledger.replay([5]).balance(), 15, "balance [5]");
+    t = t.is(ledger.replay([5]).entries().size(), 1, "accepted postings [5]");
+    t = t.is(ledger.replay([-10]).balance(), 0, "balance [-10]");
+    t = t.is(ledger.replay([-10]).entries().size(), 1, "accepted postings [-10]");
+    t = t.is(ledger.replay([-11]).balance(), 10, "balance [-11]");
+    t = t.is(ledger.replay([-11]).entries().size(), 0, "accepted postings [-11]");
+    t = t.is(ledger.replay([0]).balance(), 10, "balance [0]");
+    t = t.is(ledger.replay([0]).entries().size(), 0, "accepted postings [0]");
+    t = t.is(ledger.replay([5,-3]).balance(), 12, "balance [5,-3]");
+    t = t.is(ledger.replay([5,-3]).entries().size(), 2, "accepted postings [5,-3]");
+    t = t.is(ledger.replay([-10,1]).balance(), 1, "balance [-10,1]");
+    t = t.is(ledger.replay([-10,1]).entries().size(), 2, "accepted postings [-10,1]");
+    t = t.is(ledger.replay([-10,-1]).balance(), 0, "balance [-10,-1]");
+    t = t.is(ledger.replay([-10,-1]).entries().size(), 1, "accepted postings [-10,-1]");
+    t = t.is(ledger.replay([100]).balance(), 110, "balance [100]");
+    t = t.is(ledger.replay([100]).entries().size(), 1, "accepted postings [100]");
+    t = t.is(ledger.replay([101]).balance(), 10, "balance [101]");
+    t = t.is(ledger.replay([101]).entries().size(), 0, "accepted postings [101]");
+    t = t.is(ledger.replay([-100]).balance(), 10, "balance [-100]");
+    t = t.is(ledger.replay([-100]).entries().size(), 0, "accepted postings [-100]");
+    t = t.is(ledger.replay([5,-20,2]).balance(), 17, "balance [5,-20,2]");
+    t = t.is(ledger.replay([5,-20,2]).entries().size(), 2, "accepted postings [5,-20,2]");
+    t = t.is(ledger.replay([1,1,1]).balance(), 13, "balance [1,1,1]");
+    t = t.is(ledger.replay([1,1,1]).entries().size(), 3, "accepted postings [1,1,1]");
+    t = t.is(ledger.replay([10,-10]).balance(), 10, "balance [10,-10]");
+    t = t.is(ledger.replay([10,-10]).entries().size(), 2, "accepted postings [10,-10]");
+    t = t.is(ledger.replay([0,0]).balance(), 10, "balance [0,0]");
+    t = t.is(ledger.replay([0,0]).entries().size(), 0, "accepted postings [0,0]");
+    t = t.is(original.balance(), 10, "predecessor unchanged");
+    t = t.is(credited.balance(), 15, "credit successor");
+    t = t.is(credited.entries()[+] else 0, 5, "credit journal");
+    t = t.is(ledger.band(0), "empty", "zero band");
+    t = t.is(ledger.band(10), "small", "band upper");
+    t = t.is(ledger.band(11), "funded", "funded band");
+    t = t.is(journal.value(), "deferred;closed;caught;", "unwind order");
+    t = t.is(failure, true, "typed banking failure");
+    t = t.is(ledger.replay([2,3]).entries()[<], true, "ordered postings");
+    t = t.is(ledger.replay([2,3]).entries()[0,#][+] else 0, 5, "posting endpoints");
+    t.done();
+}

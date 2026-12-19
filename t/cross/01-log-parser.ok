@@ -1,0 +1,84 @@
+module cross/p01_log_parser;
+import "tap" take Tap;
+import "strings/parse" take Number;
+import "async/atomic" take Atomic;
+
+object LogRecord {
+    has level, service is string;
+    has elapsed is int;
+    LogRecord(:level, :service, :elapsed);
+    level() is string { level; }
+    service() is string { service; }
+    elapsed() is int { elapsed; }
+}
+object LogReader {
+    LogReader();
+    record(line is string) is Maybe<LogRecord> {
+        match line.split(" ") {
+            case [level, service, duration] if level in qw/INFO WARN ERROR/ && duration =~ m/^[0-9]+$/ {
+                Maybe.some(LogRecord(:level, :service, elapsed: Number(duration).int()));
+            }
+            else { Maybe.none; }
+        };
+    }
+    records(lines is @string) is @LogRecord {
+        lines.reduce([]) -> rows, line {
+            if let row = self.record(line) { [rows..., row]; } else { rows; };
+        };
+    }
+    times(lines is @string, service is string) is @int {
+        self.records(lines).filter($.service() == service).map($.elapsed());
+    }
+    total(lines is @string, service is string) is int { self.times(lines, service)[+] else 0; }
+}
+main() is int {
+    let t = Tap(40);
+    let logs = LogReader();
+    let seen = Atomic("");
+    let lines = ["INFO api 2", "bad", "INFO db 9", "ERROR api 5"].map() -> line {
+        seen.replace(seen.value() + line + "|"); line;
+    };
+    let rows = logs.records(lines);
+    let times = logs.times(lines, "api");
+    t = t.is(logs.records(["INFO api 0"]).size(), 1, "parse INFO api 0");
+    t = t.is(logs.records(["WARN db 8"]).size(), 1, "parse WARN db 8");
+    t = t.is(logs.records(["ERROR api 12"]).size(), 1, "parse ERROR api 12");
+    t = t.is(logs.records([""]).size(), 0, "parse ");
+    t = t.is(logs.records(["INFO"]).size(), 0, "parse INFO");
+    t = t.is(logs.records(["info api 2"]).size(), 0, "parse info api 2");
+    t = t.is(logs.records(["INFO api -2"]).size(), 0, "parse INFO api -2");
+    t = t.is(logs.records(["INFO api 2 x"]).size(), 0, "parse INFO api 2 x");
+    t = t.is(logs.records(["TRACE api 3"]).size(), 0, "parse TRACE api 3");
+    t = t.is(logs.records(["INFO  api 2"]).size(), 0, "parse INFO  api 2");
+    t = t.is(logs.records(["INFO api x"]).size(), 0, "parse INFO api x");
+    t = t.is(logs.records(["WARN api 001"]).size(), 1, "parse WARN api 001");
+    t = t.is(logs.total([], "api"), 0, "aggregate []");
+    t = t.is(logs.total(["INFO api 7"], "api"), 7, "aggregate [\"INFO api 7\"]");
+    t = t.is(logs.total(["ERROR db 99"], "api"), 0, "aggregate [\"ERROR db 99\"]");
+    t = t.is(logs.total(["junk"], "api"), 0, "aggregate [\"junk\"]");
+    t = t.is(logs.total(["INFO api 2", "WARN api 3"], "api"), 5, "aggregate [\"INFO api 2\", \"WARN api 3\"]");
+    t = t.is(logs.total(["INFO api 0"], "api"), 0, "aggregate [\"INFO api 0\"]");
+    t = t.is(logs.total(["INFO api 9", "bad", "ERROR api 1"], "api"), 10, "aggregate [\"INFO api 9\", \"bad\", \"ERROR api 1\"]");
+    t = t.is(logs.total(["INFO api 2", "INFO api 2"], "api"), 4, "aggregate [\"INFO api 2\", \"INFO api 2\"]");
+    t = t.is(rows.size(), 3, "valid records");
+    t = t.is(rows[0].level(), "INFO", "first level");
+    t = t.is(rows[#].service(), "api", "last service");
+    t = t.is(rows[1].elapsed(), 9, "db latency");
+    t = t.is(times.size(), 2, "api samples");
+    t = t.is(times[+ ] else -1, 7, "api sum");
+    t = t.is(times[<], true, "latency ascending");
+    t = t.is(times[0, #][+] else 0, 7, "endpoint sum");
+    t = t.is(times[0..1][0], 2, "first window");
+    t = t.is(logs.records([]).size(), 0, "empty record stream");
+    t = t.is(logs.total(lines, "db"), 9, "db total");
+    t = t.is(logs.total(lines, "absent"), 0, "unknown service");
+    t = t.is(rows.filter($.level() == "ERROR").size(), 1, "error records");
+    t = t.is(times.filter($ > 100).size(), 0, "no slow requests");
+    t = t.is(times.map($ * 1000)[+] else 0, 7000, "microseconds");
+    t = t.is(times[2..2].size(), 0, "empty tail");
+    t = t.is(logs.records(["INFO api 5"])[0].elapsed(), 5, "singleton record");
+    t = t.is(logs.records(["WARN api 0"])[0].level(), "WARN", "zero remains record");
+    t = t.is(seen.value(), "INFO api 2|bad|INFO db 9|ERROR api 5|", "eager line order");
+    t = t.is(times[1,0][>], true, "reverse sample ordering");
+    t.done();
+}

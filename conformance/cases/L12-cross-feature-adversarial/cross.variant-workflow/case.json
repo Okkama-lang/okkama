@@ -1,0 +1,87 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.cross.variant-workflow",
+  "title": "Chunk upload protocol preserves state after rejected transitions",
+  "purpose": "Chunk upload protocol preserves state after rejected transitions. Each printed observation follows the cited interaction rules.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-IMPLIED-CASE",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH-EXHAUSTIVENESS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "VAL.MEMBERSHIP",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY-SPREAD",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY-SELECTION",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CALL.FUNCTIONAL-OPS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "TYPE.VARIANTS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "done:6\npending:6\nidle\nidle\npending:0\npending:0\ndone:1\ndone:6\naborted\naborted\ndone:1\ndone:4\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/16-enums.md",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Rewritten independently for #1616",
+    "expected_basis": "Only receiving accepts chunks of size 1..=4. Finish requires positive bytes. Completed uploads ignore chunks; abort is unconditional. Repeated begin preserves the accumulated byte count."
+  },
+  "status": "mandatory"
+}

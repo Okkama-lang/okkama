@@ -1,0 +1,82 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.cross.grid-walk",
+  "title": "Ragged image neighborhood selection and clipping",
+  "purpose": "Ragged image neighborhood selection and clipping. Each printed observation follows the cited interaction rules.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-SELECTION",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "VAL.EVAL-ORDER",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ELEMENT-SHORTHAND",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH-ARRAY",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.POSTFIX-OPERATORS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "4\nr0;c0;c2;\n0\nr1;c0;c2;\n9\nr2;c0;\n4\n7\n0\n5\nwide\nempty-first\nother\n5\n3\n4\ntrue\n7\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.2",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Rewritten independently for #1616",
+    "expected_basis": "row receiver precedes column selectors. Empty row fails at column 0, skipping column 2; singleton fails at column 2 after evaluating both. Positive rows become [1,3],[4],[],[2,5], giving five pixels. Nested # uses each selected row."
+  },
+  "status": "mandatory"
+}

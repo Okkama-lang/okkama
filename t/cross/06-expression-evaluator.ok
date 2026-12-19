@@ -1,0 +1,99 @@
+module cross/p06_expression_evaluator;
+import "tap" take Tap;
+import "strings/parse" take Number;
+import "async/atomic" take Atomic;
+
+// Grammar: atom (operator expression)?; both operators associate right.
+// Thus 2 * 3 + 4 means 2 * (3 + 4), independently of conventional precedence.
+enum Syntax = (number(value is int), plus(left is Syntax, right is Syntax), times(left is Syntax, right is Syntax), invalid);
+object Arithmetic {
+    has leaves is Atomic<string>;
+    Arithmetic(:leaves);
+    tokens(text is string) is @string { text.split(" ").filter($ != ""); }
+    atom(token is string) is Syntax {
+        match token {
+            case m/^-?[0-9]+$/: Syntax.number(Number(token).int());
+            else { Syntax.invalid; }
+        };
+    }
+    parse(tokens is @string) is Syntax {
+        match tokens {
+            case [one]: self.atom(one);
+            case [left, "+", rest...] if rest.size() > 0: Syntax.plus(self.atom(left), self.parse(rest));
+            case [left, "*", rest...] if rest.size() > 0: Syntax.times(self.atom(left), self.parse(rest));
+            else { Syntax.invalid; }
+        };
+    }
+    eval(tree is Syntax) is Maybe<int> {
+        match tree {
+            case .number(value) { leaves.replace(leaves.value() + value.string() + ";"); Maybe.some(value); }
+            case .plus(left, right) {
+                let a = self.eval(left) else return Maybe.none;
+                let b = self.eval(right) else return Maybe.none;
+                Maybe.some(a + b);
+            }
+            case .times(left, right) {
+                let a = self.eval(left) else return Maybe.none;
+                let b = self.eval(right) else return Maybe.none;
+                Maybe.some(a * b);
+            }
+            case .invalid: Maybe.none;
+        };
+    }
+    result(text is string) is int { self.eval(self.parse(self.tokens(text))) else -999; }
+}
+main() is int {
+    let t = Tap(43);
+    let leaves = Atomic("");
+    let calc = Arithmetic(:leaves);
+    let tokens = calc.tokens("2 + 3 * 4");
+    let values = ["1 + 2", "2 * 3", "2 + 3 * 4"].map(calc.result($));
+    let visit_order = leaves.value();
+    leaves.replace("");
+    let invalid = calc.eval(Syntax.plus(Syntax.invalid, Syntax.number(99))) else -9;
+    let invalid_order = leaves.value();
+    t = t.is(calc.result("0"), 0, "expression 0");
+    t = t.is(calc.result("1"), 1, "expression 1");
+    t = t.is(calc.result("-7"), -7, "expression -7");
+    t = t.is(calc.result("12"), 12, "expression 12");
+    t = t.is(calc.result("1 + 2"), 3, "expression 1 + 2");
+    t = t.is(calc.result("2 * 3"), 6, "expression 2 * 3");
+    t = t.is(calc.result("2 + 3 * 4"), 14, "expression 2 + 3 * 4");
+    t = t.is(calc.result("2 * 3 + 4"), 14, "expression 2 * 3 + 4");
+    t = t.is(calc.result("1 + 2 + 3"), 6, "expression 1 + 2 + 3");
+    t = t.is(calc.result("2 * 3 * 4"), 24, "expression 2 * 3 * 4");
+    t = t.is(calc.result("-2 * 3"), -6, "expression -2 * 3");
+    t = t.is(calc.result("2 + -3"), -1, "expression 2 + -3");
+    t = t.is(calc.result("0 * 99"), 0, "expression 0 * 99");
+    t = t.is(calc.result("0 + 0"), 0, "expression 0 + 0");
+    t = t.is(calc.result("  3   + 4 "), 7, "expression   3   + 4 ");
+    t = t.is(calc.result(""), -999, "expression ");
+    t = t.is(calc.result("x"), -999, "expression x");
+    t = t.is(calc.result("+1"), -999, "expression +1");
+    t = t.is(calc.result("1 +"), -999, "expression 1 +");
+    t = t.is(calc.result("1 2"), -999, "expression 1 2");
+    t = t.is(calc.result("1 / 2"), -999, "expression 1 / 2");
+    t = t.is(calc.result("x + 2"), -999, "expression x + 2");
+    t = t.is(calc.result("2 * x"), -999, "expression 2 * x");
+    t = t.is(calc.result("1 + 2 +"), -999, "expression 1 + 2 +");
+    t = t.is(calc.result("1+2"), -999, "expression 1+2");
+    t = t.is(calc.result("1 * -2 + 3"), 1, "expression 1 * -2 + 3");
+    t = t.is(calc.result("9 + 0 * 5"), 9, "expression 9 + 0 * 5");
+    t = t.is(calc.result("-1 + -2 * -3"), 5, "expression -1 + -2 * -3");
+    t = t.is(calc.result("0002 + 1"), 3, "expression 0002 + 1");
+    t = t.is(calc.result("3 * 0 + 1"), 3, "expression 3 * 0 + 1");
+    t = t.is(tokens.size(), 5, "token count");
+    t = t.is(tokens[0,#].join(":"), "2:4", "outer tokens");
+    t = t.is(calc.eval(calc.parse(tokens[2..])) else -999, 12, "recursive suffix");
+    t = t.is(values[+] else 0, 23, "batch expression sum");
+    t = t.is(values[<], true, "results increase");
+    t = t.is(calc.tokens("   ").size(), 0, "whitespace only");
+    t = t.is(calc.result(tokens[..3].join(" ")), 5, "selected expression");
+    t = t.is(calc.result([tokens[..3]..., "+", "1"].join(" ")), 6, "extended expression");
+    t = t.is(values.filter($ in 0..10).size(), 2, "small evaluated values");
+    t = t.is(calc.eval(Syntax.plus(Syntax.number(0), Syntax.number(5))) else 0, 5, "variant construction");
+    t = t.is(visit_order, "1;2;2;3;2;3;4;", "batch and recursive leaves evaluated left to right");
+    t = t.is(invalid, -9, "invalid left operand propagates absence");
+    t = t.is(invalid_order, "", "invalid left operand skips right subtree");
+    t.done();
+}

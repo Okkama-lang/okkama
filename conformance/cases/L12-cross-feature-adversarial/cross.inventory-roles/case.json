@@ -1,0 +1,94 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.cross.inventory-roles",
+  "title": "Generic kit availability delegated through a role",
+  "purpose": "Generic kit availability delegated through a role. Each printed observation follows the cited interaction rules.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "GEN.ROLES",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "GEN.INFERENCE",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "ROLE.CONFORMANCE",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "OBJ.ACTION-DELEGATION",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "VAL.MEMBERSHIP",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ELEMENT-SHORTHAND",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY-SELECTION",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.POSTFIX-OPERATORS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY-SPREAD",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "true\n6\nfalse\ntrue\nfalse\n8\ntrue\ntrue\ntrue\nfalse\n8\ntrue\nfalse\n0\n2\n4\n-1\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/14-roles.md",
+    "docs/OkkamaBible/chapters/en/17-generics.md",
+    "docs/OkkamaBible/chapters/en/13-actions.md",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Rewritten independently for #1616",
+    "expected_basis": "Each need tests role membership then delegated quantity >=2. bolt=4 nut=2 seal=0; empty all is true, empty first-seeded sum absent. Numeric specialization uses bins 1=8,2=0; rotated quantities are 2,4."
+  },
+  "status": "mandatory"
+}

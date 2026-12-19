@@ -1,0 +1,84 @@
+module cross/p10_config_merge;
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+object Configuration {
+    Configuration();
+    merge(base, override is %string:int, keys is @string) is %string:int {
+        keys.reduce(base) -> result, key {
+            if override.has(key) {
+                let value = override[key];
+                result + [key: value if value in 0..=64];
+            } else { result; };
+        };
+    }
+    selected(settings is %string:int, keys is @string) is @int {
+        let values is Atomic<@int> = Atomic([]);
+        for keys -> key if key in qw/workers retry timeout/ {
+            let value = settings[key] else next;
+            values.replace([values.value()..., value if value >= 0]);
+        }
+        values.value();
+    }
+    tier(settings is %string:int) is string {
+        let workers = settings["workers"] else return "unset";
+        match workers { case 0: "disabled"; case 1..=4: "small"; else { "large"; } };
+    }
+}
+main() is int {
+    let t = Tap(44);
+    let config = Configuration();
+    let base = ["workers":2,"retry":1];
+    let merged = config.merge(base,["workers":8,"timeout":20],qw/workers timeout/);
+    let effects = Atomic("");
+    let key = (name is string) is string { effects.replace(effects.value() + "key:" + name + ";"); name; };
+    let value = (number is int) is int { effects.replace(effects.value() + "value;"); number; };
+    let guard = (enabled is bool) is bool { effects.replace(effects.value() + "guard;"); enabled; };
+    let entries = [key("workers"):value(8) if guard(true), key("retry"):value(9) if guard(false)];
+    let projected = config.selected(merged,qw/workers retry timeout/);
+    t = t.is(config.merge(base, ["workers": -1], qw/workers/)["workers"], 2, "worker override -1");
+    t = t.is(config.tier(config.merge(base, ["workers": -1], qw/workers/)), "small", "worker tier -1");
+    t = t.is(config.merge(base, ["workers": 0], qw/workers/)["workers"], 0, "worker override 0");
+    t = t.is(config.tier(config.merge(base, ["workers": 0], qw/workers/)), "disabled", "worker tier 0");
+    t = t.is(config.merge(base, ["workers": 1], qw/workers/)["workers"], 1, "worker override 1");
+    t = t.is(config.tier(config.merge(base, ["workers": 1], qw/workers/)), "small", "worker tier 1");
+    t = t.is(config.merge(base, ["workers": 4], qw/workers/)["workers"], 4, "worker override 4");
+    t = t.is(config.tier(config.merge(base, ["workers": 4], qw/workers/)), "small", "worker tier 4");
+    t = t.is(config.merge(base, ["workers": 5], qw/workers/)["workers"], 5, "worker override 5");
+    t = t.is(config.tier(config.merge(base, ["workers": 5], qw/workers/)), "large", "worker tier 5");
+    t = t.is(config.merge(base, ["workers": 64], qw/workers/)["workers"], 64, "worker override 64");
+    t = t.is(config.tier(config.merge(base, ["workers": 64], qw/workers/)), "large", "worker tier 64");
+    t = t.is(config.merge(base, ["workers": 65], qw/workers/)["workers"], 2, "worker override 65");
+    t = t.is(config.tier(config.merge(base, ["workers": 65], qw/workers/)), "small", "worker tier 65");
+    t = t.is(config.merge(base, ["workers": 100], qw/workers/)["workers"], 2, "worker override 100");
+    t = t.is(config.tier(config.merge(base, ["workers": 100], qw/workers/)), "small", "worker tier 100");
+    t = t.is(config.merge(base, [:], qw/workers/) == base, true, "missing override preserves");
+    t = t.is(config.merge(base, ["workers":8], qw//) == base, true, "empty key list");
+    t = t.is(config.merge(base, ["retry":0], qw/retry/)["retry"], 0, "zero override");
+    t = t.is(config.merge(base, ["extra":3], qw/extra/)["extra"], 3, "new requested key");
+    t = t.is(config.merge(base, ["extra":3], qw/workers/).has("extra"), false, "unrequested key");
+    t = t.is(config.merge([:], [:], qw/workers/).size(), 0, "empty layers");
+    t = t.is(config.selected(base,qw//).size(), 0, "empty projection");
+    t = t.is(config.selected(base,qw/unknown/).size(), 0, "unknown projection");
+    t = t.is(config.selected(base,qw/timeout/).size(), 0, "missing timeout");
+    t = t.is(config.selected(base,qw/workers retry/)[+] else 0, 3, "base aggregate");
+    t = t.is(config.selected(base,qw/workers workers/)[+] else 0, 4, "repeated requested key");
+    t = t.is(config.selected(["workers":-1],qw/workers/).size(), 0, "negative projection omitted");
+    t = t.is(merged["workers"], 8, "final workers");
+    t = t.is(merged["retry"], 1, "inherited retry");
+    t = t.is(merged["timeout"], 20, "new timeout");
+    t = t.is(merged.keys().join(","), "retry,timeout,workers", "sorted keys");
+    t = t.is(projected[0,#][+] else 0, 28, "projection endpoint sum");
+    t = t.is(projected[>], false, "projection ordering");
+    t = t.is(config.tier([:]), "unset", "missing workers");
+    t = t.is(base["workers"], 2, "base immutable");
+    t = t.is(projected.size(), 3, "projection count");
+    t = t.is(config.selected(merged,qw/retry/)[0], 1, "singleton projection");
+    t = t.is(config.merge(base, ["retry":3], qw/retry retry/)["retry"], 3, "idempotent merge");
+    t = t.is(config.selected(merged,qw/retry workers/)[<], true, "retry before workers");
+    t = t.is(config.merge(base, ["timeout":9], qw/missing timeout/)["timeout"] else 0, 9, "missing override does not stop later keys");
+    t = t.is(entries.size(), 1, "disabled config entry omitted");
+    t = t.is(entries["workers"], 8, "enabled guarded value");
+    t = t.is(effects.value(), "guard;key:workers;value;guard;", "guards precede keys and values and suppress disabled work");
+    t.done();
+}

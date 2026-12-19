@@ -1,0 +1,84 @@
+module cross/p03_inventory_roles;
+import "tap" take Tap;
+import "operators" take Membership;
+import "async/atomic" take Atomic;
+
+role Stock { quantity(sku is string) is int; }
+object Warehouse does Stock, Membership<string> {
+    has bins is %string:int;
+    has visits is Atomic<string>;
+    Warehouse(:bins, :visits);
+    quantity(sku is string) is int { visits.replace(visits.value() + sku + ";"); bins[sku] else 0; }
+    membership(value is string) is bool { self.quantity(value) > 0; }
+}
+object StockDesk does Stock {
+    has warehouse is Stock;
+    StockDesk(:warehouse);
+    quantity(sku is string) is int uses warehouse;
+}
+object PickList<T> does Membership<T> {
+    has entries is @T;
+    PickList(:entries);
+    membership(value is T) is bool { value in entries; }
+}
+object Picking {
+    Picking();
+    units(stock is Stock, requested is @string, allowed is Membership<string>) is @int {
+        requested.filter($ in allowed).map(stock.quantity($)).filter($ > 0);
+    }
+    priority(units is int) is string {
+        match units { case ..1: "none"; case 1..=3: "low"; case 4..: "bulk"; };
+    }
+}
+main() is int {
+    let t = Tap(41);
+    let visits = Atomic("");
+    let warehouse = Warehouse(:visits, bins: ["tea": 7, "salt": 0, "rice": 3, "beans": 1]);
+    let desk = StockDesk(warehouse: warehouse);
+    let permitted is Membership<string> = PickList(entries: qw/tea rice salt/);
+    let picking = Picking();
+    let picks = picking.units(desk, qw/tea salt beans rice/, permitted);
+    let picking_order = visits.value();
+    t = t.is(desk.quantity("tea"), 7, "stock tea");
+    t = t.is("tea" in warehouse, true, "available tea");
+    t = t.is("tea" in permitted, true, "permitted tea");
+    t = t.is(desk.quantity("salt"), 0, "stock salt");
+    t = t.is("salt" in warehouse, false, "available salt");
+    t = t.is("salt" in permitted, true, "permitted salt");
+    t = t.is(desk.quantity("rice"), 3, "stock rice");
+    t = t.is("rice" in warehouse, true, "available rice");
+    t = t.is("rice" in permitted, true, "permitted rice");
+    t = t.is(desk.quantity("beans"), 1, "stock beans");
+    t = t.is("beans" in warehouse, true, "available beans");
+    t = t.is("beans" in permitted, false, "permitted beans");
+    t = t.is(desk.quantity("missing"), 0, "stock missing");
+    t = t.is("missing" in warehouse, false, "available missing");
+    t = t.is("missing" in permitted, false, "permitted missing");
+    t = t.is(desk.quantity(""), 0, "stock ");
+    t = t.is("" in warehouse, false, "available ");
+    t = t.is("" in permitted, false, "permitted ");
+    t = t.is(picking.units(desk, qw//, permitted).size(), 0, "picks qw//");
+    t = t.is(picking.units(desk, qw//, permitted)[+] else 0, 0, "units qw//");
+    t = t.is(picking.units(desk, qw/tea/, permitted).size(), 1, "picks qw/tea/");
+    t = t.is(picking.units(desk, qw/tea/, permitted)[+] else 0, 7, "units qw/tea/");
+    t = t.is(picking.units(desk, qw/salt/, permitted).size(), 0, "picks qw/salt/");
+    t = t.is(picking.units(desk, qw/salt/, permitted)[+] else 0, 0, "units qw/salt/");
+    t = t.is(picking.units(desk, qw/beans/, permitted).size(), 0, "picks qw/beans/");
+    t = t.is(picking.units(desk, qw/beans/, permitted)[+] else 0, 0, "units qw/beans/");
+    t = t.is(picking.units(desk, qw/tea rice/, permitted).size(), 2, "picks qw/tea rice/");
+    t = t.is(picking.units(desk, qw/tea rice/, permitted)[+] else 0, 10, "units qw/tea rice/");
+    t = t.is(picking.units(desk, qw/tea tea/, permitted).size(), 2, "picks qw/tea tea/");
+    t = t.is(picking.units(desk, qw/tea tea/, permitted)[+] else 0, 14, "units qw/tea tea/");
+    t = t.is(picking.units(desk, qw/missing salt/, permitted).size(), 0, "picks qw/missing salt/");
+    t = t.is(picking.units(desk, qw/missing salt/, permitted)[+] else 0, 0, "units qw/missing salt/");
+    t = t.is(picking.units(desk, qw/rice beans tea/, permitted).size(), 2, "picks qw/rice beans tea/");
+    t = t.is(picking.units(desk, qw/rice beans tea/, permitted)[+] else 0, 10, "units qw/rice beans tea/");
+    t = t.is(picks[0,#][+] else 0, 10, "pick endpoints");
+    t = t.is(picks[>], true, "decreasing bin quantities");
+    t = t.is(picks[0..0].size(), 0, "empty pick window");
+    t = t.is(picking.priority(0), "none", "zero priority");
+    t = t.is(picking.priority(3), "low", "low boundary");
+    t = t.is(picking.priority(4), "bulk", "bulk boundary");
+    t = t.is(picking_order, "tea;salt;rice;", "permission filter precedes delegated reads in request order");
+    t.done();
+}

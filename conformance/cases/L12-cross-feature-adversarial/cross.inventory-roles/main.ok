@@ -1,0 +1,60 @@
+module kits;
+import "io/stdout" take Stdout;
+import "operators" take Membership;
+
+role Supply<T> {
+    quantity(key is T) is int;
+}
+object Bins<T> does Supply<T>, Membership<T> {
+    has counts is %T:int;
+    Bins(:counts);
+    quantity(key is T) is int { counts[key] else 0; }
+    membership(value is T) is bool { self.quantity(value) > 0; }
+}
+object Counter<T> does Supply<T> {
+    has bins is Supply<T>;
+    Counter(:bins);
+    quantity(key is T) is int uses bins;
+}
+object Kit {
+    has needs is @string;
+    Kit(:needs);
+    available(stock is Supply<string>, allowed is Membership<string>) is bool {
+        needs.all() -> part { part in allowed && stock.quantity(part) >= 2; };
+    }
+    quantities(stock is Supply<string>) is @int {
+        needs.map(stock.quantity($));
+    }
+}
+main() is int {
+    let out = Stdout();
+    let bins = Bins(counts:["bolt":4,"nut":2,"seal":0]);
+    let desk is Supply<string> = Counter(bins:bins);
+    let present is Membership<string> = bins;
+    let kit = Kit(needs:qw/bolt nut/);
+    out.writeln(kit.available(desk,present));
+    out.writeln(kit.quantities(desk)[+] else 0);
+    out.writeln(Kit(needs:qw/bolt seal/).available(desk,present));
+    out.writeln(Kit(needs:qw//).available(desk,present));
+    out.writeln(Kit(needs:qw/missing/).available(desk,present));
+    out.writeln(Kit(needs:qw/bolt bolt/).quantities(desk)[+] else 0);
+    let quantities = kit.quantities(desk);
+    out.writeln(quantities[>]);
+    out.writeln(quantities[1,0][<]);
+    out.writeln("nut" in present);
+    out.writeln("seal" in present);
+    // The same generic objects specialize independently for numeric bin keys.
+    let numbered = Bins(counts:[1:8,2:0]);
+    let numeric is Supply<int> = Counter(bins:numbered);
+    out.writeln(numeric.quantity(1));
+    out.writeln(1 in numbered);
+    out.writeln(2 in numbered);
+    out.writeln(numeric.quantity(99));
+    // A projection of the kit retains the written part order.
+    // Rotation is a selection followed by one-level spreading.
+    let rotated = Kit(needs:[qw/bolt nut/[1,0]...]);
+    out.writeln(rotated.quantities(desk)[0]);
+    out.writeln(rotated.quantities(desk)[#]);
+    out.writeln(Kit(needs:[]).quantities(desk)[+] else -1);
+    0;
+}
