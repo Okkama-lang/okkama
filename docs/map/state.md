@@ -16,6 +16,23 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1586 — action delegation with `uses` (2026-12-19; 0.11)
+
+Implemented by Codex, reviewed and finished by me. Parser (`syntax/parser/decl.rs`): after an object action's full
+signature, the contextual name `uses` takes one field name and `;` (`ActionDecl.delegate: Option<Name>`, `body`
+empty); constructors and `destroy` refuse it (`reject_lifecycle_delegation`); `uses` stays an ordinary identifier
+elsewhere. Analysis (`check/delegation.rs`, called from `check/mod.rs` before the body is checked): the field must be a
+direct field of the object; candidates are the field type's public actions of the same name (objects, roles, and
+builtin actions of arrays, strings, maps and numbers through the builtin table); parameter names (builtin ones have
+none: types and order only), types after substitution, result and `async` must match exactly (`Signature::matches`);
+successors refuse. The result is a synthetic ordinary body `{ field.name(params...); }` (`await` for async) that goes
+through the normal checker, so lowering, OIR and Sparrow see a handwritten forward. fmt groups consecutive delegations
+like `has` (`format.rs::members`). std: `Http1Conversation`/`Http2Conversation` `closed`, `close`, HTTP/2
+`accepting`. Tests: parser_declarations, analysis `uses_delegation*` and builtin, lowering_objects, format,
+`t/lang/uses-delegation.ok` (46, 4 configs, incl. cancellation before and during the target's wait), OCS
+`OBJ.ACTION-DELEGATION` (`L04.actions.uses-delegation` + five negatives with controls). Docs: Bible 12.7 and A.2,
+Book 18.8 (EN/RU), agents 3.3, examples/bible/12-delegation*.
+
 ## #1611 — nested implied-case completion (2026-12-19; 0.11)
 
 `ide/complete.rs`: `Context::NestedCase { brace, path }` comes from `nested_case_path`, which walks back from `(.` or

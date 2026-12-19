@@ -10,6 +10,14 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **An action can forward to a field with `uses` (#1586).** `closed() is bool uses origin;` means exactly
+  `closed() is bool { origin.closed(); }`. The full signature stays on the wrapper; the target is the same-named public
+  action of the field's declared type, a role included, and its parameter names, order and types, result and `async`
+  must match exactly, or the declaration shows both signatures. The wrapper's defaults apply and every argument is
+  passed on; only a direct field may follow `uses`. Ordinary and hidden actions, sync and async, may delegate;
+  constructors, `destroy` and successors keep bodies. Lowering receives the ordinary body, so the code is the same as
+  the handwritten forward. `HttpConversation` uses it for `closed`, `close` and HTTP/2 `accepting`. fmt keeps
+  consecutive delegations together.
 - **`[Color...]` lists the cases of an enum (#1602).** Inside an array literal, a payload-free enum spreads every case
   once, in declaration order: `for [CompletionShell...] -> shell { … }`, `[Color.red, Color..., Color.blue]`,
   `[Level... if verbose]` (the guard runs once, false leaves a typed empty array). Imported enums spread by their

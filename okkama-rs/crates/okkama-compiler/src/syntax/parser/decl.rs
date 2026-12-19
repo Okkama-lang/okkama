@@ -4,7 +4,7 @@ use super::{PResult, Parser};
 use crate::source::Span;
 use crate::syntax::ParseMode;
 use crate::syntax::ast::{
-    ActionDecl, ActionSignature, CapDecl, ComputedField, ConstDecl, ConstructorDecl, ConstructorForm,
+    ActionDecl, ActionSignature, Block, CapDecl, ComputedField, ConstDecl, ConstructorDecl, ConstructorForm,
     DestroyDecl, EnumDecl, FakeDecl, HasDecl, Item, Name, NativeActionDecl,
     NativeObjectDecl, ObjectDecl, ObjectMember, Param, RoleDecl, RoleMember,
     TestBody, TestDecl, Visibility,
@@ -114,7 +114,7 @@ impl Parser<'_> {
             return Err(self.error_at(&token, "Imports must appear before module declarations."));
         }
         if self.check_async_modifier() || self.check_name() {
-            let decl = self.action_declaration(Visibility::Public)?;
+            let decl = self.action_declaration(Visibility::Public, false)?;
             if decl.name.text != "main" {
                 return Err(self.error_at_span(
                     decl.name.span,
@@ -304,7 +304,7 @@ impl Parser<'_> {
                 "Inside an object only an action can be hidden, as in \"hidden secret() is int { ... }\".",
             ));
         }
-        let mut action = self.action_declaration(Visibility::Hidden)?;
+        let mut action = self.action_declaration(Visibility::Hidden, true)?;
         action.span = start.to(action.span);
         Ok(action)
     }
@@ -333,7 +333,7 @@ impl Parser<'_> {
         // `has(` is an action labelled `has`; `has name ...` declares state.
         if self.check(TokenKind::Has) && self.check_next(TokenKind::LeftParen) {
             return Ok(ObjectMember::Action(
-                self.action_declaration(Visibility::Public)?,
+                self.action_declaration(Visibility::Public, true)?,
             ));
         }
         if self.eat(TokenKind::Has) {
@@ -347,6 +347,8 @@ impl Parser<'_> {
         }
         if self.eat(TokenKind::Destroy) {
             let keyword = if is_async { start } else { self.previous().span };
+            // #1586: lifecycle bodies must remain explicit.
+            self.reject_lifecycle_delegation()?;
             let body = self.block()?;
             return Ok(ObjectMember::Destroy(DestroyDecl {
                 is_async,
@@ -381,7 +383,7 @@ impl Parser<'_> {
         }
         if self.check_async_modifier() || self.check_name() {
             return Ok(ObjectMember::Action(
-                self.action_declaration(Visibility::Public)?,
+                self.action_declaration(Visibility::Public, true)?,
             ));
         }
         let token = self.peek().clone();
@@ -443,6 +445,8 @@ impl Parser<'_> {
                 },
             });
         }
+        // #1586: construction cannot forward an action.
+        self.reject_lifecycle_delegation()?;
         let body = self.block()?;
         Ok(ConstructorDecl {
             span: name.span.to(body.span),
@@ -502,8 +506,16 @@ impl Parser<'_> {
         })
     }
 
+    // #1586: share the diagnostic for constructors and destruction.
+    fn reject_lifecycle_delegation(&self) -> PResult<()> {
+        if self.check_name() && self.lexeme(self.peek()) == "uses" {
+            return Err(self.error_here("Constructors and destruction cannot delegate. Write an explicit body."));
+        }
+        Ok(())
+    }
+
     /// `async? name(params) is Result { body }`
-    fn action_declaration(&mut self, visibility: Visibility) -> PResult<ActionDecl> {
+    fn action_declaration(&mut self, visibility: Visibility, in_object: bool) -> PResult<ActionDecl> {
         let start = self.peek().span;
         let is_async = if self.check_async_modifier() {
             self.advance();
@@ -518,8 +530,20 @@ impl Parser<'_> {
             "Action requires an explicit result: \"is <type>\" or \"is void\".",
         )?;
         let result = self.result_spec()?;
-        let body = self.block()?;
+        // #1586: `uses` remains an identifier everywhere except this body position.
+        let (delegate, body) = if self.check_name() && self.lexeme(self.peek()) == "uses" {
+            let keyword = self.advance().span;
+            if !in_object {
+                return Err(self.error_at_span(keyword, "Delegation is allowed only on ordinary object actions. Write an explicit body."));
+            }
+            let field = self.consume_member_identifier("Expect a direct field name after \"uses\". Write an explicit body for another receiver.")?;
+            let end = self.consume(TokenKind::Semicolon, "Expect \";\" after the delegation field. Write an explicit body for additional logic.")?;
+            (Some(field), Block { stmts: Vec::new(), span: keyword.to(end.span) })
+        } else {
+            (None, self.block()?)
+        };
         Ok(ActionDecl {
+            delegate,
             is_async,
             visibility,
             name,

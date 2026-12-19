@@ -9543,7 +9543,7 @@ else.
 
 Public actions are the object's interface: `total() is int { … }`. Their full
 treatment, with overloading, default arguments and successors, is Chapter
-13. Two points belong here.
+13. Three points belong here.
 
 - **Calls to the object's own actions go through `self`.** Inside `Cash`,
   `self.in_cents(digit)` calls the helper. A bare `in_cents(digit)` is
@@ -9555,6 +9555,37 @@ treatment, with overloading, default arguments and successors, is Chapter
   made. A hidden action is an implementation detail, free to change; a public
   one is a promise. The word means the same as before a hidden object or enum
   (Chapter 19): not part of the public contract.
+- **`uses field;` forwards one action to a field.** In place of a body that
+  only passes the call on, an action may name the field that does the work:
+
+  ```typescript
+  object Conversation {
+      has origin is Connection;
+
+      Conversation(:origin);
+
+      closed() is bool uses origin;
+      close() is void uses origin;
+  }
+  ```
+
+  `closed() is bool uses origin;` means exactly
+  `closed() is bool { origin.closed(); }`. The full signature stays on the
+  wrapper, so its contract is readable without opening the field's type, and
+  nothing changes on the wrapper when that type grows. The target is the
+  public action of the same name on the field's declared type, a role
+  included; its parameter names, order and types, its result and its `async`
+  must match exactly, or the declaration is an error that shows both
+  signatures: `Delegation signature mismatch on Counter: expected total(count
+  is int) is int; actual total(step is int) is int`. Defaults belong to the
+  wrapper: a call that leaves an argument out gets the wrapper's default, and
+  the target receives every argument explicitly. Only a direct field of the
+  object may follow `uses`; a local, a parameter, a chain or a call is a
+  syntax error. Ordinary and hidden actions, sync and async, may delegate;
+  constructors, `destroy` and successor actions keep their bodies. Anything
+  beyond a plain forward, such as a conversion or a different name, needs a
+  written body. `uses` is a word only in this position; elsewhere it is an
+  ordinary name.
 
 ## 12.8 Caps: a read-only view of an object
 
@@ -27630,7 +27661,8 @@ native object or a type parameter: `"Maybe" is the name of a system enum`.
 They remain free as binding names.
 
 ```text
-action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
+action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result
+                 ( block | "uses" LOWER_NAME ";" ) ;   (* uses: an object action only *)
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
 param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]

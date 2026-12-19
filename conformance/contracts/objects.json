@@ -199,6 +199,24 @@
       "family": "Objects, roles, caps and successors"
     },
     {
+      "id": "OBJ.ACTION-DELEGATION",
+      "title": "`name(params) is T uses field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#3.3",
+        "docs/OkkamaBible/chapters/en/12-objects.md#12.7",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Objects, roles, caps and successors"
+    },
+    {
       "id": "OBJ.EQUALITY",
       "title": "Objects compare by concrete type and every field when all of them may be compared; a field whose static type reaches a role, a cap or `any` makes == a check error (#1348; implementation #1349-#1352)",
       "scope": "language",

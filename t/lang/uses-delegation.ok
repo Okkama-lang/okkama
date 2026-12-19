@@ -1,0 +1,418 @@
+module t v1.0.0;
+
+// #1586: explicit action delegation preserves the ordinary call's behavior.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+
+enum Failed is Error = (target);
+
+role Reading<T> {
+    read(value is T) is T;
+}
+
+object Echo<T> does Reading<T> {
+    Echo();
+
+    read(value is T) is T {
+        value;
+    }
+}
+
+object Reader<T> does Reading<T> {
+    has origin is Reading<T>;
+
+    Reader(:origin);
+
+    read(value is T) is T uses origin;
+}
+
+object Generic<T> {
+    has origin is Echo<T>;
+
+    Generic(:origin);
+
+    read(value is T) is T uses origin;
+}
+
+// Observe evaluation order before the wrapper binds its arguments.
+object Recorder {
+    has digits is Atomic<int>;
+
+    Recorder(:digits);
+
+    mark(value is int) is int {
+        digits.replace(digits.value() * 10 + value);
+        value;
+    }
+}
+
+object Target {
+    has identity is int;
+    has calls is Atomic<int>;
+    has cleaned is Atomic<int>;
+    has closed_state is Atomic<bool>;
+
+    Target(:identity, :calls, :cleaned, :closed_state);
+
+    value() is int {
+        calls.replace(calls.value() + 1);
+        identity;
+    }
+
+    combine(first is int, second is int) is int {
+        calls.replace(calls.value() + 1);
+        first * 10 + second;
+    }
+
+    combine(first is string, second is string) is string {
+        first + second;
+    }
+
+    // A target default must never run through the wrapper's declaration.
+    defaulted(value is int = 99) is int {
+        value;
+    }
+
+    close() is void {
+        closed_state.replace(true);
+    }
+
+    closed() is bool {
+        closed_state.value();
+    }
+
+    accepting() is bool {
+        !closed_state.value();
+    }
+
+    fail() is int {
+        throw Failed.target;
+    }
+
+    async later(value is int) is int {
+        defer cleaned.replace(cleaned.value() + 1);
+        calls.replace(calls.value() + 1);
+        value + identity;
+    }
+
+    async finish() is void {
+        defer cleaned.replace(cleaned.value() + 1);
+        closed_state.replace(true);
+    }
+
+    async fail_later() is int {
+        defer cleaned.replace(cleaned.value() + 1);
+        throw Failed.target;
+    }
+
+    // A fresh default object is bound once and passed explicitly.
+    bound(value is Atomic<int> = Atomic(99)) is Atomic<int> {
+        value.replace(value.value() + 1);
+        value;
+    }
+}
+
+object Delegated {
+    has origin is Target;
+    has lease is Target;
+
+    Delegated(:origin, :lease);
+
+    value() is int uses origin;
+
+    combine(first is int, second is int = 7) is int uses origin;
+
+    combine(first is string, second is string) is string uses origin;
+
+    defaulted(value is int = 3) is int uses origin;
+
+    bound(value is Atomic<int> = Atomic(0)) is Atomic<int> uses origin;
+
+    closed() is bool uses origin;
+
+    // The lease example: each action chooses its receiver independently.
+    close() is void uses lease;
+
+    accepting() is bool uses origin;
+
+    manual() is int {
+        5;
+    }
+
+    fail() is int uses origin;
+
+    async later(value is int) is int uses origin;
+
+    async finish() is void uses lease;
+
+    async fail_later() is int uses origin;
+}
+
+object Handwritten {
+    has origin is Target;
+
+    Handwritten(:origin);
+
+    value() is int {
+        origin.value();
+    }
+
+    combine(first is int, second is int = 7) is int {
+        origin.combine(first, second);
+    }
+
+    async later(value is int) is int {
+        await origin.later(value);
+    }
+
+    async fail_later() is int {
+        await origin.fail_later();
+    }
+}
+
+// #1586: builtin receivers use the same calls as explicit bodies.
+object ArrayView {
+    has origin is @int;
+
+    ArrayView(:origin);
+
+    size() is int uses origin;
+}
+
+object StringView {
+    has origin is string;
+
+    StringView(:origin);
+
+    contains(needle is string) is bool uses origin;
+}
+
+// #1586: a shielded region close keeps cancellation pending until the
+// wrapper awaits its target, as in awaited.ok.
+object SlowClose {
+    has gate is Event;
+
+    SlowClose(:gate);
+
+    async destroy {
+        await gate.wait();
+    }
+}
+
+// #1586: a fresh input must be released once even if the target never starts.
+object HoldGate {
+    has event is Event;
+    has released is Atomic<int>;
+
+    HoldGate(:event, :released);
+
+    async wait() is void {
+        await event.wait();
+    }
+
+    destroy {
+        released.replace(released.value() + 1);
+    }
+}
+
+object Holding {
+    has cleaned is Atomic<int>;
+    has started is Event;
+
+    Holding(:cleaned, :started);
+
+    async hold(gate is HoldGate) is int {
+        defer cleaned.replace(cleaned.value() + 1);
+        started.set();
+        await gate.wait();
+        1;
+    }
+}
+
+object DelegatedHold {
+    has origin is Holding;
+
+    DelegatedHold(:origin);
+
+    async hold(gate is HoldGate) is int uses origin;
+}
+
+object ExplicitHold {
+    has origin is Holding;
+
+    ExplicitHold(:origin);
+
+    async hold(gate is HoldGate) is int {
+        await origin.hold(gate);
+    }
+}
+
+object CancelCase {
+    has delegated is DelegatedHold;
+    has explicit is ExplicitHold;
+    has use_delegation is bool;
+    has released is Atomic<int>;
+
+    CancelCase(origin is Holding, use_delegation is bool, released is Atomic<int>) {
+        use_delegation = use_delegation;
+        released = released;
+        delegated = DelegatedHold(:origin);
+        explicit = ExplicitHold(:origin);
+    }
+
+    async run(gate is Event, before is bool) is int {
+        if before {
+            let slow = SlowClose(:gate);
+        }
+        if use_delegation {
+            await delegated.hold(HoldGate(event: gate, :released));
+        }
+        else {
+            await explicit.hold(HoldGate(event: gate, :released));
+        }
+    }
+}
+
+async main() is int {
+    let t = Tap(46);
+    let calls = Atomic(0);
+    let cleaned = Atomic(0);
+    let origin_closed = Atomic(false);
+    let lease_closed = Atomic(false);
+    let origin = Target(identity: 10, :calls, :cleaned, closed_state: origin_closed);
+    let lease = Target(identity: 20, calls: Atomic(0), :cleaned, closed_state: lease_closed);
+    let wrapper = Delegated(:origin, :lease);
+    let explicit = Handwritten(:origin);
+    t = t.is(wrapper.value(), explicit.value(), "target self retains receiver identity");
+    t = t.is(calls.value(), 2, "one call through each wrapper");
+    t = t.is(wrapper.combine(2), explicit.combine(2), "wrapper default passed explicitly");
+    t = t.is(wrapper.combine(2, 4), 24, "positional argument order");
+    t = t.is(wrapper.combine(second: 4, first: 2), 24, "named arguments bind before forwarding");
+    t = t.is(wrapper.combine("a", "b"), "ab", "explicit string overload");
+    let digits = Atomic(0);
+    let recorder = Recorder(:digits);
+    t = t.is(
+        wrapper.combine(recorder.mark(2), recorder.mark(4)),
+        24,
+        "argument values forwarded unchanged"
+    );
+    t = t.is(digits.value(), 24, "arguments evaluated once from left to right");
+    t = t.is(wrapper.defaulted(), 3, "wrapper owns default");
+    t = t.is(wrapper.defaulted(8), 8, "explicit value replaces default");
+    let bound = wrapper.bound();
+    t = t.is(bound.value(), 1, "default object bound and forwarded once");
+    let supplied = Atomic(5);
+    let returned = wrapper.bound(supplied);
+    returned.replace(12);
+    t = t.is(supplied.value(), 12, "argument and result preserve identity");
+    t = t.is(wrapper.manual(), 5, "handwritten and delegated actions coexist");
+    t = t.is(wrapper.closed(), false, "HTTP closed forwards to origin");
+    t = t.is(wrapper.accepting(), true, "HTTP/2 accepting forwards to session");
+    wrapper.close();
+    t = t.is(lease_closed.value(), true, "void action chooses lease");
+    t = t.is(origin_closed.value(), false, "separate receivers retain separate state");
+    let caught = try {
+        wrapper.fail();
+    }
+    catch e is Failed {
+        -1;
+    };
+    t = t.is(caught, -1, "typed synchronous failure passes through");
+    t = t.is(
+        await wrapper.later(2),
+        await explicit.later(2),
+        "async result matches handwritten wrapper"
+    );
+    t = t.is(cleaned.value(), 2, "async cleanup once per target call");
+    await wrapper.finish();
+    t = t.is(cleaned.value(), 3, "async void call cleans up once");
+    let failed = try {
+        await wrapper.fail_later();
+    }
+    catch e is Failed {
+        -2;
+    };
+    t = t.is(failed, -2, "typed async failure passes through");
+    let failed_explicit = try {
+        await explicit.fail_later();
+    }
+    catch e is Failed {
+        -2;
+    };
+    t = t.is(failed, failed_explicit, "async failure matches handwritten wrapper");
+    t = t.is(cleaned.value(), 5, "failed async calls clean up exactly once");
+    let echo is Echo<int> = Echo();
+    let reader is Reader<int> = Reader(origin: echo);
+    t = t.is(reader.read(42), 42, "role-typed generic field");
+    let generic is Generic<int> = Generic(origin: echo);
+    t = t.is(generic.read(43), 43, "object-typed generic field");
+    origin.close();
+    t = t.is(wrapper.closed(), true, "HTTP origin close observed");
+    t = t.is(wrapper.accepting(), false, "HTTP/2 origin stops accepting");
+    let values = [1, 2, 3];
+    t = t.is(ArrayView(origin: values).size(), values.size(), "builtin array size");
+    let text = "delegate";
+    t = t.is(
+        StringView(origin: text).contains("gate"),
+        text.contains("gate"),
+        "builtin string contains"
+    );
+    // #1586: each wrapper is cancelled before target entry and during wait.
+    for [true, false] -> use_delegation {
+        let label = if use_delegation {
+            "delegated";
+        }
+        else {
+            "explicit";
+        };
+        let early_cleaned = Atomic(0);
+        let early_released = Atomic(0);
+        let early_started = Event();
+        let early_gate = Event();
+        let early = spawn CancelCase(
+            Holding(cleaned: early_cleaned, started: early_started),
+            use_delegation,
+            early_released
+        ).run(early_gate, true);
+        early.cancel();
+        early_gate.set();
+        let early_result = try {
+            await early;
+        }
+        catch e is Cancelled {
+            -1;
+        };
+        t = t.is(early_result, -1, label + " cancelled before target entry");
+        t = t.is(early_started.ready(), false, label + " target never entered");
+        t = t.is(early_cleaned.value(), 0, label + " unstarted target has no defer to run");
+        t = t.is(
+            early_released.value(),
+            1,
+            label + " unstarted call releases its input exactly once"
+        );
+
+        let late_cleaned = Atomic(0);
+        let late_released = Atomic(0);
+        let late_started = Event();
+        let late_gate = Event();
+        let waiting = spawn CancelCase(
+            Holding(cleaned: late_cleaned, started: late_started),
+            use_delegation,
+            late_released
+        ).run(late_gate, false);
+        await late_started.wait();
+        t = t.is(late_cleaned.value(), 0, label + " target still waiting before cancellation");
+        waiting.cancel();
+        let late_result = try {
+            await waiting;
+        }
+        catch e is Cancelled {
+            -1;
+        };
+        t = t.is(late_result, -1, label + " cancelled during target wait");
+        t = t.is(late_cleaned.value(), 1, label + " cancelled target cleans up exactly once");
+        t = t.is(late_released.value(), 1, label + " waiting call releases its input exactly once");
+    }
+    t.done();
+}

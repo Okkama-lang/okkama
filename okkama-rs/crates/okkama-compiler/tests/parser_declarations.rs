@@ -990,3 +990,35 @@ fn native_parameters_cannot_be_variadic() {
     }
     common::parse_ok("module app v1.0.0;\nnative collect(values is @int) is int;\nmain() is int { 0; }");
 }
+
+// #1586: uses is contextual and retains the written receiver.
+#[test]
+fn uses_delegation_preserves_source() {
+    let program = parse_ok("module app v1.0.0; object W { closed() is bool uses origin; uses() is int { let uses = 1; uses; } }");
+    let Item::Object(object) = &program.items[0] else { panic!("object") };
+    let ObjectMember::Action(action) = &object.members[0] else { panic!("action") };
+    assert_eq!(action.delegate.as_ref().unwrap().text, "origin");
+    assert!(action.body.stmts.is_empty());
+}
+
+// #1586: no receivers other than a single direct field, and no second body.
+#[test]
+fn uses_delegation_rejects_unsupported_forms() {
+    for suffix in ["origin.other;", "origin[0];", "origin();", "origin(1);", "origin as renamed;", "origin, lease;", "origin {}", "origin; {}"] {
+        let expected = if suffix == "origin; {}" { "Expect object member declaration." } else { "Expect \";\" after the delegation field. Write an explicit body for additional logic." };
+        assert_eq!(parse_err_in(&format!("module app; object W {{ f() is int uses {suffix} }}"), ParseMode::Full), expected);
+    }
+    for receiver in ["(origin)", "self.origin", "42", "*"] {
+        assert_eq!(parse_err_in(&format!("module app; object W {{ f() is int uses {receiver}; }}"), ParseMode::Full), "Expect a direct field name after \"uses\". Write an explicit body for another receiver.");
+    }
+    for member in ["W() uses origin;", "destroy uses origin;", "async destroy uses origin;"] {
+        assert_eq!(parse_err_in(&format!("module app; object W {{ {member} }}"), ParseMode::Full), "Constructors and destruction cannot delegate. Write an explicit body.");
+    }
+    assert_eq!(parse_err_in("module app; main() is int uses origin;", ParseMode::Full), "Delegation is allowed only on ordinary object actions. Write an explicit body.");
+}
+
+// #1586: syntax-check the runtime fixture without executing an Okkama binary.
+#[test]
+fn uses_delegation_tap_fixture_parses() {
+    parse_ok(include_str!("../../../../t/lang/uses-delegation.ok"));
+}

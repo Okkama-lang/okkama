@@ -172,6 +172,8 @@ fn push_members<'a>(members: &'a [ObjectMember], block: &mut impl FnMut(&'a Bloc
                     block(body);
                 }
             }
+            // #1586: a delegation has no source expressions; its fixed receiver and
+            // empty source body contribute one node, without walking the synthesized call.
             ObjectMember::Action(action) => block(&action.body),
         }
     }

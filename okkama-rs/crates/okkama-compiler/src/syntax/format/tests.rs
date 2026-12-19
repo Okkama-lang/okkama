@@ -834,3 +834,31 @@ fn guarded_elements_and_entries_keep_their_guards() {
     let text = "module app v1.0.0;\n\nmain() is int {\n    let args = [\"build\", \"--release\" if release, 1..=3 if wide];\n    let headers = [\"Accept\": json, \"Authorization\": token if signed];\n    let picked = [(if verbose: \"--verbose\" else: \"--quiet\") if logging];\n    let long = [\n        \"build\",\n        \"--release\" if release_requested_by_the_user,\n        \"--verbose\" if verbose_output_requested_by_the_user\n    ];\n    0;\n}\n";
     assert_eq!(fmt(text), text);
 }
+
+// #1586.
+#[test]
+fn uses_delegation_round_trip() {
+    let formatted = fmt("module app v1.0.0; object W { closed() is bool uses origin; async close() is void uses lease; uses() is int { 1; } }");
+    assert!(formatted.contains("closed() is bool uses origin;"));
+    assert!(formatted.contains("async close() is void uses lease;"));
+    assert_eq!(fmt(&formatted), formatted);
+}
+
+// #1586: consecutive delegations stay together like fields; a body opens a new group.
+#[test]
+fn consecutive_delegations_stay_together() {
+    let formatted = fmt("module app v1.0.0; object W { has origin is O; has lease is L; W(:origin, :lease); closed() is bool uses origin; close() is void uses lease; open() is bool { true; } accepting() is bool uses origin; }");
+    assert!(formatted.contains("    closed() is bool uses origin;\n    close() is void uses lease;\n\n    open() is bool {"));
+    assert!(formatted.contains("    }\n\n    accepting() is bool uses origin;"));
+    assert_eq!(fmt(&formatted), formatted);
+}
+
+// #1586: comments and multiline input keep all source tokens through both rounds.
+#[test]
+fn uses_delegation_comments_round_trip() {
+    let text = "module app; object W { f(x is int = 1) is int /* result */ uses /* receiver */ origin /* end */; async g() is void\nuses lease; }";
+    let formatted = fmt(text);
+    assert!(formatted.contains("/* result */"));
+    assert!(formatted.contains("/* receiver */"));
+    assert!(formatted.contains("/* end */"));
+}

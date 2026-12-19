@@ -527,6 +527,35 @@
     "declarations": {
       "patterns": [
         {
+          "comment": "#1586: delegation is contextual inside an action result header, including multiline signatures.",
+          "begin": "(\\))\\s+(is)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.parens.okkama"
+            },
+            "2": {
+              "name": "keyword.declaration.okkama"
+            }
+          },
+          "end": "(?=[;{}])",
+          "patterns": [
+            {
+              "match": "\\b(uses)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*(?:;|$))",
+              "captures": {
+                "1": {
+                  "name": "keyword.declaration.uses.okkama"
+                },
+                "2": {
+                  "name": "variable.other.member.okkama"
+                }
+              }
+            },
+            {
+              "include": "#typeComponents"
+            }
+          ]
+        },
+        {
           "name": "storage.modifier.hidden.okkama",
           "match": "\\bhidden\\b(?=\\s+(?:object|role|enum|const)\\b|\\s+(?:async\\s+)?[a-z_][A-Za-z0-9_]*\\s*\\()"
         },

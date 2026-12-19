@@ -10460,6 +10460,75 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L04.actions.uses-delegation"
+     ],
+     "mandatory_cases": [
+      "L04.actions.uses-delegation"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L04.actions.uses-delegation"
+     ],
+     "mandatory_cases": [
+      "L04.actions.uses-delegation"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L04.actions.uses-chain-rejected",
+      "L04.actions.uses-missing-rejected",
+      "L04.actions.uses-result-rejected",
+      "L04.actions.uses-signature-rejected",
+      "L04.actions.uses-successor-rejected"
+     ],
+     "mandatory_cases": [
+      "L04.actions.uses-chain-rejected",
+      "L04.actions.uses-missing-rejected",
+      "L04.actions.uses-result-rejected",
+      "L04.actions.uses-signature-rejected",
+      "L04.actions.uses-successor-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L04.actions.uses-chain-rejected.control",
+      "L04.actions.uses-delegation",
+      "L04.actions.uses-missing-rejected.control",
+      "L04.actions.uses-result-rejected.control",
+      "L04.actions.uses-signature-rejected.control",
+      "L04.actions.uses-successor-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L04.actions.uses-chain-rejected.control",
+      "L04.actions.uses-delegation",
+      "L04.actions.uses-missing-rejected.control",
+      "L04.actions.uses-result-rejected.control",
+      "L04.actions.uses-signature-rejected.control",
+      "L04.actions.uses-successor-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "OBJ.ACTION-DELEGATION",
+   "discrepancies": [],
+   "family": "Objects, roles, caps and successors",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.7",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
+   ],
+   "status": "mandatory",
+   "title": "`name(params) is T uses field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L04.actions.self-result"
      ],
      "mandatory_cases": [
@@ -36105,5 +36174,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "5c50704252096d55c4b33df8a4fc02ca8a80e509b8e28738433d964745908aa7"
+ "suite_tree_sha256": "2e9ac9d5eba002dcfff9f38364dee64d0ac79c1dadab4e9c0bf2c840a743aec9"
 }

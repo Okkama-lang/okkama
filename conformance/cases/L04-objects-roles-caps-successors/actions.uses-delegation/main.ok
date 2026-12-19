@@ -1,0 +1,77 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+role Naming {
+    name() is string;
+}
+
+object Label does Naming {
+    has text is string;
+
+    Label(:text);
+
+    name() is string {
+        text;
+    }
+}
+
+object Counter {
+    has start is int;
+    has out is Stdout;
+
+    Counter(:start, :out);
+
+    total(step is int = 1) is int {
+        out.writeln("total " + step.string());
+        start + step;
+    }
+
+    pair(left is int, right is int) is string {
+        left.string() + "," + right.string();
+    }
+
+    touch() is void {
+        out.writeln("touched");
+    }
+
+    code() is string {
+        "c" + start.string();
+    }
+}
+
+object Wallet does Naming {
+    has counter is Counter;
+    has label is Naming;
+    has out is Stdout;
+
+    Wallet(:counter, :label, :out);
+
+    total(step is int = 10) is int uses counter;
+    pair(left is int, right is int) is string uses counter;
+    touch() is void uses counter;
+    name() is string uses label;
+    hidden code() is string uses counter;
+
+    shown() is string {
+        "[" + self.code() + "]";
+    }
+
+    mark(n is int) is int {
+        out.writeln("arg " + n.string());
+        n;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let wallet = Wallet(counter: Counter(start: 5, :out), label: Label(text: "cash"), :out);
+    out.writeln(wallet.total().string());
+    out.writeln(wallet.total(wallet.mark(2)).string());
+    out.writeln(wallet.pair(right: wallet.mark(2), left: wallet.mark(1)));
+    wallet.touch();
+    out.writeln(wallet.name(), " ", wallet.shown());
+    let uses = 3;
+    out.writeln(uses.string());
+    0;
+}

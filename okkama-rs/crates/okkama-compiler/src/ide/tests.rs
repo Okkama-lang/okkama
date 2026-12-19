@@ -1448,3 +1448,56 @@ fn nested_implied_cases_complete_from_the_payload_field() {
     let call = text.replace("    0;\n}", "    let _w = D.north;\n    let _v = Maybe.some(.\n    0;\n}");
     assert!(!labels(&call, "Maybe.some(.").contains(&"north".to_string()));
 }
+
+// #1586: both source references survive desugaring.
+#[test]
+fn uses_delegation_navigation() {
+    let text = "module app;\nobject Target { Target(); f() is int { 1; } }\nobject W { has origin is Target; W(:origin); f() is int uses origin; }\nmain() is int { W(origin: Target()).f(); }";
+    let inspection = inspect(text);
+    assert!(!inspection.diagnostics.iter().any(|d| d.severity == Severity::Error), "{:?}", inspection.diagnostics);
+    let field = at(&inspection, text, "uses origin", 0, 6);
+    assert!(field.hover.contains("has origin is Target"), "{}", field.hover);
+    assert!(field.definition.is_some());
+    let target = at(&inspection, text, "uses origin", 0, 1);
+    assert!(target.hover.contains("Target.f() is int"), "{}", target.hover);
+    assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
+}
+
+// #1586: check the TAP source and HTTP conversion against their real imports, without execution.
+#[test]
+fn uses_delegation_repository_sources_check() {
+    struct Repository;
+    impl ModuleLoader for Repository {
+        fn load(&mut self, path: &str, _: &str) -> Result<Option<LoadedModule>, String> {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+            let file = if path == "tap" { root.join("t/support/tap.ok") } else { root.join("std").join(format!("{path}.ok")) };
+            let text = match std::fs::read_to_string(&file) {
+                Ok(text) => text,
+                Err(_) => return Ok(None),
+            };
+            let source = SourceFile::new(file.to_string_lossy(), text).unwrap();
+            let program = prune::strip_test_items(syntax::parse(&source, &ParseOptions::default()).map_err(|e| format!("{e:?}"))?);
+            Ok(Some(LoadedModule { id: file.to_string_lossy().into_owned(), source, program }))
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for path in ["t/lang/uses-delegation.ok", "std/http/conversation.ok"] {
+        let file = root.join(path);
+        let source = SourceFile::new(file.to_string_lossy(), std::fs::read_to_string(&file).unwrap()).unwrap();
+        let inspection = lowering::inspect(&source, &mut Repository, false);
+        let errors: Vec<_> = inspection.diagnostics.iter().filter(|d| d.severity == Severity::Error).collect();
+        assert!(errors.is_empty(), "{path}: {errors:?}");
+    }
+}
+
+// #1586: role dispatch navigates to the role signature, not a concrete implementation.
+#[test]
+fn uses_delegation_role_navigation() {
+    let text = "module app;\nrole Reading { f() is int; }\nobject W { has origin is Reading; W(:origin); f() is int uses origin; }";
+    let inspection = inspect(text);
+    let field = at(&inspection, text, "uses origin", 0, 6);
+    assert!(field.hover.contains("has origin is Reading"));
+    let target = at(&inspection, text, "uses origin", 0, 1);
+    assert!(target.hover.contains("Reading.f() is int"));
+    assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
+}

@@ -31,6 +31,25 @@ enum Param {
     Stored,
 }
 
+impl Param {
+    // #1586: the concrete contract shared by calls and delegation. Untyped
+    // collection literals have no exact element/key contract.
+    fn exact_type(&self, receiver: &Ty) -> Option<Ty> {
+        match self {
+            Self::Same => Some(receiver.clone()),
+            Self::Exact(ty) => Some(ty.clone()),
+            Self::Key => match receiver {
+                Ty::Map(key, _) if **key != Ty::Never => Some((**key).clone()),
+                _ => None,
+            },
+            Self::Element | Self::Stored => match receiver {
+                Ty::Array(element) if **element != Ty::Never => Some((**element).clone()),
+                _ => None,
+            },
+        }
+    }
+}
+
 /// Битовые действия `int`/`byte`.
 const BIT_ACTIONS: [&str; 7] = [
     "bit_count",
@@ -639,6 +658,15 @@ impl Checker<'_, '_> {
         signature(&self.reg.standard, receiver, name)
     }
 
+    // #1586: builtin parameters are positional and unnamed; all actions in
+    // this table are synchronous. The expanded body still uses builtin_call
+    // for receiver constraints, imports and ordinary call legality.
+    pub(super) fn builtin_delegation_signature(&self, receiver: &Ty, name: &str) -> Option<(Vec<Ty>, Option<Ty>)> {
+        let (_, params, result) = self.builtin_signature(receiver, name)?;
+        let params = params.iter().map(|param| param.exact_type(receiver)).collect::<Option<Vec<_>>>()?;
+        Some((params, result))
+    }
+
     /// A cap is read with `::`; it has no actions, not even its owner's.
     fn cap_call_message(&self, object: ObjectId, cap: usize, name: &str, receiver: &Ty) -> String {
         let info = &self.reg.objects[object.0];
@@ -783,11 +811,9 @@ impl Checker<'_, '_> {
             diverges |= value.diverges;
             let actual = Self::ty_of(&value).taken();
             let expected = match param {
-                Param::Same => Some(receiver.clone()),
-                Param::Exact(ty) => Some(ty.clone()),
-                Param::Element => element,
+                Param::Same | Param::Exact(_) | Param::Element => param.exact_type(&receiver),
                 Param::Stored => match element {
-                    Some(element) => Some(element),
+                    Some(_) => param.exact_type(&receiver),
                     None => {
                         self.error(
                             span,
@@ -797,7 +823,7 @@ impl Checker<'_, '_> {
                     }
                 },
                 Param::Key => match &receiver {
-                    Ty::Map(key, _) if **key != Ty::Never => Some((**key).clone()),
+                    Ty::Map(key, _) if **key != Ty::Never => param.exact_type(&receiver),
                     _ => {
                         if let Some(message) = self.reg.key_problem(&actual) {
                             self.error(arg.value.span, message);

@@ -794,7 +794,8 @@ impl<'s> Printer<'s> {
         self.members(&decl.members, decl.span);
     }
 
-    /// Тело объекта или fake: члены через пустую строку, кроме подряд идущих `has`.
+    /// Тело объекта или fake: члены через пустую строку, кроме подряд идущих `has` и подряд
+    /// идущих делегирований `… uses field;` (#1586): однострочники одного вида стоят группой.
     /// `span` — всё объявление: его ещё не напечатанные комментарии лежат в теле.
     fn members(&mut self, members: &[ObjectMember], span: Span) {
         let end = span.end;
@@ -804,12 +805,16 @@ impl<'s> Printer<'s> {
             return;
         }
         self.indent += 1;
-        let mut previous_has = false;
+        let mut previous = None;
         for (index, member) in members.iter().enumerate() {
-            let is_has = matches!(member, ObjectMember::Has(_));
-            let blank = index > 0 && !(is_has && previous_has);
+            let kind = match member {
+                ObjectMember::Has(_) => Some(0),
+                ObjectMember::Action(action) if action.delegate.is_some() => Some(1),
+                _ => None,
+            };
+            let blank = index > 0 && (kind.is_none() || kind != previous);
             self.line(member.span(), index == 0, blank, |p| p.member(member));
-            previous_has = is_has;
+            previous = kind;
         }
         self.leading_comments(end.saturating_sub(1), members.is_empty());
         self.newline();
@@ -945,7 +950,16 @@ impl<'s> Printer<'s> {
         self.result(&action.result);
         self.header_comments(action.body.span.start);
         self.word(" ");
-        self.header_block(&action.body);
+        // #1586: preserve the source declaration rather than its checked body.
+        if let Some(field) = &action.delegate {
+            self.word("uses ");
+            self.header_comments(field.span.start);
+            self.word(&field.text);
+            self.header_comments(action.body.span.end);
+            self.word(";");
+        } else {
+            self.header_block(&action.body);
+        }
     }
 
     fn role(&mut self, decl: &RoleDecl) {
