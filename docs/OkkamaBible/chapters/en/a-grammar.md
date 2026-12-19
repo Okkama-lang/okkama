@@ -325,7 +325,9 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = array_pattern | expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+array_pattern = "[" [ array_item { "," array_item } [ "," ] ] "]" ;
+array_item = pattern | ( name | "_" ) "..." ;   (* at most one rest per array level; names bind in fixed positions *)
 interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
@@ -337,7 +339,9 @@ interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expressio
   when it holds. One guard covers every pattern of its case, it cannot
   `await`, and a guarded case never counts toward exhaustiveness.
   `case _ if c` is a guarded case, not the remainder.
-- Patterns are parsed as expressions. The checker accepts values, `_`, and
+- Direct brackets denote an array pattern (§9.4, #1601), including inside
+  a variant payload; they never denote an array value comparison. Other
+  patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
   cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal is rejected, and

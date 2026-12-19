@@ -759,3 +759,30 @@ fn an_ellipsis_statement_is_a_stub() {
         assert_rejects(&wrap(body), expected);
     }
 }
+
+#[test]
+fn array_patterns_parse_separately_from_literals() {
+    // #1601: one rest at each level; commas are inside the array.
+    for pattern in ["[]", "[x]", "[x, rest...]", "[rest..., x]", "[x, _..., y]", "[[a, tail...], E.data([b])]", "[1..=3, _]"] {
+        parse_ok(&wrap(&format!("match xs {{ case {pattern}: 1; else {{ 0; }} }}")));
+    }
+    for pattern in ["[a..., b...]", "[a..., _...]", "[f()...]", "[[a]...]"] {
+        assert_rejects(&wrap(&format!("match xs {{ case {pattern}: 1; else {{ 0; }} }}")), if pattern.contains("a...") { "Only one rest" } else { "name... or _..." });
+    }
+}
+
+#[test]
+fn array_patterns_tap_source_parses() {
+    // #1601: compile-only syntax validation; the owner runs this TAP program.
+    parse_ok(include_str!("../../../../t/op/array-patterns.ok"));
+}
+
+#[test]
+fn array_patterns_computed_call_arguments_are_literals() {
+    for argument in ["[1 if true]", "[left..., right...]", "[left... if true, right...]", "[1: 2 if true]"] {
+        parse_ok(&wrap(&format!("match 1 {{ case self.count({argument}): 7; else {{ 0; }} }}")));
+    }
+    // Structural payloads keep their own rest validation and nesting.
+    parse_ok(&wrap("match e { case E.data([[x, tail...]]): x; else { 0; } }"));
+    assert_rejects(&wrap("match e { case E.data([a..., b...]): 0; else { 1; } }"), "Only one rest");
+}

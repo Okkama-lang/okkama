@@ -5203,6 +5203,243 @@ key, value`. Операции **энергичные**: `map` порождает
 Свёртка `values[+]` начинает с первого элемента и даёт `Maybe<T>` (§9.3).
 Проверки порядка вроде `values[<=]` возвращают `bool`.
 
+### Текущий элемент: `$`
+
+Вместо блока с одним параметром у `map` или `filter` можно передать одно
+позиционное выражение, содержащее `$`. Здесь `$` обозначает текущий элемент:
+
+```typescript okkama
+let squares = (1..=5).map($ * $);
+let odd = squares.filter($ % 2 == 1);
+```
+
+Это то же самое, что `map() -> n { n * n; }` и
+`filter() -> n { n % 2 == 1; }`. Форма работает с массивами, диапазонами и
+источниками `Iterating<T>` по правилам полного блока. Для словарей нужен
+блок `-> key, value { … }`; если нужны только ключи или значения, сначала
+вызовите `keys()` или `values()`. У `reduce`, `any`, `all` и `find` остаются
+явные блоки. Создать произвольное анонимное действие таким способом нельзя.
+
+Все `$` в одном выражении обозначают один элемент. Вложенная сокращённая
+операция связывает свой `$` внутри аргумента, но не в получателе:
+в `groups.map($.filter($ > 0))` первый `$` — группа, второй — число.
+Обычные вызовы и конструкторы новой привязки не создают. Чтобы обращаться
+к обоим уровням, назовите внешний элемент:
+`groups.map() -> group { group.filter($ > group.size()); }`.
+Полную и краткую формы можно сочетать в любом направлении. `$`, связанный
+только вложенной операцией, не считается использованием внешнего элемента.
+
+Получатель вычисляется один раз; элементы посещаются по порядку, а
+повторный `$` не читает элемент заново. Повторные вызовы действий при этом
+выполняются каждый раз; логические операторы сохраняют сокращённое вычисление.
+Захват окружающих имён, отказы, заимствование и освобождение ресурсов работают
+как в полном блоке. Результаты вычисляются целиком: цепочка создаёт промежуточные
+коллекции, не превращаясь в ленивый или объединённый обход.
+
+`filter` требует именно `bool`. Для `map` сохраняются вывод типа, явный
+тип результата и правила пустого источника: пустой типизированный `@int`
+после `map($.string())` даёт пустой `@string`. Выражение проверяется, но не
+выполняется. Якоря регулярных выражений и подстановки не меняют смысла:
+`lines.filter($ =~ m/\.txt$/)` и `lines.map($ =~ s/(a)/$1/)`.
+
+Несвязанный `$`, именованный или лишний аргумент, второй блок у того же
+вызова и неверный тип выражения — ошибки. Для постоянного результата нужен
+явный блок: `values.map() -> value { 0; }`. Вызовы без `$` не получают нового
+смысла. Пользовательские действия `map` и `filter` остаются обычными вызовами,
+в том числе у итератора; им можно передать уже связанный `$`.
+Одиночный `_` нельзя использовать как имя переменной или параметра: дайте
+ему имя, например `ignored`. Образцы wildcard и остатка, а также имена
+вроде `_name` сохраняются.
+
+```typescript okkama
+module app v1.0.0;
+
+// #1570: shorthand and explicit blocks must do the same work.
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+
+enum Stop is Error = (now);
+
+object Box {
+    has value is int;
+
+    Box(:value);
+
+    value() is int {
+        value;
+    }
+}
+
+object Probe does Iterating<int> {
+    has reads, cursors, calls, receivers is Atomic<int>;
+
+    Probe() {
+        reads = Atomic(0);
+        cursors = Atomic(0);
+        calls = Atomic(0);
+        receivers = Atomic(0);
+    }
+
+    source() is Probe {
+        receivers.replace(receivers.value() + 1);
+        self;
+    }
+
+    cursor() is Cursor<int> {
+        cursors.replace(cursors.value() + 1);
+        CountedCursor(at: 0, reads: reads);
+    }
+
+    note(x is int) is int {
+        calls.replace(calls.value() + 1);
+        x;
+    }
+
+    fail() is bool {
+        throw Stop.now;
+    }
+
+    reads() is int {
+        reads.value();
+    }
+
+    cursors() is int {
+        cursors.value();
+    }
+
+    calls() is int {
+        calls.value();
+    }
+
+    receivers() is int {
+        receivers.value();
+    }
+}
+
+object CountedCursor does Cursor<int> {
+    has at is int;
+    has reads is Atomic<int>;
+
+    CountedCursor(:at, :reads);
+
+    available() is bool {
+        at < 3;
+    }
+
+    item() is int {
+        reads.replace(reads.value() + 1);
+        at + 1;
+    }
+
+    successor() is Cursor<int> {
+        CountedCursor(at: at + 1, reads: reads);
+    }
+}
+
+// #1570: ordinary actions on an iterator retain the surrounding element.
+object OwnActions does Iterating<int> {
+    OwnActions();
+
+    cursor() is Cursor<int> {
+        [7].cursor();
+    }
+
+    map(x is int) is @int {
+        [x + 10];
+    }
+
+    filter(x is int) is @int {
+        [x + 20];
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let limit = 1;
+    out.writeln((1..=4).filter($ > limit).map($ * $).map($.string()).join(","));
+    let empty is @int = [];
+    let strings is @string = empty.map($.string());
+    out.writeln(strings.size().string(), " ", [7].map($)[0].string());
+    out.writeln([[1, -2], [3]].map($.filter($ > 0).size()).map($.string()).join(","));
+    out.writeln([[1, 2], [3]].map() -> group {
+        group.filter($ > group.size()).size();
+    }.map($.string()).join(","));
+    out.writeln([1, 2].map([$, $ + 1].map() -> n {
+        n * 2;
+    }.size()).map($.string()).join(","));
+    out.writeln([2].map(Box(value: $).value())[0].string());
+    out.writeln([1].map(OwnActions().map($)[0] + $)[0].string());
+    out.writeln(["a.txt", "b.ok"].filter($ =~ m/\.txt$/).join(","));
+    out.writeln(["a"].map($ =~ s/(a)/$1$1/).join(","));
+    let probe = Probe();
+    out.writeln(probe.source().map(probe.note($) + probe.note($)).map($.string()).join(","));
+    out.writeln(
+        probe.receivers().string(),
+        " ",
+        probe.cursors().string(),
+        " ",
+        probe.reads().string(),
+        " ",
+        probe.calls().string()
+    );
+    out.writeln(probe.filter($ > 1).map($.string()).join(","));
+    out.writeln([0].filter($ == 0 || probe.fail()).size().string());
+    0;
+}
+```
+
+Вывод:
+
+```text
+4,9,16
+0 7
+1,1
+0,1
+2,2
+2
+12
+a.txt
+aa
+2,4,6
+1 1 3 6
+2,3
+1
+```
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let invalid = [1, 2].filter($ + 1);
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+08-element-shorthand-predicate-rejected.ok:4:33: semantic error: Filter predicate must be bool, got int
+```
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let _ = 1;
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+08-element-shorthand-binding-rejected.ok:4:9: syntax error at "_": Standalone `_` cannot be a binding name; give the binding a name.
+  |
+4 |     let _ = 1;
+  |         ^
+```
+
 ## 8.3 Словари
 
 Словарь `%K:V` сопоставляет ключам значения. Литералы словарей пишутся в
@@ -6465,13 +6702,13 @@ fallback` внутри ветви берётся в скобки, как в `kit
 
 ### `match`
 
-`match` сравнивает субъект со значениями каждой ветви через `==`. Ветвь может
-перечислять несколько значений, а `else` забирает остальное. Проваливания и
+`match` сравнивает обычные значения ветвей с субъектом через `==`
+или проверяет структурный образец. Ветвь может перечислять несколько значений, а `else` забирает остальное. Проваливания и
 `break` нет: у каждой ветви свой блок, а ветви с общим телом перечисляют свои
 значения в одном `case`, как `case "A", "B"` выше.
 
-Значение ветви сравнивается, а не проверяется. `case 1..5` сравнивает `int` с
-диапазоном и поэтому отвергается. Условие на значение — *охранное условие*,
+Обычное значение ветви сравнивается с субъектом; интервалы и структурные
+образцы проверяют его свойства (см. ниже). Условие на значение — *охранное условие*,
 которое пишется после ветви: `case _ if n < 0` (тикет #1242). Ветвь
 выбирается, когда значение подошло и условие дало `true`; иначе проверяется
 следующая. Охранное условие — `bool`, в нём нельзя `await`, и ветвь с ним
@@ -6479,6 +6716,365 @@ fallback` внутри ветви берётся в скобки, как в `kit
 нужен `else`, если только ветви не покрывают все случаи, а покрыть все
 случаи могут перечисления и `bool`: `case true` и `case false` обходятся без
 `else` (тикет #1241, глава 16). Все ветви должны давать один тип.
+
+### Интервалы в ветвях
+
+Для `int`, `char` и `byte` ветвь может назвать интервал (тикет #1603):
+
+| Образец | `x` подходит, когда |
+|---|---|
+| `a..b` | `a <= x && x < b` |
+| `a..=b` | `a <= x && x <= b` |
+| `..b` | `x < b` |
+| `..=b` | `x <= b` |
+| `a..` | `x >= a` |
+
+```typescript okkama
+let sign = match number {
+    case ..0: -1;
+    case 0: 0;
+    case 1..: 1;
+};
+let kind = match character {
+    case 'a'..='z': "lower";
+    case 'A'..='Z': "upper";
+    case '0'..='9': "digit";
+    case _: "other";
+};
+let ascii = match octet {
+    case byte(0)..=byte(127): true;
+    case byte(128)..=byte(255): false;
+};
+```
+
+Границы — константы того же типа, что и субъект: литералы в любой записи,
+именованные константы (в том числе импортированные) и константные выражения
+вроде `byte(127)` или `LIMIT * 2`. Преобразований между `int`, `char` и
+`byte` нет, поэтому `case 0..='9'` для `int` — ошибка. Переменная
+отвергается: предел, известный только во время работы, — это охранное
+условие, `case _ if x < limit`. Субъект вычисляется один раз и сравнивается с
+границами. Интервал никогда не строится и не перебирается, так что
+`case 0..100000000000000000000` стоит двух сравнений. `char` упорядочен по
+скалярному значению Unicode, без свёртки регистра и правил сортировки. `byte`
+идёт от 0 до 255.
+
+Интервал без единого значения — ошибка: `10..10` исключает своё единственное
+значение (для него пишут `10..=10`), `20..10` идёт задом наперёд, а ниже
+`..byte(0)` ничего нет. Ветви проверяются по порядку, поэтому пересечения
+допустимы и побеждает ранняя ветвь: `case 204` перед `case 200..300` забирает
+только 204, а `50..150` после `0..100` всё ещё забирает 100–149. Ветвь,
+которую более ранние ветви без условий покрывают целиком, недостижима, и это
+ошибка: таков `0..100` после `0..50` и `50..100`. Интервалы вместе с
+литералами могут покрыть все значения, поэтому `sign` и `ascii` выше
+обходятся без `else`; `kind` нужен его `case _`, потому что буквы и цифры
+оставляют прочие символы непокрытыми. Покрытие `char` пропускает суррогаты
+U+D800–U+DFFF: это не значения `char`, и `..='\u{D7FF}'` вместе с
+`'\u{E000}'..` покрывают все `char`. Когда `match`, дающий
+значение, оставляет дыру, ошибка её называет: при одних `..0` и `1..` это
+«match over int does not cover 0». Интервал работает и в поле варианта,
+`case Response.status(200..300)`, и как один из нескольких образцов ветви.
+
+Формы с одной границей бывают только в образце ветви, а замкнутый диапазон
+везде в остальных местах значит прежнее: `1..5` — значение-диапазон,
+`for 0..n` его обходит, а для субъекта-диапазона `case 1..3` сравнивает два
+диапазона через `==`.
+
+### Сопоставление массивов по структуре
+
+Ветвь с квадратными скобками — образец массива (#1601): `case [x, y]`
+связывает два элемента с именами, а не сравнивает массивы. **Смысл ранее
+написанных ветвей с массивами меняется.** Имена внутри скобок всегда создают
+привязки, даже если снаружи есть одноимённая переменная. Действуют обычные
+правила совпадения имён и затенения; имя константы связать заново нельзя.
+Писать `let` перед отдельными элементами не нужно и нельзя. Для сравнения
+с готовыми значениями запишите `let expected = [x, y]; case expected`,
+а для сравнения в момент проверки ветви — `case _ if numbers == [x, y]`.
+Вычисляемые элементы вроде `[x + 1]` отвергаются с подсказкой этих форм.
+
+Без остатка длина должна совпадать точно: `[]` подходит только пустому
+массиву, `[x]` — одному элементу, `[2, 2]` — двум двойкам. Если длина или
+элемент не подошли, проверяется следующая ветвь. Длина проверяется до чтения
+элемента на каждом уровне вложенности: несовпадение не вызывает ошибки
+индексации. Строки, словари и итераторы в массив не преобразуются. В `@T`
+обычное имя получает тип `T`, а `_` пропускает элемент. Литералы и интервалы
+подчиняются обычным правилам образцов (`float` не допускается). Для имён и
+`_` не требуется сравнивать ни массив целиком, ни его элементы.
+
+На каждом уровне массива разрешён один остаток `name...` или `_...` —
+в начале, середине или конце. Элементы перед ним отсчитываются от начала,
+после него — от конца. Остаток — единственный непрерывный участок между
+ними, в исходном порядке, возможно пустой, с типом `@T`. Поиска подходящего
+разбиения и возврата к другим разбиениям нет:
+
+| Образец | Требуемая длина | Остаток |
+|---|---|---|
+| `[first, rest...]` | не меньше 1 | после первого элемента |
+| `[rest..., last_item]` | не меньше 1 | до последнего элемента |
+| `[first, middle..., last_item]` | не меньше 2 | между краями |
+| `[first, _..., last_item]` | не меньше 2 | пропускается |
+| `[all...]` или `[_...]` | любая, включая 0 | весь массив |
+
+Два остатка на одном уровне запрещены, даже если один пропускается.
+Пропускаемый участок не копируется, не обходится и не требует выделения
+памяти; неиспользуемый именованный остаток не создаётся. Используемый
+остаток следует обычным правилам срезов массива и извлекается один раз
+для охранного условия и тела вместе.
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Token = (identifier(name is string), assign, number(value is int));
+
+enum Event = (command(args is @string), idle);
+
+object Patterns {
+    Patterns();
+
+    command(args is @string) is string {
+        match args {
+            case []: "help";
+            case ["version"]: "version";
+            case ["run", file, options...]: file + ":" + options.join(",");
+            case ["build", sources...]: sources.join(",");
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    fixed(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [x]: x;
+            case [2, 2]: 22;
+            case [_, _]: 2;
+            else {
+                -1;
+            }
+        };
+    }
+
+    middle(xs is @int) is @int {
+        match xs {
+            case [1, rest..., 9]: rest;
+            else {
+                [-1];
+            }
+        };
+    }
+
+    start(xs is @int) is int {
+        match xs {
+            case [rest..., 9]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    end(xs is @int) is int {
+        match xs {
+            case [1, rest...]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    nested(xs is @@int) is int {
+        match xs {
+            case [[a, b], [c, d]]: a + b + c + d;
+            else {
+                -1;
+            }
+        };
+    }
+
+    tokens(xs is @Token) is string {
+        match xs {
+            case [Token.identifier(name), Token.assign, Token.number(value)]: name + value.string();
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    event(e is Event) is string {
+        match e {
+            case Event.command(["run", file]): file;
+            case _: "other";
+        };
+    }
+
+    read() is @int {
+        Stdout().writeln("subject");
+        [1, 2, 9];
+    }
+
+    allow(xs is @int) is bool {
+        Stdout().writeln("guard ", xs.size().string());
+        false;
+    }
+
+    ordered() is int {
+        match self.read() {
+            case [0, rest...] if self.allow(rest): 0;
+            case [1, rest..., 9] if self.allow(rest): 1;
+            case [1, _..., 9] {
+                2;
+            }
+            else {
+                -1;
+            }
+        };
+    }
+
+    cover(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [_, _...]: 1;
+        };
+    }
+
+    all(xs is @int) is @int {
+        match xs {
+            case [rest...]: rest;
+        };
+    }
+
+    equal(xs is @int) is int {
+        let expected = [1, 2];
+        match xs {
+            case expected: 1;
+            case _ if xs == [3, 4]: 2;
+            else {
+                0;
+            }
+        };
+    }
+
+    bind(xs is @int) is int {
+        let x = 100;
+        match xs {
+            case [x]: x;
+            else {
+                -1;
+            }
+        };
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Patterns();
+    out.writeln(p.command([]), " ", p.command(["version"]), " ", p.command(["run"]));
+    out.writeln(
+        p.command(["run", "main.ok"]),
+        " ",
+        p.command(["run", "main.ok", "--verbose", "--debug"])
+    );
+    out.writeln(
+        p.fixed([]).string(),
+        " ",
+        p.fixed([7]).string(),
+        " ",
+        p.fixed([2, 2]).string(),
+        " ",
+        p.fixed([2, 3]).string(),
+        " ",
+        p.fixed([1, 2, 3]).string()
+    );
+    out.writeln(
+        p.middle([1, 9]).size().string(),
+        " ",
+        p.middle([1, 2, 3, 9]).size().string(),
+        " ",
+        p.middle([1]).size().string()
+    );
+    out.writeln(p.start([9]).string(), " ", p.start([2, 9]).string(), " ", p.start([]).string());
+    out.writeln(p.end([1]).string(), " ", p.end([1, 2]).string(), " ", p.end([]).string());
+    out.writeln(p.nested([[1, 2], [3, 4]]).string(), " ", p.nested([[1], [2, 3]]).string());
+    out.writeln(p.tokens([Token.identifier("x"), Token.assign, Token.number(5)]));
+    out.writeln(p.event(Event.command(["run", "main.ok"])), " ", p.event(Event.command(["run"])));
+    out.writeln(p.ordered().string());
+    out.writeln(
+        p.cover([]).string(),
+        " ",
+        p.cover([1]).string(),
+        " ",
+        p.all([]).size().string(),
+        " ",
+        p.all([1, 2]).size().string()
+    );
+    out.writeln(
+        p.equal([1, 2]).string(),
+        " ",
+        p.equal([3, 4]).string(),
+        " ",
+        p.equal([9]).string(),
+        " ",
+        p.bind([7]).string()
+    );
+    0;
+}
+```
+
+Вывод:
+
+```text
+help version invalid
+main.ok: main.ok:--verbose,--debug
+0 7 22 2 -1
+0 2 1
+0 1 -1
+0 1 -1
+10 -1
+x5
+main.ok other
+subject
+guard 1
+2
+0 1 0 2
+1 2 0 7
+```
+
+Массивы и варианты вкладываются друг в друга: `[[a, b], [c, d]]`,
+`[Token.identifier(name), Token.assign, Token.number(value)]` и
+`Event.command(["run", file])`. Каждый уровень проверяет свои длину и тип.
+Запятые в скобках разделяют элементы, а не альтернативы ветви. Сохраняются
+обычные ограничения на привязки в альтернативах.
+
+Субъект вычисляется один раз, ветви проверяются по порядку. После успеха
+всего образца его имена доступны только охранному условию и телу этой ветви.
+Условие вычисляется один раз; при `false` проверяется следующая ветвь,
+а привязки не выходят наружу. Краткие ветви и ветви с блоками равноправны.
+Покрытие учитывает длину и проверки элементов: `[]` и `[_, _...]` покрывают
+все массивы, а `[]` и `[1, _...]` — нет. Ветвь с условием не доказывает
+покрытие; повторы и ветви, полностью закрытые предыдущими безусловными
+ветвями, — ошибки. Если полноту покрытия доказать нельзя, нужен `else`
+или `case _`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let result = match [2] {
+        case [1 + 1]: 0;
+        else {
+            0;
+        }
+    };
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+09-array-patterns-rejected.ok:5:15: semantic error: Computed elements are not structural array patterns; write `let expected = [...]; case expected` or `case _ if xs == [...]`
+```
 
 ### Короткие ветки
 
@@ -10104,7 +10700,7 @@ Okkama после создания не меняются, инвариант д�
 
 Публичные действия — интерфейс объекта: `total() is int { … }`. Их полное
 описание, с перегрузкой, аргументами по умолчанию и преемниками, — глава 13.
-Здесь важны два момента.
+Здесь важны три момента.
 
 - **Собственные действия объекта вызываются через `self`.** Внутри `Cash`
   помощника вызывает `self.in_cents(digit)`. Голый `in_cents(digit)` —
@@ -10116,6 +10712,36 @@ Okkama после создания не меняются, инвариант д�
   действие — подробность реализации, свободная меняться; публичное —
   обещание. Слово значит то же, что перед скрытым объектом или enum
   (глава 19): не входит в публичный контракт.
+- **`uses поле;` передаёт одно действие полю.** Вместо тела, которое только
+  передаёт вызов дальше, действие может назвать поле, которое делает работу:
+
+  ```typescript
+  object Conversation {
+      has origin is Connection;
+
+      Conversation(:origin);
+
+      closed() is bool uses origin;
+      close() is void uses origin;
+  }
+  ```
+
+  `closed() is bool uses origin;` значит ровно
+  `closed() is bool { origin.closed(); }`. Полная сигнатура остаётся на
+  обёртке, поэтому её контракт читается без заглядывания в тип поля, а рост
+  этого типа ничего не меняет в обёртке. Цель — публичное действие с тем же
+  именем у объявленного типа поля, в том числе у роли; имена, порядок и
+  типы параметров, результат и `async` должны совпадать точно, иначе
+  объявление — ошибка с обеими сигнатурами: `Delegation signature mismatch on
+  Counter: expected total(count is int) is int; actual total(step is int) is
+  int`. Значения по умолчанию принадлежат обёртке: пропущенный в вызове
+  аргумент получает значение обёртки, а цель получает все аргументы явно.
+  После `uses` допустимо только прямое поле объекта; локальная переменная,
+  параметр, цепочка или вызов — синтаксическая ошибка. Делегировать могут
+  обычные и скрытые действия, синхронные и async; конструкторы, `destroy` и
+  преемники сохраняют тела. Всё сверх простой передачи — преобразование,
+  другое имя — требует написанного тела. `uses` — слово только в этой
+  позиции; в остальных местах это обычное имя.
 
 ## 12.8 cap: вид объекта только для чтения
 
@@ -14560,12 +15186,15 @@ let state = match stage {
 значение — значение `match`. `else` забирает всё, что не подошло ни под один
 `case`.
 
-У образцов три формы:
+У образцов пять форм:
 
 - **Значение.** `case Priority.low, Priority.normal`, `case 404`, `case
   "GET"`. Предмет сравнивается через `==`, поэтому действуют правила
-  равенства: значение должно быть той же категории, а `case 1..5` против
-  `int` отвергается, а не читается как проверка диапазона (глава 9).
+  равенства: значение должно быть той же категории.
+- **Интервал.** Для `int`, `char` или `byte` образцы `case 200..300`,
+  `case 'a'..='z'` или `case ..0` проверяют, что предмет лежит между
+  константными границами, на верхнем уровне или в поле варианта:
+  `case Response.status(200..300)` (тикет #1603, раздел 9.4).
 - **Образец варианта.** `case Stage.shipped(carrier, tracking)` проверяет
   вариант и связывает каждое поле с именем или пропускает его через `_`.
   Поле может держать свой образец варианта, в пределах вложенности парсера и сложности анализа полноты:
@@ -14582,6 +15211,12 @@ let state = match stage {
   перечисления без данных: `case Expr.add(Expr.num(0), x)`,
   `case Token.word("let")`, `case Expr.bin(Op.add, l, r)`. Он подходит, когда
   поле равно ему по тому же `==`, что и у образца-значения.
+
+- **Образец массива** (#1601, раздел 9.4). Поле-массив допускает
+  `case Event.command(["run", file])`; элементы массива могут быть вариантами:
+  `case [Token.identifier(name), Token.assign, Token.number(value)]`.
+  У каждого вложенного массива длина проверяется до чтения элементов; имена
+  доступны только в подошедшей ветви, включая её охранное условие.
 
 Внутри образца вариант можно назвать **по месту** (с 0.12, #1607): `.name` —
 это вариант `name` того перечисления, которое ожидается в этом месте: на
@@ -28174,6 +28809,8 @@ TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, 
 BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
+Одиночный `_` не может именовать переменную или параметр; `_name` и образцы wildcard/остатка допустимы.
+
 - Имя члена после `.` и имя действия может быть ключевым словом: `test.ok()`,
   `xs.last()`, действие `has(…)` или `is(…)`. Удалённое слово — не может.
 - Действие не может называться `with` или начинаться с `with_`: парсер
@@ -28344,7 +28981,8 @@ object.» Сокращённая форма не смешивает записи
 привязок они остаются свободны.
 
 ```text
-action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
+action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result
+                 ( block | "uses" LOWER_NAME ";" ) ;   (* uses: an object action only *)
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
 param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
@@ -28467,7 +29105,10 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = array_pattern | expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+array_pattern = "[" [ array_item { "," array_item } [ "," ] ] "]" ;
+array_item = pattern | ( name | "_" ) "..." ;   (* at most one rest per array level; names bind in fixed positions *)
+interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
 - `case _` и `else` оба означают остаток. У `match` не больше одного из них,
@@ -28479,13 +29120,24 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
   случая, не может делать `await`, а случай с условием никогда не
   засчитывается в исчерпывающую проверку. `case _ if c` — случай с условием,
   а не остаток.
-- Образцы разбираются как выражения; проверка принимает значения, `_` и
+- Квадратные скобки задают образец массива (§9.4, #1601), в том числе
+  в поле варианта; сравнения со значением массива они не означают.
+  Остальные образцы разбираются как выражения; проверка принимает значения, `_` и
   образцы вариантов, поля которых — имена, `_`, литералы (целые, в том числе
   отрицательные и `0x`/`0b`, строки, символы и `bool`), варианты без данных
-  или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` или диапазон отвергается, а имя
-  константы нельзя связать заново. На верхнем уровне `float`, константа и
-  диапазон могут быть образцами-значениями: они сравниваются через `==`, и
-  диапазон никогда не проверяет принадлежность (раздел 9.4).
+  или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` отвергается, а имя
+  константы нельзя связать заново. На верхнем уровне `float` и константа
+  могут быть образцами-значениями: они сравниваются через `==`.
+- Интервал (#1603) сопоставляет `int`, `char` или `byte`, на верхнем уровне
+  или в поле варианта: `a..b`, `a..=b`, `..b`, `..=b` и `a..` (раздел 9.4).
+  Его границы — константы типа субъекта. Формы с одной границей бывают только
+  в образце случая. Голое `..` отвергается: «An interval needs at least one
+  bound: `..b`, `..=b` or `a..`; for any value write `_`.» Так же отвергаются
+  `a..=` без последнего значения и цепочка вроде `1..2..3`. `if` сразу после
+  `a..` начинает охранное условие, поэтому выражение `if` как верхняя граница
+  значения-диапазона берётся в скобки: `case 0..(if c: 5 else: 9):`. Для субъекта
+  любого другого типа замкнутый диапазон — значение-диапазон, оно
+  сравнивается через `==`.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;
@@ -28591,7 +29243,7 @@ cannot be chained.»).
 - `else`, за которым идёт `{` или `:`, никогда не начинает запасное значение.
 
 ```text
-primary = literal | "self" | name | "#"   (* nearest enclosing array subscript only *)
+primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
@@ -28644,6 +29296,13 @@ functional = "->" LOWER_NAME { "," LOWER_NAME } block ;
 (* receiver.map() | .filter() | .any() | .all() | .find() take no arguments;
    receiver.reduce(initial) takes exactly one; named arguments are refused *)
 ```
+
+```text
+shorthand = expression "." ( "map" | "filter" ) "(" expression ")" ;
+(* one positional expression using this operation's $; no following -> block *)
+```
+
+`$` — первичное выражение, связываемое только краткой формой `map` или `filter` коллекции (§8.2).
 
 Любое другое имя операции перед `->` — ошибка: `Unsupported functional
 operation "each".`

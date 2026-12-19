@@ -10,6 +10,15 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **Match arrays by structure (#1601).** `case ["run", file, options...]` binds a file and a typed array remainder;
+  without rest the length must match exactly, and one `name...` or `_...` per level may stand at either end or in
+  the middle, taking the contiguous span between fixed prefix and suffix, possibly empty. Arrays and variants nest
+  both ways; length is checked before item reads, the subject runs once, and bindings belong to the guard and body.
+  A false guard continues to the next case. Ignored and unused rests are not materialized; a used rest follows slice
+  semantics and is extracted once. Coverage accounts for lengths and item tests; guarded cases prove no coverage.
+  Only arrays match; multiple rests, computed items, wrong types, duplicate names and unreachable cases are errors.
+  **Compatibility:** direct `case [x, y]` always binds names, regardless of outer variables. To compare values, write
+  `let expected = [x, y]; case expected` or `case _ if xs == [x, y]`; computed-item diagnostics show this migration.
 - **Array subscripts select slices and multiple spans (#1599).** `items[..3]`, `items[1..=4]` and
   `items[0..2, # - 1..]` return arrays, preserving order, duplicates, overlaps and element types; one scalar index
   still returns an element. `#` is the last index of the nearest enclosing array subscript, usable in arithmetic;

@@ -1,5 +1,23 @@
 # State (update at the end of every task)
 
+## #1601 — structural array patterns in match (2026-12-19; 0.11)
+
+Working-tree implementation, not committed. Parser (`syntax/parser/expr.rs`): non-inlined `array_pattern` selected
+in case-pattern context, separate from literal guards, maps, selections and spreads; one postfix name or wildcard
+rest per level. Analysis (`check/expr.rs`, `check/variants.rs`): direct brackets always structural, a shared subject
+temporary; `PatKind::Array { fields, rest }` in `analysis/thir.rs`, typed item bindings and ordinary slice expressions
+for named rests. `trim_array_rests` omits unused slices, including capture-aware use detection. Guard/body bindings
+share a lifetime. Coverage (`analysis/patterns.rs`, `check/variants.rs`): length constructors below
+`2 * greatest fixed width + 1`, one representative for all longer lengths; element tests remain in the rows;
+guarded/opaque named-value rows prove no coverage, and redundancy is reported only for a wholly redundant pattern.
+Expansion uses the existing complexity diagnostic. Lowering (`lowering/body/matching.rs`): structural tests branch
+on length/tag before dependent reads, prefix/suffix indexing, no comparison array; ignored rests have no slice and a
+used rest is shared by guard/body. `ide/index.rs` visits array fields for navigation/rename; formatter and IDE tests
+cover the syntax.
+Docs: Bible 9.4, 16.3, A.3 and Book 12.4 (EN/RU), agents 5; `examples/bible/09-array-patterns*`.
+OCS: `CTRL.MATCH-ARRAY`, `L03.match.array` run and six rejected/control pairs (rests, subject type, computed items,
+duplicate bindings, scope, coverage).
+
 ## #1571 — postfix operator reductions and adjacent comparisons (2026-12-19; 0.11)
 
 Approved for stable 0.12.0. Implementation is in the #1571 draft commit plus the existing uncommitted follow-up;

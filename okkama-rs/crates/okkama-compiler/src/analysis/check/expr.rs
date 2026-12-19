@@ -1166,6 +1166,11 @@ impl Checker<'_, '_> {
         if let Ty::Variant(id, args) = &subject_ty {
             return self.variant_match(body, subject, *id, args.clone(), want, expected, span);
         }
+        // #1601: binding reads share the evaluated subject with structural tests.
+        let (array_binding, subject) = if body.cases.iter().flat_map(|c| &c.patterns).any(|p| matches!(p.kind, ast::ExprKind::Array { .. })) {
+            let (binding, at) = self.variant_temp(subject);
+            (Some(binding), at)
+        } else { (None, subject) };
         let mut cases = Vec::new();
         let mut arms: Vec<Expr> = Vec::new();
         // A refused variant pattern (#1438) leaves the coverage unknown: no
@@ -1180,6 +1185,22 @@ impl Checker<'_, '_> {
                 patterns.push(Pat { span: case.patterns[0].span, ty: subject_ty.clone(), kind: PatKind::Wild });
             }
             for pattern in case.patterns.iter().filter(|_| regex.is_none()) {
+                // #1601: a direct bracket is structural regardless of outer name lookup.
+                if let ast::ExprKind::Array { elements } = &pattern.kind {
+                    if case.patterns.len() > 1 && Self::array_pattern_binds(pattern) {
+                        self.error(pattern.span, "Array binding patterns require a separate case arm");
+                        self.poison_pattern(pattern, &mut poisoned);
+                        patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Error });
+                        refused = true;
+                        continue;
+                    }
+                    patterns.push(self.array_pattern(elements, &subject_ty, subject.clone(), pattern.span, &mut poisoned));
+                    continue;
+                }
+                if array_binding.is_some() && Self::is_wildcard(pattern) {
+                    patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Wild });
+                    continue;
+                }
                 // #1438: a role is never taken apart by a variant pattern.
                 if self.role_variant_pattern(pattern, &subject_ty, &mut poisoned) {
                     refused = true;
@@ -1242,11 +1263,12 @@ impl Checker<'_, '_> {
                     kind: PatKind::Value(value),
                 });
             }
-            let guard = match regex {
+            let mut guard = match regex {
                 Some((literal, name)) => Some(self.regex_case_guard(literal, &case.patterns[0], name, case.guard.as_ref(), &mut poisoned)),
                 None => case.guard.as_ref().map(|condition| self.case_guard(condition, &poisoned)),
             };
             let out = self.block(&case.body, want, expected);
+            Self::trim_array_rests(&mut poisoned, &out, &mut guard);
             arms.push(out.clone());
             let mut body = self.block_of(out);
             poisoned.append(&mut body.stmts);
@@ -1256,10 +1278,12 @@ impl Checker<'_, '_> {
         }
         // #286, #1241: the variant checker finds the repeated and unreachable
         // patterns and whether the unguarded ones cover every value.
-        let covered = self.scalar_coverage(&subject_ty, &cases);
+        let covered = if array_binding.is_some() {
+            self.structural_coverage(&subject_ty, &cases, body, span)
+        } else { self.scalar_coverage(&subject_ty, &cases) };
         let exhaustive = body.else_block.is_none() && covered;
         // #286: an `else` after cases that cover every value can never run.
-        if covered && let Some(block) = &body.else_block {
+        if covered && array_binding.is_none() && let Some(block) = &body.else_block {
             self.error(block.span, "Unreachable else: the cases already cover every value");
         }
         let else_value = body
@@ -1291,7 +1315,7 @@ impl Checker<'_, '_> {
             diverges,
             span,
         };
-        match bound_subject {
+        match bound_subject.or(array_binding) {
             Some(bound) => {
                 let (ty, diverges) = (matched.ty.clone(), matched.diverges);
                 let stmts = vec![bound, Stmt { kind: StmtKind::Expr(matched), span }];

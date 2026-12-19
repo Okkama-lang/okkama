@@ -1702,8 +1702,9 @@ match status {
 }
 ```
 
-- Case values are expressions compared with ordinary (strict) equality; a
-  case may list several values.
+- Ordinary case values are expressions compared with strict equality; a
+  case may list several values. Bracketed arrays are structural patterns
+  (below), as variants are in Section 24.1.
 - `else` handles the unmatched remainder.
 - In a pattern, `.name` is the case `name` of the enum the pattern's place
   expects: the subject's, or a payload field's type inside a variant pattern
@@ -1761,6 +1762,62 @@ match status {
 
   A run-time limit is a guard, `case _ if code < limit`. Elsewhere `1..5` is
   still a range value.
+
+#### Structural array patterns
+
+`case [x, y]` binds two items (#1601). **Direct bracketed cases now mean
+structure, even if outer variables named `x` and `y` exist.** Normal name
+collision and shadowing rules apply; a constant cannot be rebound. To compare
+array values, write `let expected = [x, y]; case expected`, or
+`case _ if numbers == [x, y]`. Computed items such as `[x + 1]` are errors
+with these migration forms. No per-item `let` is used.
+
+<!-- check: body pre="let args = [\"run\", \"main.ok\", \"--debug\"];" -->
+```typescript okkama
+let command = match args {
+    case []: "help";
+    case ["version"]: "version";
+    case ["run", file, options...] if file != "": file + ":" + options.join(",");
+    case ["build", sources...]: sources.join(",");
+    else {
+        "invalid";
+    }
+};
+```
+
+Without rest, length is exact: `[]` takes only an empty array. One `name...`
+or `_...` per level may stand anywhere: `[first, rest...]` and
+`[rest..., last_item]` need one item; `[first, middle..., last_item]` needs
+two. Prefix and suffix meet around one contiguous remainder, possibly
+empty, in original order, of type `@T` for an `@T` subject. `[all...]` and
+`[_...]` match even an empty array. There is no search or backtracking.
+An ignored rest does not copy, allocate or traverse the skipped span; an
+unused named rest is not materialized. A used rest follows array slice rules
+and is extracted once for both guard and body.
+
+Only arrays match, with no conversion from strings, maps or iterators. A
+fixed binding has type `T`, `_` ignores an item, and literals and intervals
+use the ordinary pattern rules (no float patterns). Neither a name nor `_`
+requires array or item equality. Arrays and variants compose in both directions:
+`[[a, b], [c, d]]`, `[Token.identifier(name), Token.assign, Token.number(value)]`,
+`Event.command(["run", file])`. Commas inside brackets separate items;
+ordinary restrictions on bindings in case alternatives remain.
+
+The subject runs once, cases in order, length checks before item reads at
+every level. A mismatch continues without an indexing error. Bindings belong
+only to the successful case's guard and body; its guard runs once and false
+continues without leaking names. Compact and block cases share these rules.
+`[]` and `[_, _...]` cover all arrays; `[]` and `[1, _...]` do not, since
+item tests can fail. Guards establish no coverage. Duplicate or shadowed
+cases are errors; add `else` or `case _` when coverage cannot be proved.
+
+<!-- check: error "Only one rest pattern is allowed per array level" wrap=body -->
+```typescript okkama
+let bad = match [1, 2] {
+    case [left..., right...]: 1;
+    else { 0; }
+};
+```
 
 ### 12.5 `for`
 

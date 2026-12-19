@@ -1183,6 +1183,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                     self.pattern(field, body, object);
                 }
             }
+            thir::PatKind::Array { fields, .. } => { for field in fields { self.pattern(field, body, object); } }
             thir::PatKind::Wild | thir::PatKind::Bind(_) | thir::PatKind::Error => {}
         }
     }

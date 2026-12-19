@@ -895,3 +895,13 @@ fn array_selection_round_trip() {
         assert_eq!(fmt(&formatted), formatted);
     }
 }
+
+#[test]
+fn array_patterns_round_trip() {
+    fmt(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../t/op/array-patterns.ok")));
+    // #1601: formatting preserves rest positions and nested composition.
+    let text = fmt("module app v1.0.0; object A { A(); f(xs is @int) is int { match xs { case []: 0; case [first, middle..., last_item] if first > 0: middle.size(); case [head..., 0]: head.size(); case [_, _...]: 1; } } }");
+    assert!(text.contains("[first, middle..., last_item]"));
+    assert!(text.contains("[head..., 0]"));
+    assert!(text.contains("[_, _...]"));
+}

@@ -5145,6 +5145,239 @@ no block at all: `xs.contains(y)`.
 For a first-element-seeded operator fold, use `values[+]` (§9.3); its result
 is `Maybe<T>`. Collection orderings such as `values[<=]` return `bool`.
 
+### Current element: `$`
+
+For a one-binding `map` or `filter`, put a single positional expression
+containing `$` inside the call. `$` is the current element:
+
+```typescript okkama
+let squares = (1..=5).map($ * $);
+let odd = squares.filter($ % 2 == 1);
+```
+
+These mean `map() -> n { n * n; }` and `filter() -> n { n % 2 == 1; }`.
+Arrays, ranges and `Iterating<T>` sources follow the same rules as the full
+block. Typed maps still need `-> key, value { … }`; use `keys()` or `values()`
+first if only one side is needed. `reduce`, `any`, `all` and `find` keep their
+explicit blocks. This is not a general anonymous action syntax.
+
+Every `$` in a body denotes the same element. A nested shorthand binds its
+own `$` inside its argument, but not in its receiver: in
+`groups.map($.filter($ > 0))`, the first `$` is a group and the second a number.
+Ordinary calls and constructors do not rebind it. To refer to both levels,
+name the outer element: `groups.map() -> group { group.filter($ > group.size()); }`.
+The two forms can be mixed in either direction. Uses bound only by a nested
+shorthand do not count as a use of the outer element.
+
+The receiver runs once, elements are visited in order, and repeated `$` does
+not read an element again. Repeated action calls still run separately;
+boolean operands short-circuit normally. Captures, failures, borrowing and
+cleanup follow the full block's rules. Results remain eager: a chain builds
+its intermediate collections, with no implicit laziness or fusion.
+
+`filter` requires exact `bool`. `map` keeps the full form's type inference,
+explicit target typing and empty-source rules: a typed empty `@int` mapped
+with `$.string()` gives an empty `@string`; its body is checked but never run.
+Regex anchors and replacements keep their meaning, as in
+`lines.filter($ =~ m/\.txt$/)` and `lines.map($ =~ s/(a)/$1/)`.
+
+An unbound `$`, a named or extra argument, a second block on the same call,
+or an invalid body type is rejected. For a constant body, write an explicit
+block: `values.map() -> value { 0; }`. Calls without a placeholder are not
+reinterpreted. User-defined actions named `map` or `filter` remain ordinary
+calls, including on an iterator; an already bound `$` can be their argument.
+Standalone `_` cannot name a variable or parameter: give it a name such as
+`ignored`. Wildcard and remainder patterns and names such as `_name` remain valid.
+
+```typescript okkama
+module app v1.0.0;
+
+// #1570: shorthand and explicit blocks must do the same work.
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+
+enum Stop is Error = (now);
+
+object Box {
+    has value is int;
+
+    Box(:value);
+
+    value() is int {
+        value;
+    }
+}
+
+object Probe does Iterating<int> {
+    has reads, cursors, calls, receivers is Atomic<int>;
+
+    Probe() {
+        reads = Atomic(0);
+        cursors = Atomic(0);
+        calls = Atomic(0);
+        receivers = Atomic(0);
+    }
+
+    source() is Probe {
+        receivers.replace(receivers.value() + 1);
+        self;
+    }
+
+    cursor() is Cursor<int> {
+        cursors.replace(cursors.value() + 1);
+        CountedCursor(at: 0, reads: reads);
+    }
+
+    note(x is int) is int {
+        calls.replace(calls.value() + 1);
+        x;
+    }
+
+    fail() is bool {
+        throw Stop.now;
+    }
+
+    reads() is int {
+        reads.value();
+    }
+
+    cursors() is int {
+        cursors.value();
+    }
+
+    calls() is int {
+        calls.value();
+    }
+
+    receivers() is int {
+        receivers.value();
+    }
+}
+
+object CountedCursor does Cursor<int> {
+    has at is int;
+    has reads is Atomic<int>;
+
+    CountedCursor(:at, :reads);
+
+    available() is bool {
+        at < 3;
+    }
+
+    item() is int {
+        reads.replace(reads.value() + 1);
+        at + 1;
+    }
+
+    successor() is Cursor<int> {
+        CountedCursor(at: at + 1, reads: reads);
+    }
+}
+
+// #1570: ordinary actions on an iterator retain the surrounding element.
+object OwnActions does Iterating<int> {
+    OwnActions();
+
+    cursor() is Cursor<int> {
+        [7].cursor();
+    }
+
+    map(x is int) is @int {
+        [x + 10];
+    }
+
+    filter(x is int) is @int {
+        [x + 20];
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let limit = 1;
+    out.writeln((1..=4).filter($ > limit).map($ * $).map($.string()).join(","));
+    let empty is @int = [];
+    let strings is @string = empty.map($.string());
+    out.writeln(strings.size().string(), " ", [7].map($)[0].string());
+    out.writeln([[1, -2], [3]].map($.filter($ > 0).size()).map($.string()).join(","));
+    out.writeln([[1, 2], [3]].map() -> group {
+        group.filter($ > group.size()).size();
+    }.map($.string()).join(","));
+    out.writeln([1, 2].map([$, $ + 1].map() -> n {
+        n * 2;
+    }.size()).map($.string()).join(","));
+    out.writeln([2].map(Box(value: $).value())[0].string());
+    out.writeln([1].map(OwnActions().map($)[0] + $)[0].string());
+    out.writeln(["a.txt", "b.ok"].filter($ =~ m/\.txt$/).join(","));
+    out.writeln(["a"].map($ =~ s/(a)/$1$1/).join(","));
+    let probe = Probe();
+    out.writeln(probe.source().map(probe.note($) + probe.note($)).map($.string()).join(","));
+    out.writeln(
+        probe.receivers().string(),
+        " ",
+        probe.cursors().string(),
+        " ",
+        probe.reads().string(),
+        " ",
+        probe.calls().string()
+    );
+    out.writeln(probe.filter($ > 1).map($.string()).join(","));
+    out.writeln([0].filter($ == 0 || probe.fail()).size().string());
+    0;
+}
+```
+
+Output:
+
+```text
+4,9,16
+0 7
+1,1
+0,1
+2,2
+2
+12
+a.txt
+aa
+2,4,6
+1 1 3 6
+2,3
+1
+```
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let invalid = [1, 2].filter($ + 1);
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+08-element-shorthand-predicate-rejected.ok:4:33: semantic error: Filter predicate must be bool, got int
+```
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let _ = 1;
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+08-element-shorthand-binding-rejected.ok:4:9: syntax error at "_": Standalone `_` cannot be a binding name; give the binding a name.
+  |
+4 |     let _ = 1;
+  |         ^
+```
+
 ## 8.3 Maps
 
 A map `%K:V` associates keys with values. Map literals use brackets with
@@ -6401,13 +6634,13 @@ always the conditional's, never a fallback.
 
 ### `match`
 
-`match` compares a subject with each case's values using `==`. A case may list
-several values, and `else` takes the rest. There is no fall-through and no
+`match` compares ordinary case values with its subject using `==`, or tests
+a structural pattern. A case may list several values, and `else` takes the rest. There is no fall-through and no
 `break`: each case is its own block, and cases that share a body list their
 values in one `case`, as `case "A", "B"` does above.
 
-A case value is compared, not tested. `case 1..5` compares an `int` with a
-range and is rejected as such. A condition on a value is a *guard*, written
+Ordinary case values are compared; intervals and structural patterns test
+the subject (see below). A condition on a value is a *guard*, written
 after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
 value matches and its guard is `true`; otherwise the next case is tried. A
 guard is a `bool`, it cannot `await`, and a guarded case never counts toward
@@ -6415,6 +6648,358 @@ covering every possibility. A `match` that produces a value needs an `else`,
 unless its cases cover every possibility, which enums and `bool` can do:
 `case true` and `case false` need no `else` (issue #1241, Chapter 16). All
 its branches must have one type.
+
+### Interval cases
+
+Over an `int`, a `char` or a `byte` a case may name an interval (issue #1603):
+
+| Pattern | Matches `x` when |
+|---|---|
+| `a..b` | `a <= x && x < b` |
+| `a..=b` | `a <= x && x <= b` |
+| `..b` | `x < b` |
+| `..=b` | `x <= b` |
+| `a..` | `x >= a` |
+
+```typescript okkama
+let sign = match number {
+    case ..0: -1;
+    case 0: 0;
+    case 1..: 1;
+};
+let kind = match character {
+    case 'a'..='z': "lower";
+    case 'A'..='Z': "upper";
+    case '0'..='9': "digit";
+    case _: "other";
+};
+let ascii = match octet {
+    case byte(0)..=byte(127): true;
+    case byte(128)..=byte(255): false;
+};
+```
+
+The bounds are constants of the subject's own type: literals in any spelling,
+named constants (imported ones too), and constant expressions such as
+`byte(127)` or `LIMIT * 2`. There is no conversion between `int`, `char` and
+`byte`, so `case 0..='9'` over an `int` is an error. A variable is refused: a
+limit known only at run time is a guard, `case _ if x < limit`. The subject is
+evaluated once and compared with the bounds. The interval is never built and
+never walked, so `case 0..100000000000000000000` costs two comparisons. A
+`char` is ordered by its Unicode scalar value, with no case folding or
+collation. A `byte` runs from 0 to 255.
+
+An interval that holds no value is an error: `10..10` excludes its only
+value (write `10..=10` for it), `20..10` runs backwards, and `..byte(0)` has
+nothing below it. Cases are tried in order, so overlaps are legal and the
+earlier case wins: `case 204` before `case 200..300` takes 204 alone, and
+`50..150` after `0..100` still takes 100 to 149. A case that the earlier
+unguarded cases cover in full is unreachable and an error, as `0..100` is after
+`0..50` and `50..100`. Intervals and literals together can cover every value,
+so `sign` and `ascii` above need no `else`; `kind` needs its `case _`, since
+letters and digits leave other characters out. Coverage of `char` skips the
+surrogates U+D800 to U+DFFF, which are not `char` values: `..='\u{D7FF}'` and
+`'\u{E000}'..` cover every `char`. When a match that produces a value leaves a gap, the
+error names it: with only `..0` and `1..` it is "match over int does not
+cover 0". An interval also works in a payload field,
+`case Response.status(200..300)`, and as one of several patterns in a case.
+
+The forms with one bound exist only in a case pattern, and a closed range
+keeps its meaning everywhere else: `1..5` is a range value, `for 0..n` walks
+it, and over a range subject `case 1..3` compares two ranges with `==`.
+
+### Structural array cases
+
+A bracketed case is an array pattern (#1601): `case [x, y]` binds two
+items rather than comparing an array value. **This changes the meaning of
+direct array cases.** Names inside the brackets always bind, even when an
+outer variable has the same spelling; ordinary collision and shadowing rules
+apply, and a constant cannot be rebound. There is no per-item `let`.
+To compare existing values, write `let expected = [x, y]; case expected`,
+or `case _ if numbers == [x, y]` to compare when that case is reached.
+Computed items such as `[x + 1]` are refused with these migration forms.
+
+Without a rest, the length must match exactly: `[]` takes only an empty
+array, `[x]` one item, `[2, 2]` two equal literals. A wrong length or a
+failed item test tries the next case. Length is checked before reading an
+item, including in nested arrays; a mismatch never causes an indexing error.
+Only arrays match: strings, maps and iterators are not converted. For `@T`,
+a plain name binds a `T`; `_` ignores an item. Literals and intervals use
+the usual pattern rules (float patterns are refused). Names and wildcards
+alone require no equality comparison of the array or its items.
+
+One postfix `name...` or `_...` may appear at any position **per array
+level**. Fixed items before it match from the start, those after it from the
+end. The rest is the one contiguous span between them, in order, possibly
+empty, of type `@T`; there is no search or backtracking:
+
+| Pattern | Required length | Remainder |
+|---|---|---|
+| `[first, rest...]` | at least 1 | after the first item |
+| `[rest..., last_item]` | at least 1 | before the last item |
+| `[first, middle..., last_item]` | at least 2 | between the two ends |
+| `[first, _..., last_item]` | at least 2 | ignored |
+| `[all...]` or `[_...]` | any, including 0 | the whole array |
+
+Two rests at one level are an error, even if one is ignored. An ignored
+rest does not copy, allocate or walk the skipped span; an unused named rest
+is not materialized. A used rest follows ordinary array slice semantics and
+is extracted once for the guard and body together.
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum Token = (identifier(name is string), assign, number(value is int));
+
+enum Event = (command(args is @string), idle);
+
+object Patterns {
+    Patterns();
+
+    command(args is @string) is string {
+        match args {
+            case []: "help";
+            case ["version"]: "version";
+            case ["run", file, options...]: file + ":" + options.join(",");
+            case ["build", sources...]: sources.join(",");
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    fixed(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [x]: x;
+            case [2, 2]: 22;
+            case [_, _]: 2;
+            else {
+                -1;
+            }
+        };
+    }
+
+    middle(xs is @int) is @int {
+        match xs {
+            case [1, rest..., 9]: rest;
+            else {
+                [-1];
+            }
+        };
+    }
+
+    start(xs is @int) is int {
+        match xs {
+            case [rest..., 9]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    end(xs is @int) is int {
+        match xs {
+            case [1, rest...]: rest.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    nested(xs is @@int) is int {
+        match xs {
+            case [[a, b], [c, d]]: a + b + c + d;
+            else {
+                -1;
+            }
+        };
+    }
+
+    tokens(xs is @Token) is string {
+        match xs {
+            case [Token.identifier(name), Token.assign, Token.number(value)]: name + value.string();
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    event(e is Event) is string {
+        match e {
+            case Event.command(["run", file]): file;
+            case _: "other";
+        };
+    }
+
+    read() is @int {
+        Stdout().writeln("subject");
+        [1, 2, 9];
+    }
+
+    allow(xs is @int) is bool {
+        Stdout().writeln("guard ", xs.size().string());
+        false;
+    }
+
+    ordered() is int {
+        match self.read() {
+            case [0, rest...] if self.allow(rest): 0;
+            case [1, rest..., 9] if self.allow(rest): 1;
+            case [1, _..., 9] {
+                2;
+            }
+            else {
+                -1;
+            }
+        };
+    }
+
+    cover(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [_, _...]: 1;
+        };
+    }
+
+    all(xs is @int) is @int {
+        match xs {
+            case [rest...]: rest;
+        };
+    }
+
+    equal(xs is @int) is int {
+        let expected = [1, 2];
+        match xs {
+            case expected: 1;
+            case _ if xs == [3, 4]: 2;
+            else {
+                0;
+            }
+        };
+    }
+
+    bind(xs is @int) is int {
+        let x = 100;
+        match xs {
+            case [x]: x;
+            else {
+                -1;
+            }
+        };
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Patterns();
+    out.writeln(p.command([]), " ", p.command(["version"]), " ", p.command(["run"]));
+    out.writeln(
+        p.command(["run", "main.ok"]),
+        " ",
+        p.command(["run", "main.ok", "--verbose", "--debug"])
+    );
+    out.writeln(
+        p.fixed([]).string(),
+        " ",
+        p.fixed([7]).string(),
+        " ",
+        p.fixed([2, 2]).string(),
+        " ",
+        p.fixed([2, 3]).string(),
+        " ",
+        p.fixed([1, 2, 3]).string()
+    );
+    out.writeln(
+        p.middle([1, 9]).size().string(),
+        " ",
+        p.middle([1, 2, 3, 9]).size().string(),
+        " ",
+        p.middle([1]).size().string()
+    );
+    out.writeln(p.start([9]).string(), " ", p.start([2, 9]).string(), " ", p.start([]).string());
+    out.writeln(p.end([1]).string(), " ", p.end([1, 2]).string(), " ", p.end([]).string());
+    out.writeln(p.nested([[1, 2], [3, 4]]).string(), " ", p.nested([[1], [2, 3]]).string());
+    out.writeln(p.tokens([Token.identifier("x"), Token.assign, Token.number(5)]));
+    out.writeln(p.event(Event.command(["run", "main.ok"])), " ", p.event(Event.command(["run"])));
+    out.writeln(p.ordered().string());
+    out.writeln(
+        p.cover([]).string(),
+        " ",
+        p.cover([1]).string(),
+        " ",
+        p.all([]).size().string(),
+        " ",
+        p.all([1, 2]).size().string()
+    );
+    out.writeln(
+        p.equal([1, 2]).string(),
+        " ",
+        p.equal([3, 4]).string(),
+        " ",
+        p.equal([9]).string(),
+        " ",
+        p.bind([7]).string()
+    );
+    0;
+}
+```
+
+Output:
+
+```text
+help version invalid
+main.ok: main.ok:--verbose,--debug
+0 7 22 2 -1
+0 2 1
+0 1 -1
+0 1 -1
+10 -1
+x5
+main.ok other
+subject
+guard 1
+2
+0 1 0 2
+1 2 0 7
+```
+
+Arrays and variants nest both ways: `[[a, b], [c, d]]`,
+`[Token.identifier(name), Token.assign, Token.number(value)]` and
+`Event.command(["run", file])`. Each level checks its own length and type.
+Commas inside the brackets separate items, not case alternatives. Existing
+restrictions on bindings in alternatives still apply.
+
+The subject is evaluated once and cases are tried in order. After the whole
+pattern succeeds, its bindings are visible only in that case's guard and
+body. The guard runs once; false continues to the next case without leaking
+bindings. Compact and block cases have the same rules. Coverage includes
+lengths and item tests: `[]` and `[_, _...]` cover every array, but `[]` and
+`[1, _...]` do not. A guarded case proves no coverage; duplicates and cases
+hidden by earlier unguarded cases are errors. Where coverage cannot be
+proved, add `else` or `case _`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let result = match [2] {
+        case [1 + 1]: 0;
+        else {
+            0;
+        }
+    };
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-array-patterns-rejected.ok:5:15: semantic error: Computed elements are not structural array patterns; write `let expected = [...]; case expected` or `case _ if xs == [...]`
+```
 
 ### Compact cases
 
@@ -9993,7 +10578,7 @@ else.
 
 Public actions are the object's interface: `total() is int { … }`. Their full
 treatment, with overloading, default arguments and successors, is Chapter
-13. Two points belong here.
+13. Three points belong here.
 
 - **Calls to the object's own actions go through `self`.** Inside `Cash`,
   `self.in_cents(digit)` calls the helper. A bare `in_cents(digit)` is
@@ -10005,6 +10590,37 @@ treatment, with overloading, default arguments and successors, is Chapter
   made. A hidden action is an implementation detail, free to change; a public
   one is a promise. The word means the same as before a hidden object or enum
   (Chapter 19): not part of the public contract.
+- **`uses field;` forwards one action to a field.** In place of a body that
+  only passes the call on, an action may name the field that does the work:
+
+  ```typescript
+  object Conversation {
+      has origin is Connection;
+
+      Conversation(:origin);
+
+      closed() is bool uses origin;
+      close() is void uses origin;
+  }
+  ```
+
+  `closed() is bool uses origin;` means exactly
+  `closed() is bool { origin.closed(); }`. The full signature stays on the
+  wrapper, so its contract is readable without opening the field's type, and
+  nothing changes on the wrapper when that type grows. The target is the
+  public action of the same name on the field's declared type, a role
+  included; its parameter names, order and types, its result and its `async`
+  must match exactly, or the declaration is an error that shows both
+  signatures: `Delegation signature mismatch on Counter: expected total(count
+  is int) is int; actual total(step is int) is int`. Defaults belong to the
+  wrapper: a call that leaves an argument out gets the wrapper's default, and
+  the target receives every argument explicitly. Only a direct field of the
+  object may follow `uses`; a local, a parameter, a chain or a call is a
+  syntax error. Ordinary and hidden actions, sync and async, may delegate;
+  constructors, `destroy` and successor actions keep their bodies. Anything
+  beyond a plain forward, such as a conversion or a different name, needs a
+  written body. `uses` is a word only in this position; elsewhere it is an
+  ordinary name.
 
 ## 12.8 Caps: a read-only view of an object
 
@@ -14427,12 +15043,15 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns have three forms:
+Patterns have five forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
-  must be of the subject's category, and `case 1..5` against an `int` is
-  rejected rather than read as a range test (Chapter 9).
+  must be of the subject's category.
+- **An interval.** Over an `int`, a `char` or a `byte`, `case 200..300`,
+  `case 'a'..='z'` or `case ..0` tests that the subject lies between constant
+  bounds, at the top level or in a payload field: `case Response.status(200..300)`
+  (issue #1603, Section 9.4).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
   hold a variant pattern of its own, within the parser nesting and coverage-analysis complexity limits:
@@ -14448,6 +15067,11 @@ Patterns have three forms:
   enum: `case Expr.add(Expr.num(0), x)`, `case Token.word("let")`,
   `case Expr.bin(Op.add, l, r)`. It matches when the field equals it by the
   same `==` a value pattern uses.
+- **An array pattern** (#1601, Section 9.4). Array payloads accept
+  `case Event.command(["run", file])`; conversely, array items may be variants:
+  `case [Token.identifier(name), Token.assign, Token.number(value)]`. Each
+  nested array checks its length before reading items; names bind only in the
+  successful case, including its guard.
 
 Inside a pattern, a case may be written **by its place** (since 0.12, #1607):
 `.name` is the case `name` of the enum that place expects, the subject's at
@@ -27910,6 +28534,8 @@ TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, 
 BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
+A standalone `_` cannot name a binding or parameter; `_name` and wildcard/remainder patterns remain valid.
+
 - A member name after `.` and an action name may be a keyword: `test.ok()`,
   `xs.last()`, an action named `has(…)` or `is(…)`. A removed word may not.
 - An action may not be named `with` or start with `with_`. The parser refuses
@@ -28080,7 +28706,8 @@ native object or a type parameter: `"Maybe" is the name of a system enum`.
 They remain free as binding names.
 
 ```text
-action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
+action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result
+                 ( block | "uses" LOWER_NAME ";" ) ;   (* uses: an object action only *)
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
 param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
@@ -28202,7 +28829,10 @@ match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
 match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+pattern    = array_pattern | expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+array_pattern = "[" [ array_item { "," array_item } [ "," ] ] "]" ;
+array_item = pattern | ( name | "_" ) "..." ;   (* at most one rest per array level; names bind in fixed positions *)
+interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
 - `case _` and `else` both name the remainder. A match has at most one of
@@ -28213,13 +28843,24 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
   when it holds. One guard covers every pattern of its case, it cannot
   `await`, and a guarded case never counts toward exhaustiveness.
   `case _ if c` is a guarded case, not the remainder.
-- Patterns are parsed as expressions. The checker accepts values, `_`, and
+- Direct brackets denote an array pattern (§9.4, #1601), including inside
+  a variant payload; they never denote an array value comparison. Other
+  patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
-  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal or range is rejected, and
-  a constant's name cannot be rebound. At the top level, floats, constants
-  and ranges may be value patterns: they compare with `==`, and a range never
-  tests membership (Section 9.4).
+  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal is rejected, and
+  a constant's name cannot be rebound. At the top level, floats and constants
+  may be value patterns: they compare with `==`.
+- An interval (#1603) matches an `int`, a `char` or a `byte`, at the top level
+  or in a payload field: `a..b`, `a..=b`, `..b`, `..=b` and `a..`
+  (Section 9.4). Its bounds are constants of the subject's type. The forms with
+  one bound exist only in a case pattern. A bare `..` is refused: "An interval
+  needs at least one bound: `..b`, `..=b` or `a..`; for any value write `_`."
+  So is `a..=` without its last value, and so is a chain such as `1..2..3`.
+  An `if` right after `a..` starts the guard, so an `if` expression as the
+  upper bound of a range value is written in parentheses: `case 0..(if c: 5 else: 9):`.
+  Over a subject of any other type a closed range is a range value, compared
+  with `==`.
 
 ```text
 for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;
@@ -28325,7 +28966,7 @@ These levels have some consequences:
 - An `else` followed by `{` or `:` never starts a fallback.
 
 ```text
-primary = literal | "self" | name | "#"   (* nearest enclosing array subscript only *)
+primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
@@ -28379,6 +29020,13 @@ functional = "->" LOWER_NAME { "," LOWER_NAME } block ;
 (* receiver.map() | .filter() | .any() | .all() | .find() take no arguments;
    receiver.reduce(initial) takes exactly one; named arguments are refused *)
 ```
+
+```text
+shorthand = expression "." ( "map" | "filter" ) "(" expression ")" ;
+(* one positional expression using this operation's $; no following -> block *)
+```
+
+`$` is a primary expression bound only by a collection `map` or `filter` shorthand (§8.2).
 
 Any other operation name before `->` is an error: `Unsupported functional
 operation "each".`

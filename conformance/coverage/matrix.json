@@ -3439,6 +3439,79 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.match.array"
+     ],
+     "mandatory_cases": [
+      "L03.match.array"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.match.array"
+     ],
+     "mandatory_cases": [
+      "L03.match.array"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.match.array-computed-rejected",
+      "L03.match.array-coverage-rejected",
+      "L03.match.array-duplicate-rejected",
+      "L03.match.array-rests-rejected",
+      "L03.match.array-scope-rejected",
+      "L03.match.array-type-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.match.array-computed-rejected",
+      "L03.match.array-coverage-rejected",
+      "L03.match.array-duplicate-rejected",
+      "L03.match.array-rests-rejected",
+      "L03.match.array-scope-rejected",
+      "L03.match.array-type-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.match.array",
+      "L03.match.array-computed-rejected.control",
+      "L03.match.array-coverage-rejected.control",
+      "L03.match.array-duplicate-rejected.control",
+      "L03.match.array-rests-rejected.control",
+      "L03.match.array-scope-rejected.control",
+      "L03.match.array-type-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.match.array",
+      "L03.match.array-computed-rejected.control",
+      "L03.match.array-coverage-rejected.control",
+      "L03.match.array-duplicate-rejected.control",
+      "L03.match.array-rests-rejected.control",
+      "L03.match.array-scope-rejected.control",
+      "L03.match.array-type-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.MATCH-ARRAY",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "Direct bracketed match patterns destructure arrays with exact lengths or one contiguous rest per level, composing with variants and ordered guards"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.match.plain-enum-statement-partial"
      ],
      "mandatory_cases": [
@@ -36484,5 +36557,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "a30548332c632ff081985dc3dfaf7d921d71201f7f3b2ca52443d4d409f2f6bc"
+ "suite_tree_sha256": "2fb0eefb4290002846b057a65312cb8367809f52b5c8a5516ab3821ab3ea0355"
 }

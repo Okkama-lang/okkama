@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Brackets in match patterns always describe structure (#1601, 2026-12-19)
+
+Owner's accepted design (2026-12-18, spec in the ticket's scratchpad): lookup must never decide whether `[x, y]`
+compares or binds. The breaking change is explicit: compare an existing array through `case expected`, or use an
+explicit `==` guard at that point in arm order. Unsupported computations carry both migration forms. Rest is one
+contiguous span, not a search; at most one per array level. There is no per-item `let`.
+
+Implementation choices: reuse payload-pattern checking and array slice semantics, with a separate parser boundary;
+keep structural rows on the original subject so both array-in-variant and variant-in-array preserve their tests.
+Coverage partitions lengths at `2 * greatest fixed width + 1`, beyond prefix/suffix overlap, and keeps item tests
+rather than inferring coverage from lengths alone; expansion is bounded by the existing complexity check. Ignored
+and unused rests do not materialize; used rests share one extraction and cleanup scope across guard and body.
+#1572 alternatives and #1591 aliases are not introduced by this change; their existing restrictions remain.
+
 ## Array selection checks precede construction (#1599, 2026-12-19)
 
 Accepted owner design (2026-12-18): arrays only, preserve order, repetitions and element types; one range or a list

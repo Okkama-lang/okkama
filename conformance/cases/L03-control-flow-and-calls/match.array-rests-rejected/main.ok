@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+main() is int {
+    let result = match [1, 2] {
+        case [left..., right...]: 0;
+        else { 0; }
+    };
+    0;
+}

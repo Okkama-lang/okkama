@@ -42,6 +42,36 @@ pub enum Pattern {
     Range { lo: Bound, hi: Bound, span: Span },
 }
 
+/// Length constructors for structural arrays (#1601). Cases below `limit` are exact lengths;
+/// the final case represents every longer array, whose tested prefix/suffix positions no longer overlap.
+/// The caller chooses a limit above twice the greatest fixed width in the match.
+pub fn array_constructors(fields: Vec<Vec<Pattern>>, rest: Option<usize>, limit: usize, span: Span) -> Result<Vec<Pattern>, TooComplex> {
+    let fixed = fields.len();
+    let lengths = if rest.is_some() { (fixed..=limit).collect::<Vec<_>>() } else { vec![fixed] };
+    let mut out = Vec::new();
+    for length in lengths {
+        let mut combinations = vec![Vec::new()];
+        for choices in &fields {
+            let mut next = Vec::new();
+            for prefix in combinations {
+                for field in choices {
+                    if next.len() >= 4096 { return Err(TooComplex); }
+                    let mut row = prefix.clone(); row.push(field.clone()); next.push(row);
+                }
+            }
+            combinations = next;
+        }
+        for mut fields in combinations {
+            if let Some(at) = rest {
+                fields.splice(at..at, std::iter::repeat_n(Pattern::Wild, length - fixed));
+            }
+            if out.len() >= 4096 { return Err(TooComplex); }
+            out.push(Pattern::Case { case: length, fields, span });
+        }
+    }
+    Ok(out)
+}
+
 /// A bound of an interval; `None` is open on its side.
 pub type Bound = Option<IntValue>;
 
@@ -1645,5 +1675,34 @@ mod tests {
         let tree = decide(&Toy, &ty, &rows, &vec![false; rows.len()], &mut Budget::new()).unwrap();
         let leaves = tree.leaves(rows.len());
         assert!(leaves[1] >= 2, "a row several different paths reach: {leaves:?}");
+    }
+}
+
+#[cfg(test)]
+mod array_pattern_tests {
+    use super::*;
+
+    struct Arrays;
+    impl Signature for Arrays {
+        type Ty = bool;
+        fn cases(&self, array: &bool) -> Option<usize> { Some(if *array { 6 } else { 2 }) }
+        fn fields(&self, array: &bool, case: usize) -> Vec<bool> { if *array { vec![false; case] } else { vec![] } }
+    }
+
+    #[test]
+    fn array_patterns_length_constructors_preserve_element_tests() {
+        // #1601: [] plus a nonempty rest is exhaustive; [] plus [true, ...] is not.
+        let span = Span::new(0, 0);
+        let mut rows = array_constructors(vec![], None, 5, span).unwrap();
+        rows.extend(array_constructors(vec![vec![Pattern::Wild]], Some(1), 5, span).unwrap());
+        let flags = vec![false; rows.len()];
+        assert!(check(&Arrays, &true, &rows, &flags, &flags, false, &mut Budget::new()).unwrap().covered);
+        let yes = Pattern::Case { case: 1, fields: vec![], span };
+        let mut rows = array_constructors(vec![], None, 5, span).unwrap();
+        rows.extend(array_constructors(vec![vec![yes]], Some(0), 5, span).unwrap());
+        let flags = vec![false; rows.len()];
+        assert!(!check(&Arrays, &true, &rows, &flags, &flags, false, &mut Budget::new()).unwrap().covered);
+        let guarded = vec![true; rows.len()];
+        assert!(!check(&Arrays, &true, &rows, &flags, &guarded, false, &mut Budget::new()).unwrap().covered);
     }
 }
