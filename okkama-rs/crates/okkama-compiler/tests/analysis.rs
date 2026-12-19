@@ -3681,6 +3681,7 @@ fn interval_patterns_are_checked_against_the_domain() {
         messages("main() is int { let xs = [1]; match xs { case [..5]: 1; else { 0; } }; 0; }"),
         ["An interval with one bound is a case pattern of a match on an int, a char or a byte"]
     );
+}
 
 // #1586.
 #[test]
