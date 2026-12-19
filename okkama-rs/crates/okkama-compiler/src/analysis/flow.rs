@@ -829,6 +829,12 @@ impl<'r> Flow<'r, '_> {
     /// joins the path where the guard is false.
     fn array_part(&mut self, part: &'r ArrayPart, state: &mut State) -> Option<()> {
         match part {
+            ArrayPart::Selected { object, start, end, .. } => {
+                self.expr(object, true, state)?;
+                self.expr(start, true, state)?;
+                self.expr(end, true, state)?;
+                Some(())
+            }
             ArrayPart::Value(value) => self.transfer(value, state),
             // #1600: the elements are read, as a variadic call's spread reads them.
             ArrayPart::Spread(value) => {

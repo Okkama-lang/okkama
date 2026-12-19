@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.selection",
+  "title": "array.selection",
+  "purpose": "Observe slices, scalar and computed last indices, the motivating long selection, ordering, repetitions, overlaps, typed empty boundaries, nested arrays and nearest receiver binding, whole-result fallback at first/middle/final misses, inclusive maximum end and exact evaluation boundary with lazy fallback. Also observe captured #, an enclosing receiver in a nested fallback, retained duplicate object identity, unrelated error propagation and typed throw fallback.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-SELECTION",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "30 40\n[30] [30] []\n[10, 20, 30] [10, 20, 30] [30, 40, 50]\n[10, 20, 30, 40, 50]\n[50, 30, 10] [10, 10, 20]\n[10, 20, 30, 30, 40]\n[20, 30, 40] [20, 30, 40, 50]\n[10, 20, 40, 50]\n5 40\n[[3, 4, 5], [1, 2], [3, 4, 5]]\n0 [] []\n[99]\n[10, 20, 30, 40, 50]\nreceiver\nfirst\nstart\nend\nfallback\n[99]\nreceiver\n[]\nreceiver\n[10, 20, 30]\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for array selection (#1599, accepted design 2026-12-18)",
+    "expected_basis": "Bible 8.1: selected outer spans concatenate as written; # is the nearest receiver size minus one. Current bounds run before checking, later selectors stop after a miss; a valid empty result succeeds."
+  },
+  "status": "mandatory"
+}

@@ -4951,6 +4951,201 @@ let types = qw{
 role Comparing, which this program does not load: add
 `import "compare" take Comparing;`» (тикет #233).
 
+### Срезы, несколько селекторов и последний индекс
+
+У массива `@T` один целочисленный индекс возвращает `T`. Диапазон или
+несколько селекторов через запятую возвращают `@T`, даже если выбрано ноль
+или один элемент. Селектор — индекс или диапазон; индексы и границы требуют
+`int` (для `byte` нужно явное преобразование). Выбранные участки соединяются
+в порядке записи с сохранением повторов и пересечений. Раскрывается только
+внешний массив: выбранные строки матрицы остаются массивами. Исходный массив
+не меняется.
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Display {
+    Display();
+
+    show(items is @int) is string {
+        "[" + items.map() -> n {
+            n.string();
+        }.join(", ") + "]";
+    }
+
+    rows(items is @@int) is string {
+        "[" + items.map() -> row {
+            self.show(row);
+        }.join(", ") + "]";
+    }
+}
+
+main() is int {
+    let view = Display();
+    let out = Stdout();
+    let items = [10, 20, 30, 40, 50];
+    out.writeln(items[2], " ", items[# - 1]);
+    out.writeln(view.show(items[2..3]), " ", view.show(items[2..=2]), " ", view.show(items[2..2]));
+    out.writeln(view.show(items[..3]), " ", view.show(items[..=2]), " ", view.show(items[2..]));
+    out.writeln(view.show(items[..]));
+    out.writeln(view.show(items[4, 2, 0]), " ", view.show(items[0, 0, 1]));
+    out.writeln(view.show(items[0..3, 2..4]));
+    out.writeln(view.show(items[1..#]), " ", view.show(items[1..=#]));
+    out.writeln(view.show(items[0..2, # - 1..]));
+    let matrix = [[1, 2], [3, 4, 5]];
+    let indices = [0, 3];
+    out.writeln(matrix[#][#], " ", items[indices[#]]);
+    out.writeln(view.rows(matrix[1, 0, 1]));
+    let empty is @int = [];
+    let selected is @int = empty[..];
+    out.writeln(empty[#] else 0, " ", view.show(selected), " ", view.show(empty[0..0]));
+    out.writeln(view.show((items[0, 2, 100] else [99])));
+    out.writeln(view.show(items));
+    0;
+}
+```
+
+Вывод:
+
+```text
+30 40
+[30] [30] []
+[10, 20, 30] [10, 20, 30] [30, 40, 50]
+[10, 20, 30, 40, 50]
+[50, 30, 10] [10, 10, 20]
+[10, 20, 30, 30, 40]
+[20, 30, 40] [20, 30, 40, 50]
+[10, 20, 40, 50]
+5 40
+[[3, 4, 5], [1, 2], [3, 4, 5]]
+0 [] []
+[99]
+[10, 20, 30, 40, 50]
+```
+
+Для `a[start..end]` должно выполняться `0 <= start <= end <= a.size()`.
+Пропущенное начало означает ноль, пропущенный исключающий конец — размер:
+`a[..]` выбирает все элементы. У `..=` конец обязателен: это индекс
+существующего элемента не раньше начала. Границы проверяются до перехода
+от включающего конца к исключающему. Отрицательные индексы не отсчитываются
+с конца; границы не подрезаются и не переставляются местами.
+
+Внутри индексации `#` равен размеру уже вычисленного массива минус один.
+С ним можно считать как с обычным `int`: `a[# - 1]`, `a[0, #]`, `a[1..=#]`.
+Он относится к ближайшей охватывающей индексации: в `matrix[#][#]` второй
+`#` относится к выбранной строке, даже если строки разной длины; в
+`a[indices[#]]` — к `indices`. Анонимное действие, записанное в этой области,
+сохраняет эту привязку. У типизированного пустого массива `#` равен -1:
+`empty[#] else 0` даёт 0, а `empty[..]` и `empty[0..0]` успешно возвращают
+типизированные пустые массивы.
+
+Сначала один раз вычисляется массив, затем по одному, слева направо, —
+селекторы. Обе явно заданные границы текущего диапазона вычисляются до
+проверки, даже если начало недопустимо. Первый выход за границы прекращает
+вычисление остальных селекторов и отменяет всю выборку. Без `else` это
+ошибка границ; с `else` запасное выражение вычисляется один раз и заменяет
+весь результат. Его тип должен совпадать (`@T` для среза или нескольких
+селекторов); допустимы и завершающие `throw` или `panic`. Пустой допустимый
+срез не вызывает запасное выражение. На него не распространяется область
+`#` самой выборки, но в нём может действовать привязка внешней индексации.
+Правила разбора `confirm … else` сохраняются (глава 10).
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Probe {
+    has out is Stdout;
+
+    Probe(:out);
+
+    items() is @int {
+        out.writeln("receiver");
+        [10, 20, 30];
+    }
+
+    bound(mark is string, n is int) is int {
+        out.writeln(mark);
+        n;
+    }
+
+    fallback() is @int {
+        out.writeln("fallback");
+        [99];
+    }
+}
+
+object Display {
+    Display();
+
+    show(items is @int) is string {
+        "[" + items.map() -> n {
+            n.string();
+        }.join(", ") + "]";
+    }
+}
+
+main() is int {
+    let view = Display();
+    let out = Stdout();
+    let probe = Probe(:out);
+    let chosen = probe.items()[probe.bound("first", 0), probe.bound("start", -1)..probe.bound(
+        "end",
+        2
+    ), probe.bound("skipped", 1)] else probe.fallback();
+    out.writeln(view.show(chosen));
+    let empty = probe.items()[1..1] else probe.fallback();
+    out.writeln(view.show(empty));
+    let ends = probe.items()[0, # - 1, #] else probe.fallback();
+    out.writeln(view.show(ends));
+    0;
+}
+```
+
+Вывод:
+
+```text
+receiver
+first
+start
+end
+fallback
+[99]
+receiver
+[]
+receiver
+[10, 20, 30]
+```
+
+Частичный результат не возвращается, но побочные эффекты выражений не
+отменяются. Брошенная ошибка, арифметический сбой или превышение размера
+результата не считаются выходом за границы и не обрабатываются этим `else`.
+Предел массива — 4 294 967 295 элементов, включая повторы в выборке.
+
+Эти формы работают только с массивами. У строк остаются `slice` и
+`characters`, у словарей — поиск по одному ключу. Свободный `#`, граница
+другого типа, пропущенный включающий конец и запасное значение неподходящего
+типа отвергаются:
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let items = [10, 20, 30];
+    let chosen = items[0, 2] else 0;
+    chosen.size();
+}
+```
+
+Ответ компилятора:
+
+```text
+08-array-selection-rejected.ok:5:18: semantic error: Branches produce different types: @int and int
+```
+
 ### Типовая идентичность
 
 Массив помнит тип своих элементов. Как только он пересекает объявленную
@@ -5234,6 +5429,7 @@ exit 1
 | `drop(n)` | количество | `[]` | отказ |
 | `slice(start, end)` | позиции | отказ | отказ; и при `start > end` тоже |
 | `item(i)`, `xs[i]` | позиция | отказ; `xs[i] else v` даёт `v` | отказ; `xs[i] else v` даёт `v` |
+| `xs[a..b]`, `xs[i, j]` | позиции | отказ всей выборки; `else` даёт массив | то же; допустимый пустой срез успешен (§8.1) |
 | `replaced(i, v)`, `removed_at(i)` | позиция | отказ | отказ |
 | `first()`, `last()` | — | отказ на пустом массиве | — |
 
@@ -5882,7 +6078,7 @@ main() is int {
 | `*  /  %` | умножение, деление, остаток |
 | `=~  !~` | сопоставление с регексом (глава 6) |
 | `!  -  ~` | отрицание, минус, побитовое дополнение |
-| постфикс | вызовы, доступ к членам, индексация, `[op]`, распаковка `...` |
+| постфикс | вызовы, доступ к членам, индексация и выборка из массива, `[op]`, распаковка `...` |
 
 Таблица расходится с C в двух местах:
 
@@ -6563,6 +6759,9 @@ if evaluates one branch:
 - для любого бинарного оператора — левый операнд, затем правый. Только `&&` и
   `||` могут пропустить правый операнд, как только ответ известен;
 - для `if` и `match` — один раз условие или субъект, затем одна ветвь;
+- для выборки из массива — массив один раз, затем селекторы в порядке
+  записи; обе явные границы до текущей проверки, после промаха остальные
+  селекторы не вычисляются (§8.1);
 - для `else` — запасное значение только тогда, когда значения нет;
 - для `last value if c` и `x = value if c` — сначала `c`, а `value` только если
   `c` выполнено.
@@ -28343,13 +28542,17 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ]
+                     | "[" selector { "," selector } "]" [ "else" fallback ]
                      | "[" collection_op "]" | "..." } ;
+selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
               | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
+
+В индексации внешний `..` или `..=` разделяет границы; запятые во вложенном вызове относятся к вызову. `#` — первичное выражение, выборка имеет постфиксный приоритет (§8.1).
 
 Приоритеты от самого слабого к самому сильному. Все бинарные уровни
 левоассоциативны, кроме диапазонов, которые не сцепляются («Range expressions
@@ -28372,7 +28575,7 @@ cannot be chained.»).
 | мультипликативные | `*` `/` `%` |
 | регекс | `=~` `!~` |
 | префиксные | `!` `-` `~` `await` `spawn` `panic` |
-| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `[op]`, `...` |
+| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[selectors] else f`, `[op]`, `...` |
 
 Следствия:
 
@@ -28388,7 +28591,7 @@ cannot be chained.»).
 - `else`, за которым идёт `{` или `:`, никогда не начинает запасное значение.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "#"   (* nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action

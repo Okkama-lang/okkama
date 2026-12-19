@@ -49,6 +49,10 @@ let checks = 0;
   check('object C { C(:name); renamed() is ^C { ^name="New"; } }', 0, '^', 'keyword.operator.successor.okkama');
   check('^name = "New";', 0, '^', 'keyword.operator.successor.okkama');
   check('let flags = a ^ b;', 0, '^', 'keyword.operator.bitwise.okkama');
+  // #1599: a last index is scoped to postfix brackets; regex parsing stays separate.
+  check('let x = xs[0, # - 1..];', 0, '#', 'variable.language.last-index.okkama');
+  check('let x = matrix[#][#];', 0, '#', 'variable.language.last-index.okkama');
+  check('let x = #;', 0, '#', 'invalid.illegal.unknown-character.okkama');
   // #1571: postfix operators keep their ordinary highlighting scopes.
   for (const op of ['+', '-', '*', '/', '%']) check(`let n = xs[${op}] else 0;`, 0, op, 'keyword.operator.arithmetic.okkama');
   for (const op of ['&', '|', '^']) check(`let n = xs[${op}];`, 0, op, 'keyword.operator.bitwise.okkama');

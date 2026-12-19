@@ -396,13 +396,17 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ]
+                     | "[" selector { "," selector } "]" [ "else" fallback ]
                      | "[" collection_op "]" | "..." } ;
+selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
               | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
+
+In a subscript, the outer `..` or `..=` separates bounds; commas in a nested call stay with that call. `#` has primary-expression precedence, and selection has postfix precedence (§8.1).
 
 Precedence from loosest to tightest. Every binary level is left-associative
 except ranges, which do not chain ("Range expressions cannot be chained.").
@@ -424,7 +428,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | multiplicative | `*` `/` `%` |
 | regex | `=~` `!~` |
 | prefix | `!` `-` `~` `await` `spawn` `panic` |
-| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `[op]`, `...` |
+| postfix | `::name`, `.name`, call and functional block, `[selectors] else f`, `[op]`, `...` |
 
 These levels have some consequences:
 
@@ -441,7 +445,7 @@ These levels have some consequences:
 - An `else` followed by `{` or `:` never starts a fallback.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "#"   (* nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action

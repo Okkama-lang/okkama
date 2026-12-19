@@ -235,6 +235,14 @@ impl Eval<'_, '_> {
                                 Err(_) => return Err("a spread takes an array".into()),
                             }
                         }
+                        ArrayPart::Selected { object, start, end, .. } => {
+                            let array = self.expr(object)?;
+                            let first = word(&self.expr(start)?)?;
+                            let last = word(&self.expr(end)?)?;
+                            let elements = ArrayHeap.elements(&array).map_err(|_| "a selection takes an array".to_string())?;
+                            if first < 0 || last < first || last as usize > elements.len() { return Err("Array index out of bounds".into()); }
+                            items.extend(elements[first as usize..last as usize].iter().cloned());
+                        }
                         ArrayPart::Range { start, end, inclusive } => {
                             let (start, end) = (self.expr(start)?, self.expr(end)?);
                             let (start, end) = (word(&start)?, word(&end)?);

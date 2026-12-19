@@ -39,6 +39,23 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1599 — array slices, selector lists and receiver-relative `#` (2026-12-19; 0.11)
+
+Parser (`syntax/parser/expr.rs`): `Selector::Index` / `Range`, `ArraySelection` and `LastIndex` in `ast/expr.rs`;
+outer range delimiters belong to the subscript, nested commas to their expression. A single scalar remains `Index`.
+Printer, formatter and bounded syntax walks handle all selector bounds; `has_last_index` preserves the plain scalar
+path. Analysis (`check/selection.rs`, `expr.rs`): bind the receiver once, exact `int` bounds, nearest receiver stack,
+flat guarded selector checks; both current bounds run before checking, later selectors stop at the first miss.
+Fallback is checked with `value()` and `join()` outside the selection's own receiver scope. `check/call.rs` lazily
+captures the source-inaccessible receiver alias through nested actions. Failures show the stored actual scalar index
+or original range bounds and length; inclusive conversion follows validation. Aggregate size is checked before
+construction. One range uses `ArraySlice`; lists use `ArrayPart::Selected` and the existing single builder in
+`lowering/body/collections.rs` (scalar pushes or counted range loops), no index array, segment slices or concat chain.
+`flow.rs`, constant evaluation and `lowering/std_paths.rs` walk the new forms. TextMate grammar and tokenizer fixtures
+cover the syntax. Existing tests: parser_expressions, analysis `array_selection*`, formatter/IDE, `t/op/array-selection.ok`.
+Docs: Bible 8.1, 9.7 and A.4 (EN/RU), Book 8.1 (EN/RU), agents 4 and 9; examples/bible/08-array-selection*;
+OCS `COLL.ARRAY-SELECTION` (L05 run and six rejection/control pairs).
+
 ## #1611 — nested implied-case completion (2026-12-19; 0.11)
 
 `ide/complete.rs`: `Context::NestedCase { brace, path }` comes from `nested_case_path`, which walks back from `(.` or

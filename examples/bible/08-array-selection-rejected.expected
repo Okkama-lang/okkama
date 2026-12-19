@@ -1,0 +1,1 @@
+08-array-selection-rejected.ok:5:18: semantic error: Branches produce different types: @int and int

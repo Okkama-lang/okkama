@@ -1675,6 +1675,24 @@ impl<'s> Printer<'s> {
                 self.word(op.symbol());
                 self.word("]");
             }
+            ExprKind::LastIndex => self.word("#"),
+            ExprKind::ArraySelection { object, selectors, fallback } => {
+                self.expr(object);
+                self.word("[");
+                for (i, selector) in selectors.iter().enumerate() {
+                    if i > 0 { self.word(", "); }
+                    match selector {
+                        crate::syntax::ast::Selector::Index(value) => self.expr(value),
+                        crate::syntax::ast::Selector::Range { start, end, inclusive, .. } => {
+                            if let Some(value) = start { self.expr(value); }
+                            self.word(if *inclusive { "..=" } else { ".." });
+                            if let Some(value) = end { self.expr(value); }
+                        }
+                    }
+                }
+                self.word("]");
+                if let Some(value) = fallback { self.word(" else "); self.expr(value); }
+            }
             ExprKind::Index {
                 object,
                 index,

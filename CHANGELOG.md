@@ -10,6 +10,14 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **Array subscripts select slices and multiple spans (#1599).** `items[..3]`, `items[1..=4]` and
+  `items[0..2, # - 1..]` return arrays, preserving order, duplicates, overlaps and element types; one scalar index
+  still returns an element. `#` is the last index of the nearest enclosing array subscript, usable in arithmetic;
+  the receiver runs once, selectors and bounds once in written order. Both explicit range bounds run before checking;
+  a miss skips later selectors and `else` supplies the whole result, lazily, with the matching type. Empty slices
+  succeed. Bounds require `int`; negative, reversed and excessive bounds fail without clamping, inclusive ends must
+  name elements, and unrelated failures bypass the fallback. Strings and maps keep their existing operations;
+  unbound `#`, missing inclusive ends and invalid receiver, bound or fallback types are diagnosed.
 - **Postfix operator reductions and collection comparisons (#1571).** `values[+]` folds a flat array or integer
   range left from its first element into `Maybe<T>`: empty gives none, singleton some(element) without an operator
   call; `else` supplies an explicit lazy fallback. `+ - * / % & | ^` use ordinary operator roles and require

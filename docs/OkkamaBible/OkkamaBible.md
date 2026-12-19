@@ -4896,6 +4896,197 @@ does. Without the import the compiler names it: "compares elements through
 the role Comparing, which this program does not load: add
 `import "compare" take Comparing;`" (issue #233).
 
+### Slices, multiple selectors and the last index
+
+For an array `@T`, one integer index returns `T`. A range or two or more
+comma-separated selectors returns `@T`, even with zero or one elements.
+Selectors are integer indices or ranges; indices and bounds require `int`
+(convert a `byte` explicitly). Selected spans are joined in written order,
+keeping duplicates and overlaps. Only the outer array is opened: selecting
+rows keeps rows as elements, and the source array stays unchanged.
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Display {
+    Display();
+
+    show(items is @int) is string {
+        "[" + items.map() -> n {
+            n.string();
+        }.join(", ") + "]";
+    }
+
+    rows(items is @@int) is string {
+        "[" + items.map() -> row {
+            self.show(row);
+        }.join(", ") + "]";
+    }
+}
+
+main() is int {
+    let view = Display();
+    let out = Stdout();
+    let items = [10, 20, 30, 40, 50];
+    out.writeln(items[2], " ", items[# - 1]);
+    out.writeln(view.show(items[2..3]), " ", view.show(items[2..=2]), " ", view.show(items[2..2]));
+    out.writeln(view.show(items[..3]), " ", view.show(items[..=2]), " ", view.show(items[2..]));
+    out.writeln(view.show(items[..]));
+    out.writeln(view.show(items[4, 2, 0]), " ", view.show(items[0, 0, 1]));
+    out.writeln(view.show(items[0..3, 2..4]));
+    out.writeln(view.show(items[1..#]), " ", view.show(items[1..=#]));
+    out.writeln(view.show(items[0..2, # - 1..]));
+    let matrix = [[1, 2], [3, 4, 5]];
+    let indices = [0, 3];
+    out.writeln(matrix[#][#], " ", items[indices[#]]);
+    out.writeln(view.rows(matrix[1, 0, 1]));
+    let empty is @int = [];
+    let selected is @int = empty[..];
+    out.writeln(empty[#] else 0, " ", view.show(selected), " ", view.show(empty[0..0]));
+    out.writeln(view.show((items[0, 2, 100] else [99])));
+    out.writeln(view.show(items));
+    0;
+}
+```
+
+Output:
+
+```text
+30 40
+[30] [30] []
+[10, 20, 30] [10, 20, 30] [30, 40, 50]
+[10, 20, 30, 40, 50]
+[50, 30, 10] [10, 10, 20]
+[10, 20, 30, 30, 40]
+[20, 30, 40] [20, 30, 40, 50]
+[10, 20, 40, 50]
+5 40
+[[3, 4, 5], [1, 2], [3, 4, 5]]
+0 [] []
+[99]
+[10, 20, 30, 40, 50]
+```
+
+`a[start..end]` requires `0 <= start <= end <= a.size()`. An omitted start
+means zero and an omitted exclusive end means the size: `a[..]` selects all
+elements. With `..=`, the end is required and must name an existing element
+at or after the start. Bounds are checked before converting an inclusive
+end to an exclusive one. Negative indices do not count from the end, and
+bounds are never clamped or reversed.
+
+Inside a subscript, `#` is the already evaluated array's size minus one.
+It is an ordinary `int` expression: `a[# - 1]`, `a[0, #]`, `a[1..=#]`.
+It binds to the nearest enclosing subscript: in `matrix[#][#]` the second
+`#` refers to the selected row, even in a ragged matrix; in `a[indices[#]]`
+it refers to `indices`. An anonymous action written there keeps that binding.
+On a typed empty array `#` is -1, so `empty[#] else 0` gives 0, while
+`empty[..]` and `empty[0..0]` succeed with typed empty arrays.
+
+The receiver runs once, then selectors run once from left to right. Both
+explicit bounds of the current range run before its check, even if the start
+is invalid. The first miss skips later selectors and fails the whole
+selection. Without `else` this is a bounds failure; with it, the fallback
+runs once and supplies the whole result. Its type must match (`@T` for a
+slice or multiple selectors), or it may terminate with `throw` or `panic`.
+A valid empty slice never runs the fallback. The fallback is outside this
+selection's `#` scope, though it may still see an enclosing subscript's
+receiver. Existing `confirm … else` rules apply (Chapter 10).
+
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Probe {
+    has out is Stdout;
+
+    Probe(:out);
+
+    items() is @int {
+        out.writeln("receiver");
+        [10, 20, 30];
+    }
+
+    bound(mark is string, n is int) is int {
+        out.writeln(mark);
+        n;
+    }
+
+    fallback() is @int {
+        out.writeln("fallback");
+        [99];
+    }
+}
+
+object Display {
+    Display();
+
+    show(items is @int) is string {
+        "[" + items.map() -> n {
+            n.string();
+        }.join(", ") + "]";
+    }
+}
+
+main() is int {
+    let view = Display();
+    let out = Stdout();
+    let probe = Probe(:out);
+    let chosen = probe.items()[probe.bound("first", 0), probe.bound("start", -1)..probe.bound(
+        "end",
+        2
+    ), probe.bound("skipped", 1)] else probe.fallback();
+    out.writeln(view.show(chosen));
+    let empty = probe.items()[1..1] else probe.fallback();
+    out.writeln(view.show(empty));
+    let ends = probe.items()[0, # - 1, #] else probe.fallback();
+    out.writeln(view.show(ends));
+    0;
+}
+```
+
+Output:
+
+```text
+receiver
+first
+start
+end
+fallback
+[99]
+receiver
+[]
+receiver
+[10, 20, 30]
+```
+
+No partial result is returned, but expression side effects are not rolled
+back. A thrown error, arithmetic failure or oversized result is not a bounds
+miss and is not handled by this fallback. The array limit is 4,294,967,295
+elements, including repetitions in a selection.
+
+These forms select arrays only. Strings keep `slice` and `characters`, and
+maps keep single-key lookup. An unbound `#`, a non-`int` bound, a missing
+inclusive end or a fallback of the wrong type is rejected:
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let items = [10, 20, 30];
+    let chosen = items[0, 2] else 0;
+    chosen.size();
+}
+```
+
+The compiler answers:
+
+```text
+08-array-selection-rejected.ok:5:18: semantic error: Branches produce different types: @int and int
+```
+
 ### Typed identity
 
 An array remembers its element type. Once it crosses a declared boundary —
@@ -5181,6 +5372,7 @@ exit 1
 | `drop(n)` | count | `[]` | fails |
 | `slice(start, end)` | positions | fails | fails; so does `start > end` |
 | `item(i)`, `xs[i]` | position | fails; `xs[i] else v` gives `v` | fails; `xs[i] else v` gives `v` |
+| `xs[a..b]`, `xs[i, j]` | positions | whole selection fails; `else` supplies an array | same; a valid empty slice succeeds (§8.1) |
 | `replaced(i, v)`, `removed_at(i)` | position | fails | fails |
 | `first()`, `last()` | — | fail on an empty array | — |
 
@@ -5825,7 +6017,7 @@ Operators, loosest first:
 | `*  /  %` | multiplication, division, remainder |
 | `=~  !~` | a match against a regex (Chapter 6) |
 | `!  -  ~` | not, negation, bitwise complement |
-| postfix | calls, member access, indexing, `[op]`, unpacking `...` |
+| postfix | calls, member access, indexing and array selection, `[op]`, unpacking `...` |
 
 The table departs from C in two places:
 
@@ -6504,6 +6696,9 @@ An expression is evaluated by these rules:
 - the left operand, then the right one, for every binary operator. Only `&&`
   and `||` may skip their right operand, as soon as the answer is known;
 - for `if` and `match`, the condition or subject once, then one branch;
+- for array selection, the receiver once, then selectors in written order;
+  both explicit bounds before the current check, no later selectors after a
+  miss (§8.1);
 - for `else`, the fallback only when the value is missing;
 - for `last value if c` and `x = value if c`, `c` first, and `value` only if
   `c` holds.
@@ -28081,13 +28276,17 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ]
+                     | "[" selector { "," selector } "]" [ "else" fallback ]
                      | "[" collection_op "]" | "..." } ;
+selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
               | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
+
+In a subscript, the outer `..` or `..=` separates bounds; commas in a nested call stay with that call. `#` has primary-expression precedence, and selection has postfix precedence (§8.1).
 
 Precedence from loosest to tightest. Every binary level is left-associative
 except ranges, which do not chain ("Range expressions cannot be chained.").
@@ -28109,7 +28308,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | multiplicative | `*` `/` `%` |
 | regex | `=~` `!~` |
 | prefix | `!` `-` `~` `await` `spawn` `panic` |
-| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `[op]`, `...` |
+| postfix | `::name`, `.name`, call and functional block, `[selectors] else f`, `[op]`, `...` |
 
 These levels have some consequences:
 
@@ -28126,7 +28325,7 @@ These levels have some consequences:
 - An `else` followed by `{` or `:` never starts a fallback.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "#"   (* nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action

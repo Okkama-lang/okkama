@@ -46,6 +46,9 @@
       "include": "#optionalVariants"
     },
     {
+      "include": "#arraySubscripts"
+    },
+    {
       "include": "#invalidSyntax"
     },
     {
@@ -731,6 +734,61 @@
         {
           "name": "entity.name.function.okkama",
           "match": "\\b[a-z_][a-zA-Z0-9_]*(?=\\s*\\()"
+        }
+      ]
+    },
+    "arraySubscripts": {
+      "patterns": [
+        {
+          "comment": "#1599: receiver-relative last index inside postfix array brackets.",
+          "name": "meta.subscript.okkama",
+          "begin": "(?<=[A-Za-z0-9_\\)\\]])\\s*(\\[)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.brackets.okkama"
+            }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#arraySubscriptBody"
+            }
+          ]
+        }
+      ]
+    },
+    "arraySubscriptBody": {
+      "patterns": [
+        {
+          "begin": "\\[",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.okkama"
+            }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#arraySubscriptBody"
+            }
+          ]
+        },
+        {
+          "name": "variable.language.last-index.okkama",
+          "match": "#"
+        },
+        {
+          "include": "$self"
         }
       ]
     },

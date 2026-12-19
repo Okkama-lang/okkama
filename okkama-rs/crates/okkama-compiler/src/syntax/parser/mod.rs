@@ -101,6 +101,8 @@ pub(crate) struct Parser<'s> {
     pos: usize,
     mode: ParseMode,
     depth: usize,
+    selector_depth: Option<usize>, // #1599
+    subscript_depth: usize, // #1599
     max_depth: usize,
     /// While parsing the body of an external `cap Owner::Name { }`, the owner
     /// name: `Owner::field` then means a private field read.
@@ -147,6 +149,8 @@ impl<'s> Parser<'s> {
             pos: 0,
             mode: options.mode,
             depth: 0,
+            selector_depth: None,
+            subscript_depth: 0,
             max_depth: options.max_nesting,
             external_cap_owner: None,
             for_source: false,

@@ -12,6 +12,22 @@ pub struct Expr {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum Selector {
+    Index(Expr),
+    Range { start: Option<Expr>, end: Option<Expr>, inclusive: bool, span: Span },
+}
+
+impl Selector {
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        let (a, b) = match self {
+            Self::Index(value) => (Some(value), None),
+            Self::Range { start, end, .. } => (start.as_ref(), end.as_ref()),
+        };
+        a.into_iter().chain(b)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum ExprKind {
     TypeValue(super::TypeExpr),
     Throw(Box<Expr>),
@@ -100,6 +116,9 @@ pub enum ExprKind {
         index: Box<Expr>,
         fallback: Option<Box<Expr>>,
     },
+    /// Array selection and receiver-relative last index (#1599).
+    ArraySelection { object: Box<Expr>, selectors: Vec<Selector>, fallback: Option<Box<Expr>> },
+    LastIndex,
     /// Postfix unpack `operand...`.
     Unpack {
         operand: Box<Expr>,
@@ -391,6 +410,16 @@ impl ExprKind {
                 take(left);
                 take(right);
             }
+            ExprKind::ArraySelection { object, selectors, fallback } => {
+                take(object);
+                for selector in selectors.drain(..) {
+                    match selector {
+                        Selector::Index(value) => out.push(value),
+                        Selector::Range { start, end, .. } => { out.extend(start); out.extend(end); }
+                    }
+                }
+                out.extend(fallback.take().map(|v| *v));
+            }
             ExprKind::Index {
                 object,
                 index,
@@ -426,6 +455,7 @@ impl ExprKind {
             ExprKind::TypeValue(_)
             | ExprKind::Literal(_)
             | ExprKind::Regex(_)
+            | ExprKind::LastIndex
             | ExprKind::WordList(_)
             | ExprKind::ImpliedCase(_)
             | ExprKind::Name(_)

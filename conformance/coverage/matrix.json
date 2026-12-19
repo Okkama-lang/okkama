@@ -2212,6 +2212,79 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L05.array.selection"
+     ],
+     "mandatory_cases": [
+      "L05.array.selection"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.array.selection"
+     ],
+     "mandatory_cases": [
+      "L05.array.selection"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.array.selection-bound-type-rejected",
+      "L05.array.selection-fallback-type-rejected",
+      "L05.array.selection-inclusive-end-rejected",
+      "L05.array.selection-map-rejected",
+      "L05.array.selection-string-rejected",
+      "L05.array.selection-unbound-last-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.array.selection-bound-type-rejected",
+      "L05.array.selection-fallback-type-rejected",
+      "L05.array.selection-inclusive-end-rejected",
+      "L05.array.selection-map-rejected",
+      "L05.array.selection-string-rejected",
+      "L05.array.selection-unbound-last-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.array.selection",
+      "L05.array.selection-bound-type-rejected.control",
+      "L05.array.selection-fallback-type-rejected.control",
+      "L05.array.selection-inclusive-end-rejected.control",
+      "L05.array.selection-map-rejected.control",
+      "L05.array.selection-string-rejected.control",
+      "L05.array.selection-unbound-last-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.array.selection",
+      "L05.array.selection-bound-type-rejected.control",
+      "L05.array.selection-fallback-type-rejected.control",
+      "L05.array.selection-inclusive-end-rejected.control",
+      "L05.array.selection-map-rejected.control",
+      "L05.array.selection-string-rejected.control",
+      "L05.array.selection-unbound-last-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.ARRAY-SELECTION",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "Array range and multiple selectors preserve order, duplicates and element types; receiver-relative # and whole-result bounds fallback with ordered short-circuit checks"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L05.collections.array-spread"
      ],
      "mandatory_cases": [
@@ -36184,5 +36257,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "2093cfaa63953f149a9243b2f90454ac20d632d847e4ae28d23d26f3d2338a76"
+ "suite_tree_sha256": "0e6fdf36c20146f05f113b7edcce29a1e77490341dd654cd0df2518cc1dad9c9"
 }

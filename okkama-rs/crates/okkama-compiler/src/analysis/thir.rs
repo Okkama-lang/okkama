@@ -458,6 +458,8 @@ pub enum ExprKind {
 #[derive(Clone, Debug)]
 pub enum ArrayPart {
     Value(Expr),
+    /// A validated outer-array span, streamed into one builder (#1599).
+    Selected { object: Expr, start: Expr, end: Expr, scalar: bool },
     Range {
         start: Expr,
         end: Expr,
@@ -486,9 +488,11 @@ impl ArrayPart {
         let (first, second) = match part {
             ArrayPart::Value(value) | ArrayPart::Spread(value) => (Some(value), None),
             ArrayPart::Range { start, end, .. } => (Some(start), Some(end)),
+            ArrayPart::Selected { object, start, .. } => (Some(object), Some(start)),
             ArrayPart::Guarded { .. } => (None, None),
         };
-        guard.into_iter().chain(first).chain(second)
+        let third = if let ArrayPart::Selected { end, .. } = part { Some(end) } else { None };
+        guard.into_iter().chain(first).chain(second).chain(third)
     }
 }
 

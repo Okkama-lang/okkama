@@ -66,41 +66,7 @@ pub fn measure<'a>(
         }
         let next = depth + 1;
         let mut push = |child: Node<'a>| stack.push((child, next));
-        match node {
-            Node::Expr(expr) => expr_children(expr, &mut push),
-            Node::Stmt(stmt) => stmt_children(stmt, &mut push),
-            Node::Block(block) => block.stmts.iter().for_each(|stmt| push(Node::Stmt(stmt))),
-            Node::If(stmt) => {
-                push(Node::Expr(&stmt.condition));
-                push(Node::Block(&stmt.then_block));
-                match &stmt.else_branch {
-                    Some(ElseBranch::Block(block)) => push(Node::Block(block)),
-                    Some(ElseBranch::If(nested)) => push(Node::If(nested)),
-                    None => {}
-                }
-            }
-            Node::Match(body) => {
-                push(Node::Expr(&body.subject));
-                for case in &body.cases {
-                    case.patterns
-                        .iter()
-                        .for_each(|pattern| push(Node::Expr(pattern)));
-                    if let Some(guard) = &case.guard {
-                        push(Node::Expr(guard));
-                    }
-                    push(Node::Block(&case.body));
-                }
-                if let Some(block) = &body.else_block {
-                    push(Node::Block(block));
-                }
-            }
-            Node::Try(body) => {
-                push(Node::Block(&body.body));
-                body.catches
-                    .iter()
-                    .for_each(|catch| push(Node::Block(&catch.body)));
-            }
-        }
+        children(node, &mut push);
     }
     Ok(size)
 }
@@ -224,6 +190,12 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
             expr_node(right);
         }
         ExprKind::Reduce { collection, .. } => expr_node(collection), // #1571
+        ExprKind::LastIndex => {},
+        ExprKind::ArraySelection { object, selectors, fallback } => {
+            expr_node(object);
+            for value in selectors.iter().flat_map(super::ast::Selector::exprs) { expr_node(value); }
+            if let Some(value) = fallback { expr_node(value); }
+        }
         ExprKind::Index {
             object,
             index,
@@ -341,6 +313,54 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
                 push(Node::Expr(guard));
             }
             push(Node::Block(body));
+        }
+    }
+}
+
+// #1599: reuse the bounded syntax walk to preserve the ordinary scalar-index path.
+pub(crate) fn has_last_index(expr: &Expr) -> bool {
+    let mut pending = vec![Node::Expr(expr)];
+    while let Some(node) = pending.pop() {
+        if matches!(node, Node::Expr(Expr { kind: ExprKind::LastIndex, .. })) { return true; }
+        children(node, &mut |child| pending.push(child));
+    }
+    false
+}
+
+fn children<'a>(node: Node<'a>, push: &mut impl FnMut(Node<'a>)) {
+    match node {
+        Node::Expr(expr) => expr_children(expr, push),
+        Node::Stmt(stmt) => stmt_children(stmt, push),
+        Node::Block(block) => block.stmts.iter().for_each(|stmt| push(Node::Stmt(stmt))),
+        Node::If(stmt) => {
+            push(Node::Expr(&stmt.condition));
+            push(Node::Block(&stmt.then_block));
+            match &stmt.else_branch {
+                Some(ElseBranch::Block(block)) => push(Node::Block(block)),
+                Some(ElseBranch::If(nested)) => push(Node::If(nested)),
+                None => {}
+            }
+        }
+        Node::Match(body) => {
+            push(Node::Expr(&body.subject));
+            for case in &body.cases {
+                case.patterns
+                    .iter()
+                    .for_each(|pattern| push(Node::Expr(pattern)));
+                if let Some(guard) = &case.guard {
+                    push(Node::Expr(guard));
+                }
+                push(Node::Block(&case.body));
+            }
+            if let Some(block) = &body.else_block {
+                push(Node::Block(block));
+            }
+        }
+        Node::Try(body) => {
+            push(Node::Block(&body.body));
+            body.catches
+                .iter()
+                .for_each(|catch| push(Node::Block(&catch.body)));
         }
     }
 }

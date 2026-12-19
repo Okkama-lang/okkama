@@ -258,6 +258,9 @@ impl Parser<'_> {
             left = self.regex_match(left)?;
         }
         while let Some((level, operator)) = binary_operator(self.peek_kind()) {
+            if self.selector_depth == Some(self.depth) && matches!(operator, Operator::Range { .. }) {
+                break; // #1599: the subscript owns this range delimiter.
+            }
             if level < min {
                 break;
             }
@@ -625,7 +628,8 @@ impl Parser<'_> {
                     };
                     continue;
                 }
-                let index = self.expression()?;
+                // #1599: ranges here describe spans, not arrays of indices.
+                let mut selectors = self.array_selectors()?;
                 let close = self.consume(
                     TokenKind::RightBracket,
                     "Expect \"]\" after index expression.",
@@ -645,10 +649,11 @@ impl Parser<'_> {
                 let end = fallback.as_ref().map_or(close.span, |value| value.span);
                 expr = Expr {
                     span: expr.span.to(end),
-                    kind: ExprKind::Index {
-                        object: Box::new(expr),
-                        index: Box::new(index),
-                        fallback,
+                    kind: if selectors.len() == 1 && matches!(selectors[0], crate::syntax::ast::Selector::Index(_)) {
+                        let crate::syntax::ast::Selector::Index(index) = selectors.pop().unwrap() else { unreachable!() };
+                        ExprKind::Index { object: Box::new(expr), index: Box::new(index), fallback }
+                    } else {
+                        ExprKind::ArraySelection { object: Box::new(expr), selectors, fallback }
                     },
                 };
                 continue;
@@ -891,12 +896,57 @@ impl Parser<'_> {
 
     // ===== primaries =========================================================
 
+    // #1599: restore the subscript scope even when editor recovery follows an error.
+    fn array_selectors(&mut self) -> PResult<Vec<crate::syntax::ast::Selector>> {
+        self.subscript_depth += 1;
+        let result = (|| {
+            let mut selectors = Vec::new();
+            loop {
+                let start_span = self.peek().span;
+                let start = if matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEqual) {
+                    None
+                } else { Some(self.selector_bound()?) };
+                let selector = if matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEqual) {
+                    let inclusive = self.advance().kind == TokenKind::DotDotEqual;
+                    let end = if matches!(self.peek_kind(), TokenKind::Comma | TokenKind::RightBracket) {
+                        if inclusive { return Err(self.error_here("An inclusive array selection requires an end bound.")); }
+                        None
+                    } else { Some(self.selector_bound()?) };
+                    let span = start_span.to(self.previous().span);
+                    crate::syntax::ast::Selector::Range { start, end, inclusive, span }
+                } else {
+                    crate::syntax::ast::Selector::Index(start.expect("a scalar selector"))
+                };
+                selectors.push(selector);
+                if !self.eat(TokenKind::Comma) { break; }
+            }
+            Ok(selectors)
+        })();
+        self.subscript_depth -= 1;
+        result
+    }
+
+    // #1599: only the outer range delimiter belongs to this selector.
+    fn selector_bound(&mut self) -> PResult<Expr> {
+        let saved = self.selector_depth.replace(self.depth + 1);
+        let result = self.expression();
+        self.selector_depth = saved;
+        result
+    }
+
     /// Primary expressions. Like `statement`, this is a small dispatcher:
     /// grouping recurses into `expression`, so the bulky forms live in
     /// their own functions to keep the recursive frame small.
     fn primary(&mut self) -> PResult<Expr> {
         let start = self.peek().span;
         match self.peek_kind() {
+            TokenKind::Hash => {
+                if self.subscript_depth == 0 {
+                    return Err(self.error_here("`#` is available only inside an array subscript."));
+                }
+                self.advance();
+                Ok(Expr { span: start, kind: ExprKind::LastIndex }) // #1599: binding is checked in analysis.
+            }
             TokenKind::At => {
                 self.advance();
                 self.array_cast(start)

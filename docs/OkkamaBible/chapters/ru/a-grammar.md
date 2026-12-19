@@ -399,13 +399,17 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ]
+                     | "[" selector { "," selector } "]" [ "else" fallback ]
                      | "[" collection_op "]" | "..." } ;
+selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
               | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
+
+В индексации внешний `..` или `..=` разделяет границы; запятые во вложенном вызове относятся к вызову. `#` — первичное выражение, выборка имеет постфиксный приоритет (§8.1).
 
 Приоритеты от самого слабого к самому сильному. Все бинарные уровни
 левоассоциативны, кроме диапазонов, которые не сцепляются («Range expressions
@@ -428,7 +432,7 @@ cannot be chained.»).
 | мультипликативные | `*` `/` `%` |
 | регекс | `=~` `!~` |
 | префиксные | `!` `-` `~` `await` `spawn` `panic` |
-| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `[op]`, `...` |
+| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[selectors] else f`, `[op]`, `...` |
 
 Следствия:
 
@@ -444,7 +448,7 @@ cannot be chained.»).
 - `else`, за которым идёт `{` или `:`, никогда не начинает запасное значение.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "#"   (* nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
