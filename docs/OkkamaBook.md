@@ -1902,6 +1902,43 @@ The source may be an array, a range, a variadic unpack (`values...`, Chapter
 order is source order. Both the source and `->` binding are mandatory; use
 `loop`, not a source-less `for`, for an unbounded loop.
 
+A guard after the binding picks the elements the body sees (#1576). It is
+exactly an `if` around the whole body: the guard is a `bool`, it runs once per
+element after the binding and before the body, and a false guard goes on to the
+next element. Nothing is filtered ahead of time, so `last` stops the loop
+before the next guard runs, and the named groups of a regex the guard matches
+are variables of the body:
+
+<!-- check: run output -->
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    for [3, 8, 1, 12, 5] -> n if n > 4 {
+        out.writeln(n.string());
+        if n == 12 { last; }
+    }
+    let lines = ["host=example.org", "# a comment", "port=8080"];
+    for lines -> line if line =~ m/^(?<key>\w+)=(?<value>.*)$/ {
+        out.writeln(key + ": " + value);
+    }
+    0;
+}
+```
+
+```text
+8
+12
+host: example.org
+port: 8080
+```
+
+`5` is never tested: `last` left the loop at `12`. `next if` still gives up on
+an element halfway through its body; the guard says which elements take part.
+
 User-defined collections expose an immutable cursor. The two roles live in
 `collections/iteration` (`import "collections/iteration" take Cursor,
 Iterating;`):
