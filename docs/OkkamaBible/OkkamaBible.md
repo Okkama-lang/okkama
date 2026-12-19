@@ -4951,6 +4951,239 @@ would otherwise write `reduce(false) -> found, x { found || x.overdue(); }`
 and walk the whole array (issue #150). A search for an equal element needs
 no block at all: `xs.contains(y)`.
 
+### Current element: `$`
+
+For a one-binding `map` or `filter`, put a single positional expression
+containing `$` inside the call. `$` is the current element:
+
+```typescript okkama
+let squares = (1..=5).map($ * $);
+let odd = squares.filter($ % 2 == 1);
+```
+
+These mean `map() -> n { n * n; }` and `filter() -> n { n % 2 == 1; }`.
+Arrays, ranges and `Iterating<T>` sources follow the same rules as the full
+block. Typed maps still need `-> key, value { … }`; use `keys()` or `values()`
+first if only one side is needed. `reduce`, `any`, `all` and `find` keep their
+explicit blocks. This is not a general anonymous action syntax.
+
+Every `$` in a body denotes the same element. A nested shorthand binds its
+own `$` inside its argument, but not in its receiver: in
+`groups.map($.filter($ > 0))`, the first `$` is a group and the second a number.
+Ordinary calls and constructors do not rebind it. To refer to both levels,
+name the outer element: `groups.map() -> group { group.filter($ > group.size()); }`.
+The two forms can be mixed in either direction. Uses bound only by a nested
+shorthand do not count as a use of the outer element.
+
+The receiver runs once, elements are visited in order, and repeated `$` does
+not read an element again. Repeated action calls still run separately;
+boolean operands short-circuit normally. Captures, failures, borrowing and
+cleanup follow the full block's rules. Results remain eager: a chain builds
+its intermediate collections, with no implicit laziness or fusion.
+
+`filter` requires exact `bool`. `map` keeps the full form's type inference,
+explicit target typing and empty-source rules: a typed empty `@int` mapped
+with `$.string()` gives an empty `@string`; its body is checked but never run.
+Regex anchors and replacements keep their meaning, as in
+`lines.filter($ =~ m/\.txt$/)` and `lines.map($ =~ s/(a)/$1/)`.
+
+An unbound `$`, a named or extra argument, a second block on the same call,
+or an invalid body type is rejected. For a constant body, write an explicit
+block: `values.map() -> value { 0; }`. Calls without a placeholder are not
+reinterpreted. User-defined actions named `map` or `filter` remain ordinary
+calls, including on an iterator; an already bound `$` can be their argument.
+Standalone `_` cannot name a variable or parameter: give it a name such as
+`ignored`. Wildcard and remainder patterns and names such as `_name` remain valid.
+
+```typescript okkama
+module app v1.0.0;
+
+// #1570: shorthand and explicit blocks must do the same work.
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+
+enum Stop is Error = (now);
+
+object Box {
+    has value is int;
+
+    Box(:value);
+
+    value() is int {
+        value;
+    }
+}
+
+object Probe does Iterating<int> {
+    has reads, cursors, calls, receivers is Atomic<int>;
+
+    Probe() {
+        reads = Atomic(0);
+        cursors = Atomic(0);
+        calls = Atomic(0);
+        receivers = Atomic(0);
+    }
+
+    source() is Probe {
+        receivers.replace(receivers.value() + 1);
+        self;
+    }
+
+    cursor() is Cursor<int> {
+        cursors.replace(cursors.value() + 1);
+        CountedCursor(at: 0, reads: reads);
+    }
+
+    note(x is int) is int {
+        calls.replace(calls.value() + 1);
+        x;
+    }
+
+    fail() is bool {
+        throw Stop.now;
+    }
+
+    reads() is int {
+        reads.value();
+    }
+
+    cursors() is int {
+        cursors.value();
+    }
+
+    calls() is int {
+        calls.value();
+    }
+
+    receivers() is int {
+        receivers.value();
+    }
+}
+
+object CountedCursor does Cursor<int> {
+    has at is int;
+    has reads is Atomic<int>;
+
+    CountedCursor(:at, :reads);
+
+    available() is bool {
+        at < 3;
+    }
+
+    item() is int {
+        reads.replace(reads.value() + 1);
+        at + 1;
+    }
+
+    successor() is Cursor<int> {
+        CountedCursor(at: at + 1, reads: reads);
+    }
+}
+
+// #1570: ordinary actions on an iterator retain the surrounding element.
+object OwnActions does Iterating<int> {
+    OwnActions();
+
+    cursor() is Cursor<int> {
+        [7].cursor();
+    }
+
+    map(x is int) is @int {
+        [x + 10];
+    }
+
+    filter(x is int) is @int {
+        [x + 20];
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let limit = 1;
+    out.writeln((1..=4).filter($ > limit).map($ * $).map($.string()).join(","));
+    let empty is @int = [];
+    let strings is @string = empty.map($.string());
+    out.writeln(strings.size().string(), " ", [7].map($)[0].string());
+    out.writeln([[1, -2], [3]].map($.filter($ > 0).size()).map($.string()).join(","));
+    out.writeln([[1, 2], [3]].map() -> group {
+        group.filter($ > group.size()).size();
+    }.map($.string()).join(","));
+    out.writeln([1, 2].map([$, $ + 1].map() -> n {
+        n * 2;
+    }.size()).map($.string()).join(","));
+    out.writeln([2].map(Box(value: $).value())[0].string());
+    out.writeln([1].map(OwnActions().map($)[0] + $)[0].string());
+    out.writeln(["a.txt", "b.ok"].filter($ =~ m/\.txt$/).join(","));
+    out.writeln(["a"].map($ =~ s/(a)/$1$1/).join(","));
+    let probe = Probe();
+    out.writeln(probe.source().map(probe.note($) + probe.note($)).map($.string()).join(","));
+    out.writeln(
+        probe.receivers().string(),
+        " ",
+        probe.cursors().string(),
+        " ",
+        probe.reads().string(),
+        " ",
+        probe.calls().string()
+    );
+    out.writeln(probe.filter($ > 1).map($.string()).join(","));
+    out.writeln([0].filter($ == 0 || probe.fail()).size().string());
+    0;
+}
+```
+
+Output:
+
+```text
+4,9,16
+0 7
+1,1
+0,1
+2,2
+2
+12
+a.txt
+aa
+2,4,6
+1 1 3 6
+2,3
+1
+```
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let invalid = [1, 2].filter($ + 1);
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+08-element-shorthand-predicate-rejected.ok:4:33: semantic error: Filter predicate must be bool, got int
+```
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let _ = 1;
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+08-element-shorthand-binding-rejected.ok:4:9: syntax error at "_": Standalone `_` cannot be a binding name; give the binding a name.
+  |
+4 |     let _ = 1;
+  |         ^
+```
+
 ## 8.3 Maps
 
 A map `%K:V` associates keys with values. Map literals use brackets with
@@ -27460,6 +27693,8 @@ TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, 
 BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
+A standalone `_` cannot name a binding or parameter; `_name` and wildcard/remainder patterns remain valid.
+
 - A member name after `.` and an action name may be a keyword: `test.ok()`,
   `xs.last()`, an action named `has(…)` or `is(…)`. A removed word may not.
 - An action may not be named `with` or start with `with_`. The parser refuses
@@ -27868,7 +28103,7 @@ These levels have some consequences:
 - An `else` followed by `{` or `:` never starts a fallback.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "$"
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
@@ -27922,6 +28157,13 @@ functional = "->" LOWER_NAME { "," LOWER_NAME } block ;
 (* receiver.map() | .filter() | .any() | .all() | .find() take no arguments;
    receiver.reduce(initial) takes exactly one; named arguments are refused *)
 ```
+
+```text
+shorthand = expression "." ( "map" | "filter" ) "(" expression ")" ;
+(* one positional expression using this operation's $; no following -> block *)
+```
+
+`$` is a primary expression bound only by a collection `map` or `filter` shorthand (§8.2).
 
 Any other operation name before `->` is an error: `Unsupported functional
 operation "each".`

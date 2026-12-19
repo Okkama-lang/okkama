@@ -10,6 +10,16 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **`$` names the current element in collection `filter` and `map` (#1570).**
+  `values.filter($ > 0).map($ * $)` is the one-binding explicit block form
+  written as one positional expression. Arrays, ranges and `Iterating<T>` keep
+  their evaluation order, eager results and type rules; nested shorthand binds
+  its own `$` inside its argument, while ordinary calls keep the outer binding.
+  Typed maps and `reduce`/`any`/`all`/`find` require explicit blocks. Unbound `$`,
+  named or extra arguments, a second block and invalid predicates are diagnosed.
+  Standalone `_` can no longer name a variable or parameter: use a named binding;
+  wildcard/remainder patterns, `_name`, regex anchors and replacements are unchanged.
+
 - **`[Color...]` lists the cases of an enum (#1602).** Inside an array literal, a payload-free enum spreads every case
   once, in declaration order: `for [CompletionShell...] -> shell { … }`, `[Color.red, Color..., Color.blue]`,
   `[Level... if verbose]` (the guard runs once, false leaves a typed empty array). Imported enums spread by their

@@ -1,0 +1,135 @@
+module app v1.0.0;
+
+// #1570: shorthand and explicit blocks must do the same work.
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+
+enum Stop is Error = (now);
+
+object Box {
+    has value is int;
+
+    Box(:value);
+
+    value() is int {
+        value;
+    }
+}
+
+object Probe does Iterating<int> {
+    has reads, cursors, calls, receivers is Atomic<int>;
+
+    Probe() {
+        reads = Atomic(0);
+        cursors = Atomic(0);
+        calls = Atomic(0);
+        receivers = Atomic(0);
+    }
+
+    source() is Probe {
+        receivers.replace(receivers.value() + 1);
+        self;
+    }
+
+    cursor() is Cursor<int> {
+        cursors.replace(cursors.value() + 1);
+        CountedCursor(at: 0, reads: reads);
+    }
+
+    note(x is int) is int {
+        calls.replace(calls.value() + 1);
+        x;
+    }
+
+    fail() is bool {
+        throw Stop.now;
+    }
+
+    reads() is int {
+        reads.value();
+    }
+
+    cursors() is int {
+        cursors.value();
+    }
+
+    calls() is int {
+        calls.value();
+    }
+
+    receivers() is int {
+        receivers.value();
+    }
+}
+
+object CountedCursor does Cursor<int> {
+    has at is int;
+    has reads is Atomic<int>;
+
+    CountedCursor(:at, :reads);
+
+    available() is bool {
+        at < 3;
+    }
+
+    item() is int {
+        reads.replace(reads.value() + 1);
+        at + 1;
+    }
+
+    successor() is Cursor<int> {
+        CountedCursor(at: at + 1, reads: reads);
+    }
+}
+
+// #1570: ordinary actions on an iterator retain the surrounding element.
+object OwnActions does Iterating<int> {
+    OwnActions();
+
+    cursor() is Cursor<int> {
+        [7].cursor();
+    }
+
+    map(x is int) is @int {
+        [x + 10];
+    }
+
+    filter(x is int) is @int {
+        [x + 20];
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let limit = 1;
+    out.writeln((1..=4).filter($ > limit).map($ * $).map($.string()).join(","));
+    let empty is @int = [];
+    let strings is @string = empty.map($.string());
+    out.writeln(strings.size().string(), " ", [7].map($)[0].string());
+    out.writeln([[1, -2], [3]].map($.filter($ > 0).size()).map($.string()).join(","));
+    out.writeln([[1, 2], [3]].map() -> group {
+        group.filter($ > group.size()).size();
+    }.map($.string()).join(","));
+    out.writeln([1, 2].map([$, $ + 1].map() -> n {
+        n * 2;
+    }.size()).map($.string()).join(","));
+    out.writeln([2].map(Box(value: $).value())[0].string());
+    out.writeln([1].map(OwnActions().map($)[0] + $)[0].string());
+    out.writeln(["a.txt", "b.ok"].filter($ =~ m/\.txt$/).join(","));
+    out.writeln(["a"].map($ =~ s/(a)/$1$1/).join(","));
+    let probe = Probe();
+    out.writeln(probe.source().map(probe.note($) + probe.note($)).map($.string()).join(","));
+    out.writeln(
+        probe.receivers().string(),
+        " ",
+        probe.cursors().string(),
+        " ",
+        probe.reads().string(),
+        " ",
+        probe.calls().string()
+    );
+    out.writeln(probe.filter($ > 1).map($.string()).join(","));
+    out.writeln([0].filter($ == 0 || probe.fail()).size().string());
+    0;
+}

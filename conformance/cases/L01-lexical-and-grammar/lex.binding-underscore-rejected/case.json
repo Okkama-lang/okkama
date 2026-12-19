@@ -1,0 +1,48 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.lex.binding-underscore-rejected",
+  "title": "lex.binding-underscore-rejected",
+  "purpose": "Standalone _ cannot name a binding; use a named binding instead.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "LEX.BINDING-NAMES",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for $ collection shorthand (#1570, owner decision 2026-12-18)",
+    "expected_basis": "Standalone _ cannot name a binding; use a named binding instead."
+  },
+  "status": "mandatory",
+  "control_of": "L01.lex.binding-underscore-rejected.control"
+}

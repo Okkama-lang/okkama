@@ -1,0 +1,17 @@
+module app v1.0.0;
+
+main() is int {
+    let a = [1].any() -> n {
+        n > 0;
+    };
+    let b = [1].all() -> n {
+        n > 0;
+    };
+    let c = [1].find() -> n {
+        n > 0;
+    };
+    let d = [1].reduce(0) -> sum, n {
+        sum + n;
+    };
+    0;
+}

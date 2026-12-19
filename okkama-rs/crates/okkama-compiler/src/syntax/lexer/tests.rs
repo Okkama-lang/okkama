@@ -672,7 +672,7 @@ fn comments_are_skipped_and_do_not_nest() {
 
 #[test]
 fn unexpected_characters_are_reported_and_skipped() {
-    let output = lex("a $ b é c \u{feff}");
+    let output = lex("a ` b é c \u{feff}");
     assert_eq!(output.diagnostics.len(), 3);
     let kinds: Vec<_> = output.tokens.iter().map(|t| t.kind.name()).collect();
     assert_eq!(kinds, vec!["IDENTIFIER", "IDENTIFIER", "IDENTIFIER", "EOF"]);
@@ -905,4 +905,21 @@ fn a_word_list_starts_only_at_qw_and_its_delimiter() {
     assert_eq!(errors("let a = qw/GET POST;\nlet b = 1;"), ["The word list has no closing \"/\"."]);
     assert_eq!(kinds("let a = qw/GET POST;\nlet b = 1;")[4..], ["LET", "IDENTIFIER", "EQUAL", "INT", "SEMICOLON", "EOF"]);
     assert_eq!(errors("let a = qw{GET {POST}"), ["The word list has no closing \"}\"."]);
+}
+
+// #1570: regex and string scanners own their dollars; prefixed names stay refused.
+#[test]
+fn element_shorthand_lexer() {
+    assert_eq!(kinds("$ * $"), ["DOLLAR", "STAR", "DOLLAR", "EOF"]);
+    assert!(errors("$name")[0].contains("A variable is written without"));
+    assert!(errors("$1")[0].contains("There is no $1"));
+    assert!(errors(r#""$"; x =~ m/a$/; x =~ s/(a)/$1/;"#).is_empty());
+}
+
+// #1570: a boolean operator adjacent to the element is still one operator.
+#[test]
+fn element_shorthand_adjacent_and() {
+    assert_eq!(errors("$&&true"), Vec::<String>::new());
+    assert_eq!(kinds("$&&true"), ["DOLLAR", "AMP_AMP", "TRUE", "EOF"]);
+    assert!(errors("$&")[0].contains("There is no $&"));
 }

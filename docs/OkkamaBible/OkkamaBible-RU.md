@@ -5005,6 +5005,243 @@ key, value`. Операции **энергичные**: `map` порождает
 и обходить весь массив (тикет #150). Поиску равного элемента блок вообще не
 нужен: `xs.contains(y)`.
 
+### Текущий элемент: `$`
+
+Вместо блока с одним параметром у `map` или `filter` можно передать одно
+позиционное выражение, содержащее `$`. Здесь `$` обозначает текущий элемент:
+
+```typescript okkama
+let squares = (1..=5).map($ * $);
+let odd = squares.filter($ % 2 == 1);
+```
+
+Это то же самое, что `map() -> n { n * n; }` и
+`filter() -> n { n % 2 == 1; }`. Форма работает с массивами, диапазонами и
+источниками `Iterating<T>` по правилам полного блока. Для словарей нужен
+блок `-> key, value { … }`; если нужны только ключи или значения, сначала
+вызовите `keys()` или `values()`. У `reduce`, `any`, `all` и `find` остаются
+явные блоки. Создать произвольное анонимное действие таким способом нельзя.
+
+Все `$` в одном выражении обозначают один элемент. Вложенная сокращённая
+операция связывает свой `$` внутри аргумента, но не в получателе:
+в `groups.map($.filter($ > 0))` первый `$` — группа, второй — число.
+Обычные вызовы и конструкторы новой привязки не создают. Чтобы обращаться
+к обоим уровням, назовите внешний элемент:
+`groups.map() -> group { group.filter($ > group.size()); }`.
+Полную и краткую формы можно сочетать в любом направлении. `$`, связанный
+только вложенной операцией, не считается использованием внешнего элемента.
+
+Получатель вычисляется один раз; элементы посещаются по порядку, а
+повторный `$` не читает элемент заново. Повторные вызовы действий при этом
+выполняются каждый раз; логические операторы сохраняют сокращённое вычисление.
+Захват окружающих имён, отказы, заимствование и освобождение ресурсов работают
+как в полном блоке. Результаты вычисляются целиком: цепочка создаёт промежуточные
+коллекции, не превращаясь в ленивый или объединённый обход.
+
+`filter` требует именно `bool`. Для `map` сохраняются вывод типа, явный
+тип результата и правила пустого источника: пустой типизированный `@int`
+после `map($.string())` даёт пустой `@string`. Выражение проверяется, но не
+выполняется. Якоря регулярных выражений и подстановки не меняют смысла:
+`lines.filter($ =~ m/\.txt$/)` и `lines.map($ =~ s/(a)/$1/)`.
+
+Несвязанный `$`, именованный или лишний аргумент, второй блок у того же
+вызова и неверный тип выражения — ошибки. Для постоянного результата нужен
+явный блок: `values.map() -> value { 0; }`. Вызовы без `$` не получают нового
+смысла. Пользовательские действия `map` и `filter` остаются обычными вызовами,
+в том числе у итератора; им можно передать уже связанный `$`.
+Одиночный `_` нельзя использовать как имя переменной или параметра: дайте
+ему имя, например `ignored`. Образцы wildcard и остатка, а также имена
+вроде `_name` сохраняются.
+
+```typescript okkama
+module app v1.0.0;
+
+// #1570: shorthand and explicit blocks must do the same work.
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+
+enum Stop is Error = (now);
+
+object Box {
+    has value is int;
+
+    Box(:value);
+
+    value() is int {
+        value;
+    }
+}
+
+object Probe does Iterating<int> {
+    has reads, cursors, calls, receivers is Atomic<int>;
+
+    Probe() {
+        reads = Atomic(0);
+        cursors = Atomic(0);
+        calls = Atomic(0);
+        receivers = Atomic(0);
+    }
+
+    source() is Probe {
+        receivers.replace(receivers.value() + 1);
+        self;
+    }
+
+    cursor() is Cursor<int> {
+        cursors.replace(cursors.value() + 1);
+        CountedCursor(at: 0, reads: reads);
+    }
+
+    note(x is int) is int {
+        calls.replace(calls.value() + 1);
+        x;
+    }
+
+    fail() is bool {
+        throw Stop.now;
+    }
+
+    reads() is int {
+        reads.value();
+    }
+
+    cursors() is int {
+        cursors.value();
+    }
+
+    calls() is int {
+        calls.value();
+    }
+
+    receivers() is int {
+        receivers.value();
+    }
+}
+
+object CountedCursor does Cursor<int> {
+    has at is int;
+    has reads is Atomic<int>;
+
+    CountedCursor(:at, :reads);
+
+    available() is bool {
+        at < 3;
+    }
+
+    item() is int {
+        reads.replace(reads.value() + 1);
+        at + 1;
+    }
+
+    successor() is Cursor<int> {
+        CountedCursor(at: at + 1, reads: reads);
+    }
+}
+
+// #1570: ordinary actions on an iterator retain the surrounding element.
+object OwnActions does Iterating<int> {
+    OwnActions();
+
+    cursor() is Cursor<int> {
+        [7].cursor();
+    }
+
+    map(x is int) is @int {
+        [x + 10];
+    }
+
+    filter(x is int) is @int {
+        [x + 20];
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let limit = 1;
+    out.writeln((1..=4).filter($ > limit).map($ * $).map($.string()).join(","));
+    let empty is @int = [];
+    let strings is @string = empty.map($.string());
+    out.writeln(strings.size().string(), " ", [7].map($)[0].string());
+    out.writeln([[1, -2], [3]].map($.filter($ > 0).size()).map($.string()).join(","));
+    out.writeln([[1, 2], [3]].map() -> group {
+        group.filter($ > group.size()).size();
+    }.map($.string()).join(","));
+    out.writeln([1, 2].map([$, $ + 1].map() -> n {
+        n * 2;
+    }.size()).map($.string()).join(","));
+    out.writeln([2].map(Box(value: $).value())[0].string());
+    out.writeln([1].map(OwnActions().map($)[0] + $)[0].string());
+    out.writeln(["a.txt", "b.ok"].filter($ =~ m/\.txt$/).join(","));
+    out.writeln(["a"].map($ =~ s/(a)/$1$1/).join(","));
+    let probe = Probe();
+    out.writeln(probe.source().map(probe.note($) + probe.note($)).map($.string()).join(","));
+    out.writeln(
+        probe.receivers().string(),
+        " ",
+        probe.cursors().string(),
+        " ",
+        probe.reads().string(),
+        " ",
+        probe.calls().string()
+    );
+    out.writeln(probe.filter($ > 1).map($.string()).join(","));
+    out.writeln([0].filter($ == 0 || probe.fail()).size().string());
+    0;
+}
+```
+
+Вывод:
+
+```text
+4,9,16
+0 7
+1,1
+0,1
+2,2
+2
+12
+a.txt
+aa
+2,4,6
+1 1 3 6
+2,3
+1
+```
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let invalid = [1, 2].filter($ + 1);
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+08-element-shorthand-predicate-rejected.ok:4:33: semantic error: Filter predicate must be bool, got int
+```
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let _ = 1;
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+08-element-shorthand-binding-rejected.ok:4:9: syntax error at "_": Standalone `_` cannot be a binding name; give the binding a name.
+  |
+4 |     let _ = 1;
+  |         ^
+```
+
 ## 8.3 Словари
 
 Словарь `%K:V` сопоставляет ключам значения. Литералы словарей пишутся в
@@ -27717,6 +27954,8 @@ TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, 
 BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
+Одиночный `_` не может именовать переменную или параметр; `_name` и образцы wildcard/остатка допустимы.
+
 - Имя члена после `.` и имя действия может быть ключевым словом: `test.ok()`,
   `xs.last()`, действие `has(…)` или `is(…)`. Удалённое слово — не может.
 - Действие не может называться `with` или начинаться с `with_`: парсер
@@ -28127,7 +28366,7 @@ cannot be chained.»).
 - `else`, за которым идёт `{` или `:`, никогда не начинает запасное значение.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "$"
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
@@ -28180,6 +28419,13 @@ functional = "->" LOWER_NAME { "," LOWER_NAME } block ;
 (* receiver.map() | .filter() | .any() | .all() | .find() take no arguments;
    receiver.reduce(initial) takes exactly one; named arguments are refused *)
 ```
+
+```text
+shorthand = expression "." ( "map" | "filter" ) "(" expression ")" ;
+(* one positional expression using this operation's $; no following -> block *)
+```
+
+`$` — первичное выражение, связываемое только краткой формой `map` или `filter` коллекции (§8.2).
 
 Любое другое имя операции перед `->` — ошибка: `Unsupported functional
 operation "each".`

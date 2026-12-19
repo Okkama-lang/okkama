@@ -136,7 +136,7 @@ main() is int {
     };
     t = t.ok(missed == -10 && counter.built() == 1, "a missing key builds the error once");
     for 0..4 -> i {
-        let _ = try? (xs[i] else throw counter.missing(i.string())) else 0;
+        let ignored = try? (xs[i] else throw counter.missing(i.string())) else 0;
     }
     t = t.is(counter.built(), 2, "only the absent index of a loop builds an error");
 

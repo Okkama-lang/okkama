@@ -10,11 +10,27 @@ is in.
 
 The accepted `enhancement` tickets were sorted by cost. In v0.11 now: #1567, #1576, #1566 and #1574 (easy, in that order),
 then #1569 (medium). #1572 carries `question`: the owner is unsure it is worth it. #1568 and #1571 are too large before the
-freeze of 2026-12-27; #1570 has no syntax yet. All five are merged.
+freeze of 2026-12-27; #1570 now has approved `$` syntax (entry below). All five are merged.
 
 Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes the std ones #1583, #1589, #1587, #1590,
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
+
+## #1570 — `$` element shorthand for `filter` and `map` (2026-12-19; 0.11)
+
+Lexer/AST: `Dollar`, `ExprKind::Element`; parser/print/formatter and traversal keep the source form. The parser
+rejects standalone `_` binding names (parameters included), retaining wildcard/remainder patterns and `_name`.
+Analysis (`check/call.rs`): resolve the receiver and real object/role/role-bound methods first; only collection
+`map`/`filter` with one positional expression using `$` become a synthetic one-binding functional block. Unpacked
+sources use the same source checker as explicit blocks. `check/collections.rs::functional_checked` is shared by
+both forms; `element_uses` tracks own uses, so nested shorthands cannot supply an outer use. Typed maps and the
+four excluded operations give explicit-block diagnostics. `check/expr.rs` resolves the hygienic `$` binding;
+`check/mod.rs` keeps its scope state. Lowering receives ordinary `Functional` operations: only the AST leaf traversal
+in `lowering/std_paths.rs` changes; no OIR, SPB or Sparrow path. IDE hover/index uses source spans; VS Code highlights
+the standalone token without changing regex/string rules.
+Docs: Bible 8.2 and grammar A.1/A.4, Book 3.1/13.1 (EN/RU), agents 5; examples/bible/08-element-shorthand*.
+OCS: `COLL.ELEMENT-SHORTHAND` (L05 run and six negatives with controls), plus L01 standalone `_` rejection/control;
+`lex.identifiers.minimal` now uses `ignored`, keeping `_b` and exit 7.
 
 ## #1611 — nested implied-case completion (2026-12-19; 0.11)
 

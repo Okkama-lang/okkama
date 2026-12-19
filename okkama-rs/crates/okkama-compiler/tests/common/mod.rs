@@ -149,6 +149,7 @@ pub fn sexpr_node(node: &Node) -> String {
     match node.kind {
         "NameExpression" => f("name"),
         "SelfExpression" => "self".into(),
+        "ElementExpression" => "$".into(), // #1570
         "IntLiteral" => match word(field(node, "radix")).as_str() {
             "decimal" => f("digits"),
             "hexadecimal" => format!("0x{}", f("digits")),

@@ -386,7 +386,10 @@ impl Lexer<'_> {
             b'0'..=b'9' => self.number(byte),
             b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.word(),
             b'\\' if self.lone_regex() => {}
+            // #1570: leave an adjacent boolean operator to the normal scanner.
+            b'$' if self.peek() == b'&' && self.peek_next() == b'&' => self.add(K::Dollar),
             b'$' if self.peek().is_ascii_alphanumeric() || matches!(self.peek(), b'_' | b'&' | b'{') => self.dollar(),
+            b'$' => self.add(K::Dollar), // #1570: literals have their own scanners.
             other => {
                 let span = self.span_from(self.start);
                 self.error(

@@ -148,6 +148,16 @@ impl Checker<'_, '_> {
             ast::ExprKind::RegexMatch { .. } => self.regex_match(expr).0,
             ast::ExprKind::Name(name) => self.read_name(name),
             ast::ExprKind::SelfValue => self.self_expr(span),
+            // #1570: the impossible source name is installed by functional_body.
+            ast::ExprKind::Element => {
+                if self.local("$").is_some() {
+                    if let Some(uses) = self.element_uses.last_mut() { *uses += 1; }
+                    self.read_name(&ast::Name { text: "$".into(), span })
+                } else {
+                    self.error(span, "Unbound `$`; use it in a collection filter or map expression, or write an explicit block with a named binding");
+                    Self::poisoned(span)
+                }
+            }
             ast::ExprKind::Grouping(inner) => self.expr(inner, want, expected),
             ast::ExprKind::Unary { op, operand, .. } => self.unary(*op, operand, span),
             ast::ExprKind::Binary {

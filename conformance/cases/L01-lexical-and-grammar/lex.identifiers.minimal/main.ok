@@ -3,6 +3,6 @@ module app v1.0.0;
 main() is int {
     let a = 1;
     let _b = 2;
-    let _ = 4;
-    a + _b + _;
+    let ignored = 4;
+    a + _b + ignored;
 }

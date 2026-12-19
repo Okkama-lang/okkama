@@ -834,3 +834,12 @@ fn guarded_elements_and_entries_keep_their_guards() {
     let text = "module app v1.0.0;\n\nmain() is int {\n    let args = [\"build\", \"--release\" if release, 1..=3 if wide];\n    let headers = [\"Accept\": json, \"Authorization\": token if signed];\n    let picked = [(if verbose: \"--verbose\" else: \"--quiet\") if logging];\n    let long = [\n        \"build\",\n        \"--release\" if release_requested_by_the_user,\n        \"--verbose\" if verbose_output_requested_by_the_user\n    ];\n    0;\n}\n";
     assert_eq!(fmt(text), text);
 }
+
+// #1570: dollar placeholders and regex dollars retain their spelling.
+#[test]
+fn element_shorthand_round_trip() {
+    let text = fmt(r#"module app v1.0.0; main() is int { let xs = ["a.txt"].filter($ =~ m/\.txt$/).map($ =~ s/(a)/$1/); xs.size(); }"#);
+    assert!(text.contains("filter($ =~ m/\\.txt$/)"));
+    assert!(text.contains("map($ =~ s/(a)/$1/)"));
+    assert!(fmt("module app v1.0.0; main() is int { [1].map($ * $).size(); }").contains("map($ * $)"));
+}

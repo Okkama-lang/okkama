@@ -1448,3 +1448,18 @@ fn nested_implied_cases_complete_from_the_payload_field() {
     let call = text.replace("    0;\n}", "    let _w = D.north;\n    let _v = Maybe.some(.\n    0;\n}");
     assert!(!labels(&call, "Maybe.some(.").contains(&"north".to_string()));
 }
+
+// #1570: element types and failures remain attached to the dollar token.
+#[test]
+fn element_shorthand_hover_and_diagnostics() {
+    let text = "module app v1.0.0; main() is int { [[1]].map($.map($ + 1)).size(); }";
+    let inspection = inspect(text);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    assert!(at(&inspection, text, "$.map", 0, 0).hover.contains("$ is @int"));
+    assert!(at(&inspection, text, "$ +", 0, 0).hover.contains("$ is int"));
+    let bad = "module app v1.0.0; main() is int { [1].filter($ + 1).size(); }";
+    let inspected = inspect(bad);
+    let error = inspected.diagnostics.iter().find(|diagnostic| diagnostic.message == "Filter predicate must be bool, got int").unwrap();
+    assert_eq!(error.range.start.character, bad.find("$ + 1").unwrap() as u32);
+    assert_eq!(error.range.end.character, (bad.find("$ + 1").unwrap() + 5) as u32);
+}

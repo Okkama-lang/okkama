@@ -381,6 +381,10 @@ remains legal. This blocks the conventional copy-setter API at the source
 boundary; fluent builders disguised as other verbs are rejected during API
 design review.
 
+Standalone `_` cannot name a variable or parameter; replace `let _ = …`
+with a named binding such as `let ignored = …`. Wildcard/remainder patterns
+and identifiers such as `_name` remain valid.
+
 ### 3.2 Literals
 
 The runtime-supported literals are:
@@ -1897,6 +1901,77 @@ inside their argument parentheses, as described in Section 18.5.
 
 Not in this milestone: `grep`/`fold` aliases, lazy streams, parallelism,
 map-entry transformation, and mutable accumulators.
+
+### 13.1 Current element: `$`
+
+For a one-binding `map` or `filter`, put a single positional expression
+containing `$` inside the call. `$` is the current element:
+
+<!-- check: run output -->
+```typescript okkama
+module elements v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let limit = 1;
+    out.writeln((1..=4).filter($ > limit).map($ * $).map($.string()).join(","));
+    let groups = [[1, -2], [3]];
+    out.writeln(groups.map($.filter($ > 0).size()).map($.string()).join(","));
+    let empty is @int = [];
+    let strings is @string = empty.map($.string());
+    out.writeln(strings.size().string());
+    0;
+}
+```
+
+```text
+4,9,16
+1,1
+0
+```
+
+In the first chain, `filter($ > limit)` means
+`filter() -> n { n > limit; }`, and `map($ * $)` means
+`map() -> n { n * n; }`.
+Arrays, ranges and `Iterating<T>` sources follow the same rules as the full
+block. Typed maps still need `-> key, value { … }`; use `keys()` or `values()`
+first if only one side is needed. `reduce`, `any`, `all` and `find` keep their
+explicit blocks. This is not a general anonymous action syntax.
+
+Every `$` in a body denotes the same element. A nested shorthand binds its
+own `$` inside its argument, but not in its receiver: in
+`groups.map($.filter($ > 0))`, the first `$` is a group and the second a number.
+Ordinary calls and constructors do not rebind it. To refer to both levels,
+name the outer element: `groups.map() -> group { group.filter($ > group.size()); }`.
+The two forms can be mixed in either direction. Uses bound only by a nested
+shorthand do not count as a use of the outer element.
+
+The receiver runs once, elements are visited in order, and repeated `$` does
+not read an element again. Repeated action calls still run separately;
+boolean operands short-circuit normally. Captures, failures, borrowing and
+cleanup follow the full block's rules. Results remain eager: a chain builds
+its intermediate collections, with no implicit laziness or fusion.
+
+`filter` requires exact `bool`. `map` keeps the full form's type inference,
+explicit target typing and empty-source rules: a typed empty `@int` mapped
+with `$.string()` gives an empty `@string`; its body is checked but never run.
+Regex anchors and replacements keep their meaning, as in
+`lines.filter($ =~ m/\.txt$/)` and `lines.map($ =~ s/(a)/$1/)`.
+
+An unbound `$`, a named or extra argument, a second block on the same call,
+or an invalid body type is rejected. For a constant body, write an explicit
+block: `values.map() -> value { 0; }`. Calls without a placeholder are not
+reinterpreted. User-defined actions named `map` or `filter` remain ordinary
+calls, including on an iterator; an already bound `$` can be their argument.
+Standalone `_` cannot name a variable or parameter: give it a name such as
+`ignored`. Wildcard and remainder patterns and names such as `_name` remain valid.
+
+<!-- check: error "Filter predicate must be bool, got int" wrap=body -->
+```typescript okkama
+let invalid = [1, 2].filter($ + 1);
+```
 
 ## Chapter 14. Failure: `throw`, `panic`, `try`/`catch`
 

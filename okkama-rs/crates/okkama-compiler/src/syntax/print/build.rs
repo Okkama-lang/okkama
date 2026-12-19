@@ -539,6 +539,7 @@ fn expr_node(expr: &Expr) -> Node {
         },
         ExprKind::Name(variable) => Node::new("NameExpression", span).field("name", name(variable)),
         ExprKind::SelfValue => Node::new("SelfExpression", span),
+        ExprKind::Element => Node::new("ElementExpression", span), // #1570
         ExprKind::Regex(literal) => regex_literal_node(literal),
         ExprKind::ImpliedCase(case) => Node::new("ImpliedCase", span).field("name", name(case)),
         ExprKind::WordList(words) => Node::new("WordList", span).field("words", Value::List(words.iter().map(|word| text(word)).collect())),

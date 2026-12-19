@@ -819,7 +819,7 @@ impl Checker<'_, '_> {
                     {
                         return self.qualified_call(&space.text, name, args, span, expected);
                     }
-                self.method_call(object, name, args, span)
+                self.method_call(object, name, args, span, expected)
             }
             _ => {
                 let value = self.value(callee, Expected::Free);
@@ -1562,6 +1562,7 @@ impl Checker<'_, '_> {
         name: &ast::Name,
         args: &[ast::Argument],
         span: Span,
+        expected: Expected<'_>,
     ) -> Expr {
         let on_self = matches!(strip_grouping(receiver).kind, ast::ExprKind::SelfValue);
         if on_self && self.kind == Kind::Ctor {
@@ -1574,9 +1575,55 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         }
+        // #1570: unpacked sources use the same checker as explicit blocks, once.
+        let functional_name = matches!(name.text.as_str(), "map" | "filter" | "any" | "all" | "find" | "reduce");
+        let element = if functional_name {
+            args.iter().find_map(|arg| crate::syntax::limits::element_span(&arg.value))
+                .or_else(|| args.iter().find_map(|arg| crate::syntax::limits::any_element_span(&arg.value)))
+        } else {
+            None
+        };
+        if matches!(name.text.as_str(), "map" | "filter")
+            && matches!(strip_grouping(receiver).kind, ast::ExprKind::Unpack { .. })
+            && let Some(element) = element
+        {
+            return self.shorthand_call(receiver, None, name, args, element, span, expected);
+        }
         // `Enum.case(...)`, `Type.action(...)` — не значения.
         let target = self.value(receiver, Expected::Free);
         let target_ty = Self::ty_of(&target).taken();
+        // #1570: an existing action keeps ordinary argument binding and diagnostics.
+        let user_method = element.is_some()
+            && match &target_ty {
+                Ty::Object(object, types) => !self.method_shapes(*object, types, &name.text).is_empty(),
+                Ty::Role(role, types) => !self.role_shapes(*role, types, &name.text).is_empty(),
+                Ty::Param(param) => match &self.reg.params[param.0].bound {
+                    Some(Ty::Role(role, types)) => !self.role_shapes(*role, types, &name.text).is_empty(),
+                    _ => false,
+                },
+                _ => false,
+            };
+        let collection = !user_method && functional_name
+            && (matches!(target_ty, Ty::Array(_) | Ty::Range | Ty::Map(..))
+                || self.iterating_item(&target_ty).is_some());
+        if collection
+            && let Some(element) = element
+        {
+            if matches!(name.text.as_str(), "map" | "filter") {
+                return self.shorthand_call(receiver, Some(target), name, args, element, span, expected);
+            }
+            if matches!(name.text.as_str(), "any" | "all" | "find" | "reduce") {
+                let example = if name.text == "reduce" {
+                    "numbers.reduce(0) -> sum, number { sum + number; }".to_string()
+                } else {
+                    format!("users.{}() -> user {{ user.active(); }}", name.text)
+                };
+                self.error(element, format!(
+                    "Collection shorthand is supported only for filter and map; use an explicit block: {example}"
+                ));
+                return Self::poisoned(span);
+            }
+        }
         match target_ty.clone() {
             Ty::Variant(id, types) => self.variant_method(target, id, types, name, args, span),
             Ty::Object(object, type_args) => {
@@ -1610,6 +1657,43 @@ impl Checker<'_, '_> {
             Ty::Test => self.test_call(name, args, span),
             _ => self.builtin_call(target, name, args, span),
         }
+    }
+
+    // #1570: share shorthand validation while preserving the checked receiver.
+    #[allow(clippy::too_many_arguments)]
+    fn shorthand_call(
+        &mut self,
+        receiver: &ast::Expr,
+        target: Option<Expr>,
+        name: &ast::Name,
+        args: &[ast::Argument],
+        element: Span,
+        span: Span,
+        expected: Expected<'_>,
+    ) -> Expr {
+        if args.len() != 1 || args[0].name.is_some()
+            || matches!(args[0].value.kind, ast::ExprKind::Unpack { .. })
+        {
+            self.error(element, "Collection shorthand requires exactly one positional expression; use an explicit functional block");
+            return Self::poisoned(span);
+        }
+        let operation = ast::FunctionalOp::from_name(&name.text).expect("map or filter");
+        let body = ast::Block {
+            span: args[0].value.span,
+            stmts: vec![ast::Stmt {
+                span: args[0].value.span,
+                kind: ast::StmtKind::Expr { expr: args[0].value.clone(), condition: None },
+            }],
+        };
+        let binding = ast::Name { text: "$".into(), span: element };
+        let source = match target {
+            Some(target) => self.collection_source(target, receiver.span, true),
+            None => self.source(receiver, true),
+        };
+        let Some(source) = source else {
+            return Self::poisoned(span);
+        };
+        self.functional_checked(operation, source, &[], &[binding], &body, expected, span)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2229,6 +2313,12 @@ impl Checker<'_, '_> {
         self.reg.set_module(self.module);
         let (body, mut captures, pending) = checked;
         self.resolve_captures(&mut captures, pending);
+        // #1570: capturing the element uses the enclosing shorthand binding.
+        if captures.iter().any(|(outer, _)| self.locals[outer.0].name == "$")
+            && let Some(uses) = self.element_uses.last_mut()
+        {
+            *uses += 1;
+        }
         let ty = Ty::Action(Box::new(ActionTy {
             is_async,
             params: param_types,

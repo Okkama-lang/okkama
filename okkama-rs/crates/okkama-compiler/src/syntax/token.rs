@@ -33,6 +33,8 @@ pub enum TokenKind {
     /// `qw/…/` or `qw{…}` (#1566): the words, split at compile time.
     WordList,
     Identifier,
+    /// Current collection element (#1570).
+    Dollar,
 
     // Arithmetic.
     Plus,
@@ -332,6 +334,7 @@ impl TokenKind {
             Protected => "PROTECTED",
             With => "WITH",
             Finally => "FINALLY",
+            Dollar => "DOLLAR", // #1570
             Eof => "EOF",
         }
     }

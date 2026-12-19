@@ -66,41 +66,7 @@ pub fn measure<'a>(
         }
         let next = depth + 1;
         let mut push = |child: Node<'a>| stack.push((child, next));
-        match node {
-            Node::Expr(expr) => expr_children(expr, &mut push),
-            Node::Stmt(stmt) => stmt_children(stmt, &mut push),
-            Node::Block(block) => block.stmts.iter().for_each(|stmt| push(Node::Stmt(stmt))),
-            Node::If(stmt) => {
-                push(Node::Expr(&stmt.condition));
-                push(Node::Block(&stmt.then_block));
-                match &stmt.else_branch {
-                    Some(ElseBranch::Block(block)) => push(Node::Block(block)),
-                    Some(ElseBranch::If(nested)) => push(Node::If(nested)),
-                    None => {}
-                }
-            }
-            Node::Match(body) => {
-                push(Node::Expr(&body.subject));
-                for case in &body.cases {
-                    case.patterns
-                        .iter()
-                        .for_each(|pattern| push(Node::Expr(pattern)));
-                    if let Some(guard) = &case.guard {
-                        push(Node::Expr(guard));
-                    }
-                    push(Node::Block(&case.body));
-                }
-                if let Some(block) = &body.else_block {
-                    push(Node::Block(block));
-                }
-            }
-            Node::Try(body) => {
-                push(Node::Block(&body.body));
-                body.catches
-                    .iter()
-                    .for_each(|catch| push(Node::Block(&catch.body)));
-            }
-        }
+        node_children(node, &mut push);
     }
     Ok(size)
 }
@@ -282,6 +248,7 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         | ExprKind::Literal(_)
         | ExprKind::Name(_)
         | ExprKind::SelfValue
+        | ExprKind::Element
         | ExprKind::OwnerField { .. } => {}
     }
 }
@@ -342,4 +309,71 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
             push(Node::Block(body));
         }
     }
+}
+
+fn node_children<'a>(node: Node<'a>, push: &mut impl FnMut(Node<'a>)) {
+    match node {
+        Node::Expr(expr) => expr_children(expr, push),
+        Node::Stmt(stmt) => stmt_children(stmt, push),
+        Node::Block(block) => block.stmts.iter().for_each(|stmt| push(Node::Stmt(stmt))),
+        Node::If(stmt) => {
+            push(Node::Expr(&stmt.condition));
+            push(Node::Block(&stmt.then_block));
+            match &stmt.else_branch {
+                Some(ElseBranch::Block(block)) => push(Node::Block(block)),
+                Some(ElseBranch::If(nested)) => push(Node::If(nested)),
+                None => {}
+            }
+        }
+        Node::Match(body) => {
+            push(Node::Expr(&body.subject));
+            for case in &body.cases {
+                case.patterns
+                    .iter()
+                    .for_each(|pattern| push(Node::Expr(pattern)));
+                if let Some(guard) = &case.guard {
+                    push(Node::Expr(guard));
+                }
+                push(Node::Block(&case.body));
+            }
+            if let Some(block) = &body.else_block {
+                push(Node::Block(block));
+            }
+        }
+        Node::Try(body) => {
+            push(Node::Block(&body.body));
+            body.catches
+                .iter()
+                .for_each(|catch| push(Node::Block(&catch.body)));
+        }
+    }
+}
+
+/// First placeholder belonging to this body, excluding nested shorthand arguments (#1570).
+pub(crate) fn element_span(expr: &Expr) -> Option<Span> {
+    find_element(expr, true)
+}
+
+/// Candidate discovery; semantic analysis resolves which operation binds each use (#1570).
+pub(crate) fn any_element_span(expr: &Expr) -> Option<Span> {
+    find_element(expr, false)
+}
+
+fn find_element(expr: &Expr, skip_nested: bool) -> Option<Span> {
+    let mut pending = vec![Node::Expr(expr)];
+    while let Some(node) = pending.pop() {
+        if let Node::Expr(expr) = node {
+            match &expr.kind {
+                ExprKind::Element => return Some(expr.span),
+                ExprKind::Call { callee, .. } if skip_nested && matches!(&callee.kind,
+                    ExprKind::Get { name, .. } if matches!(name.text.as_str(), "map" | "filter")) => {
+                    pending.push(Node::Expr(callee));
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        node_children(node, &mut |child| pending.push(child));
+    }
+    None
 }

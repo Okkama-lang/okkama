@@ -9,7 +9,7 @@ use crate::source::Span;
 use crate::syntax::ast;
 
 /// Источник с типами значений, которые обход даёт телу.
-struct Checked {
+pub(super) struct Checked {
     source: Source,
     items: Vec<Ty>,
     /// Имя категории для сообщений: `Array`, `Range`, `Map`, `Batching`, `Iterating`.
@@ -69,7 +69,7 @@ impl Checker<'_, '_> {
             })
     }
 
-    fn source(&mut self, expr: &ast::Expr, allow_map: bool) -> Option<Checked> {
+    pub(super) fn source(&mut self, expr: &ast::Expr, allow_map: bool) -> Option<Checked> {
         let inner = strip_grouping(expr);
         if let ast::ExprKind::Range {
             inclusive,
@@ -126,10 +126,21 @@ impl Checker<'_, '_> {
             Some(value) => value,
             None => self.value(expr, Expected::Free),
         };
+        self.collection_source(value, expr.span, allow_map)
+    }
+
+    // #1570: reuse a receiver already resolved by the ordinary call checker.
+    pub(super) fn collection_source(&mut self, value: Expr, span: Span, allow_map: bool) -> Option<Checked> {
+        if let ExprKind::Range { start, end, inclusive } = &value.kind {
+            return Some(Checked {
+                source: Source::Range { start: start.clone(), end: end.clone(), inclusive: *inclusive },
+                items: vec![Ty::Int], name: "Range", untagged: false, diverges: value.diverges,
+            });
+        }
         let ty = Self::ty_of(&value).taken();
         let diverges = value.diverges;
         let value = if Self::ty_of(&value) != ty {
-            self.coerce(value, &ty, expr.span, "Source")
+            self.coerce(value, &ty, span, "Source")
         } else {
             value
         };
@@ -161,7 +172,7 @@ impl Checker<'_, '_> {
                     "For source must be an array, range, Iterating or Batching, got {}; iterate a map through keys() or values()",
                     self.type_name(&ty)
                 );
-                self.error(expr.span, message);
+                self.error(span, message);
                 None
             }
             Ty::Error => None,
@@ -171,7 +182,7 @@ impl Checker<'_, '_> {
                 let target = Ty::Role(batching, vec![item.clone()]);
                 // #1336: `for` walks it through `Batching`.
                 self.rely(&target);
-                let value = self.coerce(value, &target, expr.span, "Iteration source");
+                let value = self.coerce(value, &target, span, "Iteration source");
                 Some(Checked {
                     items: vec![item],
                     source: Source::Batching(Box::new(value)),
@@ -186,7 +197,7 @@ impl Checker<'_, '_> {
                     let target = Ty::Role(iterating, vec![item.clone()]);
                     // #1336: `for` walks it through `Iterating`.
                     self.rely(&target);
-                    let value = self.coerce(value, &target, expr.span, "Iteration source");
+                    let value = self.coerce(value, &target, span, "Iteration source");
                     Some(Checked {
                         items: vec![item],
                         source: Source::Iterating(Box::new(value)),
@@ -207,7 +218,7 @@ impl Checker<'_, '_> {
                             self.type_name(other)
                         )
                     };
-                    self.error(expr.span, message);
+                    self.error(span, message);
                     None
                 }
             },
@@ -409,7 +420,13 @@ impl Checker<'_, '_> {
             expected: ExpectedTy::Free,
             deferred: self.deferred,
         });
+        // #1570: nested bodies cannot supply the enclosing operation's element use.
+        let shorthand = bindings.first().is_some_and(|name| name.text == "$");
+        if shorthand { self.element_uses.push(0); }
         let out = self.block(body, true, expected);
+        if shorthand && self.element_uses.pop() == Some(0) {
+            self.error(bindings[0].span, "A collection shorthand must use its own `$`; placeholders bound only by nested shorthands do not count; use an explicit block with a named binding");
+        }
         self.loops.pop();
         self.pop_scope();
         if out.ty.is_none() && !out.diverges {
@@ -432,13 +449,37 @@ impl Checker<'_, '_> {
         span: Span,
     ) -> Expr {
         // The parser refuses named arguments and wrong counts for every operation (#996).
-        let expected_args = usize::from(operation == ast::FunctionalOp::Reduce);
         let Some(checked) = self.source(receiver, true) else {
             for arg in args {
                 let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         };
+        self.functional_checked(operation, checked, args, bindings, body, expected, span)
+    }
+
+    // #1570: both surface forms finish through the same typed operation.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn functional_checked(
+        &mut self,
+        operation: ast::FunctionalOp,
+        checked: Checked,
+        args: &[ast::Argument],
+        bindings: &[ast::Name],
+        body: &ast::Block,
+        expected: Expected<'_>,
+        span: Span,
+    ) -> Expr {
+        let expected_args = usize::from(operation == ast::FunctionalOp::Reduce);
+        // #1570: never choose a map key/value implicitly.
+        if bindings.first().is_some_and(|name| name.text == "$") && checked.items.len() != 1 {
+            let result = if operation == ast::FunctionalOp::Filter { "true" } else { "value" };
+            self.error(bindings[0].span, format!(
+                "Collection shorthand requires one element binding; typed maps require an explicit block: values.{}() -> key, value {{ {result}; }}",
+                operation.as_str()
+            ));
+            return Self::poisoned(span);
+        }
         let count = checked.items.len() + expected_args;
         if bindings.len() != count {
             let message = format!(

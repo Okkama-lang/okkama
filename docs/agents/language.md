@@ -74,7 +74,8 @@ object Price {
 objects, roles, enums, type parameters and constructors start upper-case;
 fields, parameters, actions, enum cases, module segments and import aliases
 start lower-case or with `_`; locals (`let`, `for`, `catch`) and constants
-may have either case.
+may have either case. Standalone `_` cannot name a variable or parameter;
+use a name such as `ignored`. Wildcard/remainder patterns and `_name` remain valid.
 
 **Keywords** (never names, except as a member name after `.` or an action
 name): `as async await case catch confirm const defer destroy does else enum
@@ -1482,6 +1483,24 @@ hold `next`/`last`, and `return` in one leaves the enclosing action. No
 other name is accepted. A functional call as a `for` source needs
 parentheses.
 
+For one-binding collection `map` and `filter`, one positional expression
+using `$` replaces the block: `values.filter($ > 0).map($ * $)`. Arrays,
+ranges and `Iterating<T>` follow the full form's rules; typed maps require
+`-> key, value { … }` (or select `keys()`/`values()` first). `any`, `all`,
+`find` and `reduce` require explicit blocks. Each nested shorthand binds `$`
+inside its argument, not its receiver: `groups.map($.filter($ > 0))`.
+Name the outer binding to use both levels. Ordinary calls/constructors do not
+rebind `$`; user-defined `map`/`filter` actions keep ordinary call semantics.
+The body must use its own `$`; a nested shorthand alone is insufficient.
+The receiver runs once, repeated `$` reads the same element, repeated calls
+still run, and boolean operators short-circuit. Results stay eager, without
+fusion. `filter` needs exact `bool`; `map` keeps inference, target typing and
+empty-source rules (`@int` empty mapped with `$.string()` gives `@string`).
+An unbound `$`, named/extra arguments or a second block is an error; use a
+named explicit block for a constant body. Regex anchors and `$1` replacements
+keep their meanings. Standalone `_` cannot name a variable or parameter;
+use `ignored`. Wildcard/remainder patterns and `_name` remain valid.
+
 ```typescript okkama,run
 module loops;
 
@@ -1500,7 +1519,7 @@ object Search {
 
 main() is int {
     let out = Stdout();
-    let squares = (1..=5).map() -> n { n * n; };
+    let squares = (1..=5).map($ * $);
     let odd = squares.filter() -> n { n % 2 == 1; };
     out.writeln(odd.map() -> n { n.string(); }.join(","), " ", squares.reduce(0) -> sum, n { sum + n; }.string());
     out.writeln((squares.find() -> n { n > 10; } else 0).string(), " ", squares.all() -> n { n > 0; }.string());
@@ -1992,7 +2011,7 @@ unary       = ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression
 postfix     = primary { "." name | "::" name | "[" expression "]" [ "else" fallback ] | "..."
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
-primary     = literal | "qr/…/" | NAME | "self" | "(" expression ")"
+primary     = literal | "qr/…/" | NAME | "self" | "$" | "(" expression ")"
             | [ "async" ] "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
             | "[" [ expression { "," expression } ] "]"
             | "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } "]"

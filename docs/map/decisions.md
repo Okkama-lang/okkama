@@ -4,6 +4,17 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `$` shorthand is scoped to resolved collection `map`/`filter` (#1570, 2026-12-19)
+
+Owner decision of 2026-12-18 supersedes the provisional `_` syntax and wider operation list. Each body must use its
+own element; a nested shorthand binds only inside its argument, leaving its receiver in the outer scope. Name the
+outer parameter when both levels are needed. Real user methods take priority even on `Iterating<T>`, so spelling
+alone cannot introduce a scope. Typed maps keep two explicit bindings; no implicit key, value or pair is selected.
+The hidden binding is named `$`, which source identifiers cannot spell, and is resolved through the existing
+functional checker before lowering. This preserves eager shapes, type rules and runtime work without an optimizer.
+Standalone `_` is deliberately no longer a variable/parameter name; migrate to a named binding, retaining patterns
+and `_name`. Regex dollars keep their lexical meaning. `$` is a primary expression, so operator precedence is unchanged.
+
 ## `[E...]` is expanded in analysis, payload-free enums only (#1602, 2026-12-19)
 
 Owner's spec (comment on #1602) and word (2026-12-18, «только там», «не переборщи»): only payload-free enums, only

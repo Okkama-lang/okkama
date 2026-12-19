@@ -193,4 +193,9 @@ for my $ordinary_identifier (qw(while in constructor adjust view mask cap)) {
 
 ok(!section_matches('declarations', 'mask Card {'), 'former mask declaration has no cap highlighting');
 
+# #1570: strings and regexes precede operators in the grammar.
+ok(section_matches('operators', '$'), 'standalone dollar is an element');
+ok(!section_matches('invalidSyntax', '$'), 'standalone dollar is valid');
+ok(section_matches('invalidSyntax', '$name'), 'dollar-prefixed names stay invalid');
+
 done_testing;

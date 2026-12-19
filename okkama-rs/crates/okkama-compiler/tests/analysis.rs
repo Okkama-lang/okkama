@@ -3643,3 +3643,112 @@ fn a_let_exit_binds_the_value_and_checks_the_exit_as_a_statement() {
         ["`let … else next` needs a Maybe or an index or key read as the whole value, and this is int"]
     );
 }
+
+// #1570: reuse explicit functional typing, including typed empty sources.
+#[test]
+fn element_shorthand_types_and_scopes() {
+    for body in [
+        "[1, 2].filter($ > 0).map($ * $).size();",
+        "(1..4).filter($ > 1).map($.string()).size();",
+        "let xs is @int = []; let ys is @string = xs.map($.string()); ys.size();",
+        "let k = 2; [1].map($ + k).size();",
+        "[1].map((() is int { $; })()).size();",
+        "[1].map([2].reduce($) -> sum, x { sum + x; })[0];",
+        "[true, false].filter($&&true).size();",
+        "[[1]].map($.filter($ > 0)).size();",
+        "[[1]].map() -> xs { xs.filter($ > 0); }.size();",
+        "[[1]].map($.map() -> x { x + 1; }).size();",
+        "let element = 2; let _element = 3; [1].map($ + element + _element).size();",
+        "let values is %string:int = [\"a\": 1]; values.map() -> key, value { value; }.size();",
+
+        "let _name = 1; match _name { case _: 0; }",
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ {body} }}")), Vec::<String>::new(), "{body}");
+    }
+    assert_eq!(messages("main() is int { [1].filter($ + 1).size(); }"), ["Filter predicate must be bool, got int"]);
+    assert!(messages("main() is int { $; 0; }")[0].starts_with("Unbound `$`"));
+    for op in ["any", "all", "find", "reduce"] {
+        let source = format!("main() is int {{ [1].{op}($ > 0); 0; }}");
+        assert!(messages(&source)[0].contains("only for filter and map"));
+    }
+    for call in ["[1].map($, 2)", "[1].filter(value: $)", "[1].map($...)"] {
+        assert!(messages(&format!("main() is int {{ {call}; 0; }}"))[0].contains("exactly one positional expression"));
+    }
+    assert!(messages("main() is int { [1].map([2].map($)); 0; }")[0].contains("must use its own `$`"));
+}
+
+#[test]
+fn element_shorthand_diagnostics_have_source_spans() {
+    for (body, offending, message) in [
+        ("$; 0;", "$", "Unbound `$`"),
+        ("[1].filter($ + 1); 0;", "$ + 1", "Filter predicate must be bool, got int"),
+        ("[1].map($, 2); 0;", "$", "exactly one positional expression"),
+        ("[1].map([2].map($)); 0;", "$", "must use its own `$`"),
+        ("[1].any($ > 0); 0;", "$", "users.any() -> user { user.active(); }"),
+        ("let xs is %string:int = [\"a\": 1]; xs.map($); 0;", "$", "typed maps require an explicit block"),
+        ("let xs is %string:int = [\"a\": 1]; xs.filter($ > 0); 0;", "$", "typed maps require an explicit block"),
+    ] {
+        let text = format!("module app v1.0.0; main() is int {{ {body} }}");
+        let found = errors(&text);
+        assert!(found[0].message.contains(message), "{found:?}");
+        assert_eq!(&text[found[0].span.range()], offending);
+    }
+    assert!(messages("main() is int { let xs is @int = []; xs.map($.missing()); 0; }")[0].contains("missing"));
+    assert!(messages("enum E is Error = (bad(value is int)); main() is int { try { throw E.bad(1); } catch E.bad(_) { 0; } }").is_empty());
+    assert!(messages("object Calls { Calls(); map(x is int) is int { x; } filter(x is int) is int { x; } } main() is int { Calls().map(2) + Calls().filter(3); }").is_empty());
+}
+
+// #1570: compare complete typed bodies after removing source positions and binding spellings.
+#[test]
+fn element_shorthand_thir_equivalence() {
+    fn typed(body: &str) -> String {
+        let text = format!("module app v1.0.0; main() is int {{ {body} }}");
+        let source = SourceFile::new("test.ok", text).unwrap();
+        let program = syntax::parse(&source, &Default::default()).unwrap();
+        let module = SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) };
+        let mut analysis = analysis::analyze(vec![module]).unwrap();
+        for body in &mut analysis.bodies {
+            for local in &mut body.locals { local.name.clear(); }
+        }
+        let mut dump = format!("{:?}", analysis.bodies);
+        while let Some(start) = dump.find("Span {") {
+            let end = start + dump[start..].find('}').unwrap() + 1;
+            dump.replace_range(start..end, "<span>");
+        }
+        dump
+    }
+    for (short, full) in [
+        ("[1].map($ * $).size();", "[1].map() -> x { x * x; }.size();"),
+        ("[1].filter($ > 0).map($.string()).size();", "[1].filter() -> x { x > 0; }.map() -> x { x.string(); }.size();"),
+        ("[[1]].map($.filter($ > 0)).size();", "[[1]].map() -> xs { xs.filter() -> x { x > 0; }; }.size();"),
+        ("let xs = [1, 2]; (xs...).map($ * 2).size();", "let xs = [1, 2]; (xs...).map() -> x { x * 2; }.size();"),
+        ("let xs = [1, 2]; (xs...).filter($ > 1).size();", "let xs = [1, 2]; (xs...).filter() -> x { x > 1; }.size();"),
+    ] { assert_eq!(typed(short), typed(full), "{short}"); }
+}
+
+#[test]
+fn element_shorthand_ordinary_nested_same_named_actions() {
+    let unbound = messages("object Calls { Calls(); map(x is int) is int { x; } } main() is int { Calls().map($); }");
+    assert!(unbound[0].starts_with("Unbound `$`"), "{unbound:?}");
+    assert!(messages("object Calls { Calls(); map(x is int) is int { x; } any(x is int) is int { x; } } main() is int { [1].map(Calls().map($) + Calls().any($)).size(); }").is_empty());
+}
+
+// #1570: unpacked arrays and variadic bindings share explicit source handling.
+#[test]
+fn element_shorthand_unpacked_sources() {
+    for operation in ["map", "filter"] {
+        let body = if operation == "map" { "$ * 2" } else { "$ > 0" };
+        let explicit = body.replace('$', "x");
+        for call in [
+            format!("(xs...).{operation}({body}).size()"),
+            format!("(xs...).{operation}() -> x {{ {explicit}; }}.size()"),
+        ] {
+            for source in [
+                format!("main() is int {{ let xs = [1, 2]; {call}; }}"),
+                format!("object Counts {{ Counts(); count(xs is ...int) is int {{ {call}; }} }} main() is int {{ Counts().count(1, 2); }}"),
+            ] {
+                assert!(messages(&source).is_empty(), "{source}: {:?}", messages(&source));
+            }
+        }
+    }
+}

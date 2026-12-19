@@ -301,7 +301,7 @@ fn random_token_soup_terminates() {
 fn lexical_errors_prevent_parsing_and_are_all_reported() {
     let source = SourceFile::new(
         "t.ok",
-        "module app v1.0.0; main() is int { $; 'ab'; \"\\q\"; 0; }",
+        "module app v1.0.0; main() is int { $&; 'ab'; \"\\q\"; 0; }",
     )
     .unwrap();
     let diagnostics = parse(&source, &ParseOptions::default()).unwrap_err();
