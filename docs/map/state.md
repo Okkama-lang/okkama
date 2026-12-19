@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## Tests pin every 0.11 language change; cross-feature programs (2026-12-19; #1615, #1616)
+
+Owner 2026-12-19: the scope of 0.12.0 is closed; no new features. An audit found four features without OCS contracts
+and three type fixes without t/ files: #1615 adds COLL.WORD-LIST, CALL.SHORTHAND-NAMED, COLL.GUARDED-PARTS,
+CTRL.FOR-GUARD (32 cases) and t/op/expected-type.ok; the Book's 12.5 gained the guarded `for`. #1616 adds t/cross/,
+twelve programs where the features feed each other (496 checks), and six OCS cases `L12.cross.*`. A language change
+now lands with its OCS contract, its t/ file and its place in a cross program.
+
 ## v0.11 language batch on develop (2026-12-19)
 
 develop 22641e9e8 carries #1603, #1586, #1614, #1613, #1571, #1570, #1599, #1601 and #1568; every open v0.11
