@@ -7,7 +7,7 @@
 [![CI](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/ci.yml)
 [![Packages](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml/badge.svg?branch=develop)](https://github.com/Okkama-lang/okkama/actions/workflows/packages.yml)
 [![Release](https://img.shields.io/github/v/release/Okkama-lang/okkama?include_prereleases&label=release)](https://github.com/Okkama-lang/okkama/releases)
-[![Conformance](https://img.shields.io/badge/conformance-1820%2F1820-brightgreen)](conformance/)
+[![Conformance](https://img.shields.io/badge/conformance-2114%2F2114-brightgreen)](conformance/)
 [![License](https://img.shields.io/github/license/Okkama-lang/okkama)](LICENSE)
 
 **[▶ Try it in the Playground](https://okkama-lang.github.io/playground/)** ·
