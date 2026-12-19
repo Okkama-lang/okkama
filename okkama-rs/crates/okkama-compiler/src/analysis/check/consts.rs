@@ -128,6 +128,12 @@ pub(super) fn constant_scalar(reg: &Registry<'_>, bound: &Expr) -> Result<Consta
     }
 }
 
+/// Built-in `in` in a constant initializer, after ordinary operand checking.
+/// User membership calls never enter this path.
+pub(super) fn membership(reg: &Registry<'_>, item: &Expr, collection: &Expr) -> Result<bool, String> {
+    (Eval { reg }).membership(item, collection)
+}
+
 /// A short spelling of a constant key for a diagnostic.
 pub(super) fn key_text(key: &okkama_runtime_core::heap::MapKey) -> String {
     use okkama_runtime_core::heap::MapKey;
@@ -160,6 +166,36 @@ fn fault(error: impl std::fmt::Debug) -> String {
 }
 
 impl Eval<'_, '_> {
+    fn membership(&self, item: &Expr, collection: &Expr) -> Result<bool, String> {
+        let item = self.expr(item)?;
+        // A range is only an intermediate membership operand, not a new kind
+        // of stored constant. Use the runtime bounds and validity rules.
+        if let ExprKind::Range { start, end, inclusive } = &collection.kind {
+            let start = self.expr(start)?;
+            let end = self.expr(end)?;
+            let range = ops::range_new(start.as_int().map_err(fault)?, end.as_int().map_err(fault)?, *inclusive)
+                .map_err(fault)?;
+            let low = ops::range_part(&range, false).map_err(fault)?;
+            let high = ops::range_part(&range, true).map_err(fault)?;
+            let lower = ops::int_compare(ops::Cmp::Le, &low, &item).map_err(fault)?;
+            let upper = ops::int_compare(ops::Cmp::Lt, &item, &high).map_err(fault)?;
+            return Ok(matches!(lower, Value::Bool(true)) && matches!(upper, Value::Bool(true)));
+        }
+        let collection = self.expr(collection)?;
+        match collection {
+            Value::Array(_) => {
+                for element in ArrayHeap.elements(&collection).map_err(fault)?.iter() {
+                    if ops::equal(element, &item).map_err(fault)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            Value::Map(_) => Ok(ops::map_lookup(&collection, &item).map_err(fault)?.is_some()),
+            _ => Err("constant membership needs an array, range or map".into()),
+        }
+    }
+
     fn expr(&self, expr: &Expr) -> Outcome {
         match &expr.kind {
             ExprKind::Constant(constant) => scalar(constant),

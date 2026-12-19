@@ -4,6 +4,24 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Recursive checker frames stay small (2026-12-19, Claude)
+
+- A chain as deep as the tree budget (128 links) must pass every phase on a 2 MiB stack in a debug build
+  (parser_robustness). The recursive path of a node keeps only the call on its child; the rest goes out of line
+  with `#[inline(never)]`: `Checker::index` → `index_checked`, and the heavy arms of `Flow::expr_inner`
+  (`flow_if`, `flow_match`, `flow_try`, `flow_loop`, `flow_for`, `flow_functional`, `flow_call`, `flow_index`).
+  New arms of a recursive `match` follow the same rule; the parser did it in #1614.
+
+## `in` asks the right operand; builtins are expanded in analysis (#1568, 2026-12-19)
+
+- Arrays, int ranges and maps are expanded in analysis into `contains`, two bound comparisons and `has`, so lowering
+  has no membership path; a range is never iterated or built, and a constant array literal on the right is compared
+  element by element without an array.
+- Objects answer only through a declared `Membership<T>`: no iteration fallback, no structural match. `Set<T>` does not
+  include `Membership<T>` (the design keeps roles without inheritance), so a `Set<T>` reference gets a hint instead.
+- `in` is contextual, only in operator position, so existing names `in` keep working; there is no `not in`.
+- A reversed range keeps failing at construction, as before; membership adds no new range rule.
+
 ## Brackets in match patterns always describe structure (#1601, 2026-12-19)
 
 Owner's accepted design (2026-12-18, spec in the ticket's scratchpad): lookup must never decide whether `[x, y]`

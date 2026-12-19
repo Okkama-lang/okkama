@@ -464,7 +464,8 @@ main() is int {
 **Operators are roles** of the std module `operators`: `Adding<T, R>`
 (`plus`, `+`), `Subtracting` (`minus`), `Multiplying` (`times`), `Dividing`
 (`divided`), `Remaindering` (`remainder`), `Negating<R>` (`negated`, unary
-`-`). Ordering comes from `compare`'s `Comparing<T>` (`order(other) is
+`-`), `Membership<T>` (`membership(value) is bool`, `v in c`, asked of the
+right operand). Ordering comes from `compare`'s `Comparing<T>` (`order(other) is
 Order`). An object has no operator it does not declare; `==` is always
 structural. The right operand has exactly the operand type of a declared
 role instance: it is not wrapped into a role or boxed into `any`.
@@ -1351,11 +1352,17 @@ false true true
 ```
 
 **Operators**, loosest first: `else` (fallback), `||`, `&&`, `<-` (write to a
-stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
+stream), `== != in`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
 `* / %`, `=~ !~` (a regex, 4.1), prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[selectors]`, `[op]`,
 `...`. Bitwise operators bind tighter than comparisons. Comparisons chain one
 way: `0 < x <= 9` is `0 < x && x <= 9` with `x` evaluated once, at any length;
-`a < b > c` is a syntax error, and `==`/`!=` do not chain. Conditions must be
+`a < b > c` is a syntax error, and `==`/`!=` do not chain. **`v in c`** (#1568)
+is a `bool`: an array by `==` on its elements, an int range by its bounds
+(`status in 200..300`, never iterated), a map by its keys, an object through
+`Membership<T>` (`c.membership(v)`, exact `T`); a string is refused (use
+`text.contains(part)`), and so is a `Set<T>` reference (write
+`set.membership(v)`). `in` does not chain with itself or `==`/`!=`; there is
+no `not in`, write `!(v in c)`; elsewhere `in` is a plain name. Conditions must be
 `bool`. Operands and arguments are evaluated left to right as written (named
 arguments too, then left-out defaults in declaration order), once; only `&&`
 and `||` short-circuit.

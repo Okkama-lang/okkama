@@ -1,0 +1,1 @@
+09-membership-string-rejected.ok:5:26: semantic error: `in` does not look into a string; for a part of it, write text.contains(part)

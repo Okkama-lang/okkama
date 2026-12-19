@@ -131,6 +131,8 @@ impl Checker<'_, '_> {
                 self.error(span, "An interval with one bound is a case pattern of a match on an int, a char or a byte");
                 Self::poisoned(span)
             }
+            // #1568: `value in collection`.
+            ast::ExprKind::Membership { value, collection, .. } => self.membership(value, collection, span),
             // The parser builds a guarded element only inside an array literal.
             ast::ExprKind::Guarded { .. } => {
                 self.error(span, "A guard \"if condition\" follows an element of an array literal");
@@ -821,7 +823,7 @@ impl Checker<'_, '_> {
     /// The instances of `role` that `ty` declares, as role arguments: an
     /// object's `does`, a role reference of that role, or a type parameter
     /// bounded by it.
-    fn declared_roles(&self, ty: &Ty, role: RoleId) -> Vec<Vec<Ty>> {
+    pub(super) fn declared_roles(&self, ty: &Ty, role: RoleId) -> Vec<Vec<Ty>> {
         match ty {
             Ty::Object(object, type_args) => {
                 let info = &self.reg.objects[object.0];
@@ -843,7 +845,7 @@ impl Checker<'_, '_> {
 
     /// The action call an operator stands for, on an already checked left
     /// operand; `None` for the role name when the type has no such action.
-    fn role_action(&mut self, target: Expr, action: &str, args: &[ast::Argument], span: Span) -> Expr {
+    pub(super) fn role_action(&mut self, target: Expr, action: &str, args: &[ast::Argument], span: Span) -> Expr {
         let name = ast::Name { text: action.to_string(), span };
         match Self::ty_of(&target).taken() {
             Ty::Object(object, type_args) => self.object_method(target, object, type_args, &name, args, false, span),
@@ -2192,12 +2194,28 @@ impl Checker<'_, '_> {
         span: Span,
     ) -> Expr {
         let target = Self::consume(self.value(object, Expected::Free));
+        self.index_checked(target, object.span, index, fallback, expected, span)
+    }
+
+    /// The rest of [`Checker::index`] on its checked receiver, out of line: a
+    /// chain `x[0][0]…` recurses through the receiver, and this frame must not
+    /// ride along on every level.
+    #[inline(never)]
+    fn index_checked(
+        &mut self,
+        target: Expr,
+        object_span: Span,
+        index: &ast::Expr,
+        fallback: Option<super::variants::Fallback<'_>>,
+        expected: Expected<'_>,
+        span: Span,
+    ) -> Expr {
         let target_ty = Self::ty_of(&target).taken();
         let (key_type, element) = match &target_ty {
             Ty::Array(element) if **element != Ty::Never => (Ty::Int, (**element).clone()),
             Ty::Array(_) => {
                 self.error(
-                    object.span,
+                    object_span,
                     "An empty untyped array has no elements to index",
                 );
                 (Ty::Error, Ty::Error)
@@ -2211,7 +2229,7 @@ impl Checker<'_, '_> {
             }
             Ty::Map(key, value) => ((**key).clone(), (**value).clone()),
             Ty::Str => {
-                self.error(object.span, "Strings cannot be subscripted; use text.slice(a, b) or text.characters()."); // #1599
+                self.error(object_span, "Strings cannot be subscripted; use text.slice(a, b) or text.characters()."); // #1599
                 (Ty::Error, Ty::Error)
             }
             Ty::Error => (Ty::Error, Ty::Error),
@@ -2221,13 +2239,13 @@ impl Checker<'_, '_> {
             }
             other => {
                 let message = format!("Type {} cannot be indexed", self.type_name(other));
-                self.error(object.span, message);
+                self.error(object_span, message);
                 (Ty::Error, Ty::Error)
             }
         };
         // #1599: the receiver is evaluated before its index and exactly once.
         let (binding, target) = if crate::syntax::limits::has_last_index(index) {
-            let (binding, read) = self.selection_bind(target, object.span);
+            let (binding, read) = self.selection_bind(target, object_span);
             (Some(binding), read)
         } else { (None, target) };
         if binding.is_some() { self.index_receivers.push(target.clone()); }

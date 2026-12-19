@@ -4,6 +4,7 @@ import "collections/iteration" take Cursor, CursorItems, Iterating, IterationEnd
 import "collections/list" take List, EmptyList;
 import "collections/views" take Filtered;
 import "size" take Sizing;
+import "operators" take Membership;
 
 // Immutable sets with deterministic traversal order.
 //
@@ -42,8 +43,11 @@ import "size" take Sizing;
 // membership; the compiler checks that its T is a key type (#242). Native
 // opaque handles have no equality.
 //
-// Set is conceptually the conjunction of Iterating<T> and Sizing. Until role
-// composition exists, concrete sets explicitly implement all three roles.
+// Set is conceptually the conjunction of Iterating<T>, Sizing and
+// Membership<T>. Until role composition exists, concrete sets explicitly
+// implement all four roles, so `value in set` works on a concrete set or on
+// one held as Membership<T>; through a Set<T> reference, call
+// set.membership(value) (#1568).
 
 // Distinct values with a fixed walking order; adding or removing gives a new
 // set.
@@ -65,7 +69,7 @@ role Set<T> {
 //
 //     let seen = KeyedSet(values: ["b", "a", "b"]);   // traversal: "a", "b"
 //     seen.membership("a");                             // true
-object KeyedSet<T> does Set<T>, Iterating<T>, Sizing {
+object KeyedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     has entries is %T:bool;
 
     // The distinct values, kept as map keys in key order.
@@ -116,7 +120,7 @@ object KeyedSet<T> does Set<T>, Iterating<T>, Sizing {
 }
 
 // The distinct values in first-appearance order, for any value with equality.
-object OrderedSet<T> does Set<T>, Iterating<T>, Sizing {
+object OrderedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     has origin is Iterating<T>;
 
     // The distinct values of values.
@@ -162,7 +166,7 @@ object OrderedSet<T> does Set<T>, Iterating<T>, Sizing {
 }
 
 // The values of either set: left's first, then right's that left lacks.
-object Union<T> does Set<T>, Iterating<T>, Sizing {
+object Union<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     has left is Set<T>;
     has right is Set<T>;
 
@@ -204,7 +208,7 @@ object Union<T> does Set<T>, Iterating<T>, Sizing {
 }
 
 // The values both sets have, in left's order.
-object Intersection<T> does Set<T>, Iterating<T>, Sizing {
+object Intersection<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     has left is Set<T>;
     has right is Set<T>;
 
@@ -243,7 +247,7 @@ object Intersection<T> does Set<T>, Iterating<T>, Sizing {
 }
 
 // The values of left that right lacks, in left's order.
-object Difference<T> does Set<T>, Iterating<T>, Sizing {
+object Difference<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     has left is Set<T>;
     has right is Set<T>;
 
@@ -282,7 +286,7 @@ object Difference<T> does Set<T>, Iterating<T>, Sizing {
 }
 
 // The values exactly one of the sets has: left's, then right's.
-object SymmetricDifference<T> does Set<T>, Iterating<T>, Sizing {
+object SymmetricDifference<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     has left is Set<T>;
     has right is Set<T>;
 
@@ -327,7 +331,7 @@ object SymmetricDifference<T> does Set<T>, Iterating<T>, Sizing {
 }
 
 // A set with one more value, as Set.addition() gives it.
-object SetWith<T> does Set<T>, Iterating<T>, Sizing {
+object SetWith<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     has origin is Set<T>;
     has value is T;
 
@@ -374,7 +378,7 @@ object SetWith<T> does Set<T>, Iterating<T>, Sizing {
 }
 
 // A set with one value less, as Set.difference() gives it.
-object SetWithout<T> does Set<T>, Iterating<T>, Sizing {
+object SetWithout<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     has origin is Set<T>;
     has value is T;
 

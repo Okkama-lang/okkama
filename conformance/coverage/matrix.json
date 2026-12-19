@@ -25164,7 +25164,7 @@
     "std/operators.ok"
    ],
    "status": "mandatory",
-   "title": "std operators public contract (Adding, Dividing, Multiplying, Negating, Remaindering, Subtracting)"
+   "title": "std operators public contract (Adding, Dividing, Membership, Multiplying, Negating, Remaindering, Subtracting)"
   },
   {
    "aspects": {
@@ -33468,6 +33468,75 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L02.membership.in"
+     ],
+     "mandatory_cases": [
+      "L02.membership.in"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L02.membership.in"
+     ],
+     "mandatory_cases": [
+      "L02.membership.in"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L02.membership.chain-rejected",
+      "L02.membership.no-role-rejected",
+      "L02.membership.range-type-rejected",
+      "L02.membership.set-reference-rejected",
+      "L02.membership.string-rejected"
+     ],
+     "mandatory_cases": [
+      "L02.membership.chain-rejected",
+      "L02.membership.no-role-rejected",
+      "L02.membership.range-type-rejected",
+      "L02.membership.set-reference-rejected",
+      "L02.membership.string-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L02.membership.chain-rejected.control",
+      "L02.membership.in",
+      "L02.membership.no-role-rejected.control",
+      "L02.membership.range-type-rejected.control",
+      "L02.membership.set-reference-rejected.control",
+      "L02.membership.string-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L02.membership.chain-rejected.control",
+      "L02.membership.in",
+      "L02.membership.no-role-rejected.control",
+      "L02.membership.range-type-rejected.control",
+      "L02.membership.set-reference-rejected.control",
+      "L02.membership.string-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "VAL.MEMBERSHIP",
+   "discrepancies": [],
+   "family": "Values and operators",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
+   ],
+   "status": "mandatory",
+   "title": "`v in c` is a bool: an array by ==, an int range by its bounds, a map by its keys, an object through Membership<T>; strings refused; no chaining"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L02.number.edges"
      ],
      "mandatory_cases": [
@@ -36557,5 +36626,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "2fb0eefb4290002846b057a65312cb8367809f52b5c8a5516ab3821ab3ea0355"
+ "suite_tree_sha256": "663edae3149b20d2d5a85506f7cffeb0cb1531011fe0c26ca93f5eaad9aee369"
 }

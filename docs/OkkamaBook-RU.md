@@ -1379,7 +1379,7 @@ else                   фолбэк (Maybe<T> else T, map[k] else v)
 ||                     булево «или»       (только операнды bool)
 &&                     булево «и»         (только операнды bool)
 <-                     потоковая запись
-==  !=                 равенство          (строго внутри категории)
+==  !=  in             равенство          (строго внутри категории), принадлежность (11.7)
 ..  ..=                конструирование диапазона
 <  <=  >  >=           числовой порядок   (только одна категория)
 |                      побитовое «или»
@@ -1609,6 +1609,68 @@ let result = values[/];
 `values.reduce(100) -> sum, value { sum + value; }` (глава 13).
 Форм `[+] values`, `values.reduce(0, +)` и начального значения внутри скобок
 нет. Операторы не становятся значениями действий.
+
+### 11.7 Принадлежность: `in`
+
+`value in collection` спрашивает коллекцию, есть ли в ней значение. Результат —
+`bool`.
+
+<!-- check: run output -->
+```typescript okkama
+module members v1.0.0;
+
+import "io/stdout" take Stdout;
+import "collections/set" take OrderedSet;
+import "operators" take Membership;
+
+object Weekend does Membership<int> {
+    Weekend();
+
+    membership(value is int) is bool {
+        value == 6 || value == 7;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let status = 204;
+    let methods = qw/GET HEAD OPTIONS/;
+    let ports = ["http": 80, "https": 443];
+    let tags = OrderedSet(["new", "sale"]);
+    out.writeln(status in 200..300, " ", 300 in 200..300, " ", 31 in 1..=31);
+    out.writeln("GET" in methods, " ", !("POST" in methods), " ", "ftp" in ports);
+    out.writeln("sale" in tags, " ", 6 in Weekend(), " ", status + 96 in [300, 301]);
+    0;
+}
+```
+
+```text
+true false true
+true true false
+true true true
+```
+
+- **Массив** отвечает через `==` с элементами, по обычным правилам равенства;
+  литерал массива справа берёт тип элемента от значения, так что подходит и `[]`.
+- **Диапазон целых** отвечает по границам, не обходя и не строя его: `a..b`
+  содержит `a <= v < b`, `a..=b` — `a <= v <= b`. Значение должно быть `int`.
+  Диапазон, сохранённый в переменной, работает так же.
+- **Словарь** отвечает за свои ключи.
+- **Объект** отвечает, если делает `Membership<T>` из `operators`: `v in c` —
+  это `c.membership(v)`, единственный оператор, который спрашивает правый
+  операнд. Значение должно иметь ровно тип `T`; ничего не преобразуется.
+  Наборы из `collections/set` эту роль делают. Ссылка, хранимая как роль
+  `Set<T>`, — нет, потому что `Set<T>` не включает `Membership<T>`: пишите
+  `set.membership(v)` или храните набор как `Membership<T>`.
+- **Строка** — не коллекция своих частей: `"ell" in text` — ошибка с
+  подсказкой `text.contains("ell")`. Возможность обойти значение тоже не делает
+  его отвечающим на `in`.
+
+Оба операнда вычисляются один раз, слева направо, а элементы литерала массива —
+по порядку. У `in` приоритет `==`: диапазоны, сравнения и арифметика связывают
+сильнее, `&&` и `||` — слабее. Он не сцепляется: `a in b in c`, `a == b in c` и
+`a in b == c` — синтаксические ошибки, показывающие, где нужны скобки. `not in`
+нет; пишется `!(value in allowed)`. В остальных местах `in` — обычное имя.
 
 ## Глава 12. Инструкции и поток управления
 
@@ -4039,6 +4101,7 @@ Generic `T`, выведенный из ограниченной ссылки, с
 | `Dividing<T, R>` | `divided(other is T) is R` | `a / b` |
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
+| `Membership<T>` | `membership(value is T) is bool` | `v in c` (asks `c`, 11.7) |
 
 <!-- check: mixed -->
 ```typescript okkama

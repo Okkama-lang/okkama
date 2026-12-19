@@ -70,6 +70,12 @@ pub enum ExprKind {
         subject: Box<Expr>,
         literal: Box<RegexLiteral>,
     },
+    /// `value in collection` (#1568): whether the collection holds the value; `in` is contextual.
+    Membership {
+        op_span: Span,
+        value: Box<Expr>,
+        collection: Box<Expr>,
+    },
     /// `sink <- source`
     StreamWrite {
         op_span: Span,
@@ -410,6 +416,11 @@ impl ExprKind {
             | ExprKind::StreamWrite {
                 sink: left,
                 source: right,
+                ..
+            }
+            | ExprKind::Membership {
+                value: left,
+                collection: right,
                 ..
             }
             | ExprKind::Range {

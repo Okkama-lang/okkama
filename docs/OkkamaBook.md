@@ -1330,7 +1330,7 @@ else                   optional fallback (Maybe<T> else T, map[k] else v)
 ||                     boolean or        (bool operands only)
 &&                     boolean and       (bool operands only)
 <-                     stream write
-==  !=                 equality          (strict same-category)
+==  !=  in             equality          (strict same-category), membership (11.7)
 ..  ..=                range construction
 <  <=  >  >=           numeric ordering  (same category only)
 |                      bitwise or
@@ -1555,6 +1555,70 @@ shifts are not allowed as standalone operators in brackets. A seed still
 uses `values.reduce(100) -> sum, value { sum + value; }` (Chapter 13);
 `[+] values`, `values.reduce(0, +)` and seeds inside brackets are not forms
 of this notation. Operators do not become action values.
+
+### 11.7 Membership: `in`
+
+`value in collection` asks the collection whether it holds the value. The
+result is a `bool`.
+
+<!-- check: run output -->
+```typescript okkama
+module members v1.0.0;
+
+import "io/stdout" take Stdout;
+import "collections/set" take OrderedSet;
+import "operators" take Membership;
+
+object Weekend does Membership<int> {
+    Weekend();
+
+    membership(value is int) is bool {
+        value == 6 || value == 7;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let status = 204;
+    let methods = qw/GET HEAD OPTIONS/;
+    let ports = ["http": 80, "https": 443];
+    let tags = OrderedSet(["new", "sale"]);
+    out.writeln(status in 200..300, " ", 300 in 200..300, " ", 31 in 1..=31);
+    out.writeln("GET" in methods, " ", !("POST" in methods), " ", "ftp" in ports);
+    out.writeln("sale" in tags, " ", 6 in Weekend(), " ", status + 96 in [300, 301]);
+    0;
+}
+```
+
+```text
+true false true
+true true false
+true true true
+```
+
+- An **array** answers with `==` against its elements, under the usual
+  equality rules; an array literal on the right takes its element type from
+  the value, so `[]` works too.
+- An **integer range** answers from its bounds, without walking or building
+  it: `a..b` holds `a <= v < b`, `a..=b` holds `a <= v <= b`. The value must
+  be an `int`. A range value in a variable works the same way.
+- A **map** answers for its keys.
+- An **object** answers when it does `Membership<T>` from `operators`:
+  `v in c` is `c.membership(v)`, the one operator that asks its right operand.
+  The value must have exactly the type `T`; nothing is converted. The sets of
+  `collections/set` do it. A reference held as the role `Set<T>` does not,
+  since `Set<T>` does not include `Membership<T>`: write `set.membership(v)` or
+  hold it as `Membership<T>`.
+- A **string** is not a collection of its parts: `"ell" in text` is an error
+  that points to `text.contains("ell")`. Being iterable does not make a value
+  answer `in` either.
+
+Both operands are evaluated once, left to right, and the elements of an array
+literal in their order. `in` has the precedence of `==`: ranges, comparisons
+and arithmetic bind tighter, `&&` and `||` looser. It does not chain:
+`a in b in c`, `a == b in c` and `a in b == c` are syntax errors that show
+where the parentheses go. There is no `not in`; write `!(value in allowed)`.
+`in` is an ordinary name everywhere else.
 
 ## Chapter 12. Statements and Control Flow
 
@@ -3875,6 +3939,7 @@ second the result:
 | `Dividing<T, R>` | `divided(other is T) is R` | `a / b` |
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
+| `Membership<T>` | `membership(value is T) is bool` | `v in c` (asks `c`, 11.7) |
 
 <!-- check: mixed -->
 ```typescript okkama

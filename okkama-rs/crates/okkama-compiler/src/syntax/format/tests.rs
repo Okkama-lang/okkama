@@ -905,3 +905,13 @@ fn array_patterns_round_trip() {
     assert!(text.contains("[head..., 0]"));
     assert!(text.contains("[_, _...]"));
 }
+
+
+/// #1568: grouping around membership survives formatting and reparsing.
+#[test]
+fn membership_round_trip() {
+    let formatted = fmt("module app; main() is int { let x=a   in   b; let y=!(a in b); let z=(a in b)==c; 0; }");
+    for line in ["let x = a in b;", "let y = !(a in b);", "let z = (a in b) == c;"] {
+        assert!(formatted.contains(line), "{formatted}");
+    }
+}

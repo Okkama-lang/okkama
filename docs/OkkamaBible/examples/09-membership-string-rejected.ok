@@ -1,0 +1,7 @@
+module bible/membership_string v1.0.0;
+
+main() is int {
+    let text = "hello";
+    let found = "ell" in text;
+    0;
+}

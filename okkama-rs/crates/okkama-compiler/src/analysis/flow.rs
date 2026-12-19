@@ -958,220 +958,13 @@ impl<'r> Flow<'r, '_> {
                 None
             }
             ExprKind::Block(block) => self.block(block, want, state),
-            ExprKind::If {
-                condition,
-                then_block,
-                else_block,
-            } => {
-                self.expr(condition, true, state)?;
-                match (literal(condition), else_block) {
-                    (Some(true), _) => return self.block(then_block, want, state),
-                    (Some(false), Some(block)) => return self.block(block, want, state),
-                    (Some(false), None) => return Some(Obligations::new()),
-                    _ => {}
-                }
-                let mut arms = Vec::new();
-                let mut carried = Vec::new();
-                let mut then_state = state.clone();
-                if let Some(value) = self.block(then_block, want, &mut then_state) {
-                    carried.push(value);
-                    arms.push(then_state);
-                }
-                let mut else_state = state.clone();
-                match else_block {
-                    Some(block) => {
-                        if let Some(value) = self.block(block, want, &mut else_state) {
-                            carried.push(value);
-                            arms.push(else_state);
-                        }
-                    }
-                    None => {
-                        carried.push(Obligations::new());
-                        arms.push(else_state);
-                    }
-                }
-                let (joined, values) = State::merged(arms, carried)?;
-                *state = joined;
-                Some(values)
-            }
-            ExprKind::Match(body) => {
-                let _ = self.expr(&body.subject, true, state)?;
-                let mut arms = Vec::new();
-                let mut carried = Vec::new();
-                for arm in &body.arms {
-                    let mut case = state.clone();
-                    if self.values(arm.values(), &mut case).is_none() {
-                        continue;
-                    }
-                    // The guard runs after the patterns, before the body (#1242).
-                    if let Some(guard) = &arm.guard
-                        && self.block(guard, true, &mut case).is_none()
-                    {
-                        continue;
-                    }
-                    if let Some(value) = self.block(&arm.body, want, &mut case) {
-                        carried.push(value);
-                        arms.push(case);
-                    }
-                }
-                match &body.else_block {
-                    Some(block) => {
-                        let mut other = state.clone();
-                        if let Some(value) = self.block(block, want, &mut other) {
-                            carried.push(value);
-                            arms.push(other);
-                        }
-                    }
-                    None if !body.exhaustive => {
-                        carried.push(Obligations::new());
-                        arms.push(state.clone());
-                    }
-                    None => {}
-                }
-                let (joined, values) = State::merged(arms, carried)?;
-                *state = joined;
-                Some(values)
-            }
-            ExprKind::Try(body) => {
-                // Каждый catch — из состояния входа в `try`, без тех его
-                // обязательств, что погашены в каждой точке тела, где оно может
-                // отказать (#1215): `await` гасит Future и тогда, когда отказывает.
-                let entry = state.clone();
-                let mut arms = Vec::new();
-                let mut carried = Vec::new();
-                let mut main = entry.clone();
-                self.failing.push(Failing {
-                    entry: entry.pending.clone(),
-                    pending: Obligations::new(),
-                    other: Obligations::new(),
-                    seen: false,
-                });
-                let finished = self.block(&body.body, want, &mut main);
-                let failing = self.failing.pop().expect("pushed above");
-                if let Some(value) = finished {
-                    carried.push(value);
-                    arms.push(main);
-                }
-                let mut caught = entry;
-                if failing.seen {
-                    caught.pending.retain(|ob| failing.pending.contains(ob));
-                }
-                for catch in &body.catches {
-                    let mut handler = caught.clone();
-                    self.scopes.push(vec![catch.local]);
-                    self.defers.push(Vec::new());
-                    let result = self.block(&catch.body, want, &mut handler);
-                    self.scopes.pop();
-                    self.defers.pop();
-                    if let Some(value) = result {
-                        carried.push(value);
-                        arms.push(handler);
-                    }
-                }
-                let (joined, values) = State::merged(arms, carried)?;
-                *state = joined;
-                Some(values)
-            }
-            ExprKind::Loop(block) => {
-                let entry = state.clone();
-                self.loops.push(LoopFrame {
-                    depth: self.scopes.len(),
-                    exits: Vec::new(),
-                    continues: Vec::new(),
-                });
-                let mut body_state = entry;
-                let _ = self.block(block, false, &mut body_state);
-                let frame = self.loops.pop().expect("pushed above");
-                // Выход — только по `last`.
-                *state = State::join(frame.exits)?;
-                Some(Obligations::new())
-            }
-            ExprKind::For {
-                source,
-                binding,
-                body,
-            } => {
-                self.source(source, state)?;
-                let entry = state.clone();
-                self.loops.push(LoopFrame {
-                    depth: self.scopes.len(),
-                    exits: Vec::new(),
-                    continues: Vec::new(),
-                });
-                self.check_loop_fields(&entry, body, expr.span);
-                let mut body_state = entry.clone();
-                self.scopes.push(vec![*binding]);
-                self.defers.push(Vec::new());
-                let end = self.block(body, want, &mut body_state);
-                self.scopes.pop();
-                self.defers.pop();
-                let frame = self.loops.pop().expect("pushed above");
-                // Тело может не выполниться ни разу: вход — тоже выход.
-                let mut arms = vec![entry];
-                if end.is_some() {
-                    arms.push(body_state);
-                }
-                arms.extend(frame.exits);
-                arms.extend(frame.continues);
-                *state = State::join(arms).expect("the entry path is live");
-                Some(Obligations::new())
-            }
-            ExprKind::Functional(functional) => {
-                self.source(&functional.source, state)?;
-                if let Some(initial) = &functional.initial {
-                    self.expr(initial, true, state)?;
-                }
-                let entry = state.clone();
-                let mut body_state = entry.clone();
-                self.scopes.push(functional.bindings.clone());
-                self.defers.push(Vec::new());
-                let end = self.block(&functional.body, true, &mut body_state);
-                if let Some(value) = &end {
-                    // Значение блока уходит в результат операции: потреблено.
-                    for ob in value {
-                        self.discharge(&mut body_state, *ob);
-                    }
-                }
-                self.scopes.pop();
-                self.defers.pop();
-                let mut arms = vec![entry];
-                if end.is_some() {
-                    arms.push(body_state);
-                }
-                *state = State::join(arms).expect("the entry path is live");
-                none()
-            }
-            ExprKind::Call { callee, args, order } => {
-                match callee {
-                    Callee::Method { receiver, .. } | Callee::Role { receiver, .. } => {
-                        self.expr(receiver, true, state)?;
-                    }
-                    Callee::Builtin { receiver, op } => {
-                        let held = self.expr(receiver, true, state)?;
-                        if successor_future(receiver.ty.as_ref()) {
-                            if *op == Builtin::FutureCancel {
-                                // Явная отмена — решение о переходе: гасит (#754).
-                                for ob in &held {
-                                    self.discharge(state, *ob);
-                                }
-                            } else {
-                                // `done()`/`cancelled()` только читают: временный
-                                // `Future<^C>` здесь теряется (#754).
-                                self.discard(state, &held, receiver.span);
-                            }
-                        }
-                    }
-                    Callee::Ctor { .. }
-                    | Callee::Native(_)
-                    | Callee::Test(_) => {}
-                }
-                // In the order they run: named ones as written (#1434).
-                self.transfers(
-                    crate::analysis::thir::evaluation_order(args, order.as_deref()).map(|(_, arg)| arg),
-                    state,
-                )?;
-                none()
-            }
+            ExprKind::If { .. } => self.flow_if(expr, want, state),
+            ExprKind::Match(_) => self.flow_match(expr, want, state),
+            ExprKind::Try(_) => self.flow_try(expr, want, state),
+            ExprKind::Loop(_) => self.flow_loop(expr, state),
+            ExprKind::For { .. } => self.flow_for(expr, want, state),
+            ExprKind::Functional(_) => self.flow_functional(expr, state),
+            ExprKind::Call { .. } => self.flow_call(expr, state),
             ExprKind::CallValue { callee, args } => {
                 let carried = self.expr(callee, true, state)?;
                 self.transfers(args, state)?;
@@ -1198,27 +991,7 @@ impl<'r> Flow<'r, '_> {
                 self.expr(end, true, state)?;
                 none()
             }
-            ExprKind::Index {
-                object,
-                index,
-                fallback,
-            } => {
-                self.expr(object, true, state)?;
-                self.expr(index, true, state)?;
-                match fallback {
-                    Some(fallback) => {
-                        let mut missing = state.clone();
-                        let value = self.expr(fallback, true, &mut missing);
-                        let mut arms = vec![state.clone()];
-                        if value.is_some() {
-                            arms.push(missing);
-                        }
-                        *state = State::join(arms).expect("the found path is live");
-                        Some(value.unwrap_or_default())
-                    }
-                    None => none(),
-                }
-            }
+            ExprKind::Index { .. } => self.flow_index(expr, state),
             ExprKind::ArrayCast { parts, .. } => {
                 for part in parts {
                     let (CastPart::One(value) | CastPart::Spread(value)) = part;
@@ -1228,6 +1001,10 @@ impl<'r> Flow<'r, '_> {
             }
             ExprKind::Unpack(value) => {
                 self.expr(value, true, state)?;
+                none()
+            }
+            ExprKind::RangeBound { range, .. } => {
+                self.expr(range, true, state)?;
                 none()
             }
             // Задача несёт обязательство `Future<^C>`, который она исполняет
@@ -1284,6 +1061,261 @@ impl<'r> Flow<'r, '_> {
                 self.expr(cap, true, state)?;
                 none()
             }
+        }
+    }
+
+    /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
+    #[inline(never)]
+    fn flow_if(&mut self, expr: &'r Expr, want: bool, state: &mut State) -> Option<Obligations> {
+        let ExprKind::If { condition, then_block, else_block, } = &expr.kind else { unreachable!("flow_if") };
+        self.expr(condition, true, state)?;
+        match (literal(condition), else_block) {
+            (Some(true), _) => return self.block(then_block, want, state),
+            (Some(false), Some(block)) => return self.block(block, want, state),
+            (Some(false), None) => return Some(Obligations::new()),
+            _ => {}
+        }
+        let mut arms = Vec::new();
+        let mut carried = Vec::new();
+        let mut then_state = state.clone();
+        if let Some(value) = self.block(then_block, want, &mut then_state) {
+            carried.push(value);
+            arms.push(then_state);
+        }
+        let mut else_state = state.clone();
+        match else_block {
+            Some(block) => {
+                if let Some(value) = self.block(block, want, &mut else_state) {
+                    carried.push(value);
+                    arms.push(else_state);
+                }
+            }
+            None => {
+                carried.push(Obligations::new());
+                arms.push(else_state);
+            }
+        }
+        let (joined, values) = State::merged(arms, carried)?;
+        *state = joined;
+        Some(values)
+    }
+
+    /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
+    #[inline(never)]
+    fn flow_match(&mut self, expr: &'r Expr, want: bool, state: &mut State) -> Option<Obligations> {
+        let ExprKind::Match(body) = &expr.kind else { unreachable!("flow_match") };
+        let _ = self.expr(&body.subject, true, state)?;
+        let mut arms = Vec::new();
+        let mut carried = Vec::new();
+        for arm in &body.arms {
+            let mut case = state.clone();
+            if self.values(arm.values(), &mut case).is_none() {
+                continue;
+            }
+            // The guard runs after the patterns, before the body (#1242).
+            if let Some(guard) = &arm.guard
+                && self.block(guard, true, &mut case).is_none()
+            {
+                continue;
+            }
+            if let Some(value) = self.block(&arm.body, want, &mut case) {
+                carried.push(value);
+                arms.push(case);
+            }
+        }
+        match &body.else_block {
+            Some(block) => {
+                let mut other = state.clone();
+                if let Some(value) = self.block(block, want, &mut other) {
+                    carried.push(value);
+                    arms.push(other);
+                }
+            }
+            None if !body.exhaustive => {
+                carried.push(Obligations::new());
+                arms.push(state.clone());
+            }
+            None => {}
+        }
+        let (joined, values) = State::merged(arms, carried)?;
+        *state = joined;
+        Some(values)
+    }
+
+    /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
+    #[inline(never)]
+    fn flow_try(&mut self, expr: &'r Expr, want: bool, state: &mut State) -> Option<Obligations> {
+        let ExprKind::Try(body) = &expr.kind else { unreachable!("flow_try") };
+        // Каждый catch — из состояния входа в `try`, без тех его
+        // обязательств, что погашены в каждой точке тела, где оно может
+        // отказать (#1215): `await` гасит Future и тогда, когда отказывает.
+        let entry = state.clone();
+        let mut arms = Vec::new();
+        let mut carried = Vec::new();
+        let mut main = entry.clone();
+        self.failing.push(Failing {
+            entry: entry.pending.clone(),
+            pending: Obligations::new(),
+            other: Obligations::new(),
+            seen: false,
+        });
+        let finished = self.block(&body.body, want, &mut main);
+        let failing = self.failing.pop().expect("pushed above");
+        if let Some(value) = finished {
+            carried.push(value);
+            arms.push(main);
+        }
+        let mut caught = entry;
+        if failing.seen {
+            caught.pending.retain(|ob| failing.pending.contains(ob));
+        }
+        for catch in &body.catches {
+            let mut handler = caught.clone();
+            self.scopes.push(vec![catch.local]);
+            self.defers.push(Vec::new());
+            let result = self.block(&catch.body, want, &mut handler);
+            self.scopes.pop();
+            self.defers.pop();
+            if let Some(value) = result {
+                carried.push(value);
+                arms.push(handler);
+            }
+        }
+        let (joined, values) = State::merged(arms, carried)?;
+        *state = joined;
+        Some(values)
+    }
+
+    /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
+    #[inline(never)]
+    fn flow_loop(&mut self, expr: &'r Expr, state: &mut State) -> Option<Obligations> {
+        let ExprKind::Loop(block) = &expr.kind else { unreachable!("flow_loop") };
+        let entry = state.clone();
+        self.loops.push(LoopFrame {
+            depth: self.scopes.len(),
+            exits: Vec::new(),
+            continues: Vec::new(),
+        });
+        let mut body_state = entry;
+        let _ = self.block(block, false, &mut body_state);
+        let frame = self.loops.pop().expect("pushed above");
+        // Выход — только по `last`.
+        *state = State::join(frame.exits)?;
+        Some(Obligations::new())
+    }
+
+    /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
+    #[inline(never)]
+    fn flow_for(&mut self, expr: &'r Expr, want: bool, state: &mut State) -> Option<Obligations> {
+        let ExprKind::For { source, binding, body, } = &expr.kind else { unreachable!("flow_for") };
+        self.source(source, state)?;
+        let entry = state.clone();
+        self.loops.push(LoopFrame {
+            depth: self.scopes.len(),
+            exits: Vec::new(),
+            continues: Vec::new(),
+        });
+        self.check_loop_fields(&entry, body, expr.span);
+        let mut body_state = entry.clone();
+        self.scopes.push(vec![*binding]);
+        self.defers.push(Vec::new());
+        let end = self.block(body, want, &mut body_state);
+        self.scopes.pop();
+        self.defers.pop();
+        let frame = self.loops.pop().expect("pushed above");
+        // Тело может не выполниться ни разу: вход — тоже выход.
+        let mut arms = vec![entry];
+        if end.is_some() {
+            arms.push(body_state);
+        }
+        arms.extend(frame.exits);
+        arms.extend(frame.continues);
+        *state = State::join(arms).expect("the entry path is live");
+        Some(Obligations::new())
+    }
+
+    /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
+    #[inline(never)]
+    fn flow_functional(&mut self, expr: &'r Expr, state: &mut State) -> Option<Obligations> {
+        let ExprKind::Functional(functional) = &expr.kind else { unreachable!("flow_functional") };
+        self.source(&functional.source, state)?;
+        if let Some(initial) = &functional.initial {
+            self.expr(initial, true, state)?;
+        }
+        let entry = state.clone();
+        let mut body_state = entry.clone();
+        self.scopes.push(functional.bindings.clone());
+        self.defers.push(Vec::new());
+        let end = self.block(&functional.body, true, &mut body_state);
+        if let Some(value) = &end {
+            // Значение блока уходит в результат операции: потреблено.
+            for ob in value {
+                self.discharge(&mut body_state, *ob);
+            }
+        }
+        self.scopes.pop();
+        self.defers.pop();
+        let mut arms = vec![entry];
+        if end.is_some() {
+            arms.push(body_state);
+        }
+        *state = State::join(arms).expect("the entry path is live");
+        Some(Obligations::new())
+    }
+
+    /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
+    #[inline(never)]
+    fn flow_call(&mut self, expr: &'r Expr, state: &mut State) -> Option<Obligations> {
+        let ExprKind::Call { callee, args, order } = &expr.kind else { unreachable!("flow_call") };
+        match callee {
+            Callee::Method { receiver, .. } | Callee::Role { receiver, .. } => {
+                self.expr(receiver, true, state)?;
+            }
+            Callee::Builtin { receiver, op } => {
+                let held = self.expr(receiver, true, state)?;
+                if successor_future(receiver.ty.as_ref()) {
+                    if *op == Builtin::FutureCancel {
+                        // Явная отмена — решение о переходе: гасит (#754).
+                        for ob in &held {
+                            self.discharge(state, *ob);
+                        }
+                    } else {
+                        // `done()`/`cancelled()` только читают: временный
+                        // `Future<^C>` здесь теряется (#754).
+                        self.discard(state, &held, receiver.span);
+                    }
+                }
+            }
+            Callee::Ctor { .. }
+            | Callee::Native(_)
+            | Callee::Test(_) => {}
+        }
+        // In the order they run: named ones as written (#1434).
+        self.transfers(
+            crate::analysis::thir::evaluation_order(args, order.as_deref()).map(|(_, arg)| arg),
+            state,
+        )?;
+        Some(Obligations::new())
+    }
+
+    /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
+    #[inline(never)]
+    fn flow_index(&mut self, expr: &'r Expr, state: &mut State) -> Option<Obligations> {
+        let ExprKind::Index { object, index, fallback, } = &expr.kind else { unreachable!("flow_index") };
+        self.expr(object, true, state)?;
+        self.expr(index, true, state)?;
+        match fallback {
+            Some(fallback) => {
+                let mut missing = state.clone();
+                let value = self.expr(fallback, true, &mut missing);
+                let mut arms = vec![state.clone()];
+                if value.is_some() {
+                    arms.push(missing);
+                }
+                *state = State::join(arms).expect("the found path is live");
+                Some(value.unwrap_or_default())
+            }
+            None => Some(Obligations::new()),
         }
     }
 

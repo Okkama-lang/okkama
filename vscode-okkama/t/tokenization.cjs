@@ -42,6 +42,13 @@ let checks = 0;
   check('async f(x is int) is Box<int> uses lease;', 0, 'uses', 'keyword.declaration.uses.okkama');
   check('async f(x is int) is Box<int>\n    uses lease;', 1, 'uses', 'keyword.declaration.uses.okkama');
   check('uses() is int { let uses = 1; uses; }', 0, 'uses', 'keyword.declaration.uses.okkama', true);
+  // #1568: membership is contextual.
+  for (const source of ['let found = value in items;', 'value in (items)', 'value in[1, 2]', 'value in -1..5']) {
+    check(source, 0, 'in', 'keyword.operator.membership.okkama');
+  }
+  for (const source of ['let in = 3;', 'has in is int;', 'f(in is int)', 'x.in', 'in + 1', 'in (1)']) {
+    check(source, 0, 'in', 'keyword.operator.membership.okkama', true);
+  }
   check('let name = match p { case Maybe.some(v): v; case Maybe.none: "none"; };', 0, 'some', 'constant.other.enum.okkama');
   check('let name = p ?? 1;', 0, '??', 'invalid.illegal.removed-operator.okkama');
   check('let name = Presence<string>.none;', 0, 'none', 'invalid.illegal.reserved-word.okkama', true);

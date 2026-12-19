@@ -6306,7 +6306,7 @@ main() is int {
 | `\|\|` | логическое «или» |
 | `&&` | логическое «и» |
 | `<-` | запись в поток |
-| `==  !=` | равенство |
+| `==  !=  in` | равенство, принадлежность |
 | `..  ..=` | диапазон |
 | `<  <=  >  >=` | порядок |
 | `\|`  `^`  `&` | побитовые «или», «исключающее или», «и» (в этом порядке) |
@@ -6335,6 +6335,87 @@ main() is int {
 `a < b > c` — синтаксическая ошибка: такая запись ничего не говорит об `a` и
 `c`. `==` и `!=` не сцепляются, а скобки цепочку обрывают: `(a < b) < c`
 сравнивает `bool`, и это ошибка.
+
+`value in collection` спрашивает коллекцию, есть ли в ней значение, и даёт
+`bool`. Массив отвечает через `==` с элементами, диапазон целых — по границам,
+без обхода (`status in 200..300`, `day in 1..=31`), словарь — по ключам; объект
+отвечает, если делает `Membership<T>` (§14.7). Строка — не коллекция своих
+частей: `"ell" in text` — ошибка с подсказкой `text.contains("ell")`. Оба
+операнда вычисляются один раз, слева направо. `in` стоит на уровне `==`,
+поэтому диапазоны и арифметика связывают сильнее (`n + 1 in 0..10`), а `&&` —
+слабее. С собой и с `==`/`!=` он не сцепляется: `a in b in c` и `a == b in c` —
+синтаксические ошибки с просьбой поставить скобки. `not in` нет: пишется
+`!(method in allowed)`. Вне выражения `in` — обычное имя.
+
+```typescript okkama
+module bible/membership v1.0.0;
+
+// `in` asks the right operand: an array by ==, a range by its bounds,
+// a map by its keys, an object through Membership<T>.
+import "io/stdout" take Stdout;
+import "operators" take Membership;
+
+object Weekend does Membership<int> {
+    Weekend();
+
+    membership(value is int) is bool {
+        value == 6 || value == 7;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let status = 204;
+    let ports = ["http": 80, "https": 443];
+    out.writeln(status in 200..300, " ", 300 in 200..300, " ", 31 in 1..=31);
+    out.writeln("HEAD" in qw/GET HEAD/, " ", !("ftp" in ports), " ", 6 in Weekend());
+    out.writeln(status + 96 in [300, 301] && status in 0..1000);
+    0;
+}
+```
+
+Вывод:
+
+```text
+true false true
+true true true
+true
+```
+
+```typescript okkama
+module bible/membership_chain v1.0.0;
+
+main() is int {
+    let flags = [true];
+    let ok = 1 in [1, 2] in flags;
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+09-membership-chain-rejected.ok:5:26: syntax error at "in": `in` does not chain: write (a in b) in c, or test each membership on its own.
+  |
+5 |     let ok = 1 in [1, 2] in flags;
+  |                          ^^
+```
+
+```typescript okkama
+module bible/membership_string v1.0.0;
+
+main() is int {
+    let text = "hello";
+    let found = "ell" in text;
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+09-membership-string-rejected.ok:5:26: semantic error: `in` does not look into a string; for a part of it, write text.contains(part)
+```
 
 Каждый оператор требует операндов нужной категории и ничего не преобразует:
 
@@ -13497,6 +13578,7 @@ soup: 0 -> 0
 | `Dividing<T, R>` | `divided(other is T) is R` | `a / b` |
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
+| `Membership<T>` | `membership(value is T) is bool` | `v in c` |
 
 ```typescript okkama
 module bible/operators v1.0.0;
@@ -13539,6 +13621,14 @@ ordered
 ```
 
 С объектом слева `a + b` означает `a.plus(b)` через объявленную роль. Правый операнд не получает неявного преобразования: у него уже должен быть тип, который называет роль, поэтому объект не оборачивается в операнд-роль, а значение не упаковывается в операнд `any` (#215). Упорядочивание использует `compare.Comparing<T>`: `a < b` означает `a.order(b) == Order.less`. `==` остаётся структурным (глава 12).
+
+`Membership<T>` — единственная роль, чей оператор спрашивает правый операнд:
+`v in c` значит `c.membership(v)` через роль, объявленную у `c`. Значение уже
+должно иметь ровно тип `T`. Наборы из `collections/set` делают
+`Membership<T>`; ссылка, хранимая как роль `Set<T>`, — нет, потому что `Set<T>`
+её не включает, поэтому `v in set` на такой ссылке — ошибка с подсказкой
+`set.membership(v)` или хранить набор как `Membership<T>`. Возможность обойти
+значение не делает его отвечающим на `in`.
 
 Роли номинальны, как и любые роли (§14.2). Действие с именем `plus` не даёт
 объекту `+`:
@@ -29216,7 +29306,7 @@ cannot be chained.»).
 | или | `\|\|` |
 | и | `&&` |
 | запись в поток | `<-` |
-| равенство | `==` `!=` |
+| равенство | `==` `!=` `in` |
 | диапазон | `..` `..=` (один на выражение) |
 | сравнение | `<` `<=` `>` `>=` |
 | побитовое или | `\|` |
@@ -29235,6 +29325,9 @@ cannot be chained.»).
   `a < b <= c` — это `a < b && b <= c`, где `b` вычисляется один раз. В цепочке
   стоят `<` и `<=` или `>` и `>=` («A chain of comparisons goes one way: < and
   <= together, or > and >=.»);
+- `in` не сцепляется ни с собой, ни с `==` и `!=` («`in` does not chain: write
+  (a in b) in c, or test each membership on its own.»); чтобы сравнить
+  принадлежность, её берут в скобки;
 - сравнения слабее побитовых операторов: `a & 3 == 1` — это `(a & 3) == 1`;
 - `1..n + 1` — это `1..(n + 1)`;
 - `await x + 1` — это `(await x) + 1`, а `!a.b()` — это `!(a.b())`;

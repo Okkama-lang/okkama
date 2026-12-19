@@ -341,10 +341,7 @@ object CsrfProtection does Surrounding {
     // Checks the token of POST, PUT, PATCH and DELETE requests.
     async around(request is WebRequest, inner is async (WebRequest) is Responding) is Responding {
         let method = request.method();
-        if method == Method.get
-            || method == Method.head
-            || method == Method.options
-            || method == Method.trace {
+        if method in [Method.get, Method.head, Method.options, Method.trace] {
             return await inner(request);
         }
         let found = await sessions.found(request);

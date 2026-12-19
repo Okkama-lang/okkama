@@ -198,4 +198,15 @@ ok(section_matches('operators', '$'), 'standalone dollar is an element');
 ok(!section_matches('invalidSyntax', '$'), 'standalone dollar is valid');
 ok(section_matches('invalidSyntax', '$name'), 'dollar-prefixed names stay invalid');
 
+# #1568: contextual membership leaves declarations and member names alone.
+my ($membership_rule) = grep { $_->{name} eq 'keyword.operator.membership.okkama' }
+    $repository->{operators}{patterns}->@*;
+my $membership_regex = qr/$membership_rule->{match}/;
+for my $expression ('value in items', 'value in (items)', 'value in[1, 2]', 'value in -1..5', 'value in in') {
+    ok($expression =~ $membership_regex, "membership expression is highlighted: $expression (#1568)");
+}
+for my $identifier ('in', 'let in = 3;', 'has in is int;', 'f(in is int)', 'x.in', 'in + 1', 'in (1)', 'inside') {
+    ok($identifier !~ $membership_regex, "ordinary identifier stays ordinary: $identifier (#1568)");
+}
+
 done_testing;
