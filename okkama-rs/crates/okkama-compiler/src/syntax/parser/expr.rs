@@ -548,7 +548,10 @@ impl Parser<'_> {
             return Err(self.error_at_span(start.to(token.span),
                 "The @ and collection operator must be adjacent: write `@+ numbers`, not `@ + numbers`."));
         }
-        let Some((_, Operator::Binary(op))) = binary_operator(token.kind) else { unreachable!() };
+        let Some((_, Operator::Binary(op))) = binary_operator(token.kind) else {
+            return Err(self.error_at_span(token.span,
+                &format!("Unsupported collection metaoperator `@{}`.", self.text_of(token.span))));
+        };
         if !matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply
             | BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::BitAnd
             | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Less

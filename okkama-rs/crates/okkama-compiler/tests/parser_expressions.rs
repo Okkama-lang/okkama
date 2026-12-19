@@ -968,6 +968,11 @@ fn reduce_prefix_syntax() {
         assert_rejects(&format!("module app v1.0.0; main() is int {{ xs[{op}]; 0; }}"),
             &format!("`{op}` is not a collection metaoperator. Collection metaoperators are written before the collection: `@+ numbers`."));
     }
+    // #1619: an operator token that is not a binary operator is refused, not a crash.
+    for op in ["<-", "..", "..=", "==", "&&", "<<"] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ @{op} [1, 2]; 0; }}"),
+            &format!("Unsupported collection metaoperator `@{op}`."));
+    }
 }
 
 // #1570: syntax alone does not decide whether a call is a collection operation.
