@@ -1,0 +1,62 @@
+module upload_protocol;
+import "io/stdout" take Stdout;
+
+enum Upload = (idle, receiving(bytes is int), complete(bytes is int), rejected);
+enum Input = (begin, chunk(size is int), finish, abort);
+object Protocol {
+    Protocol();
+    accept(state is Upload, input is Input) is Upload {
+        match input {
+            case .abort: Upload.rejected;
+            case .begin {
+                match state {
+                    case .idle: Upload.receiving(0);
+                    else { state; }
+                };
+            }
+            case .chunk(size) {
+                match state {
+                    case .receiving(bytes) if size in 1..=4: Upload.receiving(bytes + size);
+                    else { state; }
+                };
+            }
+            case .finish {
+                match state {
+                    case .receiving(bytes) if bytes > 0: Upload.complete(bytes);
+                    else { state; }
+                };
+            }
+        };
+    }
+    replay(inputs is @Input) is Upload {
+        inputs.reduce(Upload.idle) -> state, input { self.accept(state, input); };
+    }
+    text(state is Upload) is string {
+        match state {
+            case .idle: "idle";
+            case .receiving(bytes): "pending:" + bytes.string();
+            case .complete(bytes): "done:" + bytes.string();
+            case .rejected: "aborted";
+        };
+    }
+}
+main() is int {
+    let protocol = Protocol();
+    let out = Stdout();
+    let chunks = [Input.chunk(2),Input.chunk(4)];
+    let stream = [Input.begin,chunks...,Input.finish];
+    out.writeln(protocol.text(protocol.replay(stream)));
+    out.writeln(protocol.text(protocol.replay(stream[..3])));
+    out.writeln(protocol.text(protocol.replay(stream[1..])));
+    out.writeln(protocol.text(protocol.replay([])));
+    out.writeln(protocol.text(protocol.replay([Input.begin,Input.finish])));
+    out.writeln(protocol.text(protocol.replay([Input.begin,Input.chunk(0),Input.finish])));
+    out.writeln(protocol.text(protocol.replay([Input.begin,Input.chunk(5),Input.chunk(1),Input.finish])));
+    out.writeln(protocol.text(protocol.replay([stream...,Input.chunk(3)])));
+    out.writeln(protocol.text(protocol.replay([stream...,Input.abort])));
+    out.writeln(protocol.text(protocol.replay([Input.abort,Input.begin])));
+    out.writeln(protocol.text(protocol.replay([Input.begin,Input.chunk(1),Input.begin,Input.finish])));
+    // Boundary chunks are admitted; a chunk before begin is ignored.
+    out.writeln(protocol.text(protocol.replay([Input.chunk(4),Input.begin,Input.chunk(4),Input.finish])));
+    0;
+}

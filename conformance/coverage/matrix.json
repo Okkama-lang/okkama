@@ -1358,13 +1358,17 @@
       "L03.return.from-functional-block",
       "L05.batching.functional",
       "L05.iterable.functional",
-      "L05.reduce.accumulator-in-place"
+      "L05.reduce.accumulator-in-place",
+      "L12.cross.bank-ledger",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
       "L03.return.from-functional-block",
       "L05.batching.functional",
       "L05.iterable.functional",
-      "L05.reduce.accumulator-in-place"
+      "L05.reduce.accumulator-in-place",
+      "L12.cross.bank-ledger",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -1911,12 +1915,14 @@
      "cases": [
       "L05.array.no-push",
       "L05.collections.array-concat",
-      "L05.collections.array-difference"
+      "L05.collections.array-difference",
+      "L12.cross.grid-walk"
      ],
      "mandatory_cases": [
       "L05.array.no-push",
       "L05.collections.array-concat",
-      "L05.collections.array-difference"
+      "L05.collections.array-difference",
+      "L12.cross.grid-walk"
      ],
      "requirement": "required"
     },
@@ -2221,10 +2227,22 @@
     },
     "interaction": {
      "cases": [
-      "L05.array.selection"
+      "L05.array.selection",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
-      "L05.array.selection"
+      "L05.array.selection",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -2294,10 +2312,16 @@
     },
     "interaction": {
      "cases": [
-      "L05.collections.array-spread"
+      "L05.collections.array-spread",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
-      "L05.collections.array-spread"
+      "L05.collections.array-spread",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -2419,10 +2443,20 @@
     },
     "interaction": {
      "cases": [
-      "L05.collections.element-shorthand"
+      "L05.collections.element-shorthand",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser"
      ],
      "mandatory_cases": [
-      "L05.collections.element-shorthand"
+      "L05.collections.element-shorthand",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser"
      ],
      "requirement": "required"
     },
@@ -2902,11 +2936,19 @@
     "interaction": {
      "cases": [
       "L05.collections.postfix-operators",
-      "L05.collections.postfix-order"
+      "L05.collections.postfix-order",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser"
      ],
      "mandatory_cases": [
       "L05.collections.postfix-operators",
-      "L05.collections.postfix-order"
+      "L05.collections.postfix-order",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser"
      ],
      "requirement": "required"
     },
@@ -3220,10 +3262,12 @@
     },
     "interaction": {
      "cases": [
-      "L03.let.exit"
+      "L03.let.exit",
+      "L12.cross.http-router"
      ],
      "mandatory_cases": [
-      "L03.let.exit"
+      "L03.let.exit",
+      "L12.cross.http-router"
      ],
      "requirement": "required"
     },
@@ -3345,10 +3389,16 @@
     },
     "interaction": {
      "cases": [
-      "L03.match.constant-value-pattern"
+      "L03.match.constant-value-pattern",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
-      "L03.match.constant-value-pattern"
+      "L03.match.constant-value-pattern",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -3448,10 +3498,16 @@
     },
     "interaction": {
      "cases": [
-      "L03.match.array"
+      "L03.match.array",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.log-parser"
      ],
      "mandatory_cases": [
-      "L03.match.array"
+      "L03.match.array",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.log-parser"
      ],
      "requirement": "required"
     },
@@ -3521,10 +3577,12 @@
     },
     "interaction": {
      "cases": [
-      "L05.variants.nested-non-exhaustive"
+      "L05.variants.nested-non-exhaustive",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
-      "L05.variants.nested-non-exhaustive"
+      "L05.variants.nested-non-exhaustive",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -3579,10 +3637,14 @@
     },
     "interaction": {
      "cases": [
-      "L03.match.implied-case"
+      "L03.match.implied-case",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
-      "L03.match.implied-case"
+      "L03.match.implied-case",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -3725,10 +3787,12 @@
     },
     "interaction": {
      "cases": [
-      "L03.match.regex-case"
+      "L03.match.regex-case",
+      "L12.cross.log-parser"
      ],
      "mandatory_cases": [
-      "L03.match.regex-case"
+      "L03.match.regex-case",
+      "L12.cross.log-parser"
      ],
      "requirement": "required"
     },
@@ -4301,13 +4365,15 @@
       "L07.defer.loop-control-inside-defer",
       "L07.defer.on-throw",
       "L07.panic.terminates",
-      "L12.cancellation-runs-cleanup"
+      "L12.cancellation-runs-cleanup",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L07.defer.loop-control-inside-defer",
       "L07.defer.on-throw",
       "L07.panic.terminates",
-      "L12.cancellation-runs-cleanup"
+      "L12.cancellation-runs-cleanup",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -4407,11 +4473,13 @@
     "interaction": {
      "cases": [
       "L07.defer.before-destroy",
-      "L07.defer.unvisited-and-nested"
+      "L07.defer.unvisited-and-nested",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L07.defer.before-destroy",
-      "L07.defer.unvisited-and-nested"
+      "L07.defer.unvisited-and-nested",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -5236,14 +5304,16 @@
       "L03.stub.not-catchable",
       "L07.catch.non-matching-propagates",
       "L07.defer.on-throw",
-      "L07.panic.not-catchable"
+      "L07.panic.not-catchable",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L03.match.guards",
       "L03.stub.not-catchable",
       "L07.catch.non-matching-propagates",
       "L07.defer.on-throw",
-      "L07.panic.not-catchable"
+      "L07.panic.not-catchable",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -5362,12 +5432,14 @@
      "cases": [
       "L03.compare.chain-confirm",
       "L07.confirm.else-panic",
-      "L07.confirm.index-else-panic"
+      "L07.confirm.index-else-panic",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L03.compare.chain-confirm",
       "L07.confirm.else-panic",
-      "L07.confirm.index-else-panic"
+      "L07.confirm.index-else-panic",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -5777,8 +5849,12 @@
      "requirement": "required"
     },
     "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
+     "cases": [
+      "L12.cross.bank-ledger"
+     ],
+     "mandatory_cases": [
+      "L12.cross.bank-ledger"
+     ],
      "requirement": "n/a: a try inside loops and returns is ERR.CONTROL-NOT-CAUGHT"
     },
     "invalid": {
@@ -6159,11 +6235,13 @@
     "interaction": {
      "cases": [
       "L04.variadic-ctor.known-string-tail",
-      "L05.generic.role-evidence"
+      "L05.generic.role-evidence",
+      "L12.cross.inventory-roles"
      ],
      "mandatory_cases": [
       "L04.variadic-ctor.known-string-tail",
-      "L05.generic.role-evidence"
+      "L05.generic.role-evidence",
+      "L12.cross.inventory-roles"
      ],
      "requirement": "required"
     },
@@ -6288,8 +6366,12 @@
      "requirement": "required"
     },
     "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
+     "cases": [
+      "L12.cross.inventory-roles"
+     ],
+     "mandatory_cases": [
+      "L12.cross.inventory-roles"
+     ],
      "requirement": "n/a: generic roles with successors are X.GENERIC-ROLE-SUCCESSOR"
     },
     "invalid": {
@@ -9573,13 +9655,15 @@
       "L07.defer.before-destroy",
       "L07.destroy.branch-scope",
       "L07.regions.role-instances",
-      "L07.uncaught.cleanup-first"
+      "L07.uncaught.cleanup-first",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L07.defer.before-destroy",
       "L07.destroy.branch-scope",
       "L07.regions.role-instances",
-      "L07.uncaught.cleanup-first"
+      "L07.uncaught.cleanup-first",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -9636,7 +9720,8 @@
       "L07.ownership.shared-structure-returned",
       "L07.ownership.successor-independent",
       "L07.regions.role-instances",
-      "L07.traversal.escaping"
+      "L07.traversal.escaping",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L07.ownership.reduce-builder",
@@ -9645,7 +9730,8 @@
       "L07.ownership.shared-structure-returned",
       "L07.ownership.successor-independent",
       "L07.regions.role-instances",
-      "L07.traversal.escaping"
+      "L07.traversal.escaping",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -10852,10 +10938,12 @@
     },
     "interaction": {
      "cases": [
-      "L04.actions.uses-delegation"
+      "L04.actions.uses-delegation",
+      "L12.cross.inventory-roles"
      ],
      "mandatory_cases": [
-      "L04.actions.uses-delegation"
+      "L04.actions.uses-delegation",
+      "L12.cross.inventory-roles"
      ],
      "requirement": "required"
     },
@@ -11795,11 +11883,13 @@
     "interaction": {
      "cases": [
       "L04.roles.contextual-wrap",
-      "L08.role-shape.async-dispatch"
+      "L08.role-shape.async-dispatch",
+      "L12.cross.inventory-roles"
      ],
      "mandatory_cases": [
       "L04.roles.contextual-wrap",
-      "L08.role-shape.async-dispatch"
+      "L08.role-shape.async-dispatch",
+      "L12.cross.inventory-roles"
      ],
      "requirement": "required"
     },
@@ -31869,7 +31959,8 @@
       "L05.variants.nested-ownership",
       "L05.variants.ownership",
       "L05.variants.payload",
-      "L05.variants.search"
+      "L05.variants.search",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
       "L03.match.guards",
@@ -31879,7 +31970,8 @@
       "L05.variants.nested-ownership",
       "L05.variants.ownership",
       "L05.variants.payload",
-      "L05.variants.search"
+      "L05.variants.search",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -33107,13 +33199,17 @@
       "L02.eval-order.cast-operands",
       "L02.eval-order.named-arguments",
       "L03.args.named-order-written",
-      "L03.next-last.lazy-payload"
+      "L03.next-last.lazy-payload",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router"
      ],
      "mandatory_cases": [
       "L02.eval-order.cast-operands",
       "L02.eval-order.named-arguments",
       "L03.args.named-order-written",
-      "L03.next-last.lazy-payload"
+      "L03.next-last.lazy-payload",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router"
      ],
      "requirement": "required"
     },
@@ -33477,10 +33573,18 @@
     },
     "interaction": {
      "cases": [
-      "L02.membership.in"
+      "L02.membership.in",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
-      "L02.membership.in"
+      "L02.membership.in",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -36626,5 +36730,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "663edae3149b20d2d5a85506f7cffeb0cb1531011fe0c26ca93f5eaad9aee369"
+ "suite_tree_sha256": "56570afd11ff01f7077ecdd33dc7ea3207697b69136e04875fba72790bbc178d"
 }

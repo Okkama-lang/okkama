@@ -1,0 +1,73 @@
+module cross/p02_http_router;
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+object Router {
+    Router();
+    route(method is string, path is @string) is int {
+        match path {
+            case [] if method in qw/GET HEAD/: 200;
+            case ["users", id] if id =~ m/^[0-9]+$/ && method in qw/GET HEAD/: 210;
+            case ["users"] if method == "POST": 201;
+            case ["assets", rest...] if rest.size() > 0 && method in qw/GET HEAD/: 220 + rest.size();
+            case ["jobs", "batch"] if method in qw/POST PUT/: 202;
+            else { 404; }
+        };
+    }
+    serve(method is string, url is string) is int {
+        let parts = url.split("/").filter($ != "");
+        self.route(:method, path: parts);
+    }
+    family(status is int) is string {
+        match status { case 200..300: "ok"; case 400..500: "client"; else { "other"; } };
+    }
+}
+main() is int {
+    let t = Tap(40);
+    let router = Router();
+    let trace = Atomic("");
+    let codes = ["/", "/bad", "/users", "/jobs/batch"].map() -> url {
+        trace.replace(trace.value() + url + "|"); router.serve(if url == "/" { "GET"; } else { "POST"; }, url);
+    };
+    t = t.is(router.serve("GET", "/"), 200, "GET /");
+    t = t.is(router.serve("HEAD", "/"), 200, "HEAD /");
+    t = t.is(router.serve("POST", "/"), 404, "POST /");
+    t = t.is(router.serve("GET", "/users/0"), 210, "GET /users/0");
+    t = t.is(router.serve("HEAD", "/users/99"), 210, "HEAD /users/99");
+    t = t.is(router.serve("GET", "/users/-1"), 404, "GET /users/-1");
+    t = t.is(router.serve("GET", "/users/a"), 404, "GET /users/a");
+    t = t.is(router.serve("POST", "/users"), 201, "POST /users");
+    t = t.is(router.serve("GET", "/users"), 404, "GET /users");
+    t = t.is(router.serve("PUT", "/users"), 404, "PUT /users");
+    t = t.is(router.serve("POST", "/jobs/batch"), 202, "POST /jobs/batch");
+    t = t.is(router.serve("PUT", "/jobs/batch"), 202, "PUT /jobs/batch");
+    t = t.is(router.serve("GET", "/jobs/batch"), 404, "GET /jobs/batch");
+    t = t.is(router.serve("GET", "/assets/a"), 221, "GET /assets/a");
+    t = t.is(router.serve("HEAD", "/assets/a/b"), 222, "HEAD /assets/a/b");
+    t = t.is(router.serve("POST", "/assets/a"), 404, "POST /assets/a");
+    t = t.is(router.serve("GET", "/assets"), 404, "GET /assets");
+    t = t.is(router.serve("GET", "/missing"), 404, "GET /missing");
+    t = t.is(router.serve("get", "/"), 404, "get /");
+    t = t.is(router.serve("GET", ""), 200, "GET ");
+    t = t.is(router.serve("GET", "///users//1/"), 210, "GET ///users//1/");
+    t = t.is(router.serve("GET", "/users/1/extra"), 404, "GET /users/1/extra");
+    t = t.is(router.serve("HEAD", "/users"), 404, "HEAD /users");
+    t = t.is(router.serve("DELETE", "/users/1"), 404, "DELETE /users/1");
+    t = t.is(router.serve("GET", "/assets/a/b/c"), 223, "GET /assets/a/b/c");
+    t = t.is(router.serve("GET", "/jobs"), 404, "GET /jobs");
+    t = t.is(router.serve("POST", "/jobs/batch/x"), 404, "POST /jobs/batch/x");
+    t = t.is(router.serve("HEAD", "/assets/"), 404, "HEAD /assets/");
+    t = t.is(router.serve("GET", "/users/01"), 210, "GET /users/01");
+    t = t.is(router.serve("GET", "/users/1x"), 404, "GET /users/1x");
+    t = t.is(codes[+] else 0, 1007, "request batch total");
+    t = t.is(codes[<], false, "status sequence descends");
+    t = t.is(codes[0,#][+] else 0, 402, "first and final request");
+    t = t.is(codes.filter($ in 200..300).size(), 3, "successful requests");
+    t = t.is(codes.filter($ in 400..500).size(), 1, "client failures");
+    t = t.is(router.family(199), "other", "below success");
+    t = t.is(router.family(200), "ok", "success lower");
+    t = t.is(router.family(299), "ok", "success upper");
+    t = t.is(router.family(300), "other", "exclusive upper");
+    t = t.is(trace.value(), "/|/bad|/users|/jobs/batch|", "routing order");
+    t.done();
+}

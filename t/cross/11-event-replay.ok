@@ -1,0 +1,89 @@
+module cross/p11_event_replay;
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Event = (credit(id is int, amount is int), reverse(id is int), checkpoint);
+object Projection {
+    has active is %int:int = [:];
+    has seen is @int = [];
+    Projection();
+    applied(event is Event) is ^Projection {
+        match event {
+            case .credit(id, amount) if !(id in seen) {
+                ^active = active + [id: amount if amount > 0];
+                ^seen = [seen..., id];
+            }
+            case .credit(_, _) {}
+            case .reverse(id) { ^active = active + [id: 0]; }
+            case .checkpoint { ^active = [:]; }
+        }
+    }
+    balance() is int { active.values()[+] else 0; }
+    ids() is @int { seen; }
+}
+object Replay {
+    Replay();
+    replay(events is @Event) is Projection {
+        events.reduce(Projection()) -> view, event { view.applied(event); };
+    }
+    history(events is @Event) is @int {
+        let view = Projection();
+        let totals is Atomic<@int> = Atomic([]);
+        for events -> event {
+            view = view.applied(event);
+            totals.replace([totals.value()..., view.balance()]);
+        }
+        totals.value();
+    }
+    amount(text is string) is int {
+        match text { case m/^one$/: 1; case m/^two$/: 2; else { 0; } };
+    }
+}
+main() is int {
+    let t = Tap(40);
+    let replay = Replay();
+    let old = Projection();
+    let new_view = old.applied(Event.credit(1,3));
+    let totals = replay.history([Event.credit(1,3),Event.credit(2,4),Event.reverse(1),Event.checkpoint,Event.credit(3,8)]);
+    t = t.is(replay.replay([]).balance(), 0, "replayed balance []");
+    t = t.is(replay.replay([]).ids().size(), 0, "deduplication []");
+    t = t.is(replay.replay([Event.credit(1,3)]).balance(), 3, "replayed balance [Event.credit(1,3)]");
+    t = t.is(replay.replay([Event.credit(1,3)]).ids().size(), 1, "deduplication [Event.credit(1,3)]");
+    t = t.is(replay.replay([Event.credit(1,0)]).balance(), 0, "replayed balance [Event.credit(1,0)]");
+    t = t.is(replay.replay([Event.credit(1,0)]).ids().size(), 1, "deduplication [Event.credit(1,0)]");
+    t = t.is(replay.replay([Event.credit(1,-3)]).balance(), 0, "replayed balance [Event.credit(1,-3)]");
+    t = t.is(replay.replay([Event.credit(1,-3)]).ids().size(), 1, "deduplication [Event.credit(1,-3)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.credit(1,9)]).balance(), 3, "replayed balance [Event.credit(1,3),Event.credit(1,9)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.credit(1,9)]).ids().size(), 1, "deduplication [Event.credit(1,3),Event.credit(1,9)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.reverse(1)]).balance(), 0, "replayed balance [Event.credit(1,3),Event.reverse(1)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.reverse(1)]).ids().size(), 1, "deduplication [Event.credit(1,3),Event.reverse(1)]");
+    t = t.is(replay.replay([Event.reverse(1)]).balance(), 0, "replayed balance [Event.reverse(1)]");
+    t = t.is(replay.replay([Event.reverse(1)]).ids().size(), 0, "deduplication [Event.reverse(1)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.checkpoint]).balance(), 0, "replayed balance [Event.credit(1,3),Event.checkpoint]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.checkpoint]).ids().size(), 1, "deduplication [Event.credit(1,3),Event.checkpoint]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.checkpoint,Event.credit(1,9)]).balance(), 0, "replayed balance [Event.credit(1,3),Event.checkpoint,Event.credit(1,9)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.checkpoint,Event.credit(1,9)]).ids().size(), 1, "deduplication [Event.credit(1,3),Event.checkpoint,Event.credit(1,9)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.credit(2,4)]).balance(), 7, "replayed balance [Event.credit(1,3),Event.credit(2,4)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.credit(2,4)]).ids().size(), 2, "deduplication [Event.credit(1,3),Event.credit(2,4)]");
+    t = t.is(replay.replay([Event.credit(2,4),Event.reverse(1)]).balance(), 4, "replayed balance [Event.credit(2,4),Event.reverse(1)]");
+    t = t.is(replay.replay([Event.credit(2,4),Event.reverse(1)]).ids().size(), 1, "deduplication [Event.credit(2,4),Event.reverse(1)]");
+    t = t.is(replay.replay([Event.credit(1,0),Event.credit(1,9)]).balance(), 0, "replayed balance [Event.credit(1,0),Event.credit(1,9)]");
+    t = t.is(replay.replay([Event.credit(1,0),Event.credit(1,9)]).ids().size(), 1, "deduplication [Event.credit(1,0),Event.credit(1,9)]");
+    t = t.is(replay.replay([Event.checkpoint]).balance(), 0, "replayed balance [Event.checkpoint]");
+    t = t.is(replay.replay([Event.checkpoint]).ids().size(), 0, "deduplication [Event.checkpoint]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.reverse(1),Event.credit(2,8)]).balance(), 8, "replayed balance [Event.credit(1,3),Event.reverse(1),Event.credit(2,8)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.reverse(1),Event.credit(2,8)]).ids().size(), 2, "deduplication [Event.credit(1,3),Event.reverse(1),Event.credit(2,8)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.reverse(1),Event.reverse(1)]).balance(), 0, "replayed balance [Event.credit(1,3),Event.reverse(1),Event.reverse(1)]");
+    t = t.is(replay.replay([Event.credit(1,3),Event.reverse(1),Event.reverse(1)]).ids().size(), 1, "deduplication [Event.credit(1,3),Event.reverse(1),Event.reverse(1)]");
+    t = t.is(totals == [3,7,4,0,8], true, "all event positions");
+    t = t.is(totals[+] else 0, 22, "sum historical balances");
+    t = t.is(totals[1..4][+] else 0, 11, "checkpoint window");
+    t = t.is(totals[0,#][+] else 0, 11, "initial and final");
+    t = t.is(totals[<], false, "reversal lowers balance");
+    t = t.is(totals.filter($ > 0).size(), 4, "funded positions");
+    t = t.is(old.balance(), 0, "snapshot retained");
+    t = t.is(new_view.balance(), 3, "successor projection");
+    t = t.is(replay.amount("two"), 2, "named credit amount");
+    t = t.is(replay.amount("unknown"), 0, "unknown amount");
+    t.done();
+}

@@ -1,0 +1,81 @@
+module cross/p05_grid_walk;
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+object Terrain {
+    has rows is @@int;
+    Terrain(:rows);
+    cell(y, x is int) is int {
+        let row = rows[y] else return -1;
+        row[x] else -1;
+    }
+    edge(y is int) is @int {
+        let row = rows[y] else return [];
+        row[0, #] else [];
+    }
+    path(points is @@int) is @int {
+        points.map() -> point {
+            match point { case [y, x]: self.cell(:y, :x); else { -1; } };
+        };
+    }
+    traversable(points is @@int) is @int { self.path(points).filter($ in 0..10); }
+    cost(points is @@int) is int { self.traversable(points)[+] else 0; }
+}
+main() is int {
+    let t = Tap(44);
+    let matrix is @@int = [[1,2,3],[4],[],[5,6,7]];
+    let land = Terrain(rows: matrix);
+    let trace = Atomic("");
+    let source = () is @int { trace.replace(trace.value() + "row;"); matrix[0]; };
+    let coordinate = (index is int) is int { trace.replace(trace.value() + index.string() + ";"); index; };
+    let ordered = source()[coordinate(2), coordinate(0)];
+    let ordered_trace = trace.value();
+    trace.replace("");
+    let missed = source()[coordinate(4), coordinate(1)] else [99];
+    let sample = land.traversable([[0,0],[0,1],[0,2],[3,2]]);
+    t = t.is(land.cell(0, 0), 1, "cell 0,0");
+    t = t.is(land.cell(0, 2), 3, "cell 0,2");
+    t = t.is(land.cell(1, 0), 4, "cell 1,0");
+    t = t.is(land.cell(1, 1), -1, "cell 1,1");
+    t = t.is(land.cell(2, 0), -1, "cell 2,0");
+    t = t.is(land.cell(3, 0), 5, "cell 3,0");
+    t = t.is(land.cell(3, 2), 7, "cell 3,2");
+    t = t.is(land.cell(-1, 0), -1, "cell -1,0");
+    t = t.is(land.cell(4, 0), -1, "cell 4,0");
+    t = t.is(land.cell(0, -1), -1, "cell 0,-1");
+    t = t.is(land.cell(0, 3), -1, "cell 0,3");
+    t = t.is(land.cell(3, 3), -1, "cell 3,3");
+    t = t.is(land.path([]) == [], true, "walk []");
+    t = t.is(land.cost([]), 0, "cost []");
+    t = t.is(land.path([[0,0]]) == [1], true, "walk [[0,0]]");
+    t = t.is(land.cost([[0,0]]), 1, "cost [[0,0]]");
+    t = t.is(land.path([[1,1]]) == [-1], true, "walk [[1,1]]");
+    t = t.is(land.cost([[1,1]]), 0, "cost [[1,1]]");
+    t = t.is(land.path([[0,0],[0,2]]) == [1, 3], true, "walk [[0,0],[0,2]]");
+    t = t.is(land.cost([[0,0],[0,2]]), 4, "cost [[0,0],[0,2]]");
+    t = t.is(land.path([[3,2],[1,0]]) == [7, 4], true, "walk [[3,2],[1,0]]");
+    t = t.is(land.cost([[3,2],[1,0]]), 11, "cost [[3,2],[1,0]]");
+    t = t.is(land.path([[0],[0,1,2]]) == [-1, -1], true, "walk [[0],[0,1,2]]");
+    t = t.is(land.cost([[0],[0,1,2]]), 0, "cost [[0],[0,1,2]]");
+    t = t.is(land.path([[2,0],[9,0]]) == [-1, -1], true, "walk [[2,0],[9,0]]");
+    t = t.is(land.cost([[2,0],[9,0]]), 0, "cost [[2,0],[9,0]]");
+    t = t.is(land.path([[0,0],[0,0]]) == [1, 1], true, "walk [[0,0],[0,0]]");
+    t = t.is(land.cost([[0,0],[0,0]]), 2, "cost [[0,0],[0,0]]");
+    t = t.is(land.edge(0) == [1,3], true, "top edge");
+    t = t.is(land.edge(1) == [4,4], true, "singleton edge repeats");
+    t = t.is(land.edge(2).size(), 0, "empty row edge");
+    t = t.is(land.edge(4).size(), 0, "missing row edge");
+    t = t.is(sample[+ ] else 0, 13, "walk cost sum");
+    t = t.is(sample[<], true, "walk ascending");
+    t = t.is(sample[1..=#][+] else 0, 12, "walk tail cost");
+    t = t.is(matrix[#][#], 7, "nested last receiver");
+    t = t.is(matrix[3,0][0][#], 7, "row selection keeps rows");
+    t = t.is(sample[0,0,#][+] else 0, 9, "revisited start");
+    t = t.is(land.traversable([[1,1]]).size(), 0, "all impassable");
+    t = t.is(Terrain(rows: []).cost([[0,0]]), 0, "empty terrain");
+    t = t.is(ordered == [3,1], true, "written coordinate order");
+    t = t.is(ordered_trace, "row;2;0;", "row before coordinates once each");
+    t = t.is(missed[0], 99, "bad coordinate discards selection");
+    t = t.is(trace.value(), "row;4;", "bad first coordinate skips remaining work");
+    t.done();
+}

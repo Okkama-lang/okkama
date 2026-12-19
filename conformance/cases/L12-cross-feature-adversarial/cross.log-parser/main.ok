@@ -1,0 +1,60 @@
+module session_log;
+import "io/stdout" take Stdout;
+
+// A session opens on login and closes on logout; malformed lines are ignored.
+enum Mark = (login(user is string), logout(user is string), ignored);
+object Sessions {
+    Sessions();
+    decode(line is string) is Mark {
+        match line.split(":") {
+            case ["in", user] if user != "": Mark.login(user);
+            case ["out", user] if user != "": Mark.logout(user);
+            else { Mark.ignored; }
+        };
+    }
+    opened(lines is @string) is @string {
+        lines.reduce([]) -> active, line {
+            match self.decode(line) {
+                case .login(user) if !(user in active): [active..., user];
+                case .login(_): active;
+                case .logout(user): active.filter($ != user);
+                case .ignored: active;
+            };
+        };
+    }
+    classify(line is string) is string {
+        match line {
+            case m/^in:/: "arrival";
+            case m/^out:/: "departure";
+            else { "noise"; }
+        };
+    }
+    arrivals(lines is @string) is int {
+        lines.filter(self.classify($) == "arrival").size();
+    }
+}
+main() is int {
+    let sessions = Sessions();
+    let out = Stdout();
+    let prefix = ["in:ada", "in:bob", "in:ada", "noise"];
+    let suffix = ["out:ada", "in:cy", "out:nobody"];
+    let lines = [prefix..., suffix...];
+    let active = sessions.opened(lines);
+    out.writeln(active.join(","));
+    out.writeln(sessions.arrivals(lines));
+    out.writeln(sessions.opened(lines[..4]).join(","));
+    out.writeln(sessions.opened(lines[4..]).join(","));
+    out.writeln(sessions.opened([]).size());
+    out.writeln(sessions.opened(["in:"]).size());
+    out.writeln(sessions.opened(["out:ada"]).size());
+    out.writeln(sessions.opened(["in:ada"])[0]);
+    let selected = active[0,#];
+    out.writeln(selected.join("/"));
+    out.writeln(active.map($.length())[+] else 0);
+    out.writeln(sessions.classify("xin:ada"));
+    out.writeln(sessions.opened(["in:a", "out:a", "in:a"]).join(","));
+    // Duplicate arrivals have no effect; a logout removes only its user.
+    let after = sessions.opened([lines..., "out:bob"]);
+    out.writeln(after.join(","));
+    0;
+}

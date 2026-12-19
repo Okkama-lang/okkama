@@ -1,0 +1,106 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.cross.bank-ledger",
+  "title": "Settlement batch scopes receipts around typed failures",
+  "purpose": "Settlement batch scopes receipts around typed failures. Each printed observation follows the cited interaction rules.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "ERR.CONFIRM",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "ERR.CATCH",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "ERR.TRY-EXPR",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "DEFER.ORDER",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "DEFER.EXITS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "LIFE.DESTROY",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "LIFE.OWNERSHIP",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY-SELECTION",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.POSTFIX-OPERATORS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CALL.FUNCTIONAL-OPS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ELEMENT-SHORTHAND",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "5\npost2;defer2;close2;defer-1;close-1;negative;defer23;close23;limit;\n0\n0\n0\npost0;defer0;close0;\n20\npost20;defer20;close20;\n5\ndefer23;close23;limit;post2;defer2;close2;\nfalse\n2\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/10-failure.md",
+    "docs/OkkamaBible/chapters/en/11-resources.md",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Rewritten independently for #1616",
+    "expected_basis": "Successful settlements return amount; negative returns 0; over-limit returns excess (23-20=3). Block defers precede owned voucher destruction and both precede catch. Results [2,0,3] sum 5; reversed selected batch [3,2] also sums 5."
+  },
+  "status": "mandatory"
+}
