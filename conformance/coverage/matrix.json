@@ -3052,27 +3052,33 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L05.collections.postfix-operators",
-      "L05.collections.postfix-order"
+      "L05.collections.metaop-operators",
+      "L05.collections.metaop-order"
      ],
      "mandatory_cases": [
-      "L05.collections.postfix-operators",
-      "L05.collections.postfix-order"
+      "L05.collections.metaop-operators",
+      "L05.collections.metaop-order"
      ],
      "requirement": "required"
     },
     "interaction": {
      "cases": [
-      "L05.collections.postfix-operators",
-      "L05.collections.postfix-order",
+      "L05.collections.metaop-operators",
+      "L05.collections.metaop-order",
+      "L05.collections.metaop-postfix-rejected.control",
+      "L05.collections.metaop-syntax",
+      "L05.collections.metaop-whitespace-rejected.control",
       "L12.cross.bank-ledger",
       "L12.cross.grid-walk",
       "L12.cross.inventory-roles",
       "L12.cross.log-parser"
      ],
      "mandatory_cases": [
-      "L05.collections.postfix-operators",
-      "L05.collections.postfix-order",
+      "L05.collections.metaop-operators",
+      "L05.collections.metaop-order",
+      "L05.collections.metaop-postfix-rejected.control",
+      "L05.collections.metaop-syntax",
+      "L05.collections.metaop-whitespace-rejected.control",
       "L12.cross.bank-ledger",
       "L12.cross.grid-walk",
       "L12.cross.inventory-roles",
@@ -3082,48 +3088,52 @@
     },
     "invalid": {
      "cases": [
-      "L05.collections.postfix-division-rejected",
-      "L05.collections.postfix-map-rejected",
-      "L05.collections.postfix-nested-rejected",
-      "L05.collections.postfix-operator-rejected",
-      "L05.collections.postfix-ordering-rejected",
-      "L05.collections.postfix-string-rejected"
+      "L05.collections.metaop-division-rejected",
+      "L05.collections.metaop-map-rejected",
+      "L05.collections.metaop-nested-rejected",
+      "L05.collections.metaop-operator-rejected",
+      "L05.collections.metaop-ordering-rejected",
+      "L05.collections.metaop-postfix-rejected",
+      "L05.collections.metaop-string-rejected",
+      "L05.collections.metaop-whitespace-rejected"
      ],
      "mandatory_cases": [
-      "L05.collections.postfix-division-rejected",
-      "L05.collections.postfix-map-rejected",
-      "L05.collections.postfix-nested-rejected",
-      "L05.collections.postfix-operator-rejected",
-      "L05.collections.postfix-ordering-rejected",
-      "L05.collections.postfix-string-rejected"
+      "L05.collections.metaop-division-rejected",
+      "L05.collections.metaop-map-rejected",
+      "L05.collections.metaop-nested-rejected",
+      "L05.collections.metaop-operator-rejected",
+      "L05.collections.metaop-ordering-rejected",
+      "L05.collections.metaop-postfix-rejected",
+      "L05.collections.metaop-string-rejected",
+      "L05.collections.metaop-whitespace-rejected"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L05.collections.postfix-division-rejected.control",
-      "L05.collections.postfix-map-rejected.control",
-      "L05.collections.postfix-nested-rejected.control",
-      "L05.collections.postfix-operator-rejected.control",
-      "L05.collections.postfix-operators",
-      "L05.collections.postfix-order",
-      "L05.collections.postfix-ordering-rejected.control",
-      "L05.collections.postfix-string-rejected.control"
+      "L05.collections.metaop-division-rejected.control",
+      "L05.collections.metaop-map-rejected.control",
+      "L05.collections.metaop-nested-rejected.control",
+      "L05.collections.metaop-operator-rejected.control",
+      "L05.collections.metaop-operators",
+      "L05.collections.metaop-order",
+      "L05.collections.metaop-ordering-rejected.control",
+      "L05.collections.metaop-string-rejected.control"
      ],
      "mandatory_cases": [
-      "L05.collections.postfix-division-rejected.control",
-      "L05.collections.postfix-map-rejected.control",
-      "L05.collections.postfix-nested-rejected.control",
-      "L05.collections.postfix-operator-rejected.control",
-      "L05.collections.postfix-operators",
-      "L05.collections.postfix-order",
-      "L05.collections.postfix-ordering-rejected.control",
-      "L05.collections.postfix-string-rejected.control"
+      "L05.collections.metaop-division-rejected.control",
+      "L05.collections.metaop-map-rejected.control",
+      "L05.collections.metaop-nested-rejected.control",
+      "L05.collections.metaop-operator-rejected.control",
+      "L05.collections.metaop-operators",
+      "L05.collections.metaop-order",
+      "L05.collections.metaop-ordering-rejected.control",
+      "L05.collections.metaop-string-rejected.control"
      ],
      "requirement": "required"
     }
    },
-   "contract": "COLL.POSTFIX-OPERATORS",
+   "contract": "COLL.METAOPERATORS",
    "discrepancies": [],
    "family": "Types, generics and collections",
    "scope": "language",
@@ -3133,7 +3143,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
    ],
    "status": "mandatory",
-   "title": "Postfix [op] folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool"
+   "title": "Prefix @op folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool"
   },
   {
    "aspects": {
@@ -36979,5 +36989,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "1de5f9ebec0b9a98e99405aa87a3d52b58636838d19d507645e5368c6baf3720"
+ "suite_tree_sha256": "9b10af33858b992f5944b131e85d0175e919f8525ccd11807510de3d5822ce15"
 }

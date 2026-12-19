@@ -474,6 +474,9 @@ impl Parser<'_> {
         if self.case_patterns && matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEqual) {
             return self.open_below();
         }
+        if self.check(TokenKind::At) && binary_operator(self.nth(1).kind).is_some() {
+            return self.metaoperator();
+        }
         let op = match self.peek_kind() {
             TokenKind::Bang => Some(UnaryOp::Not),
             TokenKind::Minus => Some(UnaryOp::Negate),
@@ -534,6 +537,47 @@ impl Parser<'_> {
             ));
         }
         self.postfix()
+    }
+
+    // Keep the collection operand and diagnostic construction off the recursive unary frame.
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn metaoperator(&mut self) -> PResult<Expr> {
+        let start = self.advance().span;
+        let token = self.advance().clone();
+        if start.end != token.span.start {
+            return Err(self.error_at_span(start.to(token.span),
+                "The @ and collection operator must be adjacent: write `@+ numbers`, not `@ + numbers`."));
+        }
+        let Some((_, Operator::Binary(op))) = binary_operator(token.kind) else { unreachable!() };
+        if !matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply
+            | BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::BitAnd
+            | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Less
+            | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual)
+        {
+            return Err(self.error_at_span(token.span,
+                &format!("Unsupported collection metaoperator `@{}`.", op.symbol())));
+        }
+        // At this unary level `else` belongs to the reduction. Nested expressions
+        // clear this flag, so an explicitly grouped index fallback still works.
+        let enclosing = std::mem::replace(&mut self.confirm_condition, true);
+        let collection = self.operand();
+        self.confirm_condition = enclosing;
+        let collection = collection?;
+        Ok(Expr {
+            span: start.to(collection.span),
+            kind: ExprKind::Reduce { collection: Box::new(collection), op, op_span: token.span },
+        })
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn postfix_metaoperator_error(&self, collection: &Expr, op: BinaryOp, close: Span) -> Diagnostic {
+        let span = collection.span.to(close);
+        let operand = self.text_of(collection.span);
+        let replacement = format!("(@{} {operand})", op.symbol());
+        self.error_at_span(span, &format!(
+            "Collection operators now use prefix notation: use `@{} {operand}` instead of `{}`.",
+            op.symbol(), self.text_of(span)
+        )).fixed_by(Some(Fix { span, text: replacement }))
     }
 
     // #1614: this less common prefix carries a token and an expression;
@@ -692,25 +736,21 @@ impl Parser<'_> {
                     && matches!(self.peek().kind, TokenKind::Bang | TokenKind::Tilde)
                 {
                     let op = if self.check(TokenKind::Bang) { "!" } else { "~" };
-                    return Err(self.error_here(format!("Unsupported standalone operator `{op}` in postfix collection operation.")));
+                    return Err(self.error_here(format!("`{op}` is not a collection metaoperator. Collection metaoperators are written before the collection: `@+ numbers`.")));
                 }
                 if self.check_next(TokenKind::RightBracket)
                     && let Some((_, Operator::Binary(op))) = binary_operator(self.peek().kind)
                 {
-                    let op_span = self.advance().span;
+                    self.advance();
                     if !matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply
                         | BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::BitAnd
                         | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Less
                         | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual)
                     {
-                        return Err(self.error_here(format!("Unsupported standalone operator `{}` in postfix collection operation.", op.symbol())));
+                        return Err(self.error_here(format!("`{}` is not a collection metaoperator. Collection metaoperators are written before the collection: `@+ numbers`.", op.symbol())));
                     }
                     let close = self.advance().span;
-                    expr = Expr {
-                        span: expr.span.to(close),
-                        kind: ExprKind::Reduce { collection: Box::new(expr), op, op_span },
-                    };
-                    continue;
+                    return Err(self.postfix_metaoperator_error(&expr, op, close));
                 }
                 // #1599: ranges here describe spans, not arrays of indices.
                 let mut selectors = self.array_selectors()?;

@@ -1,0 +1,4 @@
+09-metaop-operator-rejected.ok:5:19: syntax error at "==": Unsupported collection metaoperator `@==`.
+  |
+5 |     let result = @== values;
+  |                   ^^

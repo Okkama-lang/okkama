@@ -94,10 +94,10 @@ async main() is int {
     t = t.is(cancelled, true, "cancellation caught");
     t = t.is(blocked.cancelled(), true, "cancel flag");
     t = t.is(cleanup.value(), 1, "cancel defer once");
-    t = t.is(run[+] else 0, 12, "scheduled total");
-    t = t.is(run[<], true, "scheduled order");
-    t = t.is(run[0,#][+] else 0, 8, "scheduled endpoints");
-    t = t.is(queue.eligible([0,10])[+] else -1, -1, "no eligible fold");
+    t = t.is(@+ run else 0, 12, "scheduled total");
+    t = t.is(@< run, true, "scheduled order");
+    t = t.is(@+ run[0,#] else 0, 8, "scheduled endpoints");
+    t = t.is(@+ queue.eligible([0,10]) else -1, -1, "no eligible fold");
     t = t.is(trace.value().length(), 6, "no repeated cleanup");
     t = t.is(before_await, "", "lazy job has no start effects");
     t = t.is(pending, false, "unawaited lazy job is pending");

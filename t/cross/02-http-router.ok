@@ -59,9 +59,9 @@ main() is int {
     t = t.is(router.serve("HEAD", "/assets/"), 404, "HEAD /assets/");
     t = t.is(router.serve("GET", "/users/01"), 210, "GET /users/01");
     t = t.is(router.serve("GET", "/users/1x"), 404, "GET /users/1x");
-    t = t.is(codes[+] else 0, 1007, "request batch total");
-    t = t.is(codes[<], false, "status sequence descends");
-    t = t.is(codes[0,#][+] else 0, 402, "first and final request");
+    t = t.is(@+ codes else 0, 1007, "request batch total");
+    t = t.is(@< codes, false, "status sequence descends");
+    t = t.is(@+ codes[0,#] else 0, 402, "first and final request");
     t = t.is(codes.filter($ in 200..300).size(), 3, "successful requests");
     t = t.is(codes.filter($ in 400..500).size(), 1, "client failures");
     t = t.is(router.family(199), "other", "below success");

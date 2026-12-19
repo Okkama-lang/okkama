@@ -41,7 +41,7 @@ main() is int {
     let out = Stdout();
     let amounts = [2,-1,23];
     let settled = clearing.batch(amounts);
-    out.writeln(settled[+] else -1);
+    out.writeln(@+ settled else -1);
     out.writeln(trace.value());
     trace.replace("");
     out.writeln(clearing.batch([]).size());
@@ -53,9 +53,9 @@ main() is int {
     out.writeln(trace.value());
     trace.replace("");
     // Selection order becomes settlement and cleanup order.
-    out.writeln(clearing.batch(amounts[2,0])[+] else -1);
+    out.writeln(@+ clearing.batch(amounts[2,0]) else -1);
     out.writeln(trace.value());
-    out.writeln(settled[<=]);
+    out.writeln(@<= settled);
     out.writeln(settled.filter($ > 0).size());
     0;
 }

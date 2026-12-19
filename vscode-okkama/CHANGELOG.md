@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+
+- Highlight collection metaoperators in prefix form (`@+ xs`, `@<= xs`).
+
 ## 0.14.0
 
 - Highlighted regexes (#1546): `=~` and `!~`, `m/…/`, `s/…/…/` and `qr/…/`,

@@ -1,0 +1,61 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "operators" take Adding;
+import "compare" take Comparing, Order;
+
+enum Stop is Error = (operator, empty);
+
+object Amount does Adding<Amount, Amount>, Comparing<Amount> {
+    has n is int;
+
+    Amount(:n);
+
+    value() is int {
+        n;
+    }
+
+    plus(other is Amount) is Amount {
+        Stdout().writeln("add ", n.string(), " ", other.value().string());
+        throw Stop.operator if other.value() == 99;
+        Amount(n: n + other.value());
+    }
+
+    order(other is Amount) is Order {
+        Stdout().writeln("compare ", n.string(), " ", other.value().string());
+        throw Stop.operator if other.value() == 99;
+        n.order(other.value());
+    }
+}
+
+object Probe {
+    Probe();
+
+    values() is @Amount {
+        Stdout().writeln("source");
+        [Amount(n: 1), Amount(n: 2), Amount(n: 3)];
+    }
+
+    fallback() is Amount {
+        Stdout().writeln("fallback");
+        Amount(n: 17);
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let probe = Probe();
+    out.writeln((@+ probe.values() else probe.fallback()).value().string());
+    let empty is @Amount = [];
+    out.writeln((@+ empty else probe.fallback()).value().string());
+    out.writeln((@+ [Amount(n: 42)] else throw Stop.empty).value().string());
+    out.writeln((@< [Amount(n: 3), Amount(n: 2), Amount(n: 99)]).string());
+    try {
+        let result = @+ [Amount(n: 1), Amount(n: 99)] else probe.fallback();
+        out.writeln(result.value().string());
+    }
+    catch Stop.operator {
+        out.writeln("operator error");
+    }
+    0;
+}

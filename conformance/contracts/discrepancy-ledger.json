@@ -923,6 +923,30 @@
       "contracts": [
         "COLL.MAP"
       ]
+    },
+    {
+      "id": "D-048",
+      "subject": "Collection operators are prefix metaoperators: `@+ xs` replaces `xs[+]` (#1619)",
+      "sources": [
+        "GitHub issue #1619 (owner's specification, 2026-12-19)",
+        "docs/agents/language.md, collection metaoperators",
+        "docs/OkkamaBible/chapters/en/09-expressions.md, prefix metaoperator reductions"
+      ],
+      "observed": "Release 0.12.0 wrote the operator reductions and collection comparisons of #1571 in brackets after the collection (`xs[+]`, `xs[<]`), next to indexing and selections.",
+      "intended_contract": "`@+ @- @* @/ @% @& @| @^ @< @<= @> @>=` are unary prefix operators over a flat array or an integer range, with the semantics of #1571. `@` and the operator are one token. The bracket form is refused with a quick fix.",
+      "authority": "Language owner decision (2026-12-19), issue #1619; released as 0.12.1.",
+      "conformance_expectation": "The prefix form passes the cases of COLL.METAOPERATORS; `xs[+]` and `@ + xs` are rejected.",
+      "resolution": "resolved. Contract COLL.POSTFIX-OPERATORS became COLL.METAOPERATORS, and the cases L05.collections.postfix-operators, L05.collections.postfix-order, L05.collections.postfix-division-rejected, L05.collections.postfix-division-rejected.control, L05.collections.postfix-map-rejected, L05.collections.postfix-map-rejected.control, L05.collections.postfix-nested-rejected, L05.collections.postfix-nested-rejected.control, L05.collections.postfix-operator-rejected, L05.collections.postfix-operator-rejected.control, L05.collections.postfix-ordering-rejected, L05.collections.postfix-ordering-rejected.control, L05.collections.postfix-string-rejected, L05.collections.postfix-string-rejected.control became the L05.collections.metaop-* cases of the same names.",
+      "cases": [
+        "L05.collections.metaop-operators",
+        "L05.collections.metaop-order",
+        "L05.collections.metaop-syntax",
+        "L05.collections.metaop-postfix-rejected",
+        "L05.collections.metaop-whitespace-rejected"
+      ],
+      "contracts": [
+        "COLL.METAOPERATORS"
+      ]
     }
   ]
 }

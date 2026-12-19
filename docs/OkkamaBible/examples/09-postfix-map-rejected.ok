@@ -1,7 +1,0 @@
-module app v1.0.0;
-
-main() is int {
-    let values = ["a": 1];
-    let result = values[+];
-    0;
-}

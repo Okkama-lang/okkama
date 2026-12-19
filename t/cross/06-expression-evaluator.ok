@@ -85,8 +85,8 @@ main() is int {
     t = t.is(tokens.size(), 5, "token count");
     t = t.is(tokens[0,#].join(":"), "2:4", "outer tokens");
     t = t.is(calc.eval(calc.parse(tokens[2..])) else -999, 12, "recursive suffix");
-    t = t.is(values[+] else 0, 23, "batch expression sum");
-    t = t.is(values[<], true, "results increase");
+    t = t.is(@+ values else 0, 23, "batch expression sum");
+    t = t.is(@< values, true, "results increase");
     t = t.is(calc.tokens("   ").size(), 0, "whitespace only");
     t = t.is(calc.result(tokens[..3].join(" ")), 5, "selected expression");
     t = t.is(calc.result([tokens[..3]..., "+", "1"].join(" ")), 6, "extended expression");

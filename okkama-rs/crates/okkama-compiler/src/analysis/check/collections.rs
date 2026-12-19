@@ -33,23 +33,23 @@ impl Checker<'_, '_> {
         let collection_ty = Self::ty_of(&value).taken();
         let element = match &collection_ty {
             Ty::Array(item) if matches!(**item, Ty::Array(_) | Ty::Map(..) | Ty::Range) => {
-                self.error(op_span, format!("Cannot apply [{}] to {}. Operator reductions currently support flat collections only. Reduce individual elements explicitly using map or reduce.", op.symbol(), self.type_name(&collection_ty)));
+                self.error(op_span, format!("Cannot apply @{} to {}. Collection metaoperators support flat collections only. Reduce individual elements explicitly using map or reduce.", op.symbol(), self.type_name(&collection_ty)));
                 return Self::poisoned(span);
             }
             Ty::Array(item) => (**item).clone(),
             Ty::Range => Ty::Int,
             Ty::Map(..) => {
-                self.error(op_span, format!("Cannot apply [{}] to {}. A map contains both keys and values. Select .keys()[{}] or .values()[{}] before applying an operator reduction.", op.symbol(), self.type_name(&collection_ty), op.symbol(), op.symbol()));
+                self.error(op_span, format!("Cannot apply @{} to {}. A map contains both keys and values. Select them first: @{} map.keys() or @{} map.values().", op.symbol(), self.type_name(&collection_ty), op.symbol(), op.symbol()));
                 return Self::poisoned(span);
             }
             Ty::Error => return Self::poisoned(span),
             _ => {
-                self.error(op_span, format!("Cannot apply [{}] to {}. Postfix collection operations require a flat array or integer range.", op.symbol(), self.type_name(&collection_ty)));
+                self.error(op_span, format!("Cannot apply @{} to {}. Collection metaoperators require a flat array or integer range.", op.symbol(), self.type_name(&collection_ty)));
                 return Self::poisoned(span);
             }
         };
         if matches!(element, Ty::Never | Ty::Any) {
-            self.error(op_span, format!("Cannot apply [{}] to {}. A statically known element type other than any is required.", op.symbol(), self.type_name(&collection_ty)));
+            self.error(op_span, format!("Cannot apply @{} to {}. A statically known element type other than any is required.", op.symbol(), self.type_name(&collection_ty)));
             return Self::poisoned(span);
         }
         let diverges = value.diverges;

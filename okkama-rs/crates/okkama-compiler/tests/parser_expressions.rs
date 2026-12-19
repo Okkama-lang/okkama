@@ -958,15 +958,15 @@ fn a_literal_element_or_entry_takes_a_guard() {
 
 // #1571: standalone operators leave ordinary indexing intact.
 #[test]
-fn reduce_postfix_syntax() {
+fn reduce_prefix_syntax() {
     for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
-        assert_eq!(expr_sexpr(&format!("xs[{op}]")), format!("(reduce xs {op})"));
+        assert_eq!(expr_sexpr(&format!("@{op} xs")), format!("(reduce xs {op})"));
     }
     assert_eq!(expr_sexpr("xs[-1]"), "(index xs (- 1))");
     assert_eq!(expr_sexpr("xs[i + 1]"), "(index xs (+ i 1))");
     for op in ["==", "!=", "&&", "||", "<<", ">>", ">>>", "!", "~"] {
         assert_rejects(&format!("module app v1.0.0; main() is int {{ xs[{op}]; 0; }}"),
-            &format!("Unsupported standalone operator `{op}` in postfix collection operation."));
+            &format!("`{op}` is not a collection metaoperator. Collection metaoperators are written before the collection: `@+ numbers`."));
     }
 }
 
@@ -1074,5 +1074,25 @@ fn membership_preserves_in_identifiers() {
 fn membership_has_no_dedicated_negation() {
     for source in ["a not in b", "a !in b"] {
         assert_eq!(common::parse_err(&format!("module app; main() is int {{ {source}; }}")), "Expect \";\" after expression.");
+    }
+}
+
+#[test]
+fn metaoperator_precedence_and_migration_fix() {
+    assert_eq!(expr_sexpr("@+ matrix[0] else 0"), "(OptionalFallback value=(reduce (index matrix 0) +) fallback=0)");
+    assert_eq!(expr_sexpr("2 * (@+ xs else 0)"), "(* 2 (group (OptionalFallback value=(reduce xs +) fallback=0)))");
+    assert_eq!(expr_sexpr("@+ xs.map($ * 2)"), "(reduce (call (. xs map) (* $ 2)) +)");
+    assert_eq!(expr_sexpr("@+(xs)"), "(reduce (group xs) +)");
+    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
+        assert_rejects(&format!("module a; main() is int {{ @{op:>2} xs; 0; }}").replace("@", "@ "), "must be adjacent");
+        let source = format!("module a; main() is int {{ orders.map($.amount())[{op}]; 0; }}");
+        let errors = okkama_compiler::syntax::parse(&common::source(&source), &Default::default()).unwrap_err();
+        let error = &errors[0];
+        assert_eq!(error.message, format!("Collection operators now use prefix notation: use `@{op} orders.map($.amount())` instead of `orders.map($.amount())[{op}]`."));
+        let fix = error.fix.as_ref().expect("machine applicable replacement");
+        assert_eq!(fix.text, format!("(@{op} orders.map($.amount()))"));
+        let mut fixed = source.clone();
+        fixed.replace_range(fix.span.range(), &fix.text);
+        assert!(common::parse_in(&fixed, ParseMode::Full).is_ok());
     }
 }
