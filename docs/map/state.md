@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## Release 0.12.0 published; develop is 0.13.0-dev (2026-12-19; PR #1617)
+
+v0.12.0 = c6aa9e49f, the merge of release/0120 into main; the third stable line. The release branch added the
+version, CHANGELOG ("What to check when you upgrade from 0.10"), the README section "Say it the short way" with
+examples/syntax/requests.ok, the Book and Bible editions for 0.12.0 (md, html, pdf; EN and RU) and the conformance
+badge (2114 cases). Micro A/B v0.10.0 against the 0.12.0 code: 68 cells, geomean -1.8%, no regressions; map-miss
+moves only with stack depth (#1565). develop fast-forwarded to main and became 0.13.0-dev (16e9c8daa).
+Milestones: v0.11 closed; v0.13 (freeze 2027-01-31) and v0.14.0 (2027-02-07) opened.
+
 ## Tests pin every 0.11 language change; cross-feature programs (2026-12-19; #1615, #1616)
 
 Owner 2026-12-19: the scope of 0.12.0 is closed; no new features. An audit found four features without OCS contracts
