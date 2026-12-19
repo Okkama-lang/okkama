@@ -7,6 +7,9 @@ Owner 2026-12-19: `xs[+]` read like indexing next to `xs[0]`, `xs[..3]` and `xs[
 out of line), the bracket form refused with a fix, formatter, analysis messages, VS Code 0.14.1, OCS COLL.METAOPERATORS
 (the postfix cases renamed, ledger D-048, five new cases), t/op/metaop-reduce.ok and metaoperators.ok, t/cross,
 Bible, Book, README, examples. okkama-compiler 1127 and okkama-cli 723 tests pass; t/ 595 checks on both engines.
+Published 2026-12-19: v0.12.1 = b650538b5 (PR #1620), 30 assets, Marketplace okkama-vscode 0.14.1, image 0.12.1
+(amd64, arm64), /man/ and the site on 0.12.1 (site PR #34: the "Short syntax" home tab, playground from the tag).
+The GitHub release 0.12.0 says it is replaced. Merged into develop (f04a0758d), which stays 0.13.0-dev.
 
 ## Release 0.12.0 published; develop is 0.13.0-dev (2026-12-19; PR #1617)
 
