@@ -169,6 +169,23 @@
       "family": "Control flow and calls"
     },
     {
+      "id": "CTRL.FOR-GUARD",
+      "title": "A for guard runs once after each binding before the body; false continues and last stops before the next guard",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.5",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
       "id": "CTRL.LOOP",
       "title": "loop is an unbounded expression; only `last value` supplies its value",
       "scope": "language",
@@ -277,6 +294,23 @@
       "spec_refs": [
         "docs/agents/language.md#3.3",
         "docs/OkkamaBible/chapters/en/13-actions.md#13.2"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CALL.SHORTHAND-NAMED",
+      "title": "A shorthand named argument :name is name: name, with ordinary lookup and named-call rules",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.2",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {

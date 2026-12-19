@@ -1,0 +1,36 @@
+module app v1.0.0;
+import "io/stdout" take Stdout;
+object Default {
+    Default();
+    text(label is string) is string { Stdout().write(label); label; }
+}
+object Call {
+    has name is string;
+    Call(:name);
+    pair(left is string = "L", right is string = "R") is string { left + right; }
+    label(name is string) is string { name; }
+    field() is string { self.label(:name); }
+    parameter(name is string) is string { self.label(:name); }
+    mark(text is string) is string { Stdout().write(text); text; }
+    receiver() is Call { Stdout().write("receiver;"); self; }
+    defaults(first is string = Default().text("D1;"), second is string = Default().text("D2;"), third is string = Default().text("D3;")) is string {
+        first + second + third;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let name = "local";
+    let call = Call(:name);
+    out.writeln(call.field(), ":", call.parameter(name: "parameter"));
+    let left = "first";
+    let right = "last";
+    out.writeln(call.pair(:right, :left));
+    out.writeln(call.pair(), ":", call.pair(:left), ":", call.pair(:right));
+    out.writeln(call.receiver().pair(right: call.mark("right;"), :left));
+    out.writeln("[", call.parameter(name: ""), "]");
+    let second = "S";
+    out.writeln(call.receiver().defaults(third: call.mark("T;"), :second));
+    out.writeln(call.defaults());
+    0;
+}

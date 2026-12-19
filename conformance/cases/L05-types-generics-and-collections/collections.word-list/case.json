@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.word-list",
+  "title": "collections.word-list",
+  "purpose": "Observe both word-list delimiters, empty and singleton lists, multiline whitespace, first/last words, punctuation without interpolation, delimiter/backslash escapes, the ordinary name qw followed by division, and interactions with spread and ordered for iteration.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.WORD-LIST",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "0:0:only\n3:first:last\nGET,|\"POST\"|$name\na/b|c\\d:{x}|a\\b\n4\nbefore|first|/path|last|after\nab\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1615 (pins #1566)",
+    "expected_basis": "Word literals split whitespace at compile time into ordinary string arrays; only delimiters and backslash escape"
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

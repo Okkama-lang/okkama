@@ -235,6 +235,41 @@
       "family": "Types, generics and collections"
     },
     {
+      "id": "COLL.GUARDED-PARTS",
+      "title": "Literal guards run before each part in written order, skip its computation, and preserve its type evidence",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.WORD-LIST",
+      "title": "Word literals split whitespace at compile time into ordinary string arrays; only delimiters and backslash escape",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
       "id": "COLL.ENUM-SPREAD",
       "title": "`[E...]` lists every case of a payload-free enum in declaration order, inside an array literal only; a guard decides once for all of them; an enum with a payload case or another type is refused",
       "scope": "language",

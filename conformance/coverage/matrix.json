@@ -1549,6 +1549,70 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.calls.shorthand-named"
+     ],
+     "mandatory_cases": [
+      "L03.calls.shorthand-named"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.calls.shorthand-named"
+     ],
+     "mandatory_cases": [
+      "L03.calls.shorthand-named"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.calls.shorthand-duplicate-rejected",
+      "L03.calls.shorthand-expression-rejected",
+      "L03.calls.shorthand-mixed-rejected",
+      "L03.calls.shorthand-undefined-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.calls.shorthand-duplicate-rejected",
+      "L03.calls.shorthand-expression-rejected",
+      "L03.calls.shorthand-mixed-rejected",
+      "L03.calls.shorthand-undefined-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.calls.shorthand-duplicate-rejected.control",
+      "L03.calls.shorthand-expression-rejected.control",
+      "L03.calls.shorthand-mixed-rejected.control",
+      "L03.calls.shorthand-named",
+      "L03.calls.shorthand-undefined-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.calls.shorthand-duplicate-rejected.control",
+      "L03.calls.shorthand-expression-rejected.control",
+      "L03.calls.shorthand-mixed-rejected.control",
+      "L03.calls.shorthand-named",
+      "L03.calls.shorthand-undefined-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CALL.SHORTHAND-NAMED",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "A shorthand named argument :name is name: name, with ordinary lookup and named-call rules"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.variadic.calls"
      ],
      "mandatory_cases": [
@@ -2552,6 +2616,70 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L05.collections.guarded-parts"
+     ],
+     "mandatory_cases": [
+      "L05.collections.guarded-parts"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.guarded-parts"
+     ],
+     "mandatory_cases": [
+      "L05.collections.guarded-parts"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.guard-duplicate-key-rejected",
+      "L05.collections.guard-guard-type-rejected",
+      "L05.collections.guard-map-guard-type-rejected",
+      "L05.collections.guard-skipped-type-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.guard-duplicate-key-rejected",
+      "L05.collections.guard-guard-type-rejected",
+      "L05.collections.guard-map-guard-type-rejected",
+      "L05.collections.guard-skipped-type-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.guard-duplicate-key-rejected.control",
+      "L05.collections.guard-guard-type-rejected.control",
+      "L05.collections.guard-map-guard-type-rejected.control",
+      "L05.collections.guard-skipped-type-rejected.control",
+      "L05.collections.guarded-parts"
+     ],
+     "mandatory_cases": [
+      "L05.collections.guard-duplicate-key-rejected.control",
+      "L05.collections.guard-guard-type-rejected.control",
+      "L05.collections.guard-map-guard-type-rejected.control",
+      "L05.collections.guard-skipped-type-rejected.control",
+      "L05.collections.guarded-parts"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.GUARDED-PARTS",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "Literal guards run before each part in written order, skip its computation, and preserve its type evidence"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L05.iterable.empty-and-last"
      ],
      "mandatory_cases": [
@@ -3020,6 +3148,67 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L05.collections.word-list"
+     ],
+     "mandatory_cases": [
+      "L05.collections.word-list"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.word-list"
+     ],
+     "mandatory_cases": [
+      "L05.collections.word-list"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.word-list-element-type-rejected",
+      "L05.collections.word-list-unclosed-brace-rejected",
+      "L05.collections.word-list-unclosed-slash-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.word-list-element-type-rejected",
+      "L05.collections.word-list-unclosed-brace-rejected",
+      "L05.collections.word-list-unclosed-slash-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.word-list",
+      "L05.collections.word-list-element-type-rejected.control",
+      "L05.collections.word-list-unclosed-brace-rejected.control",
+      "L05.collections.word-list-unclosed-slash-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.word-list",
+      "L05.collections.word-list-element-type-rejected.control",
+      "L05.collections.word-list-unclosed-brace-rejected.control",
+      "L05.collections.word-list-unclosed-slash-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.WORD-LIST",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+   ],
+   "status": "mandatory",
+   "title": "Word literals split whitespace at compile time into ordinary string arrays; only delimiters and backslash escape"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.for.empty-and-single",
       "L03.scope.iteration-fresh",
       "L05.batching.next-last-return"
@@ -3080,6 +3269,66 @@
    ],
    "status": "mandatory",
    "title": "for over arrays, ranges and nominal `Iterating<T>` or `Batching<T>` sources with one binding; a map is not a for source"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.loops.for-guard"
+     ],
+     "mandatory_cases": [
+      "L03.loops.for-guard"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.loops.for-guard"
+     ],
+     "mandatory_cases": [
+      "L03.loops.for-guard"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.loops.for-guard-binding-rejected",
+      "L03.loops.for-guard-scope-rejected",
+      "L03.loops.for-guard-type-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.loops.for-guard-binding-rejected",
+      "L03.loops.for-guard-scope-rejected",
+      "L03.loops.for-guard-type-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.loops.for-guard",
+      "L03.loops.for-guard-binding-rejected.control",
+      "L03.loops.for-guard-scope-rejected.control",
+      "L03.loops.for-guard-type-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.loops.for-guard",
+      "L03.loops.for-guard-binding-rejected.control",
+      "L03.loops.for-guard-scope-rejected.control",
+      "L03.loops.for-guard-type-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.FOR-GUARD",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "A for guard runs once after each binding before the body; false continues and last stops before the next guard"
   },
   {
    "aspects": {
@@ -36626,5 +36875,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "663edae3149b20d2d5a85506f7cffeb0cb1531011fe0c26ca93f5eaad9aee369"
+ "suite_tree_sha256": "01190821cca75fa13b7a797e684e91c6d81cc16c4214a7ac4bd1d42cbc664619"
 }

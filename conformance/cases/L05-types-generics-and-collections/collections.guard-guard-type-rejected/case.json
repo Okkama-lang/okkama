@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.guard-guard-type-rejected",
+  "title": "collections.guard-guard-type-rejected",
+  "purpose": "Bible 8.5: guards are bool; skipped parts still supply type evidence; constant duplicate keys are errors regardless of guards.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.GUARDED-PARTS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 4
+      },
+      "justification": "First diagnostic prefix: semantic error: Element guard must be bool, got int"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1615 (pins #1569)",
+    "expected_basis": "Bible 8.5: guards are bool; skipped parts still supply type evidence; constant duplicate keys are errors regardless of guards."
+  },
+  "status": "mandatory",
+  "control_of": "L05.collections.guard-guard-type-rejected.control"
+}
