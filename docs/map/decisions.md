@@ -4,6 +4,19 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Array selection checks precede construction (#1599, 2026-12-19)
+
+Accepted owner design (2026-12-18): arrays only, preserve order, repetitions and element types; one range or a list
+always returns an array. `#` binds lexically to the nearest subscript receiver, including through anonymous actions,
+but the selection's own fallback is outside its scope. No negative indexing or string/map extension.
+Both explicit bounds of a range run before checking that selector; the first miss skips later selectors. This fixes
+the observable side-effect boundary without rolling anything back. Fallback handles bounds only, never unrelated
+throws, arithmetic or allocation failures. All checks precede building, so no partial result escapes. Inclusive ends
+are validated before adding one; total output size is checked against 4,294,967,295 before allocation.
+Flat guarded statements avoid stack growth from nested checks and add no loop around user expressions (`last`/`next`
+keep their written targets). A single range reuses `ArraySlice`; multiple selectors share the existing builder,
+without materialized indices, temporary segment arrays or concatenations. This does not promise one heap allocation.
+
 ## `$` shorthand is scoped to resolved collection `map`/`filter` (#1570, 2026-12-19)
 
 Owner decision of 2026-12-18 supersedes the provisional `_` syntax and wider operation list. Each body must use its

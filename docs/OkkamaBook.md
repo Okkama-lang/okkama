@@ -945,6 +945,61 @@ let empty = [];
   with a payload case (`Maybe` too) is refused even under a false guard; the
   form exists only inside an array literal.
 
+### Slices and multiple selectors
+
+A subscript on `@T` with one integer returns `T`; a range or several
+comma-separated selectors returns `@T`, even with zero or one elements.
+Only the outer array is selected. Elements keep their type and identity;
+order, duplicates and overlaps are preserved, and the source is unchanged.
+
+<!-- check: body -->
+```typescript okkama
+let items = [10, 20, 30, 40, 50];
+let one is int = items[#];                 // 50
+let slice is @int = items[2..3];           // [30]
+let inclusive = items[2..=2];              // [30]
+let empty_slice = items[2..2];                    // []
+let prefix = items[..3];                  // [10, 20, 30]
+let tail = items[# - 2..];                 // [30, 40, 50]
+let all = items[..];                      // [10, 20, 30, 40, 50]
+let repeated = items[0..3, 2..4, 0];       // [10, 20, 30, 30, 40, 10]
+let ends = items[0, #];                    // [10, 50]
+let fallback = items[0, 99] else [7];      // [7], the whole result
+let matrix = [[1, 2], [3, 4, 5]];
+let final_item is int = matrix[#][#];            // 5
+let empty is @int = [];
+let absent = empty[#] else 0;              // 0
+let typed is @int = empty[0..0];           // []
+```
+
+Bounds require `int`, without implicit conversion from `byte`. Half-open
+`start..end` requires `0 <= start <= end <= size`; omitted bounds mean zero
+and size. An inclusive `..=` needs a valid element index at or after the
+start, checked before adding one. Negative, reversed or excessive bounds
+fail; there is no clamping or counting backwards.
+
+`#` is the already evaluated receiver's size minus one, usable in ordinary
+integer arithmetic. It binds to the nearest enclosing subscript; in
+`items[indices[#]]` it belongs to `indices`. An anonymous action written in
+that scope retains the binding. A free `#` is an error. The fallback is
+outside its selection's scope, but can see an enclosing subscript's receiver.
+
+The receiver runs once. Selectors run once in written order; both explicit
+bounds of the current range run before checking it, even with an invalid
+start. The first miss skips all later selectors. `else` runs once on a miss
+and replaces the entire result; it must have the result type, or terminate
+with `throw` or `panic`. A valid empty slice succeeds without a fallback.
+Side effects are not undone, and unrelated thrown errors, arithmetic failures
+and the array size limit (4,294,967,295 elements) are not bounds misses.
+The parsing rules of `confirm … else` still apply. Strings keep `slice` and
+`characters`; maps keep single-key lookup.
+
+<!-- check: error "Branches produce different types: @int and int" wrap=body -->
+```typescript okkama
+let items = [10, 20, 30];
+let chosen = items[0, 2] else 0;
+```
+
 ### 8.2 Maps
 
 Map literals use **brackets**, not braces, and the keys are *expressions*:
@@ -1286,7 +1341,7 @@ else                   optional fallback (Maybe<T> else T, map[k] else v)
 *  /  %                multiplication, division, modulo
 =~  !~                 regex match and substitution (6.1)
 !  -  ~                unary not, unary minus, bitwise complement
-postfix                calls, member access, indexing, `[op]`, unpack `...`
+postfix                calls, member access, indexing and array selection, `[op]`, unpack `...`
 ```
 
 `try?` and `try!` (Chapter 14.5) are prefix forms written without a space
@@ -1395,6 +1450,8 @@ whole `let`: inside an expression (`(m else return 0) + 1`), an argument
 (`f(m else next)`) or a rebind it is a syntax error, and a value that is
 neither a `Maybe` nor such a read is refused (`` `let … else return` needs a
 Maybe or an index or key read as the whole value, and this is int ``).
+
+Array slices and multiple selectors (8.1) use the same postfix precedence. Their `else` replaces the whole array result, so `xs[0, 9] else []` has type `@T`; a successful empty slice does not run it. `#` is a primary expression within a subscript, usable in integer arithmetic.
 
 ### 11.6 `if` and `match` as expressions
 

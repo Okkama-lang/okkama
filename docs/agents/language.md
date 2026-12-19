@@ -1079,6 +1079,26 @@ text literally; patterns are regexes (4.1). Long text is built with `strings/buf
 spread: `[0, 2..=4]` has four elements. An empty literal needs a declared
 type, `let empty is @string = [];`, and a mixed one an `@any` boundary.
 
+**Array selection (#1599):** `xs[i]` returns `T`; a range or several
+selectors (`xs[..3]`, `xs[1..=3]`, `xs[0, 2..4, #]`) returns `@T`, even
+empty or singleton. Bounds are exact `int`s. Half-open bounds obey
+`0 <= start <= end <= size`, defaults 0 and size; inclusive ends are required
+valid element indices at or after start, checked before adding one. No
+negative wrapping, clamping or reversal. Written order, duplicates, overlaps,
+element types and identity are preserved; only the outer array is opened.
+`#` is size minus one of the nearest enclosing subscript receiver (`-1` on
+an empty typed array); arithmetic and captured uses in anonymous actions work.
+`matrix[#][#]` binds the second `#` to the row; `xs[indices[#]]` to `indices`.
+The receiver runs once, selectors once left to right. Both explicit bounds
+of the current range run before its check; a miss skips later selectors.
+`else` runs once on failure only and replaces the whole result with the same
+type, or terminates with `throw`/`panic`; a valid empty slice succeeds.
+Its own selection's `#` scope excludes the fallback (an outer one may apply).
+No side effects are undone; unrelated errors and the 4,294,967,295-element
+limit are not bounds misses. `confirm … else` keeps its parsing rules.
+Strings use `slice`/`characters`, maps single-key lookup. Unbound `#`, other
+bound types, a missing inclusive end and a mismatched fallback are errors.
+
 **Maps `%K:V`:** `size()`, `has(key)`, `keys()`, `values()`, `m[key]` (fails
 when missing; `m[key] else v`), `m + ["k": v]` sets, `m - ["k": v]` removes
 by key. Keys are expressions: `[name: 1]` uses the variable `name`. A key is
@@ -1332,7 +1352,7 @@ false true true
 
 **Operators**, loosest first: `else` (fallback), `||`, `&&`, `<-` (write to a
 stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
-`* / %`, `=~ !~` (a regex, 4.1), prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`, `[op]`,
+`* / %`, `=~ !~` (a regex, 4.1), prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[selectors]`, `[op]`,
 `...`. Bitwise operators bind tighter than comparisons. Comparisons chain one
 way: `0 < x <= 9` is `0 < x && x <= 9` with `x` evaluated once, at any length;
 `a < b > c` is a syntax error, and `==`/`!=` do not chain. Conditions must be
@@ -2059,11 +2079,13 @@ fallback    = "throw" expression | expression ;
 binary      = matched { operator matched } ;
 matched     = unary { ( "=~" | "!~" ) REGEX } ;             (* REGEX: m/…/ or s/…/…/ with flags, 4.1 *)
 unary       = ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
-postfix     = primary { "." name | "::" name | "[" expression "]" [ "else" fallback ] | "[" collection_op "]" | "..."
+postfix     = primary { "." name | "::" name | "[" selector { "," selector } "]" [ "else" fallback ] | "[" collection_op "]" | "..."
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
+selector    = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+bound       = expression ;  (* outer .. / ..= separate bounds *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<" | "<=" | ">" | ">=" ;
-primary     = literal | "qr/…/" | NAME | "self" | "$" | "(" expression ")"
+primary     = "#" | literal | "qr/…/" | NAME | "self" | "$" | "(" expression ")"
             | [ "async" ] "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
             | "[" [ expression { "," expression } ] "]"
             | "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } "]"

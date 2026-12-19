@@ -23,6 +23,7 @@ mod expr;
 mod frame;
 mod generics;
 mod regex;
+mod selection; // #1599
 mod stmt;
 mod variants;
 
@@ -110,6 +111,9 @@ pub(super) struct Checker<'r, 'a> {
     element_uses: Vec<usize>,
     pub scopes: Vec<HashMap<String, LocalId>>,
     pub loops: Vec<LoopCtx>,
+    pub index_receivers: Vec<Expr>, // #1599
+    /// A lexical receiver available through the lazy `$index_receiver` capture.
+    pub inherited_index_receiver: bool,
     /// The `defer` expressions being checked around the current point (#1246); an anonymous action inside one is a
     /// checker of its own and starts at zero.
     pub deferred: usize,
@@ -518,6 +522,8 @@ impl<'r, 'a> Checker<'r, 'a> {
             element_uses: Vec::new(),
             scopes: vec![HashMap::new()],
             loops: Vec::new(),
+            index_receivers: Vec::new(),
+            inherited_index_receiver: false,
             deferred: 0,
             catch_depth: 0,
             narrow_message: None,

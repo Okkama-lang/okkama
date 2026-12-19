@@ -1528,3 +1528,17 @@ fn element_shorthand_hover_and_diagnostics() {
     assert_eq!(error.range.start.character, bad.find("$ + 1").unwrap() as u32);
     assert_eq!(error.range.end.character, (bad.find("$ + 1").unwrap() + 5) as u32);
 }
+
+// #1599: selection types and source-local uses survive desugaring; internal bindings stay hidden.
+#[test]
+fn array_selection_inspection() {
+    let text = "module app v1.0.0; main() is int { let xs = [1, 2]; let selected = xs[0, #]; let last_item = xs[#]; let _nested = [[1], [2, 3]][0..1]; selected.size() + last_item; }";
+    let inspection = inspect(text);
+    assert!(inspection.parsed);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    assert!(at(&inspection, text, "selected.size", 0, 1).hover.contains("@int"));
+    assert!(at(&inspection, text, "last_item;", 0, 1).hover.contains("int"));
+    assert!(inspection.complete(text, text, text.find("selected.size").unwrap() as u32).iter().all(|c| !c.label.starts_with('$')));
+    let bad = inspect("module app v1.0.0; main() is int { let a = [1][0, true]; 0; }");
+    assert!(bad.diagnostics.iter().any(|d| d.message == "Array selection bound must be int, got bool"));
+}

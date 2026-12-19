@@ -199,6 +199,24 @@
       "family": "Types, generics and collections"
     },
     {
+      "id": "COLL.ARRAY-SELECTION",
+      "title": "Array range and multiple selectors preserve order, duplicates and element types; receiver-relative # and whole-result bounds fallback with ordered short-circuit checks",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
       "id": "COLL.ARRAY-SPREAD",
       "title": "`xs...` in an array literal adds the elements of an array or variadic binding in order, one level, each source once; a guard covers the whole spread; elements join as they are",
       "scope": "language",

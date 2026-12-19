@@ -96,7 +96,7 @@ Operators, loosest first:
 | `*  /  %` | multiplication, division, remainder |
 | `=~  !~` | a match against a regex (Chapter 6) |
 | `!  -  ~` | not, negation, bitwise complement |
-| postfix | calls, member access, indexing, `[op]`, unpacking `...` |
+| postfix | calls, member access, indexing and array selection, `[op]`, unpacking `...` |
 
 The table departs from C in two places:
 
@@ -461,6 +461,9 @@ An expression is evaluated by these rules:
 - the left operand, then the right one, for every binary operator. Only `&&`
   and `||` may skip their right operand, as soon as the answer is known;
 - for `if` and `match`, the condition or subject once, then one branch;
+- for array selection, the receiver once, then selectors in written order;
+  both explicit bounds before the current check, no later selectors after a
+  miss (§8.1);
 - for `else`, the fallback only when the value is missing;
 - for `last value if c` and `x = value if c`, `c` first, and `value` only if
   `c` holds.

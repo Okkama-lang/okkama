@@ -287,6 +287,8 @@ impl Checker<'_, '_> {
             ast::ExprKind::Reduce { collection, op, op_span } => {
                 self.postfix_reduce(collection, *op, *op_span, span)
             }
+            ast::ExprKind::LastIndex => self.last_index(span), // #1599
+            ast::ExprKind::ArraySelection { object, selectors, fallback } => self.array_selection(object, selectors, fallback.as_deref(), span),
             ast::ExprKind::Index {
                 object,
                 index,
@@ -2184,6 +2186,10 @@ impl Checker<'_, '_> {
                 (Ty::Error, Ty::Never)
             }
             Ty::Map(key, value) => ((**key).clone(), (**value).clone()),
+            Ty::Str => {
+                self.error(object.span, "Strings cannot be subscripted; use text.slice(a, b) or text.characters()."); // #1599
+                (Ty::Error, Ty::Error)
+            }
             Ty::Error => (Ty::Error, Ty::Error),
             Ty::Any => {
                 self.error(span, "Cannot index any without narrowing");
@@ -2195,7 +2201,14 @@ impl Checker<'_, '_> {
                 (Ty::Error, Ty::Error)
             }
         };
+        // #1599: the receiver is evaluated before its index and exactly once.
+        let (binding, target) = if crate::syntax::limits::has_last_index(index) {
+            let (binding, read) = self.selection_bind(target, object.span);
+            (Some(binding), read)
+        } else { (None, target) };
+        if binding.is_some() { self.index_receivers.push(target.clone()); }
         let position = self.value(index, Expected::Required(&key_type));
+        if binding.is_some() { self.index_receivers.pop(); }
         let what = if matches!(target_ty, Ty::Array(_)) {
             "Array index"
         } else {
@@ -2222,7 +2235,7 @@ impl Checker<'_, '_> {
             Some(other) => self.join(&[&found, other], true, span),
         };
         let diverges = diverges || target.diverges || position.diverges;
-        Expr {
+        let result = Expr {
             kind: ExprKind::Index {
                 object: Box::new(target),
                 index: Box::new(position),
@@ -2231,7 +2244,8 @@ impl Checker<'_, '_> {
             ty,
             diverges,
             span,
-        }
+        };
+        if let Some(binding) = binding { self.selection_block(vec![binding], result, span) } else { result }
     }
 
     // ----- async -----

@@ -1,0 +1,293 @@
+module t v1.0.0;
+
+// #1599: only the owner runs this TAP fixture. Selectors run in written order.
+// Both explicit bounds of the current range run before its check; after a miss,
+// later selectors are skipped. Building the result starts only after all checks.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (bound, truncated);
+
+object Probe {
+    has log is Atomic<string>;
+
+    Probe(:log);
+
+    items() is @int {
+        log.replace(log.value() + "R");
+        [10, 20, 30, 40, 50];
+    }
+
+    bound(mark is string, n is int) is int {
+        log.replace(log.value() + mark);
+        n;
+    }
+
+    fail() is int {
+        log.replace(log.value() + "X");
+        throw Stop.bound;
+    }
+
+    fallback() is @int {
+        log.replace(log.value() + "F");
+        [99];
+    }
+}
+
+// Resource destruction is checked after the action's scope has settled.
+object Resource {
+    has destroyed is Atomic<int>;
+
+    Resource(:destroyed);
+
+    touch() is int {
+        destroyed.value();
+    }
+
+    destroy {
+        destroyed.replace(destroyed.value() + 1);
+    }
+}
+
+object Scope {
+    has destroyed is Atomic<int>;
+
+    Scope(:destroyed);
+
+    fail() is int {
+        throw Stop.bound;
+    }
+
+    success() is int {
+        let selected = [Resource(:destroyed), Resource(:destroyed)][0, 0, 1];
+        selected[1].touch();
+    }
+
+    miss() is int {
+        let selected = [Resource(:destroyed), Resource(:destroyed)][0, 99] else [];
+        selected.size();
+    }
+
+    thrown() is int {
+        let selected = [Resource(:destroyed), Resource(:destroyed)][0, self.fail()] else [];
+        selected.size();
+    }
+}
+
+main() is int {
+    let t = Tap(80);
+    let items = [10, 20, 30, 40, 50];
+    t = t.ok(items[2] == 30, "2");
+    t = t.ok(items[#] == 50, "#");
+    t = t.ok(items[# - 1] == 40, "# - 1");
+    t = t.ok(items[2..3] == [30], "2..3");
+    t = t.ok(items[2..=2] == [30], "2..=2");
+    t = t.ok(items[2..2] == [], "2..2");
+    t = t.ok(items[1..4] == [20, 30, 40], "1..4");
+    t = t.ok(items[1..=4] == [20, 30, 40, 50], "1..=4");
+    t = t.ok(items[..3] == [10, 20, 30], "..3");
+    t = t.ok(items[..=2] == [10, 20, 30], "..=2");
+    t = t.ok(items[2..] == [30, 40, 50], "2..");
+    t = t.ok(items[..] == items, "..");
+    t = t.ok(items[4, 2, 0] == [50, 30, 10], "4, 2, 0");
+    t = t.ok(items[0, 0, 1] == [10, 10, 20], "0, 0, 1");
+    t = t.ok(items[0..3, 2..4] == [10, 20, 30, 30, 40], "0..3, 2..4");
+    t = t.ok(items[0, #] == [10, 50], "0, #");
+    t = t.ok(items[#, # - 1, # - 2] == [50, 40, 30], "#, # - 1, # - 2");
+    t = t.ok(items[1..#] == [20, 30, 40], "1..#");
+    t = t.ok(items[1..=#] == [20, 30, 40, 50], "1..=#");
+    t = t.ok(items[# - 2..] == [30, 40, 50], "# - 2..");
+    t = t.ok(items[0..2, # - 1..] == [10, 20, 40, 50], "0..2, # - 1..");
+    t = t.ok(items[(1 + 1)..(# - 1)] == [30], "(1 + 1)..(# - 1)");
+    t = t.ok(items[5..5] == [], "5..5");
+    t = t.ok(items[0..5] == items, "0..5");
+    let long = [0..40];
+    t = t.ok(
+        long[2..8, 10, 12..20, 23..=31, 34] == [2..8, 10, 12..20, 23..=31, 34],
+        "motivating example"
+    );
+    let empty is @int = [];
+    let blank is @int = empty[..];
+    t = t.ok(blank == empty, "typed empty slice");
+    t = t.ok(empty[0..0] == empty, "empty zero boundary");
+    t = t.ok((empty[#] else 0) == 0, "empty last index misses");
+    t = t.ok((empty[# + 1..0] else [9]) == empty, "empty hash is minus one");
+    t = t.ok((items[-1..2] else []) == empty, "whole fallback -1..2");
+    t = t.ok((items[3..2] else []) == empty, "whole fallback 3..2");
+    t = t.ok((items[2..=1] else []) == empty, "whole fallback 2..=1");
+    t = t.ok((items[0..6] else []) == empty, "whole fallback 0..6");
+    t = t.ok((items[0..=5] else []) == empty, "whole fallback 0..=5");
+    t = t.ok((items[6..] else []) == empty, "whole fallback 6..");
+    t = t.ok((items[-1, 0] else []) == empty, "whole fallback -1, 0");
+    t = t.ok((items[0, 99, 1] else []) == empty, "whole fallback 0, 99, 1");
+    t = t.ok((items[0, 1, 99] else []) == empty, "whole fallback 0, 1, 99");
+    t = t.ok(
+        (items[0..9223372036854775807] else []) == empty,
+        "whole fallback 0..9223372036854775807"
+    );
+    t = t.ok(
+        (items[0..=9223372036854775807] else []) == empty,
+        "whole fallback 0..=9223372036854775807"
+    );
+    t = t.ok(
+        (items[-9223372036854775808..0] else []) == empty,
+        "whole fallback -9223372036854775808..0"
+    );
+    let m = [[1], [2, 3, 4]];
+    let indices = [0, 2];
+    t = t.ok(m[#][#] == 4, "ragged last row");
+    t = t.ok(items[indices[#]] == 30, "nearest receiver");
+    t = t.ok(m[1, 0, 1] == [[2, 3, 4], [1], [2, 3, 4]], "outer level only");
+    let log = Atomic("");
+    let probe = Probe(:log);
+    t = t.ok(probe.items()[0, # - 1, #] == [10, 40, 50], "receiver once");
+    t = t.ok(log.value() == "R", "one receiver call");
+    log.replace("");
+    t = t.ok(
+        (probe.items()[probe.bound("A", 99), probe.fail(), 0] else probe.fallback()) == [99],
+        "miss skips remaining selectors"
+    );
+    t = t.ok(log.value() == "RAF", "evaluation boundary");
+    log.replace("");
+    t = t.ok(
+        (probe.items()[probe.bound("A", 0), probe.bound(
+            "B",
+            99
+        ), probe.fail()] else probe.fallback()) == [99],
+        "miss skips remaining selectors"
+    );
+    t = t.ok(log.value() == "RABF", "evaluation boundary");
+    log.replace("");
+    t = t.ok(
+        (probe.items()[probe.bound("A", 0), probe.bound("B", 1), probe.bound(
+            "C",
+            99
+        )] else probe.fallback()) == [99],
+        "miss skips remaining selectors"
+    );
+    t = t.ok(log.value() == "RABCF", "evaluation boundary");
+    log.replace("");
+    t = t.ok(
+        (probe.items()[probe.bound(
+            "A",
+            -1
+        )..probe.bound("B", 2), probe.fail()] else probe.fallback()) == [99],
+        "miss skips remaining selectors"
+    );
+    t = t.ok(log.value() == "RABF", "evaluation boundary");
+    log.replace("");
+    let _selected0 = probe.items()[0..0] else probe.fallback();
+    t = t.ok(log.value() == "R", "lazy fallback including empty slice");
+    log.replace("");
+    let _selected1 = probe.items()[0, #] else probe.fallback();
+    t = t.ok(log.value() == "R", "lazy fallback including empty slice");
+    log.replace("");
+    let _selected2 = probe.items()[..] else probe.fallback();
+    t = t.ok(log.value() == "R", "lazy fallback including empty slice");
+    log.replace("");
+    let thrown = try {
+        let _selected3 = probe.items()[0, probe.fail(), 99] else probe.fallback();
+        false;
+    }
+    catch error is Stop {
+        error == Stop.bound;
+    };
+    t = t.ok(thrown, "unrelated throw propagates");
+    t = t.ok(log.value() == "RX", "throw does not run fallback");
+    let typed = try {
+        let _packet = items[0..8] else throw Stop.truncated;
+        false;
+    }
+    catch error is Stop {
+        error == Stop.truncated;
+    };
+    t = t.ok(typed, "typed error fallback");
+    let cell = Atomic(7);
+    let cells = [cell, Atomic(8)];
+    let retained = cells[0, 0, 1];
+    cell.replace(42);
+    t = t.ok(retained[0].value() == 42, "selected element identity");
+    t = t.ok(retained[1].value() == 42, "duplicate retains identity");
+    t = t.ok(retained[2].value() == 8, "other element retained");
+    t = t.ok(([cell, cell][0, 1])[1].value() == 42, "temporary receiver retains resources");
+    t = t.ok(items == [10, 20, 30, 40, 50], "selection never mutates its source");
+    log.replace("");
+    let bound_failed = try {
+        let _selected = probe.items()[probe.bound("A", -1)..probe.fail(), 0] else probe.fallback();
+        false;
+    }
+    catch error is Stop {
+        error == Stop.bound;
+    };
+    t = t.ok(bound_failed, "both explicit bounds run before the selector check");
+    t = t.is(log.value(), "RAX", "a failing end bound is not masked by an invalid start");
+    let destroyed = Atomic(0);
+    let scope = Scope(:destroyed);
+    t = t.is(scope.success(), 0, "resources stay live through selection");
+    t = t.is(destroyed.value(), 2, "duplicates destroy each resource once");
+    destroyed.replace(0);
+    t = t.is(scope.miss(), 0, "miss exposes no partial result");
+    t = t.is(destroyed.value(), 2, "temporary receiver cleaned on miss");
+    destroyed.replace(0);
+    let failed = try {
+        scope.thrown();
+        false;
+    }
+    catch error is Stop {
+        error == Stop.bound;
+    };
+    t = t.ok(failed, "bound throw propagates with resource receiver");
+    t = t.is(destroyed.value(), 2, "temporary receiver cleaned on throw");
+    t = t.is(
+        items[(() is int {
+            #;
+        })()],
+        50,
+        "last index captured by immediate action"
+    );
+    t = t.is(
+        items[(() is int {
+            let saved = () is int {
+                #;
+            };
+            saved();
+        })()],
+        50,
+        "last index captured through saved nested action"
+    );
+    t = t.ok(
+        items[0, (() is int {
+            #;
+        })()] == [10, 50],
+        "closure in multiple selectors"
+    );
+    t = t.ok(
+        items[1..(() is int {
+            #;
+        })()] == [20, 30, 40],
+        "closure in range bound"
+    );
+    t = t.is(
+        items[(() is int {
+            let inner = [0, 1];
+            inner[(() is int {
+                #;
+            })()] + # - 1;
+        })()],
+        50,
+        "nested closure binds nearest receiver"
+    );
+    let saved = Atomic(() is int {
+        0;
+    });
+    log.replace("");
+    let _captured = probe.items()[(() is int {
+        saved.replace(() is int {
+            #;
+        });
+        0;
+    })(), 0];
+    t = t.is(saved.value()(), 4, "saved action keeps temporary receiver outside subscript");
+    t = t.is(log.value(), "R", "escaping last-index action does not reevaluate receiver");
+    t.done();
+}

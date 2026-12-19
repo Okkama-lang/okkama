@@ -1,0 +1,115 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (bound, truncated);
+
+object Probe {
+    has out is Stdout;
+
+    Probe(:out);
+
+    items() is @int {
+        out.writeln("receiver");
+        [10, 20, 30];
+    }
+
+    bound(mark is string, n is int) is int {
+        out.writeln(mark);
+        n;
+    }
+
+    fail() is int {
+        throw Stop.bound;
+    }
+
+    fallback() is @int {
+        out.writeln("fallback");
+        [99];
+    }
+}
+
+object Display {
+    Display();
+
+    show(items is @int) is string {
+        "[" + items.map() -> n {
+            n.string();
+        }.join(", ") + "]";
+    }
+
+    rows(items is @@int) is string {
+        "[" + items.map() -> row {
+            self.show(row);
+        }.join(", ") + "]";
+    }
+}
+
+main() is int {
+    let view = Display();
+    let out = Stdout();
+    let items = [10, 20, 30, 40, 50];
+    out.writeln(items[2], " ", items[# - 1]);
+    out.writeln(view.show(items[2..3]), " ", view.show(items[2..=2]), " ", view.show(items[2..2]));
+    out.writeln(view.show(items[..3]), " ", view.show(items[..=2]), " ", view.show(items[2..]));
+    out.writeln(view.show(items[..]));
+    out.writeln(view.show(items[4, 2, 0]), " ", view.show(items[0, 0, 1]));
+    out.writeln(view.show(items[0..3, 2..4]));
+    out.writeln(view.show(items[1..#]), " ", view.show(items[1..=#]));
+    out.writeln(view.show(items[0..2, # - 1..]));
+    let matrix = [[1, 2], [3, 4, 5]];
+    let indices = [0, 3];
+    out.writeln(matrix[#][#], " ", items[indices[#]]);
+    out.writeln(view.rows(matrix[1, 0, 1]));
+    let empty is @int = [];
+    let selected is @int = empty[..];
+    out.writeln(empty[#] else 0, " ", view.show(selected), " ", view.show(empty[0..0]));
+    out.writeln(view.show((items[0, 2, 100] else [99])));
+    out.writeln(view.show(items));
+    let long = [0..40];
+    confirm long[2..8, 10, 12..20, 23..=31, 34] == [2..8, 10, 12..20, 23..=31, 34];
+    confirm (items[-1..2] else [7]) == [7];
+    confirm (items[3..2] else [7]) == [7];
+    confirm (items[0..=9223372036854775807] else [7]) == [7];
+    confirm (items[0, 99, 1] else [7]) == [7];
+    confirm (items[99, 0, 1] else [7]) == [7];
+    confirm items[5..5].size() == 0;
+    confirm items[0..=0] == [10];
+    let probe = Probe(:out);
+    let chosen = probe.items()[probe.bound("first", 0), probe.bound("start", -1)..probe.bound(
+        "end",
+        2
+    ), probe.bound("skipped", 1)] else probe.fallback();
+    out.writeln(view.show(chosen));
+    let empty_slice = probe.items()[1..1] else probe.fallback();
+    out.writeln(view.show(empty_slice));
+    let ends = probe.items()[0, # - 1, #] else probe.fallback();
+    out.writeln(view.show(ends));
+    confirm items[(() is int {
+        #;
+    })()] == 50;
+    confirm items[items[99] else #] == 50;
+    let cell = Atomic(7);
+    let retained = [cell, Atomic(8)][0, 0, 1];
+    cell.replace(42);
+    confirm retained[0].value() == 42 && retained[1].value() == 42;
+    confirm retained[2].value() == 8;
+    let propagated = try {
+        let unused = items[0, probe.fail()] else probe.fallback();
+        false;
+    }
+    catch error is Stop {
+        error == Stop.bound;
+    };
+    confirm propagated;
+    let truncated = try {
+        let unused = items[0..8] else throw Stop.truncated;
+        false;
+    }
+    catch error is Stop {
+        error == Stop.truncated;
+    };
+    confirm truncated;
+    0;
+}

@@ -1707,7 +1707,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let array_type = self.expr_type(expr)?;
         // Гетерогенный литерал — `@any` (R08): каждый элемент в box.
         let boxed = array_type == Type::Array(Box::new(Type::Any));
-        if parts.iter().any(|part| matches!(part, ArrayPart::Guarded { .. })) {
+        if parts.iter().any(|part| matches!(part, ArrayPart::Guarded { .. } | ArrayPart::Selected { .. })) {
             return self.guarded_array(parts, array_type, boxed, span);
         }
         if parts.len() > LARGE_LITERAL {
@@ -1716,7 +1716,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let mut values = Vec::new();
         for part in parts {
             match part {
-                ArrayPart::Guarded { .. } => unreachable!("a guarded literal is built by guarded_array"),
+                ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
                 ArrayPart::Range { .. } if boxed => {
                     return Err(unsupported(span, "ranges inside `@any` literals"));
                 }
@@ -1815,7 +1815,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let mut builder = self.emit(InstKind::BuilderNew, builder_type.clone(), span);
         for part in parts {
             let kind = match part {
-                ArrayPart::Guarded { .. } => unreachable!("a guarded literal is built by guarded_array"),
+                ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
                 ArrayPart::Range { .. } if boxed => {
                     return Err(unsupported(span, "ranges inside `@any` literals"));
                 }
@@ -1902,6 +1902,27 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         span: Span,
     ) -> Result<Option<Typed>> {
         let kind = match part {
+            // #1599: one builder, no index array or temporary slice per span.
+            ArrayPart::Selected { object, start, end, scalar } => {
+                let Some(array) = self.value(object)? else { return Ok(None) };
+                let Some(first) = self.value(start)? else { return Ok(None) };
+                let Type::Array(element) = array.ty else { unreachable!("a checked selection") };
+                if *scalar {
+                    let value = self.emit(InstKind::ArrayGet { array: array.value, index: first.value }, (*element).clone(), span);
+                    let value = self.take(value, span);
+                    return Ok(Some(self.emit(InstKind::BuilderPush { builder: builder.value, value: value.value }, builder.ty.clone(), span)));
+                }
+                let Some(last) = self.value(end)? else { return Ok(None) };
+                let scanned = thir::Block { stmts: Vec::new(), span };
+                let (out, state) = self.counted_loop(first.value, last.value, false, vec![builder], &scanned, span, false,
+                    |lowerer, index, state| {
+                        let value = lowerer.emit(InstKind::ArrayGet { array: array.value, index }, (*element).clone(), span);
+                        let value = lowerer.take(value, span);
+                        let pushed = lowerer.emit(InstKind::BuilderPush { builder: state[0].value, value: value.value }, state[0].ty.clone(), span);
+                        Ok(Some(vec![pushed.value]))
+                    })?;
+                return Ok(if matches!(out, Out::Diverged) { None } else { Some(state[0].clone()) });
+            }
             ArrayPart::Guarded { .. } => unreachable!("guards do not nest"),
             ArrayPart::Range { .. } if boxed => {
                 return Err(unsupported(span, "ranges inside `@any` literals"));

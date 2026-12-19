@@ -999,3 +999,41 @@ fn element_shorthand_explicit_reduce_initial_value() {
     expr_sexpr("[1].map([2].reduce($) -> sum, x { sum + x; })");
     expr_sexpr("[true, false].filter($&&true)");
 }
+
+#[test]
+fn array_selection_parser() {
+    // #1599: commas in nested calls and ranges in nested literals remain local.
+    for expr in ["xs[..]", "xs[..3]", "xs[..=2]", "xs[2..]", "xs[2..3]", "xs[2..=2]", "xs[# - 2..]", "xs[0, #]", "xs[f(1, 2), g(3, 4)..h(5, 6)]", "xs[indices[#]]", "m[#][#]", "xs[([0..3])[0], 2]", "xs[2..8, 10, 12..20, 23..=31, 34]"] {
+        let text = format!("module app v1.0.0; main() is int {{ let a = {expr}; 0; }}");
+        parse_in(&text, ParseMode::Full).unwrap_or_else(|e| panic!("{expr}: {e:?}"));
+    }
+    for expr in ["xs[]", "xs[1,]", "xs[,1]", "xs[1..=]", "xs[..=]", "xs[1..2..3]"] {
+        let source = okkama_compiler::SourceFile::new("test.ok", format!("module app v1.0.0; main() is int {{ {expr}; 0; }}")).unwrap();
+        assert!(okkama_compiler::syntax::parse(&source, &Default::default()).is_err(), "{expr}");
+    }
+    for expr in ["#", "xs[0] else #", "xs[..] else #"] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ {expr}; 0; }}"), "`#` is available only inside an array subscript.");
+    }
+}
+
+#[test]
+fn array_selection_error_spans() {
+    // #1599: point at the offending selector token, including an unbound last index.
+    for (expr, offending) in [("#", "#"), ("xs[..=]", "]"), ("xs[0,]", "]"), ("xs[1..2..3]", "..") ] {
+        let text = format!("module app v1.0.0; main() is int {{ let a = {expr}; 0; }}");
+        let source = okkama_compiler::SourceFile::new("test.ok", &text).unwrap();
+        let errors = okkama_compiler::syntax::parse(&source, &Default::default()).unwrap_err();
+        let span = errors[0].span;
+        assert_eq!(&text[span.start as usize..span.end as usize], offending, "{expr}");
+    }
+}
+
+#[test]
+fn array_selection_keeps_other_syntax() {
+    // #1599: `#` keeps regex syntax and removed directives keep their diagnostic.
+    for expr in ["qr/a#b/", "text =~ m/a#b/", "xs[1 ^ 2]", "xs[~1]", "xs[last]", "[1..3, 5..=6]"] {
+        common::parse_ok(&format!("module app v1.0.0; main() is int {{ let x = {expr}; 0; }}"));
+    }
+    common::parse_ok("module app v1.0.0; main() is int { confirm xs[0, 1] == [1, 2] else panic \"bad\"; 0; }");
+    assert_rejects("module app v1.0.0; object A { #old }", "Action directives have been removed; use an explicit result type and an ordinary method call.");
+}

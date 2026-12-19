@@ -884,3 +884,14 @@ fn element_shorthand_round_trip() {
     assert!(text.contains("map($ =~ s/(a)/$1/)"));
     assert!(fmt("module app v1.0.0; main() is int { [1].map($ * $).size(); }").contains("map($ * $)"));
 }
+
+#[test]
+fn array_selection_round_trip() {
+    // #1599: open bounds, commas and receiver-relative arithmetic survive formatting.
+    for expr in ["xs[..]", "xs[..3]", "xs[..=2]", "xs[2..]", "xs[2..=3]", "xs[# - 2..]", "xs[0, #]", "xs[f(1, 2), g(3, 4)..h(5, 6)]", "m[#][#]", "xs[indices[#]]", "xs[0..2, # - 1..] else []"] {
+        let text = format!("module app v1.0.0; main() is int {{ let a = {expr}; 0; }}");
+        let formatted = fmt(&text);
+        assert!(formatted.contains(expr), "{formatted}");
+        assert_eq!(fmt(&formatted), formatted);
+    }
+}

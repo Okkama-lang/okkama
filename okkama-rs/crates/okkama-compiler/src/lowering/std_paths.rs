@@ -457,6 +457,20 @@ impl Rewrite {
             ExprKind::ArrayCast { args, .. } => self.args(args),
             ExprKind::Get { object, .. } | ExprKind::Select { object, .. } => self.expr(object, false),
             ExprKind::Reduce { collection, .. } => self.expr(collection, false), // #1571
+            ExprKind::LastIndex => {},
+            ExprKind::ArraySelection { object, selectors, fallback } => {
+                self.expr(object, false);
+                for selector in selectors {
+                    match selector {
+                        crate::syntax::ast::Selector::Index(value) => self.expr(value, false),
+                        crate::syntax::ast::Selector::Range { start, end, .. } => {
+                            if let Some(value) = start { self.expr(value, false); }
+                            if let Some(value) = end { self.expr(value, false); }
+                        }
+                    }
+                }
+                if let Some(value) = fallback { self.expr(value, false); }
+            }
             ExprKind::Index { object, index, fallback } => {
                 self.expr(object, false);
                 self.expr(index, false);

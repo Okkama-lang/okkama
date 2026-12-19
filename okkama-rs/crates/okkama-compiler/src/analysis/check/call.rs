@@ -2271,7 +2271,15 @@ impl Checker<'_, '_> {
             ast::ActionResult::Void(_) => None,
             ast::ActionResult::Type(ty) => Some(self.resolve_type(ty)),
         };
-        let (visible, inherited) = self.outer_view();
+        let (mut visible, mut inherited) = self.outer_view();
+        let has_index_receiver = !self.index_receivers.is_empty() || self.inherited_index_receiver;
+        if let Some(receiver) = self.index_receivers.last() {
+            let ExprKind::Local(local) = receiver.kind else { unreachable!("bound subscript receiver") };
+            // This alias cannot be written in source or collide with generated locals.
+            // local()/resolve_captures() capture it lazily, including across nested actions.
+            visible.insert("$index_receiver".into(), (local, Self::ty_of(receiver)));
+            inherited.remove("$index_receiver");
+        }
         let outer = Outer {
             visible,
             inherited,
@@ -2300,6 +2308,7 @@ impl Checker<'_, '_> {
             inner.self_ty = self_ty;
             inner.outer = Some(outer);
             inner.is_async = is_async;
+            inner.inherited_index_receiver = has_index_receiver;
             let mut locals = Vec::new();
             for (param, ty) in params.iter().zip(&param_types) {
                 locals.push(inner.declare(&param.name, ty.clone(), false));

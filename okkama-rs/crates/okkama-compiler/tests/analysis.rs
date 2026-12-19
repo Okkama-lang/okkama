@@ -3972,3 +3972,195 @@ fn element_shorthand_unpacked_sources() {
         }
     }
 }
+
+// #1599: selection result types, including empty and nested arrays.
+#[test]
+fn array_selection_types() {
+    for expr in ["xs[..]", "xs[..3]", "xs[..=2]", "xs[2..]", "xs[2..3]", "xs[2..=2]", "xs[2..2]", "xs[0, #]", "xs[#, # - 1, # - 2]", "xs[1..#]", "xs[1..=#]", "xs[# - 2..]", "xs[0..2, # - 1..]", "xs[2..8, 10, 12..20, 23..=31, 34]", "xs[0, 0, 1]", "xs[0..3, 2..4]"] {
+        let found = messages(&format!("main() is int {{ let xs = [10, 20, 30, 40, 50]; let selected is @int = {expr}; 0; }}"));
+        assert!(found.is_empty(), "{expr}: {found:?}");
+    }
+    for body in [
+        "let xs is @int = []; let a is @int = xs[..]; let b is @int = xs[0..0]; let n is int = xs[#] else 0;",
+        "let m = [[1], [2, 3]]; let a is int = m[#][#]; let b is @@int = m[0, 1];",
+        "let xs = [1, 2]; let indices = [0, 1]; let a is int = xs[indices[#]];",
+        "let xs = [1]; let a is @int = xs[0, 100] else [];",
+        "let xs = [1]; let a is @int = xs[0..8] else panic \"bounds\";",
+        "let m = [true: 1]; let n is int = m[1 < 2];",
+    ] {
+        let found = messages(&format!("main() is int {{ {body} 0; }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
+#[test]
+fn array_selection_diagnostics() {
+    for (expr, diagnostic) in [
+        ("\"abc\"[..]", "Array selections require an array; use text.slice(a, b) or text.characters() for strings."),
+        ("[1: 2][0, 1]", "Array selections require a typed array receiver."),
+        ("[][..]", "Array selections require a typed array receiver."),
+        ("[1][true, 0]", "Array selection bound must be int, got bool"),
+        ("[1][0..1.0]", "Array selection bound must be int, got float"),
+        ("[1][byte(0), 0]", "Array selection bound must be int, got byte"),
+        ("[1][0, \"x\"]", "Array selection bound must be int, got string"),
+        ("\"abc\"[0]", "Strings cannot be subscripted; use text.slice(a, b) or text.characters()."),
+        ("[1: 2][#]", "`#` requires an array subscript receiver."),
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ let x = {expr}; 0; }}")), [diagnostic], "{expr}");
+    }
+    let text = "module app v1.0.0; main() is int { let xs = [1]; let x = xs[true, 0]; 0; }";
+    let errors = errors(text);
+    assert_eq!(&text[errors[0].span.start as usize..errors[0].span.end as usize], "true");
+    assert!(!messages("main() is int { let a is @int = [1][0, 1] else 0; 0; }").is_empty());
+}
+
+// #1571: static checking only; the owner runs the TAP program.
+#[test]
+fn array_selection_tap_checks() {
+    use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader, RootFile};
+    struct TapStd;
+    impl ModuleLoader for TapStd {
+        fn load(&mut self, path: &str, importer: &str) -> Result<Option<LoadedModule>, String> {
+            if path != "tap" { return Std.load(path, importer); }
+            let source = SourceFile::new("tap.ok", include_str!("../../../../t/support/tap.ok")).unwrap();
+            let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+            Ok(Some(LoadedModule { id: source.name().into(), source, program }))
+        }
+        fn resolve(&mut self, path: &str, importer: &str) -> Result<Option<String>, String> {
+            if path == "tap" { Ok(Some("tap.ok".into())) } else { Std.resolve(path, importer) }
+        }
+    }
+    let source = SourceFile::new("array-selection.ok", include_str!("../../../../t/op/array-selection.ok")).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let result = lowering::check_linked_files(&[RootFile { program: &program, source: &source }], &mut TapStd);
+    match result {
+        Ok(_) => {},
+        Err(Ok(errors)) => panic!("{:?}", errors.iter().map(|e| &e.error.message).collect::<Vec<_>>()),
+        Err(Err(error)) => panic!("{error}"),
+    }
+}
+
+
+fn array_selection_ir(text: &str) -> okkama_compiler::ir::Module {
+    array_selection_ir_with_passes(text, "all")
+}
+
+fn array_selection_ir_with_passes(text: &str, passes: &str) -> okkama_compiler::ir::Module {
+    let source = SourceFile::new("selection.ok", text).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let module = okkama_compiler::lowering::with_passes(passes, || okkama_compiler::lowering::lower_program(&program)).unwrap();
+    okkama_compiler::ir::verify(&module).unwrap();
+    let artifact = okkama_compiler::codegen::generate(&module, okkama_compiler::codegen::Backend::Sparrow,
+        &okkama_compiler::codegen::Options { artifact_name: "selection".into() }).unwrap();
+    okkama_sparrow::decode(artifact.main()).unwrap();
+    module
+}
+
+#[test]
+fn array_selection_ir_builder_and_slice() {
+    // #1599: no concatenation, materialized index array or per-span slice.
+    use okkama_compiler::ir::InstKind;
+    let declarations = "module app v1.0.0; object Pick { Pick(); gather(xs is @int) is @int { xs[0..2, # - 1.., 0, 0] else []; } } main() is int { Pick().gather([0..10]).size(); }";
+    let module = array_selection_ir(declarations);
+    let function = module.functions.iter().find(|f| f.symbol == "Pick.gather").unwrap();
+    let kinds: Vec<_> = function.blocks.iter().flat_map(|b| &b.insts).map(|i| &i.kind).collect();
+    assert_eq!(kinds.iter().filter(|i| matches!(i, InstKind::BuilderNew)).count(), 1);
+    assert_eq!(kinds.iter().filter(|i| matches!(i, InstKind::BuilderFinish(_))).count(), 1);
+    assert!(!kinds.iter().any(|i| matches!(i, InstKind::ArraySlice { .. } | InstKind::ArrayConcat { .. })));
+    let single = array_selection_ir("module app v1.0.0; object Pick { Pick(); gather(xs is @int) is @int { xs[1..=#] else []; } } main() is int { Pick().gather([0..10]).size(); }");
+    assert!(single.to_string().contains("array.slice"));
+}
+
+#[test]
+fn array_selection_ir_ownership_and_failures() {
+    // #1599: checked ownership and SPB generation, without running Okkama binaries.
+    for body in [
+        "let a = [Res(n: 1), Res(n: 2)][0, 0, 1]; a[1].read();",
+        "let a = [Res(n: 1), Res(n: 2)][0..2]; a[1].read();",
+        "let a = [Res(n: 1), Res(n: 2)][0, 9] else [Res(n: 3)]; a[0].read();",
+        "let a = [Res(n: 1)][9, 0] else panic \"bounds\"; a[0].read();",
+        "let a = [Res(n: 1)][0, 9]; a[0].read();",
+        "let a = [Res(n: 1)][0, self.fail()] else []; a.size();",
+    ] {
+        array_selection_ir(&format!("module app v1.0.0; enum Stop is Error = (now); object Res {{ has n is int; Res(:n); read() is int {{ n; }} destroy {{ confirm n > 0; }} }} object Run {{ Run(); fail() is int {{ throw Stop.now; }} go() is int {{ {body} }} }} main() is int {{ Run().go(); }}"));
+    }
+}
+
+#[test]
+fn array_selection_ir_scalar_fast_path() {
+    // #1599: a hidden binding must not add runtime instructions to scalar access.
+    let module = array_selection_ir("module app v1.0.0; object Pick { Pick(); one(xs is @int, i is int) is int { xs[i]; } } main() is int { Pick().one([1, 2], 0); }");
+    let function = module.functions.iter().find(|f| f.symbol == "Pick.one").unwrap();
+    use okkama_compiler::ir::InstKind;
+    let kinds: Vec<_> = function.blocks.iter().flat_map(|b| &b.insts).map(|i| &i.kind).collect();
+    assert_eq!(kinds.iter().filter(|i| matches!(i, InstKind::ArrayGet { .. })).count(), 1);
+    assert!(!kinds.iter().any(|i| matches!(i, InstKind::ArrayLen(_) | InstKind::BuilderNew)));
+}
+
+#[test]
+fn array_selection_ir_many_selectors() {
+    // #1599: size of the generated selection is linear in its number of spans.
+    use okkama_compiler::ir::InstKind;
+    let mut sizes = Vec::new();
+    for count in [16, 64, 128] {
+        let selectors = vec!["0..2"; count].join(", ");
+        let module = array_selection_ir(&format!("module app v1.0.0; object Pick {{ Pick(); gather(xs is @int) is @int {{ xs[{selectors}] else []; }} }} main() is int {{ Pick().gather([0..10000]).size(); }}"));
+        let function = module.functions.iter().find(|f| f.symbol == "Pick.gather").unwrap();
+        let kinds: Vec<_> = function.blocks.iter().flat_map(|b| &b.insts).map(|i| &i.kind).collect();
+        assert_eq!(kinds.iter().filter(|i| matches!(i, InstKind::BuilderNew)).count(), 1);
+        assert!(!kinds.iter().any(|i| matches!(i, InstKind::ArraySlice { .. } | InstKind::ArrayConcat { .. })));
+        sizes.push(kinds.len());
+        eprintln!("#1599: {count} spans: {} IR instructions, one builder", kinds.len());
+    }
+    assert!(sizes[1] < sizes[0] * 5 && sizes[2] < sizes[1] * 3, "{sizes:?}");
+}
+
+#[test]
+fn array_selection_void_fallback_rejected() {
+    for selection in ["[9, 0]", "[1..9]"] {
+        let source = format!("main() is int {{ let bad = [1]{selection} else (() is void {{}})(); bad.size(); }}");
+        assert_eq!(messages(&source), ["Expression does not produce a value"]);
+    }
+}
+
+#[test]
+fn array_selection_closure_last_index() {
+    for body in [
+        "xs[(() is int { #; })()];",
+        "xs[(() is int { let saved = () is int { #; }; saved(); })()];",
+        "xs[(() is int { let saved = () is int { #; }; let ys = [0]; ys[0] + saved(); })()];",
+        "xs[(() is int { let ys = [0, 1]; ys[(() is int { #; })()] + # - 1; })()];",
+        "xs[0, (() is int { #; })()].size();",
+    ] {
+        let source = format!("main() is int {{ let xs = [10, 20, 30]; {body} }}");
+        assert!(messages(&source).is_empty(), "{source}: {:?}", messages(&source));
+        array_selection_ir(&format!("module app v1.0.0; {source}"));
+    }
+}
+
+#[test]
+fn array_selection_ir_actual_bounds_failure() {
+    let module = array_selection_ir("module app v1.0.0; main() is int { let xs = [10, 20]; xs[0, 100].size(); }");
+    let ir = module.to_string();
+    assert!(!ir.contains("-1"), "fabricated failure index: {ir}");
+    let index = ir.lines().find(|line| line.ends_with(" = const 100")).unwrap()
+        .trim().split(':').next().unwrap();
+    assert!(ir.lines().any(|line| line.contains("array.get ") && line.ends_with(&format!(", {index}"))), "actual failed index must reach checked access: {ir}");
+    for range in ["1..100", "1..=100", "2..1", "-2..1", "0..=9223372036854775807"] {
+        let module = array_selection_ir(&format!("module app v1.0.0; main() is int {{ let xs = [10, 20]; xs[{range}].size(); }}"));
+        let ir = module.to_string();
+        assert!(ir.contains("Array selection out of bounds: range "), "missing range diagnostic: {ir}");
+    }
+}
+
+#[test]
+fn array_selection_ir_bounds_evaluated_once() {
+    for selectors in ["self.bound(0), self.bound(100), self.bound(1)", "self.bound(1)..self.bound(100)", "self.bound(1)..=self.bound(100)"] {
+        let module = array_selection_ir_with_passes(&format!("module app v1.0.0; object Pick {{ Pick(); bound(n is int) is int {{ n; }} go(xs is @int) is int {{ xs[{selectors}].size(); }} }} main() is int {{ Pick().go([10, 20]); }}"), "none");
+        let expected = if selectors.contains(',') { 3 } else { 2 };
+        // Each source bound has one call site, shared by validation and diagnostics.
+        let printed = module.to_string();
+        let calls = printed.lines().filter(|line| line.contains("call @Pick.bound")).count();
+        assert_eq!(calls, expected, "{printed}");
+    }
+}

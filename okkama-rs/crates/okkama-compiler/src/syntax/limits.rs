@@ -197,6 +197,12 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
             }
         }
         ExprKind::Reduce { collection, .. } => expr_node(collection), // #1571
+        ExprKind::LastIndex => {},
+        ExprKind::ArraySelection { object, selectors, fallback } => {
+            expr_node(object);
+            for value in selectors.iter().flat_map(super::ast::Selector::exprs) { expr_node(value); }
+            if let Some(value) = fallback { expr_node(value); }
+        }
         ExprKind::Index {
             object,
             index,
@@ -384,4 +390,14 @@ fn find_element(expr: &Expr, skip_nested: bool) -> Option<Span> {
         node_children(node, &mut |child| pending.push(child));
     }
     None
+}
+
+// #1599: reuse the bounded syntax walk to preserve the ordinary scalar-index path.
+pub(crate) fn has_last_index(expr: &Expr) -> bool {
+    let mut pending = vec![Node::Expr(expr)];
+    while let Some(node) = pending.pop() {
+        if matches!(node, Node::Expr(Expr { kind: ExprKind::LastIndex, .. })) { return true; }
+        node_children(node, &mut |child| pending.push(child));
+    }
+    false
 }

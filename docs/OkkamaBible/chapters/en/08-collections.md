@@ -97,6 +97,55 @@ does. Without the import the compiler names it: "compares elements through
 the role Comparing, which this program does not load: add
 `import "compare" take Comparing;`" (issue #233).
 
+### Slices, multiple selectors and the last index
+
+For an array `@T`, one integer index returns `T`. A range or two or more
+comma-separated selectors returns `@T`, even with zero or one elements.
+Selectors are integer indices or ranges; indices and bounds require `int`
+(convert a `byte` explicitly). Selected spans are joined in written order,
+keeping duplicates and overlaps. Only the outer array is opened: selecting
+rows keeps rows as elements, and the source array stays unchanged.
+
+{{example:08-array-selection}}
+
+`a[start..end]` requires `0 <= start <= end <= a.size()`. An omitted start
+means zero and an omitted exclusive end means the size: `a[..]` selects all
+elements. With `..=`, the end is required and must name an existing element
+at or after the start. Bounds are checked before converting an inclusive
+end to an exclusive one. Negative indices do not count from the end, and
+bounds are never clamped or reversed.
+
+Inside a subscript, `#` is the already evaluated array's size minus one.
+It is an ordinary `int` expression: `a[# - 1]`, `a[0, #]`, `a[1..=#]`.
+It binds to the nearest enclosing subscript: in `matrix[#][#]` the second
+`#` refers to the selected row, even in a ragged matrix; in `a[indices[#]]`
+it refers to `indices`. An anonymous action written there keeps that binding.
+On a typed empty array `#` is -1, so `empty[#] else 0` gives 0, while
+`empty[..]` and `empty[0..0]` succeed with typed empty arrays.
+
+The receiver runs once, then selectors run once from left to right. Both
+explicit bounds of the current range run before its check, even if the start
+is invalid. The first miss skips later selectors and fails the whole
+selection. Without `else` this is a bounds failure; with it, the fallback
+runs once and supplies the whole result. Its type must match (`@T` for a
+slice or multiple selectors), or it may terminate with `throw` or `panic`.
+A valid empty slice never runs the fallback. The fallback is outside this
+selection's `#` scope, though it may still see an enclosing subscript's
+receiver. Existing `confirm … else` rules apply (Chapter 10).
+
+{{example:08-array-selection-order}}
+
+No partial result is returned, but expression side effects are not rolled
+back. A thrown error, arithmetic failure or oversized result is not a bounds
+miss and is not handled by this fallback. The array limit is 4,294,967,295
+elements, including repetitions in a selection.
+
+These forms select arrays only. Strings keep `slice` and `characters`, and
+maps keep single-key lookup. An unbound `#`, a non-`int` bound, a missing
+inclusive end or a fallback of the wrong type is rejected:
+
+{{example:08-array-selection-rejected}}
+
 ### Typed identity
 
 An array remembers its element type. Once it crosses a declared boundary —
@@ -395,6 +444,7 @@ the array is a failure.
 | `drop(n)` | count | `[]` | fails |
 | `slice(start, end)` | positions | fails | fails; so does `start > end` |
 | `item(i)`, `xs[i]` | position | fails; `xs[i] else v` gives `v` | fails; `xs[i] else v` gives `v` |
+| `xs[a..b]`, `xs[i, j]` | positions | whole selection fails; `else` supplies an array | same; a valid empty slice succeeds (§8.1) |
 | `replaced(i, v)`, `removed_at(i)` | position | fails | fails |
 | `first()`, `last()` | — | fail on an empty array | — |
 

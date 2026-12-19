@@ -624,6 +624,16 @@ fn expr_node(expr: &Expr) -> Node {
         ExprKind::Reduce { collection, op, .. } => Node::new("Reduce", span)
             .field("collection", Value::node(expr_node(collection)))
             .field("op", Value::Word(op.symbol().into())), // #1571
+        ExprKind::LastIndex => Node::new("LastIndex", span),
+        ExprKind::ArraySelection { object, selectors, fallback } => Node::new("ArraySelection", span)
+            .field("object", Value::node(expr_node(object)))
+            .field("selectors", list(selectors, |s| match s {
+                crate::syntax::ast::Selector::Index(v) => expr_node(v),
+                crate::syntax::ast::Selector::Range { start, end, inclusive, span } => Node::new(if *inclusive { "InclusiveSlice" } else { "Slice" }, *span)
+                    .field("start", opt_node(start.as_ref(), expr_node))
+                    .field("end", opt_node(end.as_ref(), expr_node)),
+            }))
+            .field("fallback", opt_node(fallback.as_deref(), expr_node)),
         ExprKind::Index {
             object,
             index,
