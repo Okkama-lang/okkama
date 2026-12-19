@@ -87,7 +87,7 @@ Operators, loosest first:
 | `\|\|` | boolean or |
 | `&&` | boolean and |
 | `<-` | write to a stream |
-| `==  !=` | equality |
+| `==  !=  in` | equality, membership |
 | `..  ..=` | range |
 | `<  <=  >  >=` | ordering |
 | `\|`  `^`  `&` | bitwise or, exclusive or, and (in this order) |
@@ -115,6 +115,24 @@ and nothing after the first false comparison is evaluated. A chain goes one way:
 `<` and `<=` together, or `>` and `>=`. `a < b > c` is a syntax error, because
 it says nothing about `a` and `c`. `==` and `!=` do not chain, and parentheses
 end a chain: `(a < b) < c` compares a `bool`, which is an error.
+
+`value in collection` asks the collection whether it holds the value and gives
+a `bool`. An array answers by `==` against its elements, an integer range by
+its bounds without walking it (`status in 200..300`, `day in 1..=31`), a map by
+its keys; an object answers when it does `Membership<T>` (§14.7). A string is
+not a collection of its parts: `"ell" in text` is an error that points to
+`text.contains("ell")`. Both operands are evaluated once, left to right. `in`
+sits with `==`, so ranges and arithmetic bind tighter (`n + 1 in 0..10`) and
+`&&` looser. It does not chain with itself or with `==` and `!=`:
+`a in b in c` and `a == b in c` are syntax errors that ask for parentheses.
+There is no `not in`: write `!(method in allowed)`. Outside an expression `in`
+is an ordinary name.
+
+{{example:09-membership}}
+
+{{example:09-membership-chain-rejected}}
+
+{{example:09-membership-string-rejected}}
 
 Every operator requires operands of the right category and converts nothing:
 

@@ -410,7 +410,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | or | `\|\|` |
 | and | `&&` |
 | stream write | `<-` |
-| equality | `==` `!=` |
+| equality | `==` `!=` `in` |
 | range | `..` `..=` (one per expression) |
 | comparison | `<` `<=` `>` `>=` |
 | bitwise or | `\|` |
@@ -429,6 +429,9 @@ These levels have some consequences:
   chain: `a < b <= c` is `a < b && b <= c` with `b` evaluated once. The
   operators of a chain are `<` and `<=`, or `>` and `>=` ("A chain of
   comparisons goes one way: < and <= together, or > and >=.").
+- `in` does not chain with itself, `==` or `!=` ("`in` does not chain: write
+  (a in b) in c, or test each membership on its own."); a membership is
+  parenthesized to compare it.
 - Comparisons are looser than bitwise operators, so `a & 3 == 1` is
   `(a & 3) == 1`.
 - `1..n + 1` is `1..(n + 1)`.

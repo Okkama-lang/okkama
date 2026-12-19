@@ -1623,6 +1623,20 @@ impl<'s> Printer<'s> {
                     self.binary_chain(expr);
                 }
             }
+            ExprKind::Membership {
+                value,
+                collection,
+                op_span,
+            } => {
+                self.expr(value);
+                self.word(" in");
+                if self.broken(op_span.end, collection.span.start) {
+                    self.continuation();
+                } else {
+                    self.word(" ");
+                }
+                self.expr(collection);
+            }
             ExprKind::StreamWrite {
                 sink,
                 source,

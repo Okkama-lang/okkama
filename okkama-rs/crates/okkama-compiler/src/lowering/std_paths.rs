@@ -441,7 +441,8 @@ impl Rewrite {
             ExprKind::Spawn { call } => self.expr(call, false),
             ExprKind::Binary { left, right, .. }
             | ExprKind::Range { start: left, end: right, .. }
-            | ExprKind::StreamWrite { sink: left, source: right, .. } => {
+            | ExprKind::StreamWrite { sink: left, source: right, .. }
+            | ExprKind::Membership { value: left, collection: right, .. } => {
                 self.expr(left, false);
                 self.expr(right, false);
             }

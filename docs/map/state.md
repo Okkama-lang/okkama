@@ -16,6 +16,23 @@ Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes th
 then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
 freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
 
+## #1568 — membership tests with `in` (2026-12-19; 0.11)
+
+std: role `Membership<T>` (`membership(value is T) is bool`) in `operators.ok`; the eight sets of
+`collections/set.ok` do it (`Set<T>` itself does not). Registry `Operators.membership`. Parser: `operator_here` maps
+the identifier `in` in operator position to the `==` level as `Operator::Membership`, building
+`ast::ExprKind::Membership { op_span, value, collection }`; `membership_chain` refuses `in` next to `in`, `==`, `!=`
+with the parenthesized fix; `in` stays an identifier everywhere else. Analysis (`check/membership.rs`): the value, then
+the collection, go to hidden locals `$in{n}` (once, left to right); an array literal on the right gets the hint `@T`
+from the value; arrays check comparability with the `==` rule and call `contains` (constant literal elements are
+compared directly, no array built); int ranges compare `RangeBound` start/end (THIR `ExprKind::RangeBound`, lowered to
+`InstKind::RangePart`), never iterating; maps call `has`; strings are refused; other types go through the declared
+`Membership<V>` instance (`role_action`), with the exact-type rule and the `Set<T>` hint. Result: a `bool` block.
+std: `redirect`, `session`, `gettext` use `in`. VS Code: contextual `in`. Tests: parser, analysis, format, lowering
+(no `array.new` for constant arrays and ranges), `t/op/membership.ok` (40, 4 configs), OCS `VAL.MEMBERSHIP`
+(`L02.membership.in` + five negatives with controls). Docs: Bible 9.3, 14.7, A (EN/RU), Book 11.1, 11.7, 22.3 (EN/RU),
+agents 5 and operator roles, examples/bible/09-membership*.
+
 ## #1611 — nested implied-case completion (2026-12-19; 0.11)
 
 `ide/complete.rs`: `Context::NestedCase { brace, path }` comes from `nested_case_path`, which walks back from `(.` or

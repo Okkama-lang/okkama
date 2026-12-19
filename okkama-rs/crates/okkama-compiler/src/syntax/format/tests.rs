@@ -834,3 +834,13 @@ fn guarded_elements_and_entries_keep_their_guards() {
     let text = "module app v1.0.0;\n\nmain() is int {\n    let args = [\"build\", \"--release\" if release, 1..=3 if wide];\n    let headers = [\"Accept\": json, \"Authorization\": token if signed];\n    let picked = [(if verbose: \"--verbose\" else: \"--quiet\") if logging];\n    let long = [\n        \"build\",\n        \"--release\" if release_requested_by_the_user,\n        \"--verbose\" if verbose_output_requested_by_the_user\n    ];\n    0;\n}\n";
     assert_eq!(fmt(text), text);
 }
+
+
+/// #1568: grouping around membership survives formatting and reparsing.
+#[test]
+fn membership_round_trip() {
+    let formatted = fmt("module app; main() is int { let x=a   in   b; let y=!(a in b); let z=(a in b)==c; 0; }");
+    for line in ["let x = a in b;", "let y = !(a in b);", "let z = (a in b) == c;"] {
+        assert!(formatted.contains(line), "{formatted}");
+    }
+}

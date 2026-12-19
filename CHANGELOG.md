@@ -10,6 +10,14 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **`value in collection` tests membership (#1568).** The result is a `bool`. An array answers by `==` against its
+  elements (an array literal takes its element type from the value), an int range by its bounds without being walked
+  (`status in 200..300`, `day in 1..=31`), a map by its keys, and an object through the new std role
+  `operators.Membership<T>` (`membership(value is T) is bool`), the one operator asked of its right operand; the value
+  has exactly the type `T`. The sets of `collections/set` do `Membership<T>`; a `Set<T>` reference does not and gets a
+  hint to `set.membership(v)`. A string is refused with a pointer to `text.contains(part)`. Both operands are evaluated
+  once, left to right. `in` has the precedence of `==` and does not chain with itself, `==` or `!=`; there is no
+  `not in`, write `!(v in c)`. Elsewhere `in` stays an ordinary name. `redirect`, `session` and `gettext` use it.
 - **`[Color...]` lists the cases of an enum (#1602).** Inside an array literal, a payload-free enum spreads every case
   once, in declaration order: `for [CompletionShell...] -> shell { … }`, `[Color.red, Color..., Color.blue]`,
   `[Level... if verbose]` (the guard runs once, false leaves a typed empty array). Imported enums spread by their

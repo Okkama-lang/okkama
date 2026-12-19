@@ -84,11 +84,13 @@ object Redirecting does Exchanging {
             let accumulated = RedirectHistory(previous: state.history(), result: result).items();
             let status = result::Head::status;
             let candidates = result::Head::headers.values(HeaderName("Location"));
-            let redirects = status == Status.moved_permanently
-                || status == Status.found
-                || status == Status.see_other
-                || status == Status.temporary_redirect
-                || status == Status.permanent_redirect;
+            let redirects = status in [
+                Status.moved_permanently,
+                Status.found,
+                Status.see_other,
+                Status.temporary_redirect,
+                Status.permanent_redirect
+            ];
             if !redirects || candidates.size() == 0 {
                 let final = ClientResponse(
                     request: result::Exchange::request,
@@ -230,7 +232,7 @@ hidden object RedirectRequest {
     RedirectRequest(origin is Request, destination is UrlParts, status is Status) {
         let method = origin::Head::method;
         let rewritten = (status == Status.see_other && method != Method.head)
-            || ((status == Status.moved_permanently || status == Status.found)
+            || ((status in [Status.moved_permanently, Status.found])
             && method == Method.post);
         let changed = if rewritten {
             Method.get;

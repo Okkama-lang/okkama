@@ -21,6 +21,7 @@ mod expected;
 mod expr;
 mod frame;
 mod generics;
+mod membership;
 mod regex;
 mod stmt;
 mod variants;

@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `in` asks the right operand; builtins are expanded in analysis (#1568, 2026-12-19)
+
+- Arrays, int ranges and maps are expanded in analysis into `contains`, two bound comparisons and `has`, so lowering
+  has no membership path; a range is never iterated or built, and a constant array literal on the right is compared
+  element by element without an array.
+- Objects answer only through a declared `Membership<T>`: no iteration fallback, no structural match. `Set<T>` does not
+  include `Membership<T>` (the design keeps roles without inheritance), so a `Set<T>` reference gets a hint instead.
+- `in` is contextual, only in operator position, so existing names `in` keep working; there is no `not in`.
+- A reversed range keeps failing at construction, as before; membership adds no new range rule.
+
 ## `[E...]` is expanded in analysis, payload-free enums only (#1602, 2026-12-19)
 
 Owner's spec (comment on #1602) and word (2026-12-18, «только там», «не переборщи»): only payload-free enums, only

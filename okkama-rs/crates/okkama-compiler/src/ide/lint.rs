@@ -660,6 +660,7 @@ pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value)
         | ExprKind::CapSelect { owner: value, .. }
@@ -873,6 +874,7 @@ fn children_of<'b>(
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value)
         | ExprKind::CapSelect { owner: value, .. }

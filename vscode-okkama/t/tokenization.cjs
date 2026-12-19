@@ -37,6 +37,13 @@ let checks = 0;
     try { assert.equal(Boolean(found), !absent, `${JSON.stringify(word)}: ${scope} in ${JSON.stringify(row.line)}; got ${JSON.stringify(token?.scopes)}`); }
     catch (error) { failures.push(error.message); }
   }
+  // #1568: membership is contextual.
+  for (const source of ['let found = value in items;', 'value in (items)', 'value in[1, 2]', 'value in -1..5']) {
+    check(source, 0, 'in', 'keyword.operator.membership.okkama');
+  }
+  for (const source of ['let in = 3;', 'has in is int;', 'f(in is int)', 'x.in', 'in + 1', 'in (1)']) {
+    check(source, 0, 'in', 'keyword.operator.membership.okkama', true);
+  }
   check('let name = match p { case Maybe.some(v): v; case Maybe.none: "none"; };', 0, 'some', 'constant.other.enum.okkama');
   check('let name = p ?? 1;', 0, '??', 'invalid.illegal.removed-operator.okkama');
   check('let name = Presence<string>.none;', 0, 'none', 'invalid.illegal.reserved-word.okkama', true);

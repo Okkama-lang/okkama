@@ -150,7 +150,7 @@
     },
     {
       "id": "STD.OPERATORS",
-      "title": "std operators public contract (Adding, Dividing, Multiplying, Negating, Remaindering, Subtracting)",
+      "title": "std operators public contract (Adding, Dividing, Membership, Multiplying, Negating, Remaindering, Subtracting)",
       "family": "Standard library: operators",
       "spec_refs": [
         "std/operators.ok"

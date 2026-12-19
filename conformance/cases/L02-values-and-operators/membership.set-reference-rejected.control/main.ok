@@ -1,0 +1,16 @@
+module app v1.0.0;
+
+import "collections/set" take Set, OrderedSet;
+
+object Plain {
+    Plain();
+}
+
+main() is int {
+    let text = "hello";
+    let words = ["a", "b"];
+    let flags = [true];
+    let tags is Set<string> = OrderedSet(words);
+    let found = tags.membership("a");
+    0;
+}

@@ -367,6 +367,8 @@ pub struct Operators {
     pub dividing: Option<RoleId>,
     pub remaindering: Option<RoleId>,
     pub negating: Option<RoleId>,
+    /// `value in collection` on the right operand (#1568).
+    pub membership: Option<RoleId>,
 }
 
 #[derive(Debug)]
@@ -3425,6 +3427,7 @@ impl<'a> Registry<'a> {
                 dividing: role(lookup(self, "operators", "Dividing")),
                 remaindering: role(lookup(self, "operators", "Remaindering")),
                 negating: role(lookup(self, "operators", "Negating")),
+                membership: role(lookup(self, "operators", "Membership")),
             },
         };
     }

@@ -565,6 +565,13 @@ fn expr_node(expr: &Expr) -> Node {
             .field("operator", Value::word(op.symbol()))
             .field("left", Value::node(expr_node(left)))
             .field("right", Value::node(expr_node(right))),
+        ExprKind::Membership {
+            op_span: _,
+            value,
+            collection,
+        } => Node::new("Membership", span)
+            .field("value", Value::node(expr_node(value)))
+            .field("collection", Value::node(expr_node(collection))),
         ExprKind::StreamWrite {
             op_span: _,
             sink,

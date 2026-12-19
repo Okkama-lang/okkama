@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+object Plain {
+    Plain();
+}
+
+main() is int {
+    let text = "hello";
+    let words = ["a", "b"];
+    let flags = [true];
+    let found = 1 in [1];
+    0;
+}

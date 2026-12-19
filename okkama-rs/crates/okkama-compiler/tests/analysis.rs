@@ -3643,3 +3643,145 @@ fn a_let_exit_binds_the_value_and_checks_the_exit_as_a_statement() {
         ["`let … else next` needs a Maybe or an index or key read as the whole value, and this is int"]
     );
 }
+
+
+/// #1568: diagnostics use the existing equality rules and precise membership errors.
+#[test]
+fn membership_builtin_diagnostics() {
+    for (body, expected) in [
+        ("1 in \"123\"", "`in` does not look into a string; for a part of it, write text.contains(part)"),
+        ("true in 1..5", "A range holds ints, and the value before `in` is bool"),
+        ("1 in 2", "Type int does not support membership testing. Implement `Membership<int>` to use `1 in 2`"),
+        ("true in [1]", "Array element must be bool, got int"),
+        ("1 in [\"key\": 2]", "Cannot compare int and string"),
+        ("1 in true..5", "Range start must be int, got bool"),
+        ("1 in 0..false", "Range end must be int, got bool"),
+    ] {
+        let found = messages(&format!("main() is int {{ let found = {body}; 0; }}"));
+        assert_eq!(found, [expected], "{body}");
+    }
+    assert_eq!(messages("main() is int { let xs = [1]; let b = true in xs; 0; }"),
+        ["Cannot compare bool and int"]);
+    assert_eq!(messages("role R { n() is int; } object Check { Check(); check(r is R, xs is @R) is bool { r in xs; } } main() is int { 0; }"),
+        ["Cannot compare R and R: R is a role"]);
+}
+
+/// #1568: empty arrays and contextual array elements take the value's type.
+#[test]
+fn membership_array_inference() {
+    for body in [
+        "let xs is @int = []; let found is bool = 42 in xs;",
+        "let found is bool = 42 in [];",
+        "let found is bool = 42 in [1, 2];",
+        "let found is bool = Maybe<int>.some(1) in [Maybe.some(1), Maybe.none];",
+        "let in = 3; let found is bool = in in [3];",
+    ] {
+        let found = messages(&format!("main() is int {{ {body} 0; }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
+/// #1568: nominal contracts, exact value types and Set references.
+#[test]
+fn membership_role_diagnostics() {
+    let plain = "object Plain { Plain(); membership(value is int) is bool { true; } }";
+    assert_eq!(messages(&format!("{plain} main() is int {{ let b = 1 in Plain(); 0; }}")),
+        ["Type Plain does not support membership testing. Implement `Membership<int>` to use `1 in Plain()`"]);
+    let decls = "import \"operators\" take Membership; object Domain does Membership<int> { Domain(); membership(value is int) is bool { true; } }";
+    assert_eq!(std_messages(&format!("{decls} main() is int {{ let b = true in Domain(); 0; }}")),
+        ["`in` on Domain takes a value of exactly the type its Membership<int> declares, and true is bool; a value is not converted"]);
+    assert_eq!(std_messages("import \"collections/set\" take Set, KeyedSet; main() is int { let s is Set<int> = KeyedSet(values: [1]); let b = 1 in s; 0; }"),
+        ["A Set<T> reference does not do Membership: write s.membership(1), or hold the set as Membership<int>"]);
+    for body in ["let b is bool = 1 in Domain();", "let d is Membership<int> = Domain(); let b is bool = 1 in d;"] {
+        let found = std_messages(&format!("{decls} main() is int {{ {body} 0; }}"));
+        assert!(found.is_empty(), "{found:?}");
+    }
+}
+
+/// #1568: iteration alone is not membership; role operands are never implicitly wrapped.
+#[test]
+fn membership_requires_an_explicit_exact_contract() {
+    let found = std_messages("import \"collections/iteration\" take Iterating, Cursor; object Walk does Iterating<int> { Walk(); cursor() is Cursor<int> { [1].cursor(); } } main() is int { let b = 1 in Walk(); 0; }");
+    assert_eq!(found, ["Type Walk does not support membership testing. Implement `Membership<int>` to use `1 in Walk()`"]);
+    let decls = "import \"operators\" take Membership; role R { n() is int; } object V does R { V(); n() is int { 1; } } object Domain does Membership<R> { Domain(); membership(value is R) is bool { true; } }";
+    assert_eq!(std_messages(&format!("{decls} main() is int {{ let b = V() in Domain(); 0; }}")),
+        ["`in` on Domain takes a value of exactly the type its Membership<R> declares, and V() is V; a value is not converted"]);
+    let valid = format!("{decls} object Test<T: Membership<int>> {{ has provider is T; Test(:provider); accepts(n is int) is bool {{ n in provider; }} }} main() is int {{ let r is R = V(); let b is bool = r in Domain(); 0; }}");
+    assert!(std_messages(&valid).is_empty());
+}
+
+/// #1568: check and lower the TAP fixture without executing it or any backend.
+#[test]
+fn membership_tap_fixture_checks_and_lowers() {
+    use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader, RootFile};
+    struct FixtureStd;
+    impl ModuleLoader for FixtureStd {
+        fn load(&mut self, path: &str, importer: &str) -> Result<Option<LoadedModule>, String> {
+            if path != "tap" { return Std.load(path, importer); }
+            let source = SourceFile::new("tap.ok", include_str!("../../../../t/support/tap.ok")).unwrap();
+            let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+            Ok(Some(LoadedModule { id: "tap.ok".into(), source, program }))
+        }
+        fn resolve(&mut self, path: &str, importer: &str) -> Result<Option<String>, String> {
+            if path == "tap" { Ok(Some("tap.ok".into())) } else { Std.resolve(path, importer) }
+        }
+    }
+    let fixture = include_str!("../../../../t/op/membership.ok");
+    let source = SourceFile::new("membership.ok", fixture).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    if let Err(result) = lowering::check_linked_files(&[RootFile { program: &program, source: &source }], &mut FixtureStd) {
+        match result {
+            Ok(errors) => panic!("{:?}", errors.iter().map(|error| &error.error.message).collect::<Vec<_>>()),
+            Err(error) => panic!("{error}"),
+        }
+    }
+    let module = lowering::lower_linked(&program, source.name(), &mut FixtureStd).unwrap();
+    okkama_compiler::ir::verify(&module).expect("membership fixture IR verifies");
+    assert_eq!(fixture.matches("t = t.is(").count(), 50, "TAP plan (#1568)");
+}
+
+/// #1568 review: array element context reaches an untyped constructor on the left.
+#[test]
+fn membership_review_left_constructor_context() {
+    let found = messages("main() is int { let xs is @Maybe<int> = [Maybe.none]; let a = xs.contains(Maybe.none); let b is bool = Maybe.none in xs; let c is bool = Maybe.none in [Maybe<int>.none]; 0; }");
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// #1568 review: built-in membership is constant, including nested operators.
+#[test]
+fn membership_review_constants() {
+    let found = messages(r#"
+        const XS = [1, 2];
+        const KEYS = ["one": 1];
+        const LOW = 1;
+        const ARRAY = 2 in XS;
+        const LITERAL = 2 in [1, 2];
+        const EMPTY = 1 in [];
+        const MAP = "one" in KEYS;
+        const RANGE = 2 in LOW..=2;
+        const EXCLUDED = 2 in LOW..2;
+        const NESTED = (2 in XS) in [true];
+        main() is int { if ARRAY && LITERAL && !EMPTY && MAP && RANGE && !EXCLUDED && NESTED { 0; } else { 1; } }
+    "#);
+    assert!(found.is_empty(), "{found:?}");
+    let reversed = messages("const BAD = 2 in 3..1; main() is int { 0; }");
+    assert!(reversed.iter().any(|s| s.contains("Range start must be less than or equal to range end")), "{reversed:?}");
+    let action = messages("object Probe { Probe(); value() is int { 1; } } const BAD = 1 in [Probe().value()]; main() is int { 0; }");
+    assert!(action.iter().any(|s| s.contains("calls an action or a constructor")), "{action:?}");
+    let custom = std_messages("import \"operators\" take Membership; object Domain does Membership<int> { Domain(); membership(value is int) is bool { true; } } const BAD = 1 in Domain(); main() is int { 0; }");
+    assert!(custom.iter().any(|s| s.contains("cannot be computed by the compiler")), "{custom:?}");
+}
+
+#[test]
+fn membership_review_panic_left() {
+    for collection in ["0..10", "[1]", "[1: true]", "0", "\"text\""] {
+        let found = messages(&format!("main() is int {{ let found = (panic \"stop\") in {collection}; 0; }}"));
+        assert!(found.is_empty(), "{collection}: {found:?}");
+    }
+}
+
+#[test]
+fn membership_review_panic_right() {
+    let found = messages("main() is int { let found = 1 in (panic \"stop\"); 0; }");
+    assert!(found.is_empty(), "{found:?}");
+}

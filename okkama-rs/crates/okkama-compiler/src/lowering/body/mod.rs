@@ -2569,6 +2569,13 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             ExprKind::Functional(functional) => self.functional(functional, expr, span),
             ExprKind::ArrayCast { element, parts } => self.array_cast(*element, parts, span),
             ExprKind::Unpack(value) => self.expr(value, true),
+            // #1568: `value in range` reads the range's bounds, never its values.
+            ExprKind::RangeBound { range, end } => {
+                let Some(range) = self.value(range)? else {
+                    return Ok(Out::Diverged);
+                };
+                Ok(Out::Value(self.emit(InstKind::RangePart { range: range.value, end: *end }, Type::Int, span)))
+            }
             ExprKind::Pack { items, spread } => self.pack(items, spread.as_deref(), expr, span),
             ExprKind::Unreachable => Err(LoweringError::internal(
                 span,

@@ -257,9 +257,13 @@ impl Parser<'_> {
         while matches!(self.peek_kind(), TokenKind::Matches | TokenKind::NotMatches) {
             left = self.regex_match(left)?;
         }
-        while let Some((level, operator)) = binary_operator(self.peek_kind()) {
+        while let Some((level, operator)) = self.operator_here() {
             if level < min {
                 break;
+            }
+            // #1568: `in` takes no part in a chain with `==`, `!=` or another `in`.
+            if let Some(message) = membership_chain(&operator, &left) {
+                return Err(self.error_here(message));
             }
             // #1536: a chain of comparisons goes one way.
             if let (Operator::Binary(op), ExprKind::Binary { op: before, .. }) = (&operator, &left.kind)
@@ -294,6 +298,11 @@ impl Parser<'_> {
                         sink: Box::new(left),
                         source: Box::new(right),
                     },
+                    Operator::Membership => ExprKind::Membership {
+                        op_span,
+                        value: Box::new(left),
+                        collection: Box::new(right),
+                    },
                     Operator::Range { inclusive } => ExprKind::Range {
                         inclusive,
                         op_span,
@@ -303,12 +312,22 @@ impl Parser<'_> {
                 },
             };
             if LEVELS[level].chaining == Chaining::Single
-                && binary_operator(self.peek_kind()).is_some_and(|(next, _)| next == level)
+                && self.operator_here().is_some_and(|(next, _)| next == level)
             {
                 return Err(self.error_here("Range expressions cannot be chained."));
             }
         }
         Ok(left)
+    }
+
+    /// The binary operator at the cursor and its level: a token of [`LEVELS`], or the contextual word `in`
+    /// (#1568) on the level of `==`, so a name `in` stays a name everywhere an operator cannot stand.
+    fn operator_here(&self) -> Option<(usize, Operator)> {
+        let token = self.peek();
+        if token.kind == TokenKind::Identifier && self.text_of(token.span) == "in" {
+            return binary_operator(TokenKind::EqualEqual).map(|(level, _)| (level, Operator::Membership));
+        }
+        binary_operator(token.kind)
     }
 
     /// `=~` or `!~` and the regex after it (#1546).
@@ -1421,6 +1440,8 @@ enum Operator {
     Binary(BinaryOp),
     StreamWrite,
     Range { inclusive: bool },
+    /// `in` (#1568), on the level of `==`.
+    Membership,
 }
 
 /// How operators of one level combine with each other.
@@ -1499,6 +1520,25 @@ fn is_generic_type_name(text: &str) -> bool {
 }
 
 /// The level (index into [`LEVELS`]) and operation of a binary operator token.
+/// Why `operator` cannot follow `left` (#1568): `in` does not chain with `==`, `!=` or another `in`.
+fn membership_chain(operator: &Operator, left: &Expr) -> Option<&'static str> {
+    let equality = |kind: &ExprKind| {
+        matches!(kind, ExprKind::Binary { op: BinaryOp::Equal | BinaryOp::NotEqual, .. })
+    };
+    match (operator, &left.kind) {
+        (Operator::Membership, ExprKind::Membership { .. }) => {
+            Some("`in` does not chain: write (a in b) in c, or test each membership on its own.")
+        }
+        (Operator::Membership, kind) if equality(kind) => {
+            Some("`in` does not chain with == or !=: put the comparison in parentheses, (a == b) in c.")
+        }
+        (Operator::Binary(BinaryOp::Equal | BinaryOp::NotEqual), ExprKind::Membership { .. }) => {
+            Some("`in` does not chain with == or !=: put the membership in parentheses, (a in b) == c.")
+        }
+        _ => None,
+    }
+}
+
 fn binary_operator(kind: TokenKind) -> Option<(usize, Operator)> {
     LEVELS.iter().enumerate().find_map(|(level, entry)| {
         entry.operators.iter().find(|(token, _)| *token == kind).map(|&(_, operator)| (level, operator))

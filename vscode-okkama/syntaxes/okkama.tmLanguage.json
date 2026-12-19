@@ -753,6 +753,10 @@
     "operators": {
       "patterns": [
         {
+          "name": "keyword.operator.membership.okkama",
+          "match": "(?<=[\\w)\\]\"'])\\s+in\\b(?=\\s*(?!is\\b)[\\w(\\[\"'!~-])"
+        },
+        {
           "name": "keyword.operator.successor.okkama",
           "match": "\\^(?=\\s*[A-Za-z_][A-Za-z0-9_]*\\s*=)"
         },

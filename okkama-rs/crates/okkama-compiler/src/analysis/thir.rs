@@ -399,6 +399,11 @@ pub enum ExprKind {
     },
     /// Новый массив из распаковки `xs...` (массив или variadic-привязка).
     Unpack(Box<Expr>),
+    /// The first value of a range, or its exclusive end (`end`), for `value in range` (#1568).
+    RangeBound {
+        range: Box<Expr>,
+        end: bool,
+    },
     /// Variadic-хвост вызова: отдельные значения и необязательная распаковка.
     Pack {
         items: Vec<Expr>,
@@ -815,6 +820,7 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value) => expr_uses_receiver(value),
         ExprKind::Binary { left, right, .. }
@@ -1012,6 +1018,7 @@ pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value) => one(value),
         ExprKind::Binary { left, right, .. }
@@ -1170,6 +1177,7 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value) => visit(value),
         ExprKind::Binary { left, right, .. }

@@ -955,3 +955,42 @@ fn a_literal_element_or_entry_takes_a_guard() {
         );
     }
 }
+
+
+/// #1568: membership shares equality precedence, and grouping makes chains explicit.
+#[test]
+fn membership_precedence_and_chains() {
+    for (source, expected) in [
+        ("a in 1..5 && b", "(&& (Membership value=a collection=(.. 1 5)) b)"),
+        ("x + 1 in xs", "(Membership value=(+ x 1) collection=xs)"),
+        ("!(a in b)", "(! (group (Membership value=a collection=b)))"),
+        ("(a in b) == c", "(== (group (Membership value=a collection=b)) c)"),
+    ] {
+        assert_eq!(expr_sexpr(source), expected, "{source}");
+    }
+    for (source, message) in [
+        ("a in b in c", "`in` does not chain: write (a in b) in c, or test each membership on its own."),
+        ("a == b in c", "`in` does not chain with == or !=: put the comparison in parentheses, (a == b) in c."),
+        ("a in b == c", "`in` does not chain with == or !=: put the membership in parentheses, (a in b) == c."),
+        ("a != b in c", "`in` does not chain with == or !=: put the comparison in parentheses, (a == b) in c."),
+        ("a in b != c", "`in` does not chain with == or !=: put the membership in parentheses, (a in b) == c."),
+    ] {
+        assert_eq!(common::parse_err(&format!("module app; main() is int {{ {source}; }}")), message);
+    }
+}
+
+/// #1568: `in` was an identifier on develop and remains contextual.
+#[test]
+fn membership_preserves_in_identifiers() {
+    common::parse_ok("module app; object Box { has in is int; Box(:in); value(in is int) is int { self.in + in; } } main() is int { let in = 3; let b = Box(in: in); b.value(in: in + 1); }");
+    assert_eq!(expr_sexpr("in + 1"), "(+ in 1)");
+    assert_eq!(expr_sexpr("x.in"), "(. x in)");
+}
+
+/// #1568: negation uses the ordinary boolean operator, with no negative membership syntax.
+#[test]
+fn membership_has_no_dedicated_negation() {
+    for source in ["a not in b", "a !in b"] {
+        assert_eq!(common::parse_err(&format!("module app; main() is int {{ {source}; }}")), "Expect \";\" after expression.");
+    }
+}

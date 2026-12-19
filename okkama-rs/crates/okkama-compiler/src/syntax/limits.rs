@@ -215,6 +215,11 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
             source: right,
             ..
         }
+        | ExprKind::Membership {
+            value: left,
+            collection: right,
+            ..
+        }
         | ExprKind::Range {
             start: left,
             end: right,

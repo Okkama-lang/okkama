@@ -118,6 +118,8 @@ impl Checker<'_, '_> {
     pub(super) fn expr(&mut self, expr: &ast::Expr, want: bool, expected: Expected<'_>) -> Expr {
         let span = expr.span;
         match &expr.kind {
+            // #1568: `value in collection`.
+            ast::ExprKind::Membership { value, collection, .. } => self.membership(value, collection, span),
             // The parser builds a guarded element only inside an array literal.
             ast::ExprKind::Guarded { .. } => {
                 self.error(span, "A guard \"if condition\" follows an element of an array literal");
@@ -793,7 +795,7 @@ impl Checker<'_, '_> {
     /// The instances of `role` that `ty` declares, as role arguments: an
     /// object's `does`, a role reference of that role, or a type parameter
     /// bounded by it.
-    fn declared_roles(&self, ty: &Ty, role: RoleId) -> Vec<Vec<Ty>> {
+    pub(super) fn declared_roles(&self, ty: &Ty, role: RoleId) -> Vec<Vec<Ty>> {
         match ty {
             Ty::Object(object, type_args) => {
                 let info = &self.reg.objects[object.0];
@@ -815,7 +817,7 @@ impl Checker<'_, '_> {
 
     /// The action call an operator stands for, on an already checked left
     /// operand; `None` for the role name when the type has no such action.
-    fn role_action(&mut self, target: Expr, action: &str, args: &[ast::Argument], span: Span) -> Expr {
+    pub(super) fn role_action(&mut self, target: Expr, action: &str, args: &[ast::Argument], span: Span) -> Expr {
         let name = ast::Name { text: action.to_string(), span };
         match Self::ty_of(&target).taken() {
             Ty::Object(object, type_args) => self.object_method(target, object, type_args, &name, args, false, span),

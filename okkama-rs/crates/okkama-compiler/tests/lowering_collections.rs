@@ -358,3 +358,44 @@ fn ordering_of_a_typed_empty_array_still_sorts() {
         assert!(listing.contains("okkama.array.ordering"), "{body}: the runtime sorts\n{listing}");
     }
 }
+
+
+/// #1568: constant literal membership must not allocate a temporary sequence.
+#[test]
+fn membership_avoids_materialization() {
+    for body in [
+        "if 2 in [1, 2, 3] { 1; } else { 0; }",
+        "if \"b\" in [\"a\", \"b\"] { 1; } else { 0; }",
+        "if true in [false, true] { 1; } else { 0; }",
+        "if 2 in 1..1000000 { 1; } else { 0; }",
+        "let r = 1..=1000000; if 2 in r { 1; } else { 0; }",
+    ] {
+        let listing = main_listing(body);
+        for forbidden in ["array.new", "builder.", "array.get", "array.len"] {
+            assert!(!listing.contains(forbidden), "{body}: {forbidden}\n{listing}");
+        }
+    }
+}
+
+/// #1568: membership retains the ordinary reversed-range trap, before any bounds query.
+#[test]
+fn membership_reversed_range_traps() {
+    for body in [
+        "if 2 in 5..1 { 1; } else { 0; }",
+        "let r = 5..=1; if 2 in r { 1; } else { 0; }",
+    ] {
+        let listing = main_listing(body);
+        assert!(listing.contains("trap range \"Range start must be less than or equal to range end\""), "{listing}");
+        assert!(!listing.contains("array.new"), "{listing}");
+    }
+}
+
+/// #1568 review: a diverging value stops before the collection is evaluated.
+#[test]
+fn membership_review_panic_evaluation_order() {
+    let left = main_listing("let found = (panic \"left\") in (panic \"right\"); 0;");
+    assert!(left.contains("panic ") && left.contains("\"left\""), "{left}");
+    assert!(!left.contains("\"right\""), "{left}");
+    let right = main_listing("let found = 1 in (panic \"right\"); 0;");
+    assert!(right.contains("panic ") && right.contains("\"right\""), "{right}");
+}

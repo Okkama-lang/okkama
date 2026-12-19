@@ -1224,6 +1224,10 @@ impl<'r> Flow<'r, '_> {
                 self.expr(value, true, state)?;
                 none()
             }
+            ExprKind::RangeBound { range, .. } => {
+                self.expr(range, true, state)?;
+                none()
+            }
             // Задача несёт обязательство `Future<^C>`, который она исполняет
             // (#754); синхронный `spawn` (worker) — как прежде.
             ExprKind::Spawn(value) => {

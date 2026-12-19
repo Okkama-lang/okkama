@@ -293,10 +293,19 @@ is the right operand, the second the result:
 | `Dividing<T, R>` | `divided(other is T) is R` | `a / b` |
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
+| `Membership<T>` | `membership(value is T) is bool` | `v in c` |
 
 {{example:14-operators}}
 
 With an object on the left, `a + b` means `a.plus(b)` through its declared role. The right operand gets no implicit conversion: it must already have the type the role names, so an object is not wrapped into a role operand and a value is not boxed into an `any` operand (#215). Ordering uses `compare.Comparing<T>`: `a < b` means `a.order(b) == Order.less`. `==` stays structural (Chapter 12).
+
+`Membership<T>` is the one role whose operator asks the right operand: `v in c`
+means `c.membership(v)`, through the role `c` declares. The value must already
+have exactly the type `T` names. The sets of `collections/set` do
+`Membership<T>`; a reference held as the role `Set<T>` does not, because
+`Set<T>` does not include it, so `v in set` on such a reference is an error
+that suggests `set.membership(v)` or holding the set as `Membership<T>`.
+Iterating a value does not make it answer `in`.
 
 The roles are nominal, like every role (§14.2). An action named `plus` does
 not give an object `+`:

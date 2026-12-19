@@ -5813,7 +5813,7 @@ Operators, loosest first:
 | `\|\|` | boolean or |
 | `&&` | boolean and |
 | `<-` | write to a stream |
-| `==  !=` | equality |
+| `==  !=  in` | equality, membership |
 | `..  ..=` | range |
 | `<  <=  >  >=` | ordering |
 | `\|`  `^`  `&` | bitwise or, exclusive or, and (in this order) |
@@ -5841,6 +5841,88 @@ and nothing after the first false comparison is evaluated. A chain goes one way:
 `<` and `<=` together, or `>` and `>=`. `a < b > c` is a syntax error, because
 it says nothing about `a` and `c`. `==` and `!=` do not chain, and parentheses
 end a chain: `(a < b) < c` compares a `bool`, which is an error.
+
+`value in collection` asks the collection whether it holds the value and gives
+a `bool`. An array answers by `==` against its elements, an integer range by
+its bounds without walking it (`status in 200..300`, `day in 1..=31`), a map by
+its keys; an object answers when it does `Membership<T>` (§14.7). A string is
+not a collection of its parts: `"ell" in text` is an error that points to
+`text.contains("ell")`. Both operands are evaluated once, left to right. `in`
+sits with `==`, so ranges and arithmetic bind tighter (`n + 1 in 0..10`) and
+`&&` looser. It does not chain with itself or with `==` and `!=`:
+`a in b in c` and `a == b in c` are syntax errors that ask for parentheses.
+There is no `not in`: write `!(method in allowed)`. Outside an expression `in`
+is an ordinary name.
+
+```typescript okkama
+module bible/membership v1.0.0;
+
+// `in` asks the right operand: an array by ==, a range by its bounds,
+// a map by its keys, an object through Membership<T>.
+import "io/stdout" take Stdout;
+import "operators" take Membership;
+
+object Weekend does Membership<int> {
+    Weekend();
+
+    membership(value is int) is bool {
+        value == 6 || value == 7;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let status = 204;
+    let ports = ["http": 80, "https": 443];
+    out.writeln(status in 200..300, " ", 300 in 200..300, " ", 31 in 1..=31);
+    out.writeln("HEAD" in qw/GET HEAD/, " ", !("ftp" in ports), " ", 6 in Weekend());
+    out.writeln(status + 96 in [300, 301] && status in 0..1000);
+    0;
+}
+```
+
+Output:
+
+```text
+true false true
+true true true
+true
+```
+
+```typescript okkama
+module bible/membership_chain v1.0.0;
+
+main() is int {
+    let flags = [true];
+    let ok = 1 in [1, 2] in flags;
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-membership-chain-rejected.ok:5:26: syntax error at "in": `in` does not chain: write (a in b) in c, or test each membership on its own.
+  |
+5 |     let ok = 1 in [1, 2] in flags;
+  |                          ^^
+```
+
+```typescript okkama
+module bible/membership_string v1.0.0;
+
+main() is int {
+    let text = "hello";
+    let found = "ell" in text;
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-membership-string-rejected.ok:5:26: semantic error: `in` does not look into a string; for a part of it, write text.contains(part)
+```
 
 Every operator requires operands of the right category and converts nothing:
 
@@ -12304,6 +12386,7 @@ is the right operand, the second the result:
 | `Dividing<T, R>` | `divided(other is T) is R` | `a / b` |
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
+| `Membership<T>` | `membership(value is T) is bool` | `v in c` |
 
 ```typescript okkama
 module bible/operators v1.0.0;
@@ -12346,6 +12429,14 @@ ordered
 ```
 
 With an object on the left, `a + b` means `a.plus(b)` through its declared role. The right operand gets no implicit conversion: it must already have the type the role names, so an object is not wrapped into a role operand and a value is not boxed into an `any` operand (#215). Ordering uses `compare.Comparing<T>`: `a < b` means `a.order(b) == Order.less`. `==` stays structural (Chapter 12).
+
+`Membership<T>` is the one role whose operator asks the right operand: `v in c`
+means `c.membership(v)`, through the role `c` declares. The value must already
+have exactly the type `T` names. The sets of `collections/set` do
+`Membership<T>`; a reference held as the role `Set<T>` does not, because
+`Set<T>` does not include it, so `v in set` on such a reference is an error
+that suggests `set.membership(v)` or holding the set as `Membership<T>`.
+Iterating a value does not make it answer `in`.
 
 The roles are nominal, like every role (§14.2). An action named `plus` does
 not give an object `+`:
@@ -27840,7 +27931,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | or | `\|\|` |
 | and | `&&` |
 | stream write | `<-` |
-| equality | `==` `!=` |
+| equality | `==` `!=` `in` |
 | range | `..` `..=` (one per expression) |
 | comparison | `<` `<=` `>` `>=` |
 | bitwise or | `\|` |
@@ -27859,6 +27950,9 @@ These levels have some consequences:
   chain: `a < b <= c` is `a < b && b <= c` with `b` evaluated once. The
   operators of a chain are `<` and `<=`, or `>` and `>=` ("A chain of
   comparisons goes one way: < and <= together, or > and >=.").
+- `in` does not chain with itself, `==` or `!=` ("`in` does not chain: write
+  (a in b) in c, or test each membership on its own."); a membership is
+  parenthesized to compare it.
 - Comparisons are looser than bitwise operators, so `a & 3 == 1` is
   `(a & 3) == 1`.
 - `1..n + 1` is `1..(n + 1)`.

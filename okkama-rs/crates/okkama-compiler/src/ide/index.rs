@@ -791,6 +791,7 @@ impl<'r, 'a> Builder<'r, 'a> {
             | ExprKind::Cast { value, .. }
             | ExprKind::Panic(value)
             | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
             | ExprKind::Await(value)
             | ExprKind::Spawn(value) => self.expr(value, body, object),
             ExprKind::RatNew {

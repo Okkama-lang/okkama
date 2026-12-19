@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.membership.in",
+  "title": "membership.in",
+  "purpose": "Observe `in`: both operands once and left to right, array literal elements in order, half-open and inclusive range bounds on a stored range, typed and inferred empty arrays, map keys (not values), a user Membership<T>, a role-typed receiver, negation, precedence with arithmetic and &&, words lists, and `in` still free as a name.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.MEMBERSHIP",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "value\nitems\ntrue\nitem 1\nitem 3\ntrue\nfalse true true false true\nfalse false true false\ntrue false\ntrue true\n4\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for membership tests with `in` (#1568, accepted design 2026-12-18)",
+    "expected_basis": "Bible 9.3 and 14.7: `v in c` asks c; arrays by ==, ranges by bounds, maps by keys, objects through Membership<T>; operands once, left to right; `in` at the level of ==."
+  },
+  "status": "mandatory"
+}
