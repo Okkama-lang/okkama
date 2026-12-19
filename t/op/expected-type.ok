@@ -1,0 +1,164 @@
+module t v1.0.0;
+
+// Finished values cross ...string / any / known ...T boundaries (#1553, #1555, #1556).
+// Bible 13.4, 4.6 and 17.3: the computation retains its own type.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Fault is Error = (bad);
+
+object Text {
+    Text();
+    collect(values is ...string) is string {
+        let all is @string = values...;
+        all.join("|");
+    }
+    fixed(prefix is int, values is ...string) is string {
+        let all is @string = values...;
+        prefix.string() + ":" + all.join("|");
+    }
+    kind(value is int) is string { "int"; }
+    kind(value is any) is string { "any"; }
+    accept(value is any) is string { "accepted"; }
+    many(values is ...any) is string { "accepted tail"; }
+    mark(trace is Atomic<int>, digit is int) is int {
+        trace.replace(trace.value() * 10 + digit);
+        digit;
+    }
+    boxed() is any { (1..4).reduce(0) -> a, b { a + b; }; }
+    early() is any { return (1..4).reduce(0) -> a, b { a + b; }; }
+}
+
+object Bag<T> {
+    has items is @T;
+    Bag(values is ...T) { items = values...; }
+    items() is @T { items; }
+    more(values is ...T) is @T { let all is @T = values...; all; }
+}
+
+object Holder {
+    has bag is Bag<string>;
+    Holder() { bag = Bag(1, true); }
+    bag() is Bag<string> { bag; }
+    result() is Bag<string> { Bag(2, false); }
+    early() is Bag<string> { return Bag(3, 'x'); }
+    take(bag is Bag<string>) is string { bag.items().join("|"); }
+}
+
+object Tag {
+    has trace is Atomic<int>;
+    Tag(:trace);
+    string() is string { trace.replace(trace.value() + 1); "tag"; }
+}
+
+main() is int {
+    let text = Text();
+    let t = Tap(69);
+    // #1553: each operation has concrete evidence before it reaches the tail.
+    let saved0 = (1..11).reduce(0) -> a, b { a + b; };
+    t = t.is(text.collect((1..11).reduce(0) -> a, b { a + b; }), "55", "integer reduce inline");
+    t = t.is(text.collect((1..11).reduce(0) -> a, b { a + b; }), text.collect(saved0), "integer reduce equals variable");
+    let saved1 = (1..5).reduce(1) -> a, b { a * b; };
+    t = t.is(text.collect((1..5).reduce(1) -> a, b { a * b; }), "24", "multiply reduce inline");
+    t = t.is(text.collect((1..5).reduce(1) -> a, b { a * b; }), text.collect(saved1), "multiply reduce equals variable");
+    let saved2 = (0..0).reduce(7) -> a, b { a + b; };
+    t = t.is(text.collect((0..0).reduce(7) -> a, b { a + b; }), "7", "empty reduce seed inline");
+    t = t.is(text.collect((0..0).reduce(7) -> a, b { a + b; }), text.collect(saved2), "empty reduce seed equals variable");
+    let saved3 = [9].reduce(0) -> a, b { a + b; };
+    t = t.is(text.collect([9].reduce(0) -> a, b { a + b; }), "9", "single reduce inline");
+    t = t.is(text.collect([9].reduce(0) -> a, b { a + b; }), text.collect(saved3), "single reduce equals variable");
+    let saved4 = [1, 2, 3].find() -> x { x > 1; } else 0;
+    t = t.is(text.collect([1, 2, 3].find() -> x { x > 1; } else 0), "2", "find first inline");
+    t = t.is(text.collect([1, 2, 3].find() -> x { x > 1; } else 0), text.collect(saved4), "find first equals variable");
+    let saved5 = [1, 2, 3].find() -> x { x == 3; } else 0;
+    t = t.is(text.collect([1, 2, 3].find() -> x { x == 3; } else 0), "3", "find last inline");
+    t = t.is(text.collect([1, 2, 3].find() -> x { x == 3; } else 0), text.collect(saved5), "find last equals variable");
+    let saved6 = [1].find() -> x { false; } else 8;
+    t = t.is(text.collect([1].find() -> x { false; } else 8), "8", "find absent inline");
+    t = t.is(text.collect([1].find() -> x { false; } else 8), text.collect(saved6), "find absent equals variable");
+    let saved7 = loop { last 5; };
+    t = t.is(text.collect(loop { last 5; }), "5", "loop value inline");
+    t = t.is(text.collect(loop { last 5; }), text.collect(saved7), "loop value equals variable");
+    let saved8 = Maybe.some(1) else 0;
+    t = t.is(text.collect(Maybe.some(1) else 0), "1", "Maybe present inline");
+    t = t.is(text.collect(Maybe.some(1) else 0), text.collect(saved8), "Maybe present equals variable");
+    let saved9 = Maybe<int>.none else 9;
+    t = t.is(text.collect(Maybe<int>.none else 9), "9", "Maybe absent inline");
+    t = t.is(text.collect(Maybe<int>.none else 9), text.collect(saved9), "Maybe absent equals variable");
+    let saved10 = try? loop { throw Fault.bad; } else 9;
+    t = t.is(text.collect(try? loop { throw Fault.bad; } else 9), "9", "try optional failure inline");
+    t = t.is(text.collect(try? loop { throw Fault.bad; } else 9), text.collect(saved10), "try optional failure equals variable");
+    let saved11 = try? (1..4).reduce(0) -> a, b { a + b; } else 9;
+    t = t.is(text.collect(try? (1..4).reduce(0) -> a, b { a + b; } else 9), "6", "try optional success inline");
+    t = t.is(text.collect(try? (1..4).reduce(0) -> a, b { a + b; } else 9), text.collect(saved11), "try optional success equals variable");
+    let saved12 = try! (1..4).reduce(0) -> a, b { a + b; };
+    t = t.is(text.collect(try! (1..4).reduce(0) -> a, b { a + b; }), "6", "try required success inline");
+    t = t.is(text.collect(try! (1..4).reduce(0) -> a, b { a + b; }), text.collect(saved12), "try required success equals variable");
+    let saved13 = if true { (1..4).reduce(0) -> a, b { a + b; }; } else { 9; };
+    t = t.is(text.collect(if true { (1..4).reduce(0) -> a, b { a + b; }; } else { 9; }), "6", "branch reduce inline");
+    t = t.is(text.collect(if true { (1..4).reduce(0) -> a, b { a + b; }; } else { 9; }), text.collect(saved13), "branch reduce equals variable");
+    let saved14 = match 1 { case 1 { loop { last 3; }; } else { 4; } };
+    t = t.is(text.collect(match 1 { case 1 { loop { last 3; }; } else { 4; } }), "3", "match loop inline");
+    t = t.is(text.collect(match 1 { case 1 { loop { last 3; }; } else { 4; } }), text.collect(saved14), "match loop equals variable");
+    let saved15 = try { (1..4).reduce(0) -> a, b { a + b; }; } catch Fault { 9; };
+    t = t.is(text.collect(try { (1..4).reduce(0) -> a, b { a + b; }; } catch Fault { 9; }), "6", "catch expression inline");
+    t = t.is(text.collect(try { (1..4).reduce(0) -> a, b { a + b; }; } catch Fault { 9; }), text.collect(saved15), "catch expression equals variable");
+    let saved16 = [:]["missing"] else (1..4).reduce(0) -> a, b { a + b; };
+    t = t.is(text.collect([:]["missing"] else (1..4).reduce(0) -> a, b { a + b; }), "6", "map fallback reduce inline");
+    t = t.is(text.collect([:]["missing"] else (1..4).reduce(0) -> a, b { a + b; }), text.collect(saved16), "map fallback reduce equals variable");
+    t = t.is(text.collect(), "", "empty string tail");
+    t = t.is(text.collect(1, true, byte(255), 'x', 1 / 2, 2.5), "1|true|255|x|1/2|2.5", "all scalar string conversions");
+    t = t.is(text.fixed(7, (1..4).reduce(0) -> a, b { a + b; }), "7:6", "fixed parameter before tail");
+    t = t.is(text.collect(Maybe.none else "none"), "none", "tail fills missing Maybe type");
+    t = t.is(text.collect([].find() -> x { true; } else "empty"), "empty", "tail fills empty find");
+    t = t.is(text.collect([1].reduce(Maybe.none) -> a, b { Maybe.some("some"); } else "no"), "some", "nested missing Maybe seed");
+    let conversions = Atomic(0);
+    t = t.is(text.collect([1, 2].reduce(Tag(trace: conversions)) -> a, b { a; }), "tag", "object result converts after reduce");
+    t = t.is(conversions.value(), 1, "object converted once");
+    let order = Atomic(0);
+    t = t.is(text.collect(text.mark(order, 1), (1..3).reduce(0) -> a, b { a + text.mark(order, b + 1); }, text.mark(order, 4)), "1|5|4", "tail computations in order");
+    t = t.is(order.value(), 1234, "each tail computation runs once");
+    // #1555: any boxes only the finished computation.
+    t = t.is(text.accept((1..4).reduce(0) -> a, b { a + b; }), "accepted", "inline reduce into any parameter");
+    t = t.is(text.many("x", (1..4).reduce(0) -> a, b { a + b; }), "accepted tail", "inline reduce into any tail");
+    let observed = Atomic(0);
+    t = t.is(text.accept((1..4).reduce(0) -> a, b { observed.replace(observed.value() + a + b); a + b; }), "accepted", "any parameter evaluates integer arithmetic");
+    t = t.is(observed.value(), 10, "any boundary preserves integer accumulator values");
+    let evidence = Atomic(0);
+    let boxed is any = [1, 2].reduce(0) -> a, b { if text.kind(a) == "int" { evidence.replace(evidence.value() + 1); } a + b; };
+    t = t.is(evidence.value(), 2, "any binding keeps int overload inside reduce");
+    let seed is any = 0;
+    let opaque is any = [1].reduce(seed) -> a, b { if text.kind(a) == "any" { evidence.replace(evidence.value() + 10); } "changed"; };
+    t = t.is(evidence.value(), 12, "explicit any seed keeps any accumulator");
+    let array is @any = [(1..4).reduce(0) -> a, b { a + b; }, "two"];
+    t = t.is(array.replaced(1, (1..4).reduce(0) -> a, b { a + b; }).size(), 2, "any array and replacement boundaries");
+    t = t.is(text.accept(text.boxed()), "accepted", "any result boundary");
+    t = t.is(text.accept(text.early()), "accepted", "any return boundary");
+    // #1556: T already fixed to string behaves exactly like ...string.
+    let empty is Bag<string> = Bag();
+    t = t.is(empty.items().size(), 0, "known generic empty tail");
+    let single is Bag<string> = Bag(42);
+    t = t.is(single.items().join("|"), "42", "known generic single conversion");
+    let mixed is Bag<string> = Bag("a", 1, true, byte(2), 'z', 1 / 2, 2.5);
+    t = t.is(mixed.items().join("|"), "a|1|true|2|z|1/2|2.5", "generic tail converts every scalar");
+    let generic0 is Bag<string> = Bag((1..11).reduce(0) -> a, b { a + b; });
+    t = t.is(generic0.items().join("|"), "55", "generic integer reduce");
+    let generic4 is Bag<string> = Bag([1, 2, 3].find() -> x { x > 1; } else 0);
+    t = t.is(generic4.items().join("|"), "2", "generic find first");
+    let generic7 is Bag<string> = Bag(loop { last 5; });
+    t = t.is(generic7.items().join("|"), "5", "generic loop value");
+    let generic9 is Bag<string> = Bag(Maybe<int>.none else 9);
+    t = t.is(generic9.items().join("|"), "9", "generic Maybe absent");
+    let generic10 is Bag<string> = Bag(try? loop { throw Fault.bad; } else 9);
+    t = t.is(generic10.items().join("|"), "9", "generic try optional failure");
+    t = t.is(single.more(1, (1..4).reduce(0) -> a, b { a + b; }).join("|"), "1|6", "specialized object action tail");
+    t = t.is(Holder().bag().items().join("|"), "1|true", "generic field target");
+    t = t.is(Holder().result().items().join("|"), "2|false", "generic result target");
+    t = t.is(Holder().early().items().join("|"), "3|x", "generic return target");
+    t = t.is(Holder().take(Bag(4, true)), "4|true", "generic parameter target");
+    let genericTag is Bag<string> = Bag(Tag(trace: conversions));
+    t = t.is(genericTag.items().join("|"), "tag", "generic tail uses object string");
+    t = t.is(conversions.value(), 2, "generic conversion runs once");
+    t = t.is(Bag(1, 2).items().reduce(0) -> a, b { a + b; }, 3, "inferred generic tail remains integer");
+    t.done();
+}

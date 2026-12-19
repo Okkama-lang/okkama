@@ -1,0 +1,6 @@
+module app v1.0.0;
+
+main() is int {
+    let xs = ["a": 1 if false, "b": 2 if true];
+    0;
+}

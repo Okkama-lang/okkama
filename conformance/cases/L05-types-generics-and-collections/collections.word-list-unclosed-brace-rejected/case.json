@@ -1,0 +1,50 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.word-list-unclosed-brace-rejected",
+  "title": "collections.word-list-unclosed-brace-rejected",
+  "purpose": "Bible 8.1 and grammar A.4: word literals require a closing delimiter and have element type string, never int.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.WORD-LIST",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 7
+      },
+      "justification": "First diagnostic prefix: lexical error: The word list has no closing \"}\"."
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1615 (pins #1566)",
+    "expected_basis": "Bible 8.1 and grammar A.4: word literals require a closing delimiter and have element type string, never int."
+  },
+  "status": "mandatory",
+  "control_of": "L05.collections.word-list-unclosed-brace-rejected.control"
+}

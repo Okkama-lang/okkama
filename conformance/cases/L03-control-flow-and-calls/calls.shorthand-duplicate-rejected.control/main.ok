@@ -1,0 +1,7 @@
+module app v1.0.0;
+object Call { Call(); f(name is int) is int { name; } }
+
+main() is int {
+    let name = 1; let value = Call().f(:name);
+    0;
+}

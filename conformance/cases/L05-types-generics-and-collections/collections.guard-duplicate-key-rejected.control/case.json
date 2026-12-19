@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.guard-duplicate-key-rejected.control",
+  "title": "collections.guard-duplicate-key-rejected.control",
+  "purpose": "Bible 8.5: guards are bool; skipped parts still supply type evidence; constant duplicate keys are errors regardless of guards. The single offending form is repaired.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.GUARDED-PARTS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1615 (pins #1569)",
+    "expected_basis": "Bible 8.5: guards are bool; skipped parts still supply type evidence; constant duplicate keys are errors regardless of guards. The single offending form is repaired."
+  },
+  "status": "mandatory"
+}

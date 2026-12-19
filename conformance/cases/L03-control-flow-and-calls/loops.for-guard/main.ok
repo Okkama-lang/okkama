@@ -1,0 +1,27 @@
+module app v1.0.0;
+import "io/stdout" take Stdout;
+object Probe {
+    Probe();
+    guard(label is string, keep is bool) is bool { Stdout().write(label); keep; }
+    value(label is string, value is int) is int { Stdout().write(label); value; }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Probe();
+    for [p.value("source", 1), 2, 3, 4] -> n if p.guard(n.string(), n != 2) {
+        out.write("b", n);
+        last if n == 3;
+    }
+    out.writeln();
+    for [] -> n if p.guard("!", true) { out.write("!"); }
+    for [1] -> n if p.guard("s", true) { out.write(n); }
+    for 0..3 -> n if p.guard("n", false) { out.write("!"); }
+    out.writeln();
+    for qw/first middle last/ -> word if word != "middle" { out.write(word, ";"); }
+    out.writeln();
+    for [1, 2, 3] -> n if true { next if n == 2; out.write(n); }
+    out.writeln();
+    for ["k=v", "bad"] -> line if line =~ m/^(?<key>\w+)=(?<value>.*)$/ { out.writeln(key, ":", value); }
+    0;
+}
