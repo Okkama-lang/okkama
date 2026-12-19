@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Two gc-stress files get a timeout scale, not smaller data (#1613, 2026-12-19)
+
+`t/op/split-while.ok` check 17 (a 99 999-element prefix: "a loop, not a deep stack") and `t/lang/recursive-keys.ok`
+checks 12–13 spend over 98% of their time in full collections at every safepoint under `sparrow-gc-stress`; doubling
+the data doubles the collections and quadruples the GC reads, and without stress they finish in 0.04–0.11 s. Debug
+stress takes 426 s and 90 s, release 35 s and 11 s. The data size is what the checks prove, so `tools/t/run.py` scales
+the stress timeout for these two files (×20, ×5) instead of shrinking them. Measurements: `tools/t/1613.md`.
+
 ## `uses` delegation becomes an ordinary body in analysis (#1586, 2026-12-19)
 
 - Desugared in analysis into an ordinary body, not a lowering path: parity with the handwritten forward is by

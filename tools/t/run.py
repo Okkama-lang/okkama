@@ -84,6 +84,18 @@ def config_env(config, base):
 # 60 s of one: ten.
 TIMEOUT_SCALE = {"sparrow-interp-gc-stress": 20, "sparrow-tier-gc-stress": 10}
 
+# #1613: these growing live graphs are walked at every stress safepoint.
+# Keep their sizes (and stack-safety coverage); only the JIT stress budget changes.
+# Measurements and minimal programs: tools/t/1613.md.
+GC_STRESS_FILE_TIMEOUT_SCALE = {"op/split-while.ok": 20, "lang/recursive-keys.ok": 5}
+
+
+def timeout_scale(path, config):
+    if config == "sparrow-gc-stress":
+        relative = os.path.relpath(os.path.abspath(path), SUITE).replace(os.sep, "/")
+        return GC_STRESS_FILE_TIMEOUT_SCALE.get(relative, 1)
+    return TIMEOUT_SCALE.get(config, 1)
+
 
 def exceptions():
     """The interpreter's exceptions and their matcher (okkama-rs/tools/engines/differ.py)."""
@@ -135,7 +147,7 @@ def tap(stdout):
 def run(job, args):
     path, config = job
     engine, extra, binary = CONFIGS[config]
-    timeout = args.timeout * TIMEOUT_SCALE.get(config, 1)
+    timeout = args.timeout * timeout_scale(path, config)
     command = [getattr(args, binary), "run", "--timeout", str(timeout),
                "--max-memory", args.max_memory, path]
     if args.cage:
