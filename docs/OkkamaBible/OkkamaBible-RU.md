@@ -28648,7 +28648,7 @@ in the updated map: ada 700
 
 Каждый пункт стоит ровно в одной группе. Пункты с тикетом приводятся по
 номеру, чтобы читатель мог проверить состояние после декабря 2026 года,
-когда глава последний раз сверялась с выпуском 0.10.0; пункты без тикета
+когда глава последний раз сверялась с выпуском 0.12.0; пункты без тикета
 ссылаются на раздел, где они обоснованы.
 
 ## 27.1 Закрыто, пока писалась книга
@@ -28720,9 +28720,22 @@ in the updated map: ada 700
 умеют ждать (#1499), цепочки сравнений (#1536) и импорт папки как одного
 модуля (#1534) появились в 0.10.0.
 
+0.12.0 сделал повседневный код короче, не добавив новых видов сущностей.
+`match` разбирает массивы (#1601), проверяет интервалы (#1603) и регексы
+(#1580), а случай можно назвать по его месту (#1607); `value in collection`
+спрашивает коллекцию (#1568); `xs[a..b]`, `xs[i, j]` и `#` выбирают (#1599),
+а `xs[+]` сворачивает (#1571); `$` — текущий элемент `filter` и `map`
+(#1570); у `for` бывает охранник (#1576), как и у элементов литерала (#1569);
+массивы и случаи перечисления раскрываются в литералах (#1600, #1602);
+`qw/…/` — список слов (#1566); `f(:name)` передаёт переменную по её имени
+(#1567); `if let` и `let … else` разбираются с отсутствием (#1604, #1605);
+действие передаёт вызов полю через `uses` (#1586); а регексы стали частью
+языка и проверяются компилятором (#1546). Каждое — короткий способ написать
+то, что и так было возможно; их описывают глава 9 и разделы 6.11 и 16.3.
+
 Интерпретаторы, парсеры и компиляторы — классические программы, которые пишут
 на рекурсивных типах и вложенных образцах, и теперь и то и другое
-объявляется и разбирается напрямую (раздел 16.3). После них в 0.10.0 нет
+объявляется и разбирается напрямую (раздел 16.3). После них в 0.12.0 нет
 ни одной задуманной возможности языка, которой бы не хватало; открытым в
 языке остаются вопросы раздела 27.4.
 
@@ -29602,7 +29615,7 @@ is a role`, раздел 4.7).
 
 # Приложение C. Указатель стандартной библиотеки
 
-464 публичных модуля стандартной библиотеки выпуска 0.10.0 по областям, с
+465 публичных модулей стандартной библиотеки выпуска 0.12.0 по областям, с
 однострочным описанием из документации самого модуля. Список порождается из
 `okkama man` (раздел 22.12), который читает те же комментарии, поэтому
 `okkama man MODULE` печатает полную страницу любого названного здесь модуля.
@@ -30080,10 +30093,10 @@ is a role`, раздел 4.7).
 |---|---|
 | `regex/escape` | EscapedRegex converts arbitrary text into one literal Dialect 1 expression. |
 | `regex/match` | RegexMatching is the observable surface shared by mandatory search results and matches yielded by RegexMatches. |
-| `regex/pattern` | Okkama Regex Dialect 1 is a locale-independent regular-language dialect implemented by a bounded Thompson NFA. |
+| `regex/pattern` | A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error. |
 | `regex/range` | RegexRange describes a half-open interval [start, end) inside regex input. |
 | `regex/replace` | Matches of a pattern replaced in a text. |
-| `regex/search` | Mandatory searches are matches themselves: read them directly. |
+| `regex/search` | The language has the everyday forms: `text =~ m/…/` and, for every match, `for text =~ m/…/g -> found { … }`. |
 | `regex/split` | RegexParts is the collection itself. |
 
 ### `runtime`
@@ -30163,6 +30176,7 @@ is a role`, раздел 4.7).
 | `strings/format` | Exact, typed interpolation: only {} denotes a slot; other braces are literal. |
 | `strings/join` | Strings joined with a separator, within limits. |
 | `strings/parse` | Strict readings of numbers and truth values written as text. |
+| `strings/split` | Text cut in two at one occurrence of a separator: the first one (SplitFirst) or the last one (SplitLast). |
 
 ### `template`
 

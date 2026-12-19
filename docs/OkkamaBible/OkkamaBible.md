@@ -28380,7 +28380,7 @@ them by kind, because the kinds call for different answers:
 
 Each item appears in one group only. Items with an issue are cited by its
 number, so a reader can check the state after December 2026, when this
-chapter was last checked against release 0.10.0; items without one point to
+chapter was last checked against release 0.12.0; items without one point to
 the section that argues them.
 
 ## 27.1 Closed while this book was written
@@ -28452,10 +28452,23 @@ guards (#1242) followed in 0.7.9. Anonymous actions that wait (#1499),
 chained comparisons (#1536) and a folder imported as one module (#1534)
 came in 0.10.0.
 
+0.12.0 made everyday code shorter without new kinds of entity. `match` takes
+arrays apart (#1601) and tests intervals (#1603) and regexes (#1580), with
+cases named by their place (#1607); `value in collection` asks a collection
+(#1568); `xs[a..b]`, `xs[i, j]` and `#` select (#1599) and `xs[+]` reduces
+(#1571); `$` is the current element of `filter` and `map` (#1570); a `for`
+takes a guard (#1576) and so do the elements of a literal (#1569); arrays and
+enum cases spread into literals (#1600, #1602); `qw/…/` is a word list
+(#1566); `f(:name)` passes a variable by its name (#1567); `if let` and
+`let … else` handle absence (#1604, #1605); an action forwards to a field
+with `uses` (#1586); and regexes became part of the language, checked by the
+compiler (#1546). Each is a shorter way to write what was already possible;
+Chapter 9 and Sections 6.11 and 16.3 describe them.
+
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
 directly (Section 16.3). With them, no language feature that the design
-intends is missing in 0.10.0; what remains open about the language are the
+intends is missing in 0.12.0; what remains open about the language are the
 questions of Section 27.4.
 
 ## 27.3 The library and the tools
@@ -29328,7 +29341,7 @@ error, and `x.rat()` converts one value.
 
 # Appendix C. Standard Library Index
 
-The 464 public modules of the standard library of release 0.10.0, by area, with
+The 465 public modules of the standard library of release 0.12.0, by area, with
 the one-line summary each module's own documentation gives. The list is
 generated from `okkama man` (Section 22.12), which reads the same comments,
 so `okkama man MODULE` prints the full page of any module named here. The
@@ -29806,10 +29819,10 @@ documented.
 |---|---|
 | `regex/escape` | EscapedRegex converts arbitrary text into one literal Dialect 1 expression. |
 | `regex/match` | RegexMatching is the observable surface shared by mandatory search results and matches yielded by RegexMatches. |
-| `regex/pattern` | Okkama Regex Dialect 1 is a locale-independent regular-language dialect implemented by a bounded Thompson NFA. |
+| `regex/pattern` | A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error. |
 | `regex/range` | RegexRange describes a half-open interval [start, end) inside regex input. |
 | `regex/replace` | Matches of a pattern replaced in a text. |
-| `regex/search` | Mandatory searches are matches themselves: read them directly. |
+| `regex/search` | The language has the everyday forms: `text =~ m/…/` and, for every match, `for text =~ m/…/g -> found { … }`. |
 | `regex/split` | RegexParts is the collection itself. |
 
 ### `runtime`
@@ -29889,6 +29902,7 @@ documented.
 | `strings/format` | Exact, typed interpolation: only {} denotes a slot; other braces are literal. |
 | `strings/join` | Strings joined with a separator, within limits. |
 | `strings/parse` | Strict readings of numbers and truth values written as text. |
+| `strings/split` | Text cut in two at one occurrence of a separator: the first one (SplitFirst) or the last one (SplitLast). |
 
 ### `template`
 

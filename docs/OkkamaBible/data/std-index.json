@@ -1,5 +1,5 @@
 {
- "version": "okkama 0.10.0",
+ "version": "okkama 0.12.0",
  "areas": {
   "archive": [
    [
@@ -1378,7 +1378,7 @@
    ],
    [
     "regex/pattern",
-    "Okkama Regex Dialect 1 is a locale-independent regular-language dialect implemented by a bounded Thompson NFA."
+    "A regex that the program knows is a literal of the language (#1546): `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in it is a compile error."
    ],
    [
     "regex/range",
@@ -1390,7 +1390,7 @@
    ],
    [
     "regex/search",
-    "Mandatory searches are matches themselves: read them directly."
+    "The language has the everyday forms: `text =~ m/…/` and, for every match, `for text =~ m/…/g -> found { … }`."
    ],
    [
     "regex/split",
@@ -1671,6 +1671,10 @@
    [
     "strings/parse",
     "Strict readings of numbers and truth values written as text."
+   ],
+   [
+    "strings/split",
+    "Text cut in two at one occurrence of a separator: the first one (SplitFirst) or the last one (SplitLast)."
    ]
   ],
   "template": [
