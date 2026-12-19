@@ -613,7 +613,8 @@ impl<'r, 'a> Builder<'r, 'a> {
             scope.object = Some(key);
         }
         for (index, local) in body.locals.iter().enumerate() {
-            if local.span.is_empty() || !self.names_at(local.span, &local.name) {
+            // #1570: `$` has uses, but no source declaration or completion name.
+            if local.name == "$" || local.span.is_empty() || !self.names_at(local.span, &local.name) {
                 continue;
             }
             scope
@@ -635,7 +636,10 @@ impl<'r, 'a> Builder<'r, 'a> {
     fn local_hover(&self, body: &Body, index: usize) -> String {
         let local = &body.locals[index];
         let parameter = body.params.contains(&thir::LocalId(index));
-        let signature = if parameter {
+        let signature = if local.name == "$" {
+            // #1570: the element has a source span, but no variable declaration.
+            format!("$ is {}", self.ty(&local.ty))
+        } else if parameter {
             format!("{} is {}", local.name, self.ty(&local.ty))
         } else {
             format!("let {} is {}", local.name, self.ty(&local.ty))
@@ -761,7 +765,9 @@ impl<'r, 'a> Builder<'r, 'a> {
                     let hover = self.local_hover(body, local.0);
                     // A capture local has no span of its own: it is the outer
                     // local, so references and rename reach into the closure.
-                    let declared = if decl.span.is_empty() {
+                    let declared = if decl.name == "$" {
+                        None // #1570: never invent a declaration at a placeholder use.
+                    } else if decl.span.is_empty() {
                         self.captures.last().and_then(|captured| captured.get(&local.0).copied())
                     } else {
                         Some(decl.span)

@@ -435,3 +435,168 @@ fn reduce_postfix_numeric_loops_do_not_allocate_variants() {
         }
     }
 }
+
+// #1570: exact OIR equality includes reads, builders and traversals before optimization.
+#[test]
+fn element_shorthand_oir_equivalence() {
+    for (short, full) in [
+        ("[1, 2].map($ * $).size();", "[1, 2].map() -> x { x * x; }.size();"),
+        ("[1, 2].filter($ > 0).map($ + 1).size();", "[1, 2].filter() -> x { x > 0; }.map() -> x { x + 1; }.size();"),
+        ("[[1, 2]].map($.filter($ > 1)).size();", "[[1, 2]].map() -> xs { xs.filter() -> x { x > 1; }; }.size();"),
+        ("(1..4).map($ * 2).size();", "(1..4).map() -> x { x * 2; }.size();"),
+    ] {
+        for passes in ["none", "all"] {
+            let listing = |body: &str| {
+                let text = format!("module app v1.0.0; main() is int {{ {body} }}");
+                let source = SourceFile::new("test.ok", text).unwrap();
+                let ast = syntax::parse(&source, &Default::default()).unwrap();
+                let module = okkama_compiler::lowering::with_passes(passes, || lower_program(&ast)).unwrap();
+                ir::verify(&module).unwrap();
+                module.to_string()
+            };
+            assert_eq!(listing(short), listing(full), "passes={passes}: {short}");
+        }
+    }
+}
+
+// #1570: no special runtime or optimizer path is needed.
+#[test]
+fn element_shorthand_sparrow_equivalence() {
+    for (short, full, expected) in [
+        ("[1].map([2].reduce($) -> sum, x { sum + x; })[0];", "[1].map() -> outer { [2].reduce(outer) -> sum, x { sum + x; }; }[0];", 3),
+        ("[true, false].filter($&&true).size();", "[true, false].filter() -> x { x && true; }.size();", 1),
+        ("let xs = [1, 2]; (xs...).map($ * 2)[1];", "let xs = [1, 2]; (xs...).map() -> x { x * 2; }[1];", 4),
+        ("let xs = [1, 2]; (xs...).filter($ > 1)[0];", "let xs = [1, 2]; (xs...).filter() -> x { x > 1; }[0];", 2),
+        ("[1, 2, 3].map($ * $).reduce(0) -> a, x { a + x; };", "[1, 2, 3].map() -> x { x * x; }.reduce(0) -> a, x { a + x; };", 14),
+        ("(1..5).filter($ > 2).map($ * 2).first();", "(1..5).filter() -> x { x > 2; }.map() -> x { x * 2; }.first();", 6),
+        ("[[1, 2], [3]].map($.filter($ > 1)).first().first();", "[[1, 2], [3]].map() -> xs { xs.filter() -> x { x > 1; }; }.first().first();", 2),
+    ] {
+        for passes in ["none", "all"] {
+            for body in [short, full] {
+                let text = format!("module app v1.0.0; main() is int {{ {body} }}");
+                let source = SourceFile::new("test.ok", text).unwrap();
+                let ast = syntax::parse(&source, &Default::default()).unwrap();
+                let module = okkama_compiler::lowering::with_passes(passes, || lower_program(&ast)).unwrap();
+                let spb = okkama_compiler::codegen::sparrow::generate(&module).unwrap();
+                assert_eq!(sparrow_core::run(okkama_sparrow::encode(&spb).unwrap()).unwrap(), expected);
+            }
+        }
+    }
+}
+
+// #1570: opt-in release A/B; report observations, avoid a noisy timing assertion.
+#[test]
+#[ignore = "release-mode measurement; run explicitly with --ignored --nocapture"]
+fn element_shorthand_release_ab() {
+    use std::time::Instant;
+    let bodies = [
+        "(0..1000).filter($ > 100).map($ * $).size();",
+        "(0..1000).filter() -> x { x > 100; }.map() -> x { x * x; }.size();",
+    ];
+    let compile = |body: &str| {
+        let text = format!("module app v1.0.0; main() is int {{ {body} }}");
+        let source = SourceFile::new("ab.ok", text).unwrap();
+        let ast = syntax::parse(&source, &Default::default()).unwrap();
+        let module = okkama_compiler::lowering::with_passes("none", || lower_program(&ast)).unwrap();
+        let spb = okkama_compiler::codegen::sparrow::generate(&module).unwrap();
+        okkama_sparrow::encode(&spb).unwrap()
+    };
+    let bytes = bodies.map(compile);
+    assert_eq!(bytes[0], bytes[1], "identical SPB includes the same runtime work");
+    let mut compilation = [Vec::new(), Vec::new()];
+    let mut execution = [Vec::new(), Vec::new()];
+    // Alternate A/B and B/A; discard warmup. Batch timings reduce clock noise.
+    for sample in 0..25 {
+        for index in if sample % 2 == 0 { [0, 1] } else { [1, 0] } {
+            let start = Instant::now();
+            for _ in 0..20 { std::hint::black_box(compile(bodies[index])); }
+            let compiled = start.elapsed() / 20;
+            let start = Instant::now();
+            for _ in 0..20 { assert_eq!(sparrow_core::run(bytes[index].clone()).unwrap(), 899); }
+            if sample >= 4 {
+                compilation[index].push(compiled);
+                execution[index].push(start.elapsed() / 20);
+            }
+        }
+    }
+    for (index, name) in ["short", "full"].iter().enumerate() {
+        compilation[index].sort();
+        execution[index].sort();
+        eprintln!("#1570 {name}: median compile={:?}, execution={:?} (21 samples x20, passes=none, 1000 elements, identical SPB)", compilation[index][10], execution[index][10]);
+    }
+}
+
+// #1570: type-check and lower the TAP fixture without running it.
+#[test]
+fn element_shorthand_tap_fixture_checks() {
+    let module = element_shorthand_linked(include_str!("../../../../t/op/element-shorthand.ok"));
+    ir::verify(&module).unwrap();
+}
+
+// #1570: resolve imported iteration roles in focused regression programs.
+fn element_shorthand_linked(text: &str) -> ir::Module {
+    use okkama_compiler::lowering::{LoadedModule, ModuleLoader};
+    struct Library;
+    impl ModuleLoader for Library {
+        fn load(&mut self, path: &str, _importer: &str) -> Result<Option<LoadedModule>, String> {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+            let file = if path == "tap" { root.join("t/support/tap.ok") } else { root.join("std").join(format!("{path}.ok")) };
+            if !file.is_file() { return Ok(None); }
+            let source = SourceFile::new(file.to_string_lossy().to_string(), std::fs::read_to_string(&file).unwrap()).unwrap();
+            let program = syntax::parse(&source, &Default::default()).unwrap();
+            Ok(Some(LoadedModule { id: source.name().into(), source, program: prune::strip_test_items(program) }))
+        }
+    }
+    let source = SourceFile::new("element-shorthand.ok", text).unwrap();
+    let program = syntax::parse(&source, &Default::default()).unwrap();
+    okkama_compiler::lowering::lower_linked(&program, source.name(), &mut Library).unwrap()
+}
+
+// #1570: an Iterating object's own actions do not bind a nested element.
+#[test]
+fn element_shorthand_iterating_ordinary_methods() {
+    let text = r#"module app v1.0.0;
+import "collections/iteration" take Iterating, Cursor;
+object C does Iterating<int> {
+    C();
+    cursor() is Cursor<int> { [7].cursor(); }
+    map(x is int) is @int { [x + 10]; }
+    filter(x is int) is @int { [x + 20]; }
+}
+main() is int { BODY }
+"#;
+    for (body, expected) in [
+        ("[1].map(C().map($)[0] + $)[0];", 12),
+        ("[1].map(C().filter($)[0] + $)[0];", 22),
+        ("[1].map(C().map($)[0] + C().filter($)[0] + $)[0];", 33),
+    ] {
+        for passes in ["none", "all"] {
+            let module = okkama_compiler::lowering::with_passes(passes, || element_shorthand_linked(&text.replace("BODY", body)));
+            ir::verify(&module).unwrap();
+            let spb = okkama_compiler::codegen::sparrow::generate(&module).unwrap();
+            assert_eq!(sparrow_core::run(okkama_sparrow::encode(&spb).unwrap()).unwrap(), expected);
+        }
+    }
+}
+
+// #1570: preserve unpacked variadic values for both short and explicit bodies.
+#[test]
+fn element_shorthand_unpacked_variadic_equivalence() {
+    for operation in ["map", "filter"] {
+        let body = if operation == "map" { "$ * 2" } else { "$ > 1" };
+        for call in [
+            format!("(xs...).{operation}({body})"),
+            format!("(xs...).{operation}() -> x {{ {}; }}", body.replace('$', "x")),
+        ] {
+            let text = format!("module app v1.0.0; object Values {{ Values(); select(xs is ...int) is @int {{ {call}; }} }} main() is int {{ Values().select(1, 2)[0]; }}");
+            let source = SourceFile::new("test.ok", text).unwrap();
+            let ast = syntax::parse(&source, &Default::default()).unwrap();
+            for passes in ["none", "all"] {
+                let module = okkama_compiler::lowering::with_passes(passes, || lower_program(&ast)).unwrap();
+                ir::verify(&module).unwrap();
+                let spb = okkama_compiler::codegen::sparrow::generate(&module).unwrap();
+                assert_eq!(sparrow_core::run(okkama_sparrow::encode(&spb).unwrap()).unwrap(), 2);
+            }
+        }
+    }
+}

@@ -24,6 +24,8 @@ pub enum ExprKind {
     Name(Name),
     /// `self`
     SelfValue,
+    /// The element bound by a collection shorthand (#1570).
+    Element,
     /// `( expr )` — kept because grouping changes how a reader (and the
     /// `for` source rule) sees the expression.
     Grouping(Box<Expr>),
@@ -443,6 +445,7 @@ impl ExprKind {
             | ExprKind::ImpliedCase(_)
             | ExprKind::Name(_)
             | ExprKind::SelfValue
+            | ExprKind::Element
             | ExprKind::OwnerField { .. }
             | ExprKind::AnonymousAction { .. }
             | ExprKind::Match(_)

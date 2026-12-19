@@ -1616,6 +1616,7 @@ impl<'s> Printer<'s> {
             }
             ExprKind::Name(name) => self.word(&name.text),
             ExprKind::SelfValue => self.word("self"),
+            ExprKind::Element => self.word("$"), // #1570
             ExprKind::Grouping(inner) => {
                 self.word("(");
                 self.expr(inner);
@@ -1935,7 +1936,7 @@ impl<'s> Printer<'s> {
         links.reverse();
         let plain = matches!(
             root.kind,
-            ExprKind::Name(_) | ExprKind::SelfValue | ExprKind::OwnerField { .. } | ExprKind::Select { .. }
+            ExprKind::Element | ExprKind::Name(_) | ExprKind::SelfValue | ExprKind::OwnerField { .. } | ExprKind::Select { .. }
         );
         let calls = |link: &&Expr| !matches!(link.kind, ExprKind::Get { .. });
         let mut breakable: Vec<bool> = links.iter().map(calls).collect();

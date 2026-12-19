@@ -875,3 +875,12 @@ fn reduce_postfix_round_trip() {
     assert!(text.contains("xs[-1] else 0"));
     assert!(text.contains("!xs[<]"));
 }
+
+// #1570: dollar placeholders and regex dollars retain their spelling.
+#[test]
+fn element_shorthand_round_trip() {
+    let text = fmt(r#"module app v1.0.0; main() is int { let xs = ["a.txt"].filter($ =~ m/\.txt$/).map($ =~ s/(a)/$1/); xs.size(); }"#);
+    assert!(text.contains("filter($ =~ m/\\.txt$/)"));
+    assert!(text.contains("map($ =~ s/(a)/$1/)"));
+    assert!(fmt("module app v1.0.0; main() is int { [1].map($ * $).size(); }").contains("map($ * $)"));
+}

@@ -505,6 +505,24 @@
         "interaction": "required"
       },
       "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.ELEMENT-SHORTHAND",
+      "title": "One-expression $ shorthand for one-binding collection map/filter, with lexical element scopes and explicit-block semantics",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.2",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
     }
   ]
 }

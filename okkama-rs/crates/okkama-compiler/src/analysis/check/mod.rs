@@ -106,6 +106,8 @@ pub(super) struct Checker<'r, 'a> {
     pub result: Option<Ty>,
     pub is_async: bool,
     pub locals: Vec<Local>,
+    /// Source uses of each active shorthand binding (#1570).
+    element_uses: Vec<usize>,
     pub scopes: Vec<HashMap<String, LocalId>>,
     pub loops: Vec<LoopCtx>,
     /// The `defer` expressions being checked around the current point (#1246); an anonymous action inside one is a
@@ -513,6 +515,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             result,
             is_async: false,
             locals: Vec::new(),
+            element_uses: Vec::new(),
             scopes: vec![HashMap::new()],
             loops: Vec::new(),
             deferred: 0,

@@ -969,3 +969,33 @@ fn reduce_postfix_syntax() {
             &format!("Unsupported standalone operator `{op}` in postfix collection operation."));
     }
 }
+
+// #1570: syntax alone does not decide whether a call is a collection operation.
+#[test]
+fn element_shorthand_syntax() {
+    assert_eq!(expr_sexpr("xs.map($ * $)"), "(call (. xs map) (* $ $))");
+    assert_eq!(expr_sexpr("$"), "$");
+    assert_rejects("module app v1.0.0; main() is int { [1].map($) -> x { x; }; 0; }",
+        "Collection shorthand cannot be combined with an explicit functional block");
+    assert_rejects("module app v1.0.0; action(_ is int) is int { 0; } main() is int { 0; }",
+        "Standalone `_` cannot be a binding name; give the binding a name.");
+    for body in ["let _ = 1;", "for [1] -> _ { 0; }", "[1].map() -> _ { 0; }", "let f = (_ is int) is int { 0; };"] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ {body} 0; }}"),
+            "Standalone `_` cannot be a binding name; give the binding a name.");
+    }
+
+}
+
+#[test]
+fn element_shorthand_runtime_fixture_parses() {
+    let text = include_str!("../../../../t/op/element-shorthand.ok");
+    let source = okkama_compiler::SourceFile::new("element-shorthand.ok", text).unwrap();
+    okkama_compiler::syntax::parse(&source, &Default::default()).unwrap();
+}
+
+// #1570: reduce's initial value belongs to the surrounding expression.
+#[test]
+fn element_shorthand_explicit_reduce_initial_value() {
+    expr_sexpr("[1].map([2].reduce($) -> sum, x { sum + x; })");
+    expr_sexpr("[true, false].filter($&&true)");
+}

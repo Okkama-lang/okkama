@@ -775,12 +775,16 @@
         },
         {
           "name": "invalid.illegal.unknown-character.okkama",
-          "match": "[$`#]"
+          "match": "[`#]|\\$(?=[A-Za-z0-9_&{])"
         }
       ]
     },
     "operators": {
       "patterns": [
+        {
+          "name": "variable.language.element.okkama",
+          "match": "\\$(?![A-Za-z0-9_&{])"
+        },
         {
           "name": "keyword.operator.successor.okkama",
           "match": "\\^(?=\\s*[A-Za-z_][A-Za-z0-9_]*\\s*=)"

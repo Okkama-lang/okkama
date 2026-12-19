@@ -1,0 +1,9 @@
+module app v1.0.0;
+
+main() is int {
+    let a = [1].any($ > 0);
+    let b = [1].all($ > 0);
+    let c = [1].find($ > 0);
+    let d = [1].reduce($);
+    0;
+}

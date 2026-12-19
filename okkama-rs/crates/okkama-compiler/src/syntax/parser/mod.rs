@@ -676,7 +676,12 @@ impl<'s> Parser<'s> {
             self.reject_reserved(&token)?;
             return Err(self.error_at(&token, message));
         }
-        self.consume_name(message)
+        let name = self.consume_name(message)?;
+        // #1570: `_` discards in patterns; bindings must have names.
+        if name.text == "_" {
+            return Err(self.error_at(&self.previous().clone(), "Standalone `_` cannot be a binding name; give the binding a name."));
+        }
+        Ok(name)
     }
 
     /// A real lower-case identifier that names a local (parameters, closure

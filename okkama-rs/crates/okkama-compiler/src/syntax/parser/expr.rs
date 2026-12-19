@@ -176,6 +176,16 @@ impl Parser<'_> {
         };
         let operation = FunctionalOp::from_name(&operation_name.text)
             .expect("the caller checked the operation name");
+        // #1570: a call has one body, either shorthand or explicit.
+        if matches!(operation, FunctionalOp::Map | FunctionalOp::Filter)
+            && let Some(span) = args.iter().find_map(|arg| crate::syntax::limits::element_span(&arg.value))
+        {
+            return Err(crate::diagnostics::Diagnostic::syntax(
+                "Collection shorthand cannot be combined with an explicit functional block; use one explicit block with a named binding.",
+                span,
+                crate::diagnostics::Found::Token("$".into()),
+            ));
+        }
         if let Some(named) = args.iter().find_map(|arg| arg.name.as_ref()) {
             let message = format!(
                 "Functional operation \"{}\" does not accept named arguments.",
@@ -963,6 +973,11 @@ impl Parser<'_> {
             | TokenKind::Char
             | TokenKind::True
             | TokenKind::False => self.literal(),
+            // #1570: binding is resolved by semantic analysis.
+            TokenKind::Dollar => {
+                self.advance();
+                Ok(Expr { span: start, kind: ExprKind::Element })
+            }
             TokenKind::SelfKw => {
                 self.advance();
                 Ok(Expr {

@@ -30,6 +30,8 @@ TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, 
 BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
+A standalone `_` cannot name a binding or parameter; `_name` and wildcard/remainder patterns remain valid.
+
 - A member name after `.` and an action name may be a keyword: `test.ok()`,
   `xs.last()`, an action named `has(…)` or `is(…)`. A removed word may not.
 - An action may not be named `with` or start with `with_`. The parser refuses
@@ -452,7 +454,7 @@ These levels have some consequences:
 - An `else` followed by `{` or `:` never starts a fallback.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "$"
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
@@ -506,6 +508,13 @@ functional = "->" LOWER_NAME { "," LOWER_NAME } block ;
 (* receiver.map() | .filter() | .any() | .all() | .find() take no arguments;
    receiver.reduce(initial) takes exactly one; named arguments are refused *)
 ```
+
+```text
+shorthand = expression "." ( "map" | "filter" ) "(" expression ")" ;
+(* one positional expression using this operation's $; no following -> block *)
+```
+
+`$` is a primary expression bound only by a collection `map` or `filter` shorthand (§8.2).
 
 Any other operation name before `->` is an error: `Unsupported functional
 operation "each".`

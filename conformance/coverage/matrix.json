@@ -2337,6 +2337,79 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L05.collections.element-shorthand"
+     ],
+     "mandatory_cases": [
+      "L05.collections.element-shorthand"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.element-shorthand"
+     ],
+     "mandatory_cases": [
+      "L05.collections.element-shorthand"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.element-arguments-rejected",
+      "L05.collections.element-excluded-rejected",
+      "L05.collections.element-own-element-rejected",
+      "L05.collections.element-predicate-rejected",
+      "L05.collections.element-typed-map-rejected",
+      "L05.collections.element-unbound-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.element-arguments-rejected",
+      "L05.collections.element-excluded-rejected",
+      "L05.collections.element-own-element-rejected",
+      "L05.collections.element-predicate-rejected",
+      "L05.collections.element-typed-map-rejected",
+      "L05.collections.element-unbound-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.element-arguments-rejected.control",
+      "L05.collections.element-excluded-rejected.control",
+      "L05.collections.element-own-element-rejected.control",
+      "L05.collections.element-predicate-rejected.control",
+      "L05.collections.element-shorthand",
+      "L05.collections.element-typed-map-rejected.control",
+      "L05.collections.element-unbound-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.element-arguments-rejected.control",
+      "L05.collections.element-excluded-rejected.control",
+      "L05.collections.element-own-element-rejected.control",
+      "L05.collections.element-predicate-rejected.control",
+      "L05.collections.element-shorthand",
+      "L05.collections.element-typed-map-rejected.control",
+      "L05.collections.element-unbound-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.ELEMENT-SHORTHAND",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.2",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "One-expression $ shorthand for one-binding collection map/filter, with lexical element scopes and explicit-block semantics"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L05.collections.enum-spread"
      ],
      "mandatory_cases": [
@@ -8064,10 +8137,12 @@
     "invalid": {
      "cases": [
       "L01.lex.binding-names.keyword",
+      "L01.lex.binding-underscore-rejected",
       "L01.lex.removed.none-parameter"
      ],
      "mandatory_cases": [
       "L01.lex.binding-names.keyword",
+      "L01.lex.binding-underscore-rejected",
       "L01.lex.removed.none-parameter"
      ],
      "requirement": "required"
@@ -8077,12 +8152,14 @@
       "L01.lex.binding-names.functional-lowercase.control",
       "L01.lex.binding-names.keyword.control",
       "L01.lex.binding-names.uppercase",
+      "L01.lex.binding-underscore-rejected.control",
       "L01.lex.removed.none-parameter.control"
      ],
      "mandatory_cases": [
       "L01.lex.binding-names.functional-lowercase.control",
       "L01.lex.binding-names.keyword.control",
       "L01.lex.binding-names.uppercase",
+      "L01.lex.binding-underscore-rejected.control",
       "L01.lex.removed.none-parameter.control"
      ],
      "requirement": "required"
@@ -8097,7 +8174,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
    ],
    "status": "mandatory",
-   "title": "let/for/catch bindings accept [A-Za-z_][A-Za-z0-9_]* and are case-sensitive"
+   "title": "let/for/catch bindings accept [A-Za-z_][A-Za-z0-9_]* and are case-sensitive; standalone _ is forbidden as a binding or parameter name, while _name and wildcard/remainder patterns remain valid"
   },
   {
    "aspects": {
@@ -36334,5 +36411,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "f6f88426af009d5113ceb46635ea96a78841b2859d4b4b96a7916b87beef01a3"
+ "suite_tree_sha256": "4c1abfd8de0b549daa611305b55668a826e0133521a66a80eb9306de033a27ab"
 }

@@ -1513,3 +1513,18 @@ fn reduce_postfix_inspection() {
     assert!(at(&inspection, text, "xs[+]", 0, 1).hover.contains("@int"));
     assert!(at(&inspection, text, "total;", 0, 1).hover.contains("int"));
 }
+
+// #1570: element types and failures remain attached to the dollar token.
+#[test]
+fn element_shorthand_hover_and_diagnostics() {
+    let text = "module app v1.0.0; main() is int { [[1]].map($.map($ + 1)).size(); }";
+    let inspection = inspect(text);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    assert!(at(&inspection, text, "$.map", 0, 0).hover.contains("$ is @int"));
+    assert!(at(&inspection, text, "$ +", 0, 0).hover.contains("$ is int"));
+    let bad = "module app v1.0.0; main() is int { [1].filter($ + 1).size(); }";
+    let inspected = inspect(bad);
+    let error = inspected.diagnostics.iter().find(|diagnostic| diagnostic.message == "Filter predicate must be bool, got int").unwrap();
+    assert_eq!(error.range.start.character, bad.find("$ + 1").unwrap() as u32);
+    assert_eq!(error.range.end.character, (bad.find("$ + 1").unwrap() + 5) as u32);
+}

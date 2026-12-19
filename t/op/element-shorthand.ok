@@ -1,0 +1,247 @@
+module t v1.0.0;
+
+// #1570: shorthand and explicit blocks must do the same work.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+
+enum Stop is Error = (now);
+
+object Box {
+    has value is int;
+
+    Box(:value);
+
+    value() is int {
+        value;
+    }
+}
+
+object Probe does Iterating<int> {
+    has reads, cursors, calls, receivers is Atomic<int>;
+
+    Probe() {
+        reads = Atomic(0);
+        cursors = Atomic(0);
+        calls = Atomic(0);
+        receivers = Atomic(0);
+    }
+
+    source() is Probe {
+        receivers.replace(receivers.value() + 1);
+        self;
+    }
+
+    cursor() is Cursor<int> {
+        cursors.replace(cursors.value() + 1);
+        CountedCursor(at: 0, reads: reads);
+    }
+
+    note(x is int) is int {
+        calls.replace(calls.value() + 1);
+        x;
+    }
+
+    fail() is bool {
+        throw Stop.now;
+    }
+
+    reads() is int {
+        reads.value();
+    }
+
+    cursors() is int {
+        cursors.value();
+    }
+
+    calls() is int {
+        calls.value();
+    }
+
+    receivers() is int {
+        receivers.value();
+    }
+}
+
+object CountedCursor does Cursor<int> {
+    has at is int;
+    has reads is Atomic<int>;
+
+    CountedCursor(:at, :reads);
+
+    available() is bool {
+        at < 3;
+    }
+
+    item() is int {
+        reads.replace(reads.value() + 1);
+        at + 1;
+    }
+
+    successor() is Cursor<int> {
+        CountedCursor(at: at + 1, reads: reads);
+    }
+}
+
+// Temporary resources expose evaluation order and cleanup, also on a throw.
+object Tracked {
+    has value is int;
+    has log is Atomic<string>;
+
+    Tracked(:value, :log);
+
+    read() is int {
+        log.replace(log.value() + value.string());
+        value;
+    }
+
+    checked() is int {
+        log.replace(log.value() + value.string());
+        confirm value != 2 else throw Stop.now;
+        value;
+    }
+
+    destroy {
+        log.replace(log.value() + "!");
+    }
+}
+
+// #1570: ordinary actions on an iterator retain the surrounding element.
+object OwnActions does Iterating<int> {
+    OwnActions();
+
+    cursor() is Cursor<int> {
+        [7].cursor();
+    }
+
+    map(x is int) is @int {
+        [x + 10];
+    }
+
+    filter(x is int) is @int {
+        [x + 20];
+    }
+}
+
+// #1570: variadic sources follow the same rules in both forms.
+object Variadics {
+    Variadics();
+
+    map_short(xs is ...int) is @int {
+        (xs...).map($ * 2);
+    }
+
+    map_full(xs is ...int) is @int {
+        (xs...).map() -> x {
+            x * 2;
+        };
+    }
+
+    filter_short(xs is ...int) is @int {
+        (xs...).filter($ > 1);
+    }
+
+    filter_full(xs is ...int) is @int {
+        (xs...).filter() -> x {
+            x > 1;
+        };
+    }
+}
+
+main() is int {
+    let t = Tap(40);
+    t = t.is([1].map(OwnActions().map($)[0] + $)[0], 12, "iterator ordinary map");
+    t = t.is([1].map(OwnActions().filter($)[0] + $)[0], 22, "iterator ordinary filter");
+    t = t.is(
+        [1].map([2].reduce($) -> sum, x {
+            sum + x;
+        })[0],
+        3,
+        "reduce captures outer element"
+    );
+    t = t.is([true, false].filter($ && true).size(), 1, "adjacent boolean operator");
+    let unpacked = [1, 2];
+    t = t.ok(
+        (unpacked...).map($ * 2) == (unpacked...).map() -> x {
+            x * 2;
+        },
+        "unpacked array map"
+    );
+    t = t.ok(
+        (unpacked...).filter($ > 1) == (unpacked...).filter() -> x {
+            x > 1;
+        },
+        "unpacked array filter"
+    );
+    t = t.ok(Variadics().map_short(1, 2) == Variadics().map_full(1, 2), "unpacked variadic map");
+    t = t.ok(
+        Variadics().filter_short(1, 2) == Variadics().filter_full(1, 2),
+        "unpacked variadic filter"
+    );
+    t = t.ok([1, 2, 3].map($ * $) == [1, 4, 9], "same element twice");
+    t = t.ok([1, 2, 3].filter($ > 1) == [2, 3], "array filter");
+    t = t.ok((1..4).map($ * 2) == [2, 4, 6], "range map");
+    t = t.ok((1..=3).filter($ > 1) == [2, 3], "range filter");
+    let empty is @int = [];
+    let strings is @string = empty.map($.string());
+    t = t.is(strings.size(), 0, "typed empty map");
+    t = t.is(empty.filter($ > 0).size(), 0, "empty filter");
+    t = t.ok([7].map($) == [7], "singleton identity");
+    t = t.ok([7].filter($ > 9) == empty, "singleton rejected");
+    t = t.ok([1, 2, 3].filter($ > 1).map($ * 2) == [4, 6], "eager chain");
+    t = t.ok([[1, 2], [3]].map($.filter($ > 1)) == [[2], [3]], "nested binding");
+    let offset = 4;
+    t = t.ok([1].map($ + offset) == [5], "capture");
+    t = t.is([2].map(Box(value: $))[0].value(), 2, "constructor does not bind");
+    t = t.ok(
+        [[1, 2]].map() -> outer {
+            outer.filter($ > 1);
+        } == [[2]],
+        "explicit outer"
+    );
+    t = t.ok(
+        [[1, 2]].map($.map() -> inner {
+            inner * 2;
+        }) == [[2, 4]],
+        "explicit inner"
+    );
+    t = t.ok(["a.txt", "b.rs"].filter($ =~ m/\.txt$/) == ["a.txt"], "regex anchor");
+    t = t.ok(["a"].map($ =~ s/(a)/$1/) == ["a"], "regex replacement");
+    let short = Probe();
+    let full = Probe();
+    t = t.ok(
+        short.source().map(short.note($) + short.note($)) == full.source().map() -> item {
+            full.note(item) + full.note(item);
+        },
+        "iterator result equivalence"
+    );
+    t = t.is(short.receivers(), full.receivers(), "receiver evaluated once");
+    t = t.is(short.receivers(), 1, "one receiver evaluation");
+    t = t.is(short.cursors(), full.cursors(), "cursor equivalence");
+    t = t.is(short.reads(), 3, "one read per iteration");
+    t = t.is(short.calls(), 6, "both action calls preserved");
+    t = t.ok(short.filter($ > 1) == [2, 3], "custom iterator filter");
+    t = t.ok([1].filter($ == 1 || short.fail()) == [1], "skipped throwing operand");
+    t = t.is(empty.filter($ > 0 && short.fail()).size(), 0, "empty never executes body");
+    let failure = try? [1].filter($ > 0 && short.fail()) else empty;
+    t = t.is(failure.size(), 0, "failure propagated");
+    t = t.is(short.calls(), full.calls(), "action count equivalence");
+    let short_log = Atomic("");
+    let full_log = Atomic("");
+    let short_values = [1, 2, 3].map(Tracked(value: $, log: short_log).read());
+    let full_values = [1, 2, 3].map() -> item {
+        Tracked(value: item, log: full_log).read();
+    };
+    t = t.ok(short_values == full_values, "temporary values agree");
+    t = t.is(short_log.value(), full_log.value(), "evaluation and cleanup order agree");
+    t = t.is(short_log.value(), "1!2!3!", "eager per-element cleanup");
+    short_log.replace("");
+    full_log.replace("");
+    let failed_short = try? [1, 2, 3].map(Tracked(value: $, log: short_log).checked()) else empty;
+    let failed_full = try? [1, 2, 3].map() -> item {
+        Tracked(value: item, log: full_log).checked();
+    } else empty;
+    t = t.ok(failed_short == failed_full, "throwing maps agree");
+    t = t.is(short_log.value(), full_log.value(), "cleanup on failure agrees");
+    t.done();
+}

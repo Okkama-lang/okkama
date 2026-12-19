@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.element-own-element-rejected.control",
+  "title": "collections.element-own-element-rejected.control",
+  "purpose": "Positive control: A nested shorthand alone cannot supply the outer element use.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ELEMENT-SHORTHAND",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.2",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for $ collection shorthand (#1570, owner decision 2026-12-18)",
+    "expected_basis": "Positive control: A nested shorthand alone cannot supply the outer element use."
+  },
+  "status": "mandatory"
+}
