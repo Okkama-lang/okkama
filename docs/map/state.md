@@ -1,8 +1,16 @@
 # State (update at the end of every task)
 
+## v0.11 language batch on develop (2026-12-19)
+
+develop 22641e9e8 carries #1603, #1586, #1614, #1613, #1571, #1570, #1599, #1601 and #1568; every open v0.11
+ticket is merged and In Testing. Merging them together made the checker's recursive frames overflow a 2 MiB debug
+stack on a 128-link index chain; `Checker::index` and the heavy arms of `Flow::expr_inner` now run out of line
+(decisions.md). The full local suite passes; under debug `sparrow-gc-stress` the generated `t/gen/persistence/04,06,07`
+reach the 60 s timeout (the CI runs gc-stress on the checked profile). CI and Wave (`wave/0110-lang`) on 22641e9e8.
+
 ## #1601 — structural array patterns in match (2026-12-19; 0.11)
 
-Working-tree implementation, not committed. Parser (`syntax/parser/expr.rs`): non-inlined `array_pattern` selected
+Merged into develop (7c9928a01). Parser (`syntax/parser/expr.rs`): non-inlined `array_pattern` selected
 in case-pattern context, separate from literal guards, maps, selections and spreads; one postfix name or wildcard
 rest per level. Analysis (`check/expr.rs`, `check/variants.rs`): direct brackets always structural, a shared subject
 temporary; `PatKind::Array { fields, rest }` in `analysis/thir.rs`, typed item bindings and ordinary slice expressions
@@ -20,8 +28,7 @@ duplicate bindings, scope, coverage).
 
 ## #1571 — postfix operator reductions and adjacent comparisons (2026-12-19; 0.11)
 
-Approved for stable 0.12.0. Implementation is in the #1571 draft commit plus the existing uncommitted follow-up;
-this documentation task does not change compiler code or `t/`. Parser (`syntax/parser/expr.rs`): a supported
+Approved for stable 0.12.0; merged into develop (0cddc3a7f). Parser (`syntax/parser/expr.rs`): a supported
 standalone operator followed by `]` creates `ExprKind::Reduce { collection, op, op_span }`; ordinary indexing,
 including negative indexes, keeps its path. Unsupported standalone operators are syntax errors. AST printing,
 limits, fmt and standard-path discovery visit the source; IDE tests inspect the source and `Maybe<int>` result,
