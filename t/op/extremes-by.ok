@@ -1,0 +1,325 @@
+module t v1.0.0;
+
+// t/op: extremes by a key (#1583). `ExtremesBy(origin: s, key: f)` gives the item of s with the least
+// key (minimum) or the greatest one (maximum): the item itself, which need not be comparable; on equal
+// keys the first such item. An empty source throws EmptySequence.empty without calling the key. Making
+// the object reads nothing; each action takes one cursor and walks once: n items, n key calls, n - 1
+// comparisons of keys, and the best key is not computed again. A failure of the source, the key or a
+// comparison leaves the walk at once.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Cursor;
+import "collections/sequence" take EmptySequence;
+import "compare" take Comparing, Order;
+import "math/aggregate" take ExtremesBy, Extremes;
+
+enum Stop is Error = (now);
+
+// A job: not comparable by itself.
+object Job {
+    has name is string;
+    has priority is int;
+    has note is string;
+
+    Job(:name, :priority, :note);
+
+    name() is string {
+        name;
+    }
+
+    priority() is int {
+        priority;
+    }
+
+    note() is string {
+        note;
+    }
+}
+
+// A version ordered by major, then minor, counting its comparisons.
+object Version does Comparing<Version> {
+    has major is int;
+    has minor is int;
+    has tag is string;
+    has comparisons is Atomic<int>;
+
+    Version(:major, :minor, :tag, :comparisons);
+
+    tag() is string {
+        tag;
+    }
+
+    major() is int {
+        major;
+    }
+
+    minor() is int {
+        minor;
+    }
+
+    order(other is Version) is Order {
+        comparisons.replace(comparisons.value() + 1);
+        if major != other.major() {
+            major.order(other.major());
+        }
+        else {
+            minor.order(other.minor());
+        }
+    }
+}
+
+// A key whose comparison fails.
+object Brittle does Comparing<Brittle> {
+    has value is int;
+
+    Brittle(:value);
+
+    order(other is Brittle) is Order {
+        throw Stop.now;
+    }
+}
+
+// The given items, counting cursors taken and items read; reading item number `failing` throws.
+object Counted does Iterating<int> {
+    has items is @int;
+    has failing is int;
+    has cursors is Atomic<int>;
+    has reads is Atomic<int>;
+
+    Counted(items is @int, failing is int) {
+        self.items = items;
+        self.failing = failing;
+        cursors = Atomic(0);
+        reads = Atomic(0);
+    }
+
+    cursor() is Cursor<int> {
+        cursors.replace(cursors.value() + 1);
+        CountedCursor(items: items, at: 0, failing: failing, reads: reads);
+    }
+
+    cursors() is int {
+        cursors.value();
+    }
+
+    reads() is int {
+        reads.value();
+    }
+}
+
+object CountedCursor does Cursor<int> {
+    has items is @int;
+    has at is int;
+    has failing is int;
+    has reads is Atomic<int>;
+
+    CountedCursor(:items, :at, :failing, :reads);
+
+    available() is bool {
+        at < items.size();
+    }
+
+    item() is int {
+        reads.replace(reads.value() + 1);
+        confirm at + 1 != failing else throw Stop.now;
+        items[at];
+    }
+
+    successor() is Cursor<int> {
+        CountedCursor(items: items, at: at + 1, failing: failing, reads: reads);
+    }
+}
+
+main() is int {
+    let t = Tap(18);
+    let calls = Atomic(0);
+    let length = (word is string) is int {
+        calls.replace(calls.value() + 1);
+        word.length();
+    };
+    let words = ExtremesBy(origin: ["plum", "fig", "pear"], key: length);
+    let shortest is string = words.minimum();
+    let longest is string = words.maximum();
+    t = t.is(
+        shortest + " " + longest,
+        "fig plum",
+        "the example: least and greatest length, first of equal keys"
+    );
+
+    let both = (numbers is @int) is string {
+        let by = ExtremesBy(origin: numbers, key: (n is int) is int {
+            n;
+        });
+        by.minimum().string() + " " + by.maximum().string();
+    };
+    t = t.is(
+        both([1, 2, 3, 4]) + "; " + both([4, 3, 2, 1]) + "; " + both([3, -7, 9, 0, 9, -7]),
+        "1 4; 1 4; -7 9",
+        "ascending, descending, mixed and negative keys"
+    );
+    t = t.is(both([42]), "42 42", "one item is both extremes");
+
+    let jobs = [
+        Job(name: "a", priority: 2, note: "first two"),
+        Job(name: "b", priority: 1, note: "first one"),
+        Job(name: "c", priority: 3, note: "first three"),
+        Job(name: "d", priority: 1, note: "second one"),
+        Job(name: "e", priority: 3, note: "second three")
+    ];
+    let urgency = ExtremesBy(origin: jobs, key: (job is Job) is int {
+        job.priority();
+    });
+    t = t.is(
+        urgency.minimum().note() + ", " + urgency.maximum().note(),
+        "first one, first three",
+        "the first item of the least and of the greatest key, with all its data"
+    );
+    let flat = ExtremesBy(origin: jobs, key: (job is Job) is int {
+        0;
+    });
+    t = t.is(
+        flat.minimum().name() + flat.maximum().name(),
+        "aa",
+        "all keys equal: the first item for both"
+    );
+
+    calls.replace(0);
+    let empty is @string = [];
+    let refused = try {
+        ExtremesBy(origin: empty, key: length).minimum();
+    }
+    catch EmptySequence.empty {
+        "empty";
+    };
+    let refused_too = try {
+        ExtremesBy(origin: empty, key: length).maximum();
+    }
+    catch EmptySequence.empty {
+        "empty";
+    };
+    t = t.is(
+        refused + " " + refused_too + " " + calls.value().string(),
+        "empty empty 0",
+        "an empty source: no key call"
+    );
+
+    calls.replace(0);
+    ExtremesBy(origin: ["only"], key: length).maximum();
+    t = t.is(calls.value(), 1, "a single item still has its key computed once");
+
+    let counted = Counted(items: [5, 3, 8, 1, 9, 2], failing: 0);
+    let keys = Atomic(0);
+    let by = ExtremesBy(origin: counted, key: (n is int) is int {
+        keys.replace(keys.value() + 1);
+        n;
+    });
+    t = t.is(
+        counted.cursors() + counted.reads() + keys.value(),
+        0,
+        "making the object reads nothing"
+    );
+    let least = by.minimum();
+    t = t.is(
+        least.string() + " " + counted.cursors().string() + " " + counted.reads().string() + " " +
+            keys.value().string(),
+        "1 1 6 6",
+        "minimum: one cursor, each item read once, one key call per item"
+    );
+    let greatest = by.maximum();
+    let again = by.maximum();
+    t = t.is(
+        greatest.string() + again.string() + " " + counted.cursors().string() + " " +
+            keys.value().string(),
+        "99 3 18",
+        "every call walks again by itself: nothing kept between calls"
+    );
+
+    let comparisons = Atomic(0);
+    let versions = [
+        Version(major: 1, minor: 4, tag: "a", comparisons: comparisons),
+        Version(major: 2, minor: 0, tag: "b", comparisons: comparisons),
+        Version(major: 1, minor: 9, tag: "c", comparisons: comparisons),
+        Version(major: 2, minor: 0, tag: "d", comparisons: comparisons),
+        Version(major: 0, minor: 7, tag: "e", comparisons: comparisons)
+    ];
+    let releases = ExtremesBy(origin: versions, key: (version is Version) is Version {
+        version;
+    });
+    let newest = releases.maximum();
+    t = t.is(comparisons.value(), 4, "a domain key: n - 1 comparisons for n items");
+    t = t.is(newest.tag(), "b", "the first of two equal greatest keys");
+    t = t.is(releases.minimum().minor(), 7, "the least domain key");
+
+    let seen = Atomic("");
+    let once = (word is string) is int {
+        confirm !seen.value().contains("<" + word + ">") else throw Stop.now;
+        seen.replace(seen.value() + "<" + word + ">");
+        word.length();
+    };
+    t = t.is(
+        ExtremesBy(origin: ["kiwi", "banana", "fig", "cherry"], key: once).maximum(),
+        "banana",
+        "the best key is kept, not computed again"
+    );
+
+    let failing = Counted(items: [4, 6, 2, 8, 1], failing: 0);
+    let picky = (n is int) is int {
+        confirm n != 2 else throw Stop.now;
+        n;
+    };
+    let stopped = try {
+        ExtremesBy(origin: failing, key: picky).maximum().string();
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(
+        stopped + " " + failing.reads().string(),
+        "stopped 3",
+        "a failing key stops the walk at its item"
+    );
+
+    let broken = Counted(items: [4, 6, 2, 8, 1], failing: 4);
+    let halted = try {
+        Extremes(broken).maximum().string();
+    }
+    catch Stop.now {
+        "halted";
+    };
+    let halted_by = try {
+        ExtremesBy(origin: broken, key: (n is int) is int {
+            n;
+        }).maximum().string();
+    }
+    catch Stop.now {
+        "halted";
+    };
+    t = t.is(
+        halted + " " + halted_by + " " + broken.reads().string(),
+        "halted halted 8",
+        "a failing source stops the walk"
+    );
+
+    let brittle = Counted(items: [1, 2, 3], failing: 0);
+    let cracked = try {
+        ExtremesBy(origin: brittle, key: (n is int) is Brittle {
+            Brittle(value: n);
+        }).minimum().string();
+    }
+    catch Stop.now {
+        "cracked";
+    };
+    t = t.is(
+        cracked + " " + brittle.reads().string(),
+        "cracked 2",
+        "a failing comparison stops the walk"
+    );
+
+    t = t.ok(
+        ExtremesBy(origin: [[3, 1], [2], [5, 5, 5]], key: (row is @int) is int {
+            row.size();
+        }).maximum() == [5, 5, 5],
+        "arrays as items keep their type"
+    );
+    t.done();
+}

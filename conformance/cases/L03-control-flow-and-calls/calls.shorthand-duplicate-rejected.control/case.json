@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.calls.shorthand-duplicate-rejected.control",
+  "title": "calls.shorthand-duplicate-rejected.control",
+  "purpose": "Bible 13.2: shorthand is one defined plain name, and obeys positional/named separation and unique argument names. The single offending form is repaired.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.SHORTHAND-NAMED",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1615 (pins #1567)",
+    "expected_basis": "Bible 13.2: shorthand is one defined plain name, and obeys positional/named separation and unique argument names. The single offending form is repaired."
+  },
+  "status": "mandatory"
+}

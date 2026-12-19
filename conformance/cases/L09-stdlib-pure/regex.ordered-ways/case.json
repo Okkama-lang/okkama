@@ -1,0 +1,57 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.regex.ordered-ways",
+  "title": "the first way that matches is the match",
+  "purpose": "Alternatives, lazy quantifiers, word boundaries and the beginning of the text in repeated searches, as in Perl.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.REGEX.SEARCH",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "STD.REGEX.REPLACE",
+      "aspects": [
+        "normal"
+      ]
+    },
+    {
+      "contract": "STD.REGEX.PATTERN",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - the first alternative\nok 2 - the other order\nok 3 - lazy repetition\nok 4 - greedy repetition\nok 5 - lazy count\nok 6 - word boundary\nok 7 - no word boundary\nok 8 - the beginning is one place\nok 9 - every line begins\nok 10 - an entire match tries every way\nok 11 - a hostile pattern ends\nchecks: 11, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/regex/pattern.ok",
+    "std/regex/search.ok"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546 and #1560",
+    "expected_basis": "Perl 5.42 gives the same answers; an entire match and the linear time are promised by std/regex/pattern.ok."
+  },
+  "status": "mandatory"
+}

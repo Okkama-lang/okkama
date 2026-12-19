@@ -101,6 +101,8 @@ pub(crate) struct Parser<'s> {
     pos: usize,
     mode: ParseMode,
     depth: usize,
+    selector_depth: Option<usize>, // #1599
+    subscript_depth: usize, // #1599
     max_depth: usize,
     /// While parsing the body of an external `cap Owner::Name { }`, the owner
     /// name: `Owner::field` then means a private field read.
@@ -114,6 +116,12 @@ pub(crate) struct Parser<'s> {
     /// `confirm size >= pair[1] else panic "short";` keeps its handler (#521).
     /// Every nested expression clears it: `(xs[i] else 0)` is a fallback.
     confirm_condition: bool,
+    /// While parsing the patterns of a `match` case: `.name` is a case of the
+    /// enum the pattern's position expects (#1607). Elsewhere it is an error.
+    case_patterns: bool,
+    /// The nesting depth of a `let` initializer's top level (#1605): there an
+    /// `else return|next|last` is left to the `let` as its exit.
+    let_exit: Option<usize>,
     /// Recovering mode (editors): errors go to `errors` and parsing goes on.
     recovering: bool,
     errors: Vec<Diagnostic>,
@@ -141,10 +149,14 @@ impl<'s> Parser<'s> {
             pos: 0,
             mode: options.mode,
             depth: 0,
+            selector_depth: None,
+            subscript_depth: 0,
             max_depth: options.max_nesting,
             external_cap_owner: None,
             for_source: false,
             confirm_condition: false,
+            case_patterns: false,
+            let_exit: None,
             recovering: false,
             errors: Vec::new(),
             damaged: false,
@@ -252,6 +264,8 @@ impl<'s> Parser<'s> {
             self.external_cap_owner = None;
             self.for_source = false;
             self.confirm_condition = false;
+            self.case_patterns = false;
+            self.let_exit = None;
             match self.module_item() {
                 Ok(item) if !self.damaged => items.push(item),
                 Ok(_) => {}
@@ -666,7 +680,12 @@ impl<'s> Parser<'s> {
             self.reject_reserved(&token)?;
             return Err(self.error_at(&token, message));
         }
-        self.consume_name(message)
+        let name = self.consume_name(message)?;
+        // #1570: `_` discards in patterns; bindings must have names.
+        if name.text == "_" {
+            return Err(self.error_at(&self.previous().clone(), "Standalone `_` cannot be a binding name; give the binding a name."));
+        }
+        Ok(name)
     }
 
     /// A real lower-case identifier that names a local (parameters, closure

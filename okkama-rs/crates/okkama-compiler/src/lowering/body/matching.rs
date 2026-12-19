@@ -334,7 +334,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 }
                 (Type::MapBuilder(key_type, value_type), thir::ExprKind::Map(entries)) => {
                     let (key_type, value_type) = ((**key_type).clone(), (**value_type).clone());
-                    for (key, value) in entries {
+                    // `linear_value` admits only unguarded entries here.
+                    for thir::MapEntry { key, value, .. } in entries {
                         let Some(key) = self.value(key)? else {
                             return Ok(Out::Diverged);
                         };
@@ -530,10 +531,13 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         }
         // Only a variant match takes a payload apart, and only through its
         // tree: a case pattern here would lose its payload tests (the last
-        // arm of a covering match below is not tested at all).
-        if let Some(pat) =
-            body.arms.iter().flat_map(|arm| &arm.pats).find(|pat| !matches!(pat.kind, thir::PatKind::Value(_) | thir::PatKind::Wild))
-        {
+        // arm of a covering match below is not tested at all). A pattern that
+        // holds an array pattern (#1601) is tested structurally instead, so
+        // a tree-less match may hold one, variants around it included.
+        if let Some(pat) = body.arms.iter().flat_map(|arm| &arm.pats).find(|pat| {
+            !matches!(pat.kind, thir::PatKind::Value(_) | thir::PatKind::Interval { .. } | thir::PatKind::Wild)
+                && !holds_array_pattern(pat)
+        }) {
             return Err(LoweringError::internal(pat.span, "a variant pattern in a match without a decision tree"));
         }
         let Some(subject) = self.value(&body.subject)? else {
@@ -544,7 +548,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let mut arms: Vec<Arm> = Vec::new();
         for (index, arm) in body.arms.iter().enumerate() {
             let block = &arm.body;
-            if body.exhaustive && index + 1 == body.arms.len() && arm.guard.is_none() {
+            if body.exhaustive && index + 1 == body.arms.len() && arm.guard.is_none() && !arm.pats.iter().any(structural_pat) {
                 let out = self.branch(block, want)?;
                 arms.extend(self.arm(out));
                 return self.join(arms, base, want, span);
@@ -574,33 +578,39 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             // A guard (#1242) runs after the patterns matched; when false the
             // next case is tried, from the variables as the guard left them.
             let mut misses = Vec::new();
-            if let Some(guard) = &arm.guard {
-                let Out::Value(holds) = self.branch(guard, true)? else {
-                    let Some(next) = next else {
-                        return self.join(arms, base, want, span);
+            if arm.pats.iter().any(structural_pat) && arm.guard.is_some() {
+                let (out, rejected) = self.structural_guarded_arm(arm, want)?;
+                misses = rejected;
+                arms.extend(self.arm(out));
+            } else {
+                if let Some(guard) = &arm.guard {
+                    let Out::Value(holds) = self.branch(guard, true)? else {
+                        let Some(next) = next else {
+                            return self.join(arms, base, want, span);
+                        };
+                        self.restore(&env);
+                        self.b.switch_to(next);
+                        continue;
                     };
-                    self.restore(&env);
-                    self.b.switch_to(next);
-                    continue;
-                };
-                let run = self.b.new_block();
-                let fail = self.b.new_block();
-                self.b.terminate(
-                    TermKind::Cond {
-                        condition: holds.value,
-                        then_target: Target::new(run),
-                        else_target: Target::new(fail),
-                    },
-                    guard.span,
-                );
-                let guarded = self.snapshot();
-                self.b.switch_to(fail);
-                misses.extend(self.arm(Out::Unit));
-                self.restore(&guarded);
-                self.b.switch_to(run);
+                    let run = self.b.new_block();
+                    let fail = self.b.new_block();
+                    self.b.terminate(
+                        TermKind::Cond {
+                            condition: holds.value,
+                            then_target: Target::new(run),
+                            else_target: Target::new(fail),
+                        },
+                        guard.span,
+                    );
+                    let guarded = self.snapshot();
+                    self.b.switch_to(fail);
+                    misses.extend(self.arm(Out::Unit));
+                    self.restore(&guarded);
+                    self.b.switch_to(run);
+                }
+                let out = self.branch(block, want)?;
+                arms.extend(self.arm(out));
             }
-            let out = self.branch(block, want)?;
-            arms.extend(self.arm(out));
             self.restore(&env);
             if let Some(next) = next {
                 self.b.switch_to(next);
@@ -616,10 +626,165 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         }
         let out = match &body.else_block {
             Some(block) => self.branch(block, want)?,
+            None if body.exhaustive => {
+                // #1601: all structural tests still run; coverage proves this edge impossible.
+                self.b.terminate(TermKind::Unreachable, span);
+                Out::Diverged
+            }
             None => Out::Unit,
         };
         arms.extend(self.arm(out));
         self.join(arms, base, want, span)
+    }
+
+    /// Structural bindings share one lifetime across the guard and body (#1601).
+    /// In particular a rest read by both is sliced once and released on rejection.
+    fn structural_guarded_arm(&mut self, arm: &'r thir::MatchArm, want: bool) -> Result<(Out, Vec<Arm>)> {
+        let guard = arm.guard.as_ref().expect("a guarded structural arm");
+        self.push_scope();
+        let own = self.top_cleanup();
+        self.open_cleanup(arm.body.span);
+        let result = (|| {
+            let Out::Value(holds) = self.stmts(&guard.stmts, true)? else { return Ok((Out::Diverged, Vec::new())); };
+            let run = self.b.new_block();
+            let fail = self.b.new_block();
+            self.b.terminate(TermKind::Cond { condition: holds.value, then_target: Target::new(run), else_target: Target::new(fail) }, guard.span);
+            let env = self.snapshot();
+            self.b.switch_to(fail);
+            let depth = self.position(own);
+            let mut misses = Vec::new();
+            if self.exit_scopes(depth, None, guard.span)? { misses.extend(self.arm(Out::Unit)); }
+            self.restore(&env);
+            self.b.switch_to(run);
+            let bound: Vec<_> = guard.stmts.iter().filter_map(|s| match s.kind { thir::StmtKind::Let { local, .. } => Some(local), _ => None }).collect();
+            let mut out = Out::Unit;
+            for (i, stmt) in arm.body.stmts.iter().enumerate() {
+                if matches!(stmt.kind, thir::StmtKind::Let { local, .. } if bound.contains(&local)) { continue; }
+                out = self.stmt(stmt, want && i + 1 == arm.body.stmts.len())?;
+                if matches!(out, Out::Diverged) || !self.b.is_open() { break; }
+            }
+            if self.b.is_open() {
+                let payload = match &out { Out::Value(value) if want => Some(value), _ => None };
+                if !self.exit_scopes(depth, payload, arm.body.span)? { out = Out::Diverged; }
+            }
+            Ok((out, misses))
+        })();
+        let closed = self.close_cleanup(arm.body.span);
+        self.scopes.pop();
+        let (out, misses) = result?;
+        closed?;
+        if let Out::Value(value) = &out { self.track(value, arm.body.span); }
+        Ok((out, misses))
+    }
+
+    /// Pure structural tests (#1601). A miss branches before every dependent read.
+    fn structural_test(&mut self, subject: &Typed, pat: &'r thir::Pat) -> Result<Typed> {
+        let span = pat.span;
+        match &pat.kind {
+            // #1601: a rest-only pattern has no structural tests at all.
+            thir::PatKind::Array { fields, rest: Some(_) } if fields.is_empty() => return Ok(self.constant(Constant::Bool(true), span)),
+            thir::PatKind::Wild | thir::PatKind::Bind(_) => return Ok(self.constant(Constant::Bool(true), span)),
+            thir::PatKind::Value(value) => {
+                let value = self.value(value)?.ok_or_else(|| LoweringError::internal(span, "a pattern value diverged"))?;
+                return self.pattern_equal(subject, value, span);
+            }
+            thir::PatKind::Interval { lo, hi, inclusive } => {
+                let lo = match lo { Some(e) => self.value(e)?, None => None };
+                let hi = match hi { Some(e) => self.value(e)?, None => None };
+                return self.interval_test(subject, lo, hi, *inclusive, span);
+            }
+            _ => {}
+        }
+        let base = self.vars.len();
+        let miss = self.b.new_block();
+        let (fields, array) = match &pat.kind {
+            thir::PatKind::Array { fields, rest } => {
+                let len = self.emit(InstKind::ArrayLen(subject.value), Type::Int, span);
+                let count = self.constant(Constant::Int(IntValue::from_i64(fields.len() as i64)), span);
+                let test = self.binary_values(BinaryOp::Compare(CompareKind::Int, if rest.is_some() { thir::CompareOp::Ge } else { thir::CompareOp::Eq }), len.clone(), count, span)?;
+                self.structural_continue(test, miss, span);
+                (fields, Some((len, *rest)))
+            }
+            thir::PatKind::Case { fields, case, .. } => {
+                let tag = self.emit(InstKind::VariantTag(subject.value), Type::Int, span);
+                let expected = self.constant(Constant::Int(IntValue::from_i64(*case as i64)), span);
+                let test = self.binary_values(BinaryOp::Compare(CompareKind::Int, thir::CompareOp::Eq), tag, expected, span)?;
+                self.structural_continue(test, miss, span);
+                (fields, None)
+            }
+            _ => return Err(LoweringError::internal(span, "invalid structural pattern")),
+        };
+        for (i, field) in fields.iter().enumerate() {
+            if matches!(field.kind, thir::PatKind::Wild | thir::PatKind::Bind(_)) { continue; }
+            let ty = self.ir_type(&field.ty, field.span)?;
+            let value = if let Some((len, rest)) = &array {
+                let index = if rest.is_some_and(|at| i >= at) {
+                    let offset = self.constant(Constant::Int(IntValue::from_i64((fields.len() - i) as i64)), span);
+                    self.emit(InstKind::IntBinary { op: ir::IntBinaryOp::Sub, left: len.value, right: offset.value }, Type::Int, span)
+                } else { self.constant(Constant::Int(IntValue::from_i64(i as i64)), span) };
+                self.emit(InstKind::ArrayGet { array: subject.value, index: index.value }, ty, field.span)
+            } else {
+                let thir::PatKind::Case { case, .. } = &pat.kind else { unreachable!() };
+                self.emit(InstKind::VariantGet { value: subject.value, case: *case, field: i }, ty, field.span)
+            };
+            let test = self.structural_test(&value, field)?;
+            self.structural_continue(test, miss, field.span);
+        }
+        let yes = self.constant(Constant::Bool(true), span);
+        let mut arms: Vec<Arm> = self.arm(Out::Value(yes)).into_iter().collect();
+        self.b.switch_to(miss);
+        let no = self.constant(Constant::Bool(false), span);
+        arms.extend(self.arm(Out::Value(no)));
+        match self.join(arms, base, true, span)? {
+            Out::Value(value) => Ok(value),
+            _ => Err(LoweringError::internal(span, "a structural test without a value")),
+        }
+    }
+
+    fn structural_continue(&mut self, test: Typed, miss: ir::BlockId, span: Span) {
+        let hit = self.b.new_block();
+        self.b.terminate(TermKind::Cond { condition: test.value, then_target: Target::new(hit), else_target: Target::new(miss) }, span);
+        self.b.switch_to(hit);
+    }
+
+    /// `lo <= subject` and `subject < hi` (`<=` when `inclusive`), for the bounds given (#1603): the two
+    /// comparisons with a branch between them, or one, or `==` when they name one value.
+    fn interval_test(&mut self, subject: &Typed, lo: Option<Typed>, hi: Option<Typed>, inclusive: bool, span: Span) -> Result<Typed> {
+        let kind = match subject.ty.taken() {
+            Type::Byte => CompareKind::Byte,
+            Type::Char => CompareKind::Char,
+            _ => CompareKind::Int,
+        };
+        let compare = |lowerer: &mut Self, op, value: Typed| {
+            lowerer.binary_values(BinaryOp::Compare(kind, op), subject.clone(), value, span)
+        };
+        let high = if inclusive { thir::CompareOp::Le } else { thir::CompareOp::Lt };
+        match (lo, hi) {
+            (Some(lo), None) => compare(self, thir::CompareOp::Ge, lo),
+            (None, Some(hi)) => compare(self, high, hi),
+            (None, None) => Ok(self.constant(Constant::Bool(true), span)),
+            (Some(lo), Some(hi)) => {
+                let base = self.vars.len();
+                let above = compare(self, thir::CompareOp::Ge, lo)?;
+                let hit = self.b.new_block();
+                let miss = self.b.new_block();
+                self.b.terminate(
+                    TermKind::Cond { condition: above.value, then_target: Target::new(hit), else_target: Target::new(miss) },
+                    span,
+                );
+                let mut arms: Vec<Arm> = Vec::new();
+                self.b.switch_to(hit);
+                let below = compare(self, high, hi)?;
+                arms.extend(self.arm(Out::Value(below)));
+                self.b.switch_to(miss);
+                let no = self.constant(Constant::Bool(false), span);
+                arms.extend(self.arm(Out::Value(no)));
+                match self.join(arms, base, true, span)? {
+                    Out::Value(value) => Ok(value),
+                    _ => Err(LoweringError::internal(span, "an interval test without a value")),
+                }
+            }
+        }
     }
 
     /// `subject == p1 || subject == p2 || …` с коротким замыканием.
@@ -633,13 +798,27 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let mut arms: Vec<Arm> = Vec::new();
         let first_span = patterns.first().map_or(span, |pattern| pattern.span);
         for (index, pattern) in patterns.iter().enumerate() {
-            let thir::PatKind::Value(pattern) = &pattern.kind else {
-                return Err(LoweringError::internal(pattern.span, "a scalar match holds value patterns"));
+            let equal = match &pattern.kind {
+                thir::PatKind::Value(value) => {
+                    let Some(value) = self.value(value)? else {
+                        break;
+                    };
+                    self.pattern_equal(subject, value, pattern.span)?
+                }
+                // #1603: the bounds are constants; the subject is compared with them directly.
+                thir::PatKind::Interval { lo, hi, inclusive } => {
+                    let mut bound = |bound: &'r Option<thir::Expr>| -> Result<Option<Typed>> {
+                        match bound {
+                            Some(bound) => Ok(self.value(bound)?),
+                            None => Ok(None),
+                        }
+                    };
+                    let (lo, hi) = (bound(lo)?, bound(hi)?);
+                    self.interval_test(subject, lo, hi, *inclusive, pattern.span)?
+                }
+                thir::PatKind::Array { .. } | thir::PatKind::Case { .. } | thir::PatKind::Bind(_) | thir::PatKind::Wild => self.structural_test(subject, pattern)?,
+                _ => return Err(LoweringError::internal(pattern.span, "a scalar match holds value patterns")),
             };
-            let Some(value) = self.value(pattern)? else {
-                break;
-            };
-            let equal = self.pattern_equal(subject, value, pattern.span)?;
             if index + 1 == patterns.len() {
                 arms.extend(self.arm(Out::Value(equal)));
                 break;
@@ -825,8 +1004,30 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 self.decision(&branch.then, walk)?;
                 break;
             }
-            let value = self.head_value(&branch.head, ty, branch.span)?;
-            let equal = self.pattern_equal(&tag, value, branch.span)?;
+            let equal = match &branch.head {
+                // #1603: a piece of the domain is tested by its bounds.
+                Head::Range(lo, hi) => {
+                    let mut bound = |value: &Option<IntValue>| -> Result<Option<Typed>> {
+                        let Some(value) = value else { return Ok(None) };
+                        let constant = match ty {
+                            crate::analysis::ty::Ty::Char => Constant::Char(
+                                value.to_string().parse::<u32>().ok().and_then(char::from_u32).ok_or_else(|| LoweringError::internal(branch.span, "a char bound outside Unicode"))?,
+                            ),
+                            crate::analysis::ty::Ty::Byte => Constant::Byte(
+                                value.to_string().parse::<u8>().map_err(|_| LoweringError::internal(branch.span, "a byte bound outside 0..=255"))?,
+                            ),
+                            _ => Constant::Int(value.clone()),
+                        };
+                        Ok(Some(self.constant(constant, branch.span)))
+                    };
+                    let (lo, hi) = (bound(lo)?, bound(hi)?);
+                    self.interval_test(&tag, lo, hi, true, branch.span)?
+                }
+                head => {
+                    let value = self.head_value(head, ty, branch.span)?;
+                    self.pattern_equal(&tag, value, branch.span)?
+                }
+            };
             let taken = self.b.new_block();
             let next = self.b.new_block();
             let arm = walk.tree.rows[branch.row];
@@ -878,6 +1079,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 self.constant(constant, span)
             }
             (Head::Case(_), _) => return Err(LoweringError::internal(span, "a case of a type without cases")),
+            (Head::Range(..), _) => return Err(LoweringError::internal(span, "an interval is tested by its bounds")),
         })
     }
 
@@ -1272,4 +1474,18 @@ fn flatten<'r>(op: BinaryOp, expr: &'r thir::Expr, parts: &mut Vec<&'r thir::Exp
         }
         _ => parts.push(expr),
     }
+}
+
+// Structural rows must test their children even in the last covering arm (#1601).
+/// Whether a pattern is or contains an array pattern (#1601), which the structural path tests.
+fn holds_array_pattern(pat: &thir::Pat) -> bool {
+    match &pat.kind {
+        thir::PatKind::Array { .. } => true,
+        thir::PatKind::Case { fields, .. } => fields.iter().any(holds_array_pattern),
+        _ => false,
+    }
+}
+
+fn structural_pat(pat: &thir::Pat) -> bool {
+    matches!(pat.kind, thir::PatKind::Array { .. } | thir::PatKind::Case { .. })
 }

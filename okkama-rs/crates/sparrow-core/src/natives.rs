@@ -182,6 +182,12 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
         | Native::BytesBytesIntegerFits
         | Native::BytesBytesInteger
         | Native::BytesBytesJoin => bytes(runtime, native, arguments),
+        _ if crate::host::native_regex::reads(native) => {
+            let index = arguments.get(1).and_then(|&index| crate::word::small_value(index));
+            // Failures and names are the host's.
+            crate::host::native_regex::read(&mut runtime.heap, native, arguments[0], index, arguments.get(2).copied())
+                .or_else(|_| host(runtime, native, arguments))
+        }
         _ if crate::host::supported(native) => host(runtime, native, arguments),
         _ => Err(Refusal::Fatal(format!(
             "native provider {} is not available in sparrow-core yet",

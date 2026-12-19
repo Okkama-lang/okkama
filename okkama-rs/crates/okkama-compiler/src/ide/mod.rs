@@ -98,6 +98,21 @@ pub struct Diagnostic {
     pub code: Option<String>,
     /// Лишний код (неиспользуемое, недостижимое): редактор показывает его бледным.
     pub unnecessary: bool,
+    /// The text that mends it, when there is one right text (#1546): the editor's quick fix.
+    pub fix: Option<Edit>,
+}
+
+/// A range of the diagnostic's file and the text to put there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub range: Range,
+    pub text: String,
+}
+
+impl Edit {
+    pub fn of(fix: Option<&crate::diagnostics::Fix>, lines: &LineIndex<'_>) -> Option<Self> {
+        fix.map(|fix| Edit { range: lines.range(fix.span), text: fix.text.clone() })
+    }
 }
 
 /// Имя или конструкция корневого файла: что показать при наведении и куда
@@ -250,6 +265,22 @@ impl Inspection {
             .filter(|symbol| symbol.span.start <= offset && offset <= symbol.span.end)
             .min_by_key(|symbol| symbol.span.len())
     }
+}
+
+/// The edit that renames the occurrence of a local at `span` to `new` (#1567). An occurrence written as the
+/// shorthand argument `:name` is both the label and the value, so renaming the local keeps the label and writes
+/// the named argument out: `Customer(:name)` becomes `Customer(name: new)`. Only a call argument has a colon
+/// right after its `(` or `,`.
+pub fn rename_edit(text: &str, span: Span, new: &str) -> (Span, String) {
+    let start = span.start as usize;
+    let before = text.get(..start).unwrap_or_default();
+    if let Some(head) = before.strip_suffix(':')
+        && head.trim_end().ends_with(['(', ','])
+    {
+        let label = text.get(start..span.end as usize).unwrap_or_default();
+        return (Span::new(span.start - 1, span.end), format!("{label}: {new}"));
+    }
+    (span, new.to_string())
 }
 
 /// Единица столбца позиции LSP (`positionEncoding`, #48): UTF-16 — значение

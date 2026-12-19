@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.variadic-ctor.inferred-tail-stays-exact",
+  "title": "an argument does not make a generic tail textual",
+  "purpose": "Without a target each argument of ...T is an exact equation for T, so a string does not let its neighbour be converted (#1556).",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "GEN.INFERENCE",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 14
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/17-generics.md#17.3",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1556",
+    "expected_basis": "Book 25.2: T is inferred from exact equations; the conversion to text takes no part in the inference."
+  },
+  "status": "mandatory",
+  "control_of": "L04.variadic-ctor.inferred-tail-stays-exact.control"
+}

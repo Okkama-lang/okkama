@@ -50,3 +50,31 @@ role Negating<R> {
     // -a.
     negated() is R;
 }
+
+// value in collection (#1568): the right operand answers whether the value
+// belongs to what it stands for. The operand on the left is evaluated first,
+// and `in` calls `membership` on the right one; an object without
+// `does Membership<…>` gets no `in`, whatever actions it has.
+//
+//     object Working does Membership<int> { ... }
+//     if hour in Working() { ... }       // Working().membership(hour)
+role Membership<T> {
+    // Whether the value belongs to it.
+    membership(value is T) is bool;
+}
+
+hidden object EvenNumbers does Membership<int> {
+    EvenNumbers();
+
+    membership(value is int) is bool {
+        value % 2 == 0;
+    }
+}
+
+test "in asks the Membership<T> on its right" {
+    let evens is Membership<int> = EvenNumbers();
+    test.is(4 in evens, true);
+    test.is(3 in evens, false);
+    test.is(!(7 in EvenNumbers()), true);
+    test.is(evens.membership(10), true);
+}

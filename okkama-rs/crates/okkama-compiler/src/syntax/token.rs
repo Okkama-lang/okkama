@@ -13,6 +13,7 @@
 use std::fmt;
 
 use crate::source::Span;
+use crate::syntax::regex::RegexLiteral;
 
 /// Every token kind the lexer can produce.
 ///
@@ -27,7 +28,13 @@ pub enum TokenKind {
     Float,
     String,
     Char,
+    /// `m/…/`, `s/…/…/` (after `=~` or `!~` only) and `qr/…/` (#1546).
+    Regex,
+    /// `qw/…/` or `qw{…}` (#1566): the words, split at compile time.
+    WordList,
     Identifier,
+    /// Current collection element (#1570).
+    Dollar,
 
     // Arithmetic.
     Plus,
@@ -84,6 +91,10 @@ pub enum TokenKind {
     GreaterEqual,
     /// `<-`
     StreamWrite,
+    /// `=~`: a string against a regex (#1546).
+    Matches,
+    /// `!~`
+    NotMatches,
 
     // Keywords of the active language.
     Else,
@@ -228,6 +239,8 @@ impl TokenKind {
             Float => "FLOAT",
             String => "STRING",
             Char => "CHAR",
+            Regex => "REGEX",
+            WordList => "WORD_LIST",
             Identifier => "IDENTIFIER",
             Plus => "PLUS",
             Minus => "MINUS",
@@ -273,6 +286,8 @@ impl TokenKind {
             Greater => "GREATER",
             GreaterEqual => "GREATER_EQUAL",
             StreamWrite => "STREAM_WRITE",
+            Matches => "MATCHES",
+            NotMatches => "NOT_MATCHES",
             Else => "ELSE",
             False => "FALSE",
             For => "FOR",
@@ -319,6 +334,7 @@ impl TokenKind {
             Protected => "PROTECTED",
             With => "WITH",
             Finally => "FINALLY",
+            Dollar => "DOLLAR", // #1570
             Eof => "EOF",
         }
     }
@@ -437,6 +453,9 @@ pub enum TokenValue {
     Float(Box<FloatLiteral>),
     Str(StrLiteral),
     Char(char),
+    Regex(Box<RegexLiteral>),
+    /// The words of a `qw` list (#1566).
+    Words(Vec<String>),
 }
 
 /// One token: kind, byte span and (for literals) the decoded value.

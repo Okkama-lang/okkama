@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.calls.shorthand-named",
+  "title": "calls.shorthand-named",
+  "purpose": "Observe local, parameter and field lookup through shorthand, empty text, first/last parameters supplied in reverse order, defaults omitted singly or together, mixed long and short named forms, shorthand construction, receiver then written argument evaluation once, and omitted defaults afterwards in declaration order.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.SHORTHAND-NAMED",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "local:parameter\nfirstlast\nLR:firstR:Llast\nreceiver;right;firstright;\n[]\nreceiver;T;D1;D1;ST;\nD1;D2;D3;D1;D2;D3;\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1615 (pins #1567)",
+    "expected_basis": "A shorthand named argument :name is name: name, with ordinary lookup and named-call rules"
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

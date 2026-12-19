@@ -61,3 +61,11 @@ within 4%.
 
 The instruction counts take in process start, spread over all steps. Go's ints wrap silently at 64 bits; Okkama's grow, so one
 check per new number stays.
+
+### Read `alloc` with care (#1545)
+
+`alloc` takes 32 bytes a step, and the collector's threshold doubles, so its last collection falls on the very end of the
+array. A few bytes decide whether everything is alive then or nothing: the steady time is 6.5 or 11.5 ns a step, by the count
+of objects alone, with the tier and without it (#1559). The first calls of a tiered run look like a warm-up for the same
+reason. With objects of 1, 3, 4 or 5 ints the first ten calls take the same time in both modes. Compare `alloc` over several
+counts, or not at all.

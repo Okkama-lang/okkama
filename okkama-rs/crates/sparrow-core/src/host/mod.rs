@@ -74,8 +74,6 @@ pub(crate) mod native_unix;
 #[cfg(all(unix, feature = "host"))]
 pub(crate) mod native_watch;
 #[cfg(feature = "host")]
-pub(crate) mod path_regex;
-#[cfg(feature = "host")]
 pub(crate) mod path_syntax;
 #[cfg(all(unix, feature = "host"))]
 pub(crate) mod process_host;
@@ -238,6 +236,7 @@ pub(crate) struct Heap {
     native_failure: Option<u32>,
     /// Provider state of the bridged origin natives (`native_origin`).
     pub(crate) origin: okkama_runtime_core::native::Context,
+    pub(crate) regex_room: native_regex::Room,
     /// #1324: the `bytes` the live extension states declared. Here, not in the core heap: the heap sits in the
     /// runtime's hot part, and only collections and state creation and release read this.
     pub(crate) native: usize,
@@ -249,6 +248,7 @@ impl Heap {
             rt: std::ptr::null_mut(),
             handles: Arena::default(),
             origin: Default::default(),
+            regex_room: Default::default(),
             json_nodes: Arena::default(),
             futures: Arena::default(),
             test_failures: None,
@@ -307,6 +307,8 @@ impl Heap {
             Abi::Char => Shape::Char,
             Abi::Float => Shape::Float,
             Abi::Str => Shape::Str,
+            // #1561: these two are cells of the core heap, not ids of the host's arena (`native_regex::cell`).
+            Abi::Handle("runtime.regex::RegexQueryState" | "runtime.regex::RegexMatchState") => Shape::Unknown,
             Abi::Handle(_) => Shape::Handle,
             Abi::Array(element) => {
                 let element = self.shape(element);

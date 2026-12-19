@@ -1,0 +1,56 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L01.gram.unpack.map-value-spread",
+  "title": "map literal value spread is invalid",
+  "purpose": "Invalid source is rejected before execution.",
+  "level": "L01",
+  "contracts": [
+    {
+      "contract": "GRAM.UNPACK",
+      "aspects": [
+        "invalid"
+      ]
+    },
+    {
+      "contract": "CALL.VARIADIC",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#9",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.4",
+    "docs/agents/language.md#3.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for OCS 0.1.0 from the cited contract text; replaces L01.gram.unpack.array-literal-spread: since #1600 an array literal takes a spread, so the negative moved to a map value",
+    "expected_basis": "Bible A.4: postfix `...` unpacks as a let value, a for source, a variadic argument and an element of an array literal (#1600); a map literal takes no spread. Stage check: settled by running okkama check (#1400, MECH-03)."
+  },
+  "status": "mandatory",
+  "control_of": "L01.gram.unpack.map-value-spread.control"
+}

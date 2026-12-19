@@ -1358,13 +1358,17 @@
       "L03.return.from-functional-block",
       "L05.batching.functional",
       "L05.iterable.functional",
-      "L05.reduce.accumulator-in-place"
+      "L05.reduce.accumulator-in-place",
+      "L12.cross.bank-ledger",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
       "L03.return.from-functional-block",
       "L05.batching.functional",
       "L05.iterable.functional",
-      "L05.reduce.accumulator-in-place"
+      "L05.reduce.accumulator-in-place",
+      "L12.cross.bank-ledger",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -1549,6 +1553,70 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.calls.shorthand-named"
+     ],
+     "mandatory_cases": [
+      "L03.calls.shorthand-named"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.calls.shorthand-named"
+     ],
+     "mandatory_cases": [
+      "L03.calls.shorthand-named"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.calls.shorthand-duplicate-rejected",
+      "L03.calls.shorthand-expression-rejected",
+      "L03.calls.shorthand-mixed-rejected",
+      "L03.calls.shorthand-undefined-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.calls.shorthand-duplicate-rejected",
+      "L03.calls.shorthand-expression-rejected",
+      "L03.calls.shorthand-mixed-rejected",
+      "L03.calls.shorthand-undefined-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.calls.shorthand-duplicate-rejected.control",
+      "L03.calls.shorthand-expression-rejected.control",
+      "L03.calls.shorthand-mixed-rejected.control",
+      "L03.calls.shorthand-named",
+      "L03.calls.shorthand-undefined-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.calls.shorthand-duplicate-rejected.control",
+      "L03.calls.shorthand-expression-rejected.control",
+      "L03.calls.shorthand-mixed-rejected.control",
+      "L03.calls.shorthand-named",
+      "L03.calls.shorthand-undefined-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CALL.SHORTHAND-NAMED",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "A shorthand named argument :name is name: name, with ordinary lookup and named-call rules"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.variadic.calls"
      ],
      "mandatory_cases": [
@@ -1561,32 +1629,42 @@
       "L03.stub.forms-and-ranges",
       "L03.variadic.calls",
       "L03.variadic.overloaded",
-      "L03.variadic.string-tail-converts"
+      "L03.variadic.string-tail-converts",
+      "L03.variadic.string-tail-fills-what-is-missing",
+      "L03.variadic.string-tail-inline-computation",
+      "L04.variadic-ctor.known-string-tail"
      ],
      "mandatory_cases": [
       "L03.stub.forms-and-ranges",
       "L03.variadic.calls",
       "L03.variadic.overloaded",
-      "L03.variadic.string-tail-converts"
+      "L03.variadic.string-tail-converts",
+      "L03.variadic.string-tail-fills-what-is-missing",
+      "L03.variadic.string-tail-inline-computation",
+      "L04.variadic-ctor.known-string-tail"
      ],
      "requirement": "required"
     },
     "invalid": {
      "cases": [
-      "L01.gram.unpack.array-literal-spread",
+      "L01.gram.unpack.map-value-spread",
       "L03.variadic.bare-binding",
       "L03.variadic.missing-prefix",
       "L03.variadic.named-call",
       "L03.variadic.overload-empty-tail-ambiguous",
+      "L03.variadic.string-tail-checks-the-block",
+      "L03.variadic.string-tail-checks-the-fallback",
       "L03.variadic.string-tail-rejects-textless",
       "L03.variadic.tail-type"
      ],
      "mandatory_cases": [
-      "L01.gram.unpack.array-literal-spread",
+      "L01.gram.unpack.map-value-spread",
       "L03.variadic.bare-binding",
       "L03.variadic.missing-prefix",
       "L03.variadic.named-call",
       "L03.variadic.overload-empty-tail-ambiguous",
+      "L03.variadic.string-tail-checks-the-block",
+      "L03.variadic.string-tail-checks-the-fallback",
       "L03.variadic.string-tail-rejects-textless",
       "L03.variadic.tail-type"
      ],
@@ -1594,28 +1672,36 @@
     },
     "normal": {
      "cases": [
-      "L01.gram.unpack.array-literal-spread.control",
       "L01.gram.unpack.forms",
+      "L01.gram.unpack.map-value-spread.control",
       "L03.overload.collection-literal-argument",
       "L03.variadic.bare-binding.control",
       "L03.variadic.calls",
       "L03.variadic.missing-prefix.control",
       "L03.variadic.overload-by-tail-type",
       "L03.variadic.overload-empty-tail-ambiguous.control",
+      "L03.variadic.string-tail-checks-the-block.control",
+      "L03.variadic.string-tail-checks-the-fallback.control",
       "L03.variadic.string-tail-converts",
+      "L03.variadic.string-tail-fills-what-is-missing",
+      "L03.variadic.string-tail-inline-computation",
       "L03.variadic.string-tail-rejects-textless.control",
       "L03.variadic.tail-type.control"
      ],
      "mandatory_cases": [
-      "L01.gram.unpack.array-literal-spread.control",
       "L01.gram.unpack.forms",
+      "L01.gram.unpack.map-value-spread.control",
       "L03.overload.collection-literal-argument",
       "L03.variadic.bare-binding.control",
       "L03.variadic.calls",
       "L03.variadic.missing-prefix.control",
       "L03.variadic.overload-by-tail-type",
       "L03.variadic.overload-empty-tail-ambiguous.control",
+      "L03.variadic.string-tail-checks-the-block.control",
+      "L03.variadic.string-tail-checks-the-fallback.control",
       "L03.variadic.string-tail-converts",
+      "L03.variadic.string-tail-fills-what-is-missing",
+      "L03.variadic.string-tail-inline-computation",
       "L03.variadic.string-tail-rejects-textless.control",
       "L03.variadic.tail-type.control"
      ],
@@ -1893,12 +1979,14 @@
      "cases": [
       "L05.array.no-push",
       "L05.collections.array-concat",
-      "L05.collections.array-difference"
+      "L05.collections.array-difference",
+      "L12.cross.grid-walk"
      ],
      "mandatory_cases": [
       "L05.array.no-push",
       "L05.collections.array-concat",
-      "L05.collections.array-difference"
+      "L05.collections.array-difference",
+      "L12.cross.grid-walk"
      ],
      "requirement": "required"
     },
@@ -2194,6 +2282,162 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L05.array.selection"
+     ],
+     "mandatory_cases": [
+      "L05.array.selection"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.array.selection",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
+     ],
+     "mandatory_cases": [
+      "L05.array.selection",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.array.selection-bound-type-rejected",
+      "L05.array.selection-fallback-type-rejected",
+      "L05.array.selection-inclusive-end-rejected",
+      "L05.array.selection-map-rejected",
+      "L05.array.selection-string-rejected",
+      "L05.array.selection-unbound-last-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.array.selection-bound-type-rejected",
+      "L05.array.selection-fallback-type-rejected",
+      "L05.array.selection-inclusive-end-rejected",
+      "L05.array.selection-map-rejected",
+      "L05.array.selection-string-rejected",
+      "L05.array.selection-unbound-last-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.array.selection",
+      "L05.array.selection-bound-type-rejected.control",
+      "L05.array.selection-fallback-type-rejected.control",
+      "L05.array.selection-inclusive-end-rejected.control",
+      "L05.array.selection-map-rejected.control",
+      "L05.array.selection-string-rejected.control",
+      "L05.array.selection-unbound-last-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.array.selection",
+      "L05.array.selection-bound-type-rejected.control",
+      "L05.array.selection-fallback-type-rejected.control",
+      "L05.array.selection-inclusive-end-rejected.control",
+      "L05.array.selection-map-rejected.control",
+      "L05.array.selection-string-rejected.control",
+      "L05.array.selection-unbound-last-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.ARRAY-SELECTION",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "Array range and multiple selectors preserve order, duplicates and element types; receiver-relative # and whole-result bounds fallback with ordered short-circuit checks"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L05.collections.array-spread"
+     ],
+     "mandatory_cases": [
+      "L05.collections.array-spread"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.array-spread",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
+     ],
+     "mandatory_cases": [
+      "L05.collections.array-spread",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.array-spread-any-boundary-rejected",
+      "L05.collections.array-spread-element-type-rejected",
+      "L05.collections.array-spread-scalar-rejected",
+      "L05.collections.array-spread-string-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.array-spread-any-boundary-rejected",
+      "L05.collections.array-spread-element-type-rejected",
+      "L05.collections.array-spread-scalar-rejected",
+      "L05.collections.array-spread-string-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.array-spread",
+      "L05.collections.array-spread-any-boundary-rejected.control",
+      "L05.collections.array-spread-element-type-rejected.control",
+      "L05.collections.array-spread-scalar-rejected.control",
+      "L05.collections.array-spread-string-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.array-spread",
+      "L05.collections.array-spread-any-boundary-rejected.control",
+      "L05.collections.array-spread-element-type-rejected.control",
+      "L05.collections.array-spread-scalar-rejected.control",
+      "L05.collections.array-spread-string-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.ARRAY-SPREAD",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "`xs...` in an array literal adds the elements of an array or variadic binding in order, one level, each source once; a guard covers the whole spread; elements join as they are"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L05.batching.empty-and-nested",
       "L05.batching.next-last-return"
      ],
@@ -2249,6 +2493,222 @@
    ],
    "status": "mandatory",
    "title": "Consumable sources are walked batch by batch through collections/iteration Batching<T>"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L05.collections.element-shorthand"
+     ],
+     "mandatory_cases": [
+      "L05.collections.element-shorthand"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.element-shorthand",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser"
+     ],
+     "mandatory_cases": [
+      "L05.collections.element-shorthand",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.element-arguments-rejected",
+      "L05.collections.element-excluded-rejected",
+      "L05.collections.element-own-element-rejected",
+      "L05.collections.element-predicate-rejected",
+      "L05.collections.element-typed-map-rejected",
+      "L05.collections.element-unbound-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.element-arguments-rejected",
+      "L05.collections.element-excluded-rejected",
+      "L05.collections.element-own-element-rejected",
+      "L05.collections.element-predicate-rejected",
+      "L05.collections.element-typed-map-rejected",
+      "L05.collections.element-unbound-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.element-arguments-rejected.control",
+      "L05.collections.element-excluded-rejected.control",
+      "L05.collections.element-own-element-rejected.control",
+      "L05.collections.element-predicate-rejected.control",
+      "L05.collections.element-shorthand",
+      "L05.collections.element-typed-map-rejected.control",
+      "L05.collections.element-unbound-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.element-arguments-rejected.control",
+      "L05.collections.element-excluded-rejected.control",
+      "L05.collections.element-own-element-rejected.control",
+      "L05.collections.element-predicate-rejected.control",
+      "L05.collections.element-shorthand",
+      "L05.collections.element-typed-map-rejected.control",
+      "L05.collections.element-unbound-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.ELEMENT-SHORTHAND",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.2",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "One-expression $ shorthand for one-binding collection map/filter, with lexical element scopes and explicit-block semantics"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L05.collections.enum-spread"
+     ],
+     "mandatory_cases": [
+      "L05.collections.enum-spread"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.enum-spread"
+     ],
+     "mandatory_cases": [
+      "L05.collections.enum-spread"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.enum-spread-any-boundary-rejected",
+      "L05.collections.enum-spread-object-rejected",
+      "L05.collections.enum-spread-outside-literal-rejected",
+      "L05.collections.enum-spread-payload-guarded-rejected",
+      "L05.collections.enum-spread-payload-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.enum-spread-any-boundary-rejected",
+      "L05.collections.enum-spread-object-rejected",
+      "L05.collections.enum-spread-outside-literal-rejected",
+      "L05.collections.enum-spread-payload-guarded-rejected",
+      "L05.collections.enum-spread-payload-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.enum-spread",
+      "L05.collections.enum-spread-any-boundary-rejected.control",
+      "L05.collections.enum-spread-object-rejected.control",
+      "L05.collections.enum-spread-outside-literal-rejected.control",
+      "L05.collections.enum-spread-payload-guarded-rejected.control",
+      "L05.collections.enum-spread-payload-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.enum-spread",
+      "L05.collections.enum-spread-any-boundary-rejected.control",
+      "L05.collections.enum-spread-object-rejected.control",
+      "L05.collections.enum-spread-outside-literal-rejected.control",
+      "L05.collections.enum-spread-payload-guarded-rejected.control",
+      "L05.collections.enum-spread-payload-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.ENUM-SPREAD",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "`[E...]` lists every case of a payload-free enum in declaration order, inside an array literal only; a guard decides once for all of them; an enum with a payload case or another type is refused"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L05.collections.guarded-parts"
+     ],
+     "mandatory_cases": [
+      "L05.collections.guarded-parts"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.guarded-parts"
+     ],
+     "mandatory_cases": [
+      "L05.collections.guarded-parts"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.guard-duplicate-key-rejected",
+      "L05.collections.guard-guard-type-rejected",
+      "L05.collections.guard-map-guard-type-rejected",
+      "L05.collections.guard-skipped-type-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.guard-duplicate-key-rejected",
+      "L05.collections.guard-guard-type-rejected",
+      "L05.collections.guard-map-guard-type-rejected",
+      "L05.collections.guard-skipped-type-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.guard-duplicate-key-rejected.control",
+      "L05.collections.guard-guard-type-rejected.control",
+      "L05.collections.guard-map-guard-type-rejected.control",
+      "L05.collections.guard-skipped-type-rejected.control",
+      "L05.collections.guarded-parts"
+     ],
+     "mandatory_cases": [
+      "L05.collections.guard-duplicate-key-rejected.control",
+      "L05.collections.guard-guard-type-rejected.control",
+      "L05.collections.guard-map-guard-type-rejected.control",
+      "L05.collections.guard-skipped-type-rejected.control",
+      "L05.collections.guarded-parts"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.GUARDED-PARTS",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "Literal guards run before each part in written order, skip its computation, and preserve its type evidence"
   },
   {
    "aspects": {
@@ -2592,6 +3052,93 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order"
+     ],
+     "mandatory_cases": [
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser"
+     ],
+     "mandatory_cases": [
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order",
+      "L12.cross.bank-ledger",
+      "L12.cross.grid-walk",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.postfix-division-rejected",
+      "L05.collections.postfix-map-rejected",
+      "L05.collections.postfix-nested-rejected",
+      "L05.collections.postfix-operator-rejected",
+      "L05.collections.postfix-ordering-rejected",
+      "L05.collections.postfix-string-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.postfix-division-rejected",
+      "L05.collections.postfix-map-rejected",
+      "L05.collections.postfix-nested-rejected",
+      "L05.collections.postfix-operator-rejected",
+      "L05.collections.postfix-ordering-rejected",
+      "L05.collections.postfix-string-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.postfix-division-rejected.control",
+      "L05.collections.postfix-map-rejected.control",
+      "L05.collections.postfix-nested-rejected.control",
+      "L05.collections.postfix-operator-rejected.control",
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order",
+      "L05.collections.postfix-ordering-rejected.control",
+      "L05.collections.postfix-string-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.postfix-division-rejected.control",
+      "L05.collections.postfix-map-rejected.control",
+      "L05.collections.postfix-nested-rejected.control",
+      "L05.collections.postfix-operator-rejected.control",
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order",
+      "L05.collections.postfix-ordering-rejected.control",
+      "L05.collections.postfix-string-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.POSTFIX-OPERATORS",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "Postfix [op] folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L05.typed-identity.first-boundary-tags-empty"
      ],
      "mandatory_cases": [
@@ -2638,6 +3185,67 @@
    ],
    "status": "mandatory",
    "title": "Typed collections retain element type tags even when empty"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L05.collections.word-list"
+     ],
+     "mandatory_cases": [
+      "L05.collections.word-list"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.word-list"
+     ],
+     "mandatory_cases": [
+      "L05.collections.word-list"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.word-list-element-type-rejected",
+      "L05.collections.word-list-unclosed-brace-rejected",
+      "L05.collections.word-list-unclosed-slash-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.word-list-element-type-rejected",
+      "L05.collections.word-list-unclosed-brace-rejected",
+      "L05.collections.word-list-unclosed-slash-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.word-list",
+      "L05.collections.word-list-element-type-rejected.control",
+      "L05.collections.word-list-unclosed-brace-rejected.control",
+      "L05.collections.word-list-unclosed-slash-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.word-list",
+      "L05.collections.word-list-element-type-rejected.control",
+      "L05.collections.word-list-unclosed-brace-rejected.control",
+      "L05.collections.word-list-unclosed-slash-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.WORD-LIST",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+   ],
+   "status": "mandatory",
+   "title": "Word literals split whitespace at compile time into ordinary string arrays; only delimiters and backslash escape"
   },
   {
    "aspects": {
@@ -2708,6 +3316,66 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.loops.for-guard"
+     ],
+     "mandatory_cases": [
+      "L03.loops.for-guard"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.loops.for-guard"
+     ],
+     "mandatory_cases": [
+      "L03.loops.for-guard"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.loops.for-guard-binding-rejected",
+      "L03.loops.for-guard-scope-rejected",
+      "L03.loops.for-guard-type-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.loops.for-guard-binding-rejected",
+      "L03.loops.for-guard-scope-rejected",
+      "L03.loops.for-guard-type-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.loops.for-guard",
+      "L03.loops.for-guard-binding-rejected.control",
+      "L03.loops.for-guard-scope-rejected.control",
+      "L03.loops.for-guard-type-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.loops.for-guard",
+      "L03.loops.for-guard-binding-rejected.control",
+      "L03.loops.for-guard-scope-rejected.control",
+      "L03.loops.for-guard-type-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.FOR-GUARD",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "A for guard runs once after each binding before the body; false continues and last stops before the next guard"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.if.compact",
       "L03.if.expression-else-if",
       "L03.if.statement-and-expression"
@@ -2764,6 +3432,138 @@
    ],
    "status": "mandatory",
    "title": "if/else if/else select by strict bool; complete if is an expression"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.if-let.binds-maybe"
+     ],
+     "mandatory_cases": [
+      "L03.if-let.binds-maybe"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.if-let.binds-maybe"
+     ],
+     "mandatory_cases": [
+      "L03.if-let.binds-maybe"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.if-let.compact-rejected",
+      "L03.if-let.maybe-condition-rejected",
+      "L03.if-let.name-after-block-rejected",
+      "L03.if-let.not-a-maybe-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.if-let.compact-rejected",
+      "L03.if-let.maybe-condition-rejected",
+      "L03.if-let.name-after-block-rejected",
+      "L03.if-let.not-a-maybe-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.if-let.binds-maybe",
+      "L03.if-let.compact-rejected.control",
+      "L03.if-let.maybe-condition-rejected.control",
+      "L03.if-let.name-after-block-rejected.control",
+      "L03.if-let.not-a-maybe-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.if-let.binds-maybe",
+      "L03.if-let.compact-rejected.control",
+      "L03.if-let.maybe-condition-rejected.control",
+      "L03.if-let.name-after-block-rejected.control",
+      "L03.if-let.not-a-maybe-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.IF-LET",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "if let binds the value of a Maybe in its block; the source is evaluated once; none takes the else"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.let.exit"
+     ],
+     "mandatory_cases": [
+      "L03.let.exit"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.let.exit",
+      "L12.cross.http-router"
+     ],
+     "mandatory_cases": [
+      "L03.let.exit",
+      "L12.cross.http-router"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.let.exit-nested-rejected",
+      "L03.let.exit-not-maybe-rejected",
+      "L03.let.exit-outside-loop-rejected",
+      "L03.let.exit-return-type-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.let.exit-nested-rejected",
+      "L03.let.exit-not-maybe-rejected",
+      "L03.let.exit-outside-loop-rejected",
+      "L03.let.exit-return-type-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.let.exit",
+      "L03.let.exit-nested-rejected.control",
+      "L03.let.exit-not-maybe-rejected.control",
+      "L03.let.exit-outside-loop-rejected.control",
+      "L03.let.exit-return-type-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.let.exit",
+      "L03.let.exit-nested-rejected.control",
+      "L03.let.exit-not-maybe-rejected.control",
+      "L03.let.exit-outside-loop-rejected.control",
+      "L03.let.exit-return-type-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.LET-EXIT",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "`let name = source else next|last|return` binds the value of a Maybe or of an index or key read; when it is absent the exit runs as the standalone statement"
   },
   {
    "aspects": {
@@ -2838,10 +3638,16 @@
     },
     "interaction": {
      "cases": [
-      "L03.match.constant-value-pattern"
+      "L03.match.constant-value-pattern",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
-      "L03.match.constant-value-pattern"
+      "L03.match.constant-value-pattern",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -2932,6 +3738,85 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.match.array"
+     ],
+     "mandatory_cases": [
+      "L03.match.array"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.match.array",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.log-parser"
+     ],
+     "mandatory_cases": [
+      "L03.match.array",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router",
+      "L12.cross.log-parser"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.match.array-computed-rejected",
+      "L03.match.array-coverage-rejected",
+      "L03.match.array-duplicate-rejected",
+      "L03.match.array-rests-rejected",
+      "L03.match.array-scope-rejected",
+      "L03.match.array-type-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.match.array-computed-rejected",
+      "L03.match.array-coverage-rejected",
+      "L03.match.array-duplicate-rejected",
+      "L03.match.array-rests-rejected",
+      "L03.match.array-scope-rejected",
+      "L03.match.array-type-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.match.array",
+      "L03.match.array-computed-rejected.control",
+      "L03.match.array-coverage-rejected.control",
+      "L03.match.array-duplicate-rejected.control",
+      "L03.match.array-rests-rejected.control",
+      "L03.match.array-scope-rejected.control",
+      "L03.match.array-type-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.match.array",
+      "L03.match.array-computed-rejected.control",
+      "L03.match.array-coverage-rejected.control",
+      "L03.match.array-duplicate-rejected.control",
+      "L03.match.array-rests-rejected.control",
+      "L03.match.array-scope-rejected.control",
+      "L03.match.array-type-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.MATCH-ARRAY",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "Direct bracketed match patterns destructure arrays with exact lengths or one contiguous rest per level, composing with variants and ordered guards"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.match.plain-enum-statement-partial"
      ],
      "mandatory_cases": [
@@ -2941,10 +3826,12 @@
     },
     "interaction": {
      "cases": [
-      "L05.variants.nested-non-exhaustive"
+      "L05.variants.nested-non-exhaustive",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
-      "L05.variants.nested-non-exhaustive"
+      "L05.variants.nested-non-exhaustive",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -2985,6 +3872,231 @@
    ],
    "status": "mandatory",
    "title": "A match used as a value, or over a variant, covers every case or has a remainder; a statement match over a plain enum may leave cases out"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.match.implied-case"
+     ],
+     "mandatory_cases": [
+      "L03.match.implied-case"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.match.implied-case",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
+     ],
+     "mandatory_cases": [
+      "L03.match.implied-case",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.match.implied-case-duplicate-rejected",
+      "L03.match.implied-case-not-enum-rejected",
+      "L03.match.implied-case-outside-pattern-rejected",
+      "L03.match.implied-case-unknown-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.match.implied-case-duplicate-rejected",
+      "L03.match.implied-case-not-enum-rejected",
+      "L03.match.implied-case-outside-pattern-rejected",
+      "L03.match.implied-case-unknown-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.match.implied-case",
+      "L03.match.implied-case-duplicate-rejected.control",
+      "L03.match.implied-case-not-enum-rejected.control",
+      "L03.match.implied-case-outside-pattern-rejected.control",
+      "L03.match.implied-case-unknown-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.match.implied-case",
+      "L03.match.implied-case-duplicate-rejected.control",
+      "L03.match.implied-case-not-enum-rejected.control",
+      "L03.match.implied-case-outside-pattern-rejected.control",
+      "L03.match.implied-case-unknown-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.MATCH-IMPLIED-CASE",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "a match pattern `.case` names a case of the enum its position expects: the subject's or a payload field's"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.match.interval"
+     ],
+     "mandatory_cases": [
+      "L03.match.interval"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.match.interval"
+     ],
+     "mandatory_cases": [
+      "L03.match.interval"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.match.interval-bare-rejected",
+      "L03.match.interval-dynamic-bound-rejected",
+      "L03.match.interval-empty-rejected",
+      "L03.match.interval-missing-rejected",
+      "L03.match.interval-mixed-type-rejected",
+      "L03.match.interval-reversed-rejected",
+      "L03.match.interval-subject-rejected",
+      "L03.match.interval-unreachable-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.match.interval-bare-rejected",
+      "L03.match.interval-dynamic-bound-rejected",
+      "L03.match.interval-empty-rejected",
+      "L03.match.interval-missing-rejected",
+      "L03.match.interval-mixed-type-rejected",
+      "L03.match.interval-reversed-rejected",
+      "L03.match.interval-subject-rejected",
+      "L03.match.interval-unreachable-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.match.interval",
+      "L03.match.interval-bare-rejected.control",
+      "L03.match.interval-dynamic-bound-rejected.control",
+      "L03.match.interval-empty-rejected.control",
+      "L03.match.interval-missing-rejected.control",
+      "L03.match.interval-mixed-type-rejected.control",
+      "L03.match.interval-reversed-rejected.control",
+      "L03.match.interval-subject-rejected.control",
+      "L03.match.interval-unreachable-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.match.interval",
+      "L03.match.interval-bare-rejected.control",
+      "L03.match.interval-dynamic-bound-rejected.control",
+      "L03.match.interval-empty-rejected.control",
+      "L03.match.interval-missing-rejected.control",
+      "L03.match.interval-mixed-type-rejected.control",
+      "L03.match.interval-reversed-rejected.control",
+      "L03.match.interval-subject-rejected.control",
+      "L03.match.interval-unreachable-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.MATCH-INTERVAL",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "an interval case pattern `a..b`, `a..=b`, `..b`, `..=b` or `a..` matches an int, a char or a byte between constant bounds of its type"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.match.regex-case"
+     ],
+     "mandatory_cases": [
+      "L03.match.regex-case"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.match.regex-case",
+      "L12.cross.log-parser"
+     ],
+     "mandatory_cases": [
+      "L03.match.regex-case",
+      "L12.cross.log-parser"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.match.regex-case-global-rejected",
+      "L03.match.regex-case-guard-not-bool-rejected",
+      "L03.match.regex-case-not-alone-rejected",
+      "L03.match.regex-case-not-exhaustive-rejected",
+      "L03.match.regex-case-not-string-rejected",
+      "L03.match.regex-case-unnamed-group-rejected"
+     ],
+     "mandatory_cases": [
+      "L03.match.regex-case-global-rejected",
+      "L03.match.regex-case-guard-not-bool-rejected",
+      "L03.match.regex-case-not-alone-rejected",
+      "L03.match.regex-case-not-exhaustive-rejected",
+      "L03.match.regex-case-not-string-rejected",
+      "L03.match.regex-case-unnamed-group-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.match.regex-case",
+      "L03.match.regex-case-global-rejected.control",
+      "L03.match.regex-case-guard-not-bool-rejected.control",
+      "L03.match.regex-case-not-alone-rejected.control",
+      "L03.match.regex-case-not-exhaustive-rejected.control",
+      "L03.match.regex-case-not-string-rejected.control",
+      "L03.match.regex-case-unnamed-group-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L03.match.regex-case",
+      "L03.match.regex-case-global-rejected.control",
+      "L03.match.regex-case-guard-not-bool-rejected.control",
+      "L03.match.regex-case-not-alone-rejected.control",
+      "L03.match.regex-case-not-exhaustive-rejected.control",
+      "L03.match.regex-case-not-string-rejected.control",
+      "L03.match.regex-case-unnamed-group-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.MATCH-REGEX-CASE",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+   ],
+   "status": "mandatory",
+   "title": "`case m/\u2026/ if guard` in a match over a string searches the subject evaluated once, in case order; its named groups are variables of the guard and body; it proves no coverage"
   },
   {
    "aspects": {
@@ -3107,6 +4219,126 @@
    ],
    "status": "mandatory",
    "title": "Actions may call themselves recursively; depth is memory-bound, self tail calls run in constant stack, recursion that cannot complete is rejected"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.regex.optional-groups"
+     ],
+     "mandatory_cases": [
+      "L03.regex.optional-groups"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.regex.groups-are-variables"
+     ],
+     "mandatory_cases": [
+      "L03.regex.groups-are-variables"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.regex.group-in-else",
+      "L03.regex.group-name-taken",
+      "L03.regex.group-under-or",
+      "L03.regex.several-unnamed-groups",
+      "L03.regex.text-as-condition"
+     ],
+     "mandatory_cases": [
+      "L03.regex.group-in-else",
+      "L03.regex.group-name-taken",
+      "L03.regex.group-under-or",
+      "L03.regex.several-unnamed-groups",
+      "L03.regex.text-as-condition"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.regex.group-in-else.control",
+      "L03.regex.group-name-taken.control",
+      "L03.regex.group-under-or.control",
+      "L03.regex.match-types",
+      "L03.regex.several-unnamed-groups.control",
+      "L03.regex.text-as-condition.control"
+     ],
+     "mandatory_cases": [
+      "L03.regex.group-in-else.control",
+      "L03.regex.group-name-taken.control",
+      "L03.regex.group-under-or.control",
+      "L03.regex.match-types",
+      "L03.regex.several-unnamed-groups.control",
+      "L03.regex.text-as-condition.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.REGEX-MATCH",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+   ],
+   "status": "mandatory",
+   "title": "The pattern gives the type of a match, and its groups are variables where the match is certain"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.regex.replace-edges"
+     ],
+     "mandatory_cases": [
+      "L03.regex.replace-edges"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: an expression of type string like any other"
+    },
+    "invalid": {
+     "cases": [
+      "L03.regex.replace-unknown-group",
+      "L03.regex.replace-unused"
+     ],
+     "mandatory_cases": [
+      "L03.regex.replace-unknown-group",
+      "L03.regex.replace-unused"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.regex.replace",
+      "L03.regex.replace-unknown-group.control",
+      "L03.regex.replace-unused.control"
+     ],
+     "mandatory_cases": [
+      "L03.regex.replace",
+      "L03.regex.replace-unknown-group.control",
+      "L03.regex.replace-unused.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CTRL.REGEX-REPLACE",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+   ],
+   "status": "mandatory",
+   "title": "text =~ s/\u2026/\u2026/ returns the string with the first or every match replaced"
   },
   {
    "aspects": {
@@ -3382,13 +4614,15 @@
       "L07.defer.loop-control-inside-defer",
       "L07.defer.on-throw",
       "L07.panic.terminates",
-      "L12.cancellation-runs-cleanup"
+      "L12.cancellation-runs-cleanup",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L07.defer.loop-control-inside-defer",
       "L07.defer.on-throw",
       "L07.panic.terminates",
-      "L12.cancellation-runs-cleanup"
+      "L12.cancellation-runs-cleanup",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -3488,11 +4722,13 @@
     "interaction": {
      "cases": [
       "L07.defer.before-destroy",
-      "L07.defer.unvisited-and-nested"
+      "L07.defer.unvisited-and-nested",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L07.defer.before-destroy",
-      "L07.defer.unvisited-and-nested"
+      "L07.defer.unvisited-and-nested",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -4317,14 +5553,16 @@
       "L03.stub.not-catchable",
       "L07.catch.non-matching-propagates",
       "L07.defer.on-throw",
-      "L07.panic.not-catchable"
+      "L07.panic.not-catchable",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L03.match.guards",
       "L03.stub.not-catchable",
       "L07.catch.non-matching-propagates",
       "L07.defer.on-throw",
-      "L07.panic.not-catchable"
+      "L07.panic.not-catchable",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -4443,12 +5681,14 @@
      "cases": [
       "L03.compare.chain-confirm",
       "L07.confirm.else-panic",
-      "L07.confirm.index-else-panic"
+      "L07.confirm.index-else-panic",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L03.compare.chain-confirm",
       "L07.confirm.else-panic",
-      "L07.confirm.index-else-panic"
+      "L07.confirm.index-else-panic",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -4858,8 +6098,12 @@
      "requirement": "required"
     },
     "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
+     "cases": [
+      "L12.cross.bank-ledger"
+     ],
+     "mandatory_cases": [
+      "L12.cross.bank-ledger"
+     ],
      "requirement": "n/a: a try inside loops and returns is ERR.CONTROL-NOT-CAUGHT"
     },
     "invalid": {
@@ -5046,7 +6290,7 @@
    "spec_refs": [
     "docs/agents/language.md#3.11",
     "docs/OkkamaBible/chapters/en/17-generics.md#17.1",
-    "docs/OkkamaBible/chapters/en/a-grammar.md#A.5"
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
    ],
    "status": "mandatory",
    "title": "Applied types supply exactly the declared number of arguments; no explicit call-site specialization"
@@ -5239,20 +6483,28 @@
     },
     "interaction": {
      "cases": [
-      "L05.generic.role-evidence"
+      "L04.variadic-ctor.known-string-tail",
+      "L05.generic.role-evidence",
+      "L12.cross.inventory-roles"
      ],
      "mandatory_cases": [
-      "L05.generic.role-evidence"
+      "L04.variadic-ctor.known-string-tail",
+      "L05.generic.role-evidence",
+      "L12.cross.inventory-roles"
      ],
      "requirement": "required"
     },
     "invalid": {
      "cases": [
+      "L04.variadic-ctor.inferred-tail-stays-exact",
       "L04.variadic-ctor.mixed-tail",
+      "L04.variadic-ctor.refused-ctor-is-no-evidence",
       "L05.generic.conflicting-evidence"
      ],
      "mandatory_cases": [
+      "L04.variadic-ctor.inferred-tail-stays-exact",
       "L04.variadic-ctor.mixed-tail",
+      "L04.variadic-ctor.refused-ctor-is-no-evidence",
       "L05.generic.conflicting-evidence"
      ],
      "requirement": "required"
@@ -5260,13 +6512,19 @@
     "normal": {
      "cases": [
       "L04.variadic-ctor.calls",
+      "L04.variadic-ctor.inferred-tail-stays-exact.control",
+      "L04.variadic-ctor.known-string-tail",
       "L04.variadic-ctor.mixed-tail.control",
+      "L04.variadic-ctor.refused-ctor-is-no-evidence.control",
       "L05.generic.conflicting-evidence.control",
       "L05.generic.inference"
      ],
      "mandatory_cases": [
       "L04.variadic-ctor.calls",
+      "L04.variadic-ctor.inferred-tail-stays-exact.control",
+      "L04.variadic-ctor.known-string-tail",
       "L04.variadic-ctor.mixed-tail.control",
+      "L04.variadic-ctor.refused-ctor-is-no-evidence.control",
       "L05.generic.conflicting-evidence.control",
       "L05.generic.inference"
      ],
@@ -5357,8 +6615,12 @@
      "requirement": "required"
     },
     "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
+     "cases": [
+      "L12.cross.inventory-roles"
+     ],
+     "mandatory_cases": [
+      "L12.cross.inventory-roles"
+     ],
      "requirement": "n/a: generic roles with successors are X.GENERIC-ROLE-SUCCESSOR"
     },
     "invalid": {
@@ -6640,6 +7902,66 @@
   {
    "aspects": {
     "boundary": {
+     "cases": [
+      "L01.gram.regex.division-and-verbose"
+     ],
+     "mandatory_cases": [
+      "L01.gram.regex.division-and-verbose"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: a lexical form; what a match means is CTRL.REGEX-MATCH and CTRL.REGEX-REPLACE"
+    },
+    "invalid": {
+     "cases": [
+      "L01.gram.regex.lookahead",
+      "L01.gram.regex.malformed",
+      "L01.gram.regex.no-command",
+      "L01.gram.regex.unknown-flag"
+     ],
+     "mandatory_cases": [
+      "L01.gram.regex.lookahead",
+      "L01.gram.regex.malformed",
+      "L01.gram.regex.no-command",
+      "L01.gram.regex.unknown-flag"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L01.gram.regex.forms",
+      "L01.gram.regex.lookahead.control",
+      "L01.gram.regex.malformed.control",
+      "L01.gram.regex.no-command.control",
+      "L01.gram.regex.unknown-flag.control"
+     ],
+     "mandatory_cases": [
+      "L01.gram.regex.forms",
+      "L01.gram.regex.lookahead.control",
+      "L01.gram.regex.malformed.control",
+      "L01.gram.regex.no-command.control",
+      "L01.gram.regex.unknown-flag.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "GRAM.REGEX",
+   "discrepancies": [],
+   "family": "Grammar",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+   ],
+   "status": "mandatory",
+   "title": "m/\u2026/, s/\u2026/\u2026/ and qr/\u2026/ are read with their delimiters, flags and escapes, and a malformed one is refused"
+  },
+  {
+   "aspects": {
+    "boundary": {
      "cases": [],
      "mandatory_cases": [],
      "requirement": "n/a: each removed spelling is refused outright; its accepted replacement is the case that controls it"
@@ -7163,21 +8485,21 @@
     },
     "invalid": {
      "cases": [
-      "L01.gram.unpack.array-literal-spread"
+      "L01.gram.unpack.map-value-spread"
      ],
      "mandatory_cases": [
-      "L01.gram.unpack.array-literal-spread"
+      "L01.gram.unpack.map-value-spread"
      ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L01.gram.unpack.array-literal-spread.control",
-      "L01.gram.unpack.forms"
+      "L01.gram.unpack.forms",
+      "L01.gram.unpack.map-value-spread.control"
      ],
      "mandatory_cases": [
-      "L01.gram.unpack.array-literal-spread.control",
-      "L01.gram.unpack.forms"
+      "L01.gram.unpack.forms",
+      "L01.gram.unpack.map-value-spread.control"
      ],
      "requirement": "required"
     }
@@ -7292,10 +8614,12 @@
     "invalid": {
      "cases": [
       "L01.lex.binding-names.keyword",
+      "L01.lex.binding-underscore-rejected",
       "L01.lex.removed.none-parameter"
      ],
      "mandatory_cases": [
       "L01.lex.binding-names.keyword",
+      "L01.lex.binding-underscore-rejected",
       "L01.lex.removed.none-parameter"
      ],
      "requirement": "required"
@@ -7305,12 +8629,14 @@
       "L01.lex.binding-names.functional-lowercase.control",
       "L01.lex.binding-names.keyword.control",
       "L01.lex.binding-names.uppercase",
+      "L01.lex.binding-underscore-rejected.control",
       "L01.lex.removed.none-parameter.control"
      ],
      "mandatory_cases": [
       "L01.lex.binding-names.functional-lowercase.control",
       "L01.lex.binding-names.keyword.control",
       "L01.lex.binding-names.uppercase",
+      "L01.lex.binding-underscore-rejected.control",
       "L01.lex.removed.none-parameter.control"
      ],
      "requirement": "required"
@@ -7325,7 +8651,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
    ],
    "status": "mandatory",
-   "title": "let/for/catch bindings accept [A-Za-z_][A-Za-z0-9_]* and are case-sensitive"
+   "title": "let/for/catch bindings accept [A-Za-z_][A-Za-z0-9_]* and are case-sensitive; standalone _ is forbidden as a binding or parameter name, while _name and wildcard/remainder patterns remain valid"
   },
   {
    "aspects": {
@@ -8578,13 +9904,15 @@
       "L07.defer.before-destroy",
       "L07.destroy.branch-scope",
       "L07.regions.role-instances",
-      "L07.uncaught.cleanup-first"
+      "L07.uncaught.cleanup-first",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L07.defer.before-destroy",
       "L07.destroy.branch-scope",
       "L07.regions.role-instances",
-      "L07.uncaught.cleanup-first"
+      "L07.uncaught.cleanup-first",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -8641,7 +9969,8 @@
       "L07.ownership.shared-structure-returned",
       "L07.ownership.successor-independent",
       "L07.regions.role-instances",
-      "L07.traversal.escaping"
+      "L07.traversal.escaping",
+      "L12.cross.bank-ledger"
      ],
      "mandatory_cases": [
       "L07.ownership.reduce-builder",
@@ -8650,7 +9979,8 @@
       "L07.ownership.shared-structure-returned",
       "L07.ownership.successor-independent",
       "L07.regions.role-instances",
-      "L07.traversal.escaping"
+      "L07.traversal.escaping",
+      "L12.cross.bank-ledger"
      ],
      "requirement": "required"
     },
@@ -9848,6 +11178,77 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L04.actions.uses-delegation"
+     ],
+     "mandatory_cases": [
+      "L04.actions.uses-delegation"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L04.actions.uses-delegation",
+      "L12.cross.inventory-roles"
+     ],
+     "mandatory_cases": [
+      "L04.actions.uses-delegation",
+      "L12.cross.inventory-roles"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L04.actions.uses-chain-rejected",
+      "L04.actions.uses-missing-rejected",
+      "L04.actions.uses-result-rejected",
+      "L04.actions.uses-signature-rejected",
+      "L04.actions.uses-successor-rejected"
+     ],
+     "mandatory_cases": [
+      "L04.actions.uses-chain-rejected",
+      "L04.actions.uses-missing-rejected",
+      "L04.actions.uses-result-rejected",
+      "L04.actions.uses-signature-rejected",
+      "L04.actions.uses-successor-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L04.actions.uses-chain-rejected.control",
+      "L04.actions.uses-delegation",
+      "L04.actions.uses-missing-rejected.control",
+      "L04.actions.uses-result-rejected.control",
+      "L04.actions.uses-signature-rejected.control",
+      "L04.actions.uses-successor-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L04.actions.uses-chain-rejected.control",
+      "L04.actions.uses-delegation",
+      "L04.actions.uses-missing-rejected.control",
+      "L04.actions.uses-result-rejected.control",
+      "L04.actions.uses-signature-rejected.control",
+      "L04.actions.uses-successor-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "OBJ.ACTION-DELEGATION",
+   "discrepancies": [],
+   "family": "Objects, roles, caps and successors",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.7",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
+   ],
+   "status": "mandatory",
+   "title": "`name(params) is T uses field;` forwards one object action to the same-named public action of a direct field, whose signature must match exactly; the wrapper keeps its defaults"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L04.actions.self-result"
      ],
      "mandatory_cases": [
@@ -10731,11 +12132,13 @@
     "interaction": {
      "cases": [
       "L04.roles.contextual-wrap",
-      "L08.role-shape.async-dispatch"
+      "L08.role-shape.async-dispatch",
+      "L12.cross.inventory-roles"
      ],
      "mandatory_cases": [
       "L04.roles.contextual-wrap",
-      "L08.role-shape.async-dispatch"
+      "L08.role-shape.async-dispatch",
+      "L12.cross.inventory-roles"
      ],
      "requirement": "required"
     },
@@ -12613,9 +14016,14 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.collections.grouped-runs",
+      "L09.collections.split-while"
+     ],
+     "mandatory_cases": [
+      "L09.collections.grouped-runs",
+      "L09.collections.split-while"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -12630,9 +14038,14 @@
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.collections.grouped-runs",
+      "L09.collections.split-while"
+     ],
+     "mandatory_cases": [
+      "L09.collections.grouped-runs",
+      "L09.collections.split-while"
+     ],
      "requirement": "required"
     }
    },
@@ -12644,7 +14057,7 @@
     "std/collections/views.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, Taken, TakenWhile)"
+   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, GroupedRuns, GroupedRunsBy, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)"
   },
   {
    "aspects": {
@@ -22994,10 +24407,12 @@
     },
     "invalid": {
      "cases": [
-      "L09.math.aggregates"
+      "L09.math.aggregates",
+      "L09.math.extremes-by-incomparable-key"
      ],
      "mandatory_cases": [
-      "L09.math.aggregates"
+      "L09.math.aggregates",
+      "L09.math.extremes-by-incomparable-key"
      ],
      "requirement": "required"
     },
@@ -23019,7 +24434,7 @@
     "std/math/aggregate.ok"
    ],
    "status": "mandatory",
-   "title": "std math/aggregate public contract (Extremes, Numbers, Vectors)"
+   "title": "std math/aggregate public contract (Extremes, ExtremesBy, Numbers, Vectors)"
   },
   {
    "aspects": {
@@ -24088,7 +25503,7 @@
     "std/operators.ok"
    ],
    "status": "mandatory",
-   "title": "std operators public contract (Adding, Dividing, Multiplying, Negating, Remaindering, Subtracting)"
+   "title": "std operators public contract (Adding, Dividing, Membership, Multiplying, Negating, Remaindering, Subtracting)"
   },
   {
    "aspects": {
@@ -24872,9 +26287,11 @@
     },
     "normal": {
      "cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "mandatory_cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "requirement": "required"
@@ -24947,9 +26364,11 @@
     },
     "normal": {
      "cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "mandatory_cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "requirement": "required"
@@ -24986,9 +26405,11 @@
     },
     "normal": {
      "cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "mandatory_cases": [
+      "L09.regex.ordered-ways",
       "L09.regex.search-replace-split"
      ],
      "requirement": "required"
@@ -27397,6 +28818,51 @@
    ],
    "status": "mandatory",
    "title": "std strings/parse public contract (InvalidBoolean, InvalidByte, InvalidFloat, InvalidInteger, InvalidRational, Number, Truth)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L09.strings.split-first-last"
+     ],
+     "mandatory_cases": [
+      "L09.strings.split-first-last"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [
+      "L09.strings.split-first-last"
+     ],
+     "mandatory_cases": [
+      "L09.strings.split-first-last"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L09.strings.split-first-last"
+     ],
+     "mandatory_cases": [
+      "L09.strings.split-first-last"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.STRINGS.SPLIT",
+   "discrepancies": [],
+   "family": "Standard library: strings",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/strings/split.ok"
+   ],
+   "status": "mandatory",
+   "title": "std strings/split public contract (SplitFirst, SplitLast)"
   },
   {
    "aspects": {
@@ -30299,9 +31765,11 @@
     },
     "interaction": {
      "cases": [
+      "L05.any.target-keeps-the-computation",
       "L05.any.transport"
      ],
      "mandatory_cases": [
+      "L05.any.target-keeps-the-computation",
       "L05.any.transport"
      ],
      "requirement": "required"
@@ -30316,7 +31784,8 @@
       "L05.any.reject-indexing",
       "L05.any.reject-map-key",
       "L05.any.reject-member-call",
-      "L05.any.reject-narrowing"
+      "L05.any.reject-narrowing",
+      "L05.any.target-accumulator-keeps-its-type"
      ],
      "mandatory_cases": [
       "L03.action-types.into-any",
@@ -30327,7 +31796,8 @@
       "L05.any.reject-indexing",
       "L05.any.reject-map-key",
       "L05.any.reject-member-call",
-      "L05.any.reject-narrowing"
+      "L05.any.reject-narrowing",
+      "L05.any.target-accumulator-keeps-its-type"
      ],
      "requirement": "required"
     },
@@ -30342,6 +31812,8 @@
       "L05.any.reject-map-key.control",
       "L05.any.reject-member-call.control",
       "L05.any.reject-narrowing.control",
+      "L05.any.target-accumulator-keeps-its-type.control",
+      "L05.any.target-keeps-the-computation",
       "L05.any.transport"
      ],
      "mandatory_cases": [
@@ -30354,6 +31826,8 @@
       "L05.any.reject-map-key.control",
       "L05.any.reject-member-call.control",
       "L05.any.reject-narrowing.control",
+      "L05.any.target-accumulator-keeps-its-type.control",
+      "L05.any.target-keeps-the-computation",
       "L05.any.transport"
      ],
      "requirement": "required"
@@ -30734,7 +32208,8 @@
       "L05.variants.nested-ownership",
       "L05.variants.ownership",
       "L05.variants.payload",
-      "L05.variants.search"
+      "L05.variants.search",
+      "L12.cross.variant-workflow"
      ],
      "mandatory_cases": [
       "L03.match.guards",
@@ -30744,7 +32219,8 @@
       "L05.variants.nested-ownership",
       "L05.variants.ownership",
       "L05.variants.payload",
-      "L05.variants.search"
+      "L05.variants.search",
+      "L12.cross.variant-workflow"
      ],
      "requirement": "required"
     },
@@ -31972,13 +33448,17 @@
       "L02.eval-order.cast-operands",
       "L02.eval-order.named-arguments",
       "L03.args.named-order-written",
-      "L03.next-last.lazy-payload"
+      "L03.next-last.lazy-payload",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router"
      ],
      "mandatory_cases": [
       "L02.eval-order.cast-operands",
       "L02.eval-order.named-arguments",
       "L03.args.named-order-written",
-      "L03.next-last.lazy-payload"
+      "L03.next-last.lazy-payload",
+      "L12.cross.grid-walk",
+      "L12.cross.http-router"
      ],
      "requirement": "required"
     },
@@ -32333,6 +33813,83 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L02.membership.in"
+     ],
+     "mandatory_cases": [
+      "L02.membership.in"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L02.membership.in",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
+     ],
+     "mandatory_cases": [
+      "L02.membership.in",
+      "L12.cross.http-router",
+      "L12.cross.inventory-roles",
+      "L12.cross.log-parser",
+      "L12.cross.variant-workflow"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L02.membership.chain-rejected",
+      "L02.membership.no-role-rejected",
+      "L02.membership.range-type-rejected",
+      "L02.membership.set-reference-rejected",
+      "L02.membership.string-rejected"
+     ],
+     "mandatory_cases": [
+      "L02.membership.chain-rejected",
+      "L02.membership.no-role-rejected",
+      "L02.membership.range-type-rejected",
+      "L02.membership.set-reference-rejected",
+      "L02.membership.string-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L02.membership.chain-rejected.control",
+      "L02.membership.in",
+      "L02.membership.no-role-rejected.control",
+      "L02.membership.range-type-rejected.control",
+      "L02.membership.set-reference-rejected.control",
+      "L02.membership.string-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L02.membership.chain-rejected.control",
+      "L02.membership.in",
+      "L02.membership.no-role-rejected.control",
+      "L02.membership.range-type-rejected.control",
+      "L02.membership.set-reference-rejected.control",
+      "L02.membership.string-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "VAL.MEMBERSHIP",
+   "discrepancies": [],
+   "family": "Values and operators",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
+   ],
+   "status": "mandatory",
+   "title": "`v in c` is a bool: an array by ==, an int range by its bounds, a map by its keys, an object through Membership<T>; strings refused; no chaining"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L02.number.edges"
      ],
      "mandatory_cases": [
@@ -32643,6 +34200,7 @@
      "cases": [
       "L02.int.pow-exact",
       "L02.rat.arithmetic",
+      "L02.rat.byte-computed-in-place",
       "L02.rat.constructor",
       "L02.rat.division",
       "L02.rat.plus-float.control",
@@ -32651,6 +34209,7 @@
      "mandatory_cases": [
       "L02.int.pow-exact",
       "L02.rat.arithmetic",
+      "L02.rat.byte-computed-in-place",
       "L02.rat.constructor",
       "L02.rat.division",
       "L02.rat.plus-float.control",
@@ -34007,8 +35566,6 @@
    "STD.COLLECTIONS.SEQUENCE [boundary]",
    "STD.COLLECTIONS.SEQUENCE [invalid]",
    "STD.COLLECTIONS.SET [invalid]",
-   "STD.COLLECTIONS.VIEWS [normal]",
-   "STD.COLLECTIONS.VIEWS [boundary]",
    "STD.COLLECTIONS.VIEWS [invalid]",
    "STD.COMPRESSION.BROTLI [normal]",
    "STD.COMPRESSION.BROTLI [boundary]",
@@ -35080,7 +36637,6 @@
    "STD.COLLECTIONS.ORDERING",
    "STD.COLLECTIONS.REPETITION",
    "STD.COLLECTIONS.SEQUENCE",
-   "STD.COLLECTIONS.VIEWS",
    "STD.COMPRESSION.BROTLI",
    "STD.COMPRESSION.DEFLATE",
    "STD.COMPRESSION.GZIP",
@@ -35423,5 +36979,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "9972b4970b04b427732a29ca7fbd7b4e82ce2d85c437f31d004de7736534852a"
+ "suite_tree_sha256": "1de5f9ebec0b9a98e99405aa87a3d52b58636838d19d507645e5368c6baf3720"
 }

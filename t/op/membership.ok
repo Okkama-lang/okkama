@@ -1,0 +1,157 @@
+module t v1.0.0;
+
+// Membership, nominal dispatch and evaluation order (#1568).
+import "tap" take Tap;
+import "operators" take Membership;
+import "async/atomic" take Atomic;
+import "collections/set" take KeyedSet, OrderedSet, Union, Intersection, Difference,
+    SymmetricDifference, SetWith, SetWithout;
+
+object Point {
+    has x is int;
+
+    Point(:x);
+}
+
+object Positive does Membership<int> {
+    Positive();
+
+    membership(value is int) is bool {
+        value > 0;
+    }
+}
+
+object OneOf<T> does Membership<T> {
+    has values is @T;
+
+    OneOf(:values);
+
+    membership(value is T) is bool {
+        values.contains(value);
+    }
+}
+
+object Probe {
+    Probe();
+
+    // Decimal digits record every evaluation, including elements after a match.
+    mark(trace is Atomic<int>, digit is int) is int {
+        trace.replace(trace.value() * 10 + digit);
+        digit;
+    }
+
+    items(trace is Atomic<int>) is @int {
+        trace.replace(trace.value() * 10 + 2);
+        [1, 3];
+    }
+
+    domain(trace is Atomic<int>) is Positive {
+        trace.replace(trace.value() * 10 + 2);
+        Positive();
+    }
+
+    keys(trace is Atomic<int>) is %int:string {
+        trace.replace(trace.value() * 10 + 2);
+        [1: "one"];
+    }
+}
+
+const REVIEW_ARRAY = [1, 2];
+const REVIEW_KEYS = ["apple": 100];
+const REVIEW_LOW = 1;
+const REVIEW_LITERAL = 2 in [1, 2];
+const REVIEW_HIT = 2 in REVIEW_ARRAY;
+const REVIEW_MISS = 3 in REVIEW_ARRAY;
+const REVIEW_EMPTY = 1 in [];
+const REVIEW_MAP_HIT = "apple" in REVIEW_KEYS;
+const REVIEW_MAP_MISS = "100" in REVIEW_KEYS;
+const REVIEW_INCLUSIVE = 2 in REVIEW_LOW..=2;
+const REVIEW_EXCLUSIVE = 2 in REVIEW_LOW..2;
+const REVIEW_NESTED = (2 in REVIEW_ARRAY) in [true];
+
+main() is int {
+    let t = Tap(50);
+    t = t.is(2 in [1, 2, 3], true, "array hit");
+    t = t.is(4 in [1, 2, 3], false, "array miss");
+    let empty is @int = [];
+    t = t.is(1 in empty, false, "empty typed array");
+    t = t.is(1 in [], false, "empty literal takes the value type");
+    t = t.is(Point(x: 2) in [Point(x: 1), Point(x: 2)], true, "structural object equality");
+    t = t.is(Point(x: 3) in [Point(x: 1), Point(x: 2)], false, "different object fields");
+    t = t.is(1 in 1..5, true, "exclusive lower boundary");
+    t = t.is(5 in 1..5, false, "exclusive upper boundary");
+    t = t.is(0 in 1..5, false, "below lower boundary");
+    t = t.is(5 in 1..=5, true, "inclusive upper boundary");
+    t = t.is(6 in 1..=5, false, "above upper boundary");
+    t = t.is(3 in 3..3, false, "empty exclusive range");
+    t = t.is(3 in 3..=3, true, "singleton inclusive range");
+    let saved = 200..300;
+    t = t.is(250 in saved, true, "stored range hit");
+    t = t.is(300 in saved, false, "stored range boundary");
+    let prices = ["apple": 100, "orange": 150];
+    t = t.is("apple" in prices, true, "map key hit");
+    t = t.is("100" in prices, false, "map values do not count");
+    let no_keys is %string:int = [:];
+    t = t.is("apple" in no_keys, false, "empty map");
+    let left = KeyedSet(values: [1, 2]);
+    let right = OrderedSet(values: [2, 3]);
+    t = t.is(1 in left, true, "KeyedSet");
+    t = t.is(4 in left, false, "KeyedSet miss");
+    t = t.is(3 in right, true, "OrderedSet");
+    t = t.is(3 in Union(left: left, right: right), true, "Union");
+    t = t.is(2 in Intersection(left: left, right: right), true, "Intersection");
+    t = t.is(1 in Difference(left: left, right: right), true, "Difference");
+    t = t.is(3 in SymmetricDifference(left: left, right: right), true, "SymmetricDifference");
+    t = t.is(2 in SymmetricDifference(left: left, right: right), false, "shared element excluded");
+    t = t.is(4 in SetWith(origin: left, value: 4), true, "SetWith");
+    t = t.is(1 in SetWithout(origin: left, value: 1), false, "SetWithout");
+    t = t.is(1 in Positive(), true, "user membership");
+    t = t.is(2 in OneOf(values: [1, 2]), true, "generic membership");
+    let provider is Membership<int> = Positive();
+    t = t.is(1 in provider, true, "role receiver");
+    t = t.is(!(0 in provider), true, "ordinary negation");
+    t = t.is("HEAD" in qw/GET HEAD OPTIONS/, true, "word list hit (#1566)");
+    t = t.is("POST" in qw/GET HEAD OPTIONS/, false, "word list miss (#1566)");
+    let probe = Probe();
+    let trace = Atomic(0);
+    let array_found = probe.mark(trace, 1) in probe.items(trace);
+    t = t.is(array_found && trace.value() == 12, true, "array operands once, left first");
+    trace.replace(0);
+    let role_found = probe.mark(trace, 1) in probe.domain(trace);
+    t = t.is(role_found && trace.value() == 12, true, "role dispatch operands once, left first");
+    trace.replace(0);
+    let range_found = probe.mark(trace, 1) in probe.mark(trace, 0)..probe.mark(trace, 3);
+    t = t.is(range_found && trace.value() == 103, true, "range operands once, left first");
+    trace.replace(0);
+    let map_found = probe.mark(trace, 1) in probe.keys(trace);
+    t = t.is(map_found && trace.value() == 12, true, "map operands once, left first");
+    trace.replace(0);
+    let literal_found = probe.mark(trace, 1) in [
+        probe.mark(trace, 1),
+        probe.mark(trace, 2),
+        probe.mark(trace, 3)
+    ];
+    t = t.is(
+        literal_found && trace.value() == 1123,
+        true,
+        "every element runs once, in order, after the value"
+    );
+    t = t.is(
+        Maybe<int>.some(1) in [Maybe.some(1), Maybe.none],
+        true,
+        "array literals take the value's element type"
+    );
+    let maybe_items is @Maybe<int> = [Maybe.none];
+    t = t.is(Maybe.none in maybe_items, true, "left constructor takes array element context");
+    t = t.is(REVIEW_LITERAL, true, "constant literal membership");
+    t = t.is(REVIEW_HIT, true, "constant array hit");
+    t = t.is(REVIEW_MISS, false, "constant array miss");
+    t = t.is(REVIEW_EMPTY, false, "constant empty array");
+    t = t.is(REVIEW_MAP_HIT, true, "constant map key hit");
+    t = t.is(REVIEW_MAP_MISS, false, "constant map ignores values");
+    t = t.is(REVIEW_INCLUSIVE, true, "constant inclusive range");
+    t = t.is(REVIEW_EXCLUSIVE, false, "constant exclusive range");
+    t = t.is(REVIEW_NESTED, true, "nested constant membership");
+    // Reversed ranges trap before membership; the Rust IR test checks that path (#1568).
+    t.done();
+}

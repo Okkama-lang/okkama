@@ -609,7 +609,7 @@ hidden object GettextTokenWidth {
         }
         if at + 1 < characters.size() {
             let pair = symbol + characters[at + 1];
-            if ["==", "!=", "<=", ">=", "&&", "||"].contains(pair) {
+            if pair in qw/== != <= >= && ||/ {
                 return 2;
             }
         }

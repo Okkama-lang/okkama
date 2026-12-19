@@ -7,7 +7,7 @@ use crate::program::Loaded;
 /// after its four; f0 doubles its argument, f2 calls, obj0 is an object of one int.
 fn loaded(registers: &str, body: [&str; 3], before: &str) -> Loaded {
     let text = format!(
-        "sparrow 20\nmodule \"small\" \"1.0.0\"\ntype t0 int\ntype t1 bool\ntype t2 builder t0\ntype t3 array t0\ntype t4 object obj0\n\
+        "sparrow 21\nmodule \"small\" \"1.0.0\"\ntype t0 int\ntype t1 bool\ntype t2 builder t0\ntype t3 array t0\ntype t4 object obj0\n\
          type t5 str\ntype t6 builder t5\nobject obj0 \"Cell\" {{\n field \"value\" t0\n}}\n\
          function f0 \"twice\" {{\n registers [t0, t0]\n params [r0]\n result t0\n 0: int.add r1, r0, r0\n 1: ret r1\n}}\n\
          function f1 \"loop\" {{\n registers [t0, t0, t1{registers}]\n params [r0]\n result t0\n 0: {before}\n 1: const r1, int 0\n \
@@ -91,7 +91,7 @@ fn entered(source: &str, seen: impl Fn(&crate::runtime::Runtime) + Send + 'stati
 /// the loop: the result is the count of pushes, and one more when the total grew by `growth`.
 fn filling(turns: i64, from: &str, step: &str, growth: &str) -> String {
     format!(
-        "sparrow 20\nmodule \"small\" \"1.0.0\"\ntype t0 int\ntype t1 bool\ntype t2 builder t0\ntype t3 array t0\n\
+        "sparrow 21\nmodule \"small\" \"1.0.0\"\ntype t0 int\ntype t1 bool\ntype t2 builder t0\ntype t3 array t0\n\
          function f0 \"main\" {{\n registers [t0, t0, t1, t2, t3, t0, t0, t0]\n params []\n result t0\n 0: const r0, int {turns}\n \
          1: const r1, int {from}\n 2: const r5, int {step}\n 3: const r6, int 1\n 4: const r7, int 0\n 5: builder.new r3\n \
          6: int.cmp gt, r2, r0, r7\n 7: br r2, @8, @12\n 8: int.add r1, r1, r5\n 9: builder.push r3, r3, r0\n \

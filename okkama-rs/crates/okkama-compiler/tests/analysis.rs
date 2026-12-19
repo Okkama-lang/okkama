@@ -15,7 +15,7 @@ fn errors(text: &str) -> Vec<SemanticError> {
         path: "app".to_string(),
         program: &program,
         imports: Vec::new(),
-        source: None,
+        source: Some(&source),
     };
     match analysis::analyze(vec![module]) {
         Ok(_) => Vec::new(),
@@ -3452,4 +3452,952 @@ fn every_stub_site_is_kept_and_its_panic_names_it() {
         panics,
         ["unimplemented at \"lib/shop.ok\" line 5", "unimplemented at \"lib/shop.ok\" line 11"]
     );
+}
+
+/// #1576: the guard of a `for` is a `bool` and sees the binding, which is gone after the loop (the regex
+/// groups of a guard: tests/regex_literals.rs).
+#[test]
+fn a_for_guard_is_a_bool_and_its_names_stay_in_the_loop() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert_eq!(check("for [1, 2] -> n if n { }"), ["For guard must be bool, got int"]);
+    assert_eq!(check("for [1, 2] -> n if Maybe.some(true) { }"), ["For guard must be bool, got Maybe<bool>"]);
+    assert_eq!(check("for [1] -> n if n > 0 { } let _u = n;"), ["Undefined variable \"n\""]);
+    assert_eq!(check("for [1] -> n if m > 0 { }"), ["Undefined variable \"m\""]);
+}
+
+/// #1566: a word list is an `@string`, also when it is empty, and nothing else.
+#[test]
+fn a_word_list_is_an_array_of_strings() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let a is @string = qw//; let b is @string = qw{a b}; let _c = a + b; let _d = qw{}.contains(\"x\");").is_empty());
+    assert_eq!(check("let _a is @int = qw/a/;"), ["Cannot initialize variable \"_a\" of type @int with @string"]);
+    assert_eq!(check("let _a is @int = qw{};"), ["Cannot initialize variable \"_a\" of type @int with @string"]);
+    assert_eq!(check("let _a = qw/1/ + [1];"), ["Operator + needs two collections of the same type, got @string and @int"]);
+}
+
+/// #1569: a guard is a bool; the type of a literal comes from every part, kept or skipped; constant
+/// keys are one each, guards or not (the groups of a guard's match: regex_literals.rs).
+#[test]
+fn guarded_literal_parts_are_checked_like_all_others() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let yes = true; let a is @string = [\"x\" if yes]; let m is %string:int = [\"k\": 1 if yes]; let _b = a + [\"y\"]; let _n = m;").is_empty());
+    assert_eq!(check("let _a = [\"x\" if 42];"), ["Element guard must be bool, got int"]);
+    assert_eq!(check("let _m = [\"k\": 1 if Maybe.some(true)];"), ["Entry guard must be bool, got Maybe<bool>"]);
+    assert_eq!(
+        check("let _a = [42 if false, \"hello\" if true];"),
+        ["Array elements have incompatible types int and string; declare an explicit @any boundary to allow heterogeneous values"]
+    );
+    assert_eq!(check("let no = false; let _a is @int = [\"x\" if no];"), ["Array element must be int, got string"]);
+    assert_eq!(
+        check("let yes = true; let _m = [\"k\": 1 if yes, \"k\": 2 if !yes];"),
+        ["Duplicate key in map literal: \"k\"", "Map key \"k\" first appears here"]
+    );
+}
+
+/// #1600: a spread in an array literal takes an array or a variadic binding; its elements join as they are,
+/// so their type is the array's element type, and a map literal takes no spread.
+#[test]
+fn an_array_literal_spreads_arrays_of_its_element_type() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let xs = [1]; let yes = true; let a is @int = [0, xs..., 1..3, xs... if yes]; let _b = a + [xs...];").is_empty());
+    assert!(check("let blank is @string = []; let a = [blank...]; let _b is @string = a;").is_empty());
+    assert!(check("let n = [[1], [2]]; let _a is @@int = [n..., [3]];").is_empty());
+    assert_eq!(
+        check("let s = \"ab\"; let _a = ['x', s...];"),
+        ["A spread in an array literal takes an array or a variadic binding, and this is string. For its characters, write: s.characters()..."]
+    );
+    assert_eq!(
+        check("let n = 3; let _a = [0, n...];"),
+        ["A spread in an array literal takes an array or a variadic binding, and this is int. Make an array of it first."]
+    );
+    assert_eq!(
+        check("let xs is @int = [1]; let _a is @any = [\"a\", xs...];"),
+        ["A spread adds its elements as they are: they are int, and this array holds any"]
+    );
+    assert_eq!(
+        check("let xs is @int = [1]; let _a is @float = [xs...];"),
+        ["A spread adds its elements as they are: they are int, and this array holds float"]
+    );
+    assert_eq!(
+        check("let blank is @string = []; let _a is @int = [blank...];"),
+        ["A spread adds its elements as they are: they are string, and this array holds int"]
+    );
+    assert_eq!(check("let xs = [1]; let _a = [xs... if 1];"), ["Element guard must be bool, got int"]);
+    assert_eq!(
+        check("let xs = [1]; let _m = [\"k\": xs...];"),
+        ["Unpack is allowed only as a let value, a field value, a for source, a variadic argument, an element of an array literal or an array cast operand"]
+    );
+}
+
+/// #1602: `[E...]` lists the cases of a payload-free enum in an array literal only; an enum with a payload
+/// case is refused even under a false guard, and so is any other type.
+#[test]
+fn an_enum_spreads_its_cases_in_an_array_literal() {
+    let check = |body: &str| {
+        messages(&format!(
+            "enum Color = (red, green); enum Shape = (square, circle(radius is int)); object Point {{ Point() {{}} }} main() is int {{ {body} 0; }}"
+        ))
+    };
+    assert!(check("let no = false; let a is @Color = [Color.red, Color..., Color... if no]; let _b = a;").is_empty());
+    assert!(check("let Color = [1]; let _a is @int = [Color...];").is_empty());
+    let payload = "Only the cases of an enum without payloads spread, and case \"circle\" of Shape carries a payload. List the values you want: [Shape.circle(…), …]";
+    assert_eq!(check("let _a = [Shape...];"), [payload]);
+    assert_eq!(check("let no = false; let _a = [Shape... if no];"), [payload]);
+    assert_eq!(
+        check("let _a = [Maybe<int>...];"),
+        ["Only the cases of an enum without payloads spread, and case \"some\" of Maybe carries a payload. List the values you want: [Maybe.some(…), …]"]
+    );
+    assert_eq!(check("let _a = [Point...];"), ["Point is a type, and only the cases of an enum spread: [Color...]"]);
+    assert_eq!(
+        check("let _a is @any = [Color...];"),
+        ["A spread adds its elements as they are: they are Color, and this array holds any"]
+    );
+    assert_eq!(check("let _a = [Color... if 1];"), ["Element guard must be bool, got int"]);
+    let elsewhere = ["The cases of an enum spread only inside an array literal: [Color...]"];
+    assert_eq!(check("let _a = Color...;"), elsewhere);
+    assert_eq!(check("for Color... -> c { c; }"), elsewhere);
+    assert_eq!(check("let _a = @byte(Color...);"), elsewhere);
+}
+
+/// #1604: `if let` takes a `Maybe` and binds its value, of the exact payload type, in the block only; an
+/// ordinary `if` keeps asking for a bool and points at `if let`.
+#[test]
+fn if_let_binds_the_value_of_a_maybe_in_its_block() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let m is Maybe<int> = Maybe.some(1); if let x = m { let _y is int = x; }").is_empty());
+    assert!(check("let m is Maybe<Maybe<int>> = Maybe.some(Maybe.none); if let x = m { let _y is Maybe<int> = x; }").is_empty());
+    assert!(check("let m is Maybe<int> = Maybe.none; if let m = m { let _y is int = m; } else { let _z is Maybe<int> = m; }").is_empty());
+    assert!(check("let m is Maybe<int> = Maybe.none; if let a = m { } else if let b = m { let _y is int = b; }").is_empty());
+    assert_eq!(check("let m is Maybe<int> = Maybe.some(1); if let x = m { } let _y = x;"), ["Undefined variable \"x\""]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.some(1); if let x = m { } else { let _y = x; }"), ["Undefined variable \"x\""]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.some(1); if let x = m { let _y is string = x; }"), ["Cannot initialize variable \"_y\" of type string with int"]);
+    assert_eq!(
+        check("if let x = 5 { let _y = x; }"),
+        ["`if let` needs a Maybe, and this is int; for a bool, write `if condition { … }`, for other values use match"]
+    );
+    assert_eq!(
+        check("if let x = true { }"),
+        ["`if let` needs a Maybe, and this is bool; for a bool, write `if condition { … }`, for other values use match"]
+    );
+    assert_eq!(check("if let x = nowhere { x.go(); }"), ["Undefined variable \"nowhere\""]);
+    assert_eq!(
+        check("let m is Maybe<int> = Maybe.some(1); if m { }"),
+        ["If condition must be bool, got Maybe<int>. To run the block when it holds a value, and name the value, write: if let value = m { … }"]
+    );
+}
+
+/// #1607: `.name` in a pattern is a case of the enum its position expects: the subject's, or a payload field's
+/// after substitution. Coverage, duplicates and payload rules are the qualified pattern's.
+#[test]
+fn a_case_shorthand_resolves_against_the_expected_enum() {
+    let decls = "enum D = (north, south); enum A = (x, y); enum B = (x, z); enum P = (cash(a is int), card(a is int, t is string)); enum E = (paid(p is P), lost); object O { O(); }";
+    let check = |body: &str| messages(&format!("{decls} main() is int {{ {body} 0; }}"));
+    assert!(check("let d = D.north; let _x is int = match d { case .north: 1; case .south: 2; };").is_empty());
+    assert!(check("let b = B.x; let _x = match b { case .x: 1; case .z: 2; };").is_empty());
+    assert!(check("let e = E.lost; let _x is int = match e { case .paid(.cash(a)): a; case E.paid(P.card(a, _)): a; case .lost: 0; };").is_empty());
+    assert!(check("let e = E.lost; let _x is int = match e { case E.paid(.cash(a)): a; case .paid(P.card(a, t)) if t == \"x\": a; case _: 0; };").is_empty());
+    assert!(check("let m is Maybe<Maybe<int>> = Maybe.none; let _x is int = match m { case .some(.some(n)): n; case .some(.none): 0; case .none: 0; };").is_empty());
+    assert!(check("let m is Maybe<D> = Maybe.none; let _x = match m { case .some(.north): 1; case .some(D.south): 2; case .none: 3; };").is_empty());
+    assert_eq!(check("let d = D.north; let _x = match d { case .nort: 1; case _: 2; };"), ["D has no case \"nort\"; did you mean `.north`?"]);
+    assert_eq!(check("let b = B.x; let _x = match b { case .y: 1; case _: 2; };"), ["B has no case \"y\"; its cases: .x, .z"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _x = match m { case .som(n): n; case _: 2; };"), ["Maybe<int> has no case \"som\"; did you mean `.some`?"]);
+    let not_enum = |found: &str| format!("Case `.x` needs an enum at this place, and the value here is {found}; write the case with its enum");
+    assert_eq!(check("let s = \"a\"; let _x = match s { case .x: 1; case _: 2; };"), [not_enum("string")]);
+    assert_eq!(check("let n = 1; let _x = match n { case .x: 1; case _: 2; };"), [not_enum("int")]);
+    assert_eq!(check("let o = O(); let _x = match o { case .x: 1; case _: 2; };"), [not_enum("O")]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(.x): 1; case _: 2; };"), [not_enum("int")]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(a, b): 1; case _: 2; };"), ["Wrong number of variant pattern bindings"]);
+    assert_eq!(check("let d = D.north; let _x = match d { case .north(n): n; case _: 2; };"), ["Wrong number of variant pattern bindings"]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .card(a, t): a; };"), ["Non-exhaustive match: missing cash"]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(a) if a > 0: a; case .card(a, _): a; };"), ["Non-exhaustive match: missing cash"]);
+    assert_eq!(check("let p = P.cash(1); let _x = match p { case .cash(a): a; case P.cash(b): b; case _: 0; };"), ["Duplicate variant pattern"]);
+    assert_eq!(check("let d = D.north; let _x = match d { case .north: 1; case D.north: 2; case _: 3; };"), ["Duplicate variant pattern"]);
+}
+
+/// #1605: `let x = source else next|last|return` binds the value of a Maybe, or of an index or key read, and
+/// leaves through the exit when it is absent; the exit is checked as the standalone statement would be.
+#[test]
+fn a_let_exit_binds_the_value_and_checks_the_exit_as_a_statement() {
+    let check = |body: &str| messages(&format!("main() is int {{ {body} 0; }}"));
+    assert!(check("let m is Maybe<int> = Maybe.none; let n = m else return 1; let _k is int = n;").is_empty());
+    assert!(check("let m is Maybe<Maybe<int>> = Maybe.none; let n = m else return 1; let _k is Maybe<int> = n;").is_empty());
+    assert!(check("let xs = [1, 2]; let n = xs[5] else return 1; let _k is int = n;").is_empty());
+    assert!(check("let d is %string:int = [\"a\": 1]; let n = d[\"b\"] else return 1; let _k is int = n;").is_empty());
+    assert!(check("let m is Maybe<int> = Maybe.none; for 0..3 -> i { let n = m else next; let _k is int = n + i; }").is_empty());
+    assert!(check("let m is Maybe<int> = Maybe.none; for 0..3 -> i { let _n = m else last; }").is_empty());
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let n = m else return 1; let _k is string = n;"), ["Cannot initialize variable \"_k\" of type string with int"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _n = m else return;"), ["`return;` requires a value of type int"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _n = m else return \"x\";"), ["Return value must be int, got string"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _n = m else next;"), ["`next` used outside of a loop"]);
+    assert_eq!(check("let m is Maybe<int> = Maybe.none; let _n = m else last;"), ["`last` used outside of a loop"]);
+    assert_eq!(
+        check("for 0..3 -> i { let m is Maybe<int> = Maybe.none; let _f = () is void { let _n = m else next; }; }"),
+        ["`next` used outside of a loop"]
+    );
+    assert_eq!(
+        check("let _n = 5 else return 0;"),
+        ["`let … else return` needs a Maybe or an index or key read as the whole value, and this is int"]
+    );
+    assert_eq!(
+        check("for 0..3 -> i { let _n = i else next; }"),
+        ["`let … else next` needs a Maybe or an index or key read as the whole value, and this is int"]
+    );
+}
+
+/// #1603: an interval's bounds are constants of the subject's own type, it holds a value of its domain, and
+/// intervals with literals cover the values, report the unreachable arm and name the value a match leaves out.
+#[test]
+fn interval_patterns_are_checked_against_the_domain() {
+    let program = |arms: &str| messages(&format!("object K {{ has limit is int; K() {{ limit = 5; }} f(n is int, c is char, b is byte, s is string) is int {{ {arms} 0; }} }} main() is int {{ 0; }}"));
+    assert_eq!(program("let x = match n { case ..0: -1; case 0: 0; case 1..: 1; }; let y = match b { case byte(0)..=byte(127): 1; case byte(128)..: 2; }; let z = match c { case ..='\\u{D7FF}': 1; case '\\u{E000}'..: 2; };"), Vec::<String>::new());
+    for (arms, expected) in [
+        ("match n { case 10..10: 1; else { 0; } };", "Interval 10..10 holds no value: its end is excluded; for the single value write `10..=10`"),
+        ("match n { case 20..10: 1; else { 0; } };", "Interval 20..10 holds no value: its start is above its end"),
+        ("match n { case 20..=10: 1; else { 0; } };", "Interval 20..=10 holds no value: its start is above its end"),
+        ("match b { case ..byte(0): 1; else { 0; } };", "Interval ..byte(0) holds no byte value"),
+        ("match n { case ..limit: 1; else { 0; } };", "An interval bound is a constant, and this one is not: it reads a variable. For a limit known at run time, use a guard: `case _ if …`"),
+        ("match n { case 1..'z': 1; else { 0; } };", "Interval bound 'z' is char, and the match is on int; both bounds have the subject's type"),
+        ("match c { case 'a'..byte(9): 1; else { 0; } };", "Interval bound byte(9) is byte, and the match is on char; both bounds have the subject's type"),
+        ("match b { case byte(300)..: 1; else { 0; } };", "Interval bound: Cannot convert int value 300 to byte: expected 0..255"),
+        ("match s { case \"a\"..: 1; else { 0; } };", "An interval pattern matches an int, a char or a byte, and the subject is string; use a guard: `case _ if …`"),
+        ("match n { case 0..50: 1; case 50..100: 2; case 0..100: 3; else { 0; } };", "Unreachable case: earlier cases already cover 0..100 (0..50, 50..100)"),
+        ("match n { case 200..300: 1; case 204: 2; else { 0; } };", "Unreachable case: earlier cases already cover 204 (200..300)"),
+        ("match b { case byte(0)..: 1; else { 0; } };", "Unreachable else: the cases already cover every value"),
+        ("let x = match n { case ..0: -1; case 1..: 1; };", "match over int does not cover 0, so it has no value here; add the cases or an `else` branch"),
+        ("let x = match b { case ..byte(127): 1; case byte(128)..: 2; };", "match over byte does not cover byte(127), so it has no value here; add the cases or an `else` branch"),
+    ] {
+        assert_eq!(program(arms), [expected], "{arms}");
+    }
+    // A byte field takes `byte(…)` literals beside intervals, and together they cover it.
+    assert_eq!(
+        messages("enum Packet = (data(value is byte)); object K { K() {} f(p is Packet) is int { match p { case Packet.data(byte(0)): 0; case Packet.data(byte(1)..): 1; }; } } main() is int { 0; }"),
+        Vec::<String>::new()
+    );
+    // A partial overlap and a literal before its interval are legal; a guarded interval covers nothing.
+    assert_eq!(program("match n { case 0..100: 1; case 50..150: 2; case 204: 3; case 200..300: 4; else { 0; } };"), Vec::<String>::new());
+    assert_eq!(program("let x = match n { case ..0 if limit > 0: -1; case ..0: -2; case 0..: 1; };"), Vec::<String>::new());
+    // #1601: brackets are structural; an open interval now tests the array element.
+    assert_eq!(
+        messages("main() is int { let xs = [1]; match xs { case [..5]: 1; else { 0; } }; 0; }"),
+        Vec::<String>::new()
+    );
+}
+
+// #1586.
+#[test]
+fn uses_delegation_basic() {
+    assert!(messages("object T { T(); value(x is int) is int { x; } } object W { has origin is T; W(:origin); value(x is int = 4) is int uses origin; }").is_empty());
+}
+
+#[test]
+fn uses_delegation_missing_field() {
+    assert_eq!(messages("object W { W(); value() is int uses origin; }"), [
+        "Delegation requires a direct field of object \"W\"; field \"origin\" was not found. Write an explicit body for another receiver."
+    ]);
+}
+
+// #1586: every signature component is exact, including same-type parameter names.
+#[test]
+fn uses_delegation_signature_diagnostics() {
+    for (target, wrapper, actual, expected) in [
+        ("f(y is int) is int { y; }", "f(x is int) is int", "f(y is int) is int", "f(x is int) is int"),
+        ("f(b is int, a is int) is int { a; }", "f(a is int, b is int) is int", "f(b is int, a is int) is int", "f(a is int, b is int) is int"),
+        ("f(x is int, y is int = 2) is int { x; }", "f(x is int) is int", "f(x is int, y is int) is int", "f(x is int) is int"),
+        ("f(x is string) is int { 1; }", "f(x is int) is int", "f(x is string) is int", "f(x is int) is int"),
+        ("f() is bool { true; }", "f() is int", "f() is bool", "f() is int"),
+        ("async f() is int { 1; }", "f() is int", "async f() is int", "f() is int"),
+        ("f() is int { 1; }", "async f() is int", "f() is int", "async f() is int"),
+        ("f() is void {}", "f() is int", "f() is void", "f() is int"),
+        ("g() is int { 1; }", "f() is int", "no action with this name", "f() is int"),
+        ("f() is ^T {}", "f() is T", "f() is ^T", "f() is T"),
+        ("f(items is @int) is int { 0; }", "f(items is ...int) is int", "f(items is @int) is int", "f(items is ...int) is int"),
+    ] {
+        let text = format!("object T {{ T(); {target} }} object W {{ has origin is T; W(:origin); {wrapper} uses origin; }}");
+        assert_eq!(messages(&text), [format!("Delegation signature mismatch on T: expected {expected}; actual {actual}. Write an explicit body for adaptation.")], "{text}");
+    }
+    assert_eq!(messages("object T { T(); hidden f() is int { 1; } } object W { has origin is T; W(:origin); f() is int uses origin; }"), ["Delegation target \"f\" on T is hidden; expected a public action. Write an explicit body."]);
+    assert_eq!(messages("object W { W(); f(origin is int) is int uses origin; }"), ["Delegation requires a direct field of object \"W\"; field \"origin\" was not found. Write an explicit body for another receiver."]);
+    assert_eq!(messages("object T { T(); } object W { has origin is T; W(:origin); f() is ^W uses origin; }"), ["Successor actions cannot delegate. Write an explicit body."]);
+}
+
+#[test]
+fn uses_delegation_generic_roles_overloads_and_receivers() {
+    assert!(messages("role R { f(x is int) is int; } object W<T: R> { has origin is T; W(:origin); f(x is int) is int uses origin; }").is_empty());
+    assert_eq!(messages("role R<T> { f(x is T) is T; } object Target<T> does R<T> { has value is T; Target(:value); f(x is T) is T { x; } f(x is int, y is int) is int { x + y; } async close() is void {} } object W<T> does R<T> { has origin is R<T>; has lease is Target<T>; W(:origin, :lease); f(x is T) is T uses origin; f(x is int, y is int = 2) is int uses lease; async close() is void uses lease; manual() is int { 1; } }"), Vec::<String>::new());
+}
+
+// #1586: delegation never supplies missing role actions or adds receiver overloads.
+#[test]
+fn uses_delegation_keeps_explicit_contract() {
+    assert_eq!(messages("role R { f() is int; g() is int; } object T { T(); f() is int { 1; } g() is int { 2; } } object W does R { has origin is T; W(:origin); f() is int uses origin; }"), ["Object \"W\" does role \"R\" but does not implement action \"g\""]);
+    assert_eq!(messages("role R { g() is int; } object W { has origin is R; W(:origin); f() is int uses origin; }"), ["Delegation signature mismatch on R: expected f() is int; actual no action with this name. Write an explicit body for adaptation."]);
+    assert_eq!(messages("object T { T(); f() is int { 1; } } object W { has origin is T; W(:origin); f() is int uses origin; f() is int { 2; } }"), ["Action \"f\" on object \"W\" has conflicting overloads with signature f(); parameter names and return types do not distinguish overloads", "\"f\" is first declared here"]);
+    assert_eq!(messages("object T { T(); f(x is int) is int { x; } f(x is string) is int { 1; } } object W { has origin is T; W(:origin); f(x is int) is int uses origin; } main() is int { W(origin: T()).f(\"new\"); }"), ["No action \"f\" on object \"W\" accepts (string)\nAvailable: f(x is int)"]);
+    // A same-named parameter cannot redirect the declared field receiver.
+    assert!(messages("object T { T(); f(origin is int) is int { origin; } } object W { has origin is T; W(:origin); f(origin is int) is int uses origin; }").is_empty());
+    assert!(messages("object T { T(); sum(items is ...int) is int { 0; } } object W { has origin is T; W(:origin); sum(items is ...int) is int uses origin; }").is_empty());
+}
+
+// #1586: builtin contracts come from the ordinary call table, without labels.
+#[test]
+fn uses_delegation_builtin_signatures() {
+    for (receiver, action) in [
+        ("@int", "size() is int"),
+        ("string", "contains(needle is string) is bool"),
+        ("string", "slice(from is int, to is int) is string"),
+        ("@int", "contains(value is int) is bool"),
+        ("@int", "replaced(index is int, value is int) is @int"),
+        ("int", "less(other is int) is bool"),
+        ("%string:int", "has(key is string) is bool"),
+        ("%string:int", "values() is @int"),
+        ("string", "repeat(count is int) is string"),
+    ] {
+        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} uses origin; }}");
+        assert!(messages(&text).is_empty(), "{text}: {:?}", messages(&text));
+    }
+    for (receiver, action) in [
+        ("@int", "size() is bool"),
+        ("string", "contains(needle is int) is bool"),
+        ("string", "contains() is bool"),
+        ("string", "async contains(needle is string) is bool"),
+        ("string", "contains(needle is ...string) is bool"),
+        ("string", "slice(from is string, to is int) is string"),
+        ("@int", "replaced(index is int, value is string) is @int"),
+        ("@any", "replaced(index is int, value is int) is @any"),
+        ("%string:int", "has(key is int) is bool"),
+        ("@string", "replaced(value is string, index is int) is @string"),
+    ] {
+        let text = format!("object W {{ has origin is {receiver}; W(:origin); {action} uses origin; }}");
+        let errors = messages(&text);
+        assert_eq!(errors.len(), 1, "{text}: {errors:?}");
+        assert!(errors[0].contains("Delegation signature mismatch"), "{text}: {errors:?}");
+        assert!(!errors[0].contains("no action with this name"), "{text}: {errors:?}");
+    }
+    // The table alone does not make an illegal ordinary call legal.
+    assert!(messages("object W { has origin is @int; W(:origin); join(separator is string) is string uses origin; }")
+        .iter().any(|error| error.contains("requires an array of string")));
+}
+
+// #1571: type checking is independent of collection cardinality.
+#[test]
+fn reduce_postfix_types() {
+    for expr in ["[1, 2][+]", "[10, 3, 2][-]", "[2, 3][*]", "[7, 3][%]", "[7, 3][&]", "[7, 3][|]", "[7, 3][^]", "[1.0, 2.0][/]", "[\"a\", \"b\"][+]", "(1..5)[*]"] {
+        assert!(messages(&format!("main() is int {{ let x = {expr}; 0; }}")).is_empty(), "{expr}");
+    }
+    for op in ["<", "<=", ">", ">="] {
+        let source = format!("main() is int {{ let xs is @int = []; let b is bool = xs[{op}]; let c is bool = [1][{op}]; 0; }}");
+        assert!(messages(&source).is_empty(), "{source}");
+    }
+    assert!(messages("main() is int { let xs is @int = []; let n is Maybe<int> = xs[+]; let x is int = n else 0; 0; }").is_empty());
+    for input in ["[10, 2, 5]", "[10]", "xs"] {
+        let source = format!("main() is int {{ let xs is @int = []; let x = {input}[/]; 0; }}");
+        assert_eq!(messages(&source), ["Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element."]);
+    }
+}
+
+#[test]
+fn reduce_postfix_diagnostics() {
+    for (expr, expected) in [
+        ("[\"a\": 1][+]", "Cannot apply [+] to %string:int. A map contains both keys and values. Select .keys()[+] or .values()[+] before applying an operator reduction."),
+        ("[[1]][+]", "Cannot apply [+] to @@int. Operator reductions currently support flat collections only. Reduce individual elements explicitly using map or reduce."),
+        ("\"abc\"[+]", "Cannot apply [+] to string. Postfix collection operations require a flat array or integer range."),
+        ("[][+]", "Cannot apply [+] to []. A statically known element type other than any is required."),
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ let x = {expr}; 0; }}")), [expected], "{expr}");
+    }
+    assert_eq!(messages("main() is int { let xs is @any = [1]; let x = xs[+]; 0; }"),
+        ["Cannot apply [+] to @any. A statically known element type other than any is required."]);
+    assert_eq!(messages("main() is int { let x = [true][<]; 0; }"),
+        ["Operator < cannot be applied to bool and bool"]);
+    assert_eq!(messages("main() is int { let x = [\"a\"][-]; 0; }"),
+        ["Operator - cannot be applied to string and string"]);
+    assert_eq!(messages("main() is int { let xs is any = [1]; let x = xs[+]; 0; }"),
+        ["Cannot apply [+] to any. Postfix collection operations require a flat array or integer range."]);
+}
+
+#[test]
+fn reduce_postfix_operator_roles() {
+    let decls = "import \"operators\" take Adding; import \"compare\" take Comparing, Order; object M does Adding<M, M>, Comparing<M> { has n is int; M(:n); plus(x is M) is M { M(n: n + x.n()); } n() is int { n; } order(x is M) is Order { n.order(x.n()); } }";
+    for body in ["let x = [M(n: 1), M(n: 2)][+];", "let x is bool = [M(n: 1), M(n: 2)][<];", "let xs is @M = []; let x = xs[+];"] {
+        let found = std_messages(&format!("{decls} main() is int {{ {body} 0; }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+    assert_eq!(std_messages("import \"operators\" take Adding; object N does Adding<N, int> { N(); plus(x is N) is int { 1; } } main() is int { let x = [N()][+]; 0; }"),
+        ["Cannot reduce @N with `+` because N + N produces int. A reduction requires the operator result to have the same type as the collection element."]);
+    for op in ["-", ">"] {
+        let found = std_messages(&format!("object N {{ N(); }} main() is int {{ let x = [N()][{op}]; 0; }}"));
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains(if op == "-" { "Subtracting" } else { "Comparing" }), "{found:?}");
+    }
+}
+
+#[test]
+fn reduce_postfix_tap_parses() {
+    let text = include_str!("../../../../t/op/reduce-postfix.ok");
+    let source = SourceFile::new("reduce-postfix.ok", text).unwrap();
+    syntax::parse(&source, &ParseOptions::default()).expect("#1571 TAP syntax");
+}
+
+// #1571: static checking only; the owner runs the TAP program.
+#[test]
+fn reduce_postfix_tap_checks() {
+    use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader, RootFile};
+    struct TapStd;
+    impl ModuleLoader for TapStd {
+        fn load(&mut self, path: &str, importer: &str) -> Result<Option<LoadedModule>, String> {
+            if path != "tap" { return Std.load(path, importer); }
+            let source = SourceFile::new("tap.ok", include_str!("../../../../t/support/tap.ok")).unwrap();
+            let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+            Ok(Some(LoadedModule { id: source.name().into(), source, program }))
+        }
+        fn resolve(&mut self, path: &str, importer: &str) -> Result<Option<String>, String> {
+            if path == "tap" { Ok(Some("tap.ok".into())) } else { Std.resolve(path, importer) }
+        }
+    }
+    let source = SourceFile::new("reduce-postfix.ok", include_str!("../../../../t/op/reduce-postfix.ok")).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let result = lowering::check_linked_files(&[RootFile { program: &program, source: &source }], &mut TapStd);
+    match result {
+        Ok(_) => {},
+        Err(Ok(errors)) => panic!("{:?}", errors.iter().map(|e| &e.error.message).collect::<Vec<_>>()),
+        Err(Err(error)) => panic!("{error}"),
+    }
+}
+
+// #1570: reuse explicit functional typing, including typed empty sources.
+#[test]
+fn element_shorthand_types_and_scopes() {
+    for body in [
+        "[1, 2].filter($ > 0).map($ * $).size();",
+        "(1..4).filter($ > 1).map($.string()).size();",
+        "let xs is @int = []; let ys is @string = xs.map($.string()); ys.size();",
+        "let k = 2; [1].map($ + k).size();",
+        "[1].map((() is int { $; })()).size();",
+        "[1].map([2].reduce($) -> sum, x { sum + x; })[0];",
+        "[true, false].filter($&&true).size();",
+        "[[1]].map($.filter($ > 0)).size();",
+        "[[1]].map() -> xs { xs.filter($ > 0); }.size();",
+        "[[1]].map($.map() -> x { x + 1; }).size();",
+        "let element = 2; let _element = 3; [1].map($ + element + _element).size();",
+        "let values is %string:int = [\"a\": 1]; values.map() -> key, value { value; }.size();",
+
+        "let _name = 1; match _name { case _: 0; }",
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ {body} }}")), Vec::<String>::new(), "{body}");
+    }
+    assert_eq!(messages("main() is int { [1].filter($ + 1).size(); }"), ["Filter predicate must be bool, got int"]);
+    assert!(messages("main() is int { $; 0; }")[0].starts_with("Unbound `$`"));
+    for op in ["any", "all", "find", "reduce"] {
+        let source = format!("main() is int {{ [1].{op}($ > 0); 0; }}");
+        assert!(messages(&source)[0].contains("only for filter and map"));
+    }
+    for call in ["[1].map($, 2)", "[1].filter(value: $)", "[1].map($...)"] {
+        assert!(messages(&format!("main() is int {{ {call}; 0; }}"))[0].contains("exactly one positional expression"));
+    }
+    assert!(messages("main() is int { [1].map([2].map($)); 0; }")[0].contains("must use its own `$`"));
+}
+
+#[test]
+fn element_shorthand_diagnostics_have_source_spans() {
+    for (body, offending, message) in [
+        ("$; 0;", "$", "Unbound `$`"),
+        ("[1].filter($ + 1); 0;", "$ + 1", "Filter predicate must be bool, got int"),
+        ("[1].map($, 2); 0;", "$", "exactly one positional expression"),
+        ("[1].map([2].map($)); 0;", "$", "must use its own `$`"),
+        ("[1].any($ > 0); 0;", "$", "users.any() -> user { user.active(); }"),
+        ("let xs is %string:int = [\"a\": 1]; xs.map($); 0;", "$", "typed maps require an explicit block"),
+        ("let xs is %string:int = [\"a\": 1]; xs.filter($ > 0); 0;", "$", "typed maps require an explicit block"),
+    ] {
+        let text = format!("module app v1.0.0; main() is int {{ {body} }}");
+        let found = errors(&text);
+        assert!(found[0].message.contains(message), "{found:?}");
+        assert_eq!(&text[found[0].span.range()], offending);
+    }
+    assert!(messages("main() is int { let xs is @int = []; xs.map($.missing()); 0; }")[0].contains("missing"));
+    assert!(messages("enum E is Error = (bad(value is int)); main() is int { try { throw E.bad(1); } catch E.bad(_) { 0; } }").is_empty());
+    assert!(messages("object Calls { Calls(); map(x is int) is int { x; } filter(x is int) is int { x; } } main() is int { Calls().map(2) + Calls().filter(3); }").is_empty());
+}
+
+// #1570: compare complete typed bodies after removing source positions and binding spellings.
+#[test]
+fn element_shorthand_thir_equivalence() {
+    fn typed(body: &str) -> String {
+        let text = format!("module app v1.0.0; main() is int {{ {body} }}");
+        let source = SourceFile::new("test.ok", text).unwrap();
+        let program = syntax::parse(&source, &Default::default()).unwrap();
+        let module = SourceModule { path: "app".into(), program: &program, imports: vec![], source: Some(&source) };
+        let mut analysis = analysis::analyze(vec![module]).unwrap();
+        for body in &mut analysis.bodies {
+            for local in &mut body.locals { local.name.clear(); }
+        }
+        let mut dump = format!("{:?}", analysis.bodies);
+        while let Some(start) = dump.find("Span {") {
+            let end = start + dump[start..].find('}').unwrap() + 1;
+            dump.replace_range(start..end, "<span>");
+        }
+        dump
+    }
+    for (short, full) in [
+        ("[1].map($ * $).size();", "[1].map() -> x { x * x; }.size();"),
+        ("[1].filter($ > 0).map($.string()).size();", "[1].filter() -> x { x > 0; }.map() -> x { x.string(); }.size();"),
+        ("[[1]].map($.filter($ > 0)).size();", "[[1]].map() -> xs { xs.filter() -> x { x > 0; }; }.size();"),
+        ("let xs = [1, 2]; (xs...).map($ * 2).size();", "let xs = [1, 2]; (xs...).map() -> x { x * 2; }.size();"),
+        ("let xs = [1, 2]; (xs...).filter($ > 1).size();", "let xs = [1, 2]; (xs...).filter() -> x { x > 1; }.size();"),
+    ] { assert_eq!(typed(short), typed(full), "{short}"); }
+}
+
+#[test]
+fn element_shorthand_ordinary_nested_same_named_actions() {
+    let unbound = messages("object Calls { Calls(); map(x is int) is int { x; } } main() is int { Calls().map($); }");
+    assert!(unbound[0].starts_with("Unbound `$`"), "{unbound:?}");
+    assert!(messages("object Calls { Calls(); map(x is int) is int { x; } any(x is int) is int { x; } } main() is int { [1].map(Calls().map($) + Calls().any($)).size(); }").is_empty());
+}
+
+// #1570: unpacked arrays and variadic bindings share explicit source handling.
+#[test]
+fn element_shorthand_unpacked_sources() {
+    for operation in ["map", "filter"] {
+        let body = if operation == "map" { "$ * 2" } else { "$ > 0" };
+        let explicit = body.replace('$', "x");
+        for call in [
+            format!("(xs...).{operation}({body}).size()"),
+            format!("(xs...).{operation}() -> x {{ {explicit}; }}.size()"),
+        ] {
+            for source in [
+                format!("main() is int {{ let xs = [1, 2]; {call}; }}"),
+                format!("object Counts {{ Counts(); count(xs is ...int) is int {{ {call}; }} }} main() is int {{ Counts().count(1, 2); }}"),
+            ] {
+                assert!(messages(&source).is_empty(), "{source}: {:?}", messages(&source));
+            }
+        }
+    }
+}
+
+// #1599: selection result types, including empty and nested arrays.
+#[test]
+fn array_selection_types() {
+    for expr in ["xs[..]", "xs[..3]", "xs[..=2]", "xs[2..]", "xs[2..3]", "xs[2..=2]", "xs[2..2]", "xs[0, #]", "xs[#, # - 1, # - 2]", "xs[1..#]", "xs[1..=#]", "xs[# - 2..]", "xs[0..2, # - 1..]", "xs[2..8, 10, 12..20, 23..=31, 34]", "xs[0, 0, 1]", "xs[0..3, 2..4]"] {
+        let found = messages(&format!("main() is int {{ let xs = [10, 20, 30, 40, 50]; let selected is @int = {expr}; 0; }}"));
+        assert!(found.is_empty(), "{expr}: {found:?}");
+    }
+    for body in [
+        "let xs is @int = []; let a is @int = xs[..]; let b is @int = xs[0..0]; let n is int = xs[#] else 0;",
+        "let m = [[1], [2, 3]]; let a is int = m[#][#]; let b is @@int = m[0, 1];",
+        "let xs = [1, 2]; let indices = [0, 1]; let a is int = xs[indices[#]];",
+        "let xs = [1]; let a is @int = xs[0, 100] else [];",
+        "let xs = [1]; let a is @int = xs[0..8] else panic \"bounds\";",
+        "let m = [true: 1]; let n is int = m[1 < 2];",
+    ] {
+        let found = messages(&format!("main() is int {{ {body} 0; }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
+#[test]
+fn array_selection_diagnostics() {
+    for (expr, diagnostic) in [
+        ("\"abc\"[..]", "Array selections require an array; use text.slice(a, b) or text.characters() for strings."),
+        ("[1: 2][0, 1]", "Array selections require a typed array receiver."),
+        ("[][..]", "Array selections require a typed array receiver."),
+        ("[1][true, 0]", "Array selection bound must be int, got bool"),
+        ("[1][0..1.0]", "Array selection bound must be int, got float"),
+        ("[1][byte(0), 0]", "Array selection bound must be int, got byte"),
+        ("[1][0, \"x\"]", "Array selection bound must be int, got string"),
+        ("\"abc\"[0]", "Strings cannot be subscripted; use text.slice(a, b) or text.characters()."),
+        ("[1: 2][#]", "`#` requires an array subscript receiver."),
+    ] {
+        assert_eq!(messages(&format!("main() is int {{ let x = {expr}; 0; }}")), [diagnostic], "{expr}");
+    }
+    let text = "module app v1.0.0; main() is int { let xs = [1]; let x = xs[true, 0]; 0; }";
+    let errors = errors(text);
+    assert_eq!(&text[errors[0].span.start as usize..errors[0].span.end as usize], "true");
+    assert!(!messages("main() is int { let a is @int = [1][0, 1] else 0; 0; }").is_empty());
+}
+
+// #1571: static checking only; the owner runs the TAP program.
+#[test]
+fn array_selection_tap_checks() {
+    use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader, RootFile};
+    struct TapStd;
+    impl ModuleLoader for TapStd {
+        fn load(&mut self, path: &str, importer: &str) -> Result<Option<LoadedModule>, String> {
+            if path != "tap" { return Std.load(path, importer); }
+            let source = SourceFile::new("tap.ok", include_str!("../../../../t/support/tap.ok")).unwrap();
+            let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+            Ok(Some(LoadedModule { id: source.name().into(), source, program }))
+        }
+        fn resolve(&mut self, path: &str, importer: &str) -> Result<Option<String>, String> {
+            if path == "tap" { Ok(Some("tap.ok".into())) } else { Std.resolve(path, importer) }
+        }
+    }
+    let source = SourceFile::new("array-selection.ok", include_str!("../../../../t/op/array-selection.ok")).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let result = lowering::check_linked_files(&[RootFile { program: &program, source: &source }], &mut TapStd);
+    match result {
+        Ok(_) => {},
+        Err(Ok(errors)) => panic!("{:?}", errors.iter().map(|e| &e.error.message).collect::<Vec<_>>()),
+        Err(Err(error)) => panic!("{error}"),
+    }
+}
+
+
+fn array_selection_ir(text: &str) -> okkama_compiler::ir::Module {
+    array_selection_ir_with_passes(text, "all")
+}
+
+fn array_selection_ir_with_passes(text: &str, passes: &str) -> okkama_compiler::ir::Module {
+    let source = SourceFile::new("selection.ok", text).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let module = okkama_compiler::lowering::with_passes(passes, || okkama_compiler::lowering::lower_program(&program)).unwrap();
+    okkama_compiler::ir::verify(&module).unwrap();
+    let artifact = okkama_compiler::codegen::generate(&module, okkama_compiler::codegen::Backend::Sparrow,
+        &okkama_compiler::codegen::Options { artifact_name: "selection".into() }).unwrap();
+    okkama_sparrow::decode(artifact.main()).unwrap();
+    module
+}
+
+#[test]
+fn array_selection_ir_builder_and_slice() {
+    // #1599: no concatenation, materialized index array or per-span slice.
+    use okkama_compiler::ir::InstKind;
+    let declarations = "module app v1.0.0; object Pick { Pick(); gather(xs is @int) is @int { xs[0..2, # - 1.., 0, 0] else []; } } main() is int { Pick().gather([0..10]).size(); }";
+    let module = array_selection_ir(declarations);
+    let function = module.functions.iter().find(|f| f.symbol == "Pick.gather").unwrap();
+    let kinds: Vec<_> = function.blocks.iter().flat_map(|b| &b.insts).map(|i| &i.kind).collect();
+    assert_eq!(kinds.iter().filter(|i| matches!(i, InstKind::BuilderNew)).count(), 1);
+    assert_eq!(kinds.iter().filter(|i| matches!(i, InstKind::BuilderFinish(_))).count(), 1);
+    assert!(!kinds.iter().any(|i| matches!(i, InstKind::ArraySlice { .. } | InstKind::ArrayConcat { .. })));
+    let single = array_selection_ir("module app v1.0.0; object Pick { Pick(); gather(xs is @int) is @int { xs[1..=#] else []; } } main() is int { Pick().gather([0..10]).size(); }");
+    assert!(single.to_string().contains("array.slice"));
+}
+
+#[test]
+fn array_selection_ir_ownership_and_failures() {
+    // #1599: checked ownership and SPB generation, without running Okkama binaries.
+    for body in [
+        "let a = [Res(n: 1), Res(n: 2)][0, 0, 1]; a[1].read();",
+        "let a = [Res(n: 1), Res(n: 2)][0..2]; a[1].read();",
+        "let a = [Res(n: 1), Res(n: 2)][0, 9] else [Res(n: 3)]; a[0].read();",
+        "let a = [Res(n: 1)][9, 0] else panic \"bounds\"; a[0].read();",
+        "let a = [Res(n: 1)][0, 9]; a[0].read();",
+        "let a = [Res(n: 1)][0, self.fail()] else []; a.size();",
+    ] {
+        array_selection_ir(&format!("module app v1.0.0; enum Stop is Error = (now); object Res {{ has n is int; Res(:n); read() is int {{ n; }} destroy {{ confirm n > 0; }} }} object Run {{ Run(); fail() is int {{ throw Stop.now; }} go() is int {{ {body} }} }} main() is int {{ Run().go(); }}"));
+    }
+}
+
+#[test]
+fn array_selection_ir_scalar_fast_path() {
+    // #1599: a hidden binding must not add runtime instructions to scalar access.
+    let module = array_selection_ir("module app v1.0.0; object Pick { Pick(); one(xs is @int, i is int) is int { xs[i]; } } main() is int { Pick().one([1, 2], 0); }");
+    let function = module.functions.iter().find(|f| f.symbol == "Pick.one").unwrap();
+    use okkama_compiler::ir::InstKind;
+    let kinds: Vec<_> = function.blocks.iter().flat_map(|b| &b.insts).map(|i| &i.kind).collect();
+    assert_eq!(kinds.iter().filter(|i| matches!(i, InstKind::ArrayGet { .. })).count(), 1);
+    assert!(!kinds.iter().any(|i| matches!(i, InstKind::ArrayLen(_) | InstKind::BuilderNew)));
+}
+
+#[test]
+fn array_selection_ir_many_selectors() {
+    // #1599: size of the generated selection is linear in its number of spans.
+    use okkama_compiler::ir::InstKind;
+    let mut sizes = Vec::new();
+    for count in [16, 64, 128] {
+        let selectors = vec!["0..2"; count].join(", ");
+        let module = array_selection_ir(&format!("module app v1.0.0; object Pick {{ Pick(); gather(xs is @int) is @int {{ xs[{selectors}] else []; }} }} main() is int {{ Pick().gather([0..10000]).size(); }}"));
+        let function = module.functions.iter().find(|f| f.symbol == "Pick.gather").unwrap();
+        let kinds: Vec<_> = function.blocks.iter().flat_map(|b| &b.insts).map(|i| &i.kind).collect();
+        assert_eq!(kinds.iter().filter(|i| matches!(i, InstKind::BuilderNew)).count(), 1);
+        assert!(!kinds.iter().any(|i| matches!(i, InstKind::ArraySlice { .. } | InstKind::ArrayConcat { .. })));
+        sizes.push(kinds.len());
+        eprintln!("#1599: {count} spans: {} IR instructions, one builder", kinds.len());
+    }
+    assert!(sizes[1] < sizes[0] * 5 && sizes[2] < sizes[1] * 3, "{sizes:?}");
+}
+
+#[test]
+fn array_selection_void_fallback_rejected() {
+    for selection in ["[9, 0]", "[1..9]"] {
+        let source = format!("main() is int {{ let bad = [1]{selection} else (() is void {{}})(); bad.size(); }}");
+        assert_eq!(messages(&source), ["Expression does not produce a value"]);
+    }
+}
+
+#[test]
+fn array_selection_closure_last_index() {
+    for body in [
+        "xs[(() is int { #; })()];",
+        "xs[(() is int { let saved = () is int { #; }; saved(); })()];",
+        "xs[(() is int { let saved = () is int { #; }; let ys = [0]; ys[0] + saved(); })()];",
+        "xs[(() is int { let ys = [0, 1]; ys[(() is int { #; })()] + # - 1; })()];",
+        "xs[0, (() is int { #; })()].size();",
+    ] {
+        let source = format!("main() is int {{ let xs = [10, 20, 30]; {body} }}");
+        assert!(messages(&source).is_empty(), "{source}: {:?}", messages(&source));
+        array_selection_ir(&format!("module app v1.0.0; {source}"));
+    }
+}
+
+#[test]
+fn array_selection_ir_actual_bounds_failure() {
+    let module = array_selection_ir("module app v1.0.0; main() is int { let xs = [10, 20]; xs[0, 100].size(); }");
+    let ir = module.to_string();
+    assert!(!ir.contains("-1"), "fabricated failure index: {ir}");
+    let index = ir.lines().find(|line| line.ends_with(" = const 100")).unwrap()
+        .trim().split(':').next().unwrap();
+    assert!(ir.lines().any(|line| line.contains("array.get ") && line.ends_with(&format!(", {index}"))), "actual failed index must reach checked access: {ir}");
+    for range in ["1..100", "1..=100", "2..1", "-2..1", "0..=9223372036854775807"] {
+        let module = array_selection_ir(&format!("module app v1.0.0; main() is int {{ let xs = [10, 20]; xs[{range}].size(); }}"));
+        let ir = module.to_string();
+        assert!(ir.contains("Array selection out of bounds: range "), "missing range diagnostic: {ir}");
+    }
+}
+
+#[test]
+fn array_selection_ir_bounds_evaluated_once() {
+    for selectors in ["self.bound(0), self.bound(100), self.bound(1)", "self.bound(1)..self.bound(100)", "self.bound(1)..=self.bound(100)"] {
+        let module = array_selection_ir_with_passes(&format!("module app v1.0.0; object Pick {{ Pick(); bound(n is int) is int {{ n; }} go(xs is @int) is int {{ xs[{selectors}].size(); }} }} main() is int {{ Pick().go([10, 20]); }}"), "none");
+        let expected = if selectors.contains(',') { 3 } else { 2 };
+        // Each source bound has one call site, shared by validation and diagnostics.
+        let printed = module.to_string();
+        let calls = printed.lines().filter(|line| line.contains("call @Pick.bound")).count();
+        assert_eq!(calls, expected, "{printed}");
+    }
+}
+
+// Structural array patterns (#1601).
+#[test]
+fn array_patterns_bind_and_compose() {
+    for text in [
+        "object A { A(); f(xs is @byte) is int { match xs { case [byte(0), byte(1)..=byte(9)]: 1; else { 0; } } } }",
+        "object A { A(); f(xs is @int) is int { match xs { case []: 0; case [x]: x; case [x, middle..., y]: x + y + middle.size(); } } }",
+        "object A { A(); f(xs is @int) is int { let x = 99; match xs { case [x]: x; else { 0; } } } }",
+        "enum E = (data(xs is @int)); object A { A(); f(e is E) is int { match e { case E.data([x, _...]): x; else { 0; } } } }",
+        "enum E = (data(x is int)); object A { A(); f(xs is @E) is int { match xs { case [E.data(x)]: x; else { 0; } } } }",
+        "object A { A(); f(xs is @@int) is int { match xs { case [[x], [y]]: x + y; else { 0; } } } }",
+        "object A { A(); f(xs is @int) is int { let expected = [1, 2]; match xs { case expected: 1; case _ if xs == [2, 3]: 2; else { 0; } } } }",
+        "object A { A(); f(xs is @int) is int { match xs { case [tail..., x] if x > 0: tail.size(); else { 0; } } } }",
+    ] { assert_eq!(messages(text), Vec::<String>::new(), "{text}"); }
+}
+
+#[test]
+fn array_patterns_diagnostics() {
+    for (pattern, expected) in [
+        ("[x, x]", "already"),
+        ("[1 + 2]", "Computed elements are not structural array patterns"),
+        ("[\"x\"]", "cannot match"),
+    ] {
+        let found = messages(&format!("object A {{ A(); f(xs is @int) is int {{ match xs {{ case {pattern}: 1; else {{ 0; }} }} }} }}"));
+        assert!(found.iter().any(|m| m.contains(expected)), "{found:?}");
+    }
+    let found = messages("object A { A(); f(xs is @int) is int { match xs { case [1]: 1; } } }");
+    assert!(found.iter().any(|m| m.contains("Non-exhaustive")), "{found:?}");
+    let found = messages("object A { A(); f(xs is @int) is int { match xs { case [_...]: 1; case []: 2; } } }");
+    assert!(found.iter().any(|m| m.contains("Unreachable pattern []")), "{found:?}");
+}
+
+#[test]
+fn array_patterns_coverage_scope_and_types() {
+    // #1601: lengths alone cannot cover failing element tests.
+    for arms in [
+        "case []: 0; case [true, _...]: 1;",
+        "case [_...] if true: 0;",
+        "case [true, _...]: 0; case [_..., false]: 1;",
+    ] {
+        let found = messages(&format!("object A {{ A(); f(xs is @bool) is int {{ match xs {{ {arms} }} }} }}"));
+        assert!(found.iter().any(|m| m.contains("Non-exhaustive")), "{found:?}");
+    }
+    for arms in [
+        "case []: 0; case [true, _...]: 1; case [false, _...]: 2;",
+        "case []: 0; case [_, _...]: 1;",
+        "case [_...]: 0;",
+    ] {
+        let found = messages(&format!("object A {{ A(); f(xs is @bool) is int {{ match xs {{ {arms} }} }} }}"));
+        assert!(found.is_empty(), "{found:?}");
+    }
+    for (subject, pattern, expected) in [
+        ("1", "[x]", "An array pattern matches an array"),
+        ("[1]", "[1, 2]", ""),
+        ("[1]", "[x]", ""),
+    ] {
+        let found = messages(&format!("object A {{ A(); f() is int {{ match {subject} {{ case {pattern}: 0; else {{ 1; }} }} }} }}"));
+        if expected.is_empty() { assert!(found.is_empty(), "{found:?}"); }
+        else { assert!(found.iter().any(|m| m.contains(expected)), "{found:?}"); }
+    }
+    let found = messages("object A { A(); f(xs is @int) is int { match xs { case [x]: x; else { 0; } }; x; } }");
+    assert!(found.iter().any(|m| m.contains("Undefined variable \"x\"")), "{found:?}");
+    let found = messages("object A { A(); f(xs is @int) is int { match xs { case [1, _...]: 1; case [1, _, _...]: 2; else { 0; } } } }");
+    assert!(found.iter().any(|m| m.contains("Unreachable pattern")), "{found:?}");
+}
+
+#[test]
+fn array_patterns_alternatives_reject_bindings() {
+    for (ty, pattern, body) in [
+        ("@int", "[x], []", "x"),
+        ("@int", "[], [x]", "x"),
+        ("@int", "[tail..., 1], []", "tail.size()"),
+        ("@int", "[], [1, tail...]", "tail.size()"),
+        ("@int", "[1, tail..., 2], []", "tail.size()"),
+        ("@int", "[tail...], [1]", "tail.size()"),
+        ("@int", "[x], [] if x > 0", "x"),
+        ("@@int", "[[x]], []", "x"),
+        ("@Maybe<int>", "[Maybe.some(x)], []", "x"),
+    ] {
+        let found = messages(&format!("main() is int {{ let xs is {ty} = []; match xs {{ case {pattern}: {body}; else {{ 0; }} }}; }}"));
+        assert!(found.iter().any(|m| m == "Array binding patterns require a separate case arm"), "{pattern}: {found:?}");
+    }
+    for pattern in ["[1], []", "[_, _, _...], []"] {
+        let found = messages(&format!("main() is int {{ let xs is @int = []; match xs {{ case {pattern}: 1; else {{ 0; }} }}; }}"));
+        assert!(found.is_empty(), "{pattern}: {found:?}");
+    }
+}
+
+#[test]
+fn array_patterns_computed_calls_keep_literal_arguments() {
+    for (subject, argument) in [("1", "[1 if true]"), ("2", "[left..., right...]")] {
+        let found = messages(&format!("object A {{ A(); count(xs is @int) is int {{ xs.size(); }} f() is int {{ let left = [1]; let right = [2]; match {subject} {{ case self.count({argument}): 7; else {{ 0; }} }}; }} }} main() is int {{ A().f(); }}"));
+        assert!(found.is_empty(), "{argument}: {found:?}");
+    }
+}
+
+
+/// #1568: diagnostics use the existing equality rules and precise membership errors.
+#[test]
+fn membership_builtin_diagnostics() {
+    for (body, expected) in [
+        ("1 in \"123\"", "`in` does not look into a string; for a part of it, write text.contains(part)"),
+        ("true in 1..5", "A range holds ints, and the value before `in` is bool"),
+        ("1 in 2", "Type int does not support membership testing. Implement `Membership<int>` to use `1 in 2`"),
+        ("true in [1]", "Array element must be bool, got int"),
+        ("1 in [\"key\": 2]", "Cannot compare int and string"),
+        ("1 in true..5", "Range start must be int, got bool"),
+        ("1 in 0..false", "Range end must be int, got bool"),
+    ] {
+        let found = messages(&format!("main() is int {{ let found = {body}; 0; }}"));
+        assert_eq!(found, [expected], "{body}");
+    }
+    assert_eq!(messages("main() is int { let xs = [1]; let b = true in xs; 0; }"),
+        ["Cannot compare bool and int"]);
+    assert_eq!(messages("role R { n() is int; } object Check { Check(); check(r is R, xs is @R) is bool { r in xs; } } main() is int { 0; }"),
+        ["Cannot compare R and R: R is a role"]);
+}
+
+/// #1568: empty arrays and contextual array elements take the value's type.
+#[test]
+fn membership_array_inference() {
+    for body in [
+        "let xs is @int = []; let found is bool = 42 in xs;",
+        "let found is bool = 42 in [];",
+        "let found is bool = 42 in [1, 2];",
+        "let found is bool = Maybe<int>.some(1) in [Maybe.some(1), Maybe.none];",
+        "let in = 3; let found is bool = in in [3];",
+    ] {
+        let found = messages(&format!("main() is int {{ {body} 0; }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}
+
+/// #1568: nominal contracts, exact value types and Set references.
+#[test]
+fn membership_role_diagnostics() {
+    let plain = "object Plain { Plain(); membership(value is int) is bool { true; } }";
+    assert_eq!(messages(&format!("{plain} main() is int {{ let b = 1 in Plain(); 0; }}")),
+        ["Type Plain does not support membership testing. Implement `Membership<int>` to use `1 in Plain()`"]);
+    let decls = "import \"operators\" take Membership; object Domain does Membership<int> { Domain(); membership(value is int) is bool { true; } }";
+    assert_eq!(std_messages(&format!("{decls} main() is int {{ let b = true in Domain(); 0; }}")),
+        ["`in` on Domain takes a value of exactly the type its Membership<int> declares, and true is bool; a value is not converted"]);
+    assert_eq!(std_messages("import \"collections/set\" take Set, KeyedSet; main() is int { let s is Set<int> = KeyedSet(values: [1]); let b = 1 in s; 0; }"),
+        ["A Set<T> reference does not do Membership: write s.membership(1), or hold the set as Membership<int>"]);
+    for body in ["let b is bool = 1 in Domain();", "let d is Membership<int> = Domain(); let b is bool = 1 in d;"] {
+        let found = std_messages(&format!("{decls} main() is int {{ {body} 0; }}"));
+        assert!(found.is_empty(), "{found:?}");
+    }
+}
+
+/// #1568: iteration alone is not membership; role operands are never implicitly wrapped.
+#[test]
+fn membership_requires_an_explicit_exact_contract() {
+    let found = std_messages("import \"collections/iteration\" take Iterating, Cursor; object Walk does Iterating<int> { Walk(); cursor() is Cursor<int> { [1].cursor(); } } main() is int { let b = 1 in Walk(); 0; }");
+    assert_eq!(found, ["Type Walk does not support membership testing. Implement `Membership<int>` to use `1 in Walk()`"]);
+    let decls = "import \"operators\" take Membership; role R { n() is int; } object V does R { V(); n() is int { 1; } } object Domain does Membership<R> { Domain(); membership(value is R) is bool { true; } }";
+    assert_eq!(std_messages(&format!("{decls} main() is int {{ let b = V() in Domain(); 0; }}")),
+        ["`in` on Domain takes a value of exactly the type its Membership<R> declares, and V() is V; a value is not converted"]);
+    let valid = format!("{decls} object Test<T: Membership<int>> {{ has provider is T; Test(:provider); accepts(n is int) is bool {{ n in provider; }} }} main() is int {{ let r is R = V(); let b is bool = r in Domain(); 0; }}");
+    assert!(std_messages(&valid).is_empty());
+}
+
+/// #1568: check and lower the TAP fixture without executing it or any backend.
+#[test]
+fn membership_tap_fixture_checks_and_lowers() {
+    use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader, RootFile};
+    struct FixtureStd;
+    impl ModuleLoader for FixtureStd {
+        fn load(&mut self, path: &str, importer: &str) -> Result<Option<LoadedModule>, String> {
+            if path != "tap" { return Std.load(path, importer); }
+            let source = SourceFile::new("tap.ok", include_str!("../../../../t/support/tap.ok")).unwrap();
+            let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+            Ok(Some(LoadedModule { id: "tap.ok".into(), source, program }))
+        }
+        fn resolve(&mut self, path: &str, importer: &str) -> Result<Option<String>, String> {
+            if path == "tap" { Ok(Some("tap.ok".into())) } else { Std.resolve(path, importer) }
+        }
+    }
+    let fixture = include_str!("../../../../t/op/membership.ok");
+    let source = SourceFile::new("membership.ok", fixture).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    if let Err(result) = lowering::check_linked_files(&[RootFile { program: &program, source: &source }], &mut FixtureStd) {
+        match result {
+            Ok(errors) => panic!("{:?}", errors.iter().map(|error| &error.error.message).collect::<Vec<_>>()),
+            Err(error) => panic!("{error}"),
+        }
+    }
+    let module = lowering::lower_linked(&program, source.name(), &mut FixtureStd).unwrap();
+    okkama_compiler::ir::verify(&module).expect("membership fixture IR verifies");
+    assert_eq!(fixture.matches("t = t.is(").count(), 50, "TAP plan (#1568)");
+}
+
+/// #1568 review: array element context reaches an untyped constructor on the left.
+#[test]
+fn membership_review_left_constructor_context() {
+    let found = messages("main() is int { let xs is @Maybe<int> = [Maybe.none]; let a = xs.contains(Maybe.none); let b is bool = Maybe.none in xs; let c is bool = Maybe.none in [Maybe<int>.none]; 0; }");
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// #1568 review: built-in membership is constant, including nested operators.
+#[test]
+fn membership_review_constants() {
+    let found = messages(r#"
+        const XS = [1, 2];
+        const KEYS = ["one": 1];
+        const LOW = 1;
+        const ARRAY = 2 in XS;
+        const LITERAL = 2 in [1, 2];
+        const EMPTY = 1 in [];
+        const MAP = "one" in KEYS;
+        const RANGE = 2 in LOW..=2;
+        const EXCLUDED = 2 in LOW..2;
+        const NESTED = (2 in XS) in [true];
+        main() is int { if ARRAY && LITERAL && !EMPTY && MAP && RANGE && !EXCLUDED && NESTED { 0; } else { 1; } }
+    "#);
+    assert!(found.is_empty(), "{found:?}");
+    let reversed = messages("const BAD = 2 in 3..1; main() is int { 0; }");
+    assert!(reversed.iter().any(|s| s.contains("Range start must be less than or equal to range end")), "{reversed:?}");
+    let action = messages("object Probe { Probe(); value() is int { 1; } } const BAD = 1 in [Probe().value()]; main() is int { 0; }");
+    assert!(action.iter().any(|s| s.contains("calls an action or a constructor")), "{action:?}");
+    let custom = std_messages("import \"operators\" take Membership; object Domain does Membership<int> { Domain(); membership(value is int) is bool { true; } } const BAD = 1 in Domain(); main() is int { 0; }");
+    assert!(custom.iter().any(|s| s.contains("cannot be computed by the compiler")), "{custom:?}");
+}
+
+#[test]
+fn membership_review_panic_left() {
+    for collection in ["0..10", "[1]", "[1: true]", "0", "\"text\""] {
+        let found = messages(&format!("main() is int {{ let found = (panic \"stop\") in {collection}; 0; }}"));
+        assert!(found.is_empty(), "{collection}: {found:?}");
+    }
+}
+
+#[test]
+fn membership_review_panic_right() {
+    let found = messages("main() is int { let found = 1 in (panic \"stop\"); 0; }");
+    assert!(found.is_empty(), "{found:?}");
 }

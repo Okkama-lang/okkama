@@ -167,12 +167,15 @@ first case with a matching pattern runs. There is no fall-through and no
 `break`; a branch is a block, and its last value is the value of the `match`.
 `else` takes whatever no case matched.
 
-Patterns have three forms:
+Patterns have five forms:
 
 - **A value.** `case Priority.low, Priority.normal`, `case 404`, `case "GET"`.
   The subject is compared with `==`, so the rules of equality apply: the value
-  must be of the subject's category, and `case 1..5` against an `int` is
-  rejected rather than read as a range test (Chapter 9).
+  must be of the subject's category.
+- **An interval.** Over an `int`, a `char` or a `byte`, `case 200..300`,
+  `case 'a'..='z'` or `case ..0` tests that the subject lies between constant
+  bounds, at the top level or in a payload field: `case Response.status(200..300)`
+  (issue #1603, Section 9.4).
 - **A variant pattern.** `case Stage.shipped(carrier, tracking)` tests the
   case and binds each field to a name, or ignores it with `_`. A field may
   hold a variant pattern of its own, within the parser nesting and coverage-analysis complexity limits:
@@ -188,6 +191,24 @@ Patterns have three forms:
   enum: `case Expr.add(Expr.num(0), x)`, `case Token.word("let")`,
   `case Expr.bin(Op.add, l, r)`. It matches when the field equals it by the
   same `==` a value pattern uses.
+- **An array pattern** (#1601, Section 9.4). Array payloads accept
+  `case Event.command(["run", file])`; conversely, array items may be variants:
+  `case [Token.identifier(name), Token.assign, Token.number(value)]`. Each
+  nested array checks its length before reading items; names bind only in the
+  successful case, including its guard.
+
+Inside a pattern, a case may be written **by its place** (since 0.12, #1607):
+`.name` is the case `name` of the enum that place expects, the subject's at
+the top and a field's type inside a variant pattern, with the enum's type
+arguments filled in. `case .north`, `case .received(.cash(amount))` and, for
+a `Maybe<Maybe<int>>`, `case .some(.some(n))` mean exactly `case
+Direction.north`, `case Event.received(Payment.cash(amount))` and `case
+Maybe.some(Maybe.some(n))`; the two spellings mix in one `match`, even in one
+pattern. Nothing else is searched: a name the expected enum lacks is an error
+(`Direction has no case "up"; its cases: .north, .south`), and so is a place
+that expects no enum (`Case `.north` needs an enum at this place, and the
+value here is int`). The shorthand belongs to patterns: a guard, a branch and
+every other expression still write `Direction.north`.
 
 A case may end with a **guard**, `if` and a `bool` (since 0.7.9, #1242):
 

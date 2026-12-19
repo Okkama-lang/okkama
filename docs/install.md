@@ -1,7 +1,7 @@
 # Installing Okkama
 
-Prebuilt packages for **macOS 12 Monterey or newer (Apple Silicon and Intel; since 0.7.10)** and **Linux x86_64**
-are on the [Releases](https://github.com/Okkama-lang/okkama/releases) page:
+Prebuilt packages for **macOS 12 Monterey or newer (Apple Silicon and Intel; since 0.7.10)** and **Linux x86_64 and
+arm64** are on the [Releases](https://github.com/Okkama-lang/okkama/releases) page:
 tagged versions and dated nightly pre-releases built from `develop`
 (`okkama-nightly-YYYY-MM-DD`). Each package
 contains `okkama`, `sparrow`, `blade`, the standard library and host
@@ -12,8 +12,11 @@ cryptography built into Sparrow.
 | macOS, Apple Silicon | `okkama-<version>-macos-aarch64.pkg` | `okkama-<version>-macos-aarch64.tar.gz` |
 | macOS, Intel | `okkama-<version>-macos-x86_64.pkg` | `okkama-<version>-macos-x86_64.tar.gz` |
 | Linux x86_64 (glibc 2.17+) | `okkama-<version>-linux-x86_64.deb`, `okkama-<version>-linux-x86_64.rpm` | `okkama-<version>-linux-x86_64.tar.gz` |
+| Linux arm64 (glibc 2.17+; after 0.10) | `okkama-<version>-linux-aarch64.deb`, `okkama-<version>-linux-aarch64.rpm` | `okkama-<version>-linux-aarch64.tar.gz` |
 
-Replace `<version>` with the downloaded release version in the command templates below.
+Replace `<version>` with the downloaded release version in the command templates below, and `x86_64` with `aarch64` on
+Linux arm64 (`uname -m` prints `aarch64` there). Linux containers and virtual machines on a Mac with Apple silicon are
+arm64.
 
 ```sh
 # Debian / Ubuntu
@@ -33,7 +36,7 @@ The macOS packages are not signed yet:
 open the `.pkg` with right-click → *Open*, and for an archive downloaded in a
 browser run `xattr -dr com.apple.quarantine okkama-*` once.
 
-**From source** requires Rust 1.97+, Cargo, Git, Make, Bash, `rsync`, and a
+**From source** requires Rust 1.100+, Cargo, Git, Make, Bash, `rsync`, and a
 C/C++ build toolchain. On macOS 12.0+, install Xcode Command Line Tools.
 On Linux, install your distribution's compiler/linker tools; if aws-lc selects
 its CMake backend, CMake is needed too. From a terminal:
@@ -76,11 +79,11 @@ the installed locations.
 
 ```text
 $ okkama --version
-okkama 0.10.0
+okkama 0.12.0
 commit    af2b86d2f728ba2003fc9df2fa73c4887fa99f4c
 tree      clean
 profile   release
-rustc     1.97.1 (LLVM 22.1.6)
+rustc     1.100.1 (LLVM 23.1.5)
 platform  linux-x86_64
 std       /usr/lib/okkama/std
           506 files, sha256 4c1f09d2e7ab3381

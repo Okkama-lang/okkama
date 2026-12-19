@@ -70,6 +70,8 @@ pub mod primitives;
 pub mod program;
 pub mod runtime;
 mod scalar;
+#[cfg(not(target_family = "wasm"))]
+mod stack_shift;
 mod texts;
 mod pointer_free;
 pub mod tasks;
@@ -502,6 +504,9 @@ pub fn run_executable(
     limits: budget::Limits,
     options: ExecutionOptions,
 ) -> Result<Execution, ExecutionError> {
+    // A malformed switch is a program that does not load, as `SPARROW_CORE_CODE_SHIFT` is below.
+    #[cfg(not(target_family = "wasm"))]
+    stack_shift::requested().map_err(|error| ExecutionError::Load(Error(error)))?;
     on_vm_thread(move || {
         let program = match decode_runtime(&bytes) {
             Ok(program) => program,
@@ -1026,6 +1031,7 @@ pub fn serve_worker_limited(bytes: Vec<u8>, worker_command: Vec<std::ffi::OsStri
 /// Run `body` on a VM thread with a stack of `STACK_BYTES` (R2); with the host, inside a host session.
 #[cfg(not(target_family = "wasm"))]
 fn on_vm_thread<T: Send + 'static>(body: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
+    let shift = stack_shift::requested().map_err(Error)?;
     std::thread::Builder::new()
         .name("sparrow-core".into())
         .stack_size(STACK_BYTES as usize)
@@ -1035,7 +1041,10 @@ fn on_vm_thread<T: Send + 'static>(body: impl FnOnce() -> Result<T, Error> + Sen
             let _host = okkama_runtime_core::host::enter(
                 okkama_runtime_core::host::Context::process().without("SPARROW_INTERNAL_WORKER").without("SPARROW_INTERNAL_WORKER_POOL"),
             );
-            body()
+            match shift {
+                Some(shift) => stack_shift::run(shift, body),
+                None => body(),
+            }
         })
         .map_err(|e| Error(format!("VM thread: {e}")))?
         .join()
@@ -1193,7 +1202,7 @@ mod feature_tests {
     #[test]
     fn a_runtime_interprets_without_the_jit_or_when_chosen() {
         let program = okkama_sparrow::assemble(
-            "sparrow 20\nmodule \"m\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 3\n 1: ret r0\n}\nentry f0\n",
+            "sparrow 21\nmodule \"m\" \"1.0.0\"\ntype t0 int\nfunction f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 3\n 1: ret r0\n}\nentry f0\n",
         )
         .unwrap();
         let mut runtime = Box::new(crate::runtime::Runtime::new(crate::program::Loaded::verified(program).unwrap()).unwrap());

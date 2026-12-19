@@ -1,6 +1,7 @@
 //! Операторы: `let`, связывание полей и rebind, `return`, `confirm`,
 //! `throw`, `next`/`last`, `defer`, постфиксное условие.
 
+use super::expected::{Expected, ExpectedTy};
 use super::{Checker, Kind};
 use crate::analysis::thir::{Callee, Coercion, Constant, Expr, ExprKind, Fallback, LocalId, Stmt, StmtKind};
 use crate::analysis::ty::Ty;
@@ -57,15 +58,20 @@ impl Checker<'_, '_> {
         &mut self,
         stmt: &ast::Stmt,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> (Stmt, Flow) {
         let span = stmt.span;
         let (kind, flow) = match &stmt.kind {
-            ast::StmtKind::Let { name, ty, value, once } => self.let_stmt(name, ty.as_ref(), value, *once),
+            ast::StmtKind::Let { name, ty, value, once, exit } => {
+                self.let_stmt(name, ty.as_ref(), value, *once, exit.as_deref())
+            }
             ast::StmtKind::Expr {
                 expr,
                 condition: None,
             } => {
+                if !want {
+                    self.unused_match(expr);
+                }
                 let value = self.expr(expr, want, expected);
                 let flow = Flow::of(&value);
                 (StmtKind::Expr(value), flow)
@@ -74,7 +80,8 @@ impl Checker<'_, '_> {
                 expr,
                 condition: Some(condition),
             } => self.guarded(condition, "Postfix if condition", span, |checker| {
-                let value = checker.expr(expr, false, None);
+                checker.unused_match(expr);
+                let value = checker.expr(expr, false, Expected::Free);
                 let flow = Flow::of(&value);
                 (StmtKind::Expr(value), flow)
             }),
@@ -113,8 +120,34 @@ impl Checker<'_, '_> {
                 is_async,
                 source,
                 bindings,
+                guard,
                 body,
             } => {
+                // #1576: `for s -> x if c { body }` is `for s -> x { if c { body } }`: the guard is the
+                // condition of an `if` around the body, so its type, the captures of a regex it matches
+                // and `next`/`last` inside the body follow the rules of `if`.
+                let guarded;
+                let body = match guard {
+                    Some(guard) => {
+                        self.for_guard = Some(guard.span);
+                        let span = guard.span.to(body.span);
+                        guarded = ast::Block {
+                            stmts: vec![ast::Stmt {
+                                kind: ast::StmtKind::If(ast::IfStmt {
+                                    binding: None,
+                                    condition: guard.clone(),
+                                    then_block: body.clone(),
+                                    else_branch: None,
+                                    span,
+                                }),
+                                span,
+                            }],
+                            span,
+                        };
+                        &guarded
+                    }
+                    None => body,
+                };
                 if *is_async {
                     self.for_await_stmt(source, bindings, body, span)
                 } else {
@@ -137,7 +170,7 @@ impl Checker<'_, '_> {
             }
             ast::StmtKind::Defer { value } => {
                 self.deferred += 1;
-                let value = self.expr(value, false, None);
+                let value = self.expr(value, false, Expected::Free);
                 self.deferred -= 1;
                 (StmtKind::Defer(value), Flow::unit())
             }
@@ -181,14 +214,29 @@ impl Checker<'_, '_> {
         ty: Option<&ast::TypeExpr>,
         value: &ast::Expr,
         once: bool,
+        exit: Option<&ast::Stmt>,
     ) -> (StmtKind, Flow) {
         // Locals declared from here on belong to the value itself (#491).
         let mark = self.locals.len();
         let declared = ty.map(|ty| self.resolve_type(ty));
         // `let xs = values...;` — новый массив из распаковки (§11.8.1).
-        let checked = match &strip_grouping(value).kind {
-            ast::ExprKind::Unpack { operand, .. } => self.unpacked(operand, value.span),
-            _ => self.value(value, declared.as_ref()),
+        let checked = match (&strip_grouping(value).kind, exit) {
+            // #1605: an index or key read, or a Maybe, whose miss takes the exit; the name exists after it.
+            (ast::ExprKind::Index { object, index, fallback: None }, Some(exit)) => self.index(
+                object,
+                index,
+                Some(super::variants::Fallback::Exit(exit)),
+                Expected::required(declared.as_ref()),
+                value.span,
+            ),
+            (_, Some(exit)) => self.optional_fallback(
+                value,
+                super::variants::Fallback::Exit(exit),
+                Expected::required(declared.as_ref()),
+                value.span,
+            ),
+            (ast::ExprKind::Unpack { operand, .. }, None) => self.unpacked(operand, value.span),
+            _ => self.value(value, Expected::required(declared.as_ref())),
         };
         let checked = match &declared {
             // #790: a typed `let` is not a handoff: the local keeps `Future<^C>` and its obligation.
@@ -208,7 +256,9 @@ impl Checker<'_, '_> {
                 match coerced {
                     Ok(value) => value,
                     Err(checked) => {
-                        if !actual.is_error() && !declared.is_error() {
+                        if let Some((hint, mended)) = self.text_wanted(value.span, declared) {
+                            self.error_fixed(value.span, format!("{message}. {hint}"), value.span, mended);
+                        } else if !actual.is_error() && !declared.is_error() {
                             self.error(value.span, message);
                         }
                         Self::poisoned_call(value.span, vec![*checked])
@@ -262,7 +312,7 @@ impl Checker<'_, '_> {
         let ty = self.field_type(field);
         let checked = match &strip_grouping(value).kind {
             ast::ExprKind::Unpack { operand, .. } => self.unpacked(operand, value.span),
-            _ => self.value(value, Some(&ty)),
+            _ => self.value(value, Expected::Required(&ty)),
         };
         let object = self.object.expect("field binds belong to an object");
         let name = self.reg.objects[object.0].fields[field].name.clone();
@@ -300,7 +350,7 @@ impl Checker<'_, '_> {
                 _ => format!("Undefined variable \"{}\"", name.text),
             };
             self.error(name.span, message);
-            let _ = self.value(value, None);
+            let _ = self.value(value, Expected::Free);
             return (StmtKind::Expr(Self::poisoned(name.span)), Flow::unit());
         };
         // A captured binding is the anonymous action's snapshot of an outer
@@ -313,7 +363,7 @@ impl Checker<'_, '_> {
                 name.text
             );
             self.error(name.span, message);
-            let _ = self.value(value, None);
+            let _ = self.value(value, Expected::Free);
             return (StmtKind::Expr(Self::poisoned(name.span)), Flow::unit());
         }
         let current = self.locals[local.0].ty.taken();
@@ -332,10 +382,10 @@ impl Checker<'_, '_> {
                 )
             };
             self.error(name.span, message);
-            let _ = self.value(value, None);
+            let _ = self.value(value, Expected::Free);
             return (StmtKind::Expr(Self::poisoned(name.span)), Flow::unit());
         }
-        let checked = self.value(value, Some(&current));
+        let checked = self.value(value, Expected::Required(&current));
         let diverges = checked.diverges;
         // A rebind only takes a successor of the bound object itself (#592,
         // owner's ruling on #984): `p = p.move()`, `p = await p.next()`. A
@@ -433,14 +483,14 @@ impl Checker<'_, '_> {
             } => {
                 if self.kind != Kind::Ctor {
                     self.error(*receiver, "Fields can be bound only in constructors");
-                    let _ = self.value(value, None);
+                    let _ = self.value(value, Expected::Free);
                     (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
                 } else {
                     match self.own_field(&name.text) {
                         Some(field) => self.bind_field(field, value, false),
                         None => {
                             self.no_field(name);
-                            let _ = self.value(value, None);
+                            let _ = self.value(value, Expected::Free);
                             (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
                         }
                     }
@@ -467,7 +517,7 @@ impl Checker<'_, '_> {
                         if allowed && found.is_none() {
                             self.no_field(name);
                         }
-                        let _ = self.value(value, None);
+                        let _ = self.value(value, Expected::Free);
                         (StmtKind::Expr(Self::poisoned(span)), Flow::unit())
                     }
                 }
@@ -484,9 +534,11 @@ impl Checker<'_, '_> {
         span: Span,
         then: impl FnOnce(&mut Self) -> (StmtKind, Flow),
     ) -> (StmtKind, Flow) {
-        let check = self.value(condition, Some(&Ty::Bool));
-        self.expect(&check, &Ty::Bool, condition.span, what);
+        let (check, bound) = self.condition(condition, what);
+        self.push_scope();
+        self.bind_groups(bound);
         let (kind, flow) = then(self);
+        self.pop_scope();
         let flow = match literal_condition(condition) {
             Some(true) => Flow {
                 ty: None,
@@ -510,7 +562,7 @@ impl Checker<'_, '_> {
         if self.deferred > 0 {
             self.error(span, "`return` cannot leave the action from a `defer`; the deferred code runs as its block ends");
             if let Some(expr) = value {
-                let _ = self.value(expr, None);
+                let _ = self.value(expr, Expected::Free);
             }
             // No `Return` reaches later passes (a return that runs the defers would run this one again); the
             // refused statement still diverges, so a value position reports nothing more.
@@ -547,13 +599,13 @@ impl Checker<'_, '_> {
         let result = self.result.clone();
         let checked = match (value, &result) {
             (Some(expr), Some(ty)) => {
-                let checked = self.value(expr, Some(ty));
+                let checked = self.value(expr, Expected::Required(ty));
                 Some(self.coerce(checked, ty, expr.span, "Return value"))
             }
             (None, None) => None,
             (Some(expr), None) => {
                 self.error(expr.span, "A void action cannot return a value");
-                let _ = self.expr(expr, false, None);
+                let _ = self.expr(expr, false, Expected::Free);
                 None
             }
             (None, Some(ty)) => {
@@ -570,12 +622,12 @@ impl Checker<'_, '_> {
         condition: &ast::Expr,
         fallback: Option<&ast::ConfirmFallback>,
     ) -> (StmtKind, Flow) {
-        let check = self.value(condition, Some(&Ty::Bool));
-        self.expect(&check, &Ty::Bool, condition.span, "Confirm condition");
+        let (check, bound) = self.condition(condition, "Confirm condition");
         let fallback = fallback.map(|fallback| match fallback {
             ast::ConfirmFallback::Panic { value, .. } => Fallback::Panic(self.panic_message(value)),
             ast::ConfirmFallback::Throw { value, .. } => Fallback::Throw(self.thrown(value)),
         });
+        self.bind_groups(bound);
         let flow = if check.diverges {
             Flow::diverged()
         } else {
@@ -603,7 +655,7 @@ impl Checker<'_, '_> {
     }
 
     pub(super) fn panic_message(&mut self, value: &ast::Expr) -> Expr {
-        let message = self.value(value, Some(&Ty::Str));
+        let message = self.value(value, Expected::Required(&Ty::Str));
         self.expect(&message, &Ty::Str, value.span, "Panic message");
         message
     }
@@ -629,7 +681,7 @@ impl Checker<'_, '_> {
     }
 
     pub(super) fn thrown(&mut self, value: &ast::Expr) -> Expr {
-        let error = self.value(value, None);
+        let error = self.value(value, Expected::Free);
         let ty = Self::ty_of(&error);
         if !error.diverges && !ty.is_error() && !self.throwable(&ty) {
             let message = format!(
@@ -689,7 +741,7 @@ impl Checker<'_, '_> {
     /// to an enclosing loop.
     fn refused_jump(&mut self, condition: Option<&ast::Expr>, span: Span) -> (StmtKind, Flow) {
         if let Some(condition) = condition {
-            let _ = self.value(condition, None);
+            let _ = self.value(condition, Expected::Free);
         }
         let mut refused = Self::typed(ExprKind::Unreachable, Ty::Error, span);
         refused.diverges = true;
@@ -719,24 +771,24 @@ impl Checker<'_, '_> {
     ) -> (StmtKind, Flow) {
         if let Some(refused) = self.leaves_defer(condition, span, "last") {
             if let Some(expr) = value {
-                let _ = self.expr(expr, false, None);
+                let _ = self.expr(expr, false, Expected::Free);
             }
             return refused;
         }
         let frame = self.innermost_loop(span, "last");
         if frame.is_none() {
             if let Some(expr) = value {
-                let _ = self.expr(expr, false, None);
+                let _ = self.expr(expr, false, Expected::Free);
             }
             return self.refused_jump(condition, span);
         }
         let leave = |checker: &mut Self| {
             let want = frame.is_some_and(|frame| checker.loops[frame].want);
-            let target = frame.and_then(|frame| checker.loops[frame].expected.clone());
+            let target = frame.map_or(ExpectedTy::Free, |frame| checker.loops[frame].expected.clone());
             let checked = value.map(|expr| {
                 let checked = checker.expr(expr, want, target.as_ref());
                 let checked = match (&target, want) {
-                    (Some(target), true) if checked.ty.is_some() && !checked.diverges => {
+                    (ExpectedTy::Required(target), true) if checked.ty.is_some() && !checked.diverges => {
                         checker.coerce(checked, target, expr.span, "Loop value")
                     }
                     _ => checked,
@@ -778,8 +830,11 @@ impl Checker<'_, '_> {
         &mut self,
         stmt: &ast::IfStmt,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> Expr {
+        if let Some(name) = &stmt.binding {
+            return self.if_let(stmt, name, want, expected);
+        }
         let else_part = match &stmt.else_branch {
             None => None,
             Some(ast::ElseBranch::Block(block)) => Some(ElsePart::Block(block)),
@@ -799,7 +854,7 @@ impl Checker<'_, '_> {
         &mut self,
         part: ElsePart<'_>,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> Expr {
         match part {
             ElsePart::Block(block) => self.block(block, want, expected),

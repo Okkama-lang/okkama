@@ -25,6 +25,10 @@ pub enum StmtKind {
         ty: Option<TypeExpr>,
         value: Expr,
         once: bool,
+        /// `let x = source else return v;` (#1605): the `return`, `next` or
+        /// `last` that runs when the source, a `Maybe` or an index or key
+        /// read, has no value. `value` is then the source alone.
+        exit: Option<Box<Stmt>>,
     },
     /// `defer expr;`
     Defer { value: Expr },
@@ -58,11 +62,13 @@ pub enum StmtKind {
     If(IfStmt),
     /// `match` in statement position.
     Match(MatchBody),
-    /// `for source -> a, b { }`
+    /// `for source -> a, b { }`, or `for source -> a if guard { }` (#1576): the body runs only for the
+    /// elements the guard admits, as if it were `if guard { … }`.
     For {
         is_async: bool,
         source: Expr,
         bindings: Vec<ForBinding>,
+        guard: Option<Expr>,
         body: Block,
     },
     /// `next;` or `next if cond;`
@@ -107,6 +113,9 @@ pub enum ConfirmFallback {
 /// `if cond { } else if ... else { }` in statement position.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IfStmt {
+    /// `if let name = source { … }` (#1604): `condition` is the source, a
+    /// `Maybe<T>`; the block runs on `some` with the payload bound to `name`.
+    pub binding: Option<Name>,
     pub condition: Expr,
     pub then_block: Block,
     pub else_branch: Option<ElseBranch>,

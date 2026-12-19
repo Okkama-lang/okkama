@@ -34,6 +34,8 @@ pub struct Finding {
     pub message: String,
     /// Exactly what the command prints for it, ending with a newline.
     pub text: String,
+    /// The text to put in `file` that makes it go away, as the message shows it (#1546); an editor applies it (#1563).
+    pub fix: Option<crate::diagnostics::Fix>,
 }
 
 impl Finding {
@@ -47,6 +49,7 @@ impl Finding {
             severity,
             kind: kind.to_string(),
             message: message.to_string(),
+            fix: None,
         }
     }
 
@@ -59,6 +62,7 @@ impl Finding {
             kind: String::new(),
             message: text.trim_end().to_string(),
             text,
+            fix: None,
         }
     }
 
@@ -71,12 +75,14 @@ impl Finding {
         } else {
             "semantic error"
         };
-        Self::at(found.source.as_ref().unwrap_or(root), found.error.span, Severity::Error, kind, &found.error.message)
+        let at = Self::at(found.source.as_ref().unwrap_or(root), found.error.span, Severity::Error, kind, &found.error.message);
+        Self { fix: found.error.fix.clone(), ..at }
     }
 
     /// A warning of the analysis, in its file or in `root`.
     pub fn warning(found: &CheckError, root: &SourceFile) -> Self {
-        Self::at(found.source.as_ref().unwrap_or(root), found.error.span, Severity::Warning, "warning", &found.error.message)
+        let at = Self::at(found.source.as_ref().unwrap_or(root), found.error.span, Severity::Warning, "warning", &found.error.message);
+        Self { fix: found.error.fix.clone(), ..at }
     }
 
     /// A failed lowering: what the program cannot be lowered for, in its file.
@@ -115,6 +121,7 @@ impl Report {
                 kind: format!("{} error", found.kind.as_str()),
                 message: found.message.clone(),
                 text: found.render(source),
+                fix: found.fix.clone(),
             })
             .collect();
         Self { findings, text: render_all(diagnostics, source) }
@@ -279,6 +286,7 @@ pub fn require_entry(module: &ir::Module, root: &SourceFile) -> Result<(), Repor
         kind: "semantic error".to_string(),
         message: message.to_string(),
         text: format!("{}: semantic error: {message}\n", root.name()),
+        fix: None,
     }]))
 }
 

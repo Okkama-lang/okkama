@@ -1,0 +1,60 @@
+module raster;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+
+object Raster {
+    has pixels is @@int;
+    has trace is Atomic<string>;
+    Raster(:pixels,:trace);
+    row(index is int) is @int {
+        trace.replace(trace.value() + "r" + index.string() + ";");
+        pixels[index] else [];
+    }
+    column(index is int) is int {
+        trace.replace(trace.value() + "c" + index.string() + ";");
+        index;
+    }
+    border(index is int) is @int {
+        self.row(index)[self.column(0),self.column(2)] else [];
+    }
+    positive(rows is @@int) is @@int {
+        rows.map($.filter($ > 0));
+    }
+    shape(rows is @@int) is string {
+        match rows {
+            case [[a,b], [c]] if a + b > c: "wide";
+            case [[], rest...]: "empty-first";
+            else { "other"; }
+        };
+    }
+}
+main() is int {
+    let out = Stdout();
+    let trace = Atomic("");
+    let matrix is @@int = [[1,0,3],[4],[],[-1,2,5]];
+    let image = Raster(pixels:matrix,:trace);
+    out.writeln(image.border(0)[+] else 0);
+    out.writeln(trace.value());
+    trace.replace("");
+    out.writeln(image.border(1).size());
+    out.writeln(trace.value());
+    trace.replace("");
+    // Receiver precedes selectors; the first miss skips the second selector.
+    let missed = image.row(2)[image.column(0),image.column(2)] else [9];
+    out.writeln(missed[0]);
+    out.writeln(trace.value());
+    let positive = image.positive(matrix);
+    out.writeln(positive[0][+] else 0);
+    out.writeln(positive[#][+] else 0);
+    out.writeln(positive[2].size());
+    out.writeln(positive.map($.size())[+] else 0);
+    out.writeln(image.shape([[3,4],[2]]));
+    out.writeln(image.shape([[],[2,3]]));
+    out.writeln(image.shape([[1,1],[2]]));
+    out.writeln(matrix[3,0][0][#]);
+    out.writeln(matrix[0][#]);
+    out.writeln(matrix[1][#]);
+    out.writeln(positive[3][<]);
+    out.writeln(positive[3][0,#][+] else 0);
+    0;
+}

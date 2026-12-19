@@ -1,0 +1,25 @@
+module app v1.0.0;
+import "io/stdout" take Stdout;
+object Probe {
+    Probe();
+    guard(label is string, keep is bool) is bool { Stdout().write(label); keep; }
+    value(label is string, value is int) is int { Stdout().write(label); value; }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Probe();
+    let xs = [p.value("a", 1) if p.guard("A", true), p.value("x", 99) if p.guard("X", false), p.value("b", 3)..=p.value("c", 4) if p.guard("B", true), p.value("z", 9) if p.guard("Z", false)];
+    out.writeln(":", xs.size(), ":", xs.first(), ":", xs.last());
+    let map = [p.value("k", 2): p.value("v", 20) if p.guard("M", true), p.value("!", 3): p.value("!", 30) if p.guard("N", false), p.value("j", 1): p.value("w", 10) if p.guard("O", true)];
+    out.writeln(":", map.size(), ":", map[1], ":", map[2]);
+    out.writeln(["s" if false].size(), ":", [1: "v" if false].size(), ":", [7 if true].size());
+    out.writeln([p.value("!", 1)..=p.value("!", 3) if false].size());
+    out.writeln([qw/a b/... if true, "c" if false].join("|"));
+    let key = 1;
+    out.writeln([key: 2 if true, key: 3 if false].size());
+    let line = "key=value";
+    let captures = [found_key: value if line =~ m/^(?<found_key>\w+)=(?<value>.*)$/];
+    out.writeln(captures["key"]);
+    0;
+}

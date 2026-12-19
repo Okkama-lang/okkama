@@ -37,6 +37,7 @@ pub fn build(registry: &Registry<'_>, bodies: &[Body], files: &[SourceFile], roo
         message: format!("unresolved documentation link [{}]", warning.name),
         code: Some("unresolved-doc-link".to_string()),
         unnecessary: false,
+        fix: None,
     }).collect();
     diagnostics.extend(super::lint::missing_docs(&files[root], &docs.modules[root], loader));
     diagnostics.extend(super::lint::doc_notes(&files[root], &docs.modules[root]));
@@ -498,6 +499,37 @@ impl<'r, 'a> Builder<'r, 'a> {
                     })
                     .collect();
                 self.members.insert(format!("static:{name}"), cases);
+                // #1611: the payload fields of each case, their types written with the enum's parameters, and those
+                // parameters, so a nested `(.` completes the cases of the field's enum.
+                let info = info.clone();
+                let params = info
+                    .params
+                    .iter()
+                    .map(|param| self.ty(&Ty::Param(*param)))
+                    .map(|param| Completion {
+                        label: param.clone(),
+                        kind: CompletionKind::Enum,
+                        detail: String::new(),
+                        documentation: String::new(),
+                        insert: param,
+                        snippet: false,
+                    })
+                    .collect();
+                self.members.insert(format!("params:{name}"), params);
+                for (case, payload) in info.cases.iter().zip(&info.payloads) {
+                    let fields = payload
+                        .iter()
+                        .map(|(field, ty)| Completion {
+                            label: field.clone(),
+                            kind: CompletionKind::Field,
+                            detail: self.ty(ty),
+                            documentation: String::new(),
+                            insert: field.clone(),
+                            snippet: false,
+                        })
+                        .collect();
+                    self.members.insert(format!("payload:{name}.{case}"), fields);
+                }
             }
         }
         for (alias, namespace) in &module.namespaces {
@@ -581,7 +613,8 @@ impl<'r, 'a> Builder<'r, 'a> {
             scope.object = Some(key);
         }
         for (index, local) in body.locals.iter().enumerate() {
-            if local.span.is_empty() || !self.names_at(local.span, &local.name) {
+            // #1570: `$` has uses, but no source declaration or completion name.
+            if local.name == "$" || local.span.is_empty() || !self.names_at(local.span, &local.name) {
                 continue;
             }
             scope
@@ -603,7 +636,10 @@ impl<'r, 'a> Builder<'r, 'a> {
     fn local_hover(&self, body: &Body, index: usize) -> String {
         let local = &body.locals[index];
         let parameter = body.params.contains(&thir::LocalId(index));
-        let signature = if parameter {
+        let signature = if local.name == "$" {
+            // #1570: the element has a source span, but no variable declaration.
+            format!("$ is {}", self.ty(&local.ty))
+        } else if parameter {
             format!("{} is {}", local.name, self.ty(&local.ty))
         } else {
             format!("let {} is {}", local.name, self.ty(&local.ty))
@@ -729,7 +765,9 @@ impl<'r, 'a> Builder<'r, 'a> {
                     let hover = self.local_hover(body, local.0);
                     // A capture local has no span of its own: it is the outer
                     // local, so references and rename reach into the closure.
-                    let declared = if decl.span.is_empty() {
+                    let declared = if decl.name == "$" {
+                        None // #1570: never invent a declaration at a placeholder use.
+                    } else if decl.span.is_empty() {
                         self.captures.last().and_then(|captured| captured.get(&local.0).copied())
                     } else {
                         Some(decl.span)
@@ -759,6 +797,7 @@ impl<'r, 'a> Builder<'r, 'a> {
             | ExprKind::Cast { value, .. }
             | ExprKind::Panic(value)
             | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
             | ExprKind::Await(value)
             | ExprKind::Spawn(value) => self.expr(value, body, object),
             ExprKind::RatNew {
@@ -782,8 +821,8 @@ impl<'r, 'a> Builder<'r, 'a> {
             ExprKind::Match(found) => {
                 self.expr(&found.subject, body, object);
                 for arm in &found.arms {
-                    for pattern in arm.values() {
-                        self.expr(pattern, body, object);
+                    for pat in &arm.pats {
+                        self.pattern(pat, body, object);
                     }
                     // The guard's binding `let`s repeat the body's: only its condition.
                     if let Some(condition) = arm.condition() {
@@ -815,20 +854,13 @@ impl<'r, 'a> Builder<'r, 'a> {
                 self.exprs(args, body, object);
             }
             ExprKind::Array(parts) => {
-                for part in parts {
-                    match part {
-                        thir::ArrayPart::Value(value) => self.expr(value, body, object),
-                        thir::ArrayPart::Range { start, end, .. } => {
-                            self.expr(start, body, object);
-                            self.expr(end, body, object);
-                        }
-                    }
+                for part in parts.iter().flat_map(thir::ArrayPart::exprs) {
+                    self.expr(part, body, object);
                 }
             }
-            ExprKind::Map(pairs) => {
-                for (key, value) in pairs {
-                    self.expr(key, body, object);
-                    self.expr(value, body, object);
+            ExprKind::Map(entries) => {
+                for part in entries.iter().flat_map(thir::MapEntry::exprs) {
+                    self.expr(part, body, object);
                 }
             }
             ExprKind::Range { start, end, .. } => {
@@ -915,6 +947,20 @@ impl<'r, 'a> Builder<'r, 'a> {
     }
 
     fn callee(&mut self, callee: &Callee, span: Span, body: &Body, object: Option<ObjectId>) {
+        // #1586: synthetic calls have no written member token; `uses` navigates to the selected action.
+        if let thir::BodyOwner::Method { object: owner, method } = body.owner
+            && let Some(decl) = self.registry.objects[owner.0].methods[method].decl
+            && decl.delegate.is_some() && span == decl.body.span
+        {
+            let target = match callee {
+                Callee::Method { object, method, .. } => Some(self.method_info(*object, *method)),
+                Callee::Role { role, slot, .. } => Some(self.role_method_info(*role, *slot)),
+                _ => None,
+            };
+            if let Some((hover, definition)) = target {
+                self.push_typed(Span { start: span.start, end: span.start + 4 }, hover, definition, None);
+            }
+        }
         match callee {
             Callee::Method {
                 receiver,
@@ -1117,6 +1163,30 @@ impl<'r, 'a> Builder<'r, 'a> {
             ast::Item::Enum(decl) if decl.name.text == info.name => Some(decl),
             _ => None,
         })
+    }
+
+    /// A pattern's cases (#1607): `Enum.case(…)` and `.case(…)` lead to the case, at any depth; values are
+    /// ordinary expressions.
+    fn pattern(&mut self, pat: &thir::Pat, body: &Body, object: Option<ObjectId>) {
+        match &pat.kind {
+            thir::PatKind::Value(value) => self.expr(value, body, object),
+            thir::PatKind::Interval { lo, hi, .. } => {
+                for bound in [lo, hi].into_iter().flatten() {
+                    self.expr(bound, body, object);
+                }
+            }
+            thir::PatKind::Case { id, case, fields, .. } => {
+                // The case name ends the pattern's head, before its payload patterns.
+                let text = self.text().get(pat.span.range()).unwrap_or("");
+                let head = text.find('(').map_or(text, |at| &text[..at]).trim_end();
+                self.enum_case(Span::new(pat.span.start, pat.span.start + head.len() as u32), id.0, *case);
+                for field in fields {
+                    self.pattern(field, body, object);
+                }
+            }
+            thir::PatKind::Array { fields, .. } => { for field in fields { self.pattern(field, body, object); } }
+            thir::PatKind::Wild | thir::PatKind::Bind(_) | thir::PatKind::Error => {}
+        }
     }
 
     fn enum_case(&mut self, span: Span, id: usize, case: usize) {

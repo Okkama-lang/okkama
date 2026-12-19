@@ -6,6 +6,7 @@
 use super::{Node, Value};
 use crate::source::Span;
 use crate::syntax::ast::*;
+use crate::syntax::regex::RegexLiteral;
 use crate::syntax::token::{IntLiteral, StrLiteral, StringForm};
 
 /// The printer description of a whole program.
@@ -196,13 +197,19 @@ fn test_node(decl: &TestDecl) -> Node {
 }
 
 fn action_node(decl: &ActionDecl) -> Node {
-    Node::new("ActionDecl", decl.span)
+    let node = Node::new("ActionDecl", decl.span)
         .field("async", Value::Bool(decl.is_async))
         .field("visibility", Value::word(decl.visibility.as_str()))
         .field("name", name(&decl.name))
         .field("params", list(&decl.params, param_node))
         .field("result", Value::node(result_node(&decl.result)))
-        .field("body", Value::node(block_node(&decl.body)))
+        .field("body", Value::node(block_node(&decl.body)));
+    // #1586: ordinary action dumps remain unchanged.
+    if let Some(field) = &decl.delegate {
+        node.field("delegate", name(field))
+    } else {
+        node
+    }
 }
 
 /// Layout hints that only `okkama fmt` reads (`shares_type` here, `compact`,
@@ -331,8 +338,13 @@ fn if_stmt_node(stmt: &IfStmt) -> Node {
         Some(ElseBranch::Block(block)) => Value::node(block_node(block)),
         Some(ElseBranch::If(nested)) => Value::node(if_stmt_node(nested)),
     };
-    Node::new("IfStatement", stmt.span)
-        .field("condition", Value::node(expr_node(&stmt.condition)))
+    let node = Node::new("IfStatement", stmt.span);
+    // `if let` (#1604) only: a plain `if` prints as before.
+    let node = match &stmt.binding {
+        Some(binding) => node.field("binding", name(binding)),
+        None => node,
+    };
+    node.field("condition", Value::node(expr_node(&stmt.condition)))
         .field("then", Value::node(block_node(&stmt.then_block)))
         .field("else", else_branch)
 }
@@ -345,11 +357,17 @@ fn stmt_node(stmt: &Stmt) -> Node {
             ty,
             value,
             once,
+            exit,
         } => {
             let node = Node::new("LetStatement", span)
                 .field("name", name(binding))
                 .field("type", opt_node(ty.as_ref(), type_node))
                 .field("value", Value::node(expr_node(value)));
+            // Only a let with an exit (#1605) carries the field.
+            let node = match exit {
+                Some(exit) => node.field("exit", Value::node(stmt_node(exit))),
+                None => node,
+            };
             // Only `once let` carries the field, so plain lets print as before.
             if *once {
                 node.field("once", Value::Bool(true))
@@ -403,16 +421,20 @@ fn stmt_node(stmt: &Stmt) -> Node {
             is_async,
             source,
             bindings,
+            guard,
             body,
-        } => Node::new(if *is_async { "ForAwaitStatement" } else { "ForStatement" }, span)
-            .field("source", Value::node(expr_node(source)))
-            .field(
-                "bindings",
-                list(bindings, |binding| {
-                    Node::new("ForBinding", binding.name.span).field("name", name(&binding.name))
-                }),
-            )
-            .field("body", Value::node(block_node(body))),
+        } => for_guard(
+            Node::new(if *is_async { "ForAwaitStatement" } else { "ForStatement" }, span)
+                .field("source", Value::node(expr_node(source)))
+                .field(
+                    "bindings",
+                    list(bindings, |binding| {
+                        Node::new("ForBinding", binding.name.span).field("name", name(&binding.name))
+                    }),
+                ),
+            guard.as_ref(),
+        )
+        .field("body", Value::node(block_node(body))),
         StmtKind::Unimplemented => Node::new("UnimplementedStatement", span),
         StmtKind::Next { condition } => Node::new("NextStatement", span)
             .field("condition", opt_node(condition.as_ref(), expr_node)),
@@ -453,10 +475,24 @@ fn postfix(node: Node, condition: Option<&Expr>) -> Node {
 
 // ----- expressions -----------------------------------------------------------
 
+/// The guard of `for … -> x if guard { }` (#1576); an unguarded `for` keeps its old tree.
+fn for_guard(node: Node, guard: Option<&Expr>) -> Node {
+    match guard {
+        Some(guard) => node.field("guard", Value::node(expr_node(guard))),
+        None => node,
+    }
+}
+
 fn argument_node(argument: &Argument) -> Node {
-    Node::new("Argument", argument.span)
+    let node = Node::new("Argument", argument.span)
         .field("name", opt_name(argument.name.as_ref()))
-        .field("value", Value::node(expr_node(&argument.value)))
+        .field("value", Value::node(expr_node(&argument.value)));
+    // `:name` (#1567); the long form keeps its old tree.
+    if argument.shorthand {
+        node.field("shorthand", Value::Bool(true))
+    } else {
+        node
+    }
 }
 
 fn string_literal_node(literal: &StrLiteral, span: Span) -> Node {
@@ -468,6 +504,14 @@ fn string_literal_node(literal: &StrLiteral, span: Span) -> Node {
     Node::new("StringLiteral", span)
         .field("form", Value::word(form))
         .field("value", text(&literal.value))
+}
+
+fn regex_literal_node(literal: &RegexLiteral) -> Node {
+    Node::new("RegexLiteral", literal.span)
+        .field("command", Value::word(literal.command.as_str()))
+        .field("pattern", text(&literal.pattern))
+        .field("replacement", literal.replacement.as_ref().map_or(Value::Absent, |(written, ..)| text(written)))
+        .field("flags", text(&literal.letters))
 }
 
 fn int_literal_node(literal: &IntLiteral, span: Span) -> Node {
@@ -501,6 +545,14 @@ fn expr_node(expr: &Expr) -> Node {
         },
         ExprKind::Name(variable) => Node::new("NameExpression", span).field("name", name(variable)),
         ExprKind::SelfValue => Node::new("SelfExpression", span),
+        ExprKind::Element => Node::new("ElementExpression", span), // #1570
+        ExprKind::Regex(literal) => regex_literal_node(literal),
+        ExprKind::ImpliedCase(case) => Node::new("ImpliedCase", span).field("name", name(case)),
+        ExprKind::WordList(words) => Node::new("WordList", span).field("words", Value::List(words.iter().map(|word| text(word)).collect())),
+        ExprKind::RegexMatch { negated, op_span: _, subject, literal } => Node::new("RegexMatch", span)
+            .field("operator", Value::word(if *negated { "!~" } else { "=~" }))
+            .field("subject", Value::node(expr_node(subject)))
+            .field("regex", Value::node(regex_literal_node(literal))),
         ExprKind::Grouping(inner) => {
             Node::new("Grouping", span).field("expression", Value::node(expr_node(inner)))
         }
@@ -520,6 +572,13 @@ fn expr_node(expr: &Expr) -> Node {
             .field("operator", Value::word(op.symbol()))
             .field("left", Value::node(expr_node(left)))
             .field("right", Value::node(expr_node(right))),
+        ExprKind::Membership {
+            op_span: _,
+            value,
+            collection,
+        } => Node::new("Membership", span)
+            .field("value", Value::node(expr_node(value)))
+            .field("collection", Value::node(expr_node(collection))),
         ExprKind::StreamWrite {
             op_span: _,
             sink,
@@ -539,6 +598,18 @@ fn expr_node(expr: &Expr) -> Node {
             )
             .field("start", Value::node(expr_node(start)))
             .field("end", Value::node(expr_node(end))),
+        ExprKind::Interval {
+            inclusive,
+            op_span: _,
+            start,
+            end,
+        } => Node::new("Interval", span)
+            .field(
+                "operator",
+                Value::word(if *inclusive { "..=" } else { ".." }),
+            )
+            .field("start", opt_node(start.as_deref(), expr_node))
+            .field("end", opt_node(end.as_deref(), expr_node)),
         ExprKind::Call { callee, args } => Node::new("Call", span)
             .field("callee", Value::node(expr_node(callee)))
             .field("arguments", list(args, argument_node)),
@@ -557,6 +628,19 @@ fn expr_node(expr: &Expr) -> Node {
         ExprKind::OwnerField { owner, name: field } => Node::new("OwnerField", span)
             .field("owner", name(owner))
             .field("name", name(field)),
+        ExprKind::Reduce { collection, op, .. } => Node::new("Reduce", span)
+            .field("collection", Value::node(expr_node(collection)))
+            .field("op", Value::Word(op.symbol().into())), // #1571
+        ExprKind::LastIndex => Node::new("LastIndex", span),
+        ExprKind::ArraySelection { object, selectors, fallback } => Node::new("ArraySelection", span)
+            .field("object", Value::node(expr_node(object)))
+            .field("selectors", list(selectors, |s| match s {
+                crate::syntax::ast::Selector::Index(v) => expr_node(v),
+                crate::syntax::ast::Selector::Range { start, end, inclusive, span } => Node::new(if *inclusive { "InclusiveSlice" } else { "Slice" }, *span)
+                    .field("start", opt_node(start.as_ref(), expr_node))
+                    .field("end", opt_node(end.as_ref(), expr_node)),
+            }))
+            .field("fallback", opt_node(fallback.as_deref(), expr_node)),
         ExprKind::Index {
             object,
             index,
@@ -592,12 +676,19 @@ fn expr_node(expr: &Expr) -> Node {
         ExprKind::Array { elements } => {
             Node::new("ArrayLiteral", span).field("elements", list(elements, expr_node))
         }
+        ExprKind::Guarded { value, guard } => Node::new("GuardedElement", span)
+            .field("value", Value::node(expr_node(value)))
+            .field("guard", Value::node(expr_node(guard))),
         ExprKind::Map { entries } => Node::new("MapLiteral", span).field(
             "entries",
             list(entries, |entry| {
-                Node::new("MapEntry", entry.span)
+                let node = Node::new("MapEntry", entry.span)
                     .field("key", Value::node(expr_node(&entry.key)))
-                    .field("value", Value::node(expr_node(&entry.value)))
+                    .field("value", Value::node(expr_node(&entry.value)));
+                match &entry.guard {
+                    Some(guard) => node.field("guard", Value::node(expr_node(guard))),
+                    None => node,
+                }
             }),
         ),
         ExprKind::If {

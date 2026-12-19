@@ -2016,6 +2016,12 @@ impl<'a> FunctionVerifier<'a> {
                 builder,
                 key,
                 value,
+            }
+            | InstKind::MapBuilderInsert {
+                builder,
+                key,
+                value,
+                ..
             } => {
                 let ty = self.ty(*builder)?.clone();
                 let Type::MapBuilder(key_type, value_type) = &ty else {

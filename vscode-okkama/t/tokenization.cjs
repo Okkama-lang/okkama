@@ -37,6 +37,18 @@ let checks = 0;
     try { assert.equal(Boolean(found), !absent, `${JSON.stringify(word)}: ${scope} in ${JSON.stringify(row.line)}; got ${JSON.stringify(token?.scopes)}`); }
     catch (error) { failures.push(error.message); }
   }
+  // #1586: contextual uses, including an action whose ordinary name is uses.
+  check('closed() is bool uses origin;', 0, 'uses', 'keyword.declaration.uses.okkama');
+  check('async f(x is int) is Box<int> uses lease;', 0, 'uses', 'keyword.declaration.uses.okkama');
+  check('async f(x is int) is Box<int>\n    uses lease;', 1, 'uses', 'keyword.declaration.uses.okkama');
+  check('uses() is int { let uses = 1; uses; }', 0, 'uses', 'keyword.declaration.uses.okkama', true);
+  // #1568: membership is contextual.
+  for (const source of ['let found = value in items;', 'value in (items)', 'value in[1, 2]', 'value in -1..5']) {
+    check(source, 0, 'in', 'keyword.operator.membership.okkama');
+  }
+  for (const source of ['let in = 3;', 'has in is int;', 'f(in is int)', 'x.in', 'in + 1', 'in (1)']) {
+    check(source, 0, 'in', 'keyword.operator.membership.okkama', true);
+  }
   check('let name = match p { case Maybe.some(v): v; case Maybe.none: "none"; };', 0, 'some', 'constant.other.enum.okkama');
   check('let name = p ?? 1;', 0, '??', 'invalid.illegal.removed-operator.okkama');
   check('let name = Presence<string>.none;', 0, 'none', 'invalid.illegal.reserved-word.okkama', true);
@@ -49,6 +61,14 @@ let checks = 0;
   check('object C { C(:name); renamed() is ^C { ^name="New"; } }', 0, '^', 'keyword.operator.successor.okkama');
   check('^name = "New";', 0, '^', 'keyword.operator.successor.okkama');
   check('let flags = a ^ b;', 0, '^', 'keyword.operator.bitwise.okkama');
+  // #1599: a last index is scoped to postfix brackets; regex parsing stays separate.
+  check('let x = xs[0, # - 1..];', 0, '#', 'variable.language.last-index.okkama');
+  check('let x = matrix[#][#];', 0, '#', 'variable.language.last-index.okkama');
+  check('let x = #;', 0, '#', 'invalid.illegal.unknown-character.okkama');
+  // #1571: postfix operators keep their ordinary highlighting scopes.
+  for (const op of ['+', '-', '*', '/', '%']) check(`let n = xs[${op}] else 0;`, 0, op, 'keyword.operator.arithmetic.okkama');
+  for (const op of ['&', '|', '^']) check(`let n = xs[${op}];`, 0, op, 'keyword.operator.bitwise.okkama');
+  for (const op of ['<', '<=', '>', '>=']) check(`if xs[${op}] {}`, 0, op, 'keyword.operator.comparison.okkama');
   check('let n = 1_000;', 0, '1_000', 'constant.numeric.integer.okkama');
   check('let n = 1_000.25_5;', 0, '1_000.25_5', 'constant.numeric.float.okkama');
   check('let n = 0x7FFF_FFFF;', 0, '0x7FFF_FFFF', 'constant.numeric.integer.okkama');
@@ -143,11 +163,85 @@ let checks = 0;
   check('take(xs...);', 0, '...', 'keyword.control.unimplemented.okkama', true);
   check('for 0..3 -> i { i; }', 0, '..', 'keyword.operator.range.okkama');
   check('let s = 0..=3;', 0, '..=', 'keyword.operator.range.okkama');
+  // #1562: after a dot `is` is an action, not the start of a type.
+  check('t = t.is(\n  (a).string(), "b", "c");\nlet after = 1;', 0, 'is', 'entity.name.function.okkama');
+  check('t = t.is(\n  (a).string(), "b", "c");\nlet after = 1;', 1, 'b', 'string.quoted.double.okkama');
+  // Regexes (#1546): a command after `=~` or `!~`, and `qr/` anywhere.
+  const year = String.raw`if line =~ m/^(?<year>\d{4})-[^\]x]+?|(?:a)$/i && year == "2026" { a / b; }`;
+  check(year, 0, '=~', 'keyword.operator.match.okkama');
+  check(year, 0, 'm', 'keyword.other.regexp.okkama');
+  check(year, 0, 'i', 'keyword.other.regexp.okkama');
+  check(year, 0, 'year', 'variable.other.group.regexp.okkama');
+  check(year, 0, String.raw`\d`, 'constant.character.escape.regexp.okkama');
+  check(year, 0, '{4}', 'keyword.operator.quantifier.regexp.okkama');
+  check(year, 0, String.raw`\]`, 'constant.other.character-class.regexp.okkama');
+  check(year, 0, '+?', 'keyword.operator.quantifier.regexp.okkama');
+  check(year, 0, '|', 'keyword.operator.or.regexp.okkama');
+  check(year, 0, '(?:', 'punctuation.definition.group.regexp.okkama');
+  check(year, 0, '&&', 'keyword.operator.logical.okkama');
+  check(year, 0, '"2026"', 'string.regexp.okkama', true);
+  check(year, 0, '{ a', 'string.regexp.okkama', true);
+  const swap = 'let t = text =~ s/(\\w+)=(?<v>\\w+)/$2 is ${v} $$ \\t/g;';
+  check(swap, 0, 's', 'keyword.other.regexp.okkama');
+  check(swap, 0, '$2', 'variable.other.group.regexp.okkama');
+  check(swap, 0, '${v}', 'variable.other.group.regexp.okkama');
+  check(swap, 0, '$$', 'constant.character.escape.regexp.okkama');
+  check(swap, 0, 'is', 'string.regexp.okkama');
+  check(swap, 0, 'g', 'keyword.other.regexp.okkama');
+  check(swap, 0, ';', 'punctuation.separator.okkama');
+  check('let a = b =~ s/x// =~ s/y/z/g; let n = 1;', 0, 'z', 'string.regexp.okkama');
+  check('let a = b =~ s/x// =~ s/y/z/g; let n = 1;', 0, 'n', 'string.regexp.okkama', true);
+  check(String.raw`let a = b =~ s{/(\d{2})}{<$1>}g; let n = 1;`, 0, '$1', 'variable.other.group.regexp.okkama');
+  check(String.raw`let a = b =~ s{/(\d{2})}{<$1>}g; let n = 1;`, 0, 'let n', 'string.regexp.okkama', true);
+  check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, '/usr/', 'string.regexp.okkama');
+  check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, 'x', 'string.regexp.okkama');
+  check('let a = qr{^/usr/}i; let b = qr/x/; let n = 1;', 0, 'n', 'string.regexp.okkama', true);
+  // Regex cases (#1580): `m/` and `m{` right after `case`; a guard and a body after them are ordinary code.
+  const routed = String.raw`match p { case m{^/users/(?<id>\d+)$} if id != "0": id; }`;
+  check(routed, 0, 'case', 'keyword.control.conditional.okkama');
+  check(routed, 0, 'm', 'keyword.other.regexp.okkama');
+  check(routed, 0, 'id', 'variable.other.group.regexp.okkama');
+  check(routed, 0, String.raw`\d`, 'constant.character.escape.regexp.okkama');
+  check(routed, 0, 'if', 'keyword.control.conditional.okkama');
+  check(routed, 0, '"0"', 'string.regexp.okkama', true);
+  check('match p { case m/^#/i: "c"; }', 0, '#', 'string.regexp.okkama');
+  check('match p { case m/^#/i: "c"; }', 0, 'i', 'keyword.other.regexp.okkama');
+  check('match p { case m/^#/i: "c"; }', 0, '"c"', 'string.regexp.okkama', true);
+  check('match p { case m / 2: 0; }', 0, '/ 2', 'string.regexp.okkama', true);
+  const laid = 'if d !~ m{\n  ^ (\\d{4})  # the year\n  - \\d\\d\n}x { year; }\nlet n = 1;';
+  check(laid, 1, '# the year', 'comment.line.number-sign.regexp.okkama');
+  check(laid, 2, '\\d\\d', 'string.regexp.okkama', true);
+  check(laid, 2, '-', 'string.regexp.okkama');
+  check(laid, 3, 'x', 'keyword.other.regexp.okkama');
+  check(laid, 4, 'let', 'keyword.declaration.okkama');
+  // A slash divides where no regex can stand, and an unfinished literal ends with its line.
+  check('let r = m/s; let q = m /g;', 0, '/', 'keyword.operator.arithmetic.okkama');
+  check('let r = m/s; let q = m /g;', 0, 's', 'string.regexp.okkama', true);
+  for (const broken of ['if a =~ m/(x { 1; }', 'if a =~ m/[/] { 1; }', 'let b = a =~ s/x/y;', 'let b = a =~ s/x;', 'let b = qr/x;']) {
+    check(broken + '\nlet after = 1;', 1, 'let', 'keyword.declaration.okkama');
+  }
+  // Case shorthand (#1607): after `case`, `(` and `,` in a pattern; a method chain stays a member.
+  check('match d { case .north: 1; case .south, .east: 2; }', 0, 'north', 'constant.other.enum.okkama');
+  check('match d { case .north: 1; case .south, .east: 2; }', 0, 'east', 'constant.other.enum.okkama');
+  check('match e { case .received(.cash(amount)) { pay(amount); } }', 0, 'cash', 'constant.other.enum.okkama');
+  check('let n = items.size();', 0, 'size', 'constant.other.enum.okkama', true);
+  // Word lists (#1566): `qw/…/` and `qw{…}`, over several lines too; a name `qw` with a space divides.
+  check('let m = qw/GET POST/; let n = 1;', 0, 'qw', 'keyword.other.wordlist.okkama');
+  check('let m = qw/GET POST/; let n = 1;', 0, 'GET POST', 'string.other.wordlist.okkama');
+  check('let m = qw/GET POST/; let n = 1;', 0, 'n', 'string.other.wordlist.okkama', true);
+  check('let m = qw{/a {b} \\} c}; let n = 1;', 0, 'b', 'string.other.wordlist.okkama');
+  check('let m = qw{/a {b} \\} c}; let n = 1;', 0, 'c', 'string.other.wordlist.okkama');
+  check('let m = qw{/a {b} \\} c}; let n = 1;', 0, 'n', 'string.other.wordlist.okkama', true);
+  check('let m = qw{\n  text/plain\n  image/png\n};\nlet n = 1;', 2, 'image/png', 'string.other.wordlist.okkama');
+  check('let m = qw{\n  text/plain\n  image/png\n};\nlet n = 1;', 4, 'let', 'keyword.declaration.okkama');
+  check('let h = qw / 2;', 0, '/', 'keyword.operator.arithmetic.okkama');
+  check('let b = qw/x;\nlet after = 1;', 1, 'let', 'keyword.declaration.okkama');
   // Whole std modules close every context they open: caps, catch patterns,
   // hidden objects and actions, raw strings, choices.
   for (const file of ['std/json.ok', 'std/web/request.ok', 'std/config/ini.ok',
     'std/config/document.ok', 'std/logging/field.ok', 'std/net/tcp_racing.ok',
-    'std/time/iso.ok', 'std/template/sections.ok', 'std/url/query.ok']) {
+    'std/regex/pattern.ok', 't/lang/regex.ok', 'examples/bible/06-patterns.ok',
+    't/op/bits.ok', 'std/time/iso.ok', 'std/template/sections.ok', 'std/url/query.ok']) {
     const source = fs.readFileSync(path.join(root, '..', file), 'utf8');
     const rows = tokenize(source + '\n__okkama_end__');
     checks++;

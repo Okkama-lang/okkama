@@ -33,6 +33,8 @@ enum Source {
         element: Type,
         /// Its length, when [`Lowerer::source_count`] took it already (#1171).
         size: Option<ValueId>,
+        /// #1571: skip the element used to seed a postfix traversal.
+        start: Option<ValueId>,
     },
     Map {
         keys: ValueId,
@@ -289,6 +291,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     array: value.value,
                     element: (**element).clone(),
                     size: None,
+                    start: None,
                 }))
             }
             thir::Source::Varargs(local) => {
@@ -301,6 +304,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     array: value.value,
                     element: (**element).clone(),
                     size: None,
+                    start: None,
                 }))
             }
             thir::Source::Map(expr) => {
@@ -822,11 +826,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     body(lowerer, vec![index], state)
                 },
             ),
-            Source::Array { array, element, size } => {
+            Source::Array { array, element, size, start } => {
                 let zero = self.constant(Constant::Int(IntValue::from_i64(0)), span);
                 let size = size.unwrap_or_else(|| self.emit(InstKind::ArrayLen(array), Type::Int, span).value);
                 self.counted_loop(
-                    zero.value,
+                    start.unwrap_or(zero.value),
                     size,
                     false,
                     state,
@@ -1081,6 +1085,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             array: value.value,
             element: *element,
             size: None,
+            start: None,
         };
         let (out, _) =
             self.traverse(source, Vec::new(), &empty, span, |lowerer, mut items, _| {
@@ -1163,9 +1168,96 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         span: Span,
     ) -> Result<Out> {
         let owner = if self.temporary_source(&functional.source)? { home } else { around };
-        let Some(mut source) = self.source(&functional.source, owner, span)? else {
+        let Some(source) = self.source(&functional.source, owner, span)? else {
             return Ok(Out::Diverged);
         };
+        if matches!(functional.op, FunctionalOp::ReduceFirst | FunctionalOp::AllAdjacent) {
+            return self.postfix_functional(functional, expr, source, home, span);
+        }
+        self.functional_source(functional, expr, source, home, span)
+    }
+
+    /// #1571: check emptiness before reading the seed; no invented value of T.
+    fn postfix_functional(
+        &mut self,
+        functional: &'r thir::Functional,
+        expr: &'r thir::Expr,
+        mut source: Source,
+        home: CleanupId,
+        span: Span,
+    ) -> Result<Out> {
+        let comparison = functional.op == FunctionalOp::AllAdjacent;
+        let result = self.expr_type(expr)?;
+        let zero = self.constant(Constant::Int(IntValue::from_i64(0)), span);
+        let (start, bound, inclusive) = match &mut source {
+            Source::Range { start, end, inclusive } => (*start, *end, *inclusive),
+            Source::Array { array, size, .. } => {
+                let length = self.emit(InstKind::ArrayLen(*array), Type::Int, span).value;
+                *size = Some(length);
+                (zero.value, length, false)
+            }
+            _ => unreachable!("postfix operations require an array or range"),
+        };
+        let present = self.emit(InstKind::IntCompare {
+            op: if inclusive { CompareOp::Le } else { CompareOp::Lt },
+            left: start, right: bound,
+        }, Type::Bool, span);
+        let base = self.vars.len();
+        let nonempty = self.b.new_block();
+        let empty = self.b.new_block();
+        self.b.terminate(TermKind::Cond {
+            condition: present.value,
+            then_target: Target::new(nonempty), else_target: Target::new(empty),
+        }, span);
+        let env = self.snapshot();
+        self.b.switch_to(empty);
+        let value = if comparison {
+            self.constant(Constant::Bool(true), span)
+        } else {
+            self.emit(InstKind::VariantNew { case: 1, fields: vec![] }, result.clone(), span)
+        };
+        let mut arms: Vec<Arm> = self.arm(Out::Value(value)).into_iter().collect();
+        self.restore(&env);
+        self.b.switch_to(nonempty);
+        let first = match &source {
+            Source::Range { .. } => Typed { value: start, ty: Type::Int },
+            Source::Array { array, element, .. } => self.emit(
+                InstKind::ArrayGet { array: *array, index: start }, element.clone(), span,
+            ),
+            _ => unreachable!("checked source"),
+        };
+        let one = self.constant(Constant::Int(IntValue::from_i64(1)), span);
+        let next = self.emit(InstKind::IntBinary {
+            op: IntBinaryOp::Add, left: start, right: one.value,
+        }, Type::Int, span);
+        match &mut source {
+            Source::Range { start, .. } => *start = next.value,
+            Source::Array { start, .. } => *start = Some(next.value),
+            _ => unreachable!("checked source"),
+        }
+        self.push_scope();
+        self.bind_local(functional.bindings[0], first);
+        let out = self.functional_source(functional, expr, source, home, span)?;
+        self.pop_scope();
+        let out = match out {
+            Out::Value(value) if !comparison => Out::Value(self.emit(
+                InstKind::VariantNew { case: 0, fields: vec![value.value] }, result, span,
+            )),
+            out => out,
+        };
+        arms.extend(self.arm(out));
+        self.join(arms, base, true, span)
+    }
+
+    // #1571: the seeded paths share ordinary reduction and short-circuit lowering.
+    fn functional_source(
+        &mut self,
+        functional: &'r thir::Functional,
+        expr: &'r thir::Expr,
+        mut source: Source,
+        home: CleanupId,
+        span: Span,
+    ) -> Result<Out> {
         let items = source.items();
         let is_map = matches!(source, Source::Map { .. });
         let body = &functional.body;
@@ -1296,10 +1388,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 )?;
                 self.finish_builder(out, &state[0], span)
             }
-            FunctionalOp::Any | FunctionalOp::All | FunctionalOp::Find => {
+            FunctionalOp::Any | FunctionalOp::All | FunctionalOp::Find | FunctionalOp::AllAdjacent => {
                 self.early_exit(functional, source, span)
             }
-            FunctionalOp::Reduce => {
+            FunctionalOp::Reduce | FunctionalOp::ReduceFirst => {
                 let initial = functional
                     .initial
                     .as_ref()
@@ -1307,7 +1399,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 if let Some(builder) = self.linear_accumulator(functional, expr, span)? {
                     return self.linear_reduce(functional, source, builder, span);
                 }
-                let result = self.expr_type(expr)?;
+                let result = self.expr_type(initial)?;
                 if !self.ctx.ownership || self.ctx.is_plain(&result) {
                     let Some(start) = self.value(initial)? else {
                         return Ok(Out::Diverged);
@@ -1542,8 +1634,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             return Ok(Out::Value(default));
         }
         let ran = self.constant(Constant::Bool(true), span);
-        let decides = functional.op != FunctionalOp::All;
-        let bindings = &functional.bindings;
+        let decides = !matches!(functional.op, FunctionalOp::All | FunctionalOp::AllAdjacent);
+        let bindings = if functional.op == FunctionalOp::AllAdjacent {
+            &functional.bindings[1..]
+        } else {
+            &functional.bindings[..]
+        };
         let body = &functional.body;
         let (out, _) = self.traverse_with(source, vec![ran, default], body, span, true, |lowerer, items, state| {
             let Some(verdict) = lowerer.functional_body(bindings, items.clone(), body)? else {
@@ -1606,16 +1702,21 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         enum Part {
             Value(Typed),
             Range(ValueId, ValueId, bool),
+            Spread(ValueId),
         }
         let array_type = self.expr_type(expr)?;
         // Гетерогенный литерал — `@any` (R08): каждый элемент в box.
         let boxed = array_type == Type::Array(Box::new(Type::Any));
+        if parts.iter().any(|part| matches!(part, ArrayPart::Guarded { .. } | ArrayPart::Selected { .. })) {
+            return self.guarded_array(parts, array_type, boxed, span);
+        }
         if parts.len() > LARGE_LITERAL {
             return self.streamed_array(parts, array_type, boxed, span);
         }
         let mut values = Vec::new();
         for part in parts {
             match part {
+                ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
                 ArrayPart::Range { .. } if boxed => {
                     return Err(unsupported(span, "ranges inside `@any` literals"));
                 }
@@ -1631,6 +1732,13 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         return Ok(Out::Diverged);
                     };
                     values.push(Part::Range(first.value, last.value, *inclusive));
+                }
+                // #1600: the elements of an array, appended at once.
+                ArrayPart::Spread(value) => {
+                    let Some(array) = self.value(value)? else {
+                        return Ok(Out::Diverged);
+                    };
+                    values.push(Part::Spread(self.take(array, value.span).value));
                 }
                 // Сохранение в агрегат потребляет successor.
                 ArrayPart::Value(value) => {
@@ -1653,7 +1761,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 .into_iter()
                 .map(|part| match part {
                     Part::Value(value) => value.value,
-                    Part::Range(..) => unreachable!("checked above"),
+                    Part::Range(..) | Part::Spread(_) => unreachable!("checked above"),
                 })
                 .collect();
             return Ok(Out::Value(self.emit(
@@ -1679,6 +1787,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     end,
                     inclusive,
                 },
+                Part::Spread(array) => InstKind::BuilderAppend { builder: builder.value, array },
             };
             builder = self.emit(kind, builder_type.clone(), span);
         }
@@ -1706,6 +1815,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let mut builder = self.emit(InstKind::BuilderNew, builder_type.clone(), span);
         for part in parts {
             let kind = match part {
+                ArrayPart::Guarded { .. } | ArrayPart::Selected { .. } => unreachable!("a guarded or selected literal is built by guarded_array"),
                 ArrayPart::Range { .. } if boxed => {
                     return Err(unsupported(span, "ranges inside `@any` literals"));
                 }
@@ -1726,6 +1836,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                         end: last.value,
                         inclusive: *inclusive,
                     }
+                }
+                ArrayPart::Spread(value) => {
+                    let Some(array) = self.value(value)? else {
+                        return Ok(Out::Diverged);
+                    };
+                    InstKind::BuilderAppend { builder: builder.value, array: self.take(array, value.span).value }
                 }
                 ArrayPart::Value(value) => {
                     let Some(typed) = self.value(value)? else {
@@ -1752,18 +1868,261 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         )))
     }
 
+    /// A literal with guarded parts (#1569): one builder goes through the
+    /// parts in order, and a guard branches around its part; the branches
+    /// join with the builder each of them leaves.
+    fn guarded_array(&mut self, parts: &'r [ArrayPart], array_type: Type, boxed: bool, span: Span) -> Result<Out> {
+        let Type::Array(element) = &array_type else {
+            unreachable!("array literals are arrays")
+        };
+        let mut builder = self.emit(InstKind::BuilderNew, Type::Builder(element.clone()), span);
+        for part in parts {
+            let next = match part {
+                ArrayPart::Guarded { guard, part } => {
+                    self.guarded_part(guard, builder, span, |lowerer, builder| lowerer.array_part_into(part, builder, boxed, true, span))?
+                }
+                part => self.array_part_into(part, builder, boxed, false, span)?,
+            };
+            let Some(next) = next else {
+                return Ok(Out::Diverged);
+            };
+            builder = next;
+        }
+        Ok(Out::Value(self.emit(InstKind::BuilderFinish(builder.value), array_type, span)))
+    }
+
+    /// One part added to `builder`, or `None` when it leaves. A guarded part
+    /// is `scoped`: what its expressions make on the way is freed in its branch.
+    fn array_part_into(
+        &mut self,
+        part: &'r ArrayPart,
+        builder: Typed,
+        boxed: bool,
+        scoped: bool,
+        span: Span,
+    ) -> Result<Option<Typed>> {
+        let kind = match part {
+            // #1599: one builder, no index array or temporary slice per span.
+            ArrayPart::Selected { object, start, end, scalar } => {
+                let Some(array) = self.value(object)? else { return Ok(None) };
+                let Some(first) = self.value(start)? else { return Ok(None) };
+                let Type::Array(element) = array.ty else { unreachable!("a checked selection") };
+                if *scalar {
+                    let value = self.emit(InstKind::ArrayGet { array: array.value, index: first.value }, (*element).clone(), span);
+                    let value = self.take(value, span);
+                    return Ok(Some(self.emit(InstKind::BuilderPush { builder: builder.value, value: value.value }, builder.ty.clone(), span)));
+                }
+                let Some(last) = self.value(end)? else { return Ok(None) };
+                let scanned = thir::Block { stmts: Vec::new(), span };
+                let (out, state) = self.counted_loop(first.value, last.value, false, vec![builder], &scanned, span, false,
+                    |lowerer, index, state| {
+                        let value = lowerer.emit(InstKind::ArrayGet { array: array.value, index }, (*element).clone(), span);
+                        let value = lowerer.take(value, span);
+                        let pushed = lowerer.emit(InstKind::BuilderPush { builder: state[0].value, value: value.value }, state[0].ty.clone(), span);
+                        Ok(Some(vec![pushed.value]))
+                    })?;
+                return Ok(if matches!(out, Out::Diverged) { None } else { Some(state[0].clone()) });
+            }
+            ArrayPart::Guarded { .. } => unreachable!("guards do not nest"),
+            ArrayPart::Range { .. } if boxed => {
+                return Err(unsupported(span, "ranges inside `@any` literals"));
+            }
+            ArrayPart::Range { start, end, inclusive } => {
+                let Some(first) = self.part_value(start, scoped)? else {
+                    return Ok(None);
+                };
+                let Some(last) = self.part_value(end, scoped)? else {
+                    return Ok(None);
+                };
+                InstKind::BuilderAppendRange {
+                    builder: builder.value,
+                    start: first.value,
+                    end: last.value,
+                    inclusive: *inclusive,
+                }
+            }
+            // `[E...]` under a guard (#1602): the literal of the cases is appended part by part, with no
+            // array of its own.
+            ArrayPart::Spread(value)
+                if let thir::ExprKind::Unpack(inner) = &value.kind
+                    && let thir::ExprKind::Array(parts) = &inner.kind
+                    && parts.iter().all(|part| matches!(part, ArrayPart::Value(_))) =>
+            {
+                let mut builder = builder;
+                for part in parts {
+                    let Some(next) = self.array_part_into(part, builder, boxed, scoped, span)? else {
+                        return Ok(None);
+                    };
+                    builder = next;
+                }
+                return Ok(Some(builder));
+            }
+            ArrayPart::Spread(value) => {
+                let Some(array) = self.part_value(value, scoped)? else {
+                    return Ok(None);
+                };
+                InstKind::BuilderAppend { builder: builder.value, array: self.take(array, value.span).value }
+            }
+            ArrayPart::Value(value) => {
+                let Some(typed) = self.part_value(value, scoped)? else {
+                    return Ok(None);
+                };
+                let typed = self.take(typed, value.span);
+                let typed = if boxed && typed.ty != Type::Any {
+                    self.emit(InstKind::AnyBox(typed.value), Type::Any, value.span)
+                } else {
+                    typed
+                };
+                InstKind::BuilderPush { builder: builder.value, value: typed.value }
+            }
+        };
+        Ok(Some(self.emit(kind, builder.ty.clone(), span)))
+    }
+
+    /// `then` when `guard` holds (#1569), with the builder as it is; the
+    /// guard runs first and the other way keeps the builder unchanged.
+    fn guarded_part(
+        &mut self,
+        guard: &'r thir::Expr,
+        builder: Typed,
+        span: Span,
+        then: impl FnOnce(&mut Self, Typed) -> Result<Option<Typed>>,
+    ) -> Result<Option<Typed>> {
+        let Some(check) = self.value(guard)? else {
+            return Ok(None);
+        };
+        let base = self.vars.len();
+        let then_start = self.b.new_block();
+        let else_start = self.b.new_block();
+        self.b.terminate(
+            TermKind::Cond {
+                condition: check.value,
+                then_target: Target::new(then_start),
+                else_target: Target::new(else_start),
+            },
+            guard.span,
+        );
+        let env = self.snapshot();
+        self.b.switch_to(then_start);
+        let added = match then(self, builder.clone())? {
+            Some(added) if self.b.is_open() => Out::Value(added),
+            _ => Out::Diverged,
+        };
+        let mut arms: Vec<Arm> = self.arm(added).into_iter().collect();
+        self.restore(&env);
+        self.b.switch_to(else_start);
+        arms.extend(self.arm(Out::Value(builder)));
+        Ok(match self.join(arms, base, true, span)? {
+            Out::Value(builder) => Some(builder),
+            _ => None,
+        })
+    }
+
+    /// The value of `expr`; `scoped`, in a scope of its own, as a branch block
+    /// computes its value: what it makes on the way is freed at its end and
+    /// the value leaves it (a guarded part, #1569).
+    fn part_value(&mut self, expr: &'r thir::Expr, scoped: bool) -> Result<Option<Typed>> {
+        if !scoped {
+            return self.value(expr);
+        }
+        self.push_scope();
+        let own = self.top_cleanup();
+        self.open_cleanup(expr.span);
+        let result = self.value(expr).and_then(|value| {
+            let Some(value) = value else {
+                return Ok(None);
+            };
+            if !self.b.is_open() {
+                return Ok(None);
+            }
+            let depth = self.position(own);
+            if !self.exit_scopes(depth, Some(&value), expr.span)? {
+                return Ok(None);
+            }
+            Ok(Some(value))
+        });
+        let closed = match &result {
+            Ok(_) => self.close_cleanup(expr.span),
+            Err(_) => {
+                self.cleanups.pop();
+                Ok(())
+            }
+        };
+        self.scopes.pop();
+        let value = result?;
+        closed?;
+        if let Some(value) = &value {
+            self.track(value, expr.span);
+        }
+        Ok(value)
+    }
+
+    /// A map literal with guarded entries (#1569): a builder that refuses a
+    /// key it already has, as the literal does (#954), so a skipped entry
+    /// takes no part in the check.
+    fn guarded_map(&mut self, entries: &'r [thir::MapEntry], ty: Type, boxed: bool, span: Span) -> Result<Out> {
+        let Type::Map(key, value) = &ty else {
+            unreachable!("map literals are maps")
+        };
+        let mut builder = self.emit(InstKind::MapBuilderNew, Type::MapBuilder(key.clone(), value.clone()), span);
+        for (index, entry) in entries.iter().enumerate() {
+            let index = u32::try_from(index).map_err(|_| unsupported(span, "a map literal of more than 2^32 entries"))?;
+            let next = match &entry.guard {
+                Some(guard) => self.guarded_part(guard, builder, span, |lowerer, builder| {
+                    lowerer.map_entry_into(entry, index, builder, boxed, true, span)
+                })?,
+                None => self.map_entry_into(entry, index, builder, boxed, false, span)?,
+            };
+            let Some(next) = next else {
+                return Ok(Out::Diverged);
+            };
+            builder = next;
+        }
+        Ok(Out::Value(self.emit(InstKind::MapBuilderFinish(builder.value), ty, span)))
+    }
+
+    /// One entry inserted into `builder`, or `None` when it leaves.
+    fn map_entry_into(
+        &mut self,
+        entry: &'r thir::MapEntry,
+        index: u32,
+        builder: Typed,
+        boxed: bool,
+        scoped: bool,
+        span: Span,
+    ) -> Result<Option<Typed>> {
+        let Some(key) = self.part_value(&entry.key, scoped)? else {
+            return Ok(None);
+        };
+        let key = self.take(key, span);
+        let Some(value) = self.part_value(&entry.value, scoped)? else {
+            return Ok(None);
+        };
+        let value = self.take(value, span);
+        let value = if boxed && value.ty != Type::Any {
+            self.emit(InstKind::AnyBox(value.value), Type::Any, span)
+        } else {
+            value
+        };
+        let inserted = InstKind::MapBuilderInsert { builder: builder.value, key: key.value, value: value.value, entry: index };
+        Ok(Some(self.emit(inserted, builder.ty.clone(), span)))
+    }
+
     /// `[k: v, …]`: пары слева направо (ключ, затем значение).
     pub(super) fn map_literal(
         &mut self,
-        entries: &'r [(thir::Expr, thir::Expr)],
+        entries: &'r [thir::MapEntry],
         expr: &'r thir::Expr,
         span: Span,
     ) -> Result<Out> {
         let ty = self.expr_type(expr)?;
         // Гетерогенные значения — `%K:any` (R08): каждое значение в box.
         let boxed = matches!(&ty, Type::Map(_, value) if **value == Type::Any);
+        if entries.iter().any(|entry| entry.guard.is_some()) {
+            return self.guarded_map(entries, ty, boxed, span);
+        }
         let mut pairs = Vec::new();
-        for (key, value) in entries {
+        for thir::MapEntry { key, value, .. } in entries {
             let Some(key) = self.value(key)? else {
                 return Ok(Out::Diverged);
             };
@@ -1956,6 +2315,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                             array: array.value,
                             element: source_element,
                             size: None,
+                            start: None,
                         },
                         vec![builder],
                         &empty,

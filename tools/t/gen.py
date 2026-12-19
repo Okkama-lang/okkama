@@ -2202,7 +2202,8 @@ def layout(tokens, separator):
 
 
 # Binding names: uppercase starts only where Book 3.1 allows them (let, for, catch).
-BINDING_NAMES = ["USER_NAME", "A", "Ab", "_x", "_Upper", "aB", "x1_2", "_", "__", "x__y",
+# A standalone `_` is no binding name (#1570): in a pattern it ignores a field, elsewhere it is an error.
+BINDING_NAMES = ["USER_NAME", "A", "Ab", "_x", "_Upper", "aB", "x1_2", "__", "x__y",
                  "iffy", "letter", "matches", "format", "loops", "nexts", "lasts", "trying", "catcher",
                  "returned", "withdrawal", "is_x", "isa_x", "async_x", "awaits", "spawned", "deferred",
                  "constant", "hidden_x", "it", "self_x", "selfie", "true_x", "nonex", "nullable", "var_x",
@@ -2257,9 +2258,6 @@ object Box<T> {
         upper = not (name[0].islower() or name[0] == "_")
         for position, upper_ok, body, value in BINDING_POSITIONS:
             if upper and not upper_ok:
-                continue
-            # In a pattern `_` ignores a field (Book 14.3); elsewhere it is a name.
-            if name == "_" and position == "case binding":
                 continue
             program = batch.program()
             if "fail() is int { throw Oops.bad(4); }" not in program.helpers:

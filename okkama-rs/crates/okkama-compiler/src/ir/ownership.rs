@@ -485,7 +485,8 @@ impl Flow {
                         }
                     }
                     InstKind::BuilderPush { builder, value }
-                    | InstKind::MapBuilderPut { builder, value, .. } => {
+                    | InstKind::MapBuilderPut { builder, value, .. }
+                    | InstKind::MapBuilderInsert { builder, value, .. } => {
                         if let Some(to) = result {
                             flow.edge(*builder, to, EdgeKind::Alias);
                             flow.edge(*value, to, EdgeKind::Store);

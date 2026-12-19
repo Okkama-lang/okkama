@@ -1,0 +1,46 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Router {
+    has out is Stdout;
+
+    Router() {
+        out = Stdout();
+    }
+
+    read(path is string) is string {
+        out.writeln("read " + path);
+        path;
+    }
+
+    route(path is string) is string {
+        match self.read(path) {
+            case "/health": "health";
+            case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+            case m{^/articles/(?<slug>[\w-]+)(?:/(?<part>\d+))?$}: "article " + slug + " " +
+                (part else "-");
+            case m/^\/static\//i: "static";
+            case m/(?<c>.)/ if c == "b": "starts with b";
+            case _: "not found";
+        }
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let router = Router();
+    for [
+        "/health",
+        "/users/42",
+        "/users/0",
+        "/articles/a-b",
+        "/articles/x/2",
+        "/STATIC/app.js",
+        "ab",
+        ""
+    ] -> path {
+        out.writeln(router.route(path));
+    }
+    0;
+}

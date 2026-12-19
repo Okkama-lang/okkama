@@ -1,0 +1,4 @@
+08-element-shorthand-binding-rejected.ok:4:9: syntax error at "_": Standalone `_` cannot be a binding name; give the binding a name.
+  |
+4 |     let _ = 1;
+  |         ^

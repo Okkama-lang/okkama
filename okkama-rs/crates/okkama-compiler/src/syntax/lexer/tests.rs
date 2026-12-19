@@ -672,7 +672,7 @@ fn comments_are_skipped_and_do_not_nest() {
 
 #[test]
 fn unexpected_characters_are_reported_and_skipped() {
-    let output = lex("a $ b é c \u{feff}");
+    let output = lex("a ` b é c \u{feff}");
     assert_eq!(output.diagnostics.len(), 3);
     let kinds: Vec<_> = output.tokens.iter().map(|t| t.kind.name()).collect();
     assert_eq!(kinds, vec!["IDENTIFIER", "IDENTIFIER", "IDENTIFIER", "EOF"]);
@@ -855,4 +855,71 @@ fn string_scalars_take_one_valid_literal_only() {
     for text in [r#""a" + "b""#, "PATTERN", r#"("a")"#, r#""a\q""#, r#""a"#, r#""a" // c"#, r#" "a""#, "'a'", "1"] {
         assert_eq!(string_scalars(text), None, "{text}");
     }
+}
+
+/// The words of the one `qw` list in `text`.
+fn words(text: &str) -> Vec<String> {
+    let output = lex(text);
+    assert!(output.diagnostics.is_empty(), "{text:?}: {:?}", output.diagnostics);
+    let found: Vec<&Token> = output.tokens.iter().filter(|token| token.kind == TokenKind::WordList).collect();
+    assert_eq!(found.len(), 1, "{text:?}");
+    match &found[0].value {
+        Some(TokenValue::Words(words)) => words.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// #1566: `qw/…/` and `qw{…}` split on runs of ASCII whitespace at compile time, keeping order, spelling,
+/// punctuation and duplicates; only the delimiter and the backslash are escaped.
+#[test]
+fn a_word_list_splits_its_words_at_compile_time() {
+    for (text, expected) in [
+        ("qw/GET POST PUT/", vec!["GET", "POST", "PUT"]),
+        ("qw{GET POST PUT}", vec!["GET", "POST", "PUT"]),
+        ("qw{  one \t two\n\n  three  }", vec!["one", "two", "three"]),
+        ("qw/one one two/", vec!["one", "one", "two"]),
+        ("qw/1 2 true/", vec!["1", "2", "true"]),
+        ("qw/привет мир/", vec!["привет", "мир"]),
+        ("qw/foo-bar foo.bar GET, \"x\"/", vec!["foo-bar", "foo.bar", "GET,", "\"x\""]),
+        ("qw{/login /logout}", vec!["/login", "/logout"]),
+        (r"qw/\/login a\\b c\d/", vec!["/login", r"a\b", r"c\d"]),
+        (r"qw{\{ \} a{b}c {nested {deep}}}", vec!["{", "}", "a{b}c", "{nested", "{deep}}"]),
+        ("qw/a#b \\x/", vec!["a#b", "\\x"]),
+    ] {
+        assert_eq!(words(text), expected, "{text:?}");
+    }
+    assert!(words("qw//").is_empty());
+    assert!(words("qw{}").is_empty());
+    assert!(words("qw{ \n }").is_empty());
+}
+
+/// #1566: `qw` starts a list only when the delimiter follows at once; a name `qw` keeps dividing, calling and
+/// commenting with a space; an unfinished list names its closing delimiter and stops at its line.
+#[test]
+fn a_word_list_starts_only_at_qw_and_its_delimiter() {
+    assert_eq!(kinds("qw / 2"), ["IDENTIFIER", "SLASH", "INT", "EOF"]);
+    assert_eq!(kinds("qw(1)"), ["IDENTIFIER", "LEFT_PAREN", "INT", "RIGHT_PAREN", "EOF"]);
+    assert_eq!(kinds("qw // note"), ["IDENTIFIER", "EOF"]);
+    assert_eq!(kinds("qwerty/2"), ["IDENTIFIER", "SLASH", "INT", "EOF"]);
+    assert_eq!(kinds("a.qw{"), ["IDENTIFIER", "DOT", "WORD_LIST", "EOF"]);
+    assert_eq!(errors("let a = qw/GET POST;\nlet b = 1;"), ["The word list has no closing \"/\"."]);
+    assert_eq!(kinds("let a = qw/GET POST;\nlet b = 1;")[4..], ["LET", "IDENTIFIER", "EQUAL", "INT", "SEMICOLON", "EOF"]);
+    assert_eq!(errors("let a = qw{GET {POST}"), ["The word list has no closing \"}\"."]);
+}
+
+// #1570: regex and string scanners own their dollars; prefixed names stay refused.
+#[test]
+fn element_shorthand_lexer() {
+    assert_eq!(kinds("$ * $"), ["DOLLAR", "STAR", "DOLLAR", "EOF"]);
+    assert!(errors("$name")[0].contains("A variable is written without"));
+    assert!(errors("$1")[0].contains("There is no $1"));
+    assert!(errors(r#""$"; x =~ m/a$/; x =~ s/(a)/$1/;"#).is_empty());
+}
+
+// #1570: a boolean operator adjacent to the element is still one operator.
+#[test]
+fn element_shorthand_adjacent_and() {
+    assert_eq!(errors("$&&true"), Vec::<String>::new());
+    assert_eq!(kinds("$&&true"), ["DOLLAR", "AMP_AMP", "TRUE", "EOF"]);
+    assert!(errors("$&")[0].contains("There is no $&"));
 }

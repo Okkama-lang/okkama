@@ -1,0 +1,60 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Finder {
+    has out is Stdout;
+    Finder() { out = Stdout(); }
+    find(n is int) is Maybe<int> {
+        out.writeln("find " + n.string());
+        if n > 0: Maybe.some(n * 10) else: Maybe.none;
+    }
+    first(items is @int) is int {
+        for items -> n {
+            if let found = self.find(n) {
+                return found;
+            }
+        }
+        -1;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let f = Finder();
+    if let v = f.find(3) {
+        out.writeln("some " + v.string());
+    }
+    if let v = f.find(-1) {
+        out.writeln("never");
+    }
+    if let v = f.find(-2) {
+        out.writeln("never");
+    } else {
+        out.writeln("else");
+    }
+    if let a = f.find(-3) {
+        out.writeln("a");
+    } else if let b = f.find(4) {
+        out.writeln("b " + b.string());
+    } else {
+        out.writeln("neither");
+    }
+    let flag is Maybe<bool> = Maybe.some(false);
+    let zero is Maybe<int> = Maybe.some(0);
+    let empty is Maybe<string> = Maybe.some("");
+    if let x = flag { out.writeln("flag " + x.string()); }
+    if let x = zero { out.writeln("zero " + x.string()); }
+    if let x = empty { out.writeln("empty [" + x + "]"); }
+    let nested is Maybe<Maybe<int>> = Maybe.some(Maybe.none);
+    if let inner = nested {
+        out.writeln("inner " + (inner else -1).string());
+    }
+    let m is Maybe<int> = Maybe.some(5);
+    if let m = m { out.writeln("shadow " + (m + 1).string()); }
+    for [2, -1, 7] -> n {
+        if let v = f.find(n) { out.writeln("loop " + v.string()); } else { last; }
+    }
+    out.writeln("first " + f.first([-1, 6, 8]).string());
+    0;
+}

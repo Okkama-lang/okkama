@@ -66,41 +66,7 @@ pub fn measure<'a>(
         }
         let next = depth + 1;
         let mut push = |child: Node<'a>| stack.push((child, next));
-        match node {
-            Node::Expr(expr) => expr_children(expr, &mut push),
-            Node::Stmt(stmt) => stmt_children(stmt, &mut push),
-            Node::Block(block) => block.stmts.iter().for_each(|stmt| push(Node::Stmt(stmt))),
-            Node::If(stmt) => {
-                push(Node::Expr(&stmt.condition));
-                push(Node::Block(&stmt.then_block));
-                match &stmt.else_branch {
-                    Some(ElseBranch::Block(block)) => push(Node::Block(block)),
-                    Some(ElseBranch::If(nested)) => push(Node::If(nested)),
-                    None => {}
-                }
-            }
-            Node::Match(body) => {
-                push(Node::Expr(&body.subject));
-                for case in &body.cases {
-                    case.patterns
-                        .iter()
-                        .for_each(|pattern| push(Node::Expr(pattern)));
-                    if let Some(guard) = &case.guard {
-                        push(Node::Expr(guard));
-                    }
-                    push(Node::Block(&case.body));
-                }
-                if let Some(block) = &body.else_block {
-                    push(Node::Block(block));
-                }
-            }
-            Node::Try(body) => {
-                push(Node::Block(&body.body));
-                body.catches
-                    .iter()
-                    .for_each(|catch| push(Node::Block(&catch.body)));
-            }
-        }
+        node_children(node, &mut push);
     }
     Ok(size)
 }
@@ -172,6 +138,8 @@ fn push_members<'a>(members: &'a [ObjectMember], block: &mut impl FnMut(&'a Bloc
                     block(body);
                 }
             }
+            // #1586: a delegation has no source expressions; its fixed receiver and
+            // empty source body contribute one node, without walking the synthesized call.
             ObjectMember::Action(action) => block(&action.body),
         }
     }
@@ -203,6 +171,7 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         | ExprKind::Panic { value: operand }
         | ExprKind::TryMark { value: operand, .. }
         | ExprKind::Await { value: operand }
+        | ExprKind::RegexMatch { subject: operand, .. }
         | ExprKind::Spawn { call: operand } => expr_node(operand),
         ExprKind::Coalesce {
             value: left,
@@ -214,6 +183,11 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
             source: right,
             ..
         }
+        | ExprKind::Membership {
+            value: left,
+            collection: right,
+            ..
+        }
         | ExprKind::Range {
             start: left,
             end: right,
@@ -221,6 +195,18 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         } => {
             expr_node(left);
             expr_node(right);
+        }
+        ExprKind::Interval { start, end, .. } => {
+            for bound in [start, end].into_iter().flatten() {
+                expr_node(bound);
+            }
+        }
+        ExprKind::Reduce { collection, .. } => expr_node(collection), // #1571
+        ExprKind::LastIndex => {},
+        ExprKind::ArraySelection { object, selectors, fallback } => {
+            expr_node(object);
+            for value in selectors.iter().flat_map(super::ast::Selector::exprs) { expr_node(value); }
+            if let Some(value) = fallback { expr_node(value); }
         }
         ExprKind::Index {
             object,
@@ -250,8 +236,15 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         }
         ExprKind::AnonymousAction { body, .. } | ExprKind::Loop { body } => push(Node::Block(body)),
         ExprKind::Array { elements } => elements.iter().for_each(expr_node),
+        ExprKind::Guarded { value, guard } => {
+            expr_node(guard);
+            expr_node(value);
+        }
         ExprKind::Map { entries } => {
             for entry in entries {
+                if let Some(guard) = &entry.guard {
+                    expr_node(guard);
+                }
                 expr_node(&entry.key);
                 expr_node(&entry.value);
             }
@@ -268,9 +261,13 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
         ExprKind::Match(body) => push(Node::Match(body)),
         ExprKind::Try(body) => push(Node::Try(body)),
         ExprKind::TypeValue(_)
+        | ExprKind::Regex(_)
+        | ExprKind::WordList(_)
+        | ExprKind::ImpliedCase(_)
         | ExprKind::Literal(_)
         | ExprKind::Name(_)
         | ExprKind::SelfValue
+        | ExprKind::Element
         | ExprKind::OwnerField { .. } => {}
     }
 }
@@ -282,7 +279,13 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
         }
     };
     match &stmt.kind {
-        StmtKind::Let { value, .. } | StmtKind::Defer { value } => push(Node::Expr(value)),
+        StmtKind::Let { value, exit, .. } => {
+            push(Node::Expr(value));
+            if let Some(exit) = exit {
+                push(Node::Stmt(exit));
+            }
+        }
+        StmtKind::Defer { value } => push(Node::Expr(value)),
         StmtKind::SuccessorAssign { value, condition, .. }
         | StmtKind::FieldBind { value, condition, .. }
         | StmtKind::SelfFieldBind { value, condition, .. } => {
@@ -317,9 +320,89 @@ fn stmt_children<'a>(stmt: &'a Stmt, push: &mut impl FnMut(Node<'a>)) {
         StmtKind::Block(block) => push(Node::Block(block)),
         StmtKind::If(stmt) => push(Node::If(stmt)),
         StmtKind::Match(body) => push(Node::Match(body)),
-        StmtKind::For { source, body, .. } => {
+        StmtKind::For { source, guard, body, .. } => {
             push(Node::Expr(source));
+            if let Some(guard) = guard {
+                push(Node::Expr(guard));
+            }
             push(Node::Block(body));
         }
     }
+}
+
+fn node_children<'a>(node: Node<'a>, push: &mut impl FnMut(Node<'a>)) {
+    match node {
+        Node::Expr(expr) => expr_children(expr, push),
+        Node::Stmt(stmt) => stmt_children(stmt, push),
+        Node::Block(block) => block.stmts.iter().for_each(|stmt| push(Node::Stmt(stmt))),
+        Node::If(stmt) => {
+            push(Node::Expr(&stmt.condition));
+            push(Node::Block(&stmt.then_block));
+            match &stmt.else_branch {
+                Some(ElseBranch::Block(block)) => push(Node::Block(block)),
+                Some(ElseBranch::If(nested)) => push(Node::If(nested)),
+                None => {}
+            }
+        }
+        Node::Match(body) => {
+            push(Node::Expr(&body.subject));
+            for case in &body.cases {
+                case.patterns
+                    .iter()
+                    .for_each(|pattern| push(Node::Expr(pattern)));
+                if let Some(guard) = &case.guard {
+                    push(Node::Expr(guard));
+                }
+                push(Node::Block(&case.body));
+            }
+            if let Some(block) = &body.else_block {
+                push(Node::Block(block));
+            }
+        }
+        Node::Try(body) => {
+            push(Node::Block(&body.body));
+            body.catches
+                .iter()
+                .for_each(|catch| push(Node::Block(&catch.body)));
+        }
+    }
+}
+
+/// First placeholder belonging to this body, excluding nested shorthand arguments (#1570).
+pub(crate) fn element_span(expr: &Expr) -> Option<Span> {
+    find_element(expr, true)
+}
+
+/// Candidate discovery; semantic analysis resolves which operation binds each use (#1570).
+pub(crate) fn any_element_span(expr: &Expr) -> Option<Span> {
+    find_element(expr, false)
+}
+
+fn find_element(expr: &Expr, skip_nested: bool) -> Option<Span> {
+    let mut pending = vec![Node::Expr(expr)];
+    while let Some(node) = pending.pop() {
+        if let Node::Expr(expr) = node {
+            match &expr.kind {
+                ExprKind::Element => return Some(expr.span),
+                ExprKind::Call { callee, .. } if skip_nested && matches!(&callee.kind,
+                    ExprKind::Get { name, .. } if matches!(name.text.as_str(), "map" | "filter")) => {
+                    pending.push(Node::Expr(callee));
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        node_children(node, &mut |child| pending.push(child));
+    }
+    None
+}
+
+// #1599: reuse the bounded syntax walk to preserve the ordinary scalar-index path.
+pub(crate) fn has_last_index(expr: &Expr) -> bool {
+    let mut pending = vec![Node::Expr(expr)];
+    while let Some(node) = pending.pop() {
+        if matches!(node, Node::Expr(Expr { kind: ExprKind::LastIndex, .. })) { return true; }
+        node_children(node, &mut |child| pending.push(child));
+    }
+    false
 }

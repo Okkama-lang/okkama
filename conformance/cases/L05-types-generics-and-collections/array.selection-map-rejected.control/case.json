@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.array.selection-map-rejected.control",
+  "title": "array.selection-map-rejected.control",
+  "purpose": "Positive control: repair only the offending expression of array.selection-map-rejected.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-SELECTION",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for array selection (#1599, accepted design 2026-12-18)",
+    "expected_basis": "Bible 8.1 accepts the same fixture with [10, 20][0, 1] in place of [0: 10, 1: 20][0, 1]."
+  },
+  "status": "mandatory"
+}

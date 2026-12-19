@@ -254,13 +254,13 @@ fn the_warning_line() {
     assert!(!report.failed(), "a warning: check exits with 0");
 }
 
-/// The messages are `prepare()`'s words in std/regex/pattern.ok, and the limit names `RegexLimit`'s cases in the
+/// The messages are `refuse()`'s words in std/regex/pattern.ok, and the limit names `RegexLimit`'s cases in the
 /// order of the runtime's kinds.
 #[test]
-fn the_messages_are_the_words_of_prepare() {
+fn the_messages_are_the_words_of_refuse() {
     let text = include_str!("../../../../../../std/regex/pattern.ok");
-    let start = text.find("hidden prepare() is void {").expect("prepare");
-    let end = start + text[start..].find("\n    }\n").expect("end of prepare");
+    let start = text.find("hidden refuse() is void {").expect("refuse");
+    let end = start + text[start..].find("\n    }\n").expect("end of refuse");
     let strings: Vec<String> = lexer::lex(&text[start..end])
         .tokens
         .into_iter()

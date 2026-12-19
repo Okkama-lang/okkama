@@ -149,6 +149,7 @@ pub fn sexpr_node(node: &Node) -> String {
     match node.kind {
         "NameExpression" => f("name"),
         "SelfExpression" => "self".into(),
+        "ElementExpression" => "$".into(), // #1570
         "IntLiteral" => match word(field(node, "radix")).as_str() {
             "decimal" => f("digits"),
             "hexadecimal" => format!("0x{}", f("digits")),
@@ -167,11 +168,13 @@ pub fn sexpr_node(node: &Node) -> String {
         "Binary" => format!("({} {} {})", f("operator"), f("left"), f("right")),
         "StreamWrite" => format!("(<- {} {})", f("sink"), f("source")),
         "Range" => format!("({} {} {})", f("operator"), f("start"), f("end")),
+        "Interval" => format!("(interval {} {} {})", f("operator"), f("start"), f("end")),
         "Call" => format!("(call {}{})", f("callee"), args(node)),
         "ArrayCast" => format!("(@{}{})", f("target"), args(node)),
         "Get" => format!("(. {} {})", f("object"), f("name")),
         "Select" => format!("(:: {} {})", f("object"), f("name")),
         "OwnerField" => format!("(owner:: {} {})", f("owner"), f("name")),
+        "Reduce" => format!("(reduce {} {})", f("collection"), f("op")), // #1571
         "Index" => match field(node, "fallback") {
             Value::Absent => format!("(index {} {})", f("object"), f("index")),
             _ => format!(
@@ -214,14 +217,16 @@ pub fn sexpr_node(node: &Node) -> String {
                 .map(|e| format!(" {}", sexpr(e)))
                 .collect::<String>()
         ),
+        "GuardedElement" => format!("({} if {})", f("value"), f("guard")),
         "MapLiteral" => format!(
             "(map{})",
             list(field(node, "entries"))
                 .iter()
                 .map(|entry| {
                     let entry = entry.as_node().unwrap();
+                    let guard = entry.get("guard").map_or(String::new(), |guard| format!(" if {}", sexpr(guard)));
                     format!(
-                        " {}:{}",
+                        " {}:{}{guard}",
                         sexpr(field(entry, "key")),
                         sexpr(field(entry, "value"))
                     )

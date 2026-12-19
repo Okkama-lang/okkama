@@ -1,0 +1,61 @@
+module settlement;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+
+enum Settlement is Error = (negative, limit(amount is int));
+object Voucher {
+    has id is int;
+    has trace is Atomic<string>;
+    Voucher(:id,:trace);
+    destroy { trace.replace(trace.value() + "close" + id.string() + ";"); }
+}
+object Clearing {
+    has trace is Atomic<string>;
+    Clearing(:trace);
+    settle(id, amount is int) is int {
+        let voucher = Voucher(:id,:trace);
+        let borrowed = voucher;
+        defer trace.replace(trace.value() + "defer" + id.string() + ";");
+        confirm amount >= 0 else throw Settlement.negative;
+        confirm amount <= 20 else throw Settlement.limit(amount);
+        trace.replace(trace.value() + "post" + id.string() + ";");
+        amount;
+    }
+    batch(amounts is @int) is @int {
+        amounts.map() -> amount {
+            try {
+                self.settle(amount,amount);
+            } catch Settlement.limit(value) {
+                trace.replace(trace.value() + "limit;");
+                value - 20;
+            } catch e is Settlement {
+                trace.replace(trace.value() + "negative;");
+                0;
+            };
+        };
+    }
+}
+main() is int {
+    let trace = Atomic("");
+    let clearing = Clearing(:trace);
+    let out = Stdout();
+    let amounts = [2,-1,23];
+    let settled = clearing.batch(amounts);
+    out.writeln(settled[+] else -1);
+    out.writeln(trace.value());
+    trace.replace("");
+    out.writeln(clearing.batch([]).size());
+    out.writeln(trace.value().length());
+    out.writeln(clearing.batch([0])[0]);
+    out.writeln(trace.value());
+    trace.replace("");
+    out.writeln(clearing.batch([20])[0]);
+    out.writeln(trace.value());
+    trace.replace("");
+    // Selection order becomes settlement and cleanup order.
+    out.writeln(clearing.batch(amounts[2,0])[+] else -1);
+    out.writeln(trace.value());
+    out.writeln(settled[<=]);
+    out.writeln(settled.filter($ > 0).size());
+    0;
+}

@@ -1,0 +1,19 @@
+module app v1.0.0;
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    out.writeln(qw//.size(), ":", qw{ }.size(), ":", qw/only/.join("|"));
+    let words = qw{
+        first /path   last
+    };
+    out.writeln(words.size(), ":", words[0], ":", words[2]);
+    out.writeln(qw/GET, "POST" $name/.join("|"));
+    out.writeln(qw/a\/b c\\d/.join("|"), ":", qw{\{x\} a\\b}.join("|"));
+    let qw = 8;
+    out.writeln(qw / 2);
+    out.writeln(["before", words..., "after"].join("|"));
+    for qw/a b/ -> word { out.write(word); }
+    out.writeln();
+    0;
+}

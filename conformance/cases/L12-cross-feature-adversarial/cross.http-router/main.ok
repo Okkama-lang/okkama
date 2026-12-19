@@ -1,0 +1,60 @@
+module negotiation;
+import "io/stdout" take Stdout;
+import "async/atomic" take Atomic;
+
+object Negotiator {
+    has trace is Atomic<string>;
+    Negotiator(:trace);
+    supported(kind is string) is bool {
+        trace.replace(trace.value() + kind + ";");
+        kind in qw/json text/;
+    }
+    choose(kinds is @string) is string {
+        let found = kinds.find() -> kind { self.supported(kind); } else return "406";
+        found;
+    }
+    route(parts is @string, method is string, kinds is @string) is string {
+        match parts {
+            case ["status"] if method in qw/GET HEAD/: self.choose(kinds);
+            case ["report", rest...] if rest.size() == 1 && method == "GET": self.choose(kinds);
+            else { "404"; }
+        };
+    }
+    response(path is string, method is string, accept is @string) is string {
+        self.route(path.split("/").filter($ != ""), method, accept);
+    }
+}
+main() is int {
+    let trace = Atomic("");
+    let server = Negotiator(:trace);
+    let out = Stdout();
+    // Search stops at text: json must not be probed.
+    out.writeln(server.response("/status", "GET", qw/xml text json/));
+    out.writeln(trace.value());
+    trace.replace("");
+    // A method mismatch does not negotiate.
+    out.writeln(server.response("/status", "POST", qw/json/));
+    out.writeln(trace.value().length());
+    out.writeln(server.response("/report/today", "GET", qw/xml/));
+    out.writeln(trace.value());
+    trace.replace("");
+    out.writeln(server.response("/report", "GET", qw/json/));
+    out.writeln(server.response("/status", "HEAD", qw//));
+    out.writeln(server.response("", "GET", qw/text/));
+    out.writeln(trace.value().length());
+    let preferred = qw/xml json text/;
+    // Client preference order comes from selectors, including a repeated index.
+    out.writeln(server.response("/status", "GET", preferred[2,1]));
+    out.writeln(trace.value());
+    trace.replace("");
+    out.writeln(server.response("/status", "GET", preferred[0,0,1]));
+    out.writeln(trace.value());
+    trace.replace("");
+    out.writeln(server.response("/report/a/b", "GET", preferred));
+    out.writeln(trace.value().length());
+    // Empty offers stay typed through selection and fail negotiation.
+    let empty is @string = [];
+    out.writeln(server.response("/status", "GET", empty[..]));
+    out.writeln(trace.value().length());
+    0;
+}

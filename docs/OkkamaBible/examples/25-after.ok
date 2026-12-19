@@ -38,9 +38,8 @@ main() is int {
         Ticket(title: "wifi", status: Status.open)
     ];
     for queue -> ticket {
-        match ticket.line() {
-            case Maybe.some(text) { out.writeln(text); }
-            case Maybe.none { }
+        if let text = ticket.line() {
+            out.writeln(text);
         }
     }
     0;

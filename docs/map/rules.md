@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (155)
+## Tags in one layer (158)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -49,6 +49,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - LEFT_BRACKET — front: `syntax/token.rs`
 - LEFT_PAREN — front: `syntax/token.rs`
 - LESS_EQUAL — front: `syntax/token.rs`
+- NOT_MATCHES — front: `syntax/token.rs`
 - NO_COLOR — cli: `man.rs`
 - NUMBER_OF_PROCESSORS — other: `native/host.rs`
 - OKKAMA_ARRAYS — other: `heap.rs`
@@ -123,6 +124,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_SMALL_VALUES — sparrow: `jit.rs`
 - SPARROW_CORE_SQLITE_COMPACT_JOBS — sparrow: `host/native_sqlite.rs`
 - SPARROW_CORE_SQLITE_INTEGER_WIDTH — sparrow: `host/native_sqlite.rs`
+- SPARROW_CORE_STACK_SHIFT — sparrow: `stack_shift.rs`
 - SPARROW_CORE_STATS — sparrow: `interp.rs`, `runtime.rs`
 - SPARROW_CORE_TIER — sparrow: `interp.rs`
 - SPARROW_CORE_UNOPTIMIZED — sparrow: `jit.rs`
@@ -177,3 +179,4 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SSL_NULL_WITH_NULL_NULL — sparrow: `host/native_tls.rs`
 - STAR_STAR — front: `syntax/token.rs`
 - STREAM_WRITE — front: `syntax/token.rs`
+- WORD_LIST — front: `syntax/token.rs`

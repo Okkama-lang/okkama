@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.if-let.compact-rejected",
+  "title": "if-let.compact-rejected",
+  "purpose": "Verify if let has no compact form: `if let x = m: a else: b` is a syntax error.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.IF-LET",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "parse"
+      ],
+      "categories": [
+        "syntax"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for `if let` (#1604, accepted design 2026-12-18)",
+    "expected_basis": "language.md 5: if let is a statement with a block; there is no compact form."
+  },
+  "status": "mandatory",
+  "control_of": "L03.if-let.compact-rejected.control"
+}

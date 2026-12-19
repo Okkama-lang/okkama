@@ -84,6 +84,101 @@ fn statement_errors() {
     }
 }
 
+/// #1604: `if let name = source` binds the value of a `Maybe`; a block form statement only.
+#[test]
+fn if_let_binds_a_name_before_the_source() {
+    assert_eq!(
+        body_sexpr("if let text = ticket.line() { text; }"),
+        "(IfStatement binding=text condition=(call (. ticket line)) then={text} else=_)"
+    );
+    assert_eq!(
+        body_sexpr("if let a = f() { a; } else if let b = g() { b; } else if ready { 0; } else { 1; }"),
+        "(IfStatement binding=a condition=(call f) then={a} else=(IfStatement binding=b condition=(call g) then={b} else=(IfStatement condition=ready then={0} else={1})))"
+    );
+    for (body, expected) in [
+        ("if let x = m: 1 else: 2;", "`if let` takes a block: `if let name = value { … }`."),
+        ("if let x is int = m { }", "`if let` takes no type: the name gets the type of the Maybe's value."),
+        ("if let x m { }", "Expect \"=\" after the name of `if let`."),
+        ("if let = m { }", "Expect a name after \"if let\"."),
+        ("let v = if let x = m { x; } else { 0; };", "`if let` is a statement, not a value; for a value, match the Maybe or write `maybe else default`."),
+    ] {
+        assert_rejects(&wrap(body), expected);
+    }
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    if let text = ticket.line() {\n        out.writeln(text);\n    }\n    else if let other = backup() {\n        out.writeln(other);\n    }\n    else {\n        out.writeln(\"none\");\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("if-let.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+}
+
+/// #1607: `.name` is a case shorthand in a `match` pattern only, at any depth of the pattern; a guard, a body,
+/// the subject, a catch pattern and every other place refuse it.
+#[test]
+fn a_case_shorthand_stands_only_in_match_patterns() {
+    assert_eq!(
+        body_sexpr("match d { case .north, .south: 1; case .received(.cash(a)) if a > 0 { a; } else { 0; } }"),
+        "(MatchStatement subject=d cases=[(MatchCase patterns=[(ImpliedCase name=north) (ImpliedCase name=south)] body={1}) (MatchCase patterns=[(call (ImpliedCase name=received) (call (ImpliedCase name=cash) a))] guard=(> a 0) body={a})] else={0})"
+    );
+    assert_eq!(
+        body_sexpr("match f { case .continue: 1; case Flow.stop: 2; }"),
+        "(MatchStatement subject=f cases=[(MatchCase patterns=[(ImpliedCase name=continue)] body={1}) (MatchCase patterns=[(. Flow stop)] body={2})] else=_)"
+    );
+    let refused = "A case written `.name` stands only in a match pattern, where the subject gives its enum; elsewhere write the enum: `Type.name`.";
+    for body in [
+        "let d = .north;",
+        "match d { case .north if d == .south: 1; }",
+        "match d { case .north: .south; }",
+        "match .north { case D.north: 1; }",
+        "f(.north);",
+    ] {
+        assert_rejects(&wrap(body), refused);
+    }
+    assert_rejects(&wrap("try { f(); } catch .bad { 0; }"), "Expect an error name or an error pattern after \"catch\".");
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    match e {\n        case .received(.cash(amount)): amount;\n        case .north, D.south: 0;\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("implied.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+}
+
+/// #1580: right after `case`, `m/…/` and `m{…}` are a regex, the whole pattern of the case, before its guard and
+/// body; a name `m` divided there takes a space, and a regex anywhere else in a pattern list is not one.
+#[test]
+fn a_regex_case_is_the_whole_pattern_of_its_case() {
+    assert_eq!(
+        body_sexpr(r#"match s { case "": 0; case m/^\s*#/: 1; case m{^/u/(?<id>\d+)$} if id != "0" { 2; } case m/a\/b/i: 3; case m / 2: 4; }"#),
+        r#"(MatchStatement subject=s cases=[(MatchCase patterns=[""] body={0}) (MatchCase patterns=[(RegexLiteral command=m pattern="^\\s*#" replacement=_ flags="")] body={1}) (MatchCase patterns=[(RegexLiteral command=m pattern="^/u/(?<id>\\d+)$" replacement=_ flags="")] guard=(!= id "0") body={2}) (MatchCase patterns=[(RegexLiteral command=m pattern="a\\/b" replacement=_ flags="i")] body={3}) (MatchCase patterns=[(/ m 2)] body={4})] else=_)"#
+    );
+    let refused = "A regex case is the whole pattern of its case: `case m/…/ { … }`, with an optional guard `if …`. For another pattern, write another case.";
+    for body in [r#"match s { case m/a/, "b": 1; }"#, "match s { case m/a/ + 1: 1; }", "match s { case m/a/ -> 1; }"] {
+        assert_rejects(&wrap(body), refused);
+    }
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let s = \"a\";\n    match s {\n        case m/^\\s*#/: 1;\n        case m{^/u/(?<id>\\d+)$} if id != \"0\": 2;\n        case m/a\\/b/ix: 3;\n        case _: 4;\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("regex-case.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+}
+
+/// #1605: `let x = source else return|next|last` ends a whole let; the source is bare, the exit a statement.
+#[test]
+fn a_let_may_end_with_an_exit() {
+    for (body, expected) in [
+        ("let email = user.email() else return;", "(LetStatement name=email type=_ value=(call (. user email)) exit=(ReturnStatement value=_))"),
+        ("let price = quote() else return 0;", "(LetStatement name=price type=_ value=(call quote) exit=(ReturnStatement value=0))"),
+        ("let r = user.email() else next;", "(LetStatement name=r type=_ value=(call (. user email)) exit=(NextStatement condition=_))"),
+        ("let item = reader.read() else last;", "(LetStatement name=item type=_ value=(call (. reader read)) exit=(LastStatement value=_ condition=_))"),
+        ("let c is int = reader.read() else last 0;", "(LetStatement name=c type=int value=(call (. reader read)) exit=(LastStatement value=0 condition=_))"),
+        ("let p = prices[product] else next;", "(LetStatement name=p type=_ value=(index prices product) exit=(NextStatement condition=_))"),
+        ("let n = m else next();", "(LetStatement name=n type=_ value=(OptionalFallback value=m fallback=(call next)))"),
+    ] {
+        assert_eq!(body_sexpr(body), expected, "{body}");
+    }
+    assert_rejects(&wrap("let x = m else return 0 if ready;"), "`let` takes no postfix `if`: the name needs a value either way; write `if … { … } else { … }` as the value.");
+    assert_rejects(&wrap("let x = m else { 0; };"), "Expect \";\" after let declaration.");
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    for users -> user {\n        let email = user.email() else next;\n        let id is int = ids[user] else last;\n        let code = codes[email] else return 1;\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("let-exit.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+}
+
 #[test]
 fn if_statements_chain_else_if() {
     assert_eq!(
@@ -124,6 +219,30 @@ fn match_statements() {
         "module app v1.0.0; main() is int { match x { case 1 {}",
         "Expect \"}\" after match.",
     );
+}
+
+/// #1603: in a case pattern a range may lack one bound, `..b`, `..=b` or `a..`; a closed `a..b` stays a range.
+/// A bare `..`, `a..=` and chained ranges are refused, and outside a pattern the open forms are not parsed.
+#[test]
+fn a_case_pattern_takes_an_interval_with_one_bound() {
+    assert_eq!(
+        body_sexpr("match x { case ..0: 1; case 0..10, 10..=20: 2; case ..=-1 if f(): 3; case 100..: 4; case Response.status(200..): 5; }"),
+        "(MatchStatement subject=x cases=[(MatchCase patterns=[(interval .. _ 0)] body={1}) \
+         (MatchCase patterns=[(.. 0 10) (..= 10 20)] body={2}) \
+         (MatchCase patterns=[(interval ..= _ (- 1))] guard=(call f) body={3}) \
+         (MatchCase patterns=[(interval .. 100 _)] body={4}) \
+         (MatchCase patterns=[(call (. Response status) (interval .. 200 _))] body={5})] else=_)"
+    );
+    for (body, expected) in [
+        ("match x { case ..: 1; }", "An interval needs at least one bound"),
+        ("match x { case 1..=: 1; }", "An interval `a..=` needs its last value"),
+        ("match x { case 1..2..3: 1; }", "Range expressions cannot be chained."),
+        ("match x { case ..1..2: 1; }", "Range expressions cannot be chained."),
+        ("let r = 1..;", "Expect expression."),
+        ("let r = ..5;", "Expect expression."),
+    ] {
+        assert_rejects(&wrap(body), expected);
+    }
 }
 
 /// #1242: `case P [, P…] if cond` before a block or `: value;` is a guarded
@@ -541,6 +660,27 @@ fn statement_match_and_try_take_one_optional_semicolon() {
     assert_eq!(formatted, syntax::format::format(&again).unwrap());
 }
 
+/// #1576: a guard after the bindings, before the body; `for await` takes one as well.
+#[test]
+fn a_for_takes_a_guard_after_its_bindings() {
+    assert_eq!(
+        body_sexpr("for users -> user if user.active() { user.notify(); }"),
+        "(ForStatement source=users bindings=[(ForBinding name=user)] guard=(call (. user active)) body={(call (. user notify))})"
+    );
+    assert_eq!(
+        body_sexpr("for pairs -> key, value if key != value && ready { key; }"),
+        "(ForStatement source=pairs bindings=[(ForBinding name=key) (ForBinding name=value)] guard=(&& (!= key value) ready) body={key})"
+    );
+    assert!(body_sexpr("for await source -> row if row > 0 { next; }").contains("ForAwaitStatement source=source bindings=[(ForBinding name=row)] guard=(> row 0)"));
+    use okkama_compiler::{SourceFile, syntax};
+    let text = "module app v1.0.0;\n\nmain() is int {\n    for lines -> line if line =~ m/^(?<key>\\w+)=/ && key != \"debug\" {\n        next;\n    }\n    0;\n}\n";
+    let formatted = syntax::format::format(&SourceFile::new("guard.ok", text).unwrap()).unwrap();
+    assert_eq!(formatted, text);
+    let wrap = |body: &str| format!("module app v1.0.0;\nmain() is int {{\n{body}\n0; }}");
+    assert!(parse_in(&wrap("for rows -> row if { }"), ParseMode::Full).is_err());
+    assert!(parse_in(&wrap("for rows -> row if ready;"), ParseMode::Full).is_err());
+}
+
 #[test]
 fn for_await_preserves_syntax_and_formatting() {
     use okkama_compiler::{SourceFile, syntax};
@@ -618,4 +758,31 @@ fn an_ellipsis_statement_is_a_stub() {
     ] {
         assert_rejects(&wrap(body), expected);
     }
+}
+
+#[test]
+fn array_patterns_parse_separately_from_literals() {
+    // #1601: one rest at each level; commas are inside the array.
+    for pattern in ["[]", "[x]", "[x, rest...]", "[rest..., x]", "[x, _..., y]", "[[a, tail...], E.data([b])]", "[1..=3, _]"] {
+        parse_ok(&wrap(&format!("match xs {{ case {pattern}: 1; else {{ 0; }} }}")));
+    }
+    for pattern in ["[a..., b...]", "[a..., _...]", "[f()...]", "[[a]...]"] {
+        assert_rejects(&wrap(&format!("match xs {{ case {pattern}: 1; else {{ 0; }} }}")), if pattern.contains("a...") { "Only one rest" } else { "name... or _..." });
+    }
+}
+
+#[test]
+fn array_patterns_tap_source_parses() {
+    // #1601: compile-only syntax validation; the owner runs this TAP program.
+    parse_ok(include_str!("../../../../t/op/array-patterns.ok"));
+}
+
+#[test]
+fn array_patterns_computed_call_arguments_are_literals() {
+    for argument in ["[1 if true]", "[left..., right...]", "[left... if true, right...]", "[1: 2 if true]"] {
+        parse_ok(&wrap(&format!("match 1 {{ case self.count({argument}): 7; else {{ 0; }} }}")));
+    }
+    // Structural payloads keep their own rest validation and nesting.
+    parse_ok(&wrap("match e { case E.data([[x, tail...]]): x; else { 0; } }"));
+    assert_rejects(&wrap("match e { case E.data([a..., b...]): 0; else { 1; } }"), "Only one rest");
 }

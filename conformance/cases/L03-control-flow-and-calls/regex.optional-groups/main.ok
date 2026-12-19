@@ -1,0 +1,17 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    for ["1-a", "1-", "x"] -> text {
+        if text =~ m/^(?<number>\d)-(?<letter>[a-z])?$|^(?<other>\w)$/ {
+            out.writeln(number else "?", letter else "?", other else "?");
+        }
+    }
+    for "ab" =~ m/x*/g -> empty {
+        out.writeln("[", empty.text(), "]");
+    }
+    out.writeln("" =~ m/^$/, " ", "" =~ m/(x*)/ else "none", "|");
+    0;
+}

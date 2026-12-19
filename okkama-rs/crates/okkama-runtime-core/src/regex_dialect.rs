@@ -116,6 +116,7 @@ pub fn literal(value: u32) -> Matcher {
     Matcher::Ranges(vec![(value, value)])
 }
 
+/// A `Split` tries `out` first and `out1` second: the first way that matches is the match, as in Perl (#1546).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
     Jump,
@@ -123,6 +124,10 @@ pub enum Op {
     Split,
     AssertStart,
     AssertEnd,
+    /// `\b`: between a word character (`\w`) and another character or an edge of the text.
+    WordBoundary,
+    /// `\B`: everywhere else.
+    NotWordBoundary,
     Consume,
     Match,
 }
@@ -153,7 +158,47 @@ enum Node {
     Capture(usize, Box<Node>),
     Concat(Vec<Node>),
     Alternate(Box<Node>, Box<Node>),
-    Repeat(Box<Node>, i64, i64),
+    Repeat { body: Box<Node>, minimum: i64, maximum: i64, lazy: bool },
+}
+
+impl Node {
+    /// Whether the node can match the empty text.
+    fn nullable(&self) -> bool {
+        match self {
+            Node::Empty | Node::Anchor(_) => true,
+            Node::Consume(_) => false,
+            Node::Capture(_, inner) => inner.nullable(),
+            Node::Concat(children) => children.iter().all(Node::nullable),
+            Node::Alternate(left, right) => left.nullable() || right.nullable(),
+            Node::Repeat { body, minimum, .. } => *minimum == 0 || body.nullable(),
+        }
+    }
+
+    /// Marks in `groups` the groups that take part in every match of the node (#1546).
+    fn participating(&self, groups: &mut [bool]) {
+        match self {
+            Node::Empty | Node::Anchor(_) | Node::Consume(_) => {}
+            Node::Capture(index, inner) => {
+                groups[index - 1] = true;
+                inner.participating(groups);
+            }
+            Node::Concat(children) => children.iter().for_each(|child| child.participating(groups)),
+            Node::Alternate(left, right) => {
+                let mut in_left = vec![false; groups.len()];
+                let mut in_right = vec![false; groups.len()];
+                left.participating(&mut in_left);
+                right.participating(&mut in_right);
+                for (at, group) in groups.iter_mut().enumerate() {
+                    *group |= in_left[at] && in_right[at];
+                }
+            }
+            Node::Repeat { body, minimum, .. } => {
+                if *minimum > 0 {
+                    body.participating(groups);
+                }
+            }
+        }
+    }
 }
 
 const META: &str = "\\.^$|()[]{}?*+";
@@ -174,6 +219,7 @@ struct Parser {
     index: usize,
     capture_count: usize,
     group_names: BTreeMap<String, usize>,
+    group_starts: Vec<usize>,
     nesting: usize,
     verbose: bool,
 }
@@ -286,11 +332,9 @@ impl Parser {
             && let Some(matcher) = Self::shorthand(escaped) {
                 return Ok((matcher, true));
             }
-        if !(meta(escaped)
-            || escaped == '-' as u32
-            || escaped == ' ' as u32
-            || escaped == '#' as u32)
-        {
+        // As in Perl, a backslash before punctuation is that character: `\/`, `\"`, `\-` (#1546). A letter or a digit
+        // would promise a meaning it does not have here.
+        if !(escaped == ' ' as u32 || char::from_u32(escaped).is_some_and(|c| c.is_ascii_punctuation())) {
             return Err(CompileFailure::Syntax(self.index as i64 - 1));
         }
         Ok((literal(escaped), false))
@@ -404,6 +448,7 @@ impl Parser {
         self.skip_ignored();
         let next = self.peek().ok_or_else(|| self.invalid())?;
         if next == '(' as u32 {
+            let opening = self.index;
             self.advance()?;
             let mut capturing = true;
             let mut name = None;
@@ -431,6 +476,7 @@ impl Parser {
                 return Err(CompileFailure::Limit(2, MAX_GROUPS as i64));
             }
             let capture_index = if capturing {
+                self.group_starts.push(opening);
                 self.capture_count += 1;
                 self.capture_count
             } else {
@@ -457,6 +503,16 @@ impl Parser {
             return Ok(Node::Consume(self.character_class()?));
         }
         if next == '\\' as u32 {
+            // Word boundaries stand in a pattern, never in a class.
+            let boundary = match self.source.get(self.index + 1).and_then(|point| char::from_u32(*point)) {
+                Some('b') => Some(Op::WordBoundary),
+                Some('B') => Some(Op::NotWordBoundary),
+                _ => None,
+            };
+            if let Some(op) = boundary {
+                self.index += 2;
+                return Ok(Node::Anchor(op));
+            }
             return Ok(Node::Consume(self.escaped(true)?.0));
         }
         if next == '.' as u32 {
@@ -516,11 +572,13 @@ impl Parser {
         } else {
             return Ok(inner);
         };
+        // `*?`, `+?`, `??`, `{m,n}?`: as few repetitions as possible first.
+        let lazy = self.eat('?');
         if let Some(next) = self.peek()
             && ['?', '*', '+', '{'].iter().any(|c| *c as u32 == next) {
                 return Err(self.invalid());
             }
-        Ok(Node::Repeat(Box::new(inner), minimum, maximum))
+        Ok(Node::Repeat { body: Box::new(inner), minimum, maximum, lazy })
     }
 
     fn concatenation(&mut self) -> Compiled<Node> {
@@ -648,48 +706,64 @@ fn compile(node: &Node, instructions: &mut Vec<Instruction>) -> Compiled<Fragmen
             outs.extend(right.outs);
             Ok(Fragment { start: index, outs })
         }
-        Node::Repeat(child, minimum, maximum) => {
-            let mut fragment: Option<Fragment> = None;
-            for _ in 0..*minimum {
-                let copy = compile(child, instructions)?;
-                fragment = Some(match fragment {
-                    None => copy,
-                    Some(fragment) => concat(instructions, fragment, copy),
-                });
-            }
-            if *maximum < 0 {
-                let body = compile(child, instructions)?;
-                let mut split = instruction(Op::Split);
-                split.out = body.start as i64;
-                let index = emit(instructions, split)?;
-                patch(instructions, &body.outs, index);
-                let star = Fragment {
-                    start: index,
-                    outs: vec![index * 2 + 1],
-                };
-                return Ok(match fragment {
-                    None => star,
-                    Some(fragment) => concat(instructions, fragment, star),
-                });
-            }
-            for _ in 0..(maximum - minimum) {
-                let body = compile(child, instructions)?;
-                let mut split = instruction(Op::Split);
-                split.out = body.start as i64;
-                let index = emit(instructions, split)?;
-                let mut outs = body.outs;
-                outs.push(index * 2 + 1);
-                let optional = Fragment { start: index, outs };
-                fragment = Some(match fragment {
-                    None => optional,
-                    Some(fragment) => concat(instructions, fragment, optional),
-                });
-            }
-            match fragment {
-                Some(fragment) => Ok(fragment),
-                None => single(instructions, instruction(Op::Jump)),
-            }
+        Node::Repeat { body, minimum, maximum, lazy } => repeat(body, *minimum, *maximum, *lazy, instructions),
+    }
+}
+
+/// A `Split` into `body` or past it: the body first, unless `lazy`. Returns its index and the way past it, unpatched.
+fn choice(instructions: &mut Vec<Instruction>, body: usize, lazy: bool) -> Compiled<(usize, usize)> {
+    let mut split = instruction(Op::Split);
+    if lazy {
+        split.out1 = body as i64;
+    } else {
+        split.out = body as i64;
+    }
+    let index = emit(instructions, split)?;
+    Ok((index, if lazy { index * 2 } else { index * 2 + 1 }))
+}
+
+/// `body{minimum,maximum}` (`maximum` -1: no bound). The required copies stand in a row. Without a bound the last copy
+/// repeats: `x*` is `x+` or nothing when `x` can match the empty text, so a group in it is set by the empty repetition,
+/// as in Perl. With a bound the optional copies nest: `x{0,2}` is `(?:x(?:x)?)?`.
+fn repeat(body: &Node, minimum: i64, maximum: i64, lazy: bool, instructions: &mut Vec<Instruction>) -> Compiled<Fragment> {
+    let mut fragment: Option<Fragment> = None;
+    let append = |instructions: &mut Vec<Instruction>, fragment: Option<Fragment>, next: Fragment| match fragment {
+        None => next,
+        Some(fragment) => concat(instructions, fragment, next),
+    };
+    let unbounded = maximum < 0;
+    let single_copies = if unbounded && minimum > 0 { minimum - 1 } else { minimum };
+    for _ in 0..single_copies {
+        let copy = compile(body, instructions)?;
+        fragment = Some(append(instructions, fragment, copy));
+    }
+    if unbounded {
+        let copy = compile(body, instructions)?;
+        let (again, past) = choice(instructions, copy.start, lazy)?;
+        patch(instructions, &copy.outs, again);
+        let repeated = if minimum > 0 {
+            Fragment { start: copy.start, outs: vec![past] }
+        } else if body.nullable() {
+            let (start, skipped) = choice(instructions, copy.start, lazy)?;
+            Fragment { start, outs: vec![past, skipped] }
+        } else {
+            Fragment { start: again, outs: vec![past] }
+        };
+        return Ok(append(instructions, fragment, repeated));
+    }
+    let mut skipped = Vec::new();
+    for _ in 0..(maximum - minimum) {
+        let copy = compile(body, instructions)?;
+        let (start, past) = choice(instructions, copy.start, lazy)?;
+        skipped.push(past);
+        fragment = Some(append(instructions, fragment, Fragment { start, outs: copy.outs }));
+    }
+    match fragment {
+        Some(mut fragment) => {
+            fragment.outs.extend(skipped);
+            Ok(fragment)
         }
+        None => single(instructions, instruction(Op::Jump)),
     }
 }
 
@@ -701,6 +775,10 @@ pub struct Nfa {
     pub start: usize,
     pub capture_count: usize,
     pub group_names: BTreeMap<String, usize>,
+    /// Whether the group, counted from zero, takes part in every match (#1546).
+    pub participating: Vec<bool>,
+    /// The scalar offset of each group's `(`, counted the same way.
+    pub group_starts: Vec<usize>,
 }
 
 /// Compiles `pattern` (`verbose` skips white space and `#` comments), or says why it is not Dialect 1: the
@@ -715,10 +793,13 @@ pub fn compile_pattern(pattern: &str, verbose: bool) -> Compiled<Nfa> {
         index: 0,
         capture_count: 0,
         group_names: BTreeMap::new(),
+        group_starts: Vec::new(),
         nesting: 0,
         verbose,
     };
     let tree = parser.parse()?;
+    let mut participating = vec![false; parser.capture_count];
+    tree.participating(&mut participating);
     let mut instructions = Vec::new();
     let fragment = compile(&tree, &mut instructions)?;
     let matched = emit(&mut instructions, instruction(Op::Match))?;
@@ -728,6 +809,8 @@ pub fn compile_pattern(pattern: &str, verbose: bool) -> Compiled<Nfa> {
         start: fragment.start,
         capture_count: parser.capture_count,
         group_names: parser.group_names,
+        participating,
+        group_starts: parser.group_starts,
     })
 }
 

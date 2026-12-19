@@ -1,0 +1,7 @@
+module app v1.0.0;
+
+main() is int {
+    let line = "a";
+    let _k = match line { case m/.*/: 1; };
+    0;
+}

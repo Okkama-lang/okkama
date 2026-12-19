@@ -3,16 +3,29 @@ module regex/pattern v1.0.0;
 import "regex/range" take RegexRange;
 import "regex/match" take RegexMatch, RegexMatching, MissingRegexGroup, UnmatchedRegexCapture,
     InvalidRegexGroupValue;
-import "runtime/regex" take RegexQueryState, regex_query_create, regex_query_found,
-    regex_query_match;
+import "runtime/regex" take RegexQueryState, regex_query_create, regex_query_continue,
+    regex_query_found, regex_query_match;
 
 import "runtime/regex" take RegexState, regex_state_create, regex_state_prepare,
-    regex_state_group_count, regex_state_group_names;
+    regex_state_group_count, regex_state_group_names, regex_state_valid, regex_state_test,
+    regex_literal_replaced;
 
+// A regex that the program knows is a literal of the language (#1546):
+// `text =~ m/…/`, `text =~ s/…/…/` and `qr/…/`, which is a Regex; a mistake in
+// it is a compile error. Regex(expression) is for a pattern that is data.
+//
 // Okkama Regex Dialect 1 is a locale-independent regular-language dialect
-// implemented by a bounded Thompson NFA. It supports literals, escaping, `.`,
-// `^`, `$`, character classes, alternation, capturing/non-capturing/named
-// groups and `?`, `*`, `+`, `{m}`, `{m,}` and `{m,n}` quantifiers.
+// matched in time linear in the text: no pattern can hang a program. It
+// supports literals, escaping, `.`, `^`, `$`, the word boundary `\b` and `\B`
+// for anywhere else, character classes, alternation, capturing/non-capturing/
+// named groups and the quantifiers `?`, `*`, `+`, `{m}`, `{m,}` and `{m,n}`,
+// each lazy with a `?` after it: `<.+?>` takes `<b>` out of `<b>x</b>`.
+//
+// The match is the first from the left, and at its place the first way that
+// matches, as in Perl: `a|ab` finds `a` in `ab`, `ab|a` finds `ab`. A
+// quantifier takes as much as it can, a lazy one as little. An entire match
+// tries the ways until one fills the range.
+//
 // Escapes are `\n`, `\r`, `\t`, `\x{…}` (a code point) and a backslash before
 // any metacharacter, `-`, space or `#`; the class shorthands are `\d`, `\w`,
 // `\s` and their negations `\D`, `\W`, `\S`. Backreferences, lookaround,
@@ -37,8 +50,8 @@ import "runtime/regex" take RegexState, regex_state_create, regex_state_prepare,
 // 4,096 expression scalars, 256 nested groups, 1,024 captures and 16,384 NFA
 // states. Unicode property data is pinned to Unicode 17.0.0. With ignore_case
 // a letter matches every member of its simple case folding class (statuses C
-// and S of CaseFolding.txt, from the toolchain's tables: Unicode 17.0.0 with
-// Rust 1.97), in both directions: `K`, `k` and the Kelvin sign U+212A match
+// and S of CaseFolding.txt, of Unicode 18.0.0, as string's lower() and
+// upper()), in both directions: `K`, `k` and the Kelvin sign U+212A match
 // each other, and dotless `ı` and dotted `İ` match only themselves (#550).
 // With ascii as well, only ASCII letters pair.
 //
@@ -72,12 +85,14 @@ enum RegexLimit = (expression_size, nesting, groups, states);
 object Regex {
     has source is string;
     has selected_flags is @RegexFlag;
+    has codes is @int;
     has state is RegexState;
 
     // Compiles expression; InvalidRegex says where it is wrong.
     Regex(expression is string) {
         source = expression;
         selected_flags = [];
+        codes = [];
         state = regex_state_create(expression, []);
     }
 
@@ -85,7 +100,7 @@ object Regex {
     Regex(expression is string, flags is @RegexFlag) {
         source = expression;
         selected_flags = flags;
-        let codes is @int = flags.map() -> flag {
+        let numbers is @int = flags.map() -> flag {
             match flag {
                 case RegexFlag.ascii {
                     0;
@@ -104,7 +119,8 @@ object Regex {
                 }
             }
         };
-        state = regex_state_create(expression, codes);
+        codes = numbers;
+        state = regex_state_create(expression, numbers);
     }
 
     // The expression and flags it was made from.
@@ -121,7 +137,7 @@ object Regex {
     // Does the text contain a match?
     found(origin is string) is bool {
         self.prepare();
-        regex_query_found(regex_query_create(state, origin, 0, origin.length(), 0));
+        regex_state_test(state, origin);
     }
 
     // The leftmost match, if there is one.
@@ -153,7 +169,11 @@ object Regex {
     // not expanded: RegexSubstitution with ExpandedRegexReplacement reads $1
     // and ${name}.
     replaced(origin is string, by is string) is string {
-        self.parts(origin).join(by);
+        self.prepare();
+        let flags = codes.reduce(0) -> bits, code {
+            bits | (1 << code);
+        };
+        regex_literal_replaced(source, flags, by.split("$").join("$$"), true, origin);
     }
 
     // The text between the matches, as RegexParts splits it: empty leading,
@@ -212,10 +232,27 @@ object Regex {
         RegexQueryObservation(source: origin, pattern: self, selected: range, query: query);
     }
 
+    // The first match in range at or after position. Range stays the whole text
+    // for `^`, `$` and `\b`, so a walk over the matches asks here.
+    observation(
+        origin is string,
+        range is RegexRange,
+        position is int
+    ) is RegexQueryObservation {
+        let query = regex_query_continue(
+            state,
+            origin,
+            range::Bounds::start,
+            range::Bounds::end,
+            position
+        );
+        RegexQueryObservation(source: origin, pattern: self, selected: range, query: query);
+    }
+
     // The leftmost match at or after position.
     hidden search(origin is string, position is int) is Maybe<RegexMatch> {
         self.prepare();
-        let query = regex_query_create(state, origin, position, origin.length(), 0);
+        let query = regex_query_continue(state, origin, 0, origin.length(), position);
         if regex_query_found(query) {
             Maybe.some(RegexMatch(origin: origin, state: regex_query_match(query)));
         }
@@ -225,6 +262,12 @@ object Regex {
     }
 
     hidden prepare() is void {
+        if !regex_state_valid(state) {
+            self.refuse();
+        }
+    }
+
+    hidden refuse() is void {
         let status is %string:int = try {
             regex_state_prepare(state);
         }
@@ -378,8 +421,15 @@ object RegexQueryObservation {
                 selected::Bounds::end,
                 source.length()
             );
-        pattern.group_count();
-        regex_query_found(query);
+        once let answer is bool = try {
+            regex_query_found(query);
+        }
+        catch failure is NativeFailure {
+            // An invalid pattern says where it is wrong.
+            pattern.group_count();
+            throw failure;
+        };
+        answer;
     }
 
     // The match; NoRegexMatch when there is none.
@@ -409,6 +459,45 @@ test "a regex reports its groups, flags and syntax errors" {
     };
     test.is(offset("a(b"), 3);
     test.is(offset("a)"), 1);
+}
+
+test "the first way that matches is the match, as in Perl (#1546)" {
+    let first = (expression is string, origin is string) is string {
+        match Regex(expression).first(origin) {
+            case Maybe.some(found) {
+                found.text();
+            }
+            case Maybe.none {
+                "nothing";
+            }
+        }
+    };
+    test.is(first("a|ab", "ab"), "a");
+    test.is(first("ab|a", "ab"), "ab");
+    test.is(first("<.+?>", "<b>x</b>"), "<b>");
+    test.is(first("<.+>", "<b>x</b>"), "<b>x</b>");
+    test.is(first("\\d{2,3}?", "1234"), "12");
+    test.is(first("\\bcat\\b", "concat cat!"), "cat");
+    test.is(first("\\Bcat", "cat concat"), "cat");
+    test.is(Regex("\\bcat").replaced(origin: "cat concat cat", by: "dog"), "dog concat dog");
+    test.is(Regex("a|ab").replaced(origin: "ab", by: "<X>"), "<X>b");
+    test.ok(
+        RegexMatchObservation(
+            origin: "ab",
+            regex: Regex("a|ab"),
+            range: RegexRange(start: 0, end: 2),
+            mode: RegexQuery.entire
+        ).found()
+    );
+}
+
+test "the beginning of the text is at its start alone (#1560)" {
+    test.is(Regex("^a").all("aaa").size(), 1);
+    test.is(Regex("^a").replaced(origin: "aaa", by: "-"), "-aa");
+    test.is(
+        Regex(expression: "^.", flags: [RegexFlag.multiline]).replaced(origin: "ab\ncd", by: "-"),
+        "-b\n-d"
+    );
 }
 
 test "a Unicode property class matches its set (#1220)" {
@@ -643,4 +732,22 @@ test "an observation is the prepared query: found() tells, match() gives or refu
     test.throws(NoRegexMatch) {
         missed.match();
     };
+}
+
+test "replaced takes its text literally and keeps the flags" {
+    test.is(Regex("b+").replaced(origin: "abbcb", by: "$0$$1${x}"), "a$0$$1${x}c$0$$1${x}");
+    test.is(Regex("B", [RegexFlag.ignore_case, RegexFlag.ignore_case]).replaced("abc", "-"), "a-c");
+    test.is(Regex("^.", [RegexFlag.multiline, RegexFlag.dot_all]).replaced("a\nb", "-"), "-\n-");
+    test.is(Regex("x*").replaced("aя", "-"), "-a-я-");
+    test.is(Regex("x").replaced("abc", "-"), "abc");
+    let broken = "(";
+    test.is(
+        try {
+            Regex(broken).replaced("abc", "-");
+        }
+        catch InvalidRegex.located(offset, message) {
+            message;
+        },
+        "invalid regex expression"
+    );
 }

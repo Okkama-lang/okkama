@@ -13,7 +13,7 @@ them by kind, because the kinds call for different answers:
 
 Each item appears in one group only. Items with an issue are cited by its
 number, so a reader can check the state after December 2026, when this
-chapter was last checked against release 0.10.0; items without one point to
+chapter was last checked against release 0.12.0; items without one point to
 the section that argues them.
 
 ## 27.1 Closed while this book was written
@@ -85,10 +85,23 @@ guards (#1242) followed in 0.7.9. Anonymous actions that wait (#1499),
 chained comparisons (#1536) and a folder imported as one module (#1534)
 came in 0.10.0.
 
+0.12.0 made everyday code shorter without new kinds of entity. `match` takes
+arrays apart (#1601) and tests intervals (#1603) and regexes (#1580), with
+cases named by their place (#1607); `value in collection` asks a collection
+(#1568); `xs[a..b]`, `xs[i, j]` and `#` select (#1599) and `xs[+]` reduces
+(#1571); `$` is the current element of `filter` and `map` (#1570); a `for`
+takes a guard (#1576) and so do the elements of a literal (#1569); arrays and
+enum cases spread into literals (#1600, #1602); `qw/…/` is a word list
+(#1566); `f(:name)` passes a variable by its name (#1567); `if let` and
+`let … else` handle absence (#1604, #1605); an action forwards to a field
+with `uses` (#1586); and regexes became part of the language, checked by the
+compiler (#1546). Each is a shorter way to write what was already possible;
+Chapter 9 and Sections 6.11 and 16.3 describe them.
+
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
 directly (Section 16.3). With them, no language feature that the design
-intends is missing in 0.10.0; what remains open about the language are the
+intends is missing in 0.12.0; what remains open about the language are the
 questions of Section 27.4.
 
 ## 27.3 The library and the tools

@@ -1,0 +1,48 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Lines {
+    Lines();
+
+    described(text is string) is string {
+        if text =~ m/^(?<name>\w)=(?<value>\d)$/ && value == "1" {
+            name + " is one";
+        }
+        else if text =~ m/^(?<name>\w)=(?<value>\d)$/ {
+            name + " is " + value;
+        }
+        else {
+            "no pair";
+        }
+    }
+
+    guarded(text is string) is string {
+        match text.length() {
+            case 3 if text =~ m/^(?<first>.)=/: first;
+            case _: text;
+        }
+    }
+
+    early(text is string) is string {
+        return digit if text =~ m/(?<digit>\d)/;
+        "-";
+    }
+
+    sure(text is string) is string {
+        confirm text =~ m/^(?<key>\w)=/ else panic "no key";
+        let show = (end is string) is string {
+            key + end;
+        };
+        show("");
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let lines = Lines();
+    for ["a=1", "b=2", "c", "d=1"] -> text {
+        out.writeln(lines.described(text), " ", lines.guarded(text), " ", lines.early(text), " ", lines.sure("k=" + text));
+    }
+    0;
+}

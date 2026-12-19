@@ -93,6 +93,44 @@ fn deep_nesting_is_reported_not_overflowed() {
     });
 }
 
+/// #1614: every recursive position in a collection must fit the default
+/// budget, including tails moved out of the first-element parser's frame.
+#[test]
+fn collection_nesting_is_reported_on_a_small_stack() {
+    on_small_stack(|| {
+        for (open, close) in [
+            ("[", "]"),
+            ("[0, ", "]"),
+            ("[", ": 0]"),
+            ("[0: ", "]"),
+            ("[0: 0, ", ": 0]"),
+            ("[0: 0, 1: ", "]"),
+            ("[0 if ", "]"),
+            ("[0, 0 if ", "]"),
+            ("[0: 0 if ", "]"),
+            ("[0: 0, 1: 0 if ", "]"),
+        ] {
+            for depth in [20, 100_000] {
+                let body = format!("{}1{}", open.repeat(depth), close.repeat(depth));
+                let text = format!("module app v1.0.0; main() is int {{ let x = {body}; }}");
+                let result = parse_in(&text, ParseMode::Full);
+                if depth == 20 {
+                    assert!(result.is_ok(), "{open}…{close}: {result:?}");
+                } else {
+                    assert_eq!(
+                        result.expect_err(open).0,
+                        format!(
+                            "Nesting is too deep (the limit is {} levels).",
+                            ParseOptions::DEFAULT_MAX_NESTING
+                        ),
+                        "{open}…{close}"
+                    );
+                }
+            }
+        }
+    });
+}
+
 #[test]
 fn nesting_up_to_the_limit_fits_a_small_stack() {
     on_small_stack(|| {
@@ -301,7 +339,7 @@ fn random_token_soup_terminates() {
 fn lexical_errors_prevent_parsing_and_are_all_reported() {
     let source = SourceFile::new(
         "t.ok",
-        "module app v1.0.0; main() is int { $; 'ab'; \"\\q\"; 0; }",
+        "module app v1.0.0; main() is int { $&; 'ab'; \"\\q\"; 0; }",
     )
     .unwrap();
     let diagnostics = parse(&source, &ParseOptions::default()).unwrap_err();

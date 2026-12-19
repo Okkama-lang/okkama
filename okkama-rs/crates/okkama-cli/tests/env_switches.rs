@@ -30,29 +30,29 @@ fn trace_is_on_until_set_and_then_follows_the_switch_rule() {
     let _ = std::fs::remove_file(built.with_extension("spb.map"));
 }
 
-/// A malformed byte-count switch (`SPARROW_CORE_CODE_SHIFT`, #933) stops the program before it runs, as a program
-/// that does not load: the refusal names the switch and carries the `okkama:` prefix of other load errors, under
-/// `okkama run` and `okkama exec` alike (#1097).
+/// A malformed byte-count switch (`SPARROW_CORE_CODE_SHIFT`, #933; `SPARROW_CORE_STACK_SHIFT`, #1549) stops the
+/// program before it runs, as a program that does not load: the refusal names the switch and carries the `okkama:`
+/// prefix of other load errors, under `okkama run` and `okkama exec` alike (#1097).
 #[test]
-fn a_malformed_code_shift_is_a_load_error_with_the_prefix() {
-    let dir = std::env::temp_dir().join(format!("okkama-code-shift-{}", std::process::id()));
+fn a_malformed_shift_is_a_load_error_with_the_prefix() {
+    let dir = std::env::temp_dir().join(format!("okkama-shifts-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (source, built) = (dir.join("zero.ok"), dir.join("zero.spb"));
     std::fs::write(&source, "module app; main() is int { 0; }").unwrap();
     let build = tree::okkama().arg("build").arg(&source).arg("-o").arg(&built)
-        .env_remove("SPARROW_CORE_CODE_SHIFT").output().unwrap();
+        .env_remove("SPARROW_CORE_CODE_SHIFT").env_remove("SPARROW_CORE_STACK_SHIFT").output().unwrap();
     assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
-    for (command, file) in [("run", &source), ("exec", &built)] {
-        let output = tree::okkama().arg(command).arg(file)
-            .env("SPARROW_CORE_CODE_SHIFT", "64k").output().unwrap();
-        assert_eq!(output.status.code(), Some(1), "{command}");
-        assert_eq!(String::from_utf8_lossy(&output.stderr),
-                   "okkama: SPARROW_CORE_CODE_SHIFT: expected a byte count from 0 to 65536, got \"64k\"\n", "{command}");
-        assert!(output.stdout.is_empty(), "{command}");
-        // A well-formed shift runs the program.
-        let shifted = tree::okkama().arg(command).arg(file)
-            .env("SPARROW_CORE_CODE_SHIFT", "64").output().unwrap();
-        assert_eq!(shifted.status.code(), Some(0), "{command}: {}", String::from_utf8_lossy(&shifted.stderr));
+    for (switch, most, good) in [("SPARROW_CORE_CODE_SHIFT", 65536, "64"), ("SPARROW_CORE_STACK_SHIFT", 4095, "1360")] {
+        for (command, file) in [("run", &source), ("exec", &built)] {
+            let output = tree::okkama().arg(command).arg(file).env(switch, "64k").output().unwrap();
+            assert_eq!(output.status.code(), Some(1), "{switch} {command}");
+            assert_eq!(String::from_utf8_lossy(&output.stderr),
+                       format!("okkama: {switch}: expected a byte count from 0 to {most}, got \"64k\"\n"), "{command}");
+            assert!(output.stdout.is_empty(), "{switch} {command}");
+            // A well-formed shift runs the program.
+            let shifted = tree::okkama().arg(command).arg(file).env(switch, good).output().unwrap();
+            assert_eq!(shifted.status.code(), Some(0), "{switch} {command}: {}", String::from_utf8_lossy(&shifted.stderr));
+        }
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

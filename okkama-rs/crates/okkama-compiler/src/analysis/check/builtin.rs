@@ -5,6 +5,7 @@
 //! только позиционные аргументы.
 
 use super::Checker;
+use super::expected::Expected;
 use super::expr::equality_kind;
 use crate::analysis::thir::{
     Builtin, Callee, CastPart, CastTarget, CompareKind, CompareOp, Expr, ExprKind,
@@ -28,6 +29,25 @@ enum Param {
     /// reached by the boundary rules of an action parameter (a role wraps
     /// its implementer, `any` boxes).
     Stored,
+}
+
+impl Param {
+    // #1586: the concrete contract shared by calls and delegation. Untyped
+    // collection literals have no exact element/key contract.
+    fn exact_type(&self, receiver: &Ty) -> Option<Ty> {
+        match self {
+            Self::Same => Some(receiver.clone()),
+            Self::Exact(ty) => Some(ty.clone()),
+            Self::Key => match receiver {
+                Ty::Map(key, _) if **key != Ty::Never => Some((**key).clone()),
+                _ => None,
+            },
+            Self::Element | Self::Stored => match receiver {
+                Ty::Array(element) if **element != Ty::Never => Some((**element).clone()),
+                _ => None,
+            },
+        }
+    }
 }
 
 /// Битовые действия `int`/`byte`.
@@ -377,7 +397,7 @@ fn known_actions(actions: &[&str], blocks: &[String], wanted: &str) -> String {
     let mut close: Vec<(usize, &str)> = actions
         .iter()
         .filter_map(|name| {
-            let distance = edit_distance(name, &snake);
+            let distance = crate::diagnostics::edit_distance(name, &snake);
             let near = distance <= if snake.chars().count() <= 4 { 1 } else { 2 };
             let contained = name.len() >= 4 && snake.len() >= 4 && (name.contains(&*snake) || snake.contains(name));
             (near || contained).then_some((distance, *name))
@@ -432,22 +452,6 @@ fn snake_case(name: &str) -> String {
         }
     }
     snake
-}
-
-/// Levenshtein distance by characters.
-fn edit_distance(left: &str, right: &str) -> usize {
-    let right: Vec<char> = right.chars().collect();
-    let mut row: Vec<usize> = (0..=right.len()).collect();
-    for (i, l) in left.chars().enumerate() {
-        let mut previous = row[0];
-        row[0] = i + 1;
-        for (j, r) in right.iter().enumerate() {
-            let substitute = previous + usize::from(l != *r);
-            previous = row[j + 1];
-            row[j + 1] = substitute.min(row[j] + 1).min(previous + 1);
-        }
-    }
-    row[right.len()]
 }
 
 /// One builtin action as `okkama man` shows it (#1196).
@@ -654,6 +658,15 @@ impl Checker<'_, '_> {
         signature(&self.reg.standard, receiver, name)
     }
 
+    // #1586: builtin parameters are positional and unnamed; all actions in
+    // this table are synchronous. The expanded body still uses builtin_call
+    // for receiver constraints, imports and ordinary call legality.
+    pub(super) fn builtin_delegation_signature(&self, receiver: &Ty, name: &str) -> Option<(Vec<Ty>, Option<Ty>)> {
+        let (_, params, result) = self.builtin_signature(receiver, name)?;
+        let params = params.iter().map(|param| param.exact_type(receiver)).collect::<Option<Vec<_>>>()?;
+        Some((params, result))
+    }
+
     /// A cap is read with `::`; it has no actions, not even its owner's.
     fn cap_call_message(&self, object: ObjectId, cap: usize, name: &str, receiver: &Ty) -> String {
         let info = &self.reg.objects[object.0];
@@ -692,14 +705,14 @@ impl Checker<'_, '_> {
             let message = self.cap_call_message(*object, *cap, &name.text, &receiver);
             self.error(name.span, message);
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
         let Some(category) = Self::category(&receiver) else {
             self.error(name.span, "Can only call actions on objects");
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         };
@@ -708,7 +721,7 @@ impl Checker<'_, '_> {
             && !self.require_comparable(element, span)
         {
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
@@ -742,7 +755,7 @@ impl Checker<'_, '_> {
             };
             self.error(name.span, message);
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         };
@@ -777,7 +790,7 @@ impl Checker<'_, '_> {
             };
             self.error(span, message);
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         }
@@ -794,15 +807,13 @@ impl Checker<'_, '_> {
                 Param::Key => None,
                 Param::Element | Param::Stored => element.clone(),
             };
-            let value = self.value(&arg.value, hint.as_ref());
+            let value = self.value(&arg.value, Expected::required(hint.as_ref()));
             diverges |= value.diverges;
             let actual = Self::ty_of(&value).taken();
             let expected = match param {
-                Param::Same => Some(receiver.clone()),
-                Param::Exact(ty) => Some(ty.clone()),
-                Param::Element => element,
+                Param::Same | Param::Exact(_) | Param::Element => param.exact_type(&receiver),
                 Param::Stored => match element {
-                    Some(element) => Some(element),
+                    Some(_) => param.exact_type(&receiver),
                     None => {
                         self.error(
                             span,
@@ -812,7 +823,7 @@ impl Checker<'_, '_> {
                     }
                 },
                 Param::Key => match &receiver {
-                    Ty::Map(key, _) if **key != Ty::Never => Some((**key).clone()),
+                    Ty::Map(key, _) if **key != Ty::Never => param.exact_type(&receiver),
                     _ => {
                         if let Some(message) = self.reg.key_problem(&actual) {
                             self.error(arg.value.span, message);
@@ -830,6 +841,9 @@ impl Checker<'_, '_> {
                     {
                         values.push(wrapped);
                         continue;
+                    }
+                    if receiver == Ty::Str && self.string_asked_with_regex(target.span, &name.text, args, &actual, span) {
+                        return Self::poisoned(span);
                     }
                     let message = if let Builtin::Bits { .. } = op {
                         format!("Builtin action \"{}\" requires an int count", name.text)
@@ -1036,7 +1050,7 @@ impl Checker<'_, '_> {
                     parts.push(CastPart::Spread(array));
                 }
                 _ => {
-                    let value = self.value(&arg.value, None);
+                    let value = self.value(&arg.value, Expected::Free);
                     diverges |= value.diverges;
                     let converted =
                         self.convert(value, element, arg.value.span, position, arg.value.span);

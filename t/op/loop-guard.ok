@@ -1,0 +1,152 @@
+module t v1.0.0;
+
+// t/op: a guarded `for` (#1576). `for s -> x if c { body }` is `for s -> x { if c { body } }`: the guard
+// runs once per element, after the binding and before the body; a false guard skips the body; `next`,
+// `last` and `return` keep their meaning; named groups of a regex the guard matches are visible in the body.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "collections/iteration" take Iterating, Batching, Cursor;
+
+object Digits does Iterating<int> {
+    Digits();
+
+    cursor() is Cursor<int> {
+        [3, 1, 4, 1, 5].cursor();
+    }
+}
+
+object Pairs does Batching<int> {
+    has left is Atomic<int>;
+
+    Pairs(from is int) {
+        left = Atomic(from);
+    }
+
+    batch() is @int {
+        if left.value() <= 0 {
+            return [];
+        }
+        let from = left.value();
+        left.replace(from - 2);
+        [from, from - 1];
+    }
+}
+
+object Countdown {
+    has left is Atomic<int>;
+
+    Countdown(from is int) {
+        left = Atomic(from);
+    }
+
+    async next() is Maybe<int> {
+        let n = left.value();
+        if n == 0 {
+            return Maybe<int>.none;
+        }
+        left.replace(n - 1);
+        Maybe.some(n);
+    }
+}
+
+object Finder {
+    Finder();
+
+    // `return` from inside a guarded body leaves the action.
+    first_even(items is @int) is int {
+        for items -> n if n % 2 == 0 {
+            return n;
+        }
+        -1;
+    }
+}
+
+async main() is int {
+    let t = Tap(15);
+    let seen = Atomic("");
+    for [1, 2, 3, 4, 5, 6] -> n if n % 2 == 0 {
+        seen.replace(seen.value() + n.string());
+    }
+    t = t.is(seen.value(), "246", "an array, the guard admits some");
+    seen.replace("");
+    for 1..=20 -> n if n % 3 == 0 {
+        last if n > 12;
+        seen.replace(seen.value() + n.string() + " ");
+    }
+    t = t.is(seen.value(), "3 6 9 12 ", "a range, last in the body");
+    seen.replace("");
+    for 1..=6 -> n if n > 1 {
+        next if n == 4;
+        seen.replace(seen.value() + n.string());
+    }
+    t = t.is(seen.value(), "2356", "next in the body");
+    seen.replace("x");
+    for [1, 2, 3] -> n if n > 10 {
+        seen.replace("ran");
+    }
+    t = t.is(seen.value(), "x", "every element refused");
+    seen.replace("");
+    for [1, 2, 3] -> n if true {
+        seen.replace(seen.value() + n.string());
+    }
+    t = t.is(seen.value(), "123", "every element admitted");
+    // The guard runs once per element, before the body, and never on an empty source.
+    let log = Atomic("");
+    let check = (n is int) is bool {
+        log.replace(log.value() + "g" + n.string());
+        n != 2;
+    };
+    for [1, 2, 3] -> n if check(n) {
+        log.replace(log.value() + "b" + n.string());
+    }
+    t = t.is(log.value(), "g1b1g2g3b3", "the guard once per element, before the body");
+    log.replace("");
+    let empty is @int = [];
+    for empty -> n if check(n) {
+        log.replace("ran");
+    }
+    t = t.is(log.value(), "", "an empty source never runs the guard");
+    log.replace("");
+    for [1, 2, 3, 4] -> n if check(n) {
+        last;
+    }
+    t = t.is(log.value(), "g1", "last stops before the next guard");
+    seen.replace("");
+    for ["b": 2, "a": 1, "c": 3].keys() -> key if key != "b" {
+        seen.replace(seen.value() + key);
+    }
+    t = t.is(seen.value(), "ac", "map keys");
+    seen.replace("");
+    for "héllo".characters() -> c if c != 'l' {
+        seen.replace(seen.value() + c.string());
+    }
+    t = t.is(seen.value(), "héo", "characters");
+    seen.replace("");
+    for Digits() -> d if d > 1 {
+        seen.replace(seen.value() + d.string());
+    }
+    t = t.is(seen.value(), "345", "an Iterating source");
+    seen.replace("");
+    for Pairs(6) -> n if n % 3 != 0 {
+        seen.replace(seen.value() + n.string());
+    }
+    t = t.is(seen.value(), "5421", "a Batching source, guarded element by element");
+    seen.replace("");
+    for await Countdown(5) -> n if n % 2 == 1 {
+        seen.replace(seen.value() + n.string());
+    }
+    t = t.is(seen.value(), "531", "for await");
+    // Named groups the guard proves are variables of the body, fresh for every element.
+    seen.replace("");
+    for [
+        "host=localhost",
+        "junk",
+        "port=8080",
+        "debug=1"
+    ] -> line if line =~ m/^(?<key>\w+)=(?<value>.+)$/ && key != "debug" {
+        seen.replace(seen.value() + key + ":" + value + " ");
+    }
+    t = t.is(seen.value(), "host:localhost port:8080 ", "regex groups in the body");
+    t = t.is(Finder().first_even([1, 3, 6, 8]), 6, "return from a guarded body");
+    t.done();
+}

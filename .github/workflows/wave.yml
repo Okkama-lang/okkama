@@ -154,7 +154,7 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -195,7 +195,7 @@ jobs:
             while IFS= read -r line; do echo "::error title=OCS ${{ matrix.engine }}::$line"; done
           echo "ocs_status=$status" >> "$GITHUB_ENV"
           test -f "$GITHUB_WORKSPACE/out/${{ matrix.engine }}/results.jsonl"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: conformance-${{ matrix.engine }}${{ matrix.arch }}
           path: out/${{ matrix.engine }}/
@@ -242,7 +242,7 @@ jobs:
             run differ python3 okkama-rs/tools/engines/differ.py run --okkama $bin --jobs 4 examples
           fi
           exit $status
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: corpora-${{ matrix.engine }}${{ matrix.arch }}
@@ -264,7 +264,7 @@ jobs:
           ref: ${{ inputs.ref || github.ref }}
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry
@@ -306,7 +306,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: conformance-*
           path: ${{ runner.temp }}/runs
@@ -342,7 +342,7 @@ jobs:
             echo "::error title=Language gate::${line#  - }"
           done
           test "$valid" = 0 && test "$gate" = 0
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: language-report

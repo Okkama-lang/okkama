@@ -23,7 +23,7 @@
     },
     {
       "id": "LEX.BINDING-NAMES",
-      "title": "let/for/catch bindings accept [A-Za-z_][A-Za-z0-9_]* and are case-sensitive",
+      "title": "let/for/catch bindings accept [A-Za-z_][A-Za-z0-9_]* and are case-sensitive; standalone _ is forbidden as a binding or parameter name, while _name and wildcard/remainder patterns remain valid",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#1",

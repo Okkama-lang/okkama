@@ -3,7 +3,7 @@
 
 **A complete guide to the Okkama programming language**
 
-Edition: Okkama 0.8.0, the first stable release. An even minor version (0.8,
+Edition: Okkama 0.12.0, the third stable line. An even minor version (0.8,
 0.10, …) is stable and an odd one unstable; the patch number is for small fixes.
 
 This book is a textbook. It teaches the language from first principles,
@@ -381,6 +381,10 @@ remains legal. This blocks the conventional copy-setter API at the source
 boundary; fluent builders disguised as other verbs are rejected during API
 design review.
 
+Standalone `_` cannot name a variable or parameter; replace `let _ = …`
+with a named binding such as `let ignored = …`. Wildcard/remainder patterns
+and identifiers such as `_name` remain valid.
+
 ### 3.2 Literals
 
 The runtime-supported literals are:
@@ -430,10 +434,12 @@ decimal point or an exponent is a `float` (binary64); exact arithmetic uses
 `rat` (Chapter 5), and the standard library has a `Decimal` object for money
 and similar values.
 
-There is **no byte literal** — bytes are constructed with the checked call
-`byte(value)` (Chapter 5) — and **no regex literal**: portable regular
-expressions are implemented as an ordinary stdlib object over plain string
-patterns (`Regex("[a-z]+")`, Chapter 31.3), never as lexer syntax.
+Regexes are literals: `m/…/`, `s/…/…/` and `qr/…/`, with braces too
+(Section 6.1). The first two stand only after `=~` or `!~`, so everywhere else
+a slash divides.
+
+There is **no byte literal**: bytes are constructed with the checked call
+`byte(value)` (Chapter 5).
 
 ### 3.3 Reserved and removed words
 
@@ -759,6 +765,124 @@ Text meets binary data only through explicit, fallible conversion at the
 native boundary (for example `runtime/fs.path_encode(string) is @byte`);
 nothing decodes bytes into text implicitly.
 
+### 6.1 Regexes
+
+A pattern has a notation of its own, taken from Perl. The letter before it
+says what to do: `m/…/` matches, `s/…/…/` substitutes and `qr/…/` is the
+regex itself, a value of type `Regex`. The operators are `=~` and its
+opposite `!~`.
+
+<!-- check: run output -->
+```typescript okkama
+module orders v1.0.0;
+
+import "io/stdout" take Stdout;
+
+enum OrderError is Error = (line(text is string));
+
+object Order {
+    has id is string;
+    has note is string;
+
+    // "#1042: two books", and the note may be missing.
+    Order(line is string) {
+        confirm line =~ m/^#(?<number>\d+)(?::\s*(?<rest>.*))?$/ else throw OrderError.line(line);
+        id = number;
+        note = rest else "no note";
+    }
+
+    text() is string { id + ", " + note; }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln(Order("#1042: two books").text());
+    out.writeln(Order("#7").text());
+
+    let mail = "Ann <ann@example.org>";
+    out.writeln(mail =~ m/<([^>]+)>/ else "nobody");
+    if mail =~ m/@(?<host>[\w.]+)/ && host !~ m/\.test$/ {
+        out.writeln(host);
+    }
+
+    out.writeln("2026-12-17" =~ s/(\d+)-(\d+)-(\d+)/$3.$2.$1/);
+    for "a1 b22 c333" =~ m/\d+/g -> found {
+        out.writeln(found.text());
+    }
+    0;
+}
+```
+
+```text
+1042, two books
+7, no note
+ann@example.org
+example.org
+17.12.2026
+1
+22
+333
+```
+
+The pattern alone decides what a match gives:
+
+- **no group**: a `bool`. Parentheses that only group are `(?:…)`;
+- **one group without a name**: its text, a `Maybe<string>`, so `else` gives
+  the value for a text that does not match;
+- **named groups**: a `bool`, and each name is a variable wherever the match is
+  certain: in the branch of the `if`, to the right of `&&`, after
+  `confirm … else throw`, in `return x if …` and in the body of a guarded
+  `case`. It is a `string`, or a `Maybe<string>` when the pattern can match
+  without that group, as `rest` above.
+
+A group is always text; `number.int()` and the like make it a number. There
+is no `$1` left over from an earlier match: `$1`, `${name}`, `$0` for the whole
+match and `$$` for a dollar sign belong to the replacement of `s/…/…/` alone.
+A substitution returns a new string, and a program that drops it does not
+compile.
+
+Flags follow the last slash: `i` ignores case, `m` gives `^` and `$` at every
+line, `s` lets `.` match a line break, `x` allows spaces, line breaks and
+`# comments` in the pattern, `a` keeps the classes to ASCII, and `g` takes
+every match. `text =~ m/…/g` is a walk for `for`, and each match has the
+actions of Section 31.3. Braces may replace the slashes, which is kind to
+paths: `m{^/usr/(\w+)}`.
+
+<!-- check: body pre="let path = \"/users/7\";" -->
+```typescript okkama
+let page = match path {
+    case "/health": "health";
+    case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+    case m/^\/static\//i: "static";
+    case _: "not found";
+};
+```
+
+In a `match` over a string, a case may be a regex (#1580). It is tried in
+order with the other cases, on the subject evaluated once, with the search of
+`=~`: `m/world/` finds `"hello world"`, and a whole-text match writes `^` and
+`$`. A hit binds the named groups for the guard and the body; a false guard
+goes on to the next case without a second search, so for `"ab"`,
+`case m/(?<c>.)/ if c == "b"` sees `"a"` and fails. The regex is the whole
+pattern of its case (`case m/a/, "b"` is a syntax error), binds named groups
+only (an unnamed group is refused with `(?:…)` as the fix) and takes no `g`.
+Any flag but `g` is allowed. A regex case proves no coverage, even `m/.*/`: a
+match that gives a value ends with `case _`. Right after `case`, `m/` and
+`m{` always start a regex; a name `m` divided there takes a space,
+`case m / 2`.
+
+A wrong regex is a compile-time error, and the message shows the text to write
+instead, made from your own pattern:
+
+<!-- check: error "Write:" wrap=body -->
+```typescript okkama
+let name = "Ann";
+if name =~ /^a/ { 1; }    // Write: name =~ m/^a/
+```
+
+A pattern that arrives as data goes to `Regex(expression)`. Section 31.3 has
+the dialect and the library around it.
+
 ## Chapter 7. Booleans and the Absence of Null
 
 `true` and `false` are the two `bool` values, represented distinctly at
@@ -809,6 +933,72 @@ let empty = [];
   `[10, 20, 30][1]` is `20`. Out-of-bounds indexing is a runtime error unless
   an `else` fallback is present: `xs[9] else 0;`
 - Ranges expand inside array literals: `[0, 2..=4, 9]` is `[0, 2, 3, 4, 9]`.
+- An array or a variadic binding spreads inside a literal (#1600):
+  `[0, middle..., 9]`. Spreads go anywhere, as often as needed; each source
+  evaluates once in its place, opens one level, and may carry a guard
+  (`[flags... if release]`, a skipped source is not evaluated). Elements join
+  as they are, so they must already have the array's element type; a string
+  spreads its characters as `s.characters()...`.
+- A payload-free enum spreads its cases (#1602): `[Color...]` is every case
+  once, in declaration order, so `for [Color...] -> color { … }` visits them
+  all. It mixes with other parts and takes a guard, evaluated once. An enum
+  with a payload case (`Maybe` too) is refused even under a false guard; the
+  form exists only inside an array literal.
+
+### Slices and multiple selectors
+
+A subscript on `@T` with one integer returns `T`; a range or several
+comma-separated selectors returns `@T`, even with zero or one elements.
+Only the outer array is selected. Elements keep their type and identity;
+order, duplicates and overlaps are preserved, and the source is unchanged.
+
+<!-- check: body -->
+```typescript okkama
+let items = [10, 20, 30, 40, 50];
+let one is int = items[#];                 // 50
+let slice is @int = items[2..3];           // [30]
+let inclusive = items[2..=2];              // [30]
+let empty_slice = items[2..2];                    // []
+let prefix = items[..3];                  // [10, 20, 30]
+let tail = items[# - 2..];                 // [30, 40, 50]
+let all = items[..];                      // [10, 20, 30, 40, 50]
+let repeated = items[0..3, 2..4, 0];       // [10, 20, 30, 30, 40, 10]
+let ends = items[0, #];                    // [10, 50]
+let fallback = items[0, 99] else [7];      // [7], the whole result
+let matrix = [[1, 2], [3, 4, 5]];
+let final_item is int = matrix[#][#];            // 5
+let empty is @int = [];
+let absent = empty[#] else 0;              // 0
+let typed is @int = empty[0..0];           // []
+```
+
+Bounds require `int`, without implicit conversion from `byte`. Half-open
+`start..end` requires `0 <= start <= end <= size`; omitted bounds mean zero
+and size. An inclusive `..=` needs a valid element index at or after the
+start, checked before adding one. Negative, reversed or excessive bounds
+fail; there is no clamping or counting backwards.
+
+`#` is the already evaluated receiver's size minus one, usable in ordinary
+integer arithmetic. It binds to the nearest enclosing subscript; in
+`items[indices[#]]` it belongs to `indices`. An anonymous action written in
+that scope retains the binding. A free `#` is an error. The fallback is
+outside its selection's scope, but can see an enclosing subscript's receiver.
+
+The receiver runs once. Selectors run once in written order; both explicit
+bounds of the current range run before checking it, even with an invalid
+start. The first miss skips all later selectors. `else` runs once on a miss
+and replaces the entire result; it must have the result type, or terminate
+with `throw` or `panic`. A valid empty slice succeeds without a fallback.
+Side effects are not undone, and unrelated thrown errors, arithmetic failures
+and the array size limit (4,294,967,295 elements) are not bounds misses.
+The parsing rules of `confirm … else` still apply. Strings keep `slice` and
+`characters`; maps keep single-key lookup.
+
+<!-- check: error "Branches produce different types: @int and int" wrap=body -->
+```typescript okkama
+let items = [10, 20, 30];
+let chosen = items[0, 2] else 0;
+```
 
 ### 8.2 Maps
 
@@ -1017,6 +1207,10 @@ The rules:
   `any` value are all rejected.
 - An `any` value cannot be thrown, and `any` is not a `catch` type: catch an
   error enum or `Error` (Chapter 14) before boxing a value for transport.
+- An `any` boundary takes the *finished* value and says nothing about the
+  computation behind it: `let total is any = xs.reduce(0) -> a, b { a + b; };`
+  adds `int` values and boxes the sum. For an accumulator of type `any`, start
+  from a value of type `any`.
 - Repeated `any` boundaries do not nest boxes.
 - `@any` and `%K:any` preserve the same opacity per element. Map *keys*
   cannot be `any`.
@@ -1136,7 +1330,7 @@ else                   optional fallback (Maybe<T> else T, map[k] else v)
 ||                     boolean or        (bool operands only)
 &&                     boolean and       (bool operands only)
 <-                     stream write
-==  !=                 equality          (strict same-category)
+==  !=  in             equality          (strict same-category), membership (11.7)
 ..  ..=                range construction
 <  <=  >  >=           numeric ordering  (same category only)
 |                      bitwise or
@@ -1145,8 +1339,9 @@ else                   optional fallback (Maybe<T> else T, map[k] else v)
 <<  >>  >>>             fixed-width shifts
 +  -                   addition/concat, subtraction (also arrays and maps, 8.2a)
 *  /  %                multiplication, division, modulo
+=~  !~                 regex match and substitution (6.1)
 !  -  ~                unary not, unary minus, bitwise complement
-postfix                calls, member access, indexing, unpack `...`
+postfix                calls, member access, indexing and array selection, `[op]`, unpack `...`
 ```
 
 `try?` and `try!` (Chapter 14.5) are prefix forms written without a space
@@ -1236,6 +1431,28 @@ missing. Without it, a missing index/key is a runtime error. Like the fallback
 of a `Maybe`, it may be `throw error` or `panic "…"` (#1267): the error is built
 only on the missing path.
 
+<!-- check: body pre="let prices is %string:int = [\"tea\": 3];\nlet seen is Maybe<int> = Maybe.some(1);" -->
+```typescript okkama
+for ["tea", "soup"] -> item {
+    let price = prices[item] else next;
+    price + 1;
+}
+let first = seen else return 1;
+```
+
+A `let` whose whole value is an index or key read, or a `Maybe`, may end with
+an exit in place of a fallback: `next`, `last [value]` or `return [value]`
+(#1605). The source is evaluated once. When the value is there, the name gets
+it, one layer unwrapped; when it is absent, the exit runs as the standalone
+statement would, and its value is computed only then. It is the `match` with
+the cases `Maybe.some(v): v` and `Maybe.none { exit; }`. The exit ends only a
+whole `let`: inside an expression (`(m else return 0) + 1`), an argument
+(`f(m else next)`) or a rebind it is a syntax error, and a value that is
+neither a `Maybe` nor such a read is refused (`` `let … else return` needs a
+Maybe or an index or key read as the whole value, and this is int ``).
+
+Array slices and multiple selectors (8.1) use the same postfix precedence. Their `else` replaces the whole array result, so `xs[0, 9] else []` has type `@T`; a successful empty slice does not run it. `#` is a primary expression within a subscript, usable in integer arithmetic.
+
 ### 11.6 `if` and `match` as expressions
 
 `if` is an expression when both branches are present; branches are blocks and
@@ -1274,6 +1491,134 @@ only the chosen branch runs.
 
 `match` may also be used in expression position with the same syntax as the
 match statement (Chapter 12).
+
+### 11.7 Postfix operator reductions and collection comparisons
+
+A standalone operator in brackets processes a flat array or integer range:
+
+<!-- check: body -->
+```typescript okkama
+let values = [1, 2, 3];
+let total = values[+] else 0;
+let product = (1..6)[*] else 1;
+let difference = [10, 3, 2][-] else 0;
+let text = ["Hello", ", ", "world!"][+] else "";
+let empty is @int = [];
+let missing is Maybe<int> = empty[+];
+let singleton is Maybe<int> = [42][+];
+let ordered is bool = values[<];
+let repeated = [1, 2, 2][<=];
+let vacuous = empty[>=];
+let prices = ["apple": 100, "banana": 200];
+let selected = prices.values()[+] else 0;
+```
+
+`[+]`, `[-]`, `[*]`, `[/]`, `[%]`, `[&]`, `[|]` and `[^]` fold left,
+starting with the first element. `difference` is `(10 - 3) - 2`, or 5;
+`product` is 120. A reduction returns `Maybe<T>`: none for empty input,
+some(element) for a singleton without calling the operator, some(result)
+otherwise. It supplies no implicit identity. `else` is the ordinary lazy
+`Maybe` fallback; `else throw Empty.list` can reject empty input. Operator
+errors propagate and never select the fallback.
+
+Each ordinary operation must satisfy `T op T → T`, without promotion,
+including object operator roles such as `Adding<T, T>`. Thus `@string` may
+use `[+]`, but `@int` may not use `[/]`, because integer division gives `rat`:
+
+<!-- check: error "Cannot reduce @int with `/`" wrap=body -->
+```typescript okkama
+let values = [10, 2, 5];
+let result = values[/];
+```
+
+The element type must be statically known and different from `any`; checks
+apply even to empty and singleton inputs. Maps and nested collections are
+rejected: select `.keys()` or `.values()`, or process individual flat rows
+with `matrix.map() -> row { row[+] else 0; }`. A string itself and arbitrary
+iteration sources are not supported.
+
+`[<]`, `[<=]`, `[>]` and `[>=]` return strict `bool` by comparing adjacent
+pairs, as in `a < b < c`. Empty and singleton inputs give true for all four.
+`[1, 2, 2][<]` is false, `[1, 2, 2][<=]` true. Ordinary ordering rules,
+including `Comparing<T>`, apply, and the first failed pair ends traversal.
+
+The source is evaluated once. Traversal keeps iteration order, makes one
+pass with constant auxiliary traversal space and builds no intermediate
+collection, including for ranges. A non-empty reduction calls the operator
+exactly `n - 1` times, a comparison at most `n - 1`; no reassociation or
+reordering may change observable behavior.
+
+The notation has postfix precedence: `order.prices()[+] else 0` and
+`!timestamps[<]` compose normally. `xs[0]`, `xs[i + 1]` and `xs[-1]` remain
+indexing, with their own index fallback. Equality, logical operators and
+shifts are not allowed as standalone operators in brackets. A seed still
+uses `values.reduce(100) -> sum, value { sum + value; }` (Chapter 13);
+`[+] values`, `values.reduce(0, +)` and seeds inside brackets are not forms
+of this notation. Operators do not become action values.
+
+### 11.7 Membership: `in`
+
+`value in collection` asks the collection whether it holds the value. The
+result is a `bool`.
+
+<!-- check: run output -->
+```typescript okkama
+module members v1.0.0;
+
+import "io/stdout" take Stdout;
+import "collections/set" take OrderedSet;
+import "operators" take Membership;
+
+object Weekend does Membership<int> {
+    Weekend();
+
+    membership(value is int) is bool {
+        value == 6 || value == 7;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let status = 204;
+    let methods = qw/GET HEAD OPTIONS/;
+    let ports = ["http": 80, "https": 443];
+    let tags = OrderedSet(["new", "sale"]);
+    out.writeln(status in 200..300, " ", 300 in 200..300, " ", 31 in 1..=31);
+    out.writeln("GET" in methods, " ", !("POST" in methods), " ", "ftp" in ports);
+    out.writeln("sale" in tags, " ", 6 in Weekend(), " ", status + 96 in [300, 301]);
+    0;
+}
+```
+
+```text
+true false true
+true true false
+true true true
+```
+
+- An **array** answers with `==` against its elements, under the usual
+  equality rules; an array literal on the right takes its element type from
+  the value, so `[]` works too.
+- An **integer range** answers from its bounds, without walking or building
+  it: `a..b` holds `a <= v < b`, `a..=b` holds `a <= v <= b`. The value must
+  be an `int`. A range value in a variable works the same way.
+- A **map** answers for its keys.
+- An **object** answers when it does `Membership<T>` from `operators`:
+  `v in c` is `c.membership(v)`, the one operator that asks its right operand.
+  The value must have exactly the type `T`; nothing is converted. The sets of
+  `collections/set` do it. A reference held as the role `Set<T>` does not,
+  since `Set<T>` does not include `Membership<T>`: write `set.membership(v)` or
+  hold it as `Membership<T>`.
+- A **string** is not a collection of its parts: `"ell" in text` is an error
+  that points to `text.contains("ell")`. Being iterable does not make a value
+  answer `in` either.
+
+Both operands are evaluated once, left to right, and the elements of an array
+literal in their order. `in` has the precedence of `==`: ranges, comparisons
+and arithmetic bind tighter, `&&` and `||` looser. It does not chain:
+`a in b in c`, `a == b in c` and `a in b == c` are syntax errors that show
+where the parentheses go. There is no `not in`; write `!(value in allowed)`.
+`in` is an ordinary name everywhere else.
 
 ## Chapter 12. Statements and Control Flow
 
@@ -1378,6 +1723,32 @@ if a {
 
 The condition must be `bool`. `else if` chains are supported.
 
+<!-- check: body pre="let found is Maybe<string> = Maybe.some(\"ada\");" -->
+```typescript okkama
+if let name = found {
+    name.length();
+} else {
+    0;
+}
+```
+
+`if let name = source { … }` runs its block when `source`, a `Maybe<T>`,
+holds a value, with the value bound to `name`. The name has the type `T`:
+exactly one layer is unwrapped, so a `Maybe<Maybe<int>>` gives a
+`Maybe<int>`. Present `false`, `0` and `""` all enter the block. The source is
+evaluated once. On `none` the `else` block runs, if there is one; `else if`
+and `else if let` chain as usual. The name exists only inside the block: not
+in the source, not in the `else` block and not after the statement. The
+statement is the `match` with the cases `Maybe.some(name)` and `Maybe.none`,
+and behaves like it in every respect (`return`, `next`, `last`, `defer`,
+failures).
+
+A source that is not a `Maybe` is an error (`` `if let` needs a Maybe, and
+this is int ``), and an ordinary `if` still takes only a `bool`; given a
+`Maybe` it points at `if let`. `if let` is a statement with a block: it has
+no compact form, no type annotation and no value. For a value, use `match` or
+a fallback (`found else "nobody"`).
+
 ### 12.4 `match`
 
 <!-- check: body decl="enum Status = (ready, failed, done, paused);" pre="let status = Status.paused;" -->
@@ -1395,9 +1766,16 @@ match status {
 }
 ```
 
-- Case values are expressions compared with ordinary (strict) equality; a
-  case may list several values.
+- Ordinary case values are expressions compared with strict equality; a
+  case may list several values. Bracketed arrays are structural patterns
+  (below), as variants are in Section 24.1.
 - `else` handles the unmatched remainder.
+- In a pattern, `.name` is the case `name` of the enum the pattern's place
+  expects: the subject's, or a payload field's type inside a variant pattern
+  (`case .north`, `case .received(.cash(amount))`, `case .some(.some(n))`).
+  It means exactly the qualified case, and both spellings mix. A name the
+  enum lacks, or a place that expects no enum, is an error; outside patterns
+  (guards, branches, other expressions) write `Direction.north`.
 - Matching *on* an opaque `any` value is rejected.
 - A `match` over a payload enum, an error enum, `Maybe` or `Presence` must
   cover every case or have `else`: `Non-exhaustive match: missing closed`.
@@ -1428,6 +1806,83 @@ match status {
   Patterns inside payloads — nested variants, literals, guards on variant
   cases — are in Section 24.1.
 
+- Over an `int`, a `char` or a `byte` a case may be an **interval** (#1603):
+  `a..b` (end excluded), `a..=b`, `..b`, `..=b` or `a..`. The bounds are
+  constants of the subject's type: literals, named constants, or constant
+  expressions such as `byte(127)`. The subject is compared with them and the
+  range is never built. Earlier cases win an overlap. An empty interval
+  (`10..10`) and a case the earlier ones cover in full are errors. Intervals
+  and literals together may cover every value:
+
+  <!-- check: body pre="let code = 204;" -->
+  ```typescript okkama
+  let class = match code {
+      case ..200: "informational";
+      case 204: "no content";
+      case 200..300: "successful";
+      case 300..: "other";
+  };
+  ```
+
+  A run-time limit is a guard, `case _ if code < limit`. Elsewhere `1..5` is
+  still a range value.
+
+#### Structural array patterns
+
+`case [x, y]` binds two items (#1601). **Direct bracketed cases now mean
+structure, even if outer variables named `x` and `y` exist.** Normal name
+collision and shadowing rules apply; a constant cannot be rebound. To compare
+array values, write `let expected = [x, y]; case expected`, or
+`case _ if numbers == [x, y]`. Computed items such as `[x + 1]` are errors
+with these migration forms. No per-item `let` is used.
+
+<!-- check: body pre="let args = [\"run\", \"main.ok\", \"--debug\"];" -->
+```typescript okkama
+let command = match args {
+    case []: "help";
+    case ["version"]: "version";
+    case ["run", file, options...] if file != "": file + ":" + options.join(",");
+    case ["build", sources...]: sources.join(",");
+    else {
+        "invalid";
+    }
+};
+```
+
+Without rest, length is exact: `[]` takes only an empty array. One `name...`
+or `_...` per level may stand anywhere: `[first, rest...]` and
+`[rest..., last_item]` need one item; `[first, middle..., last_item]` needs
+two. Prefix and suffix meet around one contiguous remainder, possibly
+empty, in original order, of type `@T` for an `@T` subject. `[all...]` and
+`[_...]` match even an empty array. There is no search or backtracking.
+An ignored rest does not copy, allocate or traverse the skipped span; an
+unused named rest is not materialized. A used rest follows array slice rules
+and is extracted once for both guard and body.
+
+Only arrays match, with no conversion from strings, maps or iterators. A
+fixed binding has type `T`, `_` ignores an item, and literals and intervals
+use the ordinary pattern rules (no float patterns). Neither a name nor `_`
+requires array or item equality. Arrays and variants compose in both directions:
+`[[a, b], [c, d]]`, `[Token.identifier(name), Token.assign, Token.number(value)]`,
+`Event.command(["run", file])`. Commas inside brackets separate items;
+ordinary restrictions on bindings in case alternatives remain.
+
+The subject runs once, cases in order, length checks before item reads at
+every level. A mismatch continues without an indexing error. Bindings belong
+only to the successful case's guard and body; its guard runs once and false
+continues without leaking names. Compact and block cases share these rules.
+`[]` and `[_, _...]` cover all arrays; `[]` and `[1, _...]` do not, since
+item tests can fail. Guards establish no coverage. Duplicate or shadowed
+cases are errors; add `else` or `case _` when coverage cannot be proved.
+
+<!-- check: error "Only one rest pattern is allowed per array level" wrap=body -->
+```typescript okkama
+let bad = match [1, 2] {
+    case [left..., right...]: 1;
+    else { 0; }
+};
+```
+
 ### 12.5 `for`
 
 <!-- check: body decl="object User { User(); name() is string { \"Ada\"; } }" pre="let users = [User()];" -->
@@ -1446,6 +1901,43 @@ The source may be an array, a range, a variadic unpack (`values...`, Chapter
 `collections/iteration`. The current runtime supports one binding. Iteration
 order is source order. Both the source and `->` binding are mandatory; use
 `loop`, not a source-less `for`, for an unbounded loop.
+
+A guard after the binding picks the elements the body sees (#1576). It is
+exactly an `if` around the whole body: the guard is a `bool`, it runs once per
+element after the binding and before the body, and a false guard goes on to the
+next element. Nothing is filtered ahead of time, so `last` stops the loop
+before the next guard runs, and the named groups of a regex the guard matches
+are variables of the body:
+
+<!-- check: run output -->
+```typescript okkama
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    for [3, 8, 1, 12, 5] -> n if n > 4 {
+        out.writeln(n.string());
+        if n == 12 { last; }
+    }
+    let lines = ["host=example.org", "# a comment", "port=8080"];
+    for lines -> line if line =~ m/^(?<key>\w+)=(?<value>.*)$/ {
+        out.writeln(key + ": " + value);
+    }
+    0;
+}
+```
+
+```text
+8
+12
+host: example.org
+port: 8080
+```
+
+`5` is never tested: `last` left the loop at `12`. `next if` still gives up on
+an element halfway through its body; the guard says which elements take part.
 
 User-defined collections expose an immutable cursor. The two roles live in
 `collections/iteration` (`import "collections/iteration" take Cursor,
@@ -1660,7 +2152,9 @@ Semantics:
   let first = users.find() -> user { user.admin(); };  // Maybe<User>
   ```
 - **`reduce`** always takes one initial value. The accumulator keeps one
-  exact type, supplied by a direct declared target or the initial value.
+  exact type, supplied by a direct declared target or the initial value. An
+  `any` target and a `...string` tail (Section 18.4) are no such target: they
+  take the finished value, and the initial value gives the type.
   Reducing an empty source returns the checked initial value without running
   the block.
 - **Building with `reduce` is linear.** When the block uses an array or map
@@ -1707,6 +2201,77 @@ inside their argument parentheses, as described in Section 18.5.
 
 Not in this milestone: `grep`/`fold` aliases, lazy streams, parallelism,
 map-entry transformation, and mutable accumulators.
+
+### 13.1 Current element: `$`
+
+For a one-binding `map` or `filter`, put a single positional expression
+containing `$` inside the call. `$` is the current element:
+
+<!-- check: run output -->
+```typescript okkama
+module elements v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let limit = 1;
+    out.writeln((1..=4).filter($ > limit).map($ * $).map($.string()).join(","));
+    let groups = [[1, -2], [3]];
+    out.writeln(groups.map($.filter($ > 0).size()).map($.string()).join(","));
+    let empty is @int = [];
+    let strings is @string = empty.map($.string());
+    out.writeln(strings.size().string());
+    0;
+}
+```
+
+```text
+4,9,16
+1,1
+0
+```
+
+In the first chain, `filter($ > limit)` means
+`filter() -> n { n > limit; }`, and `map($ * $)` means
+`map() -> n { n * n; }`.
+Arrays, ranges and `Iterating<T>` sources follow the same rules as the full
+block. Typed maps still need `-> key, value { … }`; use `keys()` or `values()`
+first if only one side is needed. `reduce`, `any`, `all` and `find` keep their
+explicit blocks. This is not a general anonymous action syntax.
+
+Every `$` in a body denotes the same element. A nested shorthand binds its
+own `$` inside its argument, but not in its receiver: in
+`groups.map($.filter($ > 0))`, the first `$` is a group and the second a number.
+Ordinary calls and constructors do not rebind it. To refer to both levels,
+name the outer element: `groups.map() -> group { group.filter($ > group.size()); }`.
+The two forms can be mixed in either direction. Uses bound only by a nested
+shorthand do not count as a use of the outer element.
+
+The receiver runs once, elements are visited in order, and repeated `$` does
+not read an element again. Repeated action calls still run separately;
+boolean operands short-circuit normally. Captures, failures, borrowing and
+cleanup follow the full block's rules. Results remain eager: a chain builds
+its intermediate collections, with no implicit laziness or fusion.
+
+`filter` requires exact `bool`. `map` keeps the full form's type inference,
+explicit target typing and empty-source rules: a typed empty `@int` mapped
+with `$.string()` gives an empty `@string`; its body is checked but never run.
+Regex anchors and replacements keep their meaning, as in
+`lines.filter($ =~ m/\.txt$/)` and `lines.map($ =~ s/(a)/$1/)`.
+
+An unbound `$`, a named or extra argument, a second block on the same call,
+or an invalid body type is rejected. For a constant body, write an explicit
+block: `values.map() -> value { 0; }`. Calls without a placeholder are not
+reinterpreted. User-defined actions named `map` or `filter` remain ordinary
+calls, including on an iterator; an already bound `$` can be their argument.
+Standalone `_` cannot name a variable or parameter: give it a name such as
+`ignored`. Wildcard and remainder patterns and names such as `_name` remain valid.
+
+<!-- check: error "Filter predicate must be bool, got int" wrap=body -->
+```typescript okkama
+let invalid = [1, 2].filter($ + 1);
+```
 
 ## Chapter 14. Failure: `throw`, `panic`, `try`/`catch`
 
@@ -2555,7 +3120,11 @@ into text with its own `string()`: `int`, `float`, `rat`, `byte`, `bool` and
 `char`, and objects and role values whose type answers `string() is string`.
 The conversion is static, and it is the last resort: a signature that fits the
 call as written wins, so `kind(1, "a")` still picks `kind(values is ...any)`
-over `kind(values is ...string)`. A value without `string()` is rejected. A
+over `kind(values is ...string)`. A value without `string()` is rejected.
+Only the finished value is converted, so an expression means the same in the
+tail and in a variable: `out.writeln("sum ", xs.reduce(0) -> a, b { a + b; })`
+adds numbers and prints their sum. `string` is only a hint there, for an
+expression that does not say its type: `out.writeln(Maybe.none else "empty")`. A
 spread `values...` is not converted; its elements must already be strings, so
 `delegate` above takes `...string`, not `...any`; a spread of another element
 type is rejected at the spread: `Constructor "Formatted" takes ...string; a
@@ -2584,8 +3153,8 @@ in any position and explicitly convert each expanded element. No recursive
 flattening or any unboxing occurs. Empty sources contribute zero arguments;
 their retained element type still supplies generic constructor evidence.
 An array-valued expression may be unpacked directly, for example
-`@byte(@int(1, 2)...);`. It evaluates once. Named, array-literal and return
-spread remain invalid.
+`@byte(@int(1, 2)...);`. It evaluates once. An array literal takes spreads
+too (§8.1). Named and return spread remain invalid.
 On the right of a stream write, `out <- @string(1, 2, 3)... <- "\n";`
 writes `123` followed by a newline. The complete array expression evaluates
 once, then each element uses ordinary stream-source validation. An empty
@@ -2829,6 +3398,71 @@ main() is int {
 
 The program above prints `10` and exits 0, after three warnings for the
 lines 9, 13 and 20.
+
+### 18.8 Delegating an action: `uses`
+
+An action whose body only passes the call to a field can name that field in
+place of the body:
+
+<!-- check: decls -->
+```typescript okkama
+object Counter {
+    has start is int;
+
+    Counter(:start);
+
+    total(step is int = 1) is int {
+        start + step;
+    }
+
+    reset() is void {}
+}
+
+object Wallet {
+    has counter is Counter;
+
+    Wallet(:counter);
+
+    total(step is int = 10) is int uses counter;
+    reset() is void uses counter;
+}
+```
+
+`total(step is int = 10) is int uses counter;` means exactly
+`total(step is int = 10) is int { counter.total(step); }`: one call on the
+field object, whose `self` stays the field. The wrapper's whole signature stays
+in view, and when `Counter` gains or changes actions, nothing appears on
+`Wallet` by itself; `does` stays explicit too.
+
+The target is the public action of the same name on the field's declared type,
+which may be a role. Parameter names, their order and types, the result and
+`async` must be the same after generic substitution; there is no conversion,
+renaming or reordering. A difference is an error at the delegating declaration
+that shows both signatures:
+
+<!-- check: error "Delegation signature mismatch on Counter" wrap=decls -->
+```typescript okkama
+object Counter {
+    has start is int;
+    Counter(:start);
+    total(step is int) is int { start + step; }
+}
+
+object Wallet {
+    has counter is Counter;
+    Wallet(:counter);
+    total(count is int) is int uses counter;
+}
+```
+
+Defaults belong to the wrapper: `Wallet(counter: Counter(start: 5)).total()`
+is 15, because the wrapper's default 10 is evaluated once and passed on
+explicitly. Only a direct field of the object may follow `uses`; a local, a
+parameter, a chain, a call or a body after it is rejected. Ordinary and hidden
+actions, sync and async, may delegate; an async one awaits the target once.
+Constructors, `destroy` and successor actions keep written bodies. Anything
+beyond a plain forward needs a written body. `uses` is a word only here; it
+stays free as a name elsewhere.
 
 ## Chapter 19. Successor Actions and Immutability
 
@@ -3342,6 +3976,7 @@ second the result:
 | `Dividing<T, R>` | `divided(other is T) is R` | `a / b` |
 | `Remaindering<T, R>` | `remainder(other is T) is R` | `a % b` |
 | `Negating<R>` | `negated() is R` | `-a` |
+| `Membership<T>` | `membership(value is T) is bool` | `v in c` (asks `c`, 11.7) |
 
 <!-- check: mixed -->
 ```typescript okkama
@@ -3686,9 +4321,11 @@ pattern may also be a literal — an int (decimal, hex or binary, with a
 leading `-`), a string, a char, `true` or `false` — or a case of a
 payload-free enum (`case Expr.bin(Op.add, l, r)`), matched by the scalar `==`
 (#1241); a float is refused (`Float patterns are not supported; compare in
-the case body`), and a name always binds. An int, string or char field is
-covered only by `_` or a name (its gap is named `_`), a bool by `true` and
-`false`. A case may end with a guard, `case P if cond` (#1242): `cond` is a
+the case body`), and a name always binds. An int, char or byte field may also
+hold an interval (`case Response.status(200..300)`, Section 12.4). Such a field
+is covered by `_`, a name, or intervals and literals that leave no gap; a
+string field only by `_` or a name (its gap is named `_`); a bool by `true`
+and `false`. A case may end with a guard, `case P if cond` (#1242): `cond` is a
 `bool` over the case's bindings, checked after a pattern matched; when it is
 false, matching goes on with the next cases. A guarded case never counts
 toward covering, may call actions and throw, and may not await. A variant is
@@ -3865,7 +4502,11 @@ let bucket is Bucket<int> = Bucket(values: []); // target supplies T for []
 
 Empty collections contribute no equation; a direct declared target may supply
 the missing evidence — but expected types never *weaken* actual evidence: if
-values contradict the target, construction fails before the body runs.
+values contradict the target, construction fails before the body runs. One
+tail is an exception: when the target has made `T` a `string`, a tail `...T`
+*is* a `...string` tail and converts its values (Section 18.4), so
+`let names is Bag<string> = Bag("a", 1);` holds `"a"` and `"1"`. Arguments
+never do this for each other: `Bag("a", 1)` without a target is an error.
 Calls that pass analysis evaluate arguments once, left to right, before
 solving their runtime value-dependent equations.
 
@@ -4589,6 +5230,11 @@ sends one.
 leading `+` is refused; each failure (`InvalidInteger`, …) carries the exact
 text.
 
+`strings/split` cuts text once: `SplitFirst(origin: "name=John=Doe",
+separator: "=")` gives `left()` `"name"` and `right()` `Maybe.some("John=Doe")`,
+`SplitLast` cuts at the last separator. Without the separator `left()` is the
+whole text and `right()` is none, so `"path"` and `"path?"` stay apart.
+
 `encoding` crosses between bytes and text explicitly.
 `Utf8Encoded(origin: text).bytes()` and `Utf8Decoded(origin: bytes).string()`
 convert UTF-8; UTF-16 and UTF-32 take a `ByteOrder`. Base64 (standard or
@@ -4603,12 +5249,16 @@ and changes its own ends (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 `tail()`, `body()`), and a set answers `membership(x)`. `Sorted(xs)` and
 `SortedBy(origin:, key:)` order stably; `LowerBound`, `UpperBound` and
 `PositionOf` answer `index()`. Views (`Mapped`, `Filtered`, `Taken`,
-`Chunked`, `Pairwise`, `Reversed`, `Sliced`, …) are lazy and walked with
-`for`, and `Reduced(…).total()` folds.
+`Chunked`, `Windowed`, `Pairwise`, `GroupedRuns`, `GroupedRunsBy`, `Reversed`, `Sliced`, …) are lazy and walked with
+`for`, and `Reduced(…).total()` folds. `SplitWhile(origin:, condition:)` gives
+both sides at once: `prefix()`, the first run that holds, and `remainder()`,
+from the first item that fails, found in one search.
 
 `math`, `numbers` and `checksum`: `PI`, `TAU` and `E` are module constants;
 `Extremes(xs).minimum()`, `Numbers(xs).sum()` and
-`Vectors(left:, right:).dot()` aggregate. A `BigRational` computes with
+`Vectors(left:, right:).dot()` aggregate. `ExtremesBy(origin:, key:)` gives
+the item itself with the least or greatest key, the first of equal keys, in
+one walk per call; `SortedBy` is for the whole order. A `BigRational` computes with
 `a.plus(b)`, `a.minus(b)`, `a.times(b)` and `a.divided(b)`, and
 `ShortestFloat(x).decimal()` is the shortest decimal that reads back as the
 same float. `Crc32(bytes).checksum()`, `Adler32` and `Crc16Ccitt` checksum.
@@ -4645,7 +5295,8 @@ answer `sample()`: `UniformIntegers(random:, start:, stop:)`,
 `NormalDistribution`, `Choices`, `Samples`, `PermutationSamples`, …
 Integer ranges are half-open.
 
-`regex` is a portable dialect without backreferences or lookaround:
+`regex` is what stands behind the regexes of the language (Section 6.1), for
+patterns that are data, a part of a text and replacements that are computed:
 `FirstRegexMatch(origin: text, regex: Regex("\\d+")).text()`,
 `for RegexMatches(origin: text, regex: pattern) -> found`, `RegexParts` to split, and
 `RegexSubstitution` with `ExpandedRegexReplacement("${last}, ${first}")` to
@@ -4654,7 +5305,7 @@ replace. Offsets count Unicode scalars.
 `io`, `text` and `unicode`: `Stdout().writeln(…)`, `Stdin().line()` and
 `for Stdin() -> line` (#221);
 `Indented`, `Dedented`, `Wrapped` and `Shortened` lay out text;
-`Normalized(origin:, form:)` follows Unicode 18.0.0 and
+`Normalized(origin:, form:)`, `lower()` and `upper()` follow Unicode 18.0.0 and
 `UnicodeCharacter(c).name()` Unicode 17.0.0.
 
 `url/value` parses and builds URLs. `ParsedUrl(source).parts()` parses a URL
@@ -5432,9 +6083,15 @@ casts automatically; no `any`-narrowing syntax is fixed yet.
 Regular expressions follow a strict portability rule: the dialect is a
 reviewed cross-runtime subset, *never* "whatever the host engine accepts". It
 has literals, escapes, `.`, `^`, `$`, character classes, alternation,
-capturing, non-capturing and named groups, and the usual quantifiers;
-backreferences, lookaround and recursion are not part of it. Matching runs on
-a bounded Thompson automaton, so no pattern can backtrack catastrophically.
+capturing, non-capturing and named groups, the word boundary `\b`, and the
+usual quantifiers, greedy and lazy; backreferences, lookaround and recursion
+are not part of it. A search finds the same match as Perl: the leftmost, and
+of those the first in the order the pattern tries them, so `a|ab` finds `a` in
+`ab`. It takes time linear in the text, whatever the pattern.
+
+The literals of Section 6.1 are the everyday form. This section is the library
+under them, which a program calls for a pattern that arrives as data, or for a
+search in a part of a text; `qr/…/` is a `Regex` too.
 
 Two layers implement it: the declaration-only `runtime/regex` module behind a
 native provider, with patterns, queries and matches as opaque states — no
@@ -5465,7 +6122,7 @@ Regex("OK", [RegexFlag.ignore_case]).found("okkama");   // true
 - Offsets count code points, consistently with `string.length()` and
   `.slice()`.
 - Flags are a closed enum, `RegexFlag` (`ascii`, `ignore_case`, `multiline`,
-  `dot_all`, `verbose`). There is no regex literal.
+  `dot_all`, `verbose`).
 - `replaced` is literal: `$1`, backslashes and braces are not expanded.
   Capture-expanding and computed replacements go through `RegexSubstitution`
   with a replacement policy (`ExpandedRegexReplacement`, or any object that
@@ -5790,13 +6447,14 @@ Supported by the Rust compiler and the Sparrow runtime, with executable
 conformance cases under `conformance/cases/` and implementation tests under
 `okkama-rs/crates/`:
 
-- modules, `main`, imports (plain/`take`/basename namespaces, dependency
-  closure), local-first resolution;
-- all literals, escapes, arithmetic, comparison, strict equality, boolean
-  operators, ranges;
+- modules, `main`, imports (plain/`take`/basename namespaces, a folder as one
+  module, dependency closure), local-first resolution;
+- all literals, regexes among them (`=~`, `!~`, `m/…/`, `s/…/…/`, `qr/…/`) with
+  groups as variables, escapes, arithmetic, comparison and its chains, strict equality,
+  boolean operators, ranges;
 - arrays, maps, indexing with `else` fallback, typed collection identity;
 - `let` (typed/untyped), block scope, shadowing, `if`, `match`, `for`, `loop`,
-  `next`/`last`, postfix `if`;
+  `next`/`last`, postfix `if`, after an assignment too;
 - `confirm`, valued/bare `throw`, string-only `panic`, typed `try`/`catch`;
 - optional single-value `return` from the current action;
 - `defer` (LIFO on normal, return, failure and loop-control exits);
@@ -5807,7 +6465,7 @@ conformance cases under `conformance/cases/` and implementation tests under
   a mandatory result (`is T`, `is void`, or `is Type { self; }` to return the
   receiver), return checks, hidden actions, typed overload resolution with
   specificity dominance, variadic tails with `values...` unpack;
-- anonymous action expressions, lexical capture, action-value calls, exact
+- anonymous action expressions, synchronous and `async`, lexical capture, action-value calls, exact
   `(T, ...) is R` signatures, explicit parameter/result declarations, and
   ordinary argument passing;
 - successor actions with must-use results;
@@ -5826,7 +6484,8 @@ conformance cases under `conformance/cases/` and implementation tests under
   `try!`;
 - hidden successor actions; `hidden` declarations with the public-signature
   leak check;
-- enums; roles, conformance, role-typed dispatch; role fakes;
+- enums; roles, conformance, role-typed dispatch; role fakes in
+  every build;
 - exact generics on objects and roles, construction inference, generic
   fakes with declared targets, and explicit role evidence retained across
   concrete implementers;
@@ -5923,6 +6582,9 @@ main() is int {
 
     let n = try? risky() else 0;       // Maybe<int>, then fallback
     let nick = user.nickname() else "anon";   // Maybe<string>
+    let host = mail =~ m/@(\S+)/ else "?";    // one group: Maybe<string>
+    if mail =~ m/^(?<who>\w+)@/ { who; }      // a named group is a variable
+    let dotted = date =~ s/-/./g;             // a new string
     let label = if n > 0 { "some"; } else { "none"; };
     let area = match Shape.circle(1.0) { case Shape.circle(r): r * r; case Shape.point: 0.0; };
 

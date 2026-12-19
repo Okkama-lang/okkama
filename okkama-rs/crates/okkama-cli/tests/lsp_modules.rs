@@ -313,3 +313,82 @@ fn lsp_asks_a_client_that_can_watch_files_to_report_module_files() {
     plain.request("shutdown", Value::Null);
     assert!(plain.asked.is_empty(), "{:?}", plain.asked);
 }
+
+/// #1580: the groups of a regex case are variables of its guard and body: hover gives their types, and a rename
+/// reaches the pattern, the guard and the body, not a sibling case.
+#[test]
+fn lsp_a_regex_case_group_hovers_and_renames_in_its_case() {
+    let dir = scratch("regex-case");
+    let text = "module app;\nmain() is int {\n    let path = \"/u/7\";\n    let n = match path { case m{^/u/(?<id>\\d+)(?:/(?<tab>\\w+))?$} if id != \"0\": id.length() + (tab else \"\").length(); case _: 0; };\n    let k = match path { case m/(?<id>u)/: id.length(); case _: 0; };\n    n + k;\n}\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]));
+    let shown = |client: &mut Lsp, character: u32| client.at("textDocument/hover", &main, 3, character)["contents"]["value"].as_str().unwrap_or_default().to_string();
+    assert!(shown(&mut client, 69).contains("id is string"), "{}", shown(&mut client, 69));
+    assert!(shown(&mut client, 80).contains("id is string"), "{}", shown(&mut client, 80));
+    assert!(shown(&mut client, 95).contains("tab is Maybe<string>"), "{}", shown(&mut client, 95));
+    let params = json!({"textDocument": {"uri": main}, "position": {"line": 3, "character": 80}, "newName": "user"});
+    let edits = client.request("textDocument/rename", params);
+    let places: Vec<(u64, u64)> = edits["changes"][&main]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|edit| (edit["range"]["start"]["line"].as_u64().unwrap(), edit["range"]["start"]["character"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(places, [(3, 39), (3, 69), (3, 80)], "{edits}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1602: the enum of `[Color...]` hovers as the enum and leads to its declaration.
+#[test]
+fn lsp_an_enum_spread_names_its_enum() {
+    let dir = scratch("enum-spread");
+    let text = "module app;\nenum Color = (red, green);\nmain() is int {\n    let all = [Color.red, Color...];\n    all.size();\n}\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]));
+    let hover = client.at("textDocument/hover", &main, 3, 28);
+    assert!(hover["contents"]["value"].as_str().unwrap_or_default().contains("enum Color"), "{hover}");
+    let definition = client.at("textDocument/definition", &main, 3, 28);
+    assert_eq!(definition["range"]["start"]["line"], json!(1), "{definition}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1546: an error that knows the right text offers it as a quick fix, and a regex group is a variable to rename.
+#[test]
+fn lsp_a_regex_mistake_has_a_quick_fix_and_a_group_is_renamed_in_its_pattern() {
+    let dir = scratch("regex");
+    let wrong = "module app;\nmain() is int {\n    let found = \"ab\" =~ m/(?P<x>a)/;\n    if found { 1; } else { 0; }\n}\n";
+    let main = write(&dir, "main.ok", wrong);
+    let mut client = Lsp::new();
+    client.open(&main, wrong);
+    let range = json!({"start": {"line": 2, "character": 30}, "end": {"line": 2, "character": 30}});
+    let ask = |range: &Value| json!({"textDocument": {"uri": main}, "range": range, "context": {"diagnostics": []}});
+    let actions = client.request("textDocument/codeAction", ask(&range));
+    assert_eq!(actions.as_array().map(Vec::len), Some(1), "{actions}");
+    assert_eq!((&actions[0]["title"], &actions[0]["kind"]), (&json!("Write m/(?<x>a)/"), &json!("quickfix")));
+    let edit = &actions[0]["edit"]["changes"][&main][0];
+    assert_eq!(edit["newText"], json!("m/(?<x>a)/"), "{actions}");
+    assert_eq!(edit["range"], json!({"start": {"line": 2, "character": 24}, "end": {"line": 2, "character": 35}}));
+    let elsewhere = json!({"start": {"line": 3, "character": 4}, "end": {"line": 3, "character": 4}});
+    assert_eq!(client.request("textDocument/codeAction", ask(&elsewhere)), json!([]));
+
+    let right = "module app;\nmain() is int {\n    if \"ab\" =~ m/(?<key>a)/ && key == \"a\" { key.length(); } else { 0; }\n}\n";
+    client.change(&main, 2, right);
+    client.settle(&main);
+    assert_eq!(client.diagnostics(&main), Some(vec![]));
+    let hover = client.at("textDocument/hover", &main, 2, 33);
+    assert!(hover["contents"]["value"].as_str().is_some_and(|text| text.contains("key is string")), "{hover}");
+    let params = json!({"textDocument": {"uri": main}, "position": {"line": 2, "character": 33}, "newName": "found"});
+    let edits = client.request("textDocument/rename", params);
+    let places: Vec<u64> = edits["changes"][&main].as_array().unwrap().iter().map(|edit| edit["range"]["start"]["character"].as_u64().unwrap()).collect();
+    assert_eq!(places, [20, 31, 44], "{edits}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}

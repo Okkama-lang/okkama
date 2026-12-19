@@ -30,6 +30,8 @@ TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, 
 BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
+A standalone `_` cannot name a binding or parameter; `_name` and wildcard/remainder patterns remain valid.
+
 - A member name after `.` and an action name may be a keyword: `test.ok()`,
   `xs.last()`, an action named `has(…)` or `is(…)`. A removed word may not.
 - An action may not be named `with` or start with `with_`. The parser refuses
@@ -100,6 +102,14 @@ CHAR      = "'" ( char | ESCAPE ) "'" ;                  (* exactly one characte
 ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
+REGEX      = "qr" DELIMITED { FLAG } ;                   (* a Regex value *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* only after =~ or !~, or right after "case" *)
+SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
+                 | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* only after =~ *)
+DELIMITED  = "/" PATTERN "/"                            (* a / inside is \/; line breaks only with the flag x *)
+           | "{" PATTERN "}" ;                          (* balanced; a lone brace is \{ or \} *)
+FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
+WORDS      = "qw" ( "/" { char } "/" | "{" { char } "}" ) ;  (* an @string of the words, split at compile time *)
 ```
 
 There are no octal literals (`0o17` is the lexical error "octal literals are not supported", #968) and no `\0` escape. Writing `1.` leaves the dot for
@@ -109,7 +119,7 @@ member access, which is why `1..3` is a range.
 
 ```text
 +  -  *  /  %  &  &&  |  ||  ^  ~  !  <<  >>  >>>
-==  !=  <  <=  >  >=  <-  =  ->
+==  !=  <  <=  >  >=  <-  =  ->  =~  !~
 .  ..  ..=  ...  ,  ;  :  ::  @  #
 (  )  {  }  [  ]
 ```
@@ -192,7 +202,8 @@ native object or a type parameter: `"Maybe" is the name of a system enum`.
 They remain free as binding names.
 
 ```text
-action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
+action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result
+                 ( block | "uses" LOWER_NAME ";" ) ;   (* uses: an object action only *)
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
 param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
@@ -288,7 +299,8 @@ statement, a compact `if` or a stub `...`. `if`, `match`, `loop` and `try` state
 one optional `;`.
 
 ```text
-let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
+let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
+let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
@@ -299,7 +311,7 @@ successor_bind = "^" LOWER_NAME "=" expression [ "if" expression ] ";" ;        
 object fields are not mutable." A local's name may be upper-case (`let X = 1;`).
 
 ```text
-if_stmt     = "if" expression block [ "else" ( if_stmt | block ) ]
+if_stmt     = "if" [ "let" BINDING "=" ] expression block [ "else" ( if_stmt | block ) ]   (* "let": the source is a Maybe *)
             | compact_if ;                          (* compact form is an expression statement *)
 compact_if  = "if" expression ":" expression "else" ":" expression ;
 ```
@@ -310,10 +322,13 @@ branch needs parentheses: `if c: (x else y) else: z`.
 
 ```text
 match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
-match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …) *)
+pattern    = array_pattern | expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+array_pattern = "[" [ array_item { "," array_item } [ "," ] ] "]" ;
+array_item = pattern | ( name | "_" ) "..." ;   (* at most one rest per array level; names bind in fixed positions *)
+interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
 - `case _` and `else` both name the remainder. A match has at most one of
@@ -324,16 +339,27 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
   when it holds. One guard covers every pattern of its case, it cannot
   `await`, and a guarded case never counts toward exhaustiveness.
   `case _ if c` is a guarded case, not the remainder.
-- Patterns are parsed as expressions. The checker accepts values, `_`, and
+- Direct brackets denote an array pattern (§9.4, #1601), including inside
+  a variant payload; they never denote an array value comparison. Other
+  patterns are parsed as expressions. The checker accepts values, `_`, and
   variant patterns whose fields are names, `_`, literals (integers, also
   negative and `0x`/`0b` ones, strings, chars and bools), payload-free enum
-  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal or range is rejected, and
-  a constant's name cannot be rebound. At the top level, floats, constants
-  and ranges may be value patterns: they compare with `==`, and a range never
-  tests membership (Section 9.4).
+  cases or variant patterns, up to the parser's nesting limit (#1241). Inside a variant payload pattern, a float literal is rejected, and
+  a constant's name cannot be rebound. At the top level, floats and constants
+  may be value patterns: they compare with `==`.
+- An interval (#1603) matches an `int`, a `char` or a `byte`, at the top level
+  or in a payload field: `a..b`, `a..=b`, `..b`, `..=b` and `a..`
+  (Section 9.4). Its bounds are constants of the subject's type. The forms with
+  one bound exist only in a case pattern. A bare `..` is refused: "An interval
+  needs at least one bound: `..b`, `..=b` or `a..`; for any value write `_`."
+  So is `a..=` without its last value, and so is a chain such as `1..2..3`.
+  An `if` right after `a..` starts the guard, so an `if` expression as the
+  upper bound of a range value is written in parentheses: `case 0..(if c: 5 else: 9):`.
+  Over a subject of any other type a closed range is a range value, compared
+  with `==`.
 
 ```text
-for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
+for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;
 for_binding = BINDING ;                            (* one name *)
 loop_stmt   = "loop" block ;
 next_stmt   = "next" [ "if" expression ] ";" ;     (* never a value *)
@@ -379,17 +405,25 @@ error inside the catch."
 ```text
 expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
 fallback   = "throw" expression | expression ;
-binary     = unary { binary_op unary } ;                               (* by the table below *)
+binary     = matched { binary_op matched } ;                           (* by the table below *)
+matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ] | "..." } ;
+                     | "[" selector { "," selector } "]" [ "else" fallback ]
+                     | "[" collection_op "]" | "..." } ;
+selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
+collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
+              | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
-argument   = [ name ":" ] expression ;
+argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
+
+In a subscript, the outer `..` or `..=` separates bounds; commas in a nested call stay with that call. `#` has primary-expression precedence, and selection has postfix precedence (§8.1).
 
 Precedence from loosest to tightest. Every binary level is left-associative
 except ranges, which do not chain ("Range expressions cannot be chained.").
@@ -400,7 +434,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | or | `\|\|` |
 | and | `&&` |
 | stream write | `<-` |
-| equality | `==` `!=` |
+| equality | `==` `!=` `in` |
 | range | `..` `..=` (one per expression) |
 | comparison | `<` `<=` `>` `>=` |
 | bitwise or | `\|` |
@@ -409,8 +443,9 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | shift | `<<` `>>` `>>>` |
 | additive | `+` `-` |
 | multiplicative | `*` `/` `%` |
+| regex | `=~` `!~` |
 | prefix | `!` `-` `~` `await` `spawn` `panic` |
-| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `...` |
+| postfix | `::name`, `.name`, call and functional block, `[selectors] else f`, `[op]`, `...` |
 
 These levels have some consequences:
 
@@ -418,6 +453,9 @@ These levels have some consequences:
   chain: `a < b <= c` is `a < b && b <= c` with `b` evaluated once. The
   operators of a chain are `<` and `<=`, or `>` and `>=` ("A chain of
   comparisons goes one way: < and <= together, or > and >=.").
+- `in` does not chain with itself, `==` or `!=` ("`in` does not chain: write
+  (a in b) in c, or test each membership on its own."); a membership is
+  parenthesized to compare it.
 - Comparisons are looser than bitwise operators, so `a & 3 == 1` is
   `(a & 3) == 1`.
 - `1..n + 1` is `1..(n + 1)`.
@@ -427,26 +465,32 @@ These levels have some consequences:
 - An `else` followed by `{` or `:` never starts a fallback.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
 ```
 
 ```text
 anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
-array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
-map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
+array_literal = "[" "]" | "[" element { "," element } [ "," ] "]" ;
+element       = expression [ "if" expression ] ;
+map_literal   = "[" ":" "]" | "[" entry { "," entry } [ "," ] "]" ;
+entry         = expression ":" expression [ "if" expression ] ;
 array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 ```
 
 - A `(` starts an anonymous action when it is followed by `)` or by
   `name is` / `a, b is`; otherwise it is a grouping.
+- `if` after an element or an entry of a literal is a guard (§8.5, #1569):
+  the part is there when it holds and is not evaluated otherwise. A
+  conditional value before a guard stands in parentheses:
+  "Put a conditional value in parentheses before its guard".
 - `async` right before such a `(` makes the action async (#1499); before any
   other `(` it is an ordinary name.
 - Anonymous actions cannot be variadic or successors, and their parameters
@@ -476,12 +520,21 @@ functional = "->" LOWER_NAME { "," LOWER_NAME } block ;
    receiver.reduce(initial) takes exactly one; named arguments are refused *)
 ```
 
+```text
+shorthand = expression "." ( "map" | "filter" ) "(" expression ")" ;
+(* one positional expression using this operation's $; no following -> block *)
+```
+
+`$` is a primary expression bound only by a collection `map` or `filter` shorthand (§8.2).
+
 Any other operation name before `->` is an error: `Unsupported functional
 operation "each".`
 
 **Unpack and spread.** Postfix `...` unpacks an array or a variadic
-binding: `let all = values...;`, `f(first, rest...)`, `for values... -> v`.
-(rejected by the checker: elsewhere, for example inside an array literal.)
+binding: `let all = values...;`, `f(first, rest...)`, `for values... -> v`,
+and as an element of an array literal, `[first, rest..., last]` (§8.1, #1600),
+where a payload-free enum also lists its cases, `[Color...]` (#1602).
+(rejected by the checker: elsewhere, for example inside a map literal.)
 
 **Spawn.** `spawn` needs a call operand. `spawn(` is an ordinary call of an
 action named `spawn`.

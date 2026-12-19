@@ -150,7 +150,7 @@
     },
     {
       "id": "STD.OPERATORS",
-      "title": "std operators public contract (Adding, Dividing, Multiplying, Negating, Remaindering, Subtracting)",
+      "title": "std operators public contract (Adding, Dividing, Membership, Multiplying, Negating, Remaindering, Subtracting)",
       "family": "Standard library: operators",
       "spec_refs": [
         "std/operators.ok"
@@ -758,7 +758,7 @@
     },
     {
       "id": "STD.COLLECTIONS.VIEWS",
-      "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, Mapped, Pairwise, Reduced, Reversed, Sliced, Taken, TakenWhile)",
+      "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, GroupedRuns, GroupedRunsBy, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/views.ok"
@@ -5110,7 +5110,7 @@
     },
     {
       "id": "STD.MATH.AGGREGATE",
-      "title": "std math/aggregate public contract (Extremes, Numbers, Vectors)",
+      "title": "std math/aggregate public contract (Extremes, ExtremesBy, Numbers, Vectors)",
       "family": "Standard library: math",
       "spec_refs": [
         "std/math/aggregate.ok"
@@ -7098,6 +7098,22 @@
       "family": "Standard library: strings",
       "spec_refs": [
         "std/strings/parse.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.STRINGS.SPLIT",
+      "title": "std strings/split public contract (SplitFirst, SplitLast)",
+      "family": "Standard library: strings",
+      "spec_refs": [
+        "std/strings/split.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

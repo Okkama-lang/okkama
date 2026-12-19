@@ -1,0 +1,23 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "regex/pattern" take Regex, RegexFlag, RegexQuery, RegexMatchObservation;
+import "regex/range" take RegexRange;
+import "regex/search" take FirstRegexMatch;
+
+main() is int {
+    let c = Checks();
+    let first = (pattern is string, text is string) is string { FirstRegexMatch(origin: text, regex: Regex(pattern)).text(); };
+    c = c.same_text("the first alternative", first("a|ab", "ab"), "a");
+    c = c.same_text("the other order", first("ab|a", "ab"), "ab");
+    c = c.same_text("lazy repetition", first("<.+?>", "<b>x</b>"), "<b>");
+    c = c.same_text("greedy repetition", first("<.+>", "<b>x</b>"), "<b>x</b>");
+    c = c.same_text("lazy count", first("\\d{2,3}?", "1234"), "12");
+    c = c.same_text("word boundary", Regex("\\bcat\\b").replaced(origin: "cat concat cat", by: "dog"), "dog concat dog");
+    c = c.same_text("no word boundary", Regex("\\Bcat").replaced(origin: "cat concat", by: "dog"), "cat condog");
+    c = c.same_int("the beginning is one place", Regex("^a").all("aaa").size(), 1);
+    c = c.same_text("every line begins", Regex(expression: "^.", flags: [RegexFlag.multiline]).replaced(origin: "ab\ncd", by: "-"), "-b\n-d");
+    c = c.same_bool("an entire match tries every way", RegexMatchObservation(origin: "ab", regex: Regex("a|ab"), range: RegexRange(start: 0, end: 2), mode: RegexQuery.entire).found(), true);
+    c = c.same_bool("a hostile pattern ends", Regex("^(a+)+$").found("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab"), false);
+    c.done();
+}

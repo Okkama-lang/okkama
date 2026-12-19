@@ -40,6 +40,42 @@
       "family": "Control flow and calls"
     },
     {
+      "id": "CTRL.IF-LET",
+      "title": "if let binds the value of a Maybe in its block; the source is evaluated once; none takes the else",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/07-absence.md#7.3",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.LET-EXIT",
+      "title": "`let name = source else next|last|return` binds the value of a Maybe or of an index or key read; when it is absent the exit runs as the standalone statement",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/07-absence.md#7.5",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
       "id": "CTRL.MATCH",
       "title": "match compares cases with strict equality; multi-value cases; else branch",
       "scope": "language",
@@ -47,6 +83,42 @@
         "docs/agents/language.md#5",
         "docs/OkkamaBible/chapters/en/09-expressions.md#match",
         "docs/OkkamaBible/chapters/en/16-enums.md#16.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.MATCH-IMPLIED-CASE",
+      "title": "a match pattern `.case` names a case of the enum its position expects: the subject's or a payload field's",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/16-enums.md#16.3",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.MATCH-INTERVAL",
+      "title": "an interval case pattern `a..b`, `a..=b`, `..b`, `..=b` or `a..` matches an int, a char or a byte between constant bounds of its type",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -86,6 +158,23 @@
         "docs/agents/language.md#5",
         "docs/OkkamaBible/chapters/en/09-expressions.md#for",
         "docs/OkkamaBible/chapters/en/08-collections.md#8.6"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.FOR-GUARD",
+      "title": "A for guard runs once after each binding before the body; false continues and last stops before the next guard",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.5",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {
@@ -205,6 +294,23 @@
       "spec_refs": [
         "docs/agents/language.md#3.3",
         "docs/OkkamaBible/chapters/en/13-actions.md#13.2"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CALL.SHORTHAND-NAMED",
+      "title": "A shorthand named argument :name is name: name, with ordinary lookup and named-call rules",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.2",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {
@@ -344,6 +450,76 @@
       "spec_refs": [
         "docs/agents/language.md#3.3",
         "docs/OkkamaBible/chapters/en/13-actions.md#13.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.REGEX-MATCH",
+      "title": "The pattern gives the type of a match, and its groups are variables where the match is certain",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.MATCH-REGEX-CASE",
+      "title": "`case m/…/ if guard` in a match over a string searches the subject evaluated once, in case order; its named groups are variables of the guard and body; it proves no coverage",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.11",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.REGEX-REPLACE",
+      "title": "text =~ s/…/…/ returns the string with the first or every match replaced",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4.1",
+        "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: an expression of type string like any other"
+      },
+      "family": "Control flow and calls"
+    },
+    {
+      "id": "CTRL.MATCH-ARRAY",
+      "title": "Direct bracketed match patterns destructure arrays with exact lengths or one contiguous rest per level, composing with variants and ordered guards",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
       ],
       "status": "mandatory",
       "aspects": {

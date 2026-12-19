@@ -87,46 +87,76 @@ def parse_sample(output,n,warm,name):
 
 PLACEMENT_SWITCH='SPARROW_CORE_CODE_SHIFT'
 MAX_PLACEMENT=65536
+STACK_SWITCH='SPARROW_CORE_STACK_SHIFT'
+MAX_STACK=4095
 
 
-def placements(text):
-    """--placements: distinct machine-code shifts in bytes (#933), e.g. 0,64,1024."""
-    try:values=[int(part) for part in text.split(',')]
-    except ValueError:raise argparse.ArgumentTypeError('comma-separated byte counts')
-    if not values or len(set(values))!=len(values) or any(not 0<=v<=MAX_PLACEMENT for v in values):
-        raise argparse.ArgumentTypeError(f'distinct byte counts from 0 to {MAX_PLACEMENT}')
-    return values
+def byte_counts(limit):
+    def parse(text):
+        try:values=[int(part) for part in text.split(',')]
+        except ValueError:raise argparse.ArgumentTypeError('comma-separated byte counts')
+        if not values or len(set(values))!=len(values) or any(not 0<=v<=limit for v in values):
+            raise argparse.ArgumentTypeError(f'distinct byte counts from 0 to {limit}')
+        return values
+    return parse
 
 
-def placement_env(placement):
-    return {} if placement is None else {PLACEMENT_SWITCH:str(placement)}
+# --placements: distinct machine-code shifts in bytes (#933), e.g. 0,64,1024.
+placements=byte_counts(MAX_PLACEMENT)
+# --stacks: distinct shifts of the VM thread's stack in bytes (#1549), e.g. 0,1360,2720.
+stacks=byte_counts(MAX_STACK)
+
+
+def layouts(code,stack):
+    """Every (code shift, stack shift) a cell runs under; None stands for a list that was not given."""
+    return [(c,s) for c in code or [None] for s in stack or [None]]
+
+
+def layout_env(shift):
+    return {switch:str(value) for switch,value in zip((PLACEMENT_SWITCH,STACK_SWITCH),shift) if value is not None}
+
+
+def layout_key(sample):
+    """`64` for a code shift, `s1360` for a stack shift, `64/s1360` for both; None without either."""
+    code,stack=sample.get('placement'),sample.get('stack')
+    return '/'.join([str(code)]*(code is not None)+[f's{stack}']*(stack is not None)) or None
+
+
+def by_layout(samples):
+    groups={}
+    for sample in samples:groups.setdefault(layout_key(sample),[]).append(sample['ns_per_iteration'])
+    return groups
 
 
 def layout(samples):
-    """Per-placement medians and their spread (max/min - 1); None without two placements."""
-    groups={}
-    for sample in samples:
-        if sample.get('placement') is not None:groups.setdefault(sample['placement'],[]).append(sample['ns_per_iteration'])
+    """Per-layout medians and their spread (max/min - 1); None without two layouts."""
+    groups=by_layout(samples)
     if len(groups)<2:return None
-    medians={str(p):statistics.median(v) for p,v in sorted(groups.items())}
+    medians={key:statistics.median(values) for key,values in groups.items()}
     return {'medians':medians,'spread':max(medians.values())/min(medians.values())-1}
+
+
+MAX_SPREAD=.10
 
 
 def summarize(samples,runs,min_ns):
     if len(samples)!=runs:return {'status':'INVALID','reason':'incomplete sample set','samples':samples}
     values=[s['ns_per_iteration'] for s in samples]
     median=statistics.median(values);spread=max(values)/min(values)-1
-    status='VALID' if min(s['elapsed_ns'] for s in samples)>=min_ns and spread<=.10 else 'INCONCLUSIVE'
+    # Noise is judged among the runs of one layout: a cell that is steady under each stack shift but differs between
+    # them is measured well, and depends on the layout (#1549).
+    noise=max(max(group)/min(group)-1 for group in by_layout(samples).values())
+    status='VALID' if min(s['elapsed_ns'] for s in samples)>=min_ns and noise<=MAX_SPREAD else 'INCONCLUSIVE'
     cell={'status':status,'samples':samples,'ns_per_iteration':median,'min':min(values),'max':max(values),'spread':spread,'mad':statistics.median(abs(v-median) for v in values),'reason':None if status=='VALID' else 'short batch or >10% full-range spread; repeat N/2N/4N and inspect GC/JIT separately'}
-    # The full-range spread covers every placement, so the comparison band already includes layout (#933).
+    # The full-range spread covers every layout, so the comparison band already includes them (#933).
     shape=layout(samples)
-    if shape:cell['layout']=shape['medians'];cell['layout_spread']=shape['spread']
+    if shape:cell['layout']=shape['medians'];cell['layout_spread']=shape['spread'];cell['layout_sensitive']=shape['spread']>MAX_SPREAD
     return cell
 
 
 def compare(before,after,name,engine):
     if before.get('schema')!=SCHEMA:return {'status':'INCOMPATIBLE','reason':'legacy schema lacks comparable provenance'}
-    for key in ['suite_hash','protocol','environment','n','warmup','quality_policy','placements']:
+    for key in ['suite_hash','protocol','environment','n','warmup','quality_policy','placements','stacks']:
         if before.get(key)!=after.get(key):return {'status':'INCOMPATIBLE','reason':key+' differs'}
     if any(result.get('toolchain',{}).get('version_check',{}).get('status')=='MISMATCH' for result in (before,after)):
         return {'status':'INCOMPATIBLE','reason':'toolchain version does not match declared revision'}
@@ -137,7 +167,9 @@ def compare(before,after,name,engine):
     if a.get('status')!='VALID' or b.get('status')!='VALID':return {'status':'INCONCLUSIVE','reason':'invalid/noisy/missing cell'}
     delta=b['ns_per_iteration']/a['ns_per_iteration']-1
     threshold=max(.10,2*max(a['spread'],b['spread']))
-    return {'status':'CHANGE' if abs(delta)>threshold else 'WITHIN_NOISE','relative_change':delta,'threshold':threshold,'metric':'gross ns/iteration; heuristic, not statistical significance'}
+    # #1549: a difference inside the spread of the cell's own layouts says nothing about the code.
+    sensitive=a.get('layout_sensitive') or b.get('layout_sensitive')
+    return {'status':'CHANGE' if abs(delta)>threshold else 'LAYOUT_SENSITIVE' if sensitive else 'WITHIN_NOISE','relative_change':delta,'threshold':threshold,'metric':'gross ns/iteration; heuristic, not statistical significance'}
 
 
 def revision_version(revision):
@@ -198,7 +230,8 @@ def main():
     p.add_argument('--cpus',type=positive,default=1);p.add_argument('--memory',default='2g')
     p.add_argument('--min-ms',type=positive,default=10);p.add_argument('--seed',type=int,default=1729)
     p.add_argument('--label',default=datetime.datetime.now(datetime.timezone.utc).strftime('micro-%Y%m%dT%H%M%SZ'))
-    p.add_argument('--placements',type=placements,help=f'machine-code shifts in bytes ({PLACEMENT_SWITCH}, #933), e.g. 0,64,1024: --runs is split evenly between them, each round runs every placement; reports the layout spread of each cell')
+    p.add_argument('--placements',type=placements,help=f'machine-code shifts in bytes ({PLACEMENT_SWITCH}, #933), e.g. 0,64,1024: --runs is split evenly between them, each round runs every one; reports the layout spread of each cell')
+    p.add_argument('--stacks',type=stacks,help=f'shifts of the VM thread\'s stack in bytes ({STACK_SWITCH}, #1549), e.g. 0,1360,2720; as --placements, and each stack with each placement when both are given. A toolchain older than 0.11 ignores the switch')
     p.add_argument('--require-valid',action='store_true',help='exit 2 if any completed cell remains inconclusive')
     p.add_argument('--compare');p.add_argument('--plan',action='store_true')
     p.add_argument('--results',default=str(HERE/'results'),help='directory of result files (the archive lives in okkama-docs/benchmarks/micro/results)')
@@ -206,8 +239,9 @@ def main():
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*',a.label):p.error('label must be a plain filename stem')
     if a.toolchain and not a.stdlib:p.error('--toolchain requires explicit --stdlib for reproducible comparisons')
     if a.runs<3:p.error('at least three process samples required')
-    if a.placements and (a.runs%len(a.placements) or a.runs<2*len(a.placements)):
-        p.error('--runs must be a multiple of the placements, with at least two runs per placement')
+    shifts=layouts(a.placements,a.stacks)
+    if len(shifts)>1 and (a.runs%len(shifts) or a.runs<2*len(shifts)):
+        p.error('--runs must be a multiple of the layouts (placements times stacks), with at least two runs per layout')
     engines=a.engines.split(',')
     if len(set(engines))!=len(engines) or not set(engines)<={'ir','sparrow','jvm'}:p.error('unknown or duplicate engine')
     manifest=json.loads((HERE/'manifest.json').read_text());selected=set(a.only.split(',')) if a.only else {n for n in manifest if not manifest[n].get('extension')}  # ext cells only by --only: a release baseline cannot load extensions
@@ -230,7 +264,7 @@ def main():
     files=sorted([*HERE.glob('lang/*.ok'),*HERE.glob('std/*.ok'),*HERE.glob('support/*.ok'),*HERE.glob('extension/src/*.rs'),*HERE.glob('extension/Cargo.*'),HERE/'manifest.json',HERE/'oracles.py',HERE/'run.py'])
     hashes={str(f.relative_to(HERE)):digest(f) for f in files}
     suite_hash=hashlib.sha256(json.dumps(hashes,sort_keys=True).encode()).hexdigest()
-    result={'schema':SCHEMA,'status':'INCOMPLETE','label':a.label,'protocol':'micro-v2 warmed batch; no baseline subtraction','suite_hash':suite_hash,'source_hashes':hashes,'n':a.n,'warmup':a.warmup,'runs':a.runs,'quality_policy':{'min_ms':a.min_ms,'max_spread':.10},'seed':a.seed,**({'placements':a.placements} if a.placements else {}),'order':[],'workloads':{name:manifest[name] for name in sorted(selected)},'benchmarks':{},'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+    result={'schema':SCHEMA,'status':'INCOMPLETE','label':a.label,'protocol':'micro-v2 warmed batch; no baseline subtraction','suite_hash':suite_hash,'source_hashes':hashes,'n':a.n,'warmup':a.warmup,'runs':a.runs,'quality_policy':{'min_ms':a.min_ms,'max_spread':MAX_SPREAD},'seed':a.seed,**({'placements':a.placements} if a.placements else {}),**({'stacks':a.stacks} if a.stacks else {}),'order':[],'workloads':{name:manifest[name] for name in sorted(selected)},'benchmarks':{},'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat()}
     def save():
         tmp=out.with_suffix('.json.tmp');tmp.write_text(json.dumps(result,indent=2)+'\n');os.replace(tmp,out)
     try:
@@ -273,23 +307,22 @@ def main():
             # Short independent-oracle checks exercise more than one iteration count.
             for name,e in jobs:
                 for n in (17,31):
-                    stdout,stderr=docker.run([*commands[name,e],str(n),'3'],env=placement_env(a.placements[0] if a.placements else None))
+                    stdout,stderr=docker.run([*commands[name,e],str(n),'3'],env=layout_env(shifts[0]))
                     parse_sample(stdout,n,3,name)
                     if stderr:raise ValueError(f'{name}/{e}: unexpected stderr: {stderr[:1000]}')
-            shifts=a.placements or [None]
             for round_ in range(a.runs//len(shifts)):
-                # #933: a round runs every cell under every placement, shuffled together, so a burst of
-                # host load falls on all placements alike instead of on the placement of one round.
-                order=[(name,e,placement) for name,e in jobs for placement in shifts];rng.shuffle(order)
-                result['order'].append([item if item[2] is not None else item[:2] for item in order])
-                for name,e,placement in order:
+                # #933: a round runs every cell under every layout, shuffled together, so a burst of
+                # host load falls on all layouts alike instead of on the layout of one round.
+                order=[(name,e,shift) for name,e in jobs for shift in shifts];rng.shuffle(order)
+                result['order'].append([[name,e,*(value for value in shift if value is not None)] for name,e,shift in order])
+                for name,e,shift in order:
                     key=(name,e)
                     if key in broken:continue
                     try:
-                        stdout,stderr=docker.run([*commands[key],str(a.n),str(a.warmup)],env=placement_env(placement))
+                        stdout,stderr=docker.run([*commands[key],str(a.n),str(a.warmup)],env=layout_env(shift))
                         if stderr:raise ValueError('unexpected stderr: '+stderr[:1000])
                         sample=parse_sample(stdout,a.n,a.warmup,name)
-                        if placement is not None:sample['placement']=placement
+                        sample.update((key_,value) for key_,value in zip(('placement','stack'),shift) if value is not None)
                         samples[key].append(sample)
                         cell=summarize(samples[key],a.runs,a.min_ms*1000000)
                     except (RuntimeError,ValueError,OSError) as error:
@@ -303,12 +336,12 @@ def main():
     except (RuntimeError,ValueError,OSError,subprocess.SubprocessError) as error:
         result['status']='INVALID';result['error']=str(error)
     finally:save()
-    print('benchmark / engine                 gross ns/iteration  status'+('  layout spread over placements '+','.join(map(str,a.placements)) if a.placements else ''))
+    print('benchmark / engine                 gross ns/iteration  status'+(f'  layout spread over {len(shifts)} layouts' if len(shifts)>1 else ''))
     for name,row in sorted(result['benchmarks'].items()):
         for engine,cell in sorted(row.items()):
             value=cell.get('ns_per_iteration')
             shown=f'{value:.3f}' if value is not None else 'unavailable'
-            shape=f'  layout ±{cell["layout_spread"]:.1%}' if 'layout_spread' in cell else ''
+            shape=f'  layout ±{cell["layout_spread"]:.1%}'+(' (layout-sensitive)' if cell['layout_sensitive'] else '') if 'layout_spread' in cell else ''
             print(f'{name}/{engine:8} {shown:>20}  {cell["status"]}{shape}')
             if cell.get('reason'):print('  '+cell['reason'])
             comparison=result.get('comparison',{}).get(name,{}).get(engine)

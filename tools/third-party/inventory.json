@@ -8,7 +8,8 @@
   "targets": [
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
-    "x86_64-unknown-linux-gnu"
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu"
   ],
   "allowed_licenses": [
     "0BSD",

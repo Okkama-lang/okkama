@@ -42,12 +42,109 @@ Ranges expand inside array literals: `[9, 0, 2..=4, 1]` is the array
 `9 0 2 3 4 1`. `a..b` excludes its end and `a..=b` includes it; bounds are
 integers and the start may not exceed the end.
 
+An array or a variadic binding spreads inside a literal with a postfix `...`
+(issue #1600): `[0, middle..., 9]` holds `0`, the elements of `middle` in their
+order, and `9`. Spreads go anywhere in the literal and as often as needed,
+next to elements and ranges, and each source is evaluated once, in its place
+among the parts. Only one level opens: a spread of an `@@int` adds `@int`
+elements. A guard decides for the whole spread, and a skipped source is not
+evaluated: `["build", flags... if release, target]`. The elements join as they
+are, so their type is the array's element type: an `@int` spread into an
+`@float` literal or an `@any` array is an error, and a typed empty source still
+counts as evidence of the type. A string is not an array; its characters spread
+as `name.characters()...`. A module constant may spread another one: `const ALL
+= [0, BASE..., 9];`.
+
+An enum without payloads spreads its cases the same way (issue #1602): with
+`enum Color = (red, green, blue);`, `[Color...]` is `[Color.red, Color.green,
+Color.blue]`, every case once in the order the enum declares them, so a case
+added to the enum appears in every such list. It mixes with other parts:
+`[Color.red, Color..., Color.blue]` holds five colours, and `[Color... if
+enabled]` is either all three or an empty `@Color`, its guard evaluated once.
+An imported enum spreads by the name it is known by, `[Unit...]` or
+`[geo.Unit...]`. Only an enum whose cases carry no payloads lists its cases: an
+enum with even one payload case, such as `Maybe`, is an error, even under a
+false guard, and so is any other type. This form exists only inside an array
+literal; to visit the cases, loop over the literal: `for [Color...] -> color {
+… }`.
+
+A list of words has its own literal, as in Perl: `qw/GET POST PUT/` is
+`["GET", "POST", "PUT"]`. The compiler splits the words on whitespace, so
+nothing happens at run time, and the value is an ordinary `@string`, even
+`qw//` with no words: `if qw/jpg png webp/.contains(extension) { … }`.
+Braces may replace the slashes, which suits words with slashes and long
+lists over several lines:
+
+```okkama
+let types = qw{
+    application/json
+    text/plain    image/png
+};
+```
+
+Every character other than whitespace belongs to a word: `qw/GET, POST/`
+is `["GET,", "POST"]`, and the linter points out such commas and quotes.
+Only the delimiter and the backslash are escaped (`\/` in slashes, `\{` and
+`\}` in braces, `\\` in both); there is no interpolation, and a word cannot
+contain a space. For `"New York"`, write an ordinary array literal. `qw`
+followed at once by `/` or `{` always starts a list, so a name `qw` divides
+with a space: `qw / 2`.
+
 `ordering()` sorts an array whose elements can be compared. It compares
 them through the standard role `Comparing` of the `compare` module, so the
 program imports that role even to sort numbers or strings, as the example
 does. Without the import the compiler names it: "compares elements through
 the role Comparing, which this program does not load: add
 `import "compare" take Comparing;`" (issue #233).
+
+### Slices, multiple selectors and the last index
+
+For an array `@T`, one integer index returns `T`. A range or two or more
+comma-separated selectors returns `@T`, even with zero or one elements.
+Selectors are integer indices or ranges; indices and bounds require `int`
+(convert a `byte` explicitly). Selected spans are joined in written order,
+keeping duplicates and overlaps. Only the outer array is opened: selecting
+rows keeps rows as elements, and the source array stays unchanged.
+
+{{example:08-array-selection}}
+
+`a[start..end]` requires `0 <= start <= end <= a.size()`. An omitted start
+means zero and an omitted exclusive end means the size: `a[..]` selects all
+elements. With `..=`, the end is required and must name an existing element
+at or after the start. Bounds are checked before converting an inclusive
+end to an exclusive one. Negative indices do not count from the end, and
+bounds are never clamped or reversed.
+
+Inside a subscript, `#` is the already evaluated array's size minus one.
+It is an ordinary `int` expression: `a[# - 1]`, `a[0, #]`, `a[1..=#]`.
+It binds to the nearest enclosing subscript: in `matrix[#][#]` the second
+`#` refers to the selected row, even in a ragged matrix; in `a[indices[#]]`
+it refers to `indices`. An anonymous action written there keeps that binding.
+On a typed empty array `#` is -1, so `empty[#] else 0` gives 0, while
+`empty[..]` and `empty[0..0]` succeed with typed empty arrays.
+
+The receiver runs once, then selectors run once from left to right. Both
+explicit bounds of the current range run before its check, even if the start
+is invalid. The first miss skips later selectors and fails the whole
+selection. Without `else` this is a bounds failure; with it, the fallback
+runs once and supplies the whole result. Its type must match (`@T` for a
+slice or multiple selectors), or it may terminate with `throw` or `panic`.
+A valid empty slice never runs the fallback. The fallback is outside this
+selection's `#` scope, though it may still see an enclosing subscript's
+receiver. Existing `confirm … else` rules apply (Chapter 10).
+
+{{example:08-array-selection-order}}
+
+No partial result is returned, but expression side effects are not rolled
+back. A thrown error, arithmetic failure or oversized result is not a bounds
+miss and is not handled by this fallback. The array limit is 4,294,967,295
+elements, including repetitions in a selection.
+
+These forms select arrays only. Strings keep `slice` and `characters`, and
+maps keep single-key lookup. An unbound `#`, a non-`int` bound, a missing
+inclusive end or a fallback of the wrong type is rejected:
+
+{{example:08-array-selection-rejected}}
 
 ### Typed identity
 
@@ -103,6 +200,59 @@ first decisive item: `any` (is there one?), `all` (are they all?) and `find`
 would otherwise write `reduce(false) -> found, x { found || x.overdue(); }`
 and walk the whole array (issue #150). A search for an equal element needs
 no block at all: `xs.contains(y)`.
+
+For a first-element-seeded operator fold, use `values[+]` (§9.3); its result
+is `Maybe<T>`. Collection orderings such as `values[<=]` return `bool`.
+
+### Current element: `$`
+
+For a one-binding `map` or `filter`, put a single positional expression
+containing `$` inside the call. `$` is the current element:
+
+```typescript okkama
+let squares = (1..=5).map($ * $);
+let odd = squares.filter($ % 2 == 1);
+```
+
+These mean `map() -> n { n * n; }` and `filter() -> n { n % 2 == 1; }`.
+Arrays, ranges and `Iterating<T>` sources follow the same rules as the full
+block. Typed maps still need `-> key, value { … }`; use `keys()` or `values()`
+first if only one side is needed. `reduce`, `any`, `all` and `find` keep their
+explicit blocks. This is not a general anonymous action syntax.
+
+Every `$` in a body denotes the same element. A nested shorthand binds its
+own `$` inside its argument, but not in its receiver: in
+`groups.map($.filter($ > 0))`, the first `$` is a group and the second a number.
+Ordinary calls and constructors do not rebind it. To refer to both levels,
+name the outer element: `groups.map() -> group { group.filter($ > group.size()); }`.
+The two forms can be mixed in either direction. Uses bound only by a nested
+shorthand do not count as a use of the outer element.
+
+The receiver runs once, elements are visited in order, and repeated `$` does
+not read an element again. Repeated action calls still run separately;
+boolean operands short-circuit normally. Captures, failures, borrowing and
+cleanup follow the full block's rules. Results remain eager: a chain builds
+its intermediate collections, with no implicit laziness or fusion.
+
+`filter` requires exact `bool`. `map` keeps the full form's type inference,
+explicit target typing and empty-source rules: a typed empty `@int` mapped
+with `$.string()` gives an empty `@string`; its body is checked but never run.
+Regex anchors and replacements keep their meaning, as in
+`lines.filter($ =~ m/\.txt$/)` and `lines.map($ =~ s/(a)/$1/)`.
+
+An unbound `$`, a named or extra argument, a second block on the same call,
+or an invalid body type is rejected. For a constant body, write an explicit
+block: `values.map() -> value { 0; }`. Calls without a placeholder are not
+reinterpreted. User-defined actions named `map` or `filter` remain ordinary
+calls, including on an iterator; an already bound `$` can be their argument.
+Standalone `_` cannot name a variable or parameter: give it a name such as
+`ignored`. Wildcard and remainder patterns and names such as `_name` remain valid.
+
+{{example:08-element-shorthand}}
+
+{{example:08-element-shorthand-predicate-rejected}}
+
+{{example:08-element-shorthand-binding-rejected}}
 
 ## 8.3 Maps
 
@@ -203,6 +353,33 @@ keys of `n`, whatever their values, and a key `m` does not have changes
 nothing. The operands keep their elements, as everywhere. Both work in a
 module constant too, `const REST = [1, 2] - [2];` (issue #1437, Chapter 19).
 
+An element or an entry of a literal may carry a guard, `if condition`,
+written after it as in a postfix `if` (issue #1569). When the guard holds the
+part is in the collection; when it does not, the part is absent, and nothing
+of it is evaluated:
+
+```typescript okkama
+let args = ["build", "--release" if release, "--verbose" if verbose];
+let headers = [
+    "Accept": "application/json",
+    "Authorization": token if authenticated,
+];
+let first = [numbers[0] if numbers.size() > 0];
+```
+
+The guard runs first, then its part; parts run left to right, each at most
+once. A skipped entry evaluates neither its key nor its value, and a skipped
+range neither of its bounds: `[0, 1..=3 if wide, 10]` is `[0, 1, 2, 3, 10]`
+or `[0, 10]`. The type comes from every part, kept or skipped, so
+`["--release" if release]` is an `@string` even when it is empty, and
+`[42 if false, "a"]` is the error it always was. The guard is a `bool`. The
+groups of a regex it matches are names in that element or entry alone:
+`[key: value if line =~ m/^(?<key>\w+)=(?<value>.+)$/]`. A constant key
+written twice is an error whatever the guards; computed keys that repeat fail
+the literal only when both entries are kept. A guard decides whether a part is
+there; a conditional value decides what it is, and stands in parentheses
+before a guard: `[(if verbose: "-v" else: "-q") if logging]`.
+
 One idiom rebuilds the whole array: it makes a new array with `map` at each
 step, and each step visits every element, so growing a collection this way
 does quadratic total work:
@@ -267,6 +444,7 @@ the array is a failure.
 | `drop(n)` | count | `[]` | fails |
 | `slice(start, end)` | positions | fails | fails; so does `start > end` |
 | `item(i)`, `xs[i]` | position | fails; `xs[i] else v` gives `v` | fails; `xs[i] else v` gives `v` |
+| `xs[a..b]`, `xs[i, j]` | positions | whole selection fails; `else` supplies an array | same; a valid empty slice succeeds (§8.1) |
 | `replaced(i, v)`, `removed_at(i)` | position | fails | fails |
 | `first()`, `last()` | — | fail on an empty array | — |
 
@@ -398,7 +576,7 @@ collection.
 
 The library also has `List` (a persistent linked list), `Frequencies`
 (counts in first-occurrence order), `Sorted` and its binary-search
-projections, lazy views (`Mapped`, `Filtered`, `Chunked` and others), and
+projections, lazy views (`Mapped`, `Filtered`, `Chunked`, `Windowed` and others), and
 combinatorial cursors. Each is an object that does some of `Iterating`,
 `Sizing` and `Sequencing`, so `for`, `reduce` and the other operations of
 Section 8.2 accept it as they accept an array.

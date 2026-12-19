@@ -4,6 +4,317 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Recursive checker frames stay small (2026-12-19, Claude)
+
+- A chain as deep as the tree budget (128 links) must pass every phase on a 2 MiB stack in a debug build
+  (parser_robustness). The recursive path of a node keeps only the call on its child; the rest goes out of line
+  with `#[inline(never)]`: `Checker::index` → `index_checked`, and the heavy arms of `Flow::expr_inner`
+  (`flow_if`, `flow_match`, `flow_try`, `flow_loop`, `flow_for`, `flow_functional`, `flow_call`, `flow_index`).
+  New arms of a recursive `match` follow the same rule; the parser did it in #1614.
+
+## `in` asks the right operand; builtins are expanded in analysis (#1568, 2026-12-19)
+
+- Arrays, int ranges and maps are expanded in analysis into `contains`, two bound comparisons and `has`, so lowering
+  has no membership path; a range is never iterated or built, and a constant array literal on the right is compared
+  element by element without an array.
+- Objects answer only through a declared `Membership<T>`: no iteration fallback, no structural match. `Set<T>` does not
+  include `Membership<T>` (the design keeps roles without inheritance), so a `Set<T>` reference gets a hint instead.
+- `in` is contextual, only in operator position, so existing names `in` keep working; there is no `not in`.
+- A reversed range keeps failing at construction, as before; membership adds no new range rule.
+
+## Brackets in match patterns always describe structure (#1601, 2026-12-19)
+
+Owner's accepted design (2026-12-18, spec in the ticket's scratchpad): lookup must never decide whether `[x, y]`
+compares or binds. The breaking change is explicit: compare an existing array through `case expected`, or use an
+explicit `==` guard at that point in arm order. Unsupported computations carry both migration forms. Rest is one
+contiguous span, not a search; at most one per array level. There is no per-item `let`.
+
+Implementation choices: reuse payload-pattern checking and array slice semantics, with a separate parser boundary;
+keep structural rows on the original subject so both array-in-variant and variant-in-array preserve their tests.
+Coverage partitions lengths at `2 * greatest fixed width + 1`, beyond prefix/suffix overlap, and keeps item tests
+rather than inferring coverage from lengths alone; expansion is bounded by the existing complexity check. Ignored
+and unused rests do not materialize; used rests share one extraction and cleanup scope across guard and body.
+#1572 alternatives and #1591 aliases are not introduced by this change; their existing restrictions remain.
+
+## Array selection checks precede construction (#1599, 2026-12-19)
+
+Accepted owner design (2026-12-18): arrays only, preserve order, repetitions and element types; one range or a list
+always returns an array. `#` binds lexically to the nearest subscript receiver, including through anonymous actions,
+but the selection's own fallback is outside its scope. No negative indexing or string/map extension.
+Both explicit bounds of a range run before checking that selector; the first miss skips later selectors. This fixes
+the observable side-effect boundary without rolling anything back. Fallback handles bounds only, never unrelated
+throws, arithmetic or allocation failures. All checks precede building, so no partial result escapes. Inclusive ends
+are validated before adding one; total output size is checked against 4,294,967,295 before allocation.
+Flat guarded statements avoid stack growth from nested checks and add no loop around user expressions (`last`/`next`
+keep their written targets). A single range reuses `ArraySlice`; multiple selectors share the existing builder,
+without materialized indices, temporary segment arrays or concatenations. This does not promise one heap allocation.
+
+## `$` shorthand is scoped to resolved collection `map`/`filter` (#1570, 2026-12-19)
+
+Owner decision of 2026-12-18 supersedes the provisional `_` syntax and wider operation list. Each body must use its
+own element; a nested shorthand binds only inside its argument, leaving its receiver in the outer scope. Name the
+outer parameter when both levels are needed. Real user methods take priority even on `Iterating<T>`, so spelling
+alone cannot introduce a scope. Typed maps keep two explicit bindings; no implicit key, value or pair is selected.
+The hidden binding is named `$`, which source identifiers cannot spell, and is resolved through the existing
+functional checker before lowering. This preserves eager shapes, type rules and runtime work without an optimizer.
+Standalone `_` is deliberately no longer a variable/parameter name; migrate to a named binding, retaining patterns
+and `_name`. Regex dollars keep their lexical meaning. `$` is a primary expression, so operator precedence is unchanged.
+
+## Postfix folds seed from the first element, comparisons retain the previous one (#1571, 2026-12-19)
+
+Owner's approved #1571 design: postfix `[op]` only; an explicit seed keeps `.reduce(seed) -> …`, and operators do
+not become values. Flat arrays and integer ranges only; maps require a projection, nesting requires explicit
+row-wise processing. The unseeded result is `Maybe<T>`, never an invented identity. Each ordinary binary operator
+must close over the element type, so integer division is refused rather than promoting the accumulator to `rat`.
+Ordering uses adjacent pairs and a strict bool, vacuously true for zero pairs, stopping at the first failed pair.
+
+Implementation choice in the existing follow-up: `ReduceFirst`/`AllAdjacent` share collection traversal but seed
+before its loop. This avoids wrapping/unwrapping `Maybe` at every step, needs no dummy value of the element type,
+and leaves empty/singleton behavior explicit. Lowering checks emptiness before reading the seed, returns none/true
+for empty input and wraps the completed fold once. The source is evaluated once and ranges remain bounds-based;
+side effects and error propagation follow the ordinary operator path. An `else` is a Maybe fallback after a fold,
+not an index fallback and not an operator-error handler. Type checks still run for empty/singleton inputs.
+
+## Two gc-stress files get a timeout scale, not smaller data (#1613, 2026-12-19)
+
+`t/op/split-while.ok` check 17 (a 99 999-element prefix: "a loop, not a deep stack") and `t/lang/recursive-keys.ok`
+checks 12–13 spend over 98% of their time in full collections at every safepoint under `sparrow-gc-stress`; doubling
+the data doubles the collections and quadruples the GC reads, and without stress they finish in 0.04–0.11 s. Debug
+stress takes 426 s and 90 s, release 35 s and 11 s. The data size is what the checks prove, so `tools/t/run.py` scales
+the stress timeout for these two files (×20, ×5) instead of shrinking them. Measurements: `tools/t/1613.md`.
+
+## `uses` delegation becomes an ordinary body in analysis (#1586, 2026-12-19)
+
+- Desugared in analysis into an ordinary body, not a lowering path: parity with the handwritten forward is by
+  construction, no optimizer pass involved.
+- Builtin targets are allowed (`size() is int uses items;` over `@T`): the design limits the receiver to a direct field,
+  not to object types. Builtin actions have no parameter names, so only types, order, result and `async` are compared.
+- "No action with this name" is reported as a signature mismatch with `actual no action with this name`, so the one
+  message shape covers missing, inaccessible and mismatched targets.
+- fmt keeps consecutive delegations in one group, as in the design's examples; a body or another member kind starts a
+  new group.
+
+## `[E...]` is expanded in analysis, payload-free enums only (#1602, 2026-12-19)
+
+Owner's spec (comment on #1602) and word (2026-12-18, «только там», «не переборщи»): only payload-free enums, only
+inside an array literal, nothing more. My choices within it: error enums count (their cases carry no payloads); the
+cases join as they are, as any spread (#1600), so `@any` needs them written out; a guarded spread lowers through the
+existing guarded builder with the cases pushed in its branch (a spread of a literal array is appended part by part),
+not one guard per case and not an intermediate array.
+
+## Interval patterns compare constant bounds; coverage is symbolic (#1603, 2026-12-19)
+
+Owner's accepted design (comment on #1603): five forms on int, char and byte; constant bounds of the exact type; empty
+and reversed intervals refused; overlaps legal; full coverage and missing witnesses. My choices within it: a closed
+range is an interval only over an int, char or byte subject, elsewhere it keeps `==`; open forms parse only in a case
+pattern; a bound is evaluated by the module `const` evaluator, so whatever a `const` may hold is a bound; constant
+scalar value patterns are folded as well, so `case byte(127)` counts toward coverage beside intervals; the missing
+value is named only for matches with intervals, the older "cannot cover every value" stays for plain literal matches.
+After Codex's review: an `if` right after `a..` in a case pattern starts the guard, so an `if` expression as the
+upper bound of a range value needs parentheses (a range subject with such a bound is the only form that changed);
+`byte(0)` and other constant scalars are accepted in payload fields; an unreachable interval or literal names the
+earlier unguarded cases that overlap it, in the message (diagnostics carry no related spans).
+
+## A spread in an array literal adds elements as they are (#1600, 2026-12-18)
+
+Spec of #1600: the elements of an array or variadic binding, one level, each source once, a guard over the whole
+spread. My choices within it: no conversion at a spread, as for a variadic argument (#970), so an `@int` spread into
+an `@float` or `@any` literal is an error rather than a boxing; a string is not iterable here and the error writes
+`s.characters()...`; a map literal still takes no spread. The literal is one builder (`BuilderAppend`), never a
+concatenation.
+
+## A regex case is a guarded wildcard built in analysis (#1580, 2026-12-18)
+
+Owner's spec (comment on #1580): `case m/P/ if g` is `case _ if subject =~ m/P/ && g` over the subject evaluated once,
+resolved by the end of analysis. My choices within it: the lexer starts a regex only at `m/` or `m{` right after `case`
+(a name `m` divided there needs a space, as `qw` does); the regex stands alone in its case (no lists, so no ambiguity
+about which groups exist); a name subject is read again as an explicit guard would read it, any other subject goes
+into a hidden local; an unnamed group is refused rather than ignored.
+
+## A let exit ends only a whole `let`; any other `else` stays a value (#1605, 2026-12-18)
+
+An exit after `else` belongs to the `let` statement, not to the expression: the parser accepts it only at the depth of
+the `let`'s value, so `(m else return 0) + 1`, `f(m else next)`, `[m else next]` and a rebind keep the value-only
+fallback rule (`throw`/`panic` still work everywhere). A source of a `let` exit is a `Maybe`, or an index or key read
+as the whole value; the exit is checked as the standalone statement and lowered as the `none` arm of the same match, so
+nested `Maybe`s unwrap one layer and the IR equals the explicit match. Decided by me (ticket without an owner comment).
+
+## `.case` is parsed only in match patterns and resolved only from the expected type (#1607, 2026-12-18)
+
+The owner's phase 1 limits the shorthand to match patterns, so the parser accepts `.name` only while it reads a
+case's patterns; every other place is a syntax error with the qualified spelling as the fix, which keeps phase 2
+open. Resolution never searches: the enum is the subject's type or the payload field's after substitution, and
+the resolved pattern is the qualified one, so coverage, duplicates and the IR are shared.
+
+## `if let` is a match built in analysis (#1604, 2026-12-18)
+
+The accepted design asks for front-end sugar with no new lowering. The checker synthesizes the AST of
+`match source { case Maybe.some(name) { … } case Maybe.none { … } }` and checks it with `variant_match`, so binding,
+shadowing, coverage and ownership are the match's own and the THIR and IR are identical. `Maybe` cannot be redeclared
+("the name of a system enum"), so the synthesized `Maybe.…` patterns always resolve. The printer shows `binding=` only
+on an `if let`, keeping every other tree unchanged.
+
+## A runs cursor hands its lookahead to the next cursor (#1590, 2026-12-18)
+
+Finishing a run must read the first item of the next one. `GroupedRunsCursor` carries that item and its key into its
+successor instead of keeping a back reference or re-reading the source: every item is read and keyed once per walk,
+an early stop reads one item past the last run, and a cursor holds only its run and one item, never the runs before.
+
+## `SplitWhile` searches with a loop and a successor, not views (#1587, 2026-12-18)
+
+`TakenWhile` over `CursorSteps` would call `successor()` on the failing item (a step holds the next cursor) and read
+each item twice. The search keeps a `SplitWhileScan` (cursor, prefix) rebound in a `loop`: one `item()` and one
+condition call per inspected item, no step past the boundary, a flat stack for long prefixes.
+
+## An empty separator is refused by `SplitFirst` / `SplitLast` (#1589, 2026-12-18)
+
+The spec proposed it and it stays: `find("")` answers 0, so an empty separator would split before the first character
+with `SplitFirst` and at the end with `SplitLast`, a result nobody asks for on purpose. The constructor throws
+`InvalidArgument.because("separator must not be empty")`, documented in the module header.
+
+## `ExtremesBy` keeps no result between calls (#1583, 2026-12-18)
+
+Each of `minimum()` and `maximum()` walks the source by itself; calling both walks twice. A cached pair would make one
+call pay for the other and hold the items alive. The fold reuses `Ranked` from `collections/ordering` as the carried
+item and key, so no new hidden object is needed.
+
+## Guards in literals: a builder per guarded literal, a strict map put (#1569, 2026-12-18)
+
+A literal with a guarded part is built by a builder that branches around each guarded part, not by concatenating
+singleton arrays. A map with guards needs `mbuilder.insert`, a put that refuses a repeated key, so the rule of #954
+holds for the entries that are kept (SPB 21). A conditional value before a guard must be parenthesized:
+`[if a: x else: y if c]` would read as a guard of the whole conditional, so the parser refuses it and says what to write.
+A guarded part never counts for "the literal is not empty".
+
+The THIR helpers that list a part's expressions stay flat, never recursive (#1608): `each_child` is inlined into
+every walker, and a recursive helper behind it made fat LTO run for over half an hour. Debug, gate and checked builds
+do not show it; only a release build with `codegen-units = 1` does, so a change to the THIR walkers needs one.
+
+## `Windowed` carries its window (#1574, 2026-12-18)
+
+The cursor of `Windowed` holds the current window and builds the next as `window.drop(1) + [item]`; it does not
+recompute a window from the source on `item()`. Persistent arrays make a step cheap (k = 1000: 0.07 s against 1.72 s
+over 10⁵ items). The price: a step reads the next source item when the cursor advances, not when the window is read.
+No stride, padding or partial windows (scope of the ticket); `Pairwise` stays for named access.
+
+## The collection threshold does not remember the last peak (#1559, 2026-12-17)
+
+- Tried: threshold = max(alive, SHARE of a recent peak), the peak fading to KEEP at every collection. The `alloc` kernel at eleven sizes,
+  tier off, M2 Max, ns per step: today 6 at lucky sizes and 10.4–11.2 at unlucky ones. 100/75, 100/90 and 100/100 give 8.4–11.4
+  at all of them, and at most lucky sizes 1.3 to 1.8 times the memory: the early collection that finds garbage keeps the
+  program on memory it has just used. 50/75 changes nothing. 100/50 leaves the lucky sizes alone and takes 7–24% off
+  the unlucky ones, for up to 23 MB more at one size.
+- bench/gc (six workloads) has the same number of collections and the same memory under 100/50. One synthetic kernel does not
+  pay for another rule in the collector, so nothing changed.
+
+## Rust 1.100.1 and Unicode 18.0 for letter case (#1172, owner, 2026-12-17)
+
+- The owner approved Unicode 18.0 together with the new toolchain. It reaches programs through Rust's own tables only:
+  `lower()`, `upper()`, regex `i`, host names and X.509 names. Compared over every scalar value: four older letters get
+  capitals (U+0277, U+027C, U+AB4B, U+AB4C), the rest is new characters, White_Space is the same. Properties, `\p{…}`, clusters
+  and widths keep their own 17.0.
+- The A/B of bench/micro (68 cells of the language, two layouts, three stack depths, cloud runners): geomean +0.04% on arm64, +0.17% on
+  x86-64. `rat` cells lost up to 12% because `cvt` copied a `Type` and LLVM 23 no longer inlines the copy; `cvt` copies none
+  now (`ops::Scalar`), and the cells are 4 to 8% faster than before. `map-index` keeps +7% on arm64 only (1.4 ns).
+- So `rust-version` of the workspace is 1.100: an older Rust would build a program with other letters. The SDK crates keep 1.97.
+- With the pin goes `tools/third-party/texts/rust-std-COPYRIGHT-library.html`: copy it from the toolchain, or
+  `notices.py --check` fails the packages.
+
+## Linux arm64 is a release platform; one image tag for both architectures (#1558, 2026-12-17)
+
+- packages.yml has a `linux-aarch64` row on the native runner `ubuntu-22.04-arm`, built in manylinux2014_aarch64 (glibc
+  2.17) and installed on the same nine distributions as x86_64. No cross build, no emulation.
+- The Image workflow builds and smokes each architecture on its own runner; `publish` pushes exactly the images that were
+  smoked (docker save → artifact → `buildah manifest push --all`) as one index, the version tag last; `verify` pulls the
+  digest on both, without a login. The rule stays: a published tag is never moved, so tags up to 0.10.0 stay amd64 only.
+- Whether a release has arm64 is read from its assets: a 404 is accepted only up to 0.10.x, later it is an error.
+- The measurement that led here: hello in a container on Apple silicon, 3 ms native, 235 ms in the amd64 image.
+- After the first release with arm64: the site's Dev Stack drops `platform: linux/amd64`, `test "$TARGETARCH" = amd64` and
+  the sentence about emulation.
+
+## Regexes in the language: the sketch is approved (#1546, 2026-12-17; owner)
+
+- Alternatives are ordered as in Perl (leftmost-first: `a|ab` on `ab` finds `a`), in the language and in `std/regex`,
+  before the syntax. Breaking.
+- `text =~ m/…/g` is a lazy traversal for `for`; as a condition it is an error that says to remove `g`.
+- A named group is a binding: a `string` when every match has the group, `Maybe<string>` when a match can lack it
+  (the compiler tells by the pattern). It is visible in the `if` branch, to the right in `&&`, after
+  `confirm … else throw` and in `return x if …`; never under `||`, `!` or in `else`. A taken name is an error. A group is
+  always text: numbers are parsed by the program.
+- **The type of `text =~ m/…/` follows from the pattern alone, never from the place** (owner; replaces "always a `bool`").
+  No capturing group: `bool`. One unnamed group `(…)`: the group as `Maybe<string>`, so `let age = text =~ m/(\d+)/ else
+  "101";` is a `string`, and the same match as a condition is a compile error. Parentheses that only group are `(?:…)`,
+  which the error names.
+- Consequences, settled by me: named groups bind names and leave a `bool`, so they stand only where names can be bound;
+  several unnamed groups, or named and unnamed together, are an error that names `if` with named groups and
+  `qr/…/.first(text)`.
+- **The engine is our own** (measured first): 72% of a repeated search was comparing the whole text with the cached one, the
+  rest allocations per position and maps per match; a library would remove neither. `host/native_regex/machine.rs`: a
+  backtracker that marks every (choice, position) and so is linear, and a simulation of all ways when the marks would take
+  over 2 Mbit. Compare it with Perl, not with the `regex` crate: they differ around loops that read nothing
+  (`(?:x??){2,}`). `perl_cases.txt` holds 6,000 answers of Perl 5.42.2.
+- Ours stays different from Perl on purpose: `$` is the end alone, not also before a last line feed.
+- A walk over matches searches the whole text from a position (`Regex.observation(origin, range, position)`, new), so `^`
+  and `\b` see what stands before (#1560). An explicit `RegexRange` is a text of its own.
+- Every regex error shows the replacement, made from the program's own pattern and ready to paste, not a general rule
+  (owner). Several unnamed groups: the same pattern with named ones in an `if`; a group in a condition: the two spellings
+  `(?:…)` and `(?<name>…)`. The LSP offers the same replacement as a quick fix.
+- Unnamed groups: `qr/…/.first(text)` and `capture(1)`; `$1`, `$2` only in the replacement of `s/…/…/`.
+- A dropped result of `s/…/…/` is an error. Also in: `!~`, `m{…}`, lazy quantifiers, `\b`, the flag `a`.
+- Settled by me while building it: groups are visible in the body of a guarded `case`; the escapes of a replacement are
+  `\n \t \r \\ \/ \{ \} \" \u{…}`; a literal spans lines only with the flag `x`; an empty pattern is an error; a group may
+  shadow a field, never a variable or a parameter; an unused group is no lint; a backslash before ASCII punctuation is that
+  character.
+- One mistake gives one error: the lexer still emits a token for a refused literal, so nothing echoes after it. A
+  suggestion mends all mistakes of its literal, or is not shown. `tests/regex_literals.rs` holds every mistake with its
+  text and proves that the program with the suggestion compiles; a new message goes there, not into a conformance case.
+- The checker turns regexes into existing THIR (hidden imports in `std_paths::desugar`); lowering, OIR and the bytecode
+  know nothing of them. Programs without regexes give the same `.spb` byte for byte (4,445 compared).
+- A query and its match are one cell of the core heap (`host/native_regex/cell.rs`, #1561, 2026-12-18), not two handles:
+  a handle costs an `Rc`, an arena entry, a watch and six hash operations, the cell one allocation. Their types stay
+  opaque `native object`s; `natives::call` reads the cell without the host, which only makes failures and looks up names.
+  `std/regex` did not change. Not done: matches searched ahead in batches (a walk must stay lazy: a program that stops
+  early would pay for a search through the rest of the text), and `try` around a native instead of a check before it in
+  `match.ok` (1 ms of 11, but the failure then shows the native's as its cause).
+- `Heap::positions` (#1564): the ends of a string do not move the remembered place, and a string of at most 64 bytes
+  never takes the place of a long one while another short one can go. Counting short strings without the table was
+  tried: `string-length` 12.8 → 16–17.5 ns.
+- The playground gets the replacement of an error from `okkama-wasm` as data (`fix` of a diagnostic, #1563), the same
+  `Fix` the language server offers as a quick fix; it does not parse `Write: …` out of the message.
+- Later, as tickets of their own: regexes in `case`, `text =~ pattern`, lookahead. Never: `\1` in a pattern.
+
+## The slow first calls of `alloc` are the collector's phase, not the tier (#1545, 2026-12-17)
+
+- The kernel takes 32n bytes and the threshold goes 8n, 16n, 32n: the last collection falls on the end of the array, before
+  or after it by a few bytes. Objects of other sizes show no warm-up: first ten calls, tier against `SPARROW_CORE_TIER=0`,
+  −4.5% to +1.4%.
+- Tried and dropped: handing the builder's buffer over at a loop entry instead of copying it. 8 MB less in the first call,
+  but no faster: the first ten calls are 2–10% slower, because the collector then starts from a smaller heap.
+- The collector's side is #1559.
+
+## An expected type is a requirement or a hint (#1553, #1554, #1555, #1556, 2026-12-17; owner approved, with Astra's advice)
+
+- **Required** (a declared type, a parameter, a return): the expression must give it, and its parts are checked against it.
+- **Hint** (the place converts by itself: a `...string` tail, `rat(n, d)`): the expression keeps its own type, and the hint
+  only fills what the expression does not say (`Maybe.none else "ok"`, an empty `find`). The place converts afterwards.
+- `any` is a boundary (#1555): a `reduce` under an `any` target keeps the seed's type for its accumulator, and the result is
+  boxed once. No migration diagnostic: there is no external code before the beta, and our corpora were scanned.
+- A generic tail (#1556): `Bag<string>` known from the target converts the tail's elements to text as `...string` does.
+  Without a target `Bag("a", 1)` stays an error: a conversion is never inferred. A constructor that refuses the call gives
+  no types to another one.
+- This is compile time only. The bytecode of every program that compiled before is compared byte for byte.
+
+## The size of `sparrow` is fine; no standalone executables (owner, 2026-12-17)
+
+- A shared runtime of 16 MB and programs of kilobytes are what we want. No risky work for one or two megabytes: of #1170 only
+  the regex crates go (our own engine replaces them); one crypto provider and another Brotli encoder are not done for size.
+- #1154 (one file with the runtime inside) has no point for now. If ever, then real native code.
+
+## Three open milestones (owner, 2026-12-17)
+
+- `v0.11` (unstable, due on the freeze), `v0.12.0` (stable, due on the release day) and `Backlog`. Findings go into `v0.11`.
+  Hotfixes TBD, Performance, Std T:02 and 0.8.2 are closed. Rules: LLM-GUIDE §10.
+
 ## A stable release on the first Sunday of every month (owner, 2026-12-17)
 
 - 0.12.0 on 2027-01-03, 0.14.0 on 2027-02-07, and so on; 0.10.0 is the exception. The date is fixed and the contents
@@ -15,8 +326,8 @@ the session's memory; older rulings live in the commits and tickets named.
 - `int-big` and `string-rest` were 23% slower in the A/B 0.8.3 → 0.10.0 with the tier on, and only in Linux. The machine
   code is the same. In `int-big` a three-word struct crosses a page boundary of the VM thread's stack, and reading it
   back right after the store is slow. Without the tier, and in 0.8.3, the same times appear at other call depths.
-- So this is not a regression and does not hold the release. The benchmark gets a stack shift in 0.11. Before blaming
-  code for such a cell, sweep the call depth.
+- So this is not a regression and does not hold the release. Before blaming code for such a cell, shift the stack:
+  `run.py --stacks 0,1360,2720` (`SPARROW_CORE_STACK_SHIFT`, `sparrow-core/src/stack_shift.rs`; from 0.11 on).
 
 ## 0.10.0 without 0.8.4; regexes in the language come in 0.11 (owner, 2026-12-17)
 
@@ -235,6 +546,7 @@ the session's memory; older rulings live in the commits and tickets named.
   `… (N more characters)`. The printed report and the embedder's `Uncaught::message` cut alike. No existing limit
   fitted (test output capture is 64 KiB of a stream, in okkama-cli). The program's own `e.text()` is never cut, and
   `inspect` of a failure value is not a report.
+
 ## rat to float rounds once; a key that holds itself is refused (#1474, #1476, 2026-12-12; tickets, settled by me)
 
 - `rat.float()` / `float(rat)` is the nearest binary64 to the exact fraction, ties to even, one rounding (no
@@ -254,6 +566,7 @@ the session's memory; older rulings live in the commits and tickets named.
 - An example whose intended output waits on a fix is marked: `docs/OkkamaBible/examples/NAME.pending` (the issue;
   `build.py --check` skips it) or the `PENDING` table of `docs/tools/book_diagnostics.py`. The fix's change removes
   the marker.
+
 ## ext declare refuses `any`; the environment snapshot is UTF-8 only (#1467, 2026-12-12; settled by me)
 
 - `okkama ext declare` refuses an export that takes or returns `any` at any depth, with the compiler's #1463 reason
@@ -308,6 +621,7 @@ the session's memory; older rulings live in the commits and tickets named.
 - #1465: a failure to set keep-alive or no-delay on a stream just connected or accepted is `connection_reset` for
   ECONNRESET, ECONNABORTED, EPIPE, ENOTCONN and EINVAL (macOS/BSD after a reset): the values are always valid, so
   only a gone connection fails them (`option_failure`). Other errors keep `host`'s codes.
+
 ## Key types through object–variant cycles; diagnostics said once (#1461, #1463, 2026-12-12; owner tickets, settled by me)
 
 - #1461: a key type may close a cycle through objects and variants (`object Holder { has inner is Link; }`,
@@ -345,6 +659,7 @@ the session's memory; older rulings live in the commits and tickets named.
   allowed), facing anything but another such constructor on the right, is checked after the right operand and takes
   the right's variant type as its expected type, as the right one does from the left. Only the checking order
   changes; operands still run once, left to right. Two bare constructors still report "Cannot infer" (as before).
+
 ## The rest of std takes its clock from the caller (#1460 part 2, 2026-12-12; coordinator's rule, settled by me)
 
 - Rule (Bible §22.6): (1) a public object that uses time ends with `clock is Timing = SystemClock()` and passes it
@@ -402,6 +717,7 @@ the session's memory; older rulings live in the commits and tickets named.
   invariant (a stale unit is compiled again as a synchronous run compiles it) is tested under the defaults (Fable's review, 2026-12-12).
 - Mechanism tests of #1147/#457/#1442 that exercise a stale unit pin `skip_stale` off; `jit/startup_tests.rs`
   covers the rules.
+
 ## JIT block sealing: as the last predecessor is emitted (#1182, 2026-12-12; design Fable §10, CP0 verdict and additions)
 
 - `SPARROW_CORE_SEAL=early|late` (read once by the first JIT; default `early` since #1529). `early` in
@@ -468,6 +784,7 @@ the session's memory; older rulings live in the commits and tickets named.
   Static short-class admission, call-history prediction and worker-first improvements are alternatives for
   approval, not adopted execution policies. A prefetch=true diagnostic also needs separate authorization
   under D-7(a)'s narrower runtime-edit boundary.
+
 ## macOS 12 is set per package, not workspace-wide (#1446, 2026-12-12; settled by me, within #1173)
 
 - The owner's #1173 contract stands: okkama, sparrow and blade ship with minos 12.0 and chained fixups.
@@ -479,6 +796,7 @@ the session's memory; older rulings live in the commits and tickets named.
 - Rejected: `-no_fixup_chains` for proc-macros (no per-crate-type hook in cargo for third-party crates);
   setting the variable only in release/package scripts (plain `cargo build` would ship 11.0 binaries); a
   `-mmacosx-version-min` link-arg for bins (relies on the driver's last-flag-wins over rustc's own flag).
+
 ## Int arrays as collector leaves; builder sizes learned per site (#1186, 2026-12-12; Fable §9 and its CP0 verdict)
 
 - `heap::SMALLS = 1 << 31`, the header's last free bit: a flat Int array (not SHARED, TRIE, BUFFER or PACKED)
@@ -600,6 +918,7 @@ the session's memory; older rulings live in the commits and tickets named.
   and the epoch. The CLI's root-cleanup and REPL harnesses set it to 1, so the gate profile checks too.
 - `SPARROW_CORE_STATS` line `end walk steps` (`tasks::END_WALK_STEPS_STAT`): frames the end's walks examined, the
   cross-check's not counted.
+
 ## INERT: header bit 30 for empty structure indexes (#1183, 2026-12-12; Fable's design and CP0 verdict, implementer)
 
 - `heap::INERT` (1 << 30): the container reaches no identity and never will. `Heap::set_inert` is the bit's only
@@ -708,6 +1027,7 @@ the session's memory; older rulings live in the commits and tickets named.
   is compiled again (anonymous FuncId), so published code is always what #1147 would publish.
 - A callee that fails to compile or define is left out of the batch and fails at its own first call.
 - `SPARROW_CORE_CODE_BATCH` (`0`, `callees`, `page`) was off by default; the A/B showed no gain (#1453).
+
 ## Large `@byte` without a copy on the VM thread: `okk_extras` revision 2 (#1300, 2026-12-12; owner D-1300 a, design Fable's 0710 note §13c)
 
 - Five entries, signatures as §13c: `bytes_retain`/`bytes_release` (a retained view), `bytes_alloc`/`bytes_finish`/
@@ -808,6 +1128,7 @@ the session's memory; older rulings live in the commits and tickets named.
 - Not equal counts by design: the JIT still makes the literals of code it compiles but never runs (an inlined callee
   on a cold branch, a closure entry compiled ahead) and its engine texts ahead; the interpreter only those of the
   functions it calls. The bound is the number of distinct literals, not of sites.
+
 ## #7 inline-first of blocking native work: HOLD, investigation before any code (owner, 2026-11-08 and 2026-12-12)
 
 - Stays in the backlog (2026-11-08): PostgreSQL and server databases come first. The 2026-11-09 review of the
@@ -886,6 +1207,7 @@ the session's memory; older rulings live in the commits and tickets named.
 - Module const evaluation uses the same expression checker; its existing inability to store
   variant values is retained. No constant expressiveness is added for the otherwise
   inexpressible module-constant constructor row.
+
 ## A variant pattern on a role (#1438, 2026-12-12; ruling by the coordinator, wording settled by me)
 
 - A value of a role type is never taken apart into one of its implementations (#1400 grid C09), so a variant
@@ -968,6 +1290,7 @@ the session's memory; older rulings live in the commits and tickets named.
   never a range endpoint. With ascii, `\P{X}` is the complement of the ASCII part of X (like `\W`).
 - Not decided (owner): `gc=`, `Script_Extensions=` (long), bare script names, `Any`/`ASCII`/`Assigned`, `=Yes`; they
   are unknown names now.
+
 ## Variants with payloads are map keys (#289, owner sketch accepted 2026-12-12)
 
 - A variant is a key type when every payload of every case is a key type: scalar, payload-free enum, value object
@@ -978,6 +1301,7 @@ the session's memory; older rulings live in the commits and tickets named.
   in case order), then payloads. IR `Type::is_map_key` and Sparrow's `key`/`is_key`/key naming accept `Variant`.
 - A type parameter in a key variant's arguments (`%Maybe<T>:V`) is a key parameter (#242) via
   `Registry::mark_key_params`.
+
 ## `...` stubs: the owner's rulings (#1402, owner 2026-12-12)
 
 1. A stub that runs is a panic (bug class): no `catch` sees it, defers run, exit 1.
@@ -1008,6 +1332,7 @@ Choices the owner's specification left open, settled in the implementation:
   launch that started it already warned).
 - **No new syntax**: `...` stays the lexer's ellipsis token; at the start of a statement it is a stub, after an
   expression an unpack. Variadic parameters and ranges are unchanged.
+
 ## The 0.8.0 language gate: scopes, anchors, report, gate and oracles (#1400 slices 1-3; owner 2026-12-12)
 
 - Owner, 2026-12-12: Fable's recommendations on DEC-01 to DEC-11 are accepted (okkama-docs
@@ -1087,6 +1412,7 @@ Choices the owner's specification left open, settled in the implementation:
 - Owner, 2026-12-11: the CHANGELOG lists only work in this repository (language, std, runtime, tools). External
   packages live in their repos (main by pull request, develop as sandbox); a release made only of packages is closed
   without a release and its version is skipped, once every package on its board is done.
+
 ## A request cut off by the server's stop ends as `shutdown`, said where the server stops (#1533; owner 2026-12-16)
 
 `ExchangeEnd.shutdown`, log level info, no cause. It is reported by `close()` of the peer (HTTP/1.1) or of the session
@@ -1102,6 +1428,7 @@ failure. It means no response had begun; one that had stays `cut(status)`, which
   report counts, so a handler cannot rewrite what the server said after it.
 - Log lines keep their format; `-` for no status and an `end` field only when no whole response went out. The time
   taken now ends when the response was written.
+
 ## A refused argument names what it clearly meant, inside CliFailure's message (#1403 part 2; owner 2026-12-11)
 
 - Owner chose sketch A: no new API; the message itself ends with "; did you mean --NAME?" and `main` prints
@@ -1116,6 +1443,7 @@ failure. It means no response had begun; one that had stays `cut(status)`, which
 - #1237: the Dockerfile pin cannot name a release in that release's own commit (its checksum and tag revision do not
   exist yet), so a manual Image run names the version and reads both from the release itself. The pin stays the
   version the read-only builds check.
+
 ## #1421: cancel-async-cleanup's slowdown was code, and a close's rare parts stay out of its loop (2026-12-11)
 
 - Measured, not assumed (the ticket's guess, #1356's walk and `finished_keep`, was wrong: neither runs in the cell).
@@ -2920,6 +3248,7 @@ message: not covered by R1/R2, filed as #1304 (needs a ruling: consuming waits v
   `SPARROW_CORE_RELOADS` are errors (`env_switch::count` / `choice`).
 - #1203: an inlined instruction carries its origin (`ir::Inst.origin`); only it has the callee's rights.
 - #1197: `\p{…}` stays unsupported (named in the error); supporting it is the owner's std decision.
+
 ## Release 0.6.8: the tag moved to main's tip (2026-11-29; owner's explicit permission for this one tag)
 
 - The first v0.6.8 tag (966574f6f) failed its release gate on a CI fetch (#1209), so nothing was published. The owner
@@ -4576,3 +4905,28 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
 - **Devil books** follow the stable line.
 - **Why:** people building on 0.8 get only fixes; features accumulate where the curious can try them through the
   nightlies.
+
+
+## Shorthand named arguments `:name` (#1567, owner's spec, 2026-12-18)
+
+- `:name` is exactly `name: name`, expanded by the parser; it needs no rule of its own in analysis.
+- One plain name, written right after the colon: `: name`, `:a.b` and `:42` are syntax errors that name the long form.
+- fmt never rewrites `name: name` into `:name` or back. Renaming a local that a shorthand reads keeps the label:
+  `Customer(:name)` becomes `Customer(name: client)`.
+
+
+## A guarded `for` (#1576, owner's spec, 2026-12-18)
+
+- `for s -> x if c { body }` means `for s -> x { if c { body } }`, for every source and for `for await`; it is
+  never lowered to a `filter`. A non-`bool` guard is `For guard must be bool`.
+- The named groups of a regex the guard matches follow the rules of `if`: variables of the body for one step.
+
+
+## Word lists `qw/…/` and `qw{…}` (#1566, owner's spec, 2026-12-18)
+
+- Split on runs of ASCII whitespace by the lexer; always an `@string`, `qw//` and `qw{}` included.
+- Escapes: `\/` in slashes, `\{` `\}` in braces, `\\` in both; any other backslash stays. Braces nest in pairs,
+  as in `m{…}`. No interpolation, quotes, comments or escaped whitespace.
+- `qw/` and `qw{` always start a list, like `qr`: `qw//` is the empty list, not a name and a comment; `qw / 2`
+  divides. An unfinished list names its closing delimiter and stops at its line.
+- Commas and quotes are word content; the lint warns only when every word looks like part of an enumeration.

@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.postfix-map-rejected",
+  "title": "collections.postfix-map-rejected",
+  "purpose": "A map needs explicit keys() or values() selection",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.POSTFIX-OPERATORS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for postfix operator reductions (#1571, approved design)",
+    "expected_basis": "A map needs explicit keys() or values() selection"
+  },
+  "status": "mandatory",
+  "control_of": "L05.collections.postfix-map-rejected.control"
+}

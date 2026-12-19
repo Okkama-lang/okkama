@@ -440,6 +440,13 @@ impl FunctionGen<'_> {
                 key: reg(*key),
                 value: reg(*value),
             },
+            K::MapBuilderInsert { builder, key, value, entry } => I::MapBuilderInsert {
+                dst: dst()?,
+                builder: reg(*builder),
+                key: reg(*key),
+                value: reg(*value),
+                entry: *entry,
+            },
             K::MapBuilderFinish(builder) => I::MapBuilderFinish { dst: dst()?, builder: reg(*builder) },
         })
     }

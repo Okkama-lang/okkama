@@ -1,0 +1,28 @@
+module bible/delegation_mismatch v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Counter {
+    has start is int;
+
+    Counter(:start);
+
+    total(step is int = 1) is int {
+        start + step;
+    }
+}
+
+object Wallet {
+    has counter is Counter;
+
+    Wallet(:counter);
+
+    // Parameter names must match the target exactly.
+    total(count is int = 10) is int uses counter;
+}
+
+main() is int {
+    let wallet = Wallet(counter: Counter(start: 5));
+    Stdout().writeln(wallet.total().string(), " ", wallet.total(2).string());
+    0;
+}

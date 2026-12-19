@@ -31,6 +31,8 @@ TYPE_NAME  = "A"…"Z" { letter | digit | "_" } ;            (* objects, roles, 
 BINDING    = WORD that is not a keyword ;                  (* let, for, catch, const, rebind, cap and cap-field names: any case *)
 ```
 
+Одиночный `_` не может именовать переменную или параметр; `_name` и образцы wildcard/остатка допустимы.
+
 - Имя члена после `.` и имя действия может быть ключевым словом: `test.ok()`,
   `xs.last()`, действие `has(…)` или `is(…)`. Удалённое слово — не может.
 - Действие не может называться `with` или начинаться с `with_`: парсер
@@ -100,6 +102,14 @@ CHAR      = "'" ( char | ESCAPE ) "'" ;                  (* exactly one characte
 ESCAPE    = "\n" | "\r" | "\t" | "\\" | '\"' (string) | "\'" (char)
           | "\u{" HEX [HEX] [HEX] [HEX] [HEX] [HEX] "}" ;  (* a Unicode scalar value *)
 BOOL      = "true" | "false" ;
+REGEX      = "qr" DELIMITED { FLAG } ;                   (* значение Regex *)
+MATCH      = "m" DELIMITED { FLAG } ;                    (* только после =~ или !~ либо сразу после "case" *)
+SUBSTITUTE = "s" ( "/" PATTERN "/" REPLACEMENT "/"
+                 | "{" PATTERN "}" "{" REPLACEMENT "}" ) { FLAG } ;   (* только после =~ *)
+DELIMITED  = "/" PATTERN "/"                            (* / внутри пишется \/; перевод строки только с флагом x *)
+           | "{" PATTERN "}" ;                          (* скобки парные; одиночная пишется \{ или \} *)
+FLAG       = "i" | "m" | "s" | "x" | "a" | "g" ;        (* "g": m, s *)
+WORDS      = "qw" ( "/" { char } "/" | "{" { char } "}" ) ;  (* @string из слов, разделённых при компиляции *)
 ```
 
 Восьмеричных литералов нет (`0o17` — лексическая ошибка «octal literals are not supported», #968), как
@@ -111,7 +121,7 @@ BOOL      = "true" | "false" ;
 
 ```text
 +  -  *  /  %  &  &&  |  ||  ^  ~  !  <<  >>  >>>
-==  !=  <  <=  >  >=  <-  =  ->
+==  !=  <  <=  >  >=  <-  =  ->  =~  !~
 .  ..  ..=  ...  ,  ;  :  ::  @  #
 (  )  {  }  [  ]
 ```
@@ -193,7 +203,8 @@ object.» Сокращённая форма не смешивает записи
 привязок они остаются свободны.
 
 ```text
-action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result block ;
+action_decl    = [ "async" ] LOWER_NAME parameter_list "is" result
+                 ( block | "uses" LOWER_NAME ";" ) ;   (* uses: an object action only *)
 result         = "void" | "^" type | type ;
 parameter_list = "(" [ param_group { "," param_group } [ "," ] ] ")" ;
 param_group    = LOWER_NAME { "," LOWER_NAME } "is" type [ "=" expression ]
@@ -289,7 +300,8 @@ statement = let_stmt | once_let | rebind | self_bind | successor_bind
 необязательную `;`.
 
 ```text
-let_stmt       = "let" BINDING [ "is" type ] "=" expression ";" ;
+let_stmt       = "let" BINDING [ "is" type ] "=" expression [ "else" let_exit ] ";" ;
+let_exit       = "next" | "last" [ expression ] | "return" [ expression ] ;   (* checker: the value is a Maybe, or an index or key read *)
 once_let       = "once" let_stmt ;                  (* checker: only at top level of an object's action *)
 rebind         = BINDING "=" expression [ "if" expression ] ";" ;       (* local rebind, or constructor field bind: the names a binding takes *)
 self_bind      = "self" "." LOWER_NAME "=" expression [ "if" expression ] ";" ;     (* checker: constructors only *)
@@ -301,7 +313,7 @@ assigned; object fields are not mutable.» Имя локальной привя�
 прописным (`let X = 1;`).
 
 ```text
-if_stmt     = "if" expression block [ "else" ( if_stmt | block ) ]
+if_stmt     = "if" [ "let" BINDING "=" ] expression block [ "else" ( if_stmt | block ) ]   (* "let": the source is a Maybe *)
             | compact_if ;                          (* compact form is an expression statement *)
 compact_if  = "if" expression ":" expression "else" ":" expression ;
 ```
@@ -312,10 +324,13 @@ compact_if  = "if" expression ":" expression "else" ":" expression ;
 
 ```text
 match_stmt = "match" expression "{" { match_arm } [ else_arm ] "}" ;
-match_arm  = "case" pattern { "," pattern } [ "if" expression ] case_body ;   (* "if": a guard *)
+match_arm  = "case" ( pattern { "," pattern } | MATCH ) [ "if" expression ] case_body ;   (* "if": a guard; MATCH: alone, over a string subject *)
 else_arm   = "case" "_" case_body | "else" block ;
 case_body  = block | ":" [ "throw" ] expression ";" ;
-pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …) *)
+pattern    = array_pattern | expression | interval ;     (* a value, "_", Enum.case, or Enum.case(subpattern, …); ".case" for Enum.case at any depth *)
+array_pattern = "[" [ array_item { "," array_item } [ "," ] ] "]" ;
+array_item = pattern | ( name | "_" ) "..." ;   (* at most one rest per array level; names bind in fixed positions *)
+interval   = expression ( ".." | "..=" ) expression | ( ".." | "..=" ) expression | expression ".." ;   (* #1603 *)
 ```
 
 - `case _` и `else` оба означают остаток. У `match` не больше одного из них,
@@ -327,16 +342,27 @@ pattern    = expression ;     (* a value, "_", Enum.case, or Enum.case(subpatter
   случая, не может делать `await`, а случай с условием никогда не
   засчитывается в исчерпывающую проверку. `case _ if c` — случай с условием,
   а не остаток.
-- Образцы разбираются как выражения; проверка принимает значения, `_` и
+- Квадратные скобки задают образец массива (§9.4, #1601), в том числе
+  в поле варианта; сравнения со значением массива они не означают.
+  Остальные образцы разбираются как выражения; проверка принимает значения, `_` и
   образцы вариантов, поля которых — имена, `_`, литералы (целые, в том числе
   отрицательные и `0x`/`0b`, строки, символы и `bool`), варианты без данных
-  или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` или диапазон отвергается, а имя
-  константы нельзя связать заново. На верхнем уровне `float`, константа и
-  диапазон могут быть образцами-значениями: они сравниваются через `==`, и
-  диапазон никогда не проверяет принадлежность (раздел 9.4).
+  или образцы вариантов, до предела вложенности парсера (#1241). В образце поля варианта литерал `float` отвергается, а имя
+  константы нельзя связать заново. На верхнем уровне `float` и константа
+  могут быть образцами-значениями: они сравниваются через `==`.
+- Интервал (#1603) сопоставляет `int`, `char` или `byte`, на верхнем уровне
+  или в поле варианта: `a..b`, `a..=b`, `..b`, `..=b` и `a..` (раздел 9.4).
+  Его границы — константы типа субъекта. Формы с одной границей бывают только
+  в образце случая. Голое `..` отвергается: «An interval needs at least one
+  bound: `..b`, `..=b` or `a..`; for any value write `_`.» Так же отвергаются
+  `a..=` без последнего значения и цепочка вроде `1..2..3`. `if` сразу после
+  `a..` начинает охранное условие, поэтому выражение `if` как верхняя граница
+  значения-диапазона берётся в скобки: `case 0..(if c: 5 else: 9):`. Для субъекта
+  любого другого типа замкнутый диапазон — значение-диапазон, оно
+  сравнивается через `==`.
 
 ```text
-for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } block ;
+for_stmt    = "for" [ "await" ] source "->" for_binding { "," for_binding } [ "if" expression ] block ;
 for_binding = BINDING ;                            (* one name *)
 loop_stmt   = "loop" block ;
 next_stmt   = "next" [ "if" expression ] ";" ;     (* never a value *)
@@ -382,17 +408,25 @@ guard; test the error inside the catch.»
 ```text
 expression = binary [ "else" fallback ] ;                              (* fallback, loosest *)
 fallback   = "throw" expression | expression ;
-binary     = unary { binary_op unary } ;                               (* by the table below *)
+binary     = matched { binary_op matched } ;                           (* by the table below *)
+matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
 unary      = ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ] | "..." } ;
+                     | "[" selector { "," selector } "]" [ "else" fallback ]
+                     | "[" collection_op "]" | "..." } ;
+selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
+collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
+              | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
-argument   = [ name ":" ] expression ;
+argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
+
+В индексации внешний `..` или `..=` разделяет границы; запятые во вложенном вызове относятся к вызову. `#` — первичное выражение, выборка имеет постфиксный приоритет (§8.1).
 
 Приоритеты от самого слабого к самому сильному. Все бинарные уровни
 левоассоциативны, кроме диапазонов, которые не сцепляются («Range expressions
@@ -404,7 +438,7 @@ cannot be chained.»).
 | или | `\|\|` |
 | и | `&&` |
 | запись в поток | `<-` |
-| равенство | `==` `!=` |
+| равенство | `==` `!=` `in` |
 | диапазон | `..` `..=` (один на выражение) |
 | сравнение | `<` `<=` `>` `>=` |
 | побитовое или | `\|` |
@@ -413,8 +447,9 @@ cannot be chained.»).
 | сдвиг | `<<` `>>` `>>>` |
 | аддитивные | `+` `-` |
 | мультипликативные | `*` `/` `%` |
+| регекс | `=~` `!~` |
 | префиксные | `!` `-` `~` `await` `spawn` `panic` |
-| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `...` |
+| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[selectors] else f`, `[op]`, `...` |
 
 Следствия:
 
@@ -422,6 +457,9 @@ cannot be chained.»).
   `a < b <= c` — это `a < b && b <= c`, где `b` вычисляется один раз. В цепочке
   стоят `<` и `<=` или `>` и `>=` («A chain of comparisons goes one way: < and
   <= together, or > and >=.»);
+- `in` не сцепляется ни с собой, ни с `==` и `!=` («`in` does not chain: write
+  (a in b) in c, or test each membership on its own.»); чтобы сравнить
+  принадлежность, её берут в скобки;
 - сравнения слабее побитовых операторов: `a & 3 == 1` — это `(a & 3) == 1`;
 - `1..n + 1` — это `1..(n + 1)`;
 - `await x + 1` — это `(await x) + 1`, а `!a.b()` — это `!(a.b())`;
@@ -430,26 +468,31 @@ cannot be chained.»).
 - `else`, за которым идёт `{` или `:`, никогда не начинает запасное значение.
 
 ```text
-primary = literal | "self" | name
+primary = literal | "self" | name | "$" | "#"   (* `#`: nearest enclosing array subscript only *)
         | generic_type                            (* Maybe<int>.none; Box<int>(…) is rejected by the checker: "A type is not a value" *)
         | "(" expression ")"
         | anon_action
         | array_literal | map_literal
         | array_cast
         | if_expr | match_expr | loop_expr | try_expr ;
-literal = INT | FLOAT | STRING | CHAR | "true" | "false" ;
+literal = INT | FLOAT | STRING | CHAR | REGEX | WORDS | "true" | "false" ;
 ```
 
 ```text
 anon_action   = [ "async" ] "(" [ anon_group { "," anon_group } ] ")" "is" ( "void" | type ) block ;
 anon_group    = LOWER_NAME { "," LOWER_NAME } "is" type ;   (* no defaults, no variadics *)
-array_literal = "[" "]" | "[" expression { "," expression } [ "," ] "]" ;
-map_literal   = "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } [ "," ] "]" ;
+array_literal = "[" "]" | "[" element { "," element } [ "," ] "]" ;
+element       = expression [ "if" expression ] ;
+map_literal   = "[" ":" "]" | "[" entry { "," entry } [ "," ] "]" ;
+entry         = expression ":" expression [ "if" expression ] ;
 array_cast    = "@" ( "int" | "float" | "byte" | "string" ) call ;
 ```
 
 - `(` начинает анонимное действие, если за ней идёт `)` либо `name is` /
   `a, b is`; иначе это группировка.
+- `if` после элемента или записи литерала — страж (§8.5, #1569): часть есть,
+  когда он истинен, и не вычисляется иначе. Условное значение перед стражем
+  стоит в скобках: «Put a conditional value in parentheses before its guard».
 - `async` прямо перед такой `(` делает действие асинхронным (#1499); перед
   любой другой `(` это обычное имя.
 - Анонимное действие не может быть вариативным или преемником, и у его
@@ -479,12 +522,21 @@ functional = "->" LOWER_NAME { "," LOWER_NAME } block ;
    receiver.reduce(initial) takes exactly one; named arguments are refused *)
 ```
 
+```text
+shorthand = expression "." ( "map" | "filter" ) "(" expression ")" ;
+(* one positional expression using this operation's $; no following -> block *)
+```
+
+`$` — первичное выражение, связываемое только краткой формой `map` или `filter` коллекции (§8.2).
+
 Любое другое имя операции перед `->` — ошибка: `Unsupported functional
 operation "each".`
 
 **Распаковка.** Постфиксное `...` распаковывает массив или вариативную
-привязку: `let all = values...;`, `f(first, rest...)`, `for values... -> v`
-(в других местах, например внутри литерала массива, проверка отвергает).
+привязку: `let all = values...;`, `f(first, rest...)`, `for values... -> v`,
+а также как элемент литерала массива: `[first, rest..., last]` (§8.1, #1600),
+где и перечисление без полезной нагрузки перечисляет варианты: `[Color...]` (#1602)
+(в других местах, например внутри литерала отображения, проверка отвергает).
 
 **Spawn.** `spawn` требует операнд-вызов; `spawn(` — обычный вызов действия с
 именем `spawn`.

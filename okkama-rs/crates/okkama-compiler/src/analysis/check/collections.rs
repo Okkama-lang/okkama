@@ -1,5 +1,6 @@
 //! Обходы: `for` и функциональные операции `map`/`filter`/`reduce` (§6.8, §9.9).
 
+use super::expected::{Expected, ExpectedTy};
 use super::stmt::{Flow, strip_grouping};
 use super::{Checker, LoopCtx};
 use crate::analysis::thir::{Constant, Expr, ExprKind, Functional, FunctionalOp, LocalId, Source, StmtKind};
@@ -8,7 +9,7 @@ use crate::source::Span;
 use crate::syntax::ast;
 
 /// Источник с типами значений, которые обход даёт телу.
-struct Checked {
+pub(super) struct Checked {
     source: Source,
     items: Vec<Ty>,
     /// Имя категории для сообщений: `Array`, `Range`, `Map`, `Batching`, `Iterating`.
@@ -19,6 +20,98 @@ struct Checked {
 }
 
 impl Checker<'_, '_> {
+    /// #1571: ordinary operators and first-element-seeded single-pass traversal.
+    pub(super) fn postfix_reduce(
+        &mut self,
+        collection: &ast::Expr,
+        op: ast::BinaryOp,
+        op_span: Span,
+        span: Span,
+    ) -> Expr {
+        use crate::analysis::thir::{Block, Stmt};
+        let value = self.value(collection, Expected::Free);
+        let collection_ty = Self::ty_of(&value).taken();
+        let element = match &collection_ty {
+            Ty::Array(item) if matches!(**item, Ty::Array(_) | Ty::Map(..) | Ty::Range) => {
+                self.error(op_span, format!("Cannot apply [{}] to {}. Operator reductions currently support flat collections only. Reduce individual elements explicitly using map or reduce.", op.symbol(), self.type_name(&collection_ty)));
+                return Self::poisoned(span);
+            }
+            Ty::Array(item) => (**item).clone(),
+            Ty::Range => Ty::Int,
+            Ty::Map(..) => {
+                self.error(op_span, format!("Cannot apply [{}] to {}. A map contains both keys and values. Select .keys()[{}] or .values()[{}] before applying an operator reduction.", op.symbol(), self.type_name(&collection_ty), op.symbol(), op.symbol()));
+                return Self::poisoned(span);
+            }
+            Ty::Error => return Self::poisoned(span),
+            _ => {
+                self.error(op_span, format!("Cannot apply [{}] to {}. Postfix collection operations require a flat array or integer range.", op.symbol(), self.type_name(&collection_ty)));
+                return Self::poisoned(span);
+            }
+        };
+        if matches!(element, Ty::Never | Ty::Any) {
+            self.error(op_span, format!("Cannot apply [{}] to {}. A statically known element type other than any is required.", op.symbol(), self.type_name(&collection_ty)));
+            return Self::poisoned(span);
+        }
+        let diverges = value.diverges;
+        let value = if Self::ty_of(&value) != collection_ty {
+            self.coerce(value, &collection_ty, collection.span, "Source")
+        } else {
+            value
+        };
+        let source = if let ExprKind::Range { start, end, inclusive } = value.kind {
+            Source::Range { start, end, inclusive }
+        } else {
+            Source::Array(Box::new(value))
+        };
+        let maybe = Ty::Variant(crate::analysis::ty::EnumId(0), vec![element.clone()]);
+        self.push_scope();
+        let name = |suffix: &str| ast::Name { text: format!("$postfix{suffix}"), span };
+        let item_name = name("item");
+        let item = self.declare(&item_name, element.clone(), false);
+        let previous_name = name("previous");
+        let previous = self.declare(&previous_name, element.clone(), false);
+        // #1571: the previous element is a compiler-owned traversal slot.
+        self.locals[previous.0].rebindable = true;
+        let read = |local, ty: &Ty| Self::typed(ExprKind::Local(local), ty.clone(), span);
+        let boolean = |b| Self::typed(ExprKind::Constant(Constant::Bool(b)), Ty::Bool, span);
+        // Check even empty/singleton inputs through the ordinary expression path.
+        let operation = ast::Expr {
+            span: op_span,
+            kind: ast::ExprKind::Binary {
+                op,
+                op_span,
+                left: Box::new(ast::Expr { kind: ast::ExprKind::Name(previous_name), span }),
+                right: Box::new(ast::Expr { kind: ast::ExprKind::Name(item_name), span }),
+            },
+        };
+        let operation = self.value(&operation, Expected::Free);
+        let comparison = op.ascends().is_some();
+        let result = Self::ty_of(&operation).taken();
+        if !result.is_error() && !comparison && result != element {
+            self.error(op_span, format!("Cannot reduce {} with `{}` because {} {} {} produces {}. A reduction requires the operator result to have the same type as the collection element.", self.type_name(&collection_ty), op.symbol(), self.type_name(&element), op.symbol(), self.type_name(&element), self.type_name(&result)));
+        }
+        let ty = if comparison { Ty::Bool } else { maybe };
+        let body = if comparison {
+            let compared = self.new_local(&name("compared"), Ty::Bool, false);
+            Block { stmts: vec![
+                Stmt { kind: StmtKind::Let { local: compared, value: operation, once: false }, span },
+                Stmt { kind: StmtKind::Rebind { local: previous, value: read(item, &element) }, span },
+                Stmt { kind: StmtKind::Expr(read(compared, &Ty::Bool)), span },
+            ], span }
+        } else {
+            self.block_of(operation)
+        };
+        let mut out = Self::typed(ExprKind::Functional(Box::new(Functional {
+            op: if comparison { FunctionalOp::AllAdjacent } else { FunctionalOp::ReduceFirst }, source,
+            initial: Some(if comparison { boolean(true) } else { read(previous, &element) }),
+            bindings: vec![previous, item], body,
+            found: comparison.then(|| Box::new(boolean(false))),
+        })), ty, span);
+        self.pop_scope();
+        out.diverges = diverges;
+        out
+    }
+
     /// Элемент обхода `collections/iteration.Iterating<T>`: сама роль, её
     /// сужение из другой роли с `cursor() is Cursor<T>` (`List<T>`,
     /// `Sequencing<T>`; проверка во время исполнения) или тип, который её делает.
@@ -68,7 +161,7 @@ impl Checker<'_, '_> {
             })
     }
 
-    fn source(&mut self, expr: &ast::Expr, allow_map: bool) -> Option<Checked> {
+    pub(super) fn source(&mut self, expr: &ast::Expr, allow_map: bool) -> Option<Checked> {
         let inner = strip_grouping(expr);
         if let ast::ExprKind::Range {
             inclusive,
@@ -121,11 +214,25 @@ impl Checker<'_, '_> {
                 diverges,
             });
         }
-        let value = self.value(expr, None);
+        let value = match self.single_source(expr) {
+            Some(value) => value,
+            None => self.value(expr, Expected::Free),
+        };
+        self.collection_source(value, expr.span, allow_map)
+    }
+
+    // #1570: reuse a receiver already resolved by the ordinary call checker.
+    pub(super) fn collection_source(&mut self, value: Expr, span: Span, allow_map: bool) -> Option<Checked> {
+        if let ExprKind::Range { start, end, inclusive } = &value.kind {
+            return Some(Checked {
+                source: Source::Range { start: start.clone(), end: end.clone(), inclusive: *inclusive },
+                items: vec![Ty::Int], name: "Range", untagged: false, diverges: value.diverges,
+            });
+        }
         let ty = Self::ty_of(&value).taken();
         let diverges = value.diverges;
         let value = if Self::ty_of(&value) != ty {
-            self.coerce(value, &ty, expr.span, "Source")
+            self.coerce(value, &ty, span, "Source")
         } else {
             value
         };
@@ -157,7 +264,7 @@ impl Checker<'_, '_> {
                     "For source must be an array, range, Iterating or Batching, got {}; iterate a map through keys() or values()",
                     self.type_name(&ty)
                 );
-                self.error(expr.span, message);
+                self.error(span, message);
                 None
             }
             Ty::Error => None,
@@ -167,7 +274,7 @@ impl Checker<'_, '_> {
                 let target = Ty::Role(batching, vec![item.clone()]);
                 // #1336: `for` walks it through `Batching`.
                 self.rely(&target);
-                let value = self.coerce(value, &target, expr.span, "Iteration source");
+                let value = self.coerce(value, &target, span, "Iteration source");
                 Some(Checked {
                     items: vec![item],
                     source: Source::Batching(Box::new(value)),
@@ -182,7 +289,7 @@ impl Checker<'_, '_> {
                     let target = Ty::Role(iterating, vec![item.clone()]);
                     // #1336: `for` walks it through `Iterating`.
                     self.rely(&target);
-                    let value = self.coerce(value, &target, expr.span, "Iteration source");
+                    let value = self.coerce(value, &target, span, "Iteration source");
                     Some(Checked {
                         items: vec![item],
                         source: Source::Iterating(Box::new(value)),
@@ -203,7 +310,7 @@ impl Checker<'_, '_> {
                             self.type_name(other)
                         )
                     };
-                    self.error(expr.span, message);
+                    self.error(span, message);
                     None
                 }
             },
@@ -244,6 +351,7 @@ impl Checker<'_, '_> {
                 name: None,
                 value: expr(ast::ExprKind::Name(binding.name.clone())),
                 span: binding.name.span,
+                shorthand: false,
             }],
         });
         let matched = ast::Stmt {
@@ -272,7 +380,7 @@ impl Checker<'_, '_> {
         let block = ast::Block {
             stmts: vec![
                 ast::Stmt { kind: ast::StmtKind::Let {
-                    name: temporary, ty: None, value: source.clone(), once: false,
+                    name: temporary, ty: None, value: source.clone(), once: false, exit: None,
                 }, span: source.span },
                 ast::Stmt { kind: ast::StmtKind::Expr {
                     expr: expr(ast::ExprKind::Loop { body: ast::Block { stmts: vec![matched], span } }),
@@ -281,7 +389,7 @@ impl Checker<'_, '_> {
             ],
             span,
         };
-        let value = self.block(&block, false, None);
+        let value = self.block(&block, false, Expected::Free);
         let flow = Flow { ty: value.ty.clone(), diverges: value.diverges };
         (StmtKind::Expr(value), flow)
     }
@@ -293,7 +401,7 @@ impl Checker<'_, '_> {
         bindings: &[ast::ForBinding],
         body: &ast::Block,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> (StmtKind, Flow) {
         let checked = self.source(source, false);
@@ -387,7 +495,7 @@ impl Checker<'_, '_> {
         bindings: &[ast::Name],
         types: &[Ty],
         body: &ast::Block,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
     ) -> (Vec<LocalId>, Expr) {
         self.push_scope();
         let locals = bindings
@@ -401,10 +509,16 @@ impl Checker<'_, '_> {
             exits: Vec::new(),
             plain_exit: true,
             bare_last_ok: false,
-            expected: None,
+            expected: ExpectedTy::Free,
             deferred: self.deferred,
         });
+        // #1570: nested bodies cannot supply the enclosing operation's element use.
+        let shorthand = bindings.first().is_some_and(|name| name.text == "$");
+        if shorthand { self.element_uses.push(0); }
         let out = self.block(body, true, expected);
+        if shorthand && self.element_uses.pop() == Some(0) {
+            self.error(bindings[0].span, "A collection shorthand must use its own `$`; placeholders bound only by nested shorthands do not count; use an explicit block with a named binding");
+        }
         self.loops.pop();
         self.pop_scope();
         if out.ty.is_none() && !out.diverges {
@@ -423,17 +537,41 @@ impl Checker<'_, '_> {
         args: &[ast::Argument],
         bindings: &[ast::Name],
         body: &ast::Block,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         // The parser refuses named arguments and wrong counts for every operation (#996).
-        let expected_args = usize::from(operation == ast::FunctionalOp::Reduce);
         let Some(checked) = self.source(receiver, true) else {
             for arg in args {
-                let _ = self.expr(&arg.value, true, None);
+                let _ = self.expr(&arg.value, true, Expected::Free);
             }
             return Self::poisoned(span);
         };
+        self.functional_checked(operation, checked, args, bindings, body, expected, span)
+    }
+
+    // #1570: both surface forms finish through the same typed operation.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn functional_checked(
+        &mut self,
+        operation: ast::FunctionalOp,
+        checked: Checked,
+        args: &[ast::Argument],
+        bindings: &[ast::Name],
+        body: &ast::Block,
+        expected: Expected<'_>,
+        span: Span,
+    ) -> Expr {
+        let expected_args = usize::from(operation == ast::FunctionalOp::Reduce);
+        // #1570: never choose a map key/value implicitly.
+        if bindings.first().is_some_and(|name| name.text == "$") && checked.items.len() != 1 {
+            let result = if operation == ast::FunctionalOp::Filter { "true" } else { "value" };
+            self.error(bindings[0].span, format!(
+                "Collection shorthand requires one element binding; typed maps require an explicit block: values.{}() -> key, value {{ {result}; }}",
+                operation.as_str()
+            ));
+            return Self::poisoned(span);
+        }
         let count = checked.items.len() + expected_args;
         if bindings.len() != count {
             let message = format!(
@@ -463,7 +601,7 @@ impl Checker<'_, '_> {
         let mut found = None;
         let (op, initial, locals, block, ty) = match operation {
             ast::FunctionalOp::Map => {
-                let target = match expected {
+                let target = match expected.ty() {
                     Some(Ty::Array(element)) if **element != Ty::Never => Some((**element).clone()),
                     _ => None,
                 };
@@ -472,7 +610,7 @@ impl Checker<'_, '_> {
                     return Self::poisoned(span);
                 }
                 let (locals, out) =
-                    self.functional_body(bindings, &item_types, body, target.as_ref());
+                    self.functional_body(bindings, &item_types, body, Expected::required(target.as_ref()));
                 let output = match (&target, &out.ty) {
                     (Some(target), _) => target.clone(),
                     (None, Some(ty)) if !out.diverges => ty.taken(),
@@ -493,7 +631,7 @@ impl Checker<'_, '_> {
             }
             ast::FunctionalOp::Filter => {
                 let (locals, out) =
-                    self.functional_body(bindings, &item_types, body, Some(&Ty::Bool));
+                    self.functional_body(bindings, &item_types, body, Expected::Required(&Ty::Bool));
                 self.expect(&out, &Ty::Bool, body.span, "Filter predicate");
                 let ty = match &checked.source {
                     Source::Map(map) => Self::ty_of(map).taken(),
@@ -507,7 +645,7 @@ impl Checker<'_, '_> {
                 // the value at the first decisive item, `initial` the value
                 // when none decides.
                 let (locals, out) =
-                    self.functional_body(bindings, &item_types, body, Some(&Ty::Bool));
+                    self.functional_body(bindings, &item_types, body, Expected::Required(&Ty::Bool));
                 let label = match operation {
                     ast::FunctionalOp::Any => "Any predicate",
                     ast::FunctionalOp::All => "All predicate",
@@ -530,8 +668,15 @@ impl Checker<'_, '_> {
                             return Self::poisoned(span);
                         }
                         let maybe = crate::analysis::ty::EnumId(0);
-                        let element = match (expected, checked.untagged) {
-                            (Some(Ty::Variant(id, args)), _) if *id == maybe && args.len() == 1 => args[0].clone(),
+                        // A hint gives the element of an untagged source only (#1553).
+                        let wanted = match expected.ty() {
+                            Some(Ty::Variant(id, args)) if *id == maybe && args.len() == 1 => Some(&args[0]),
+                            _ => None,
+                        };
+                        let element = match (wanted, checked.untagged) {
+                            (Some(element), untagged) if untagged || matches!(expected, Expected::Required(_)) => {
+                                element.clone()
+                            }
                             (_, false) => item_types[0].clone(),
                             (_, true) => {
                                 self.error(span, "Cannot infer find result type from empty source");
@@ -560,9 +705,20 @@ impl Checker<'_, '_> {
                 }
             }
             ast::FunctionalOp::Reduce => {
+                // `any` takes the finished value and says nothing about the
+                // computation (#1555): an accumulator of `any` starts from a
+                // value of type `any`.
+                let expected = match expected {
+                    Expected::Required(ty @ Ty::Any) => Expected::Hint(ty),
+                    other => other,
+                };
                 let initial = self.value(&args[0].value, expected);
+                // A required type is the accumulator's: `reduce` may go from one
+                // implementation of a role to another. Under a hint the initial
+                // value gives the type, unless it never arrives (#1553).
                 let accumulator = match expected {
-                    Some(ty) if !ty.is_untagged() => ty.clone(),
+                    Expected::Required(ty) if !ty.is_untagged() => ty.clone(),
+                    Expected::Hint(ty) if initial.diverges => ty.clone(),
                     _ => Self::ty_of(&initial).taken(),
                 };
                 let initial = self.coerce(
@@ -574,7 +730,7 @@ impl Checker<'_, '_> {
                 let mut types = vec![accumulator.clone()];
                 types.extend(item_types.iter().cloned());
                 let (locals, out) =
-                    self.functional_body(bindings, &types, body, Some(&accumulator));
+                    self.functional_body(bindings, &types, body, Expected::Required(&accumulator));
                 // An empty `[]` or `[:]` names no element type, and a block
                 // that gives a typed collection cannot supply one: say what to
                 // write instead of "must be [], got @int" (#295).
@@ -659,6 +815,10 @@ fn literal_size(expr: &Expr) -> Option<bool> {
             let mut unknown = false;
             for part in parts {
                 match part {
+                    // A guarded part may be absent (#1569).
+                    crate::analysis::thir::ArrayPart::Guarded { .. } => unknown = true,
+                    // A spread may be empty (#1600).
+                    crate::analysis::thir::ArrayPart::Spread(_) | crate::analysis::thir::ArrayPart::Selected { .. } => unknown = true,
                     crate::analysis::thir::ArrayPart::Value(_) => return Some(true),
                     crate::analysis::thir::ArrayPart::Range {
                         start,
@@ -681,7 +841,9 @@ fn literal_size(expr: &Expr) -> Option<bool> {
             }
             if unknown { None } else { Some(false) }
         }
-        ExprKind::Map(entries) => Some(!entries.is_empty()),
+        ExprKind::Map(entries) if entries.iter().any(|entry| entry.guard.is_none()) => Some(true),
+        ExprKind::Map(entries) if !entries.is_empty() => None,
+        ExprKind::Map(_) => Some(false),
         ExprKind::ArrayCast { parts, .. } => {
             if parts
                 .iter()

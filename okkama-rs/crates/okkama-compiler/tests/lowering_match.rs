@@ -267,3 +267,79 @@ fn a_nested_variant_match_reads_each_payload_once_under_its_case() {
         )
     );
 }
+
+#[test]
+fn array_patterns_lower_checked_structure() {
+    // #1601: no comparison arrays, no slice for ignored rests, safe nested composition.
+    for pattern in ["[1, _..., 2]", "[[1], [2]]", "[E.data(1)]"] {
+        let (ty, value, decl) = if pattern.starts_with("[[") { ("@@int", "[[1], [2]]", "") }
+            else if pattern.contains("E.") { ("@E", "[E.data(1)]", "enum E = (data(x is int));") }
+            else { ("@int", "[1, 2]", "") };
+        let text = listing(&format!("module app v1.0.0; {decl} object A {{ A(); f(xs is {ty}) is int {{ match xs {{ case {pattern}: 1; else {{ 0; }} }} }} }} main() is int {{ A().f({value}); }}"));
+        let method = text.split("func @A.f").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert!(!method.contains("array.new"), "{method}");
+        assert!(!method.contains("array.slice"), "{method}");
+        assert!(method.find("array.len").unwrap() < method.find("array.get").unwrap(), "{method}");
+    }
+    listing("module app v1.0.0; enum E = (data(xs is @int)); object A { A(); f(e is E) is int { match e { case E.data([x, tail...]) if x > 0: tail.size(); else { 0; } } } } main() is int { A().f(E.data([1, 2])); }");
+}
+
+#[test]
+fn array_patterns_rest_is_lazy_and_shared_with_guard() {
+    // #1601: count the slice in a method whose input cannot be constant folded.
+    for (body, slices) in [
+        ("case [rest...]: 1;", 0),
+        ("case [rest...] if rest.size() > 0: rest.size(); else { 0; }", 1),
+        ("case [first, rest...]: rest.size(); else { 0; }", 1),
+    ] {
+        let text = listing(&format!("module app v1.0.0; object A {{ A(); f(xs is @int) is int {{ match xs {{ {body} }} }} }} main() is int {{ A().f([1, 2]); }}"));
+        let method = text.split("func @A.f").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert_eq!(method.matches("array.slice").count(), slices, "{method}");
+    }
+}
+
+#[test]
+fn array_patterns_resource_subjects_verify() {
+    listing("module app v1.0.0; object A { A(); f(xs is @int) is () is int { match xs { case [rest...]: () is int { rest.size(); }; } } } main() is int { A().f([1, 2])(); }");
+    // #1601: borrowed elements, rejected guards, retained slices and temporary subjects.
+    listing("module app v1.0.0; object R { R(); destroy {} } object A { A(); f(xs is @R) is @R { match xs { case [head, tail...] if tail.size() > 1: [head]; case [_, tail...]: tail; else { []; } } } } main() is int { let kept = A().f([R(), R()]); kept.size(); }");
+}
+
+#[test]
+fn array_patterns_tap_compiles_without_execution() {
+    // #1601: compile the real TAP source and its imports, but never execute it on the host.
+    use okkama_compiler::lowering::{self, LoadedModule, ModuleLoader};
+    struct Imports;
+    impl ModuleLoader for Imports {
+        fn load(&mut self, path: &str, _importer: &str) -> Result<Option<LoadedModule>, String> {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+            let file = if path == "tap" { root.join("t/support/tap.ok") } else { root.join("std").join(format!("{path}.ok")) };
+            if !file.is_file() { return Ok(None); }
+            let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+            let id = file.to_string_lossy().to_string();
+            let source = SourceFile::new(id.clone(), text).unwrap();
+            let program = syntax::parse(&source, &ParseOptions::default()).map_err(|e| format!("{id}: {e:?}"))?;
+            Ok(Some(LoadedModule { id, source, program: prune::strip_test_items(program) }))
+        }
+        fn read(&mut self, id: &str) -> Option<String> { std::fs::read_to_string(id).ok() }
+    }
+    let source = SourceFile::new("array-patterns.ok", include_str!("../../../../t/op/array-patterns.ok")).unwrap();
+    let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
+    let module = lowering::lower_linked(&program, source.name(), &mut Imports).expect("TAP source compiles");
+    ir::verify(&module).unwrap();
+}
+
+#[test]
+fn array_patterns_prefix_suffix_cost_matches_manual_checks() {
+    // #1601: work depends on fixed positions, independently of the skipped array length.
+    for (body, label) in [
+        ("match xs { case [1, _..., 9]: true; else { false; } }", "pattern"),
+        ("xs.size() >= 2 && xs[0] == 1 && xs[xs.size() - 1] == 9", "manual"),
+    ] {
+        let text = listing(&format!("module app v1.0.0; object A {{ A(); f(xs is @int) is bool {{ {body}; }} }} main() is int {{ if A().f([1, 9]) {{ 1; }} else {{ 0; }} }}"));
+        let method = text.split("func @A.f").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert_eq!(method.matches("array.get").count(), 2, "{label}: {method}");
+        assert!(!method.contains("array.slice"), "{label}: {method}");
+        assert!(!method.contains("array.new"), "{label}: {method}");
+    }
+}

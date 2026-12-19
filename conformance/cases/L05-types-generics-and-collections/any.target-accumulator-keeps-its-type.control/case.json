@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.any.target-accumulator-keeps-its-type.control",
+  "title": "positive control of L05.any.target-accumulator-keeps-its-type",
+  "purpose": "The fixture of L05.any.target-accumulator-keeps-its-type with its one offending expression repaired (`a + b` for `\"changed\"`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "TYPE.ANY",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/04-types.md#4.6"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1555 as the positive control of L05.any.target-accumulator-keeps-its-type",
+    "expected_basis": "The program of L05.any.target-accumulator-keeps-its-type with `a + b` in place of `\"changed\"`."
+  },
+  "status": "mandatory"
+}

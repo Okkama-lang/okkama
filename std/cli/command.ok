@@ -2054,7 +2054,7 @@ test "usage and completion come from the declaration" {
         greet.usage(program: "greet"),
         "Usage: greet [OPTIONS]\nGreet one person\n\nOptions:\n  --name, -n <NAME>\n    Person to greet\n  --help, -h\n    Show this help\n",
     );
-    for [CompletionShell.bash, CompletionShell.zsh, CompletionShell.fish] -> shell {
+    for [CompletionShell...] -> shell {
         let script = greet.completion(program: "greet", shell: shell);
         test.ok(script.contains("name") && script.contains("help") && script.contains("greet"));
     }

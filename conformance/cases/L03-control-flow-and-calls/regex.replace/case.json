@@ -1,0 +1,44 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.regex.replace",
+  "title": "a substitution returns a new string",
+  "purpose": "s/…/…/ replaces the first match, with g every match; $1, ${name}, $0 and $$ stand in the replacement; the old string stays (#1546).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.REGEX-REPLACE",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "2026.12-17 2026.12.17 2026-12-17\n17.12.2026\n77 for $7\nc c\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4.1",
+    "docs/OkkamaBible/chapters/en/06-text.md#6.11"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1546",
+    "expected_basis": "The rules of substitution in language.md 4.1."
+  },
+  "status": "mandatory"
+}

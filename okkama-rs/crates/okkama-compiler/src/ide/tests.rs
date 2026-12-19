@@ -297,6 +297,18 @@ fn locals_hover_with_their_type_and_lead_to_their_binding() {
     );
 }
 
+/// #1604: the name of `if let` is a local of the payload type, defined at the name, renamed in its block.
+#[test]
+fn an_if_let_name_hovers_with_the_payload_type() {
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let found is Maybe<string> = Maybe.some(\"a\");\n    if let word = found {\n        let _n = word.length();\n    }\n    0;\n}\n";
+    let inspection = inspect(text);
+    let symbol = at(&inspection, text, "word.length", 0, 1);
+    assert!(symbol.hover.contains("string"), "{}", symbol.hover);
+    assert!(symbol.local);
+    let definition = symbol.definition.as_ref().unwrap();
+    assert_eq!(definition.range.start, Position { line: 4, character: 11 });
+}
+
 #[test]
 fn methods_of_imported_objects_show_signature_and_doc() {
     let inspection = inspect(MAIN);
@@ -1081,6 +1093,37 @@ fn rename_refuses_every_reserved_word() {
     }
 }
 
+/// #1567: a shorthand argument `:name` reads the local, so it leads to the local's declaration, and renaming
+/// the local keeps the argument's label: `Customer(:name)` becomes `Customer(name: client)`.
+#[test]
+fn renaming_a_local_keeps_the_label_of_its_shorthand_argument() {
+    let text = "module app v1.0.0;\nobject Customer {\n    has id is int;\n    has name is string;\n    Customer(:id, :name);\n}\nmain() is int {\n    let id = 1;\n    let name = \"Ada\";\n    let _c = Customer(:id, :name);\n    let _d = Customer(\n        id: 2,\n        :name,\n    );\n    name.length();\n}\n";
+    let inspection = inspect(text);
+    let shorthand = text.rfind(":name)").unwrap() as u32 + 1;
+    let symbol = inspection.symbol_at(shorthand).expect("a symbol on the shorthand");
+    assert_eq!(symbol.definition.as_ref().expect("a definition").range.start.line, 8);
+    let found = inspection.occurrences(shorthand);
+    assert_eq!(found.len(), 4, "{found:?}");
+    let mut edited = text.to_string();
+    for symbol in found.iter().rev() {
+        let (span, new) = rename_edit(text, symbol.span, "client");
+        edited.replace_range(span.start as usize..span.end as usize, &new);
+    }
+    assert_eq!(
+        edited,
+        "module app v1.0.0;\nobject Customer {\n    has id is int;\n    has name is string;\n    Customer(:id, :name);\n}\nmain() is int {\n    let id = 1;\n    let client = \"Ada\";\n    let _c = Customer(:id, name: client);\n    let _d = Customer(\n        id: 2,\n        name: client,\n    );\n    client.length();\n}\n"
+    );
+}
+
+/// #1566: a word list that looks wholly like a comma-separated or quoted enumeration is a warning; punctuation
+/// that is word content is not.
+#[test]
+fn a_word_list_with_commas_or_quotes_is_a_warning() {
+    let text = "module app v1.0.0;\nmain() is int {\n    let a = qw/GET, POST, PUT/;\n    let b = qw/\"x\" \"y\"/;\n    let c = qw/a, b c/;\n    let d = qw/one/;\n    let e = qw{text/plain foo.bar 1,5};\n    a.size() + b.size() + c.size() + d.size() + e.size();\n}\n";
+    let found: Vec<(String, u32)> = lints(text).into_iter().filter(|(code, _)| code.starts_with("word-list")).collect();
+    assert_eq!(found, [("word-list-comma".to_string(), 2), ("word-list-quotes".to_string(), 3)]);
+}
+
 /// #1008: snake-case reaches every local: a statement-level `loop`, a
 /// functional block's binding, a `let` inside an `if` expression and an
 /// anonymous action's parameter; a declared parameter is warned once.
@@ -1330,4 +1373,194 @@ fn a_folder_import_offers_every_name_of_the_folder() {
     let messages: Vec<&str> = typed.diagnostics.iter().map(|found| found.message.as_str()).collect();
     assert_eq!(messages, ["Import \"shop/*\" has no declaration \"Mone\"", "`Mone` is imported but never used"]);
     assert_eq!(typed.members["module:shop/*"].len(), 5);
+}
+
+/// #1607: a case written `.case` in a pattern hovers and leads to its declaration like `Enum.case`, payload
+/// cases at any depth included; the payload bindings stay locals.
+#[test]
+fn implied_and_qualified_case_patterns_lead_to_the_case() {
+    let text = "module app v1.0.0;\n\nenum D = (north, south);\nenum P = (cash(a is int), card(a is int));\nenum E = (paid(p is P));\n\nmain() is int {\n    let d = D.north;\n    let e = E.paid(P.cash(1));\n    let _x = match d { case .north: 1; case D.south: 2; };\n    let _y = match e { case .paid(.cash(a)): a; case E.paid(P.card(b)): b; };\n    0;\n}\n";
+    let inspection = inspect(text);
+    for (needle, hover, line, character) in [
+        ("case .north", "D.north", 2, 10),
+        ("case D.south", "D.south", 2, 17),
+        ("case .paid", "E.paid", 4, 10),
+        (".cash(a)", "P.cash", 3, 10),
+        ("P.card(b)", "P.card", 3, 26),
+    ] {
+        let name = hover.split('.').nth(1).unwrap();
+        let start = text.find(needle).unwrap() + needle.find(name).unwrap();
+        let symbol = inspection.symbol_at(start as u32 + 1).unwrap_or_else(|| panic!("no symbol at {needle}"));
+        assert!(symbol.hover.contains(hover), "{needle}: {}", symbol.hover);
+        assert_eq!(symbol.definition.as_ref().unwrap().range.start, Position { line, character }, "{needle}");
+    }
+    let binding = at(&inspection, text, "a)): a", 0, 0);
+    assert!(binding.local && binding.hover.contains("int"), "{}", binding.hover);
+}
+
+/// #1607: after `case .` (and after a `,` in a case's patterns) the cases of the match subject's enum.
+#[test]
+fn implied_cases_complete_from_the_match_subject() {
+    let text = "module app v1.0.0;\n\nenum D = (north, south);\n\nmain() is int {\n    let d = D.north;\n    let _x = match d {\n        case D.north: 1;\n        case _: 2;\n    };\n    0;\n}\n";
+    let inspection = inspect(text);
+    let labels = |edited: &str, marker: &str| {
+        let offset = (edited.find(marker).unwrap() + marker.len()) as u32;
+        let mut found: Vec<String> = inspection.complete(text, edited, offset).into_iter().map(|c| c.label).collect();
+        found.sort();
+        found
+    };
+    let first = text.replace("        case D.north: 1;\n", "        case .\n");
+    assert_eq!(labels(&first, "case ."), ["north", "south"]);
+    let second = text.replace("case D.north: 1;", "case D.north, .");
+    assert_eq!(labels(&second, "D.north, ."), ["north", "south"]);
+}
+
+/// #1611: after `(.` or `, .` in a payload pattern, the cases of the enum that payload field expects, after
+/// generic substitution, at any depth.
+#[test]
+fn nested_implied_cases_complete_from_the_payload_field() {
+    let text = "module app v1.0.0;\n\nenum D = (north, south);\nenum Payment = (cash(amount is int), card(number is string));\nenum Event = (received(payment is Payment), moved(from is D, to is Payment));\nenum Slot<T> = (empty, full(item is T));\n\nmain() is int {\n    let e = Event.moved(D.north, Payment.cash(1));\n    let m = Maybe.some(Maybe.some(D.south));\n    let s = Slot.full(D.north);\n    let _x = match e {\n        case _: 1;\n    };\n    let _y = match m {\n        case _: 1;\n    };\n    let _z = match s {\n        case _: 1;\n    };\n    0;\n}\n";
+    let inspection = inspect(text);
+    let labels = |edited: &str, marker: &str| {
+        let offset = (edited.find(marker).unwrap() + marker.len()) as u32;
+        let mut found: Vec<String> = inspection.complete(text, edited, offset).into_iter().map(|c| c.label).collect();
+        found.sort();
+        found
+    };
+    let in_e = |pattern: &str| text.replacen("        case _: 1;\n", &format!("        case {pattern}\n        case _: 1;\n"), 1);
+    assert_eq!(labels(&in_e(".received(."), ".received(."), ["card", "cash"]);
+    assert_eq!(labels(&in_e("Event.received(."), "Event.received(."), ["card", "cash"]);
+    assert_eq!(labels(&in_e(".moved(."), ".moved(."), ["north", "south"]);
+    assert_eq!(labels(&in_e(".moved(.north, ."), ".moved(.north, ."), ["card", "cash"]);
+    assert_eq!(labels(&in_e(".moved(D.north, Payment.cash(1)), .received(."), "), .received(."), ["card", "cash"]);
+    let in_m = |pattern: &str| {
+        let at = text.find("match m {\n").unwrap() + "match m {\n".len();
+        format!("{}        case {pattern}\n{}", &text[..at], &text[at..])
+    };
+    assert_eq!(labels(&in_m(".some(."), ".some(."), ["none", "some"]);
+    assert_eq!(labels(&in_m(".some(.some(."), ".some(.some(."), ["north", "south"]);
+    let in_s = |pattern: &str| {
+        let at = text.find("match s {\n").unwrap() + "match s {\n".len();
+        format!("{}        case {pattern}\n{}", &text[..at], &text[at..])
+    };
+    assert_eq!(labels(&in_s(".full(."), ".full(."), ["north", "south"]);
+    // An ordinary call inside an expression is not a pattern.
+    let call = text.replace("    0;\n}", "    let _w = D.north;\n    let _v = Maybe.some(.\n    0;\n}");
+    assert!(!labels(&call, "Maybe.some(.").contains(&"north".to_string()));
+}
+
+// #1586: both source references survive desugaring.
+#[test]
+fn uses_delegation_navigation() {
+    let text = "module app;\nobject Target { Target(); f() is int { 1; } }\nobject W { has origin is Target; W(:origin); f() is int uses origin; }\nmain() is int { W(origin: Target()).f(); }";
+    let inspection = inspect(text);
+    assert!(!inspection.diagnostics.iter().any(|d| d.severity == Severity::Error), "{:?}", inspection.diagnostics);
+    let field = at(&inspection, text, "uses origin", 0, 6);
+    assert!(field.hover.contains("has origin is Target"), "{}", field.hover);
+    assert!(field.definition.is_some());
+    let target = at(&inspection, text, "uses origin", 0, 1);
+    assert!(target.hover.contains("Target.f() is int"), "{}", target.hover);
+    assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
+}
+
+// #1586: check the TAP source and HTTP conversion against their real imports, without execution.
+#[test]
+fn uses_delegation_repository_sources_check() {
+    struct Repository;
+    impl ModuleLoader for Repository {
+        fn load(&mut self, path: &str, _: &str) -> Result<Option<LoadedModule>, String> {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+            let file = if path == "tap" { root.join("t/support/tap.ok") } else { root.join("std").join(format!("{path}.ok")) };
+            let text = match std::fs::read_to_string(&file) {
+                Ok(text) => text,
+                Err(_) => return Ok(None),
+            };
+            let source = SourceFile::new(file.to_string_lossy(), text).unwrap();
+            let program = prune::strip_test_items(syntax::parse(&source, &ParseOptions::default()).map_err(|e| format!("{e:?}"))?);
+            Ok(Some(LoadedModule { id: file.to_string_lossy().into_owned(), source, program }))
+        }
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    for path in ["t/lang/uses-delegation.ok", "std/http/conversation.ok"] {
+        let file = root.join(path);
+        let source = SourceFile::new(file.to_string_lossy(), std::fs::read_to_string(&file).unwrap()).unwrap();
+        let inspection = lowering::inspect(&source, &mut Repository, false);
+        let errors: Vec<_> = inspection.diagnostics.iter().filter(|d| d.severity == Severity::Error).collect();
+        assert!(errors.is_empty(), "{path}: {errors:?}");
+    }
+}
+
+// #1586: role dispatch navigates to the role signature, not a concrete implementation.
+#[test]
+fn uses_delegation_role_navigation() {
+    let text = "module app;\nrole Reading { f() is int; }\nobject W { has origin is Reading; W(:origin); f() is int uses origin; }";
+    let inspection = inspect(text);
+    let field = at(&inspection, text, "uses origin", 0, 6);
+    assert!(field.hover.contains("has origin is Reading"));
+    let target = at(&inspection, text, "uses origin", 0, 1);
+    assert!(target.hover.contains("Reading.f() is int"));
+    assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
+}
+
+// #1571: generated traversal locals stay hidden; source names and result types remain available.
+#[test]
+fn reduce_postfix_inspection() {
+    let text = "module app v1.0.0; main() is int { let xs = [1, 2]; let sum = xs[+]; let _ordered = xs[<=]; let total = sum else 0; total; }";
+    let inspection = inspect(text);
+    assert!(inspection.parsed);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    assert!(at(&inspection, text, "sum else", 0, 1).hover.contains("Maybe<int>"));
+    assert!(at(&inspection, text, "xs[+]", 0, 1).hover.contains("@int"));
+    assert!(at(&inspection, text, "total;", 0, 1).hover.contains("int"));
+}
+
+// #1570: element types and failures remain attached to the dollar token.
+#[test]
+fn element_shorthand_hover_and_diagnostics() {
+    let text = "module app v1.0.0; main() is int { [[1]].map($.map($ + 1)).size(); }";
+    let inspection = inspect(text);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    assert!(at(&inspection, text, "$.map", 0, 0).hover.contains("$ is @int"));
+    assert!(at(&inspection, text, "$ +", 0, 0).hover.contains("$ is int"));
+    let bad = "module app v1.0.0; main() is int { [1].filter($ + 1).size(); }";
+    let inspected = inspect(bad);
+    let error = inspected.diagnostics.iter().find(|diagnostic| diagnostic.message == "Filter predicate must be bool, got int").unwrap();
+    assert_eq!(error.range.start.character, bad.find("$ + 1").unwrap() as u32);
+    assert_eq!(error.range.end.character, (bad.find("$ + 1").unwrap() + 5) as u32);
+}
+
+// #1599: selection types and source-local uses survive desugaring; internal bindings stay hidden.
+#[test]
+fn array_selection_inspection() {
+    let text = "module app v1.0.0; main() is int { let xs = [1, 2]; let selected = xs[0, #]; let last_item = xs[#]; let _nested = [[1], [2, 3]][0..1]; selected.size() + last_item; }";
+    let inspection = inspect(text);
+    assert!(inspection.parsed);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    assert!(at(&inspection, text, "selected.size", 0, 1).hover.contains("@int"));
+    assert!(at(&inspection, text, "last_item;", 0, 1).hover.contains("int"));
+    assert!(inspection.complete(text, text, text.find("selected.size").unwrap() as u32).iter().all(|c| !c.label.starts_with('$')));
+    let bad = inspect("module app v1.0.0; main() is int { let a = [1][0, true]; 0; }");
+    assert!(bad.diagnostics.iter().any(|d| d.message == "Array selection bound must be int, got bool"));
+}
+
+#[test]
+fn array_patterns_binding_types_navigation_and_rename() {
+    // #1601: names in brackets are declarations even with an outer local of the same spelling.
+    let text = "module app v1.0.0; object A { A(); f(xs is @string) is string { let head = 1; match xs { case [head, tail...] if tail.size() > 0: head + tail[0]; else { \"\"; } } } }";
+    let inspection = inspect(text);
+    let offset = text.find("head +").unwrap() as u32;
+    let symbol = inspection.symbol_at(offset).expect("bound name");
+    assert!(symbol.hover.contains("string"), "{}", symbol.hover);
+    let occurrences = inspection.occurrences(offset);
+    assert_eq!(occurrences.len(), 2, "{occurrences:?}");
+    let mut edited = text.to_string();
+    for symbol in occurrences.iter().rev() {
+        let (span, new) = rename_edit(text, symbol.span, "first");
+        edited.replace_range(span.start as usize..span.end as usize, &new);
+    }
+    assert!(edited.contains("let head = 1"));
+    assert!(edited.contains("[first, tail...]"));
+    assert!(edited.contains("first + tail[0]"));
+    let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
+    assert!(tail.hover.contains("@string"), "{}", tail.hover);
 }

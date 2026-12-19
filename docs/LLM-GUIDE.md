@@ -25,8 +25,8 @@ the instruction table in `okkama-sparrow`); everything else lives outside the re
   compiler change would help, explain the risk and ask (or file an issue).
 - **Commits and branches** (trunk-based, owner, 2026-11-27; two lines since
   2026-12-13; §10): fixes go on feature branches of the current stable release
-  branch (`release/010N` from `main`); new features go on feature branches of
-  `develop` (the unstable 0.11) and never into a stable release branch. A merge
+  branch (`release/012N` from `main`); new features go on feature branches of
+  `develop` (the unstable 0.13) and never into a stable release branch. A merge
   into `develop` is a nightly build. `main` changes only through a
   pull request (a ruleset refuses direct pushes); tags are pushed by the owner.
   Never `git commit -a`: name the paths. Commit messages end with the
@@ -133,7 +133,7 @@ summary.
   before the next ticket. Delete the `wave/*` branch afterwards. Timing runs stay local: the runners are
   bimodal.
 - **Cloud Claude sessions** (routines, `RemoteTrigger`): 4 CPUs and 15 GB
-  each, Rust 1.97 and crates.io available, push through the Claude GitHub
+  each, Rust 1.100 and crates.io available, push through the Claude GitHub
   App. `okkama-docs` stays local, so give the cloud only tasks whose context
   is in this repository, and paste spec excerpts into the prompt. A cloud
   session pushes `cloud/<ticket>`; Claude reviews and merges.
@@ -464,7 +464,7 @@ the compiler's intermediate representation. The IR-dependent REPL was removed.
 Benchmarks live outside the repository in `../okkama-docs/benchmarks`
 (`OKKAMA_REPO` points the runner at a checkout; default `../okkama-new`).
 
-- Micro-benchmarks (#244, protocol v2; in the repository since #894, `bench/micro`): `python3 bench/micro/run.py --image okkama-dev --toolchain TC --stdlib TC/lib/okkama/std --okkama /toolchain/bin/okkama --engines sparrow --n N --warmup W --runs 5 --build-profile P --revision REV --label L --results ../okkama-docs/benchmarks/micro/results` (the results archive stays in okkama-docs) runs each program in a limited Linux container (TC is a Linux installation built in Docker); gross ns/iteration, independent checksum oracles, VALID/INCONCLUSIVE cells, result files never overwritten. `bench/micro/report.py TEXTS --old A.json… --new B.json… -o micro.html` makes the release page. `--placements 0,64,1024` (with `--runs` a multiple of 3) runs every cell under three machine-code shifts (`SPARROW_CORE_CODE_SHIFT`, #933) and records its layout spread; the Docker VM has no hardware counters, so there is no instruction-count mode (bench/micro README, "Code layout"). Required before every release and, when quick, after a ticket (Sparrow N=4M). Correctness without timing: `bench/micro/check.py --okkama BIN --cage`; the Wave CI runs it with t/ (`tools/t/run.py --configs sparrow`), `examples/check.py` and the Bible's examples (`examples/bible/check.py`, a copy of the Bible branch's `docs/OkkamaBible/examples`: copy again when they change)
+- Micro-benchmarks (#244, protocol v2; in the repository since #894, `bench/micro`): `python3 bench/micro/run.py --image okkama-dev --toolchain TC --stdlib TC/lib/okkama/std --okkama /toolchain/bin/okkama --engines sparrow --n N --warmup W --runs 5 --build-profile P --revision REV --label L --results ../okkama-docs/benchmarks/micro/results` (the results archive stays in okkama-docs) runs each program in a limited Linux container (TC is a Linux installation built in Docker); gross ns/iteration, independent checksum oracles, VALID/INCONCLUSIVE cells, result files never overwritten. `bench/micro/report.py TEXTS --old A.json… --new B.json… -o micro.html` makes the release page. `--placements 0,64,1024` (with `--runs` a multiple of 3) runs every cell under three machine-code shifts (`SPARROW_CORE_CODE_SHIFT`, #933) and records its layout spread; `--stacks 0,1360,2720` does the same with the VM thread's stack (`SPARROW_CORE_STACK_SHIFT`, #1549; toolchains from 0.11 on); the Docker VM has no hardware counters, so there is no instruction-count mode (bench/micro README, "Code layout"). Required before every release and, when quick, after a ticket (Sparrow N=4M). Correctness without timing: `bench/micro/check.py --okkama BIN --cage`; the Wave CI runs it with t/ (`tools/t/run.py --configs sparrow`), `examples/check.py` and the Bible's examples (`examples/bible/check.py`, a copy of the Bible branch's `docs/OkkamaBible/examples`: copy again when they change)
 - Engine ladder: `python3 run.py --runs 10 [--only 03-float] [--engines tweed,go,java,kotlin,python]`
   — the reference languages are Go, Java, Kotlin and Python (#363). Go, Java
   and Kotlin are built before measuring, and their build time is kept apart.
@@ -808,19 +808,19 @@ Trunk-based (owner, 2026-11-27):
 Two lines since 0.8.0 (owner, 2026-12-13, #1493). An even minor is stable, an odd
 minor is unstable, and a patch is a fix:
 
-- **Stable, `main` (0.10.x):** fixes only, through `release/010N` as above. They
+- **Stable, `main` (0.12.x):** fixes only, through `release/012N` as above. They
   ship as releases: tag, packages, image, Latest. The site, the README on
   `main` and the Bible link describe this line.
-- **Unstable, `develop` (version `0.11.0-dev`):** new features land here and only
+- **Unstable, `develop` (version `0.13.0-dev`):** new features land here and only
   here, on `feature/<ticket>` branches cut from `develop` and merged back. They
   ship only as nightlies: no release and no tag, unless the owner asks for a
-  pre-release such as `v0.11.0-alpha.1` (not Latest). Docs in `develop` describe
-  0.11.
+  pre-release such as `v0.13.0-alpha.1` (not Latest). Docs in `develop` describe
+  0.13.
 - **After every stable release, merge `main` into `develop`,** so every fix
-  reaches 0.11. Nothing flows from `develop` into `main` until the next stable
+  reaches 0.13. Nothing flows from `develop` into `main` until the next stable
   release.
-- **When 0.11 is ready,** `release/0120` is cut from `develop`; its PR into `main`
-  is 0.12.0, as `release/0100` was 0.10.0. A `stable/0.10` branch, from the last 0.10.x tag, is made only if 0.10
+- **When 0.13 is ready,** `release/0140` is cut from `develop`; its PR into `main`
+  is 0.14.0, as `release/0120` was 0.12.0. A `stable/0.12` branch, from the last 0.12.x tag, is made only if 0.12
   needs a fix after that.
 - **The devil books follow the stable line.** They are re-synced when a stable
   release changes the code they describe.
@@ -843,6 +843,18 @@ of every month; 0.10.0 is the exception:
 - A month may be skipped: there is nothing to release, something is red, or the
   owner needs a rest.
 
+Milestones (owner, 2026-12-17). Three are open at a time:
+
+- `v0.13`, the unstable line: the main working milestone. It holds what we intend
+  to do in 0.13 and ship in 0.14. Its due date is the freeze.
+- `v0.14.0`, the stable release: only what the release itself needs. Its due date
+  is the release day.
+- `Backlog`: not decided whether it goes into a release.
+
+A finding goes into the unstable milestone; after the freeze, into the stable one
+if the release needs it. After a stable release close both and open the next pair
+(`v0.15`, `v0.16.0`) with the dates of the calendar.
+
 Steps:
 
 1. `git checkout main && git pull && git checkout -b release/0XY`; feature
@@ -859,8 +871,9 @@ Steps:
    `packages.yml` install it;
    each package carries `lib/okkama/TOOLCHAIN`, every `gate.json` its
    `rustc -V`). The declared MSRV is `rust-version` in `okkama-rs/Cargo.toml`
-   — the oldest Rust the dependencies allow — and the CI job *MSRV* checks
-   every target on it. Raise both together with the dependency that needs it.
+   (1.100: `lower()`, `upper()` and `ignore_case` follow Rust's character tables, which are Unicode 18.0 from it on,
+   #1172) and the CI job *MSRV* checks every target on it. Raise both together. The SDK crates (`okkama-ext*`) keep
+   their own, 1.97.
 4. Run `conformance/ocs changed --base $(git merge-base HEAD origin/main)`: CI runs
    it only in pull requests (#1550). Open a pull request `release/0XY` → `main`
    (`gh pr create --base main --head release/0XY`); merge it (merge commit)
@@ -877,7 +890,7 @@ Steps:
    --ref vX.Y.Z -f version=X.Y.Z`.
 6. Once Packages has published the release, publish its CLI image (#1237):
    `gh workflow run image.yml --ref main -f version=X.Y.Z -f publish=true`;
-   check the run's summary (digest, pulled and smoked). This is a release step,
+   check the run (digest, pulled and smoked on amd64 and arm64, #1558). This is a release step,
    not a ticket: the board is clean before the tag.
 7. Merge `main` into `develop` so the sandbox carries the release.
 8. Install locally: `./install.sh` (or `make install-pgo`).

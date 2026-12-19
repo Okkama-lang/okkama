@@ -1,0 +1,39 @@
+module t v1.0.0;
+
+import "tap" take Tap;
+
+object Counter {
+    Counter();
+
+    count(xs is @int) is int {
+        xs.size();
+    }
+
+    guarded() is int {
+        match 1 {
+            case self.count([1 if true]): 7;
+            else {
+                0;
+            }
+        };
+    }
+
+    spreads() is int {
+        let left = [1];
+        let right = [2];
+        match 2 {
+            case self.count([left..., right...]): 9;
+            else {
+                0;
+            }
+        };
+    }
+}
+
+main() is int {
+    let tap = Tap(2);
+    let counter = Counter();
+    tap = tap.is(counter.guarded(), 7, "computed value pattern keeps guarded literal elements");
+    tap = tap.is(counter.spreads(), 9, "computed value pattern keeps multiple literal spreads");
+    tap.done();
+}

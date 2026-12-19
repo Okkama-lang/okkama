@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L02.membership.string-rejected.control",
+  "title": "positive control of L02.membership.string-rejected",
+  "purpose": "The fixture of L02.membership.string-rejected with its one offending expression repaired (`text.contains(\"ell\")` in place of `\"ell\" in text`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L02",
+  "contracts": [
+    {
+      "contract": "VAL.MEMBERSHIP",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1568 as the positive control of L02.membership.string-rejected",
+    "expected_basis": "The program of L02.membership.string-rejected with `text.contains(\"ell\")` in place of `\"ell\" in text`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

@@ -1,19 +1,22 @@
 //! Выражения: литералы, имена, операторы, условные и составные формы.
 
 use super::stmt::{ElsePart, literal_condition, strip_grouping};
+use super::expected::Expected;
 use super::{Checker, Kind, LoopCtx};
 use crate::analysis::thir::{
     ArithOp, ArrayPart, BinaryOp, BitOp, Catch, CatchAlt, CatchType, Coercion, CompareKind, CompareOp,
     Constant, Expr, ExprKind, Match, MatchArm, NumericKind, Pat, PatKind, Stmt, StmtKind, Try, UnaryOp,
 };
+use crate::analysis::registry::TypeRef;
 use crate::analysis::ty::{EnumId, ParamId, RoleId, Ty};
 use crate::ir::IntValue;
 use crate::source::Span;
 use crate::syntax::ast;
+use crate::syntax::token::{StrLiteral, StringForm};
 
 impl Checker<'_, '_> {
     /// Выражение в позиции значения: ошибка, если значения нет.
-    pub(super) fn value(&mut self, expr: &ast::Expr, expected: Option<&Ty>) -> Expr {
+    pub(super) fn value(&mut self, expr: &ast::Expr, expected: Expected<'_>) -> Expr {
         let checked = self.expr(expr, true, expected);
         if checked.ty.is_none() && !checked.diverges {
             let (span, message) = self
@@ -85,6 +88,14 @@ impl Checker<'_, '_> {
                     missing.join(", ")
                 ));
             }
+            // #1603: intervals leave nameable gaps, and the message names them.
+            if let Some(missing) = self.scalar_missing(&subject, &matched.arms) {
+                return Some(format!(
+                    "match over {} does not cover {}, so it has no value here; add the cases or {fallback}",
+                    self.type_name(&subject),
+                    missing.join(", ")
+                ));
+            }
             return Some(format!(
                 "match over {} cannot cover every value, so it has no value here; add {fallback} (or `case _`)",
                 self.type_name(&subject)
@@ -112,9 +123,21 @@ impl Checker<'_, '_> {
 
     /// Выражение; `want` — значение используется, `expected` — тип границы,
     /// которого ждут (вывод generic-конструирования, тег пустых коллекций).
-    pub(super) fn expr(&mut self, expr: &ast::Expr, want: bool, expected: Option<&Ty>) -> Expr {
+    pub(super) fn expr(&mut self, expr: &ast::Expr, want: bool, expected: Expected<'_>) -> Expr {
         let span = expr.span;
         match &expr.kind {
+            // #1603: the parser builds an open interval only in a case pattern.
+            ast::ExprKind::Interval { .. } => {
+                self.error(span, "An interval with one bound is a case pattern of a match on an int, a char or a byte");
+                Self::poisoned(span)
+            }
+            // #1568: `value in collection`.
+            ast::ExprKind::Membership { value, collection, .. } => self.membership(value, collection, span),
+            // The parser builds a guarded element only inside an array literal.
+            ast::ExprKind::Guarded { .. } => {
+                self.error(span, "A guard \"if condition\" follows an element of an array literal");
+                Self::poisoned(span)
+            }
             ast::ExprKind::Throw(value) => {
                 let value = self.thrown(value);
                 Self::diverged(
@@ -133,11 +156,23 @@ impl Checker<'_, '_> {
                 Self::poisoned(span)
             }
             ast::ExprKind::Coalesce { value, fallback } => {
-                self.optional_fallback(value, fallback, expected, span)
+                self.optional_fallback(value, super::variants::Fallback::Value(fallback), expected, span)
             }
             ast::ExprKind::Literal(literal) => self.literal(literal, span),
+            ast::ExprKind::Regex(literal) => self.regex_value(literal),
+            ast::ExprKind::RegexMatch { .. } => self.regex_match(expr).0,
             ast::ExprKind::Name(name) => self.read_name(name),
             ast::ExprKind::SelfValue => self.self_expr(span),
+            // #1570: the impossible source name is installed by functional_body.
+            ast::ExprKind::Element => {
+                if self.local("$").is_some() {
+                    if let Some(uses) = self.element_uses.last_mut() { *uses += 1; }
+                    self.read_name(&ast::Name { text: "$".into(), span })
+                } else {
+                    self.error(span, "Unbound `$`; use it in a collection filter or map expression, or write an explicit block with a named binding");
+                    Self::poisoned(span)
+                }
+            }
             ast::ExprKind::Grouping(inner) => self.expr(inner, want, expected),
             ast::ExprKind::Unary { op, operand, .. } => self.unary(*op, operand, span),
             ast::ExprKind::Binary {
@@ -174,11 +209,11 @@ impl Checker<'_, '_> {
                     && self.generic_constructor(left)
                     && !self.generic_constructor(right)
                 {
-                    let rhs = self.value(right, None);
+                    let rhs = self.value(right, Expected::Free);
                     let expected = matches!(rhs.ty, Some(Ty::Variant(..))).then(|| Self::ty_of(&rhs).taken());
-                    (self.value(left, expected.as_ref()), rhs)
+                    (self.value(left, Expected::required(expected.as_ref())), rhs)
                 } else {
-                    let lhs = self.value(left, None);
+                    let lhs = self.value(left, Expected::Free);
                     // An object, a role or a role-bounded type on the left: the
                     // operator role it declares (#215).
                     if Self::operator_operand(*op, &lhs) {
@@ -186,9 +221,9 @@ impl Checker<'_, '_> {
                     }
                     let rhs = if matches!(lhs.ty, Some(Ty::Variant(..))) {
                         let ty = Self::ty_of(&lhs).taken();
-                        self.value(right, Some(&ty))
+                        self.value(right, Expected::Required(&ty))
                     } else {
-                        self.value(right, None)
+                        self.value(right, Expected::Free)
                     };
                     (lhs, rhs)
                 };
@@ -224,6 +259,15 @@ impl Checker<'_, '_> {
             }
             ast::ExprKind::Match(body) => self.match_body(body, want, expected, span),
             ast::ExprKind::Array { elements } => self.array_literal(elements, expected, span),
+            ast::ExprKind::WordList(words) => self.word_list(words, span),
+            // #1607: only a pattern position gives `.name` its enum (variants.rs `implied_case`).
+            ast::ExprKind::ImpliedCase(name) => {
+                self.error(
+                    span,
+                    format!("A case written `.{}` stands only as a match pattern over an enum; here write the enum: `Type.{}`", name.text, name.text),
+                );
+                Self::poisoned(span)
+            }
             ast::ExprKind::Map { entries } => self.map_literal(entries, expected, span),
             ast::ExprKind::Range {
                 inclusive,
@@ -242,11 +286,16 @@ impl Checker<'_, '_> {
                     span,
                 )
             }
+            ast::ExprKind::Reduce { collection, op, op_span } => {
+                self.postfix_reduce(collection, *op, *op_span, span)
+            }
+            ast::ExprKind::LastIndex => self.last_index(span), // #1599
+            ast::ExprKind::ArraySelection { object, selectors, fallback } => self.array_selection(object, selectors, fallback.as_deref(), span),
             ast::ExprKind::Index {
                 object,
                 index,
                 fallback,
-            } => self.index(object, index, fallback.as_deref(), expected, span),
+            } => self.index(object, index, fallback.as_deref().map(super::variants::Fallback::Value), expected, span),
             ast::ExprKind::Functional {
                 operation,
                 receiver,
@@ -259,7 +308,7 @@ impl Checker<'_, '_> {
             ast::ExprKind::Unpack { .. } => {
                 self.error(
                     span,
-                    "Unpack is allowed only as a let value, a field value, a for source, a variadic argument or an array cast operand",
+                    "Unpack is allowed only as a let value, a field value, a for source, a variadic argument, an element of an array literal or an array cast operand",
                 );
                 Self::poisoned(span)
             }
@@ -357,6 +406,10 @@ impl Checker<'_, '_> {
             "continue" => "; Okkama starts the next iteration with `next`",
             _ => "",
         };
+        if let Some(message) = self.group_out_of_sight(&name.text) {
+            self.error(name.span, message);
+            return Self::poisoned(name.span);
+        }
         self.error(name.span, format!("Undefined variable \"{}\"{hint}", name.text));
         Self::poisoned(name.span)
     }
@@ -432,7 +485,10 @@ impl Checker<'_, '_> {
                 _ => {}
             }
         }
-        let value = self.value(operand, None);
+        if op == ast::UnaryOp::Not && self.negated_text(operand, span) {
+            return Self::poisoned(span);
+        }
+        let value = self.value(operand, Expected::Free);
         if value.diverges {
             return value;
         }
@@ -479,15 +535,16 @@ impl Checker<'_, '_> {
         right: &ast::Expr,
         span: Span,
     ) -> Expr {
-        let what = format!("Operand of {}", op.symbol());
-        let lhs = self.value(left, Some(&Ty::Bool));
-        self.expect(&lhs, &Ty::Bool, left.span, &what);
-        let rhs = self.value(right, Some(&Ty::Bool));
-        self.expect(&rhs, &Ty::Bool, right.span, &what);
+        if op == ast::BinaryOp::And {
+            return self.conjunction(left, right, span).0;
+        }
+        // The groups of a match under `||` are certain nowhere (#1546).
+        let (lhs, _) = self.condition(left, "Operand of ||");
+        let (rhs, _) = self.condition(right, "Operand of ||");
         let diverges = lhs.diverges;
         let mut expr = Self::typed(
             ExprKind::Logical {
-                and: op == ast::BinaryOp::And,
+                and: false,
                 left: Box::new(lhs),
                 right: Box::new(rhs),
             },
@@ -513,7 +570,7 @@ impl Checker<'_, '_> {
         let (link, rest) = links.split_first().expect("a chain has a comparison");
         let mut right = link.right.clone();
         if rest.is_empty() {
-            return self.value(&compare(link, left, right), None);
+            return self.value(&compare(link, left, right), Expected::Free);
         }
         let mut stmts = Vec::new();
         let bound = !repeatable(&right);
@@ -523,14 +580,14 @@ impl Checker<'_, '_> {
                 if repeatable(operand) {
                     continue;
                 }
-                let value = self.value(operand, None);
+                let value = self.value(operand, Expected::Free);
                 let name = ast::Name { text: format!("$chain{}", self.locals.len()), span: operand.span };
                 let local = self.declare(&name, Self::ty_of(&value), false);
                 stmts.push(Stmt { kind: StmtKind::Let { local, value, once: false }, span: operand.span });
                 *operand = ast::Expr { span: operand.span, kind: ast::ExprKind::Name(name) };
             }
         }
-        let first = self.value(&compare(link, left, right.clone()), None);
+        let first = self.value(&compare(link, left, right.clone()), Expected::Free);
         // One report for an operand: the next comparison would repeat it.
         let result = if first.diverges || Self::ty_of(&first).taken().is_error() {
             first
@@ -585,6 +642,9 @@ impl Checker<'_, '_> {
         };
         let (left, right) = (Self::ty_of(&lhs).taken(), Self::ty_of(&rhs).taken());
         if left.is_error() || right.is_error() {
+            return Self::poisoned(span);
+        }
+        if matches!(op, B::Equal | B::NotEqual) && self.regex_compared((lhs.span, &left), (rhs.span, &right), op == B::Equal, span) {
             return Self::poisoned(span);
         }
         if left == right && matches!(op, B::Equal | B::NotEqual) {
@@ -669,6 +729,13 @@ impl Checker<'_, '_> {
                     if matches!(arith, ArithOp::Add | ArithOp::Sub) =>
                 {
                     self.collection_operator(op, arith, &left, &right, span)
+                }
+                (_, _, Ty::Str, _) | (_, _, _, Ty::Str) if arith == ArithOp::Add => {
+                    let place = if left == Ty::Str { rhs.span } else { lhs.span };
+                    if self.match_in_sum(place, self.operator_error(op, &left, &right)) {
+                        return Self::poisoned(span);
+                    }
+                    Err(self.operator_error(op, &left, &right))
                 }
                 _ => Err(self.operator_error(op, &left, &right)),
             }
@@ -756,7 +823,7 @@ impl Checker<'_, '_> {
     /// The instances of `role` that `ty` declares, as role arguments: an
     /// object's `does`, a role reference of that role, or a type parameter
     /// bounded by it.
-    fn declared_roles(&self, ty: &Ty, role: RoleId) -> Vec<Vec<Ty>> {
+    pub(super) fn declared_roles(&self, ty: &Ty, role: RoleId) -> Vec<Vec<Ty>> {
         match ty {
             Ty::Object(object, type_args) => {
                 let info = &self.reg.objects[object.0];
@@ -778,7 +845,7 @@ impl Checker<'_, '_> {
 
     /// The action call an operator stands for, on an already checked left
     /// operand; `None` for the role name when the type has no such action.
-    fn role_action(&mut self, target: Expr, action: &str, args: &[ast::Argument], span: Span) -> Expr {
+    pub(super) fn role_action(&mut self, target: Expr, action: &str, args: &[ast::Argument], span: Span) -> Expr {
         let name = ast::Name { text: action.to_string(), span };
         match Self::ty_of(&target).taken() {
             Ty::Object(object, type_args) => self.object_method(target, object, type_args, &name, args, false, span),
@@ -809,7 +876,7 @@ impl Checker<'_, '_> {
         let left = Self::ty_of(&lhs).taken();
         let instances = role.map(|role| self.declared_roles(&left, role)).unwrap_or_default();
         if instances.is_empty() {
-            let rhs = self.value(right, None);
+            let rhs = self.value(right, Expected::Free);
             let right_ty = Self::ty_of(&rhs).taken();
             if !right_ty.is_error() {
                 let message = format!(
@@ -824,7 +891,7 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         }
-        let args = [ast::Argument { name: None, value: right.clone(), span: right.span }];
+        let args = [ast::Argument { name: None, value: right.clone(), span: right.span, shorthand: false }];
         let call = self.role_action(lhs, action, &args, span);
         let (operand, result) = match &call.kind {
             ExprKind::Call { args, .. } if !call.diverges => (
@@ -974,12 +1041,15 @@ impl Checker<'_, '_> {
         then_block: &ast::Block,
         else_part: Option<ElsePart<'_>>,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let check = self.value(condition, Some(&Ty::Bool));
-        self.expect(&check, &Ty::Bool, condition.span, "If condition");
+        let label = if self.for_guard == Some(condition.span) { "For guard" } else { "If condition" };
+        let (check, bound) = self.condition(condition, label);
+        self.push_scope();
+        self.bind_groups(bound);
         let then_value = self.block(then_block, want, expected);
+        self.pop_scope();
         let else_value = else_part.map(|part| self.else_part(part, want, expected));
         // Литеральное условие: исполняемая ветвь известна, другая только проверяется.
         let (ty, diverges) = if check.diverges {
@@ -1027,7 +1097,7 @@ impl Checker<'_, '_> {
         &mut self,
         body: &ast::Block,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         self.loops.push(LoopCtx {
@@ -1040,7 +1110,7 @@ impl Checker<'_, '_> {
             deferred: self.deferred,
         });
         // Значение последнего оператора тела `loop` отбрасывается.
-        let checked = self.block(body, false, None);
+        let checked = self.block(body, false, Expected::Free);
         let frame = self.loops.pop().expect("loop frame pushed above");
         let block = self.block_of(checked);
         if frame.exits.is_empty() && !frame.plain_exit {
@@ -1081,14 +1151,28 @@ impl Checker<'_, '_> {
         &mut self,
         body: &ast::MatchBody,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let subject = Self::consume(self.value(&body.subject, None));
+        let subject = Self::consume(self.value(&body.subject, Expected::Free));
         let subject_ty = Self::ty_of(&subject).taken();
+        // #1580: `case m/…/ if guard` is `case _ if subject =~ m/…/ && guard` over the evaluated subject.
+        let (bound_subject, subject, regex_subject) = if body.cases.iter().any(|case| Self::regex_case(case).is_some()) {
+            match self.regex_case_subject(&body.subject, subject) {
+                Some((bound, subject, name)) => (bound, subject, Some(name)),
+                None => return Self::poisoned(body.subject.span),
+            }
+        } else {
+            (None, subject, None)
+        };
         if let Ty::Variant(id, args) = &subject_ty {
             return self.variant_match(body, subject, *id, args.clone(), want, expected, span);
         }
+        // #1601: binding reads share the evaluated subject with structural tests.
+        let (array_binding, subject) = if body.cases.iter().flat_map(|c| &c.patterns).any(|p| matches!(p.kind, ast::ExprKind::Array { .. })) {
+            let (binding, at) = self.variant_temp(subject);
+            (Some(binding), at)
+        } else { (None, subject) };
         let mut cases = Vec::new();
         let mut arms: Vec<Expr> = Vec::new();
         // A refused variant pattern (#1438) leaves the coverage unknown: no
@@ -1098,7 +1182,27 @@ impl Checker<'_, '_> {
             self.push_scope();
             let mut patterns = Vec::new();
             let mut poisoned = Vec::new();
-            for pattern in &case.patterns {
+            let regex = regex_subject.as_ref().and_then(|name| Self::regex_case(case).map(|literal| (literal, name)));
+            if regex.is_some() {
+                patterns.push(Pat { span: case.patterns[0].span, ty: subject_ty.clone(), kind: PatKind::Wild });
+            }
+            for pattern in case.patterns.iter().filter(|_| regex.is_none()) {
+                // #1601: a direct bracket is structural regardless of outer name lookup.
+                if let ast::ExprKind::Array { elements } = &pattern.kind {
+                    if case.patterns.len() > 1 && Self::array_pattern_binds(pattern) {
+                        self.error(pattern.span, "Array binding patterns require a separate case arm");
+                        self.poison_pattern(pattern, &mut poisoned);
+                        patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Error });
+                        refused = true;
+                        continue;
+                    }
+                    patterns.push(self.array_pattern(elements, &subject_ty, subject.clone(), pattern.span, &mut poisoned));
+                    continue;
+                }
+                if array_binding.is_some() && Self::is_wildcard(pattern) {
+                    patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Wild });
+                    continue;
+                }
                 // #1438: a role is never taken apart by a variant pattern.
                 if self.role_variant_pattern(pattern, &subject_ty, &mut poisoned) {
                     refused = true;
@@ -1109,7 +1213,47 @@ impl Checker<'_, '_> {
                     patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Wild });
                     continue;
                 }
-                let value = self.value(pattern, Some(&subject_ty));
+                // #1607: `.name` is a case of the subject's enum; a payload-free case takes no bindings.
+                let (implied, called) = match &pattern.kind {
+                    ast::ExprKind::ImpliedCase(name) => (Some(name), false),
+                    ast::ExprKind::Call { callee, .. } => match &callee.kind {
+                        ast::ExprKind::ImpliedCase(name) => (Some(name), true),
+                        _ => (None, false),
+                    },
+                    _ => (None, false),
+                };
+                if let Some(name) = implied {
+                    match self.implied_case(name, pattern.span, &subject_ty) {
+                        Some((id, case)) if !called => {
+                            let value = Self::typed(ExprKind::EnumCase { ty: id, case }, subject_ty.clone(), pattern.span);
+                            patterns.push(Pat { span: pattern.span, ty: subject_ty.clone(), kind: PatKind::Value(value) });
+                            continue;
+                        }
+                        Some(_) => self.error(pattern.span, "Wrong number of variant pattern bindings"),
+                        None => {}
+                    }
+                    refused = true;
+                    self.poison_pattern(pattern, &mut poisoned);
+                    continue;
+                }
+                // #1603: an interval over an int, a char or a byte compares its constant bounds.
+                if let Some(interval) = self.interval_pattern(pattern, &subject_ty) {
+                    match interval.kind {
+                        PatKind::Error => refused = true,
+                        _ => patterns.push(interval),
+                    }
+                    continue;
+                }
+                let mut value = self.value(pattern, Expected::Required(&subject_ty));
+                // #1603: a constant int, char or byte (`byte(127)`, a named constant) is its value, so coverage
+                // sees it beside the intervals.
+                if matches!(subject_ty, Ty::Int | Ty::Char | Ty::Byte)
+                    && !matches!(value.kind, ExprKind::Constant(_))
+                    && Self::ty_of(&value).taken() == subject_ty
+                    && let Ok(constant) = super::consts::constant_scalar(self.reg, &value)
+                {
+                    value = Self::typed(ExprKind::Constant(constant), subject_ty.clone(), value.span);
+                }
                 // Совпадение — тот же `==`, что и в выражениях.
                 let probe =
                     Self::typed(ExprKind::Unreachable, subject_ty.clone(), body.subject.span);
@@ -1121,8 +1265,12 @@ impl Checker<'_, '_> {
                     kind: PatKind::Value(value),
                 });
             }
-            let guard = case.guard.as_ref().map(|condition| self.case_guard(condition, &poisoned));
+            let mut guard = match regex {
+                Some((literal, name)) => Some(self.regex_case_guard(literal, &case.patterns[0], name, case.guard.as_ref(), &mut poisoned)),
+                None => case.guard.as_ref().map(|condition| self.case_guard(condition, &poisoned)),
+            };
             let out = self.block(&case.body, want, expected);
+            Self::trim_array_rests(&mut poisoned, &out, &mut guard);
             arms.push(out.clone());
             let mut body = self.block_of(out);
             poisoned.append(&mut body.stmts);
@@ -1132,10 +1280,12 @@ impl Checker<'_, '_> {
         }
         // #286, #1241: the variant checker finds the repeated and unreachable
         // patterns and whether the unguarded ones cover every value.
-        let covered = self.scalar_coverage(&subject_ty, &cases);
+        let covered = if array_binding.is_some() {
+            self.structural_coverage(&subject_ty, &cases, body, span)
+        } else { self.scalar_coverage(&subject_ty, &cases) };
         let exhaustive = body.else_block.is_none() && covered;
         // #286: an `else` after cases that cover every value can never run.
-        if covered && let Some(block) = &body.else_block {
+        if covered && array_binding.is_none() && let Some(block) = &body.else_block {
             self.error(block.span, "Unreachable else: the cases already cover every value");
         }
         let else_value = body
@@ -1155,7 +1305,7 @@ impl Checker<'_, '_> {
             self.join(&refs, want, span)
         };
         let else_block = else_value.map(|value| self.block_of(value));
-        Expr {
+        let matched = Expr {
             kind: ExprKind::Match(Box::new(Match {
                 subject,
                 arms: cases,
@@ -1166,6 +1316,14 @@ impl Checker<'_, '_> {
             ty,
             diverges,
             span,
+        };
+        match bound_subject.or(array_binding) {
+            Some(bound) => {
+                let (ty, diverges) = (matched.ty.clone(), matched.diverges);
+                let stmts = vec![bound, Stmt { kind: StmtKind::Expr(matched), span }];
+                Expr { kind: ExprKind::Block(crate::analysis::thir::Block { stmts, span }), ty, diverges, span }
+            }
+            None => matched,
         }
     }
 
@@ -1286,18 +1444,18 @@ impl Checker<'_, '_> {
         force: bool,
         value: &ast::Expr,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         let maybe = crate::analysis::ty::EnumId(0);
         let open = std::mem::take(&mut self.open_try);
-        let inner = match expected {
-            Some(ty) if force => Some(ty.clone()),
-            Some(Ty::Variant(id, args)) if *id == maybe => args.first().cloned(),
+        let inner = match expected.ty() {
+            Some(ty) if force => Some(ty),
+            Some(Ty::Variant(id, args)) if *id == maybe => args.first(),
             _ => None,
         };
         self.push_scope();
-        let checked = self.expr(value, want || !force, inner.as_ref());
+        let checked = self.expr(value, want || !force, expected.with(inner));
         self.pop_scope();
         let operand = checked.ty.clone();
         // A caught error leaves `try?` with `none`, so only `try!` (whose
@@ -1324,7 +1482,12 @@ impl Checker<'_, '_> {
                 Some(ty) if ty.is_error() => return Self::poisoned(span),
                 // No successful path: the boundary gives `T`, or the fallback
                 // does (`Maybe<never>` until `optional_fallback` settles it).
-                Some(Ty::Never) | None => match inner.clone().or(open.then_some(Ty::Never)) {
+                // A fallback's own type comes before a hint (#1553).
+                Some(Ty::Never) | None => match inner
+                    .filter(|_| !open || matches!(expected, Expected::Required(_)))
+                    .cloned()
+                    .or(open.then_some(Ty::Never))
+                {
                     Some(ty) => Some(Ty::Variant(maybe, vec![ty])),
                     None => {
                         self.error(
@@ -1448,7 +1611,7 @@ impl Checker<'_, '_> {
         &mut self,
         body: &ast::TryBody,
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         // Типы и образцы catch проверяются до тела.
@@ -1556,9 +1719,9 @@ impl Checker<'_, '_> {
 
     /// Границы диапазона — `int`; `byte` требует явного `.int()` (R02).
     pub(super) fn range_bounds(&mut self, start: &ast::Expr, end: &ast::Expr) -> (Expr, Expr) {
-        let first = self.value(start, Some(&Ty::Int));
+        let first = self.value(start, Expected::Required(&Ty::Int));
         self.expect(&first, &Ty::Int, start.span, "Range start");
-        let last = self.value(end, Some(&Ty::Int));
+        let last = self.value(end, Expected::Required(&Ty::Int));
         self.expect(&last, &Ty::Int, end.span, "Range end");
         (first, last)
     }
@@ -1566,9 +1729,22 @@ impl Checker<'_, '_> {
     /// `[a, b, 1..=3]`: элементы одного точного типа; диапазоны раскрываются.
     /// С целевым `@E` каждый элемент пересекает границу `E`; разнородные
     /// элементы — только под явным `@any`, каждый в box (R08, #315).
-    fn array_literal(&mut self, elements: &[ast::Expr], expected: Option<&Ty>, span: Span) -> Expr {
+    /// `qw/GET POST/` (#1566): the array literal of its words, always an `@string`, empty or not.
+    fn word_list(&mut self, words: &[String], span: Span) -> Expr {
+        let elements: Vec<ast::Expr> = words
+            .iter()
+            .map(|word| ast::Expr {
+                kind: ast::ExprKind::Literal(ast::Literal::String(StrLiteral { value: word.clone(), form: StringForm::Quoted })),
+                span,
+            })
+            .collect();
+        let strings = Ty::Array(Box::new(Ty::Str));
+        self.array_literal(&elements, Expected::required(Some(&strings)), span)
+    }
+
+    fn array_literal(&mut self, elements: &[ast::Expr], expected: Expected<'_>, span: Span) -> Expr {
         // Цель — `@E` или роль массивов `Sequencing<E>`/`Iterating<E>`.
-        let target = match expected {
+        let target = match expected.ty() {
             Some(Ty::Array(element)) if **element != Ty::Never => Some((**element).clone()),
             Some(Ty::Role(role, args))
                 if args.len() == 1
@@ -1582,11 +1758,29 @@ impl Checker<'_, '_> {
         enum Part {
             Value(Expr),
             Range(Expr, Expr, bool),
+            // #1600: `xs...`, an array of its elements' type.
+            Spread(Expr, Ty),
+            // #1602: `Color...`, every case of a payload-free enum in declaration order.
+            Cases(Vec<Expr>, Ty),
         }
-        let mut parts = Vec::new();
+        // Each part with its guard (#1569) and the element it was written as.
+        let mut parts: Vec<(Option<Expr>, Part, &ast::Expr)> = Vec::new();
         let mut diverges = false;
-        for element in elements {
-            if let ast::ExprKind::Range {
+        for written in elements {
+            let (element, guard) = match &written.kind {
+                ast::ExprKind::Guarded { value, guard } => (&**value, Some(&**guard)),
+                _ => (written, None),
+            };
+            // The guard runs first; groups of a regex it matches are named in
+            // the element alone.
+            let guard = guard.map(|guard| {
+                let (check, bound) = self.condition(guard, "Element guard");
+                diverges |= check.diverges;
+                self.push_scope();
+                self.bind_groups(bound);
+                check
+            });
+            let part = if let ast::ExprKind::Range {
                 inclusive,
                 start,
                 end,
@@ -1594,20 +1788,39 @@ impl Checker<'_, '_> {
             } = &element.kind
             {
                 let (first, last) = self.range_bounds(start, end);
-                diverges |= first.diverges || last.diverges;
-                parts.push(Part::Range(first, last, *inclusive));
-                continue;
+                diverges |= guard.is_none() && (first.diverges || last.diverges);
+                Part::Range(first, last, *inclusive)
+            } else if let ast::ExprKind::Unpack { operand } = &element.kind
+                && let Some(cases) = self.enum_spread(operand)
+            {
+                match cases {
+                    Some((cases, ty)) => Part::Cases(cases, ty),
+                    None => Part::Cases(Vec::new(), Ty::Error),
+                }
+            } else if let ast::ExprKind::Unpack { operand } = &element.kind {
+                let (spread, item) = self.literal_spread(operand, target.as_ref(), element.span);
+                diverges |= guard.is_none() && spread.diverges;
+                Part::Spread(spread, item)
+            } else {
+                let value = self.value(element, Expected::required(target.as_ref()));
+                diverges |= guard.is_none() && value.diverges;
+                Part::Value(value)
+            };
+            if guard.is_some() {
+                self.pop_scope();
             }
-            let value = self.value(element, target.as_ref());
-            diverges |= value.diverges;
-            parts.push(Part::Value(value));
+            parts.push((guard, part, element));
         }
         let types: Vec<Ty> = parts
             .iter()
-            .filter_map(|part| match part {
+            .filter_map(|(_, part, _)| match part {
                 Part::Value(value) if !value.diverges => Some(Self::ty_of(value).taken()),
                 Part::Value(_) => None,
                 Part::Range(..) => Some(Ty::Int),
+                // An empty untyped source adds no type; a typed empty one does.
+                Part::Spread(spread, item) if !spread.diverges && *item != Ty::Never => Some(item.clone()),
+                Part::Spread(..) => None,
+                Part::Cases(_, ty) => Some(ty.clone()),
             })
             .collect();
         let element_type = match &target {
@@ -1637,8 +1850,36 @@ impl Checker<'_, '_> {
             return out;
         };
         let mut checked = Vec::new();
-        for (part, element) in parts.into_iter().zip(elements) {
-            checked.push(match part {
+        for (guard, part, element) in parts {
+            if let Part::Cases(cases, item) = part {
+                if !item.is_error() && !element_type.is_error() && item != element_type {
+                    let message = format!(
+                        "A spread adds its elements as they are: they are {}, and this array holds {}",
+                        self.type_name(&item),
+                        self.type_name(&element_type)
+                    );
+                    self.error(element.span, message);
+                }
+                // Unguarded, the cases are the elements written out; a guard decides once for all of
+                // them, over the literal of the cases spread into this one (lowering appends its parts).
+                match guard {
+                    None => checked.extend(cases.into_iter().map(ArrayPart::Value)),
+                    Some(guard) => {
+                        let cases = Self::typed(
+                            ExprKind::Array(cases.into_iter().map(ArrayPart::Value).collect()),
+                            Ty::array(item.clone()),
+                            element.span,
+                        );
+                        let spread = Self::typed(ExprKind::Unpack(Box::new(cases)), Ty::array(item), element.span);
+                        checked.push(ArrayPart::Guarded {
+                            guard,
+                            part: Box::new(ArrayPart::Spread(spread)),
+                        });
+                    }
+                }
+                continue;
+            }
+            let part = match part {
                 Part::Range(start, end, inclusive) => {
                     if element_type != Ty::Int
                         && element_type != Ty::Any
@@ -1656,6 +1897,23 @@ impl Checker<'_, '_> {
                         inclusive,
                     }
                 }
+                Part::Cases(..) => unreachable!("cases are added above"),
+                Part::Spread(spread, item) => {
+                    if item == Ty::Never || item.is_error() || element_type.is_error() || spread.diverges {
+                        let array = Ty::array(element_type.clone());
+                        ArrayPart::Spread(self.coerce(spread, &array, element.span, "Array spread"))
+                    } else {
+                        if item != element_type {
+                            let message = format!(
+                                "A spread adds its elements as they are: they are {}, and this array holds {}",
+                                self.type_name(&item),
+                                self.type_name(&element_type)
+                            );
+                            self.error(element.span, message);
+                        }
+                        ArrayPart::Spread(spread)
+                    }
+                }
                 // Сохранение в агрегат потребляет successor.
                 Part::Value(value) => ArrayPart::Value(self.coerce(
                     value,
@@ -1663,11 +1921,139 @@ impl Checker<'_, '_> {
                     element.span,
                     "Array element",
                 )),
+            };
+            checked.push(match guard {
+                Some(guard) => ArrayPart::Guarded {
+                    guard,
+                    part: Box::new(part),
+                },
+                None => part,
             });
         }
         let mut out = Self::typed(ExprKind::Array(checked), Ty::array(element_type), span);
         out.diverges = diverges;
         out
+    }
+
+    /// `Color...` in an array literal (#1602): `None` when the operand names no type, so it is a value
+    /// spread; otherwise the cases of a payload-free enum in declaration order and the enum's type, or
+    /// `Some(None)` after an error for an enum with a payload or another type.
+    fn enum_spread(&mut self, operand: &ast::Expr) -> Option<Option<(Vec<Expr>, Ty)>> {
+        let operand = strip_grouping(operand);
+        let id = match &operand.kind {
+            ast::ExprKind::TypeValue(ty) => match self.resolve_type(ty) {
+                Ty::Variant(id, _) => id,
+                Ty::Error => return Some(None),
+                other => {
+                    let message = format!(
+                        "{} is a type, and only the cases of an enum spread: [Color...]",
+                        self.type_name(&other)
+                    );
+                    self.error(operand.span, message);
+                    return Some(None);
+                }
+            },
+            ast::ExprKind::Name(name) if self.local(&name.text).is_none() => match self.reg.find_type(self.module, &name.text) {
+                Some(TypeRef::Enum(id)) => id,
+                Some(_) => {
+                    let message = format!("{} is a type, and only the cases of an enum spread: [Color...]", name.text);
+                    self.error(operand.span, message);
+                    return Some(None);
+                }
+                None => return None,
+            },
+            ast::ExprKind::Get { object, name } => match &strip_grouping(object).kind {
+                ast::ExprKind::Name(space) if self.local(&space.text).is_none() => {
+                    match self.reg.find_qualified(self.module, &space.text, &name.text) {
+                        Some(TypeRef::Enum(id)) => id,
+                        Some(_) => {
+                            let message = format!(
+                                "{}.{} is a type, and only the cases of an enum spread: [Color...]",
+                                space.text, name.text
+                            );
+                            self.error(operand.span, message);
+                            return Some(None);
+                        }
+                        None => return None,
+                    }
+                }
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let decl = &self.reg.enums[id.0];
+        if let Some(case) = decl.payloads.iter().position(|payload| !payload.is_empty()) {
+            let message = format!(
+                "Only the cases of an enum without payloads spread, and case \"{}\" of {} carries a payload. List the values you want: [{}.{}(…), …]",
+                decl.cases[case], decl.name, decl.name, decl.cases[case]
+            );
+            self.error(operand.span, message);
+            return Some(None);
+        }
+        if !decl.params.is_empty() {
+            let message = format!("Only the cases of a plain enum spread, and {} takes type parameters", decl.name);
+            self.error(operand.span, message);
+            return Some(None);
+        }
+        // Each case is the value `E.case` would be: an error enum is a variant without payloads.
+        let (variant, names) = (decl.variant, decl.cases.clone());
+        let cases: Vec<Expr> = names
+            .into_iter()
+            .enumerate()
+            .map(|(case, text)| match variant {
+                true => {
+                    let name = ast::Name { text, span: operand.span };
+                    self.variant_construct(id, None, &name, &[], Expected::Free, operand.span)
+                }
+                false => Self::typed(ExprKind::EnumCase { ty: id, case }, Ty::Enum(id), operand.span),
+            })
+            .collect();
+        let ty = match cases.first() {
+            Some(first) => Self::ty_of(first).taken(),
+            None => Ty::Enum(id),
+        };
+        Some(Some((cases, ty)))
+    }
+
+    /// `xs...` in an array literal (#1600): an array or a variadic binding, as an `Unpack`, and its element type.
+    /// A string, a map, an iterator or a scalar is refused; a string names the array of its characters.
+    fn literal_spread(&mut self, operand: &ast::Expr, target: Option<&Ty>, span: Span) -> (Expr, Ty) {
+        let value = match &strip_grouping(operand).kind {
+            ast::ExprKind::Name(name) => match self.local(&name.text) {
+                Some(local) if self.locals[local.0].variadic => {
+                    let ty = self.locals[local.0].ty.clone();
+                    Self::typed(ExprKind::Local(local), ty, operand.span)
+                }
+                _ => self.value(operand, Expected::Free),
+            },
+            _ => {
+                let hint = target.map(|item| Ty::array(item.clone()));
+                match &hint {
+                    Some(hint) => self.value(operand, Expected::Hint(hint)),
+                    None => self.value(operand, Expected::Free),
+                }
+            }
+        };
+        let ty = Self::ty_of(&value).taken();
+        let item = match &ty {
+            Ty::Array(item) | Ty::Varargs(item) => (**item).clone(),
+            Ty::Error => Ty::Error,
+            Ty::Never => Ty::Never,
+            other => {
+                let message = format!("A spread in an array literal takes an array or a variadic binding, and this is {}.", self.type_name(other));
+                if *other == Ty::Str {
+                    let mended = format!("{}.characters()", self.source_or(operand.span, "text"));
+                    self.error_fixed(operand.span, format!("{message} For its characters, write: {mended}..."), operand.span, mended);
+                } else {
+                    self.error(operand.span, format!("{message} Make an array of it first."));
+                }
+                Ty::Error
+            }
+        };
+        let diverges = value.diverges;
+        let mut out = Self::typed(ExprKind::Unpack(Box::new(Self::consume(value))), Ty::array(item.clone()), span);
+        out.diverges = diverges;
+        (out, item)
     }
 
     /// `[k: v, …]`: ключи и значения — по одному точному типу; повтор ключа —
@@ -1676,21 +2062,35 @@ impl Checker<'_, '_> {
     fn map_literal(
         &mut self,
         entries: &[ast::MapEntry],
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let target = match expected {
+        let target = match expected.ty() {
             Some(Ty::Map(key, value)) if **key != Ty::Never => {
                 Some(((**key).clone(), (**value).clone()))
             }
             _ => None,
         };
         let mut pairs = Vec::new();
+        let mut guards = Vec::new();
         let mut diverges = false;
         for entry in entries {
-            let key = self.value(&entry.key, target.as_ref().map(|(key, _)| key));
-            let value = self.value(&entry.value, target.as_ref().map(|(_, value)| value));
-            diverges |= key.diverges || value.diverges;
+            // The guard runs first (#1569); groups of a regex it matches are
+            // named in the key and the value of its entry alone.
+            let guard = entry.guard.as_ref().map(|guard| {
+                let (check, bound) = self.condition(guard, "Entry guard");
+                diverges |= check.diverges;
+                self.push_scope();
+                self.bind_groups(bound);
+                check
+            });
+            let key = self.value(&entry.key, Expected::required(target.as_ref().map(|(key, _)| key)));
+            let value = self.value(&entry.value, Expected::required(target.as_ref().map(|(_, value)| value)));
+            diverges |= guard.is_none() && (key.diverges || value.diverges);
+            if guard.is_some() {
+                self.pop_scope();
+            }
+            guards.push(guard);
             pairs.push((key, value));
         }
         let keys: Vec<Ty> = pairs
@@ -1763,7 +2163,7 @@ impl Checker<'_, '_> {
         // compute and that are one map key are an error here; keys it cannot
         // compute are checked when the literal is built.
         let mut seen = std::collections::BTreeMap::new();
-        for ((key, value), entry) in pairs.into_iter().zip(entries) {
+        for (((key, value), guard), entry) in pairs.into_iter().zip(guards).zip(entries) {
             let key = self.coerce(key, &key_type, entry.key.span, "Map key");
             let value = self.coerce(value, &value_type, entry.value.span, "Map value");
             if !key_type.is_error()
@@ -1777,7 +2177,7 @@ impl Checker<'_, '_> {
                     seen.insert(constant, entry.key.span);
                 }
             }
-            checked.push((key, value));
+            checked.push(crate::analysis::thir::MapEntry { guard, key, value });
         }
         let mut out = Self::typed(ExprKind::Map(checked), Ty::map(key_type, value_type), span);
         out.diverges = diverges;
@@ -1785,21 +2185,37 @@ impl Checker<'_, '_> {
     }
 
     /// `xs[i]` и `xs[i] else fallback` (fallback — только при промахе).
-    fn index(
+    pub(super) fn index(
         &mut self,
         object: &ast::Expr,
         index: &ast::Expr,
-        fallback: Option<&ast::Expr>,
-        expected: Option<&Ty>,
+        fallback: Option<super::variants::Fallback<'_>>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
-        let target = Self::consume(self.value(object, None));
+        let target = Self::consume(self.value(object, Expected::Free));
+        self.index_checked(target, object.span, index, fallback, expected, span)
+    }
+
+    /// The rest of [`Checker::index`] on its checked receiver, out of line: a
+    /// chain `x[0][0]…` recurses through the receiver, and this frame must not
+    /// ride along on every level.
+    #[inline(never)]
+    fn index_checked(
+        &mut self,
+        target: Expr,
+        object_span: Span,
+        index: &ast::Expr,
+        fallback: Option<super::variants::Fallback<'_>>,
+        expected: Expected<'_>,
+        span: Span,
+    ) -> Expr {
         let target_ty = Self::ty_of(&target).taken();
         let (key_type, element) = match &target_ty {
             Ty::Array(element) if **element != Ty::Never => (Ty::Int, (**element).clone()),
             Ty::Array(_) => {
                 self.error(
-                    object.span,
+                    object_span,
                     "An empty untyped array has no elements to index",
                 );
                 (Ty::Error, Ty::Error)
@@ -1812,6 +2228,10 @@ impl Checker<'_, '_> {
                 (Ty::Error, Ty::Never)
             }
             Ty::Map(key, value) => ((**key).clone(), (**value).clone()),
+            Ty::Str => {
+                self.error(object_span, "Strings cannot be subscripted; use text.slice(a, b) or text.characters()."); // #1599
+                (Ty::Error, Ty::Error)
+            }
             Ty::Error => (Ty::Error, Ty::Error),
             Ty::Any => {
                 self.error(span, "Cannot index any without narrowing");
@@ -1819,11 +2239,18 @@ impl Checker<'_, '_> {
             }
             other => {
                 let message = format!("Type {} cannot be indexed", self.type_name(other));
-                self.error(object.span, message);
+                self.error(object_span, message);
                 (Ty::Error, Ty::Error)
             }
         };
-        let position = self.value(index, Some(&key_type));
+        // #1599: the receiver is evaluated before its index and exactly once.
+        let (binding, target) = if crate::syntax::limits::has_last_index(index) {
+            let (binding, read) = self.selection_bind(target, object_span);
+            (Some(binding), read)
+        } else { (None, target) };
+        if binding.is_some() { self.index_receivers.push(target.clone()); }
+        let position = self.value(index, Expected::Required(&key_type));
+        if binding.is_some() { self.index_receivers.pop(); }
         let what = if matches!(target_ty, Ty::Array(_)) {
             "Array index"
         } else {
@@ -1837,9 +2264,12 @@ impl Checker<'_, '_> {
             let hint = if element == Ty::Never {
                 expected
             } else {
-                Some(&element)
+                Expected::Required(&element)
             };
-            self.expr(fallback, true, hint)
+            match fallback {
+                super::variants::Fallback::Value(value) => self.expr(value, true, hint),
+                exit => self.fallback_value(exit, hint),
+            }
         });
         let (ty, diverges) = match &other {
             None => (Some(element), false),
@@ -1847,7 +2277,7 @@ impl Checker<'_, '_> {
             Some(other) => self.join(&[&found, other], true, span),
         };
         let diverges = diverges || target.diverges || position.diverges;
-        Expr {
+        let result = Expr {
             kind: ExprKind::Index {
                 object: Box::new(target),
                 index: Box::new(position),
@@ -1856,7 +2286,8 @@ impl Checker<'_, '_> {
             ty,
             diverges,
             span,
-        }
+        };
+        if let Some(binding) = binding { self.selection_block(vec![binding], result, span) } else { result }
     }
 
     // ----- async -----
@@ -1865,7 +2296,7 @@ impl Checker<'_, '_> {
         if !self.is_async {
             self.error(span, "await is available only inside an async action");
         }
-        let operand = self.value(value, None);
+        let operand = self.value(value, Expected::Free);
         let ty = Self::ty_of(&operand).taken();
         let result = match &ty {
             Ty::Future(Some(inner)) => Some((**inner).clone()),
@@ -1906,7 +2337,7 @@ impl Checker<'_, '_> {
             ),
             _ => false,
         };
-        let value = self.value(call, None);
+        let value = self.value(call, Expected::Free);
         let bound = matches!(value.kind, ExprKind::CallValue { .. });
         let worker = !matches!(value.ty, Some(Ty::Future(_)));
         if bound && worker {
@@ -1969,7 +2400,7 @@ impl Checker<'_, '_> {
     // ----- потоки и caps -----
 
     fn stream_write(&mut self, sink: &ast::Expr, source: &ast::Expr, span: Span) -> Expr {
-        let sink_value = self.value(sink, None);
+        let sink_value = self.value(sink, Expected::Free);
         let sink_ty = Self::ty_of(&sink_value).taken();
         let writing = self.reg.standard.writing.map(crate::analysis::ty::Ty::role);
         if !sink_ty.is_error() {
@@ -1992,7 +2423,7 @@ impl Checker<'_, '_> {
             ast::ExprKind::Unpack { operand, .. } => (operand.as_ref(), true),
             _ => (source, false),
         };
-        let source_value = self.value(source_expr, None);
+        let source_value = self.value(source_expr, Expected::Free);
         let source_ty = Self::ty_of(&source_value).taken();
         let item = if unpack {
             match &source_ty {
@@ -2067,7 +2498,7 @@ impl Checker<'_, '_> {
 
     /// `owner::Cap` и `cap::field`.
     fn select(&mut self, object: &ast::Expr, name: &ast::Name, span: Span) -> Expr {
-        let owner = self.value(object, None);
+        let owner = self.value(object, Expected::Free);
         match Self::ty_of(&owner).taken() {
             Ty::Object(id, args) => {
                 if self.kind == Kind::Ctor

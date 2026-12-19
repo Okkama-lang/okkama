@@ -16,8 +16,151 @@ pub enum Context {
     Member { anchor: (u32, u32), literal: bool },
     /// Имена из `take` импорта `path`.
     Take { path: String },
+    /// `case .` or `case a, .` (#1607): the cases of the match subject's enum; `brace` is the `{` of the match.
+    ImpliedCase { brace: usize },
+    /// `case .received(.` (#1611): the cases of the enum a payload field expects; `path` is each case written on the
+    /// way down from the subject with the index of the field the cursor is in.
+    NestedCase { brace: usize, path: Vec<(String, usize)> },
     /// Имя в выражении или объявлении.
     Plain,
+}
+
+/// The `{` of the `match` whose case pattern list ends at `end`, just before a `.` (#1607): after `case` or after a
+/// `,` on a line that starts with `case`.
+fn implied_case_match(text: &str, end: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let line_start = text[..end].rfind('\n').map_or(0, |at| at + 1);
+    let line = text[line_start..end].trim_start();
+    let after_case = text[..end].ends_with("case") && (end == 4 || !is_ident(bytes[end - 5]));
+    if !(after_case || (bytes[end - 1] == b',' && line.starts_with("case "))) {
+        return None;
+    }
+    // The innermost `{` still open before the case: the match's.
+    let mut depth = 0usize;
+    for at in (0..line_start).rev() {
+        match bytes[at] {
+            b'}' => depth += 1,
+            // A match head: `match subject {`, the subject free of braces and statements.
+            b'{' if depth == 0 => {
+                return text[..at].rfind("match ").filter(|head| !text[*head..at].contains(['{', '}', ';'])).map(|_| at);
+            }
+            b'{' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The match `{` and the path of `(case, field)` from the subject down to the payload field that ends at `end`,
+/// just before a `.` (#1611): `end` follows the `(` or a `,` of a case's payload, and each enclosing payload is a
+/// `.case(` or `Enum.case(` that starts at the case's pattern list.
+fn nested_case_path(text: &str, end: usize) -> Option<(usize, Vec<(String, usize)>)> {
+    let bytes = text.as_bytes();
+    if !matches!(bytes[end - 1], b'(' | b',') {
+        return None;
+    }
+    let mut path = Vec::new();
+    let mut pos = end;
+    loop {
+        // The `(` that holds `pos`, counting the commas before it at its depth.
+        let (mut depth, mut commas, mut at) = (0usize, 0usize, pos);
+        let open = loop {
+            if at == 0 {
+                return None;
+            }
+            at -= 1;
+            match bytes[at] {
+                b')' | b']' => depth += 1,
+                b'(' | b'[' if depth == 0 => break at,
+                b'(' | b'[' => depth -= 1,
+                b',' if depth == 0 => commas += 1,
+                b'\n' | b';' | b'{' | b'}' => return None,
+                _ => {}
+            }
+        };
+        if bytes[open] != b'(' {
+            return None;
+        }
+        let mut name = open;
+        while name > 0 && is_ident(bytes[name - 1]) {
+            name -= 1;
+        }
+        if name == open || name == 0 || bytes[name - 1] != b'.' {
+            return None;
+        }
+        path.push((text[name..open].to_string(), commas));
+        // An optional `Enum` before the `.`, then what the pattern follows.
+        let mut start = name - 1;
+        while start > 0 && is_ident(bytes[start - 1]) {
+            start -= 1;
+        }
+        let mut before = start;
+        while before > 0 && bytes[before - 1] == b' ' {
+            before -= 1;
+        }
+        if before == 0 {
+            return None;
+        }
+        let line_start = text[..before].rfind('\n').map_or(0, |at| at + 1);
+        let unclosed = text[line_start..before].bytes().fold(0i32, |depth, byte| match byte {
+            b'(' => depth + 1,
+            b')' => depth - 1,
+            _ => depth,
+        });
+        if unclosed == 0
+            && let Some(brace) = implied_case_match(text, before)
+        {
+            path.reverse();
+            return Some((brace, path));
+        }
+        if !matches!(bytes[before - 1], b'(' | b',') {
+            return None;
+        }
+        pos = before;
+    }
+}
+
+/// `text` with each whole name of `names` replaced by its type in `args` (a payload type of a generic enum).
+fn substitute(text: &str, names: &[String], args: &[String]) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    for ch in text.chars().chain(std::iter::once(' ')) {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            word.push(ch);
+            continue;
+        }
+        match names.iter().position(|name| *name == word) {
+            Some(index) if index < args.len() => out.push_str(&args[index]),
+            _ => out.push_str(&word),
+        }
+        word.clear();
+        out.push(ch);
+    }
+    out.pop();
+    out
+}
+
+/// The type arguments of `Name<A, B<C>>`, split at the top level.
+fn type_args(key: &str) -> Vec<String> {
+    let Some(inner) = key.split_once('<').and_then(|(_, rest)| rest.strip_suffix('>')) else {
+        return Vec::new();
+    };
+    let (mut out, mut depth, mut current) = (Vec::new(), 0usize, String::new());
+    for ch in inner.chars() {
+        match ch {
+            '<' => depth += 1,
+            '>' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                out.push(current.trim().to_string());
+                current.clear();
+                continue;
+            }
+            _ => {}
+        }
+        current.push(ch);
+    }
+    out.push(current.trim().to_string());
+    out
 }
 
 fn is_ident(byte: u8) -> bool {
@@ -60,6 +203,12 @@ impl Context {
         }
         if end == 0 {
             return Context::Plain;
+        }
+        if let Some((brace, path)) = nested_case_path(text, end) {
+            return Context::NestedCase { brace, path };
+        }
+        if let Some(brace) = implied_case_match(text, end) {
+            return Context::ImpliedCase { brace };
         }
         match bytes[end - 1] {
             b')' => match matching_open(bytes, end - 1, b'(', b')') {
@@ -230,6 +379,42 @@ impl Inspection {
             .get(key)
             .cloned()
             .unwrap_or_else(|| builtin_members(key))
+    }
+
+    /// The cases of the enum `key` names, for an implied case (#1607, #1611).
+    fn cases_of(&self, key: &str) -> Vec<Completion> {
+        let name = key.split('<').next().unwrap_or(key);
+        if name == "Maybe" {
+            return ["some", "none"]
+                .map(|case| Completion {
+                    label: case.to_string(),
+                    kind: CompletionKind::EnumMember,
+                    detail: format!("Maybe.{case}"),
+                    documentation: String::new(),
+                    insert: case.to_string(),
+                    snippet: false,
+                })
+                .to_vec();
+        }
+        self.members.get(&format!("static:{name}")).cloned().unwrap_or_default()
+    }
+
+    /// The type of field `field` of `case` in the enum `key` names, its parameters replaced by `key`'s arguments
+    /// (#1611): `Maybe<Maybe<int>>`, `some`, 0 is `Maybe<int>`.
+    fn payload_type(&self, key: &str, case: &str, field: usize) -> Option<String> {
+        let name = key.split('<').next().unwrap_or(key);
+        let args = type_args(key);
+        if name == "Maybe" {
+            return (case == "some" && field == 0).then(|| args.first().cloned()).flatten();
+        }
+        let fields = self.members.get(&format!("payload:{name}.{case}"))?;
+        let written = &fields.get(field)?.detail;
+        let params: Vec<String> = self
+            .members
+            .get(&format!("params:{name}"))
+            .map(|params| params.iter().map(|param| param.label.clone()).collect())
+            .unwrap_or_default();
+        Some(substitute(written, &params, &args))
     }
 
     /// Тип выражения, кончающегося перед `end` текущего текста: имя, вызов,
@@ -471,6 +656,18 @@ impl Inspection {
                     .or_else(|| self.members.get(&format!("static:{name}")))
                     .cloned()
                     .unwrap_or_default()
+            }
+            Context::ImpliedCase { brace } => {
+                let Some(key) = self.infer(analyzed, text, brace, 0) else { return Vec::new() };
+                self.cases_of(&key)
+            }
+            Context::NestedCase { brace, path } => {
+                let Some(mut key) = self.infer(analyzed, text, brace, 0) else { return Vec::new() };
+                for (case, field) in &path {
+                    let Some(next) = self.payload_type(&key, case, *field) else { return Vec::new() };
+                    key = next;
+                }
+                self.cases_of(&key)
             }
             Context::Take { path } => self
                 .members

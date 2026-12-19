@@ -6,6 +6,255 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.0] — 2026-12-19
+
+The third stable line, made of what the development line 0.11 added to 0.10. It is mostly the language: code says
+what it means in fewer words. `match` takes arrays apart (`case ["assets", file...]`), tests intervals
+(`case 200..300`) and regexes (`case m{^/users/(?<id>\d+)$}`); `value in collection` asks a collection; `xs[+]`
+reduces and `xs[0, #]` selects; `$` is the current element of `filter` and `map`; a `for` takes a guard; `qw/GET
+HEAD/` is a word list; `f(:name)` passes a variable by its name; `if let` and `let … else` handle absence; an action
+can forward to a field with `uses`. Regexes are part of the language and are checked by the compiler, and they run 10
+to 700 times faster. Every change is pinned in the conformance suite and in the t/ suite, including twelve programs
+where the new features work together.
+
+**What to check when you upgrade from 0.10:**
+
+- A standalone `_` no longer names a variable or a parameter; use a name (#1570).
+- `qw/` and `qw{` always start a word list, and `m/`, `m{` right after `case` start a regex: a name `qw` or `m`
+  that divides needs a space, `qw / 2` (#1566, #1580).
+- `Regex("a|ab")` takes its alternatives in order, as Perl does, and finds `a` in `ab`; put the longer one first to
+  prefer it (#1546).
+- A `reduce` block that changes the type of its accumulator is an error, and an overload called with the accumulator
+  is chosen by the accumulator's own type (#1555). A constructor that refuses a call no longer supplies type arguments
+  to another one (#1556).
+- `.spb` files of SPB 20 are refused by version: recompile them (#1569).
+- `lower()`, `upper()` and the regex flag `i` follow Unicode 18.0. Building from source needs Rust 1.100 (#1172).
+
+### Language
+
+- **`value in collection` tests membership (#1568).** The result is a `bool`. An array answers by `==` against its
+  elements (an array literal takes its element type from the value), an int range by its bounds without being walked
+  (`status in 200..300`, `day in 1..=31`), a map by its keys, and an object through the new std role
+  `operators.Membership<T>` (`membership(value is T) is bool`), the one operator asked of its right operand; the value
+  has exactly the type `T`. The sets of `collections/set` do `Membership<T>`; a `Set<T>` reference does not and gets a
+  hint to `set.membership(v)`. A string is refused with a pointer to `text.contains(part)`. Both operands are evaluated
+  once, left to right. `in` has the precedence of `==` and does not chain with itself, `==` or `!=`; there is no
+  `not in`, write `!(v in c)`. Elsewhere `in` stays an ordinary name. `redirect`, `session` and `gettext` use it.
+- **Match arrays by structure (#1601).** `case ["run", file, options...]` binds a file and a typed array remainder;
+  without rest the length must match exactly, and one `name...` or `_...` per level may stand at either end or in
+  the middle, taking the contiguous span between fixed prefix and suffix, possibly empty. Arrays and variants nest
+  both ways; length is checked before item reads, the subject runs once, and bindings belong to the guard and body.
+  A false guard continues to the next case. Ignored and unused rests are not materialized; a used rest follows slice
+  semantics and is extracted once. Coverage accounts for lengths and item tests; guarded cases prove no coverage.
+  Only arrays match; multiple rests, computed items, wrong types, duplicate names and unreachable cases are errors.
+  **Compatibility:** direct `case [x, y]` always binds names, regardless of outer variables. To compare values, write
+  `let expected = [x, y]; case expected` or `case _ if xs == [x, y]`; computed-item diagnostics show this migration.
+- **Array subscripts select slices and multiple spans (#1599).** `items[..3]`, `items[1..=4]` and
+  `items[0..2, # - 1..]` return arrays, preserving order, duplicates, overlaps and element types; one scalar index
+  still returns an element. `#` is the last index of the nearest enclosing array subscript, usable in arithmetic;
+  the receiver runs once, selectors and bounds once in written order. Both explicit range bounds run before checking;
+  a miss skips later selectors and `else` supplies the whole result, lazily, with the matching type. Empty slices
+  succeed. Bounds require `int`; negative, reversed and excessive bounds fail without clamping, inclusive ends must
+  name elements, and unrelated failures bypass the fallback. Strings and maps keep their existing operations;
+  unbound `#`, missing inclusive ends and invalid receiver, bound or fallback types are diagnosed.
+- **`$` names the current element in collection `filter` and `map` (#1570).**
+  `values.filter($ > 0).map($ * $)` is the one-binding explicit block form
+  written as one positional expression. Arrays, ranges and `Iterating<T>` keep
+  their evaluation order, eager results and type rules; nested shorthand binds
+  its own `$` inside its argument, while ordinary calls keep the outer binding.
+  Typed maps and `reduce`/`any`/`all`/`find` require explicit blocks. Unbound `$`,
+  named or extra arguments, a second block and invalid predicates are diagnosed.
+  Standalone `_` can no longer name a variable or parameter: use a named binding;
+  wildcard/remainder patterns, `_name`, regex anchors and replacements are unchanged.
+
+- **Postfix operator reductions and collection comparisons (#1571).** `values[+]` folds a flat array or integer
+  range left from its first element into `Maybe<T>`: empty gives none, singleton some(element) without an operator
+  call; `else` supplies an explicit lazy fallback. `+ - * / % & | ^` use ordinary operator roles and require
+  `T op T → T`, so integer `[/]` is rejected. `[<] [<=] [>] [>=]` compare adjacent pairs into `bool`, stop at the
+  first failure and give true for empty/singleton input. The source runs once; ranges are not materialized.
+  Maps require `.keys()`/`.values()`; nested collections, unsupported sources/operators and unstable result types
+  are diagnosed. Indexing and seeded `reduce` keep their existing syntax and behavior.
+- **An action can forward to a field with `uses` (#1586).** `closed() is bool uses origin;` means exactly
+  `closed() is bool { origin.closed(); }`. The full signature stays on the wrapper; the target is the same-named public
+  action of the field's declared type, a role included, and its parameter names, order and types, result and `async`
+  must match exactly, or the declaration shows both signatures. The wrapper's defaults apply and every argument is
+  passed on; only a direct field may follow `uses`. Ordinary and hidden actions, sync and async, may delegate;
+  constructors, `destroy` and successors keep bodies. Lowering receives the ordinary body, so the code is the same as
+  the handwritten forward. `HttpConversation` uses it for `closed`, `close` and HTTP/2 `accepting`. fmt keeps
+  consecutive delegations together.
+- **`[Color...]` lists the cases of an enum (#1602).** Inside an array literal, a payload-free enum spreads every case
+  once, in declaration order: `for [CompletionShell...] -> shell { … }`, `[Color.red, Color..., Color.blue]`,
+  `[Level... if verbose]` (the guard runs once, false leaves a typed empty array). Imported enums spread by their
+  imported or qualified name. An enum with any payload case (`Maybe` too) is an error even under a false guard, and so
+  are other types and the form outside an array literal. Without a guard the IR equals the cases written out; with one,
+  the cases are pushed in the guard's branch, with no array of their own.
+- **A match case may be an interval (#1603).** Over an `int`, a `char` or a `byte`, `case 200..300`, `case 'a'..='z'`,
+  `case ..0`, `case ..=b` and `case 1..` test that the subject lies between constant bounds, at the top or in a payload
+  field (`case Response.status(200..300)`), beside literals and other intervals in one case. Bounds are constants of
+  the subject's exact type: literals in any spelling, named and imported constants, constant expressions such as
+  `byte(127)`; a variable is refused with a pointer to a guard, and there is no conversion between int, char and byte.
+  The subject is evaluated once and compared with the bounds; the range is never built, so a huge interval costs two
+  comparisons. Empty and reversed intervals are errors (`10..10` with "write `10..=10`", `20..10`, `..byte(0)`);
+  overlaps are legal and the first case wins; a case the earlier ones cover in full is unreachable. Intervals and
+  literals together cover the type (`..0`, `0`, `1..`; byte 0 to 255; every char without the surrogates), and a value
+  match with a gap names it: "match over int does not cover 0". A bare `..`, `a..=` and chained ranges are syntax
+  errors; outside a case pattern `1..5` is still a range value, and over a range subject a range case is `==`. Constant
+  int, char and byte patterns such as `case byte(127)` now count toward coverage. `StatusCode.class()` uses intervals.
+- **An array literal spreads arrays (#1600).** `[0, middle..., 9]`, `["build", flags... if release, target]` and, in a
+  variadic action, `[first, values..., last]` add the elements of an array or a variadic binding in their order, one
+  level. Spreads go anywhere in the literal, as often as needed, next to elements and ranges; each source is evaluated
+  once in its place, and a guard covers the whole spread, a skipped source not evaluated. Elements join as they are, so
+  they already have the array's element type: an `@int` into `@float` or `@any` is an error, and so are a scalar (with
+  "Make an array of it first") and a string (with `s.characters()...`). Module constants spread too. The literal is
+  built once, with no intermediate arrays. A map literal still takes no spread.
+- **A match case may be a regex (#1580).** In a `match` over a string, `case m{^/users/(?<id>\d+)$} if id != "0"`
+  tries the subject, evaluated once, with the search of `=~`, in case order; a hit binds the named groups for the guard
+  and the body, and a false guard goes on to the next case with no second search. Compact and block cases, both
+  delimiters and every flag but `g` work; an unnamed group, `g`, a non-string subject and a regex beside other
+  patterns are errors with the text to write. A regex case proves no coverage, even `m/.*/`. It is the guarded case
+  `case _ if subject =~ m/…/ && guard`, with the same IR. Right after `case`, `m/` and `m{` start a regex (`case m / 2`
+  divides). Editors highlight it and show the groups' types; rename reaches the pattern.
+- **A `let` may leave when its value is absent (#1605).** `let price = prices[item] else next;`,
+  `let line = reader.read() else last total;` and `let user = users.find(id) else return Reply.missing;` bind the value
+  of a `Maybe`, or of an index or key read written as the whole value, and take the exit when it is absent. The source
+  is evaluated once, one layer is unwrapped, and the exit is checked and runs as the standalone statement: `next` and
+  `last` on the innermost loop, `return` on the action, its value computed only when taken. It is the `match` with the
+  cases `Maybe.some` and `Maybe.none`, with the same IR. Inside an expression, an argument or a rebind an exit is still
+  a syntax error, now with a message that points at the whole-`let` form.
+- **A match pattern may name a case by its place (#1607).** `case .north`, `case .received(.cash(amount))` and, for a
+  `Maybe<Maybe<int>>`, `case .some(.some(n))`: `.name` is the case of the enum the pattern's position expects, the
+  subject's or a payload field's type after substitution. It is the qualified case, with the same coverage, duplicate
+  and guard rules and the same code; both spellings mix. Nothing else is searched: an unknown name is
+  `Direction has no case "up"; its cases: .north, .south`, a position that expects no enum is an error, and outside a
+  match pattern the shorthand is a syntax error. Editors highlight it, complete the cases after `case .`, and hover and
+  go-to-definition work on case patterns in both spellings.
+- **A refused case pattern declares its names (#1607).** `case Maybe.som(n): n;` reports the unknown case only, not
+  also `Undefined variable "n"`.
+- **`if let` binds the value of a `Maybe` (#1604).** `if let text = ticket.line() { out.writeln(text); }` runs the block
+  when the source holds a value, with the value bound to `text`; `else` takes `none`, and `else if let` chains. The
+  source is evaluated once, exactly one layer is unwrapped (`Maybe<Maybe<int>>` gives a `Maybe<int>`), present `false`,
+  `0` and `""` enter the block, and the name lives in the block only. It is the `match` with the cases `Maybe.some` and
+  `Maybe.none`, with the same IR. A source that is not a `Maybe` is an error; an ordinary `if` over a `Maybe` is still an
+  error, now pointing at `if let`. A statement with a block only: no compact form, no type, no value.
+- **Guarded elements and entries in collection literals (#1569).** `["build", "--release" if release]` has
+  `"--release"` only when `release` holds, and `["Accept": json, "Authorization": token if signed]` has the second
+  entry only when `signed` does. The guard runs first; a skipped part is not evaluated at all, neither key nor value nor
+  the bounds of a range. The type comes from every part, so an all-skipped literal is still a typed empty array or map.
+  Regex groups of a guard are names in its part. Repeated constant keys stay an error; computed keys that repeat fail
+  only when both entries are kept. A conditional value before a guard goes in parentheses.
+- **Regexes are part of the language (#1546).** `line =~ m/^(?<key>\w+)=(?<value>.*)$/` matches, `!~` asks for the
+  opposite, `text =~ s/\s+/ /g` gives a new string, `for text =~ m/\d+/g -> found { … }` walks over the matches and
+  `qr/…/` is a `Regex`. The command is always written; braces may replace the slashes (`m{^/usr/}`); the flags are `i`,
+  `m`, `s`, `x`, `a` and `g`. The type follows from the pattern: without groups a match is a `bool`, one group `(…)`
+  gives its text as `Maybe<string>`, and named groups are variables wherever the match is certain: in the branch of an
+  `if`, to the right of `&&`, after `confirm … else throw`, in `return x if …` and in the body of a guarded `case`. A
+  group that a match can lack is a `Maybe<string>`.
+- **A wrong regex is a compile error that shows what to write instead (#1546)**, made from the program's own pattern:
+  `(?i)` becomes the flag, `\1` in a replacement becomes `$1`, a group in a condition becomes `(?:…)` or a named one. The
+  same for habits of other languages: `=~ /…/`, `==` with a regex, `split(/,/)`.
+- **An expression means the same in a `...string` tail as in a variable (#1553).**
+  `out.writeln("sum ", (1..11).reduce(0) -> a, b { a + b; })` prints `sum 55`; it was refused with
+  `Reduce initial value must be string, got int`. The same holds for `find … else 0`, `loop { last 5; }`,
+  `Maybe.some(1) else 0` and `try? … else 9`, also inside branches. The tail converts the finished value, and
+  `string` is only a hint for an expression that does not say its type (`Maybe.none else "empty"`).
+- **An `any` target does not type the computation behind it (#1555).** A `reduce` under a parameter, `let`, field,
+  result or element of type `any` takes its accumulator from the initial value, so `let x is any = xs.reduce(0) ->
+  a, b { a + b; };` is accepted. **Breaking:** a block that changed the type of such an accumulator
+  (`reduce(0) -> a, b { "x"; }`) is an error, and an overload called with the accumulator is chosen by its own type;
+  for an accumulator of type `any`, start from a value of type `any`.
+- **A tail `...T` converts like `...string` when the target makes `T` a `string` (#1556):** `let names is
+  Bag<string> = Bag("a", 1);`. Without a target the arguments stay exact equations. **Breaking:** a constructor that
+  refuses a call no longer supplies type arguments to another constructor.
+- **Shorthand named arguments (#1567).** `Article(:id, :title, published: true)` is
+  `Article(id: id, title: title, published: true)`: `:name` passes the local, parameter or field of that name, the
+  call-site twin of the shorthand constructor `Article(:id, :title, :published);`. It works wherever the long form
+  does, for constructors and actions, and mixes with long named arguments; a missing name is an ordinary
+  `Undefined variable` error. Renaming the local in the editor writes the label out: `Article(:id, title: heading)`.
+- **A `for` takes a guard (#1576).** `for users -> user if user.active() { user.notify(); }` runs the body only for
+  the elements the guard admits; it is `for users -> user { if user.active() { … } }`, so the guard is a `bool` that
+  runs once per element before the body, and `last` stops before the next one. The named groups of a regex the guard
+  matches are variables of the body: `for lines -> line if line =~ m/^(?<key>\w+)=(?<value>.*)$/ { … }`. Arrays,
+  ranges, `keys()`, `characters()`, `Iterating`, `Batching` and `for await` all take one.
+- **Word lists (#1566).** `qw/GET POST PUT/` is `["GET", "POST", "PUT"]`, and `qw{…}` is the same with braces, which
+  suit words with slashes and lists over several lines. The compiler splits the words on whitespace; the value is an
+  ordinary `@string`, empty for `qw//`. Punctuation belongs to the words, so `qw/GET, POST/` holds `"GET,"`; the linter
+  warns about such commas and quotes (`word-list-comma`, `word-list-quotes`). **Breaking:** `qw/` and `qw{` always
+  start a list, as `qr/` does; a name `qw` divides with a space, `qw / 2`.
+
+### Standard library
+
+- **A regex takes its ways in their order, as Perl does (#1546).** `Regex("a|ab")` finds `a` in `ab`; write the longer
+  alternative first to prefer it. **Breaking:** it was the longest one. An entire match still tries every way.
+- Regexes have lazy quantifiers (`*?`, `+?`, `??`, `{m,n}?`) and the word boundaries `\b` and `\B` (#1546).
+- In a regex a backslash before any ASCII punctuation is that character (`\/`, `\"`, `\#`), as in Perl (#1546).
+- Regexes are 10 to 700 times faster: a walk over 40,000 pairs of one text takes 27 ms instead of 0.8 s, `replaced` over
+  40,000 gaps 1 ms instead of 0.76 s, 40,000 checks of short texts 4 ms instead of 53. A text may have any length (the
+  limit was 1,048,576 characters). No pattern can hang a program, as before (#1546).
+- **Sliding windows: `Windowed(origin:, size:)` in `collections/views` (#1574).** For `[1, 2, 3, 4, 5]` and size 3 it
+  walks `[1, 2, 3]`, `[2, 3, 4]`, `[3, 4, 5]`: only whole windows, one item apart, from any `Iterating`. A size below
+  one is an `InvalidArgument`. The first window reads only `size` items, and a step shares the window with the one
+  before, so windows of 1,000 over 100,000 numbers take 70 ms.
+- **The item with the least or greatest key: `ExtremesBy(origin:, key:)` in `math/aggregate` (#1583).**
+  `ExtremesBy(origin: ["plum", "fig", "pear"], key: …length…)` gives `"fig"` as `minimum()` and `"plum"` as
+  `maximum()`: the item itself, which need not be comparable, and the first of equal keys. Each call walks the source
+  once and computes every key once; an empty source is an `EmptySequence`. Over 100,000 items it takes 10 ms against
+  50 ms for `SortedBy(…).first()` and `.last()`.
+- **Text cut at one separator: `SplitFirst` and `SplitLast` in the new `strings/split` (#1589).**
+  `SplitFirst(origin: "name=John=Doe", separator: "=")` gives `left()` `"name"` and `right()` `Maybe.some("John=Doe")`;
+  `SplitLast(origin: "archive.tar.gz", separator: ".")` gives `"archive.tar"` and `"gz"`. Without the separator `right()`
+  is none, with one at the end it is a present `""`. Nothing else is trimmed or changed, and an empty separator is an
+  `InvalidArgument`. `http/target` and `http/cookie` read their `?` and `=` with it.
+- **Both sides of a split: `SplitWhile(origin:, condition:)` in `collections/views` (#1587).** For `[1, 2, 3, 10, 2]`
+  and `n < 5`, `prefix()` is `[1, 2, 3]` and `remainder()` walks `10, 2`: from the first item that fails, later items
+  unchecked. One search serves both, k + 1 condition calls for k accepted items (`TakenWhile` and `DroppedWhile` together
+  take 2k + 2), and it never reads past the failing item, so the rest may be endless.
+- **Runs of adjacent equal items: `GroupedRuns(origin:)` and `GroupedRunsBy(origin:, key:)` in `collections/views`
+  (#1590).** `GroupedRuns(origin: [200, 200, 500, 200])` walks `[200, 200]`, `[500]`, `[200]`; `GroupedRunsBy` groups
+  adjacent items with equal keys and keeps every item, equal keys or not. Each item is read and keyed once per walk, an
+  early stop reads one item past the last run, and a walk keeps only its current run, so endless input with finite runs
+  works.
+
+- `lower()`, `upper()` and the regex flag `i` follow Unicode 18.0 (it was 17.0). Of the letters that existed before, only
+  `ɷ`, `ɼ`, `ꭋ` and `ꭌ` change: they got capitals. `trim()` removes the same characters, and character properties,
+  `\p{…}` and display widths stay at 17.0 (#1172).
+
+### Tools
+
+- The language server offers the replacement shown by an error as a quick fix (#1546).
+- The diagnostics of `okkama-wasm` carry that replacement as `fix` (`span`, `range`, `text`), so the playground can
+  apply it with one click (#1563).
+- Completion after `.` in a nested payload pattern offers the cases of the field's enum: `case .received(.`,
+  `case .moved(.north, .`, and for a `Maybe<Maybe<T>>` subject `case .some(.some(.`, after generic substitution (#1611).
+
+### Fixed
+
+- `Regex.all`, `parts`, `replaced` and `RegexMatches` find `^` once, at the beginning of the text, and not again after
+  every match (#1560).
+- A walk over the matches of a long text that is not ASCII (`for text =~ m/…/g`, `RegexMatches`, `Regex.all`, `parts`)
+  takes time linear in the text. It was quadratic: 8,000 matches in a Russian text took 180 ms and take 2.5 (#1564).
+- `rat(n, d)` takes a `byte` computed in place: `rat(loop { last byte(2); }, 3)` (#1554).
+- `parts()` and `normalized()` of a path in the root whose name is `..` and a line break keep the two dots (#1557).
+
+### Runtime and tools
+
+- SPB 21: the instruction `mbuilder.insert` puts an entry of a map literal with guards and refuses a key it already has
+  (#1569). Files of SPB 20 are refused by version; recompile them.
+- The releases are built with Rust 1.100.1 (LLVM 23). A build from source needs Rust 1.100; extensions still need only
+  1.97 (#1172).
+- A conversion between `int` and `rat` takes 4 ns less, so programs with `rat` run 4 to 8% faster (#1172).
+- Regexes read their matches two to three times faster: a walk by `g` takes 290 ns a match instead of 600, a match with
+  one group 130 instead of 220. With named groups a walk is faster than Perl's, with numbered ones 1.8 times slower
+  (it was 4 times, #1561).
+- A collection under a very deep recursion (hundreds of thousands of calls) no longer costs several times more at some
+  frame sizes: a program a million calls deep takes 180 ms instead of 330 (#1537).
+- `bench/micro/run.py --stacks 0,1360,2720` runs each cell at several stack depths (`SPARROW_CORE_STACK_SHIFT`) and marks
+  a cell that depends on them, so a lucky or unlucky depth no longer looks like a change of the code (#1549).
+- fancy-regex and five crates under it are no longer in the binaries: only the path functions used them, and they now
+  work without regular expressions (#1170).
+- Packages for Linux arm64: `.deb`, `.rpm` and `.tar.gz` named `linux-aarch64` (glibc 2.17+). The CLI image
+  `ghcr.io/okkama-lang/okkama` has `linux/arm64` next to `linux/amd64`, so containers on Apple silicon run Okkama
+  natively: a start takes milliseconds, not the 0.15 s of emulation (#1558).
+
 ## [0.10.0] — 2026-12-17
 
 The second stable line. It brings what the development line 0.9 added to 0.8: short programs run up to five times
@@ -11311,7 +11560,12 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/Okkama-lang/okkama/compare/v0.10.0...v0.12.0
+[0.10.0]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...v0.10.0
+[0.8.3]: https://github.com/Okkama-lang/okkama/compare/v0.8.2...v0.8.3
+[0.8.2]: https://github.com/Okkama-lang/okkama/compare/v0.8.1...v0.8.2
+[0.8.1]: https://github.com/Okkama-lang/okkama/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Okkama-lang/okkama/compare/v0.7.10...v0.8.0
 [0.7.10]: https://github.com/Okkama-lang/okkama/compare/v0.7.9...v0.7.10
 [0.7.9]: https://github.com/Okkama-lang/okkama/compare/v0.7.8...v0.7.9

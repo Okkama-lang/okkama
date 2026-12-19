@@ -37,6 +37,13 @@ pub enum Found {
     EndOfInput,
 }
 
+/// The text to put at `span` so that the error goes away (#1546): the message shows it, an editor applies it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fix {
+    pub span: Span,
+    pub text: String,
+}
+
 /// One error. The front end does not emit warnings yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Diagnostic {
@@ -45,6 +52,7 @@ pub struct Diagnostic {
     pub span: Span,
     /// The offending token (syntax errors only).
     pub found: Option<Found>,
+    pub fix: Option<Fix>,
 }
 
 impl Diagnostic {
@@ -54,6 +62,7 @@ impl Diagnostic {
             message: message.into(),
             span,
             found: None,
+            fix: None,
         }
     }
 
@@ -65,6 +74,7 @@ impl Diagnostic {
             message: message.into(),
             span,
             found: None,
+            fix: None,
         }
     }
 
@@ -74,7 +84,14 @@ impl Diagnostic {
             message: message.into(),
             span,
             found: Some(found),
+            fix: None,
         }
+    }
+
+    /// The same error with its remedy.
+    pub fn fixed_by(mut self, fix: Option<Fix>) -> Self {
+        self.fix = fix;
+        self
     }
 
     /// The one-line header, e.g.
@@ -200,6 +217,22 @@ fn visible(line: &str) -> String {
     line.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
+}
+
+/// Levenshtein distance by characters.
+pub(crate) fn edit_distance(left: &str, right: &str) -> usize {
+    let right: Vec<char> = right.chars().collect();
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+    for (i, l) in left.chars().enumerate() {
+        let mut previous = row[0];
+        row[0] = i + 1;
+        for (j, r) in right.iter().enumerate() {
+            let substitute = previous + usize::from(l != *r);
+            previous = row[j + 1];
+            row[j + 1] = substitute.min(row[j] + 1).min(previous + 1);
+        }
+    }
+    row[right.len()]
 }
 
 #[cfg(test)]

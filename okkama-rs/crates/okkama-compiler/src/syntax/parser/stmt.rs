@@ -4,9 +4,9 @@ use super::{PResult, Parser};
 use crate::source::Span;
 use crate::syntax::ast::{
     Block, CatchClause, ConfirmFallback, ElseBranch, Expr, ExprKind, ForBinding, IfStmt,
-    MatchBody, MatchCase, Stmt, StmtKind, TryBody,
+    MatchBody, MatchCase, Name, Stmt, StmtKind, TryBody,
 };
-use crate::syntax::token::TokenKind;
+use crate::syntax::token::{TokenKind, TokenValue};
 
 impl Parser<'_> {
     /// `block = "{" statement* "}"`
@@ -309,7 +309,17 @@ impl Parser<'_> {
             None
         };
         self.consume(TokenKind::Equal, "Expect \"=\" after variable name.")?;
-        let value = self.expression()?;
+        // The initializer's own top level is one level down, in `expression_with_fallback`.
+        let enclosing = self.let_exit.replace(self.depth + 1);
+        let value = self.expression();
+        self.let_exit = enclosing;
+        let value = value?;
+        let exit = if self.check(TokenKind::Else) && self.exit_at(1) {
+            self.advance();
+            Some(Box::new(self.let_exit_statement()?))
+        } else {
+            None
+        };
         if self.check(TokenKind::If) {
             // Unlike an assignment (#1535), the name would have no value when the condition is false.
             return Err(self.error_here(
@@ -317,7 +327,23 @@ impl Parser<'_> {
             ));
         }
         self.consume(TokenKind::Semicolon, "Expect \";\" after let declaration.")?;
-        Ok(StmtKind::Let { name, ty, value, once })
+        Ok(StmtKind::Let { name, ty, value, once, exit })
+    }
+
+    /// After `let x = source else` (#1605): `return [value]`, `next` or `last [value]`, the statement that runs
+    /// when the source has no value.
+    fn let_exit_statement(&mut self) -> PResult<Stmt> {
+        let keyword = self.advance();
+        let value = |parser: &mut Self| -> PResult<Option<Expr>> {
+            if parser.check(TokenKind::Semicolon) || parser.check(TokenKind::If) { Ok(None) } else { parser.expression().map(Some) }
+        };
+        let kind = match keyword.kind {
+            TokenKind::Next => StmtKind::Next { condition: None },
+            TokenKind::Last => StmtKind::Last { value: value(self)?, condition: None },
+            _ => StmtKind::Return { value: value(self)?, condition: None },
+        };
+        let end = self.previous().span;
+        Ok(Stmt { kind, span: keyword.span.to(end) })
     }
 
     /// After `try`: `block catch_clause+`. Shared by the statement and the
@@ -438,12 +464,16 @@ impl Parser<'_> {
     /// expression it is.
     fn if_statement_or_compact(&mut self, start: Span) -> PResult<Result<IfStmt, Expr>> {
         self.nested(|parser| {
+            let binding = parser.if_binding()?;
             let condition = parser.expression()?;
             parser.expect_if_body()?;
             if parser.check(TokenKind::Colon) {
+                if binding.is_some() {
+                    return Err(parser.error_here("`if let` takes a block: `if let name = value { … }`."));
+                }
                 return parser.compact_if(start, condition).map(Err);
             }
-            parser.finish_if_statement(start, condition).map(Ok)
+            parser.finish_if_statement(start, binding, condition).map(Ok)
         })
     }
 
@@ -451,12 +481,26 @@ impl Parser<'_> {
     /// chains recurse, so each link counts against the nesting limit.
     fn if_statement(&mut self, start: Span) -> PResult<IfStmt> {
         self.nested(|parser| {
+            let binding = parser.if_binding()?;
             let condition = parser.expression()?;
-            parser.finish_if_statement(start, condition)
+            parser.finish_if_statement(start, binding, condition)
         })
     }
 
-    fn finish_if_statement(&mut self, start: Span, condition: Expr) -> PResult<IfStmt> {
+    /// `let name =` after `if` (#1604): the conditional binding of a `Maybe`.
+    fn if_binding(&mut self) -> PResult<Option<Name>> {
+        if !self.eat(TokenKind::Let) {
+            return Ok(None);
+        }
+        let name = self.consume_binding_name("Expect a name after \"if let\".")?;
+        if self.check(TokenKind::Is) {
+            return Err(self.error_here("`if let` takes no type: the name gets the type of the Maybe's value."));
+        }
+        self.consume(TokenKind::Equal, "Expect \"=\" after the name of `if let`.")?;
+        Ok(Some(name))
+    }
+
+    fn finish_if_statement(&mut self, start: Span, binding: Option<Name>, condition: Expr) -> PResult<IfStmt> {
         let then_block = self.block()?;
         let mut else_branch = None;
         if self.eat(TokenKind::Else) {
@@ -473,7 +517,26 @@ impl Parser<'_> {
             Some(ElseBranch::Block(block)) => block.span,
             Some(ElseBranch::If(nested)) => nested.span,
         };
-        Ok(IfStmt { condition, then_block, else_branch, span: start.to(end) })
+        Ok(IfStmt { binding, condition, then_block, else_branch, span: start.to(end) })
+    }
+
+    /// One pattern of a `match` case: `.name` there is a case shorthand (#1607).
+    fn case_pattern(&mut self) -> PResult<Expr> {
+        // #1580: `case m/…/` is the whole pattern of its case, before its guard and body.
+        if self.check(TokenKind::Regex) {
+            let token = self.advance();
+            let Some(TokenValue::Regex(literal)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
+            if !matches!(self.peek_kind(), TokenKind::If | TokenKind::Colon | TokenKind::LeftBrace) {
+                return Err(self.error_here(
+                    "A regex case is the whole pattern of its case: `case m/…/ { … }`, with an optional guard `if …`. For another pattern, write another case.",
+                ));
+            }
+            return Ok(Expr { span: token.span, kind: ExprKind::Regex(literal) });
+        }
+        let enclosing = std::mem::replace(&mut self.case_patterns, true);
+        let pattern = self.expression();
+        self.case_patterns = enclosing;
+        pattern
     }
 
     /// After `match`: `expr "{" ("case" patterns ("if" expr)? body | "else" body)* "}"`, where a body is a block
@@ -508,9 +571,9 @@ impl Parser<'_> {
                 if else_block.is_some() {
                     return Err(self.error_at(&keyword, "Match else branch must come after every case."));
                 }
-                let mut patterns = vec![self.expression()?];
+                let mut patterns = vec![self.case_pattern()?];
                 while self.eat(TokenKind::Comma) {
-                    patterns.push(self.expression()?);
+                    patterns.push(self.case_pattern()?);
                 }
                 // A guard (#1242): the case runs only when it holds.
                 let guard = if self.eat(TokenKind::If) { Some(self.expression()?) } else { None };
@@ -574,7 +637,7 @@ impl Parser<'_> {
         }, true))
     }
 
-    /// `for source "->" binding ("," binding)* block`.
+    /// `for source "->" binding ("," binding)* ("if" expr)? block`.
     ///
     /// A top-level arrow in the source always belongs to the `for` itself,
     /// so a functional call there is not completed and a functional source
@@ -600,11 +663,18 @@ impl Parser<'_> {
         while self.eat(TokenKind::Comma) {
             bindings.push(self.for_binding()?);
         }
+        // #1576: a guard after the bindings, read like the condition of an `if`.
+        let guard = if self.eat(TokenKind::If) {
+            Some(self.expression()?)
+        } else {
+            None
+        };
         let body = self.block()?;
         Ok(StmtKind::For {
             is_async,
             source,
             bindings,
+            guard,
             body,
         })
     }

@@ -9,7 +9,7 @@ use crate::ops::{AnyBox, MapValue};
 fn runtime() -> Runtime {
     heap::INERT_OVERRIDE.with(|inert| inert.set(Some(true)));
     let program = okkama_sparrow::assemble(
-        "sparrow 20\nmodule \"inert\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\n\
+        "sparrow 21\nmodule \"inert\" \"1.0.0\"\ntype t0 int\ntype t1 object obj0\n\
          object obj0 \"Vault\" {\n field \"n\" t0\n destroy f1\n}\n\
          function f0 \"main\" {\n registers [t0]\n params []\n result t0\n 0: const r0, int 0\n 1: ret r0\n}\n\
          function f1 \"Vault.destroy\" {\n registers [t1]\n params [r0]\n result void\n 0: ret _\n}\n\

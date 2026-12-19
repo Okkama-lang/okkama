@@ -803,3 +803,115 @@ main() is int {
 "
     );
 }
+
+/// A regex is copied as written (#1546); only the space around its operator is the formatter's.
+#[test]
+fn a_regex_is_copied_as_written() {
+    let text = fmt("module a;\nmain() is int {\n    let re=qr/a  b/i;\n    if x=~m/(?<k>a) {2}/&&y!~m{^/} { k; }\n    let t = x=~s/ +/ /g=~s{a} {b};\n    0;\n}\n");
+    let expected = "module a;\n\nmain() is int {\n    let re = qr/a  b/i;\n    if x =~ m/(?<k>a) {2}/ && y !~ m{^/} {\n        k;\n    }\n    let t = x =~ s/ +/ /g =~ s{a} {b};\n    0;\n}\n";
+    assert_eq!(text, expected);
+    let spread = "module a;\n\nmain() is int {\n    let found = x =~ m{\n        (\\d+)  # digits\n    }x;\n    0;\n}\n";
+    assert_eq!(fmt(spread), spread);
+}
+
+#[test]
+fn a_shorthand_argument_keeps_its_form() {
+    // #1567: `:name` stays short and `name: name` stays long; fmt rewrites neither.
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let a = Article(:id, title: title, :published);\n    let b = Mailer().send(\n        :recipient,\n        body: rendered,\n    );\n    0;\n}\n";
+    assert_eq!(fmt(text), text);
+}
+
+#[test]
+fn a_word_list_keeps_its_delimiters_and_lines() {
+    // #1566: fmt keeps the delimiter the author chose and the lines of a long list.
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let methods = qw/GET POST/;\n    let routes = qw{/login   /logout};\n    let months = qw{\n        January February\n        March\n    };\n    let nothing = qw//;\n    0;\n}\n";
+    assert_eq!(fmt(text), text);
+}
+
+#[test]
+fn guarded_elements_and_entries_keep_their_guards() {
+    // #1569: fmt prints `value if guard` and breaks a long literal one part per line.
+    let text = "module app v1.0.0;\n\nmain() is int {\n    let args = [\"build\", \"--release\" if release, 1..=3 if wide];\n    let headers = [\"Accept\": json, \"Authorization\": token if signed];\n    let picked = [(if verbose: \"--verbose\" else: \"--quiet\") if logging];\n    let long = [\n        \"build\",\n        \"--release\" if release_requested_by_the_user,\n        \"--verbose\" if verbose_output_requested_by_the_user\n    ];\n    0;\n}\n";
+    assert_eq!(fmt(text), text);
+}
+
+// #1586.
+#[test]
+fn uses_delegation_round_trip() {
+    let formatted = fmt("module app v1.0.0; object W { closed() is bool uses origin; async close() is void uses lease; uses() is int { 1; } }");
+    assert!(formatted.contains("closed() is bool uses origin;"));
+    assert!(formatted.contains("async close() is void uses lease;"));
+    assert_eq!(fmt(&formatted), formatted);
+}
+
+// #1586: consecutive delegations stay together like fields; a body opens a new group.
+#[test]
+fn consecutive_delegations_stay_together() {
+    let formatted = fmt("module app v1.0.0; object W { has origin is O; has lease is L; W(:origin, :lease); closed() is bool uses origin; close() is void uses lease; open() is bool { true; } accepting() is bool uses origin; }");
+    assert!(formatted.contains("    closed() is bool uses origin;\n    close() is void uses lease;\n\n    open() is bool {"));
+    assert!(formatted.contains("    }\n\n    accepting() is bool uses origin;"));
+    assert_eq!(fmt(&formatted), formatted);
+}
+
+// #1586: comments and multiline input keep all source tokens through both rounds.
+#[test]
+fn uses_delegation_comments_round_trip() {
+    let text = "module app; object W { f(x is int = 1) is int /* result */ uses /* receiver */ origin /* end */; async g() is void\nuses lease; }";
+    let formatted = fmt(text);
+    assert!(formatted.contains("/* result */"));
+    assert!(formatted.contains("/* receiver */"));
+    assert!(formatted.contains("/* end */"));
+}
+
+// #1571.
+#[test]
+fn reduce_postfix_round_trip() {
+    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
+        let text = format!("module app v1.0.0; main() is int {{ let x=order.values()[{op}]; 0; }}");
+        assert!(fmt(&text).contains(&format!("order.values()[{op}]")));
+    }
+    let text = fmt("module app v1.0.0; main() is int { let x=xs[+] else 0; let y=xs[-1] else 0; let z=!xs[<]; 0; }");
+    assert!(text.contains("xs[+] else 0"));
+    assert!(text.contains("xs[-1] else 0"));
+    assert!(text.contains("!xs[<]"));
+}
+
+// #1570: dollar placeholders and regex dollars retain their spelling.
+#[test]
+fn element_shorthand_round_trip() {
+    let text = fmt(r#"module app v1.0.0; main() is int { let xs = ["a.txt"].filter($ =~ m/\.txt$/).map($ =~ s/(a)/$1/); xs.size(); }"#);
+    assert!(text.contains("filter($ =~ m/\\.txt$/)"));
+    assert!(text.contains("map($ =~ s/(a)/$1/)"));
+    assert!(fmt("module app v1.0.0; main() is int { [1].map($ * $).size(); }").contains("map($ * $)"));
+}
+
+#[test]
+fn array_selection_round_trip() {
+    // #1599: open bounds, commas and receiver-relative arithmetic survive formatting.
+    for expr in ["xs[..]", "xs[..3]", "xs[..=2]", "xs[2..]", "xs[2..=3]", "xs[# - 2..]", "xs[0, #]", "xs[f(1, 2), g(3, 4)..h(5, 6)]", "m[#][#]", "xs[indices[#]]", "xs[0..2, # - 1..] else []"] {
+        let text = format!("module app v1.0.0; main() is int {{ let a = {expr}; 0; }}");
+        let formatted = fmt(&text);
+        assert!(formatted.contains(expr), "{formatted}");
+        assert_eq!(fmt(&formatted), formatted);
+    }
+}
+
+#[test]
+fn array_patterns_round_trip() {
+    fmt(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../t/op/array-patterns.ok")));
+    // #1601: formatting preserves rest positions and nested composition.
+    let text = fmt("module app v1.0.0; object A { A(); f(xs is @int) is int { match xs { case []: 0; case [first, middle..., last_item] if first > 0: middle.size(); case [head..., 0]: head.size(); case [_, _...]: 1; } } }");
+    assert!(text.contains("[first, middle..., last_item]"));
+    assert!(text.contains("[head..., 0]"));
+    assert!(text.contains("[_, _...]"));
+}
+
+
+/// #1568: grouping around membership survives formatting and reparsing.
+#[test]
+fn membership_round_trip() {
+    let formatted = fmt("module app; main() is int { let x=a   in   b; let y=!(a in b); let z=(a in b)==c; 0; }");
+    for line in ["let x = a in b;", "let y = !(a in b);", "let z = (a in b) == c;"] {
+        assert!(formatted.contains(line), "{formatted}");
+    }
+}

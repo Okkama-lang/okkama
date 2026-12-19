@@ -1,0 +1,17 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let line = "age=42, size=7";
+    let digit is bool = line =~ m/\d/;
+    let lacks is bool = line !~ m/x/;
+    out.writeln(digit, " ", lacks);
+    let age is Maybe<string> = line =~ m/age=(\d+)/;
+    out.writeln(age else "none", " ", line =~ m/name=(\w+)/ else "none");
+    for line =~ m/(\w+)=(\d+)/g -> pair {
+        out.writeln(pair.capture(1).text(), " ", pair.capture(2).text());
+    }
+    0;
+}

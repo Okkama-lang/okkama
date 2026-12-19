@@ -20,15 +20,26 @@ fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// `.ok` files below `dir`, relative to it.
+/// `.ok` files below `dir`, relative to it. Examples that the other tests run meanwhile (11-closing, 23-rewrite)
+/// make and remove temporary directories beside themselves, so an entry that is gone by the time it is read is
+/// skipped (#1612); any other error fails.
 fn ok_files(dir: &Path, prefix: &Path, out: &mut Vec<(String, String)>) {
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+    let gone = |error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound;
+    let entries = match std::fs::read_dir(dir) {
+        Err(error) if gone(&error) => return,
+        entries => entries.unwrap_or_else(|error| panic!("{}: {error}", dir.display())),
+    };
+    for entry in entries.flatten() {
         let path = entry.path();
         let name = prefix.join(entry.file_name());
         if path.is_dir() {
             ok_files(&path, &name, out);
         } else if path.extension().is_some_and(|extension| extension == "ok") {
-            out.push((name.display().to_string(), std::fs::read_to_string(&path).unwrap()));
+            match std::fs::read_to_string(&path) {
+                Ok(text) => out.push((name.display().to_string(), text)),
+                Err(error) if gone(&error) => {}
+                Err(error) => panic!("{}: {error}", path.display()),
+            }
         }
     }
 }

@@ -2169,6 +2169,24 @@ fn execute(runtime: &mut Runtime, function: usize, instruction: &I, operands: &O
             }
             Ok(builder)
         }
+        I::MapBuilderInsert { builder: register, key, value: item, entry, .. } => {
+            let (key_kind, key_type) = map_key(runtime, function, *register);
+            let (builder, key, item) = (value(register), value(key), value(item));
+            let k = runtime.checked_key(key, key_kind, key_type)?;
+            let map = runtime.heap.payload_mut::<MapValue>(builder).expect("map builder");
+            let charged = (!map.entries.is_persistent()).then(|| MAP_ENTRY_BYTES + k.owned_bytes());
+            // A literal names each key once (#954), also with guards (#1569).
+            let fresh = map.entries.upsert(k, (key, item));
+            if fresh && let Some(bytes) = charged {
+                map.owned.set(map.owned.get().map(|owned| owned + bytes));
+                runtime.heap.charge_external(bytes);
+            }
+            if !fresh {
+                let (key_kind, key_type) = map_key(runtime, function, *register);
+                return Err(duplicate_literal_key(runtime, key, key_kind, key_type, *entry as usize));
+            }
+            Ok(builder)
+        }
         I::WorkerBind { action, entry, fields, .. } => {
             let fields = fields.iter().map(|r| (value(r), kinds[r.0 as usize].repr())).collect();
             Ok(crate::worker::bind(runtime, value(action), value(entry), fields))
@@ -2426,54 +2444,77 @@ pub extern "C" fn rt_int_text(ctx: *mut Ctx, word: Word) -> Word {
     exec_outcome(runtime, ctx, frame, outcome, |_| Repr::Ref)
 }
 
-fn convert(runtime: &mut Runtime, function: usize, source: okkama_sparrow::Register, dst: okkama_sparrow::Register, word: Word) -> Outcome {
-    let from = runtime.ty(function, source).cloned();
-    let to = runtime.ty(function, dst).cloned();
-    convert_scalar(runtime, from, to, word)
+/// The types `cvt` knows. A copy of `Type` itself costs a call: it may own a function's parameters (#1172).
+#[derive(Clone, Copy)]
+enum Scalar {
+    Int,
+    Bool,
+    Byte,
+    Float,
+    Rat,
+    Char,
+    Str,
+}
+
+impl Scalar {
+    fn of(ty: Option<&Type>) -> Option<Self> {
+        Some(match ty? {
+            Type::Int => Self::Int,
+            Type::Bool => Self::Bool,
+            Type::Byte => Self::Byte,
+            Type::Float => Self::Float,
+            Type::Rat => Self::Rat,
+            Type::Char => Self::Char,
+            Type::Str => Self::Str,
+            _ => return None,
+        })
+    }
 }
 
 /// `cvt` between scalar types.
-pub(crate) fn convert_scalar(runtime: &mut Runtime, from: Option<Type>, to: Option<Type>, word: Word) -> Outcome {
+fn convert(runtime: &mut Runtime, function: usize, source: okkama_sparrow::Register, dst: okkama_sparrow::Register, word: Word) -> Outcome {
+    let from = Scalar::of(runtime.ty(function, source));
+    let to = Scalar::of(runtime.ty(function, dst));
     match (from, to) {
-        (Some(Type::Int), Some(Type::Str)) => int_text(runtime, word),
-        (Some(Type::Bool), Some(Type::Str)) => Ok(runtime.text_new(if word != 0 { "true" } else { "false" })),
-        (Some(Type::Byte), Some(Type::Str)) => Ok(runtime.text_new(&word.to_string())),
-        (Some(Type::Float), Some(Type::Str)) => Ok(runtime.text_new(&crate::scalar::float_text(f64::from_bits(word)))),
-        (Some(Type::Rat), Some(Type::Str)) => {
+        (Some(Scalar::Int), Some(Scalar::Str)) => int_text(runtime, word),
+        (Some(Scalar::Bool), Some(Scalar::Str)) => Ok(runtime.text_new(if word != 0 { "true" } else { "false" })),
+        (Some(Scalar::Byte), Some(Scalar::Str)) => Ok(runtime.text_new(&word.to_string())),
+        (Some(Scalar::Float), Some(Scalar::Str)) => Ok(runtime.text_new(&crate::scalar::float_text(f64::from_bits(word)))),
+        (Some(Scalar::Rat), Some(Scalar::Str)) => {
             let text = runtime.rational(word).to_string();
             Ok(runtime.text_new(&text))
         }
-        (Some(Type::Int), Some(Type::Rat)) => {
+        (Some(Scalar::Int), Some(Scalar::Rat)) => {
             let n = runtime.int_value(word);
             Ok(runtime.rational_new(Rat::from_int(&n)))
         }
-        (Some(Type::Byte), Some(Type::Rat)) => Ok(runtime.rational_new(Rat::from_int(&IntValue::from_i64(word as i64)))),
-        (Some(Type::Float), Some(Type::Rat)) => Ok(runtime.rational_new(Rat::from_float(f64::from_bits(word)))),
-        (Some(Type::Rat), Some(Type::Int)) => {
+        (Some(Scalar::Byte), Some(Scalar::Rat)) => Ok(runtime.rational_new(Rat::from_int(&IntValue::from_i64(word as i64)))),
+        (Some(Scalar::Float), Some(Scalar::Rat)) => Ok(runtime.rational_new(Rat::from_float(f64::from_bits(word)))),
+        (Some(Scalar::Rat), Some(Scalar::Int)) => {
             let n = runtime.rational(word).to_int();
             Ok(match n.to_i64() {
                 Some(small) => runtime.heap.int(small),
                 None => integer_word(runtime, n.as_big().as_bigint().clone()),
             })
         }
-        (Some(Type::Rat), Some(Type::Float)) => runtime.rational(word).to_float().map(f64::to_bits),
-        (Some(Type::Byte), Some(Type::Int)) => Ok(runtime.heap.int(word as i64)),
+        (Some(Scalar::Rat), Some(Scalar::Float)) => runtime.rational(word).to_float().map(f64::to_bits),
+        (Some(Scalar::Byte), Some(Scalar::Int)) => Ok(runtime.heap.int(word as i64)),
         // `char` ↔ text and code point (#231).
-        (Some(Type::Char), Some(Type::Int)) => Ok(runtime.heap.int(word as i64)),
-        (Some(Type::Char), Some(Type::Str)) => {
+        (Some(Scalar::Char), Some(Scalar::Int)) => Ok(runtime.heap.int(word as i64)),
+        (Some(Scalar::Char), Some(Scalar::Str)) => {
             let text = char::from_u32(word as u32).map(String::from).unwrap_or_default();
             Ok(runtime.text_new(&text))
         }
-        (Some(Type::Int), Some(Type::Char)) => {
+        (Some(Scalar::Int), Some(Scalar::Char)) => {
             let code = runtime.int_value(word);
             Ok(u64::from(u32::from(okkama_runtime_core::strings::character(&code)?)))
         }
-        (Some(Type::Int), Some(Type::Float)) => {
+        (Some(Scalar::Int), Some(Scalar::Float)) => {
             let n = runtime.big_value(word).to_f64().unwrap_or(f64::INFINITY);
             finite(n)
         }
-        (Some(Type::Byte), Some(Type::Float)) => finite(word as f64),
-        (Some(Type::Float), Some(Type::Int)) => {
+        (Some(Scalar::Byte), Some(Scalar::Float)) => finite(word as f64),
+        (Some(Scalar::Float), Some(Scalar::Int)) => {
             let n = f64::from_bits(word);
             let truncated = n.trunc();
             if !(-9223372036854775808.0..9223372036854775808.0).contains(&truncated) {

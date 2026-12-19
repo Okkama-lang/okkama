@@ -151,6 +151,11 @@ but the program cannot look inside. Arithmetic, comparison, member access,
 indexing and `match` on an `any` are all rejected, and nothing converts an
 `any` back to a concrete type implicitly.
 
+A value enters the box when it is finished. In
+`let total is any = xs.reduce(0) -> a, b { a + b; };` the accumulator is an
+`int`, because the initial value is one, and only the sum is boxed. A program
+that wants an accumulator of type `any` starts from a value of type `any`.
+
 {{example:04-any-rejected}}
 
 This makes `any` a *boundary*, not an escape from typing. In TypeScript `any`

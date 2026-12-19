@@ -74,7 +74,8 @@ object Price {
 objects, roles, enums, type parameters and constructors start upper-case;
 fields, parameters, actions, enum cases, module segments and import aliases
 start lower-case or with `_`; locals (`let`, `for`, `catch`) and constants
-may have either case.
+may have either case. Standalone `_` cannot name a variable or parameter;
+use a name such as `ignored`. Wildcard/remainder patterns and `_name` remain valid.
 
 **Keywords** (never names, except as a member name after `.` or an action
 name): `as async await case catch confirm const defer destroy does else enum
@@ -94,6 +95,8 @@ panic return role self spawn take test throw true try`. Contextual: `hidden`,
 | `string` | `endl` | exactly `"\n"` |
 | `char` | `'x'`, `'\u{41}'`, `'\''` | one code point |
 | `bool` | `true`, `false` | |
+| `Regex` | `qr/^\d+$/i`, `qr{^/usr/}` | checked at compile time; `m/…/` and `s/…/…/` stand only after `=~` (4.1) |
+| `@string` | `qw/GET POST/`, `qw{/a /b}`, `qw//` | words split on whitespace at compile time (#1566); punctuation is part of a word; escapes only `\/`, `\{ \}`, `\\`; `qw/` and `qw{` always start one |
 
 `byte` and `rat` have no literals: write `byte(255)`, `1 / 3`, `rat(1, 3)`.
 
@@ -282,14 +285,28 @@ for an action called for its effect. The value is the last expression.
 - Calls are positional or named (any order), never mixed. Arguments run as
   written, named ones too; the defaults a call leaves out run after them, in
   declaration order.
+- `:name` is the named argument `name: name` (#1567), legal wherever that is:
+  `Article(:id, :title, published: true)`, `mailer.send(:to, body: text)`. It
+  is one plain name (`:a.b`, `:42` and `: a` are syntax errors) and resolves as
+  the long form's value would. fmt keeps either form as written.
 - Overloads differ by parameter count, parameter types or variadic shape;
   names and result types never tell them apart. A tie is an error.
 - One last parameter may be variadic, `values is ...T`, called positionally;
   inside, it is only unpacked with `values...`. A `...string` parameter
-  accepts any value that has `string()`.
+  accepts any value that has `string()`, also one computed in place:
+  `out.writeln(xs.reduce(0) -> a, b { a + b; })`.
 - Recursion is an ordinary `self.` call; a self tail call runs in constant
   stack. An action whose every path calls itself is a compile error.
 - Returning the receiver is written `same() is Name { self; }`.
+- `name(params) is T uses field;` (#1586) replaces a body that only forwards
+  to a direct field: it means `{ field.name(params); }`. The target is the
+  same-named public action of the field's declared type (a role too); names,
+  order and types of the parameters, the result and `async` must match
+  exactly (`Delegation signature mismatch on Counter: expected …; actual …`).
+  The wrapper's defaults apply and every argument is passed on. Ordinary and
+  hidden actions, sync and async, may delegate; constructors, `destroy` and
+  successors may not. Only one field name follows `uses`; elsewhere `uses` is
+  an ordinary name.
 
 ```typescript okkama,run
 module actions;
@@ -447,7 +464,8 @@ main() is int {
 **Operators are roles** of the std module `operators`: `Adding<T, R>`
 (`plus`, `+`), `Subtracting` (`minus`), `Multiplying` (`times`), `Dividing`
 (`divided`), `Remaindering` (`remainder`), `Negating<R>` (`negated`, unary
-`-`). Ordering comes from `compare`'s `Comparing<T>` (`order(other) is
+`-`), `Membership<T>` (`membership(value) is bool`, `v in c`, asked of the
+right operand). Ordering comes from `compare`'s `Comparing<T>` (`order(other) is
 Order`). An object has no operator it does not declare; `==` is always
 structural. The right operand has exactly the operand type of a declared
 role instance: it is not wrapped into a role or boxed into `any`.
@@ -998,6 +1016,27 @@ Ada Lovelace
 | `any` | any value but an action | opaque: store and pass only |
 | object, role, enum | `Rect`, `Shape`, `Unit` | nominal |
 
+**Guarded parts of a literal (#1569).** `["build", "--release" if release]`,
+`["Accept": json, "Authorization": token if signed]`, `[0, 1..=3 if wide]`:
+the guard (a `bool`) runs first; when false the part is absent and none of it
+is evaluated (key, value, range bounds). Parts run left to right, each at
+most once. The type comes from every part, kept or skipped (`["x" if no]` is
+an empty `@string`). Regex groups of a guard are names in its part only. A
+constant key twice is an error whatever the guards; computed keys repeat only
+if both entries are kept, and then fail the literal. A conditional value
+before a guard is parenthesized: `[(if v: "-v" else: "-q") if logging]`.
+
+**Spread in an array literal (#1600).** `[0, middle..., 9]` adds the
+elements of an array or a variadic binding in order, one level; spreads go
+anywhere, as often as needed, and each source runs once in its place. A guard
+covers the whole spread, `[flags... if release]`, and a skipped source is not
+evaluated. Elements join as they are: they already have the array's element
+type (an `@int` into `@float` or `@any` is an error). A string is not an
+array: `s.characters()...`. A map literal takes no spread.
+`[Color...]` (#1602) is every case of a payload-free enum in declaration order
+(`for [Color...] -> c`); a guard is evaluated once; an enum with any payload
+case (`Maybe` too) or another type is refused; only inside an array literal.
+
 **Arithmetic stays in its category.** `+ - * %` keep it, `/` on two `int`s
 gives a `rat`, `%` has the sign of the dividend, division by zero is a
 runtime failure, and there is no `**` (use `pow`). Mixing categories is a
@@ -1030,8 +1069,8 @@ main() is int {
 
 **Strings:** `length()` (code points), `slice(start, end)`, `split(sep)`,
 `replace`, `trim`, `contains`, `starts_with`, `find(part)` (`Maybe<int>`),
-`lower()`, `upper()`, `characters()`, `less(other)`, `order(other)`. Long
-text is built with `strings/buffer`'s `TextBuffer` or `strings/format`.
+`lower()`, `upper()`, `characters()`, `less(other)`, `order(other)`. They take
+text literally; patterns are regexes (4.1). Long text is built with `strings/buffer`'s `TextBuffer` or `strings/format`.
 
 **Arrays `@T`:** `size()`, `xs[i]` (fails out of range; `xs[i] else v`),
 `first()`, `last()`, `slice`, `take(n)`, `drop(n)`, `reversed()`,
@@ -1040,6 +1079,26 @@ text is built with `strings/buffer`'s `TextBuffer` or `strings/format`.
 (concatenate), `-` (remove equal elements). A range inside a literal is
 spread: `[0, 2..=4]` has four elements. An empty literal needs a declared
 type, `let empty is @string = [];`, and a mixed one an `@any` boundary.
+
+**Array selection (#1599):** `xs[i]` returns `T`; a range or several
+selectors (`xs[..3]`, `xs[1..=3]`, `xs[0, 2..4, #]`) returns `@T`, even
+empty or singleton. Bounds are exact `int`s. Half-open bounds obey
+`0 <= start <= end <= size`, defaults 0 and size; inclusive ends are required
+valid element indices at or after start, checked before adding one. No
+negative wrapping, clamping or reversal. Written order, duplicates, overlaps,
+element types and identity are preserved; only the outer array is opened.
+`#` is size minus one of the nearest enclosing subscript receiver (`-1` on
+an empty typed array); arithmetic and captured uses in anonymous actions work.
+`matrix[#][#]` binds the second `#` to the row; `xs[indices[#]]` to `indices`.
+The receiver runs once, selectors once left to right. Both explicit bounds
+of the current range run before its check; a miss skips later selectors.
+`else` runs once on failure only and replaces the whole result with the same
+type, or terminates with `throw`/`panic`; a valid empty slice succeeds.
+Its own selection's `#` scope excludes the fallback (an outer one may apply).
+No side effects are undone; unrelated errors and the 4,294,967,295-element
+limit are not bounds misses. `confirm … else` keeps its parsing rules.
+Strings use `slice`/`characters`, maps single-key lookup. Unbound `#`, other
+bound types, a missing inclusive end and a mismatched fallback are errors.
 
 **Maps `%K:V`:** `size()`, `has(key)`, `keys()`, `values()`, `m[key]` (fails
 when missing; `m[key] else v`), `m + ["k": v]` sets, `m - ["k": v]` removes
@@ -1088,6 +1147,170 @@ example.ok:16:17: semantic error: Operator * cannot be applied to int and float
 example.ok:17:17: semantic error: Operator + cannot be applied to string and int
 ```
 
+### 4.1 Regexes
+
+`text =~ m/…/` looks for a match, `text !~ m/…/` is true when there is none,
+`text =~ s/…/…/` gives the new string and `qr/…/` is a `Regex` value
+(`regex/pattern`). No import is needed. The command is always written: `/…/`
+alone is a compile error. Braces are the other delimiter, for patterns with
+slashes: `m{^/usr/}`, `s{a}{b}`, `qr{…}`. A pattern is checked at compile time,
+and no pattern takes more than linear time.
+
+**The pattern alone gives the type of a match:**
+
+| Pattern | Value | Use |
+|---|---|---|
+| no group | `bool` | `if text =~ m/^\d+$/ { … }` |
+| one group without a name | its text, `Maybe<string>` | `let age = text =~ m/(\d+)/ else "0";` |
+| named groups | `bool`, and a variable for each group | `if text =~ m/(?<key>\w+)=(?<value>\w+)/ { key; }` |
+| any, with the flag `g` | every match, walked lazily | `for text =~ m/\d+/g -> found { found.text(); }` |
+
+Several groups without names, or a mixture, are an error; parentheses that
+only group are `(?:…)`.
+
+**A group is a variable where its match is certain:** in the branch of the
+`if`, to the right of the match in `&&`, after `confirm … else …`, in the
+statement before a postfix `if`, in the body of a guarded `case`, in the guard
+and body of a regex case. It is not
+visible in `else`, under `||` or `!`, or after the `if`. It is a `string` when
+every match has the group and a `Maybe<string>` when it may be missing
+(`(?<n>a)?`, `(?<x>a)|(?<y>b)`). Its name must be free: a variable with that
+name in scope is an error.
+
+**A regex case** (#1580): in a `match` over a string, `case m/…/ [if guard]`
+is `case _ if subject =~ m/…/ && guard` on the subject evaluated once. The
+search is that of `=~` (no anchors added); cases are tried in order; on a hit
+the named groups are variables of the guard and the body; a false guard goes on
+to the next case with no second search. The regex stands alone in its case,
+binds named groups only (an unnamed group is an error; group with `(?:…)`),
+takes any flag but `g`, and proves no coverage: a valued match still needs
+`case _`. A non-string subject is an error. After `case`, `m/` and `m{` always
+start a regex (`case m / 2` divides).
+
+```typescript okkama,run
+module routes;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    for ["/users/42", "/users/0", "ab", "/health"] -> path {
+        let page = match path {
+            case "/health": "health";
+            case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+            case m/(?<c>.)/ if c == "b": "starts with b";
+            case _: "not found";
+        };
+        Stdout().writeln(path, " ", page);
+    }
+    0;
+}
+```
+```output
+/users/42 user 42
+/users/0 not found
+ab not found
+/health health
+```
+
+**Substitution** returns a new string; the old one stays. Without `g` it
+replaces the first match. In the replacement `$1` and `${name}` are groups
+(empty when they took no part), `$0` the whole match and `$$` a dollar sign; a
+group the pattern does not have is an error. Escapes: `\n \r \t \\ \/ \{ \} \"
+\u{…}`. To compute a replacement use `RegexSubstitution` of `regex/replace`.
+
+**Flags:** `i` ignore case, `m` `^` and `$` at every line, `s` `.` matches a
+line break, `x` spaces and `#` comments in the pattern, which may then span
+lines, `a` ASCII classes, `g` every match (not on `qr`).
+
+**The dialect:** `.`, `[a-z]`, `\d \w \s \D \W \S`, `\p{Greek}`, `\x{41}`, `^`,
+`$` (the very end), `\b \B`, `|`, `(…)`, `(?:…)`, `(?<name>…)`, `* + ? {n,m}` and
+the lazy `*? +? ?? {n,m}?`. As in Perl, the leftmost match wins, and among
+those the first way to match. There are no backreferences and no lookaround: name
+both groups and compare them, or test two patterns. A backslash before
+punctuation is that character.
+
+A pattern that is data, not source, is `Regex(expression)`; it and a `qr/…/` in a
+variable are asked directly: `re.found(text)`, `re.first(text)`
+(`Maybe<RegexMatch>`), `re.all(text)`, `re.parts(text)`, `re.replaced(text, by)`.
+
+`=~` binds tighter than `*` and `+` and looser than a call:
+`line.trim() =~ m/a/`, `"n: " + line =~ s/a/b/`. For a match `a + b =~ m/…/` is an
+error, since it would take `b` alone: write `(a + b) =~ m/…/`.
+
+```typescript okkama,run
+module entries;
+
+import "io/stdout" take Stdout;
+
+enum BadEntry is Error = (line(text is string));
+
+object Entry {
+    has day is string;
+    has note is string;
+
+    Entry(line is string) {
+        confirm line =~ m/^(?<date>\d{4}-\d\d-\d\d)(?:\s+(?<rest>.+))?$/ else throw BadEntry.line(line);
+        day = date;
+        note = rest else "-";
+    }
+
+    string() is string {
+        day + ": " + note;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    out.writeln(Entry("2026-12-17 ship it").string(), "; ", Entry("2026-12-18").string());
+    let line = "size=10; color=red";
+    if line =~ m/(?<name>\w+)=(?<value>\d+)/ && value != "0" {
+        out.writeln(name, " is ", value);
+    }
+    out.writeln(line =~ m/color=(\w+)/ else "none", " ", line =~ m/shape=(\w+)/ else "none");
+    out.writeln(line =~ s/(\w+)=(\w+)/$2 $1/g);
+    for line =~ m/[a-z]+/g -> found {
+        out.writeln(found.text());
+    }
+    let spaces = qr/\s*;\s*/;
+    out.writeln(spaces.parts(line).size());
+    0;
+}
+```
+```output
+2026-12-17: ship it; 2026-12-18: -
+size is 10
+red none
+10 size; red color
+size
+color
+red
+2
+```
+
+```typescript okkama,fail
+module mistakes;
+
+main() is int {
+    let line = "a=1";
+    let first = line =~ m/(\w)=(\w)/;
+    if line =~ m/(\w)/ {
+        line.length();
+    }
+    line =~ s/a/b/;
+    let same = line == qr/a/;
+    0;
+}
+```
+```error
+example.ok:5:27: semantic error: A match with several groups gives each a name, and each is a variable where the match is certain. Write: m/(?<first>\w)=(?<second>\w)/. To keep the numbers, take the match itself: qr/(\w)=(\w)/.first(line)
+example.ok:6:16: semantic error: If condition must be bool, and this match gives the text of its group, a Maybe<string>. To only test, do not capture. Write: m/\w/. To use the text here, name the group: m/(?<value>\w)/
+example.ok:9:5: semantic error: The new string is not used: s/…/…/ returns it and leaves the old one as it was. Write: let changed = line =~ s/a/b/
+example.ok:10:16: semantic error: A text is not compared with a regex, it matches one. Write: line =~ m/a/
+```
+
+Every mistake in a regex names the text to write instead, and the editor
+offers it as a quick fix.
+
 ## 5. Expressions and control flow
 
 **Blocks have values:** the last expression, with an optional final `;`.
@@ -1096,12 +1319,50 @@ with no value. **`let`** declares and binds at once (`let x = e;`,
 `let x is T = e;`); a name is not declared twice in one scope, and an inner
 block may shadow it.
 
+**Postfix collection operators** (#1571). A flat `@T` or integer range may
+use `[+]`, `[-]`, `[*]`, `[/]`, `[%]`, `[&]`, `[|]`, `[^]`: fold left from the
+first element into `Maybe<T>` (empty: none; singleton: some(element), no
+operator call). No implicit identity; `else` is lazy and only handles empty
+input, never operator errors. Ordinary roles apply and `T op T → T` must
+hold exactly, even for empty/singleton input: `@int` cannot use `[/]` because
+`int / int → rat`. `[<]`, `[<=]`, `[>]`, `[>=]` compare adjacent elements
+with ordinary ordering/`Comparing<T>`, return strict `bool`, give true for
+empty/singleton input and stop at the first failed pair. Source once,
+iteration order, one pass, constant auxiliary traversal space; no range
+materialization. Maps need `.keys()`/`.values()`; nested collections, strings
+as sources, `any` elements and arbitrary iteration sources are rejected.
+Only a standalone supported operator selects this postfix form; `xs[-1]`
+and `xs[i + 1]` stay indexing. Equality, logical operators and shifts are
+not eligible. A seed uses the unchanged `.reduce(seed) -> acc, item { … }`;
+there are no prefix reductions or operator arguments.
+
+```typescript okkama,run
+module postfix_operators;
+import "io/stdout" take Stdout;
+main() is int {
+    let empty is @int = [];
+    Stdout().writeln(([10, 3, 2][-] else 0).string(), " ", (empty[+] else 17).string());
+    Stdout().writeln([1, 2, 2][<].string(), " ", [1, 2, 2][<=].string(), " ", empty[>].string());
+    0;
+}
+```
+```output
+5 17
+false true true
+```
+
 **Operators**, loosest first: `else` (fallback), `||`, `&&`, `<-` (write to a
-stream), `== !=`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
-`* / %`, prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[i]`,
+stream), `== != in`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
+`* / %`, `=~ !~` (a regex, 4.1), prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[selectors]`, `[op]`,
 `...`. Bitwise operators bind tighter than comparisons. Comparisons chain one
 way: `0 < x <= 9` is `0 < x && x <= 9` with `x` evaluated once, at any length;
-`a < b > c` is a syntax error, and `==`/`!=` do not chain. Conditions must be
+`a < b > c` is a syntax error, and `==`/`!=` do not chain. **`v in c`** (#1568)
+is a `bool`: an array by `==` on its elements, an int range by its bounds
+(`status in 200..300`, never iterated), a map by its keys, an object through
+`Membership<T>` (`c.membership(v)`, exact `T`); a string is refused (use
+`text.contains(part)`), and so is a `Set<T>` reference (write
+`set.membership(v)`). `in` does not chain with itself or `==`/`!=`; there is
+no `not in`, write `!(v in c)`; elsewhere `in` is a plain name. Conditions must be
 `bool`. Operands and arguments are evaluated left to right as written (named
 arguments too, then left-out defaults in declaration order), once; only `&&`
 and `||` short-circuit.
@@ -1111,8 +1372,72 @@ every branch; `else if` chains work everywhere. The compact form
 `if c: a else: b` has one expression per branch and does not mix with
 blocks.
 
-**`match`** compares the subject with each case by `==`, or takes a variant
-apart with patterns (3.6; a `catch` pattern is one level deep; no ranges). There is no fall-through. `case a, b`
+**`if let name = source { … } else { … }`** (#1604) is the statement form of
+`match source { case Maybe.some(name) { … } case Maybe.none { … } }`: the
+source must be a `Maybe<T>` and is evaluated once; the block sees `name` of
+type `T` (one layer unwrapped); the optional `else` (or `else if [let]`) takes
+`none`. The name is visible only in the block. No compact form, no type, no
+value: `` `if let` is a statement, not a value ``. An ordinary `if` over a
+`Maybe` is an error that suggests `if let`.
+
+```typescript okkama,run
+module binding;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let names is @Maybe<string> = [Maybe.some("ada"), Maybe.none, Maybe.some("")];
+    for names -> found {
+        if let name = found {
+            Stdout().writeln("[", name, "]");
+        } else {
+            Stdout().writeln("nobody");
+        }
+    }
+    0;
+}
+```
+```output
+[ada]
+nobody
+[]
+```
+
+**`let name = source else next|last [v]|return [v];`** (#1605) leaves when the
+value is absent: the source is a `Maybe<T>`, or an index or key read written as
+the whole value; it is evaluated once, and `name` gets the value (type `T`, one
+layer unwrapped). When it is absent, the exit runs as the standalone statement
+(the innermost loop for `next`/`last`, the action for `return`; its value is
+computed only then). It is `match source { case Maybe.some(v): v; case
+Maybe.none { exit; } }`. Only a whole `let` takes an exit: inside an
+expression, an argument or a rebind it is a syntax error; any other source is
+`` `let … else return` needs a Maybe or an index or key read as the whole
+value ``.
+
+```typescript okkama,run
+module leave;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let stock is %string:int = ["tea": 3, "cake": 0];
+    for ["tea", "soup", "cake"] -> item {
+        let count = stock[item] else next;
+        Stdout().writeln(item, " ", count);
+    }
+    let first is Maybe<int> = Maybe.none;
+    let n = first else return 0;
+    Stdout().writeln("unreachable ", n);
+    1;
+}
+```
+```output
+tea 3
+cake 0
+```
+
+**`match`** compares ordinary case values with the subject by `==`, or takes
+an array or a variant apart with patterns (3.6; a `catch` pattern is one level deep). There is no fall-through. `case a, b`
 lists values; `case _` or `else { … }` takes the rest; `case p: value;` is a
 compact case. `case p, q if cond` adds a guard to the case: a `bool` checked
 after a pattern matched, which sees the case's bindings (read, never moved);
@@ -1124,9 +1449,70 @@ cases cover it. `case _ if cond` is a guarded remainder: it takes any value
 that reaches it when `cond` holds, may stand before other cases, and is an
 error only when earlier unguarded cases already cover every value. In a
 scalar `match` a name is a value compared by `==`, never a binding, so a
-guard reads the subject itself: `case _ if n < 0`. A `match` used as a value,
+guard reads the subject itself: `case _ if n < 0`. In a pattern, `.name` (#1607)
+is the case of the enum the pattern's place expects, the subject's or a payload
+field's type after substitution: `case .north`, `case .received(.cash(amount))`,
+`case .some(.some(n))`; it is the qualified case, and the spellings mix. A name
+the enum lacks is `Direction has no case "up"; its cases: .north, .south`; a
+place with no enum is `` Case `.x` needs an enum at this place … ``; outside a
+pattern it is a syntax error. Over an `int`, a `char` or a `byte`, at the top
+or in a payload field, a case may be an interval (#1603): `a..b` (a <= x < b),
+`a..=b`, `..b`, `..=b`, `a..`. Bounds are constants of the subject's exact type
+(literals, named constants, `byte(127)`; no int/char/byte conversion); a
+variable bound is refused, use a guard. The range is never built, only compared.
+Empty or reversed intervals (`10..10`, `20..10`, `..byte(0)`) are errors;
+overlaps are legal and the first case wins; a case covered by earlier ones is
+unreachable. Intervals and literals can cover the type (`..0`, `0`, `1..`; byte
+0..255; char without the surrogates), and a value match with a gap names it:
+`match over int does not cover 0`. Elsewhere `1..5` stays a range value, and
+over a range subject `case 1..3` is `==`. A `match` used as a value,
 or over a variant, must cover every case or have a remainder; `true` and
 `false` cover a bool.
+
+**Structural array patterns** (#1601): direct `case [x, y]` always binds,
+even with outer names; normal collisions/shadowing and the ban on rebinding
+constants apply. Compare values with `let expected = [x, y]; case expected`
+or `case _ if xs == [x, y]`. Computed elements are refused with this migration.
+Only arrays match, no string/map/iterator conversion. `[]` is empty only;
+without rest the length is exact. One `name...` or `_...` per level may occur
+anywhere: prefix from the start, suffix from the end, one contiguous ordered
+remainder, possibly empty, type `@T` for `@T`; fixed names bind `T`.
+`[a, rest...]` and `[rest..., z]` need one item, `[a, rest..., z]` two;
+`[all...]`/`[_...]` take every length. No backtracking. Ignored rests do not
+allocate, copy or traverse; unused named rests are not materialized; used
+rests follow slice semantics and are extracted once for guard and body.
+Literals, intervals, `_`, nested arrays and variants work in both directions
+(`[[a, b], [c, d]]`, `[Token.number(n)]`, `Event.command(["run", file])`),
+with usual type/nesting checks and no float patterns. No equality is needed
+for a name or `_`. Subject once, arms in order, length before reads at every
+level; mismatch falls through safely. Bindings live in guard/body only;
+guard once after structural success, false continues. Compact/block forms
+agree; commas inside arrays are items, alternatives keep binding restrictions.
+`[]` plus `[_, _...]` is exhaustive; `[]` plus `[1, _...]` is not. Guarded
+and named-value cases prove no coverage. Duplicates/shadowed arms are errors;
+add `else` or `case _` when coverage is not proved.
+
+```typescript okkama,run
+module array_patterns;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let args = ["run", "main.ok", "--debug"];
+    let line = match args {
+        case ["run", file, options...] if file != "": file + ":" + options.join(",");
+        else {
+            "invalid";
+        }
+    };
+    Stdout().writeln(line);
+    0;
+}
+```
+
+```output
+main.ok:--debug
+```
 
 ```typescript okkama,run
 module choosing;
@@ -1166,12 +1552,43 @@ C retake -
 many
 ```
 
+```typescript okkama,run
+module shorthand;
+
+import "io/stdout" take Stdout;
+
+enum Payment = (cash(amount is int), card(amount is int, token is string));
+enum Event = (received(payment is Payment), rejected(reason is string));
+
+main() is int {
+    let events = [Event.received(Payment.cash(5)), Event.received(Payment.card(7, "t")), Event.rejected("late")];
+    for events -> event {
+        let line = match event {
+            case .received(.cash(amount)): "cash " + amount.string();
+            case Event.received(.card(amount, _)): "card " + amount.string();
+            case .rejected(reason): "rejected: " + reason;
+        };
+        Stdout().writeln(line);
+    }
+    0;
+}
+```
+```output
+cash 5
+card 7
+rejected: late
+```
+
 **Loops.** There is no `while`, `do` or C-style `for`.
 
 - `for source -> name { … }` walks an array, a range, `m.keys()` or
   `m.values()`, `text.characters()`, or an object that does `Iterating<T>` or
   `Batching<T>` (`collections/iteration`). One binding; an index comes from a
   range: `for 0..xs.size() -> i`.
+- `for users -> user if user.active() { … }` (#1576) is
+  `for users -> user { if user.active() { … } }`: a `bool` guard once per
+  element, before the body; the groups of a regex it matches are variables of
+  the body. `for await` takes a guard too.
 - `loop { … }` repeats until `last`, `return` or a failure; `last value;`
   gives the loop a value.
 - `next;` and `last;` act on the nearest loop (no labels) and take a postfix
@@ -1188,6 +1605,24 @@ bind `key, value` in key order and `filter` gives a map. Their blocks cannot
 hold `next`/`last`, and `return` in one leaves the enclosing action. No
 other name is accepted. A functional call as a `for` source needs
 parentheses.
+
+For one-binding collection `map` and `filter`, one positional expression
+using `$` replaces the block: `values.filter($ > 0).map($ * $)`. Arrays,
+ranges and `Iterating<T>` follow the full form's rules; typed maps require
+`-> key, value { … }` (or select `keys()`/`values()` first). `any`, `all`,
+`find` and `reduce` require explicit blocks. Each nested shorthand binds `$`
+inside its argument, not its receiver: `groups.map($.filter($ > 0))`.
+Name the outer binding to use both levels. Ordinary calls/constructors do not
+rebind `$`; user-defined `map`/`filter` actions keep ordinary call semantics.
+The body must use its own `$`; a nested shorthand alone is insufficient.
+The receiver runs once, repeated `$` reads the same element, repeated calls
+still run, and boolean operators short-circuit. Results stay eager, without
+fusion. `filter` needs exact `bool`; `map` keeps inference, target typing and
+empty-source rules (`@int` empty mapped with `$.string()` gives `@string`).
+An unbound `$`, named/extra arguments or a second block is an error; use a
+named explicit block for a constant body. Regex anchors and `$1` replacements
+keep their meanings. Standalone `_` cannot name a variable or parameter;
+use `ignored`. Wildcard/remainder patterns and `_name` remain valid.
 
 ```typescript okkama,run
 module loops;
@@ -1207,7 +1642,7 @@ object Search {
 
 main() is int {
     let out = Stdout();
-    let squares = (1..=5).map() -> n { n * n; };
+    let squares = (1..=5).map($ * $);
     let odd = squares.filter() -> n { n % 2 == 1; };
     out.writeln(odd.map() -> n { n.string(); }.join(","), " ", squares.reduce(0) -> sum, n { sum + n; }.string());
     out.writeln((squares.find() -> n { n > 10; } else 0).string(), " ", squares.all() -> n { n > 0; }.string());
@@ -1664,7 +2099,7 @@ member      = "has" name { "," name } ( "is" type [ "=" expression ] | "=" expre
             | "cap" NAME "{" { NAME "is" type block } "}" | test ;
 constructor = Name params block | Name "(" ")" ";"
             | Name "(" ":" name { "," ":" name } ")" ( ";" | block ) ;
-action      = [ "async" ] name params "is" result block ;
+action      = [ "async" ] name params "is" result ( block | "uses" name ";" ) ;
 result      = "void" | "^" type | type ;
 params      = "(" [ group { "," group } ] ")" ;
 group       = name { "," name } "is" type [ "=" expression ]   (* the default is the last name's *)
@@ -1677,12 +2112,13 @@ generics    = "<" Name [ ":" type ] { "," Name [ ":" type ] } ">" ;
 test        = [ "async" ] "test" STRING block ;
 
 block       = "{" { statement } "}" ;
-statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
+statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression [ "else" ( "next" | "last" [ expression ] | "return" [ expression ] ) ] ";"
             | name "=" expression [ "if" expression ] ";"              (* successor rebind; field bind in a constructor *)
             | "self" "." name "=" expression [ "if" expression ] ";"   (* constructors only *)
             | "^" name "=" expression [ "if" expression ] ";"          (* successors only *)
             | "for" [ "await" ] expression "->" NAME block
-            | "loop" block | if | match | try | block
+            | "loop" block | if | "if" "let" NAME "=" expression block [ "else" ( if | block ) ]
+            | match | try | block
             | ( "next" | "last" [ expression ] | "return" [ expression ]
               | "throw" [ expression ] ) [ "if" expression ] ";"
             | "defer" expression ";"
@@ -1692,19 +2128,23 @@ statement   = [ "once" ] "let" NAME [ "is" type ] "=" expression ";"
 
 expression  = binary [ "else" fallback ] ;               (* a Maybe fallback: the loosest *)
 fallback    = "throw" expression | expression ;
-binary      = unary { operator unary } ;
+binary      = matched { operator matched } ;
+matched     = unary { ( "=~" | "!~" ) REGEX } ;             (* REGEX: m/…/ or s/…/…/ with flags, 4.1 *)
 unary       = ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
-postfix     = primary { "." name | "::" name | "[" expression "]" [ "else" fallback ] | "..."
+postfix     = primary { "." name | "::" name | "[" selector { "," selector } "]" [ "else" fallback ] | "[" collection_op "]" | "..."
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
-primary     = literal | NAME | "self" | "(" expression ")"
+selector    = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
+bound       = expression ;  (* outer .. / ..= separate bounds *)
+collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<" | "<=" | ">" | ">=" ;
+primary     = "#" | literal | "qr/…/" | NAME | "self" | "$" | "(" expression ")"
             | [ "async" ] "(" [ group { "," group } ] ")" "is" ( "void" | type ) block    (* anonymous action *)
             | "[" [ expression { "," expression } ] "]"
             | "[" ":" "]" | "[" expression ":" expression { "," expression ":" expression } "]"
             | if | match | "loop" block | try | ( "try?" | "try!" ) binary ;
 if          = "if" expression block [ "else" ( if | block ) ]
             | "if" expression ":" expression "else" ":" expression ;
-match       = "match" expression "{" { "case" ( "_" [ "if" expression ] | expression { "," expression } [ "if" expression ] )
+match       = "match" expression "{" { "case" ( "_" [ "if" expression ] | expression { "," expression } [ "if" expression ] | MATCH [ "if" expression ] )   (* in these patterns "." name is a case, #1607; MATCH: m/…/ over a string, #1580 *)
                 ( block | ":" [ "throw" ] expression ";" ) | "else" block } "}" ;
 try         = "try" block catch { catch } ;                   (* at least one catch *)
 catch       = "catch" ( NAME "is" type { "," type } | expression { "," expression } ) block ;

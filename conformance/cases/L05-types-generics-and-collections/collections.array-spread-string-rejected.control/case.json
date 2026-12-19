@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.array-spread-string-rejected.control",
+  "title": "positive control of L05.collections.array-spread-string-rejected",
+  "purpose": "The fixture of L05.collections.array-spread-string-rejected with its one offending expression repaired (`s.characters()...` in place of `s...`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.ARRAY-SPREAD",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1600 as the positive control of L05.collections.array-spread-string-rejected",
+    "expected_basis": "The program of L05.collections.array-spread-string-rejected with `s.characters()...` in place of `s...`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

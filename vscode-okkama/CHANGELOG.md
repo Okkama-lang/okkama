@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.14.0
+
+- Highlighted regexes (#1546): `=~` and `!~`, `m/…/`, `s/…/…/` and `qr/…/`,
+  also in braces and over several lines with the flag `x`, with their groups,
+  classes, quantifiers, flags and the `$1` and `${name}` of a replacement.
+- An error that shows a replacement offers it as a quick fix, with
+  Okkama 0.12 or a nightly of 0.11 (#1546).
+- An action called `is`, as in `t.is(a, b)`, no longer takes the colours of a
+  type annotation (#1562).
+- Highlighted word lists (#1566): `qw/GET POST/` and `qw{…}`, over several
+  lines too, with their escapes.
+- A regex case, `case m/^#/` or `case m{^/users/(?<id>\d+)$}`, is highlighted
+  as a regex with its groups (#1580).
+- A case written by its match subject, `case .north` or
+  `.received(.cash(amount))`, has the colour of an enum case (#1607); with
+  Okkama 0.12 the language server completes the cases after `case .`, and
+  hover and go-to-definition work on both spellings.
+
 ## 0.13.1
 
 - The extension is `Okkama-lang.okkama-vscode` wherever it comes from: the

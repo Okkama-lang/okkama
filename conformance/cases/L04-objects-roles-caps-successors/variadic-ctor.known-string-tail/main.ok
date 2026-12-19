@@ -1,0 +1,50 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+object Bag<T> {
+    has items is @T;
+
+    Bag(items is ...T) { items = items...; }
+
+    items() is @T { items; }
+
+    more(items is ...T) is @T { let all is @T = items...; all; }
+}
+
+object Named<T> {
+    has name is T;
+    has items is @T;
+
+    Named(name is T, items is ...T) { name = name; items = items...; }
+
+    items() is @T { items; }
+}
+
+// The other constructor does not take the call and does not matter.
+object Either<T> {
+    has kind is string;
+
+    Either(items is ...T) { kind = "tail"; }
+
+    Either(flag is bool) { kind = "flag"; }
+
+    kind() is string { kind; }
+}
+
+main() is int {
+    let out = Stdout();
+    let one is Bag<string> = Bag(1);
+    let mixed is Bag<string> = Bag("a", 1, 2.5, true);
+    let sum is Bag<string> = Bag((1..4).reduce(0) -> a, b { a + b; });
+    out.writeln(one.items().join("|"), " ", mixed.items().join("|"), " ", sum.items().join("|"));
+    out.writeln(Bag("s").more(1, (1..4).reduce(0) -> a, b { a + b; }).join("|"));
+    let named is Named<string> = Named("n", 1, "b");
+    out.writeln(named.items().join("|"));
+    let either is Either<string> = Either(1);
+    out.writeln(either.kind());
+
+    // Without a target the arguments decide, exactly.
+    out.writeln(Bag(1, 2).items().reduce(0) -> a, b { a + b; });
+    0;
+}

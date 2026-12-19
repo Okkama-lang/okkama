@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.interval-mixed-type-rejected.control",
+  "title": "positive control of L03.match.interval-mixed-type-rejected",
+  "purpose": "The fixture of L03.match.interval-mixed-type-rejected with its one offending expression repaired (`case 0..=9` in place of `case 0..='9'`): it is accepted, so the negative is rejected for that expression alone.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-INTERVAL",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1603 as the positive control of L03.match.interval-mixed-type-rejected",
+    "expected_basis": "The program of L03.match.interval-mixed-type-rejected with `case 0..=9` in place of `case 0..='9'`; the cited reference accepts it, as check mode observes."
+  },
+  "status": "mandatory"
+}

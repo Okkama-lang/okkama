@@ -1,0 +1,1 @@
+08-element-shorthand-predicate-rejected.ok:4:33: semantic error: Filter predicate must be bool, got int

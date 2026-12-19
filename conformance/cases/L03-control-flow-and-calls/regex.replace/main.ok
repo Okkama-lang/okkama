@@ -1,0 +1,13 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let date = "2026-12-17";
+    out.writeln(date =~ s/-/./, " ", date =~ s/-/./g, " ", date);
+    out.writeln(date =~ s/(?<year>\d+)-(\d+)-(\d+)/$3.$2.${year}/);
+    out.writeln("7" =~ s/\d/$0$0 for $$$0/);
+    out.writeln("a b" =~ s/a/b/ =~ s/b/c/g);
+    0;
+}

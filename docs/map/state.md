@@ -1,12 +1,404 @@
 # State (update at the end of every task)
 
-## Release 0.10.0 — release/0100 (2026-12-17; cut from develop af36b75e4)
+## Tests pin every 0.11 language change; cross-feature programs (2026-12-19; #1615, #1616)
 
-0.8.4 is skipped (owner): release/084 stays in reserve, its fixes #1522, #1538, #1540, #1542 are in develop. Done here:
-version, CHANGELOG, the books, the micro A/B against v0.8.3 in Linux (two cells +23%: the stack depth, not the code,
-#1549). PR #1548 into `main`; left: its checks and the Fuzz run, the release report, the merge and the tag (the owner's
-go-ahead is given). After it: image, `main` into develop, develop becomes 0.11.0-dev. The calendar of the next releases is
-in LLM-GUIDE §10.
+Owner 2026-12-19: the scope of 0.12.0 is closed; no new features. An audit found four features without OCS contracts
+and three type fixes without t/ files: #1615 adds COLL.WORD-LIST, CALL.SHORTHAND-NAMED, COLL.GUARDED-PARTS,
+CTRL.FOR-GUARD (32 cases) and t/op/expected-type.ok; the Book's 12.5 gained the guarded `for`. #1616 adds t/cross/,
+twelve programs where the features feed each other (496 checks), and six OCS cases `L12.cross.*`. A language change
+now lands with its OCS contract, its t/ file and its place in a cross program.
+
+## v0.11 language batch on develop (2026-12-19)
+
+develop 22641e9e8 carries #1603, #1586, #1614, #1613, #1571, #1570, #1599, #1601 and #1568; every open v0.11
+ticket is merged and In Testing. Merging them together made the checker's recursive frames overflow a 2 MiB debug
+stack on a 128-link index chain; `Checker::index` and the heavy arms of `Flow::expr_inner` now run out of line
+(decisions.md). The full local suite passes; under debug `sparrow-gc-stress` the generated `t/gen/persistence/04,06,07`
+reach the 60 s timeout (the CI runs gc-stress on the checked profile). CI and Wave (`wave/0110-lang`) on 22641e9e8.
+
+## #1601 — structural array patterns in match (2026-12-19; 0.11)
+
+Merged into develop (7c9928a01). Parser (`syntax/parser/expr.rs`): non-inlined `array_pattern` selected
+in case-pattern context, separate from literal guards, maps, selections and spreads; one postfix name or wildcard
+rest per level. Analysis (`check/expr.rs`, `check/variants.rs`): direct brackets always structural, a shared subject
+temporary; `PatKind::Array { fields, rest }` in `analysis/thir.rs`, typed item bindings and ordinary slice expressions
+for named rests. `trim_array_rests` omits unused slices, including capture-aware use detection. Guard/body bindings
+share a lifetime. Coverage (`analysis/patterns.rs`, `check/variants.rs`): length constructors below
+`2 * greatest fixed width + 1`, one representative for all longer lengths; element tests remain in the rows;
+guarded/opaque named-value rows prove no coverage, and redundancy is reported only for a wholly redundant pattern.
+Expansion uses the existing complexity diagnostic. Lowering (`lowering/body/matching.rs`): structural tests branch
+on length/tag before dependent reads, prefix/suffix indexing, no comparison array; ignored rests have no slice and a
+used rest is shared by guard/body. `ide/index.rs` visits array fields for navigation/rename; formatter and IDE tests
+cover the syntax.
+Docs: Bible 9.4, 16.3, A.3 and Book 12.4 (EN/RU), agents 5; `examples/bible/09-array-patterns*`.
+OCS: `CTRL.MATCH-ARRAY`, `L03.match.array` run and six rejected/control pairs (rests, subject type, computed items,
+duplicate bindings, scope, coverage).
+
+## #1571 — postfix operator reductions and adjacent comparisons (2026-12-19; 0.11)
+
+Approved for stable 0.12.0; merged into develop (0cddc3a7f). Parser (`syntax/parser/expr.rs`): a supported
+standalone operator followed by `]` creates `ExprKind::Reduce { collection, op, op_span }`; ordinary indexing,
+including negative indexes, keeps its path. Unsupported standalone operators are syntax errors. AST printing,
+limits, fmt and standard-path discovery visit the source; IDE tests inspect the source and `Maybe<int>` result,
+and VS Code tokenization tests retain the ordinary arithmetic/bitwise/comparison scopes.
+
+Analysis (`check/collections.rs::postfix_reduce`): only flat arrays and integer ranges, known non-any element type;
+maps point to `.keys()`/`.values()`, nested collections to explicit `map`/`reduce`. A synthetic binary expression
+uses ordinary operator/role checking, even for empty/singleton input; reductions require the result to equal the
+element type (`int / int -> rat` fails). THIR uses `FunctionalOp::ReduceFirst` or `AllAdjacent`, with previous/item
+bindings. Lowering (`lowering/body/collections.rs::postfix_functional`) evaluates the source once, branches on
+emptiness before reading a seed, skips the first array/range element in traversal, and shares ordinary reduce or
+early-exit lowering. `Maybe` is built outside the fold loop; comparisons return bool without allocating variants.
+Ranges are traversed by bounds, not by an intermediate array. The follow-up adds cycle-based allocation checks in
+`tests/lowering_collections.rs` and boundary coverage in `t/op/reduce-postfix.ok` (73 assertions).
+
+Docs: Bible 8.2, 9.3 and A.4 (EN/RU); Book 11.1/11.7 (EN/RU); agents 5/9; examples/bible/09-postfix-*;
+CHANGELOG Language. OCS: `COLL.POSTFIX-OPERATORS`, two run cases and six negatives with positive controls under
+`L05.collections.postfix-*`.
+
+## develop is 0.11.0-dev (2026-12-17)
+
+0.10.0 is merged into `main` (PR #1548, 5ecfab008) and tagged v0.10.0; `main` is merged back here. The work of 0.11 is the
+GitHub milestone `v0.11` (freeze 2026-12-27, release/0120); 0.12.0 is due 2027-01-03 (LLM-GUIDE §10). #1546 (regexes)
+is in.
+
+## Syntax sugar for 0.12 (owner, 2026-12-18; 0.11)
+
+The accepted `enhancement` tickets were sorted by cost. In v0.11 now: #1567, #1576, #1566 and #1574 (easy, in that order),
+then #1569 (medium). #1572 carries `question`: the owner is unsure it is worth it. #1568 and #1571 are too large before the
+freeze of 2026-12-27; #1570 now has approved `$` syntax (entry below). All five are merged.
+
+Second round (owner, 2026-12-18): of the 17 new accepted tickets, v0.11 takes the std ones #1583, #1589, #1587, #1590,
+then the front-end sugar #1604, #1607, #1605, #1580, in that order; #1600 with #1602 if time remains. Not before the
+freeze: #1599, #1601 (breaking), #1603 (interval coverage), #1591 (alias ownership), #1586/#1609, #1598.
+
+## #1568 — membership tests with `in` (2026-12-19; 0.11)
+
+std: role `Membership<T>` (`membership(value is T) is bool`) in `operators.ok`; the eight sets of
+`collections/set.ok` do it (`Set<T>` itself does not). Registry `Operators.membership`. Parser: `operator_here` maps
+the identifier `in` in operator position to the `==` level as `Operator::Membership`, building
+`ast::ExprKind::Membership { op_span, value, collection }`; `membership_chain` refuses `in` next to `in`, `==`, `!=`
+with the parenthesized fix; `in` stays an identifier everywhere else. Analysis (`check/membership.rs`): the value, then
+the collection, go to hidden locals `$in{n}` (once, left to right); an array literal on the right gets the hint `@T`
+from the value; arrays check comparability with the `==` rule and call `contains` (constant literal elements are
+compared directly, no array built); int ranges compare `RangeBound` start/end (THIR `ExprKind::RangeBound`, lowered to
+`InstKind::RangePart`), never iterating; maps call `has`; strings are refused; other types go through the declared
+`Membership<V>` instance (`role_action`), with the exact-type rule and the `Set<T>` hint. Result: a `bool` block.
+std: `redirect`, `session`, `gettext` use `in`. VS Code: contextual `in`. Tests: parser, analysis, format, lowering
+(no `array.new` for constant arrays and ranges), `t/op/membership.ok` (40, 4 configs), OCS `VAL.MEMBERSHIP`
+(`L02.membership.in` + five negatives with controls). Docs: Bible 9.3, 14.7, A (EN/RU), Book 11.1, 11.7, 22.3 (EN/RU),
+agents 5 and operator roles, examples/bible/09-membership*.
+
+## #1599 — array slices, selector lists and receiver-relative `#` (2026-12-19; 0.11)
+
+Parser (`syntax/parser/expr.rs`): `Selector::Index` / `Range`, `ArraySelection` and `LastIndex` in `ast/expr.rs`;
+outer range delimiters belong to the subscript, nested commas to their expression. A single scalar remains `Index`.
+Printer, formatter and bounded syntax walks handle all selector bounds; `has_last_index` preserves the plain scalar
+path. Analysis (`check/selection.rs`, `expr.rs`): bind the receiver once, exact `int` bounds, nearest receiver stack,
+flat guarded selector checks; both current bounds run before checking, later selectors stop at the first miss.
+Fallback is checked with `value()` and `join()` outside the selection's own receiver scope. `check/call.rs` lazily
+captures the source-inaccessible receiver alias through nested actions. Failures show the stored actual scalar index
+or original range bounds and length; inclusive conversion follows validation. Aggregate size is checked before
+construction. One range uses `ArraySlice`; lists use `ArrayPart::Selected` and the existing single builder in
+`lowering/body/collections.rs` (scalar pushes or counted range loops), no index array, segment slices or concat chain.
+`flow.rs`, constant evaluation and `lowering/std_paths.rs` walk the new forms. TextMate grammar and tokenizer fixtures
+cover the syntax. Existing tests: parser_expressions, analysis `array_selection*`, formatter/IDE, `t/op/array-selection.ok`.
+Docs: Bible 8.1, 9.7 and A.4 (EN/RU), Book 8.1 (EN/RU), agents 4 and 9; examples/bible/08-array-selection*;
+OCS `COLL.ARRAY-SELECTION` (L05 run and six rejection/control pairs).
+
+## #1570 — `$` element shorthand for `filter` and `map` (2026-12-19; 0.11)
+
+Lexer/AST: `Dollar`, `ExprKind::Element`; parser/print/formatter and traversal keep the source form. The parser
+rejects standalone `_` binding names (parameters included), retaining wildcard/remainder patterns and `_name`.
+Analysis (`check/call.rs`): resolve the receiver and real object/role/role-bound methods first; only collection
+`map`/`filter` with one positional expression using `$` become a synthetic one-binding functional block. Unpacked
+sources use the same source checker as explicit blocks. `check/collections.rs::functional_checked` is shared by
+both forms; `element_uses` tracks own uses, so nested shorthands cannot supply an outer use. Typed maps and the
+four excluded operations give explicit-block diagnostics. `check/expr.rs` resolves the hygienic `$` binding;
+`check/mod.rs` keeps its scope state. Lowering receives ordinary `Functional` operations: only the AST leaf traversal
+in `lowering/std_paths.rs` changes; no OIR, SPB or Sparrow path. IDE hover/index uses source spans; VS Code highlights
+the standalone token without changing regex/string rules.
+Docs: Bible 8.2 and grammar A.1/A.4, Book 3.1/13.1 (EN/RU), agents 5; examples/bible/08-element-shorthand*.
+OCS: `COLL.ELEMENT-SHORTHAND` (L05 run and six negatives with controls), plus L01 standalone `_` rejection/control;
+`lex.identifiers.minimal` now uses `ignored`, keeping `_b` and exit 7.
+
+## #1586 — action delegation with `uses` (2026-12-19; 0.11)
+
+Implemented by Codex, reviewed and finished by me. Parser (`syntax/parser/decl.rs`): after an object action's full
+signature, the contextual name `uses` takes one field name and `;` (`ActionDecl.delegate: Option<Name>`, `body`
+empty); constructors and `destroy` refuse it (`reject_lifecycle_delegation`); `uses` stays an ordinary identifier
+elsewhere. Analysis (`check/delegation.rs`, called from `check/mod.rs` before the body is checked): the field must be a
+direct field of the object; candidates are the field type's public actions of the same name (objects, roles, and
+builtin actions of arrays, strings, maps and numbers through the builtin table); parameter names (builtin ones have
+none: types and order only), types after substitution, result and `async` must match exactly (`Signature::matches`);
+successors refuse. The result is a synthetic ordinary body `{ field.name(params...); }` (`await` for async) that goes
+through the normal checker, so lowering, OIR and Sparrow see a handwritten forward. fmt groups consecutive delegations
+like `has` (`format.rs::members`). std: `Http1Conversation`/`Http2Conversation` `closed`, `close`, HTTP/2
+`accepting`. Tests: parser_declarations, analysis `uses_delegation*` and builtin, lowering_objects, format,
+`t/lang/uses-delegation.ok` (46, 4 configs, incl. cancellation before and during the target's wait), OCS
+`OBJ.ACTION-DELEGATION` (`L04.actions.uses-delegation` + five negatives with controls). Docs: Bible 12.7 and A.2,
+Book 18.8 (EN/RU), agents 3.3, examples/bible/12-delegation*.
+
+## #1611 — nested implied-case completion (2026-12-19; 0.11)
+
+`ide/complete.rs`: `Context::NestedCase { brace, path }` comes from `nested_case_path`, which walks back from `(.` or
+`, .` over each enclosing `.case(` / `Enum.case(` (counting commas for the field index) to the case's pattern list
+(`implied_case_match`, only with no paren left open on the line). The completer infers the subject's type and goes down
+the path with `payload_type`: `Maybe` is built in (`some`, field 0 = its argument); other enums use the index keys
+`payload:Enum.case` (field types written with the enum's parameters) and `params:Enum` (`ide/index.rs`), substituted
+textually with the key's type arguments (`type_args`, `substitute`). Test: `nested_implied_cases_complete_from_the_
+payload_field` (direct, qualified, second field, after a sibling pattern, `Maybe<Maybe<D>>`, `Slot<D>`).
+
+## #1602 — `[Color...]` enum case spread (2026-12-19; 0.11)
+
+Built on #1600. Analysis: `array_literal` asks `enum_spread` (check/expr.rs) first for an `Unpack` element: a name or
+`module.Name` that resolves to a type (not a local) is an enum spread; a payload case anywhere (`decl.payloads`) is
+refused naming the case, a generic enum and any other type too; each case is the value `E.case` gives (`EnumCase`, or
+`variant_construct` for error enums, which are variants without payloads). Unguarded, the cases become plain
+`ArrayPart::Value`s (IR equals the written-out literal, passes none and all); guarded, `Guarded{Spread(Unpack(Array))}`,
+and `array_part_into` appends the parts of a spread literal directly, so one branch pushes the cases and no array is
+built. The same type rule as #1600 (no boxing into `@any`). `unpacked` (check/call.rs) refuses an enum elsewhere (let,
+for, arguments, casts) with "only inside an array literal". std: the `CompletionShell` loop in `cli/command.ok`; the
+SameSite lists in cookie are not full enumerations and stay. Tests: analysis, LSP (hover and definition), `t/op/
+enum-spread.ok` (19, 4 configs, imports by name and module), OCS `COLL.ENUM-SPREAD` (`L05.collections.enum-spread` +
+five negatives with controls). Docs: Book 8.1, Bible 8.1 and A.4 (EN/RU), agents 4.
+
+## #1603 — interval patterns for int, char and byte (2026-12-19; 0.11)
+
+Parser: in a case pattern (`case_patterns`) a prefix `..b`/`..=b` (`open_below`) and a trailing `a..` before `:`, `{`,
+`if`, `,`, `)` or `]` (`open_above`) build `ast::ExprKind::Interval { start, end: Option }`; both are `#[inline(never)]`
+so the recursive `unary`/`binary` frames stay small. A closed `a..b` stays `Range`. Bare `..`, `a..=` and chains are
+syntax errors. THIR `PatKind::Interval { lo, hi, inclusive }`, bounds folded to `Constant`s. Analysis:
+`interval_pattern` (check/variants.rs) in the scalar `match_body` and in `payload_pattern`: subject int/char/byte
+(`Variants::domain`), a closed range over any other subject returns `None` and stays `==`; bounds of the exact type via
+`consts::constant_scalar` (the `const` evaluator); empty/reversed against the domain (`patterns::empty_in`). Constant
+scalar value patterns (`case byte(127)`, named constants) are folded too, so coverage sees them. Coverage (patterns.rs):
+`Pattern::Range` with inclusive `Bound`s, `Domain {Int, Byte, Char}` (char pieces skip the surrogates), `segments` cuts
+the domain at the bounds (never enumerates), interval branches in `useful`/`missing`, `Builder::build_pieces` for the
+variant tree. A value match with a gap names it through `scalar_missing` ("match over int does not cover 0"). Lowering:
+`interval_test` (Ge, then Lt/Le, branch-joined) in `case_matches`; `Head::Range` in the tree switch. `StatusCode.class()`
+uses intervals (std test over 100–599). Tests: patterns unit tests (5 new), analysis
+`interval_patterns_are_checked_against_the_domain`, parser `a_case_pattern_takes_an_interval_with_one_bound`,
+`t/op/interval-patterns.ok` (59, 4 configs), OCS `CTRL.MATCH-INTERVAL` (`L03.match.interval` + 8 negatives with
+controls). Docs: Bible 9.4, 16, A.3 and Book 12.4, 24.1 (EN/RU), agents 5. Found on the way: #1614 (parser_robustness
+overflows locally in debug, predates this).
+
+## #1600 — spread in array literals (2026-12-18; 0.11)
+
+THIR `ArrayPart::Spread(Expr)` (the expr is the `Unpack`). Analysis: `array_literal` (check/expr.rs) reads
+`xs...` through `literal_spread`: a variadic local as is, any other operand with the literal's element type as a hint;
+a string is refused with `s.characters()...`, other non-arrays with "Make an array of it first". The spread's element
+type joins the literal's types unless it is `never`; at the end a spread of another element type is refused ("A spread
+adds its elements as they are"), so nothing is boxed or converted. Constants (`check/consts.rs`) extend with the
+elements; `literal_size` treats a spread as unknown; flow evaluates it as a value. Lowering (`body/collections.rs`): a
+spread forces the builder path and becomes `BuilderAppend{builder, array}` in `array_literal`, `streamed_array` and the
+guarded path (`array_part_into`). IR: `[0, xs..., 9]` is new, push, append, push, finish; `[0] + xs + [9]` makes three
+arrays and a concat. The old L01 negative (array-literal spread) became `L01.gram.unpack.map-value-spread`. Tests:
+analysis (`an_array_literal_spreads_arrays_of_its_element_type`), `t/op/array-spread.ok` (22, 4 configs), OCS
+`COLL.ARRAY-SPREAD` (`L05.collections.array-spread` + four negatives with controls). Docs: Book 8.1 and 18.4, Bible
+8.1 and A.4 (EN/RU), agents 4 (the #1569 paragraph moved out of the type table, which it had split).
+
+## #1580 — regex cases in match (2026-12-18; 0.11)
+
+Lexer: `m/` and `m{` right after `case` lex as a regex (`scan_token`). Parser: `case_pattern` takes a `Regex` token as
+the whole pattern (only `if`, `:` or `{` may follow). Analysis: `match_body` sees a regex case (`Checker::regex_case`,
+regex.rs), names the subject for the guards (`regex_case_subject`: a name is read again, anything else goes into a
+hidden `$match{n}` local bound before the match, a non-string subject is refused) and turns each such case into a
+wildcard pattern with the guard `subject =~ m/…/ && guard` (`regex_case_guard`, through `condition` and the new
+`guard_block` of variants.rs); `g` and unnamed groups are refused there, their named groups poisoned. Nothing reaches
+lowering: IR equals the explicit guarded match (name subject: identical; call subject: same instructions, one constant
+reordered). Tests: parser, `regex_literals.rs` mistakes (every fix compiles), LSP hover/rename, `t/op/regex-case.ok`
+(20, 4 configs, compared with explicit guards), OCS `CTRL.MATCH-REGEX-CASE` (`L03.match.regex-case` + six negatives
+with controls), VS Code tokens. Docs: Book 6.1, Bible 6.11 (+ example 06-patterns) and grammar (EN/RU), agents 4.1.
+
+## #1605 — let-else exits (2026-12-18; 0.11)
+
+`ast::StmtKind::Let.exit` (a `Return`/`Next`/`Last` statement without condition). The parser opens
+`Parser::let_exit = Some(depth + 1)` around the value of a `let`: at that depth only, `else` followed by
+`next`/`last`/`return` (not by `(`, `.`, `::`) is left to the `let` (`let_exit_follows`, also in the index postfix),
+and `let_exit_statement` reads it; anywhere else `fallback()` refuses it with a message pointing at the whole-`let`
+form. Analysis: `variants.rs` `Fallback::{Value, Exit}`; an exit is checked as the standalone statement and becomes a
+`Never` block in the `none` arm of `optional_fallback`, or the miss arm of `index()` for an index or key read. Nothing
+reaches lowering: IR of `let n = m else next;` equals the explicit match. Tests: parser (statements and the updated
+expression refusals), analysis, `t/op/let-exit.ok` (22, 4 configs), OCS `CTRL.LET-EXIT` (`L03.let.exit` + four
+negatives with controls). Docs: Book 11.5, Bible 7.5 and grammar (EN/RU), agents 5 and grammar.
+
+## #1607 — `.case` in match patterns (2026-12-18; 0.11, phase 1)
+
+`ast::ExprKind::ImpliedCase(Name)`, parsed only while `Parser::case_patterns` is set (the patterns of a match case,
+`stmt.rs` `case_pattern`); anywhere else `.name` is a syntax error, and `value()` refuses it if it ever reaches an
+expression. `Checker::implied_case` (variants.rs) resolves it against the expected type only: the subject in
+`case_pattern` and in the scalar path of `match_body`, a payload field's substituted type in `payload_pattern`. A
+refused case pattern now poisons its names. IDE: `index.rs` `pattern` gives every case pattern (both spellings, any
+depth) a symbol; `complete.rs` `Context::ImpliedCase` completes the subject's cases after `case .` and `case a, .`.
+VS Code grammar colours `.case` after `case`, `(`, `,`. Tests: parser, analysis, IDE (hover, definition,
+completion), `t/op/case-shorthand.ok` (20), OCS `CTRL.MATCH-IMPLIED-CASE` (`L03.match.implied-case` + four
+negatives with controls). IR of `std/http/status.ok` with all 63 `case Status.` written `case .`: identical.
+Not in phase 1 (owner): other typed contexts; nested-payload completion after `(.` is not offered.
+
+## #1604 — `if let` (2026-12-18; 0.11)
+
+`ast::IfStmt.binding` (the name); the parser takes `if let NAME =` before the condition of a statement `if` and of each
+`else if`, and refuses the compact form, a type and expression position. `Checker::if_let` (analysis/check/variants.rs)
+checks the source once, requires `Maybe` (EnumId 0) and builds a `MatchBody` with `Maybe.some(name)` → the block and
+`Maybe.none` → the else (an `else if` wrapped in a block, or empty) for `variant_match`; nothing reaches lowering. `if`
+over a `Maybe` gets a hint (analysis/check/regex.rs `condition`). Tests: parser, analysis, IDE hover, std_paths (`std`
+reserved), `t/op/if-let.ok` (24), OCS contract `CTRL.IF-LET` with `L03.if-let.*` (one run, four negatives with
+controls). IR of if-let and the equivalent match: identical before and after passes. Bible example 25-after uses it.
+
+## #1590 — `GroupedRuns` / `GroupedRunsBy` in `collections/views` (2026-12-18; 0.11)
+
+Both are `Iterating<@T>` over one hidden `GroupedRunsCursor<T, K>` (`GroupedRuns` keys by identity). A cursor finds
+its run once (`once let`) with a `loop` over the successor `GroupedRunsScan` and hands the first item of the next run,
+with its key, to the next cursor (`RunItem`), so nothing is read or keyed twice and no chain of runs is kept. Equality
+is the runtime `==` of T or K, as in `Frequencies`. Tests: std test, `t/op/grouped-runs.ok` (21: exact read and key
+counts for keys [1, 1, 2, 2, 3], a fenced and an endless source), OCS `L09.collections.grouped-runs`. 10⁵ items in
+0.01 s for one run, runs of 10 or runs of 1.
+
+## #1587 — `SplitWhile` in `collections/views` (2026-12-18; 0.11)
+
+`SplitWhile<T>(origin:, condition:)`: `prefix() is @T`, `remainder() is Iterating<T>` (`CursorItems` over the saved
+cursor). The search is a `loop` with the successor `SplitWhileScan.accepted(item)` (cursor and prefix), shared through
+`once let` in a hidden `boundary()`. Each item is read once, the failing item's cursor is not advanced. Tests: std test,
+`t/op/split-while.ok` (18: a fenced source, an endless tail, 10⁵-item prefix), OCS `L09.collections.split-while`.
+
+## #1589 — `SplitFirst` / `SplitLast` in `strings/split` (2026-12-18; 0.11)
+
+New module `std/strings/split.ok`: `left() is string`, `right() is Maybe<string>`; the position comes from `find` /
+`find_last` once per object (`once let` in a hidden `position()`); an empty separator is `InvalidArgument`
+("separator must not be empty"). `http/target` (origin-form query) and `http/cookie` (pairs) use `SplitFirst`.
+Tests: std tests, `t/op/split-first-last.ok` (14), new query tests in `http/target`, OCS `L09.strings.split-first-last`
+(contract `STD.STRINGS.SPLIT`). Cost equals manual find + slice on 100,000-character texts.
+
+## #1583 — `ExtremesBy` in `math/aggregate` (2026-12-18; 0.11)
+
+`ExtremesBy<T, K: Comparing<K>>(origin:, key:)`: `minimum()`/`maximum()` give the first item of the least/greatest key.
+A private `extreme(wanted)` folds with a `Ranked` (item and key) seed over `CursorItems`; one walk per call, n key calls,
+n - 1 comparisons. Tests: std test, `t/op/extremes-by.ok` (18), OCS `L09.math.aggregates` (+3) and
+`L09.math.extremes-by-incomparable-key` (reject). 10⁵ generated items: 0.01 s, 17 MB against 0.05 s, 24 MB for
+`SortedBy(…).first()` + `.last()`.
+
+## #1569 — guarded elements and entries of literals (2026-12-18; 0.11)
+
+- AST `ExprKind::Guarded { value, guard }` (only as an array element; the parser builds it) and `MapEntry::guard`.
+  THIR `ArrayPart::Guarded { guard, part }` and `thir::MapEntry { guard, key, value }`; `exprs()` gives the expressions
+  in evaluation order for the walkers. Analysis: `condition()` per guard ("Element guard" / "Entry guard"), a scope of
+  its own for the regex groups; the type comes from all parts; constant duplicate keys as before.
+- Lowering (`collections.rs`): a literal with a guard goes through a builder; `guarded_part` branches like `if_expr`
+  (snapshot/restore/join), the part's values in a scope of their own (`part_value`), the other way passes the builder
+  on. Unguarded literals take the old path: IR of 85 examples and 76 t/ files is byte for byte the same.
+- Maps use the new `mbuilder.insert` (IR `MapBuilderInsert`, opcode 165, SPB 21): fails on a key the builder has,
+  naming the written entry. `std/http/routing.ok` `allowed()` uses guards.
+- Tests: `t/op/literal-guard.ok` (21, also gc-stress and OKKAMA_VERIFY_OWNERSHIP), parser, fmt, analysis,
+  regex_literals, maps_954_tests, mnemonics `guarded-map.spa`.
+- #1608: the first `ArrayPart::exprs` was recursive and returned a `Vec`; inlined through `thir::each_child` into
+  the walkers (`analysis::once`), it kept the fat-LTO release build of okkama_compiler busy past every CI timeout.
+  Now a flat iterator (guards do not nest); release okkama-cli builds in 2.5 min again.
+
+## #1574 — `Windowed<T>` in `collections/views` (2026-12-18; 0.11)
+
+- `Windowed(origin: Iterating<T>, size: int) does Iterating<@T>`, next to `Chunked` and `Pairwise`. The cursor carries
+  the window and a cursor past it; a step is `window.drop(1) + [next]`, so arrays share the common part.
+- Measured (0.10.0 PGO, n = 10⁵): k = 2 like `Pairwise` (0.02 s), k = 64 0.02 s, k = 1000 0.07 s; recomputing each
+  window from the source took 1.72 s at k = 1000. First window over 10⁶: reads k items. Keeping all 10⁵ windows of 64:
+  84 MB, about one copy each; a window keeps nothing of the source.
+- Tests: std test in views.ok, `t/op/windowed.ok` (16); example `collections/views` prints local peaks.
+
+## #1566 — word lists `qw/…/` and `qw{…}` (2026-12-18; 0.11)
+
+The lexer reads `qw/`/`qw{` (as it reads `qr`) into `TokenKind::WordList` with `TokenValue::Words`; the parser makes
+`ExprKind::WordList`, and analysis checks it as the array literal of its words with the target `@string`
+(`check/expr.rs::word_list`), so lowering sees an ordinary array. fmt prints the literal as written. Lints
+`word-list-comma` and `word-list-quotes` in `ide/lint.rs`. VS Code highlights it (extension 0.14.0, unreleased).
+Tests: t/op/word-list.ok (16), lexer, fmt, analysis, ide; tokenization.cjs. The playground still colours `qw` as a
+name and a division: the site update goes with 0.12.0.
+
+## #1576 — a guarded `for` (2026-12-18; 0.11)
+
+`StmtKind::For.guard` holds `for s -> x if c { … }`. Analysis checks it as `for s -> x { if c { … } }` (the `if` is
+built in `check/stmt.rs`), so types, regex groups, `next`/`last` and every later stage need nothing new;
+`Checker.for_guard` only makes its type error say `For guard`. The AST walkers that see source expressions
+(`limits.rs`, `std_paths.rs`, fmt, printer) walk the guard. Tests: t/op/loop-guard.ok (15, three configs), parser,
+analysis, regex_literals; Bible 9.5, grammar, `docs/agents/language.md`.
+
+## #1567 — shorthand named arguments `:name` (2026-12-18; 0.11)
+
+`Argument.shorthand` marks `:name`, which the parser expands into `name: name` (label and value share the identifier's
+span), so analysis, lowering and codegen see the long form. fmt prints `:name` back; `ide::rename_edit` writes the
+label out when a renamed local is a shorthand (`name: new`). Tests: t/op/call-shorthand.ok, parser, fmt and ide tests;
+Bible 13.2 and grammar, `docs/agents/language.md`.
+
+## Early micro A/B for 0.12.0 (2026-12-18)
+
+v0.10.0 (Rust 1.97.1) against develop ff0492e7d (Rust 1.100.1), A1 B1 B2 A2, 68 cells: geomean −1.2% over the 26 fully
+VALID pairs; report `okkama-docs/benchmarks/reports/2026-12-18-v0.12.0-pre/micro.html`. `int-big` −20%, `map-miss` +20% and
+`map-merge-overlap` +11% are the depth in the VM thread's stack, not code (#1565: same IR, same speed under `--stacks` at most
+depths). The final report on the release candidate runs these cells of the candidate under `--stacks`; the base toolchains
+stay in `okkama-work/tc-0120-base-s{1,2}`.
+
+## #1563 — the playground's regex colours and quick fix (2026-12-18; 0.11)
+
+`commands::Finding` keeps the diagnostic's `fix`; `okkama-wasm` puts it into each diagnostic as `fix: {span, range, text}`
+or `null`. The site's part (colours of regex literals in the editor and the Book, the button that applies `fix`) is on the
+site's branch `site/regex-1563` and waits for 0.12.0 and the owner's OK.
+
+## #1561, #1564 — matches of a regex without handles (2026-12-18; 0.11)
+
+`RegexQueryState` and `RegexMatchState` are cells of the core heap (`host/native_regex/cell.rs`); see decisions.md. 40,000
+matches, M2 Max, ms (before → after, Perl 5.42.2): numbered group 24 → 11.6 (6.2), named 24 → 12.8 (15.9), `\w+` × 80,000
+38 → 16.7 (9.5), `Regex.parts` 28 → 13.7 (1.4), one group by `=~` 9.0 → 5.4 (6.9). #1564: walks over a text that is not
+ASCII were quadratic. Left: a third of a walk is the calls of natives, about 12 ns each.
+
+## #1537 — the walk of a deep stack asks for memory ahead (2026-12-17; 0.11)
+
+`Jit::frame_roots` prefetches eight frames up by the distance of the last two. `http2-receiving-bodies`, N = 10⁶, M2 Max: 330 → 180 ms
+with the tier, 171 → 173 without (its frame size was already a lucky one). Not done: a watermark over unchanged frames.
+
+## #1172 — Rust 1.100.1 (2026-12-17; 0.11)
+
+Pins: `tools/release-toolchain.txt`, `rust-version`, `tools/docker/Dockerfile`. The version of letter case is tested in
+`t/op/string.ok`. The call inventory below (feature/1172) is of the preparation.
+
+## #1549 — the stack shift of the micro A/B (2026-12-17; 0.11)
+
+`sparrow-core/src/stack_shift.rs` runs the VM thread's body deeper by `SPARROW_CORE_STACK_SHIFT` bytes; `run.py --stacks`
+and `report.py` use it. A cell is `VALID` by the runs of one layout, `layout_sensitive` by the spread between them.
+
+## #1546, #1560, #1562 — regexes in the language (2026-12-17; 0.11)
+
+Done: the engine (`host/native_regex/machine.rs`, dialect in `regex_dialect.rs`) and the syntax with its errors:
+`syntax/regex.rs` (a literal and its refusals), `syntax/regex/explain.rs` (texts), `analysis/check/regex.rs` (types, groups),
+`analysis/check/regex/habits.rs` (habits of other languages). `Error.fix` and `ide::Diagnostic.fix` carry a replacement;
+`okkama lsp` gives it as a quick fix. Tests: `tests/regex_literals.rs`, `t/lang/regex.ok`, cases `gram.regex.*` and
+`regex.*`. The extension is 0.14.0 (grammar `#regexes`).
+Against Perl: seven of eight programs are faster, a walk by `g` with numbered groups is 1.8 times slower (#1561). The site
+(colours, a fix button) is #1563. Later: regexes in `case`, `text =~ pattern`, lookahead.
+
+## #1558 — feature/1558 (2026-12-17; 0.11)
+
+Packages `linux-aarch64` (packages.yml) and the CLI image for linux/arm64 next to amd64 (image.yml: jobs pin, build,
+publish, verify; Dockerfile stages `archive-amd64`/`archive-arm64`; `PLATFORM=` for smoke.sh). The first stable release with
+them is the next one; nightlies have the packages from the merge on.
+
+## #1545 — explained, no code changed (2026-12-17; 0.11)
+
+The `alloc` kernel of bench/loops resonates with the collection threshold; see decisions.md and bench/loops/README.md. The
+collector's side is #1559.
+
+## #1170, #1557 — merged 48fa72e5e (2026-12-17; 0.11)
+
+`host/path_syntax.rs` works without regular expressions; `host/path_regex.rs` is gone. The old version is
+`host/path_syntax/oracle.rs`, compiled only for `path_syntax/tests.rs`, which compares the two on every short text;
+fancy-regex is a dev-dependency. #1557: `/..` and a line break is a name. The rest of #1170 (one crypto provider, Brotli) is
+not done for size, see decisions.md.
+
+## #1553, #1554, #1555, #1556 — merged 229acc828 (2026-12-17; 0.11)
+
+The checker's expected type has a strength: `Expected::{Free, Required, Hint}` in `analysis/check/expected.rs`. Hints come
+from a `...string` tail, the two arguments of `rat` and a `reduce` seed under `any`. `infer_with` (generics.rs) skips the
+textual tail once the target made `T` = string, and a refused constructor gives no types. Cases: `variadic.string-tail-*`,
+`rat.byte-computed-in-place`, `any.target-*`, `variadic-ctor.*`. Astra's notes: okkama-docs/docs/design/expected-type-1553-astra.md
+and any-generic-tail-1555-1556-astra.md.
 
 ## #1453 — merged af36b75e4 (2026-12-17; 0.9)
 
@@ -206,6 +598,7 @@ Fixes of the stable line found by Renewal, RoomBook and TaskRunner: #1506 (Futur
 inside its level's Arounds; cross-level follow-up #1512 in 0.9), #1505 A (SqliteJournal.default_mode keeps WAL;
 SQLite concurrency docs), #1498 (authorizer docs), #1504 (web docs), #1508 (FileEntry.stat follows links). Local:
 OCS 1844/1844 on both engines, crate tests incl. signals, t/, examples, micro, std tests, docs, Bible rebuilt.
+
 ## #1505 workstream A + #1498 — feature/1505 (2026-12-14, ready for review; base release/082)
 
 Worktree f1505, target t-1505. All five RoomBook observations reproduced on the tree (DbBusy on a shared connection,
@@ -223,6 +616,7 @@ The first fixes-only release of the stable line (#1493: 0.8.x on main, unstable 
 case with an exit), #1489 (#[cold]), #1490 (trace line cut), #1492 (--stats hinted room); #1310 was already fixed in
 0.7.3. Docs: SDK 0.1.1 on crates.io, CHANGELOG 0.8.0 wording, Bible §16 (compact case), Book (trace cut). Local: OCS
 1843/1843 on both engines, t/, examples, micro, std tests, docs checks, Bible rebuilt.
+
 ## #1503 — feature/1503 (2026-12-14, ready for review; base release/082 = main d65cba2df)
 
 Worktree f1503, target t-1503. std/web/routing.ok: at each level (table, Scope) the level's exception scope now
@@ -292,6 +686,7 @@ Worktree p-080-1470, target t-080-1470. Rules in decisions.md (top).
   workers get it through `describe`. The program's own `text()` is never cut.
 - `trap` helper coverage moved to tests/helpers/trap.ok (a failed `confirm`). Book §14.4 EN/RU and Bible 10.4 EN/RU
   quote the forms; book_diagnostics.py has both 14.4 cases.
+
 ## #1471 — feature/1471 (2026-12-12, ready for review; base release/080 6fc8babae)
 
 Worktree p-080-1471, target t-080-1471. Rules in decisions.md (top).
@@ -307,6 +702,7 @@ Worktree p-080-1471, target t-080-1471. Rules in decisions.md (top).
 - #1472 (same branch, own commit): `self.none = …` parses as a field bind (`is_member_field_bind` takes a `none` field;
   `self.` uses `consume_member_identifier`); `^none = …` already parsed. Tests: parser_statements, analysis; OCS
   `L04.field.named-none` (OBJ.FIELDS boundary, SUCC.DECL normal).
+
 ## #1474 and #1476 — feature/1474 (2026-12-12, ready for review; base release/080 6fc8babae)
 
 Worktree p-080-1474, target t-080-1474. Rules in decisions.md (top).
@@ -377,6 +773,7 @@ Worktree p-0710-1464, target t-0710-1464. Rules in decisions.md (top).
 - Checks: clippy -D warnings (okkama-compiler, blade, blade-cli, sparrow-core); cargo test of the four (blade's
   binary tests need OKKAMA_TEST_BIN_DIR=<target>/release); mutations red for each fix; t/ both engines 51334;
   OCS full-release 1823/1823 on JIT and interpreter; `ocs validate`; examples 76/76; maps; notices.
+
 ## #1461 and #1463 — feature/1461-1463 (2026-12-12, ready for review; base release/0710 18a8a1256)
 
 Worktree p-0710-1461, target t-0710-1461. Rules in decisions.md (top).
@@ -392,6 +789,7 @@ Worktree p-0710-1461, target t-0710-1461. Rules in decisions.md (top).
   Bible `--check` (0.8.0); maps; third-party notices.
 - Open: `okkama ext declare` still writes `any` for an export whose signature has it (the file then fails the
   check); the #1350 message still prints the use as a byte range (`at app:169..175`).
+
 ## #1459 / #1462 — feature/1459-1462 (2026-12-12, implementation ready; unrestricted acceptance blocked)
 
 Worktree p-0710-1459, target t-0710-1459, base ff1dd47de. No commit or push; measurements do not apply.
@@ -449,6 +847,7 @@ Worktree p-0710-1456, target t-0710-1456. Rules in decisions.md (top).
   arguments) and `DbConnection` reaches `DbExecuting` only by narrowing; 664 of 3960 corpus files stop checking.
   Not merged; it needs declared role extension (`role List<T> is Iterating<T>`, a language change) or another
   ruling. Attempt and scan kept in the session scratchpad (narrowing-strict-attempt.patch).
+
 ## #1460 part 2 — feature/1460b (2026-12-12, ready for review)
 
 Worktree p-0710-1460b, target t-0710-1460b, base release/0710 18a8a1256. Every `SystemClock()` std made for
@@ -483,6 +882,7 @@ TCP line name the clock.
   examples 76/76; micro check 779; Bible `--check`; std inventory current (no public declaration changed);
   `cargo test -p okkama-cli` 690 passed; OCS full-release 1820/1820 on JIT and interpreter; `ocs validate`.
   Start-up of a program importing net/tcp and os/port: instructions unchanged (29.86M → 29.85M, median of 5).
+
 ## #1455 / #1458 small diagnostics — feature/1455-1458 (2026-12-12)
 
 Worktree p-0710-1455; target t-0710-1455. No commit or push (owner task).
@@ -586,6 +986,7 @@ phase table, historical paired runs and test evidence: `bench/startup/results/14
 - Tier proposal: `okkama-docs/docs/design/1404-tier-design.md`, with lazy entries, bridge roots/loans, traces,
   handlers, captures and OSR; #1147's long-loop objection retained. Review the phase table before Part B.
   Coordinator later: cold CLI/empty and warmed ladder timings in the quiet window. Docker was not run (forbidden).
+
 ## #1182 JIT seals blocks as their last predecessor is emitted — feature/1182 (2026-12-12)
 
 Worktree p-0710-1182, target t-0710-1182. `SPARROW_CORE_SEAL=early|late`, default late (flip after the quiet
@@ -600,6 +1001,7 @@ params / stack-mapped params, late → early: 08 189/49 → 116/31, 06 467/144 �
 liveness pass, half the sweeps/end check. Tests: sparrow-core (late and early) green; t/ release sparrow +
 sparrow-interp, and early release sparrow + gc-stress, and early **debug** sparrow + gc-stress: 163 files, 51,334
 checks pass; OCS full-release 1820/1820 on the JIT (late), the JIT under early (debug) and the interpreter.
+
 ## SDK 0.1.1 prepared — feature/sdk-011 from release/0710 (2026-12-12)
 
 okkama-ext-abi, okkama-ext-macros and okkama-ext are 0.1.1 (okkama-ext: abi 0.1.1, macros =0.1.1), the owner's
@@ -611,6 +1013,7 @@ okkama-ext README names 0.1.1 and `extras::revision()`; extras.rs's docs say rev
 and blade in an installed layout). Candidate sha256: okkama-ext-abi 131f2b26…cde0c, okkama-ext-macros
 98b91aa8…664b4, okkama-ext 10108110…651bb. Not published: the owner's handoff is okkama-work/sdk-publish-0711
 (README.md, publish-sdk.sh with the tag commit and sha256 to fill in after v0.7.10).
+
 ## #1172 preparation — feature/1172 (2026-12-12)
 
 Preparation only; pins unchanged, no timing, commit or push. Binding inputs: release protocol and
@@ -814,8 +1217,6 @@ this is reported, not silently fixed; filing is left to the coordinator because 
 No performance result is claimed. Coordinator owns D-1172 and the later quiet-machine 1.97.1 vs 1.100.1
 micro A/B (seeds 1/2, B1 C1 C2 B2) plus ladder steady state, before changing pins.
 
-
-
 ## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
 
 Worktree p-0710-1447, all Cargo products/raw artifacts t-0710-1447/sqlite-audit. Owner authorized a
@@ -888,6 +1289,7 @@ fixtures.json, both *-manifest.json files, provenance.json, sparrow-instructions
 macos-count, verification.json, OCS/t-suite/clippy/test/mutation logs. Defaults ON (owner, 2026-12-12); still pending: the
 coordinator's quiet-window single-binary A/B (point/first-row/write/batch/scan, ladder, idle CPU and tail/
 unrelated-task delay). No inline admission, public std change, commits, push, CHANGELOG or Docker.
+
 ## #1444 every may-reach-identity test through `interesting` — feature/1444 on feature/1183 (2026-12-12)
 
 Worktree p-0710-1444, target t-0710-1444. Fable's §8a: `fields_may_reach_identity` (so `created_built` and
@@ -936,6 +1338,7 @@ value array has either) excludes regions, packets and lent holders from `inert_e
 like a map builder: its slots are pushed every time, no index, no summary (`Walked` record), not plain. Test
 `a_region_met_by_a_walk_is_walked_every_time_and_never_inert` runs in both builds; mutation (detection off) red in
 both and in `region_payload`.
+
 ## #1448 package.sh without --target under macOS bash 3.2 — feature/1448 (2026-12-12)
 
 `tools/package.sh` expanded the empty `CARGO_TARGET` array as `"${CARGO_TARGET[@]}"`, which `/bin/bash` 3.2 under
@@ -996,6 +1399,7 @@ succeeds; okkama/sparrow/blade minos 12.0 + `LC_DYLD_CHAINED_FIXUPS`; `tools/pac
 serde_derive, serde_repr, tokio_macros dylibs minos 11.0, `LC_DYLD_INFO`, no chains (as before #1173).
 Separate defect found: `tools/package.sh` without `--target` fails under macOS `/bin/bash` 3.2
 (`CARGO_TARGET[@]: unbound variable`, empty array under `set -u`); CI always passes `--target` on macOS.
+
 ## #1186 06-collections: int arrays as GC leaves, learned builder sizes — feature/1186 (2026-12-12)
 
 Worktree p-0710-1186, target t-0710-1186, branch feature/1186 from release/0710 (with #1185 merged). Design: Fable
@@ -1013,6 +1417,7 @@ Worktree p-0710-1186, target t-0710-1186, branch feature/1186 from release/0710 
 - Steady instructions per repetition ((N=12 − N=4)/8, threads 0, median of 5, one binary): 06 139.4 → 135.4 M
   (−2.9%); 10-app 668.6 → 670.2 (+0.24%); every other ladder program within ±0.1%. Timing (≤ 6 ms) is the quiet
   window's.
+
 ## #1184 float groups — feature/1184 (2026-12-12)
 
 Worktree p-0710-1184, target t-0710-1184, branch feature/1184 from release/0710. Design: Fable §7, CP0
@@ -1048,6 +1453,7 @@ with "duplicate extension symbol … in two extensions". Tests (okkama-cli `test
 `repeated_and_canonical_paths_share_one_descriptor` (repeat, symlink, hard link, all three; a copy keeps the
 error text), `a_hard_link_to_an_attached_library_is_not_attached_again` now asserts the run succeeds. Mutation
 (no handle map): both red.
+
 ## #1183 INERT header bit — feature/1183 from release/0710 (2026-12-12)
 
 Worktree p-0710-1183, target t-0710-1183. CP0 (okkama-docs/docs/design/0710-1183-cp0.md) and Fable's verdict
@@ -1124,6 +1530,7 @@ remembers what it proved".
   +0.6% in a quiet batch) and was moved to the collection and stream arms.
 
 Open: the coordinator's quiet-window micro A/B of the async cells (cancel, cancel-async-cleanup, channel, event-wake).
+
 ## #1185 memory — feature/1185 (2026-12-12)
 
 Worktree p-0710-1185, target t-0710-1185, branch feature/1185 from release/0710. Design: Fable §5
@@ -1187,6 +1594,7 @@ they sit in room that was committed anyway.
 Open: the quiet-window ladder A/B (off vs callees) by the coordinator; then the default (my proposal: `callees`)
 and whether `page` stays. Seen, not changed: speculation emits the demanded function itself when a callee calls
 it back (mutual recursion), a unit never installed.
+
 ## #1222 JIT literals shared across inline sites — feature/1222 (2026-12-12)
 
 Worktree p-0710-1222, target t-0710-1222. `Runtime::literals` (`literals.rs`): literals by `(function, pc)`,
@@ -1197,6 +1605,7 @@ dropped unit, GC stress, engines, two runtimes, session extend; mutations: pc-on
 sites of one literal) 298 → 203 (202); 05-strings 270026 → 270024 (270022); 10-app 330103 → 330086 (330078).
 The remainder is engine texts (1–2) and literals of code compiled but never run (devtrace `runtime`: literals made
 vs interpreter: 98/98, 16/15, 29/23). Instructions retired of 10-app within noise (≈ +0.1%).
+
 ## #1300 large `@byte` without a copy — feature/1300 from feature/1289 (2026-12-12)
 
 Worktree p-0710-1300, target t-0710-1300. Revision 2 of `okk_extras` (§13c): retained view + adopted block.
@@ -1249,6 +1658,7 @@ Worktree p-0710-1321, target t-0710-1321. Mechanism only (no entries); contract:
   attach sample) runs, attach never called; new host × an extension built against crates.io okkama-ext 0.1.0 runs
   (both engines, plain/checked). Rows added to docs/extensions.md's tested table.
 - Open: the brief said "revision 1"; §13a says 0 = no entries, taken. SDK needs 0.1.1 before publishing again.
+
 ## #1173 process startup attribution — feature/1173, release/0710 (2026-12-12)
 
 Worktree `p-0710-1173`, target `t-0710-1173`, base `f22c1721a` (v0.7.9). Investigation followed by
@@ -1577,6 +1987,7 @@ Follow-up on feature/1351-corpora (after #1352 merged): t/gen roles and structur
 
 Not done here: Bible build.py/--check and the generated OkkamaBible*.md (release step);
 CHANGELOG; the role-rejection conformance cases (#1352, with the flip).
+
 ## #1349 DEC-04 follow-up — feature/1349-equality (2026-12-12)
 
 Worktree p-0790-1349, after #1349/#1350 and merge of release/079. Uncommitted.
@@ -1607,7 +2018,6 @@ left payload-free generic constructors use explicit arguments when no context ex
 The first cold adapter run timed out during its build and the initial explicit-forms
 fixture had an any/int inference conflict; both were corrected and the runs repeated.
 No pending DEC-04 work, commits, CHANGELOG edits, push, fmt or role-policy changes.
-
 
 ## #1350 generic equality — feature/1349-equality, release/079 (2026-12-12)
 
@@ -1659,7 +2069,6 @@ no std API/model or runtime change was made. Targeted std set/frequency/Atomic e
 passes on both engines; the full std release gate is not claimed. No commits, push,
 CHANGELOG edits, new syntax/opcodes, SPB or runtime changes.
 
-
 ## #1349 equality — feature/1349-equality, release/079 (2026-12-12)
 
 Worktree p-0790-1349; compiler implementation committed as 34e4170e4. Static equality now
@@ -1683,6 +2092,7 @@ also cannot hold VariantNew (`Maybe<any>.none`), so that contract row is an earl
 Generic constructor payloads in fixtures use an already typed `any`; constructor on the left
 uses explicit type arguments when context cannot infer them. `next` payload names use `child`
 or `tail`, because `next` is reserved. No CHANGELOG, commits or push in this task.
+
 ## #1438 variant pattern on a role — feature/1438-role-pattern on release/079 782f16e95 (2026-12-12)
 
 Worktree okkama-work/p-0790-patterns, target t-0790-patterns; card In Progress. `check/variants.rs`
@@ -1730,6 +2140,7 @@ Most from the #1400 Fable review (okkama-docs/docs/design/1400-fable-review.md I
 - Verified: OCS `L01.lex.based`, `L02.eval-order`, `L06.hidden`, `L00.entry`, `L06.const` all PASS on the JIT and
   with `SPARROW_CORE_INTERPRET=1` (host, adapter build in t-0790-findings); `./ocs validate`; docs/agents/check.py
   36/36; std `run -t` of template/engine, template/html, http/message. Mutants red for every fix.
+
 ## #1241 literal subpatterns, #1242 case guards — feature/1241-1242-patterns on release/079 (2026-12-12)
 
 Worktree okkama-work/p-0790-patterns, target t-0790-patterns; contract: the owner's #1241/#1242 sections of
@@ -1783,12 +2194,14 @@ matching in Sparrow's `native_regex.rs`, the message in std `regex/pattern.ok` `
   same way (t-0790-base): `__TEXT,__const` +49,152, `__DATA_CONST,__const` +12,672, `__text` +5,888.
 - Open for the owner: `gc=`/`General_Category=`, long `Script_Extensions=`, bare script names (`\p{Greek}`),
   `Any`/`ASCII`/`Assigned`, `=Yes`/`=No` are refused as unknown (adding any later keeps old patterns valid).
+
 ## #289 variants as map keys — feature/289-variant-keys on release/079 (2026-12-12)
 
 Analysis (`registry.rs` key_problem / variant_key_problem / mark_key_params), IR `is_map_key`, Sparrow `ops.rs` key
 building. Tests: analysis `variants_are_map_keys_when_their_payloads_are`, `parameters_under_a_key_variant_are_key_parameters`;
 OCS `L05.map.variant-keys`, `L05.map.variant-key-rejected` (22 L05.map/generic.key cases pass on JIT and interpreter).
 Docs: language.md maps, Bible 16 (EN/RU), road-ahead entry removed, Book 24.1.
+
 ## #1402 `...` stubs — feature/1402-stubs on release/079 2e916cd81 (2026-12-12)
 
 Worktree okkama-work/p-0790-1402, not pushed, not merged. Commits bc89d08f0 (implementation), 78e9f5cf3 (language
@@ -1815,6 +2228,7 @@ reference §6.1), 606bc92b1 (VS Code 0.13.0), 8ff368004 (conformance CTRL.STUB +
   already behaved so; tests added (okkama-cli `stubs` 4 tests, parser rejections, OCS 14 cases: Docker 14/14 on
   the JIT and the interpreter; the run cases built and run by `okkama exec` and `sparrow`, both engines, 20/20;
   order mutant red). The CHANGELOG lines (root and vscode-okkama) are left to the merge.
+
 ## #1400 language gate, slices 1-3 — feature/1400-gate on release/079 (2026-12-12)
 
 Worktree okkama-work/p-0790-1400, target okkama-work/t-0790-1400. Plan: okkama-docs
@@ -1895,7 +2309,6 @@ CI 48802383959 green.
 - Next: PR release/078 → main, tag v0.7.8 on the merge commit (explicit SHA, checked before push), Packages, the
   image, main into develop.
 
-
 ## Release 0.7.7 — release/077 (2026-12-11)
 
 Board v0.7.7 complete: #1403, #1406, #1281, #1426 (language and std) and the packages #1285–#1287 (their own repos,
@@ -1905,7 +2318,6 @@ not in the CHANGELOG). Version 0.7.7 (5f275220b), CHANGELOG [0.7.7], the Bible r
   +13.3% inconclusive (seed spread 25%, noisy in 0.7.5 too).
 - Next: PR release/077 → main, tag v0.7.7 on the merge commit (explicit SHA, checked before push), Packages, then the
   image (`gh workflow run image.yml --ref main -f version=0.7.7 -f publish=true`), main into develop.
-
 
 ## #1281 the server reports what it wrote — feature/1281-wire-outcome on feature/1403-source-stacks 047cb7bfb (2026-12-11)
 
@@ -2153,7 +2565,9 @@ text: CHANGELOG.md, docs/map/state.md, docs/map/decisions.md (both entries kept)
 current, no Bible chapters touched. Worktree okkama-work/p-0750-int. Checks: CI, Audit, Miri on the PR into
 release/075, Wave on wave/075-int-3 (incl. the VSIX job), all at the exact candidate SHA. Differential: none (#1398
 is tooling, no runtime or compiler change).
+
 ## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth, on release/075 30ad5d072 (2026-12-07)
+
 ## #1394 the end counts an await chain of any depth — fix/1394-end-chain-depth-3, on release/075 15c7ed0c0 (2026-12-10)
 
 Found by the independent review of #1391 (r075/review-1391.md; probe r075/p1391/deep). Cause: `of_the_end` (tasks.rs)
@@ -3178,7 +3592,6 @@ pulled and smoked. **Smoke (local, emulated amd64):** platform, x86_64, 10001:10
 hello, collections, JIT (Fibonacci.at 2312 bytes of machine code), TLS 200, `--ext` C sample; 201 MB unpacked.
 **Next:** PR to main (Alex merges), then `gh workflow run image.yml --ref main -f publish=true`, package visibility
 (public needs a package admin in the UI if the token cannot), anonymous pull and smoke by digest, then #1237 Done.
-
 
 ## 0.7.3 candidate (release/073, 2026-12-04)
 
@@ -5322,7 +5735,6 @@ is clean. No full suites, campaigns or host long-recursion checks were run.
 Mutation checks reject the old unpinned lowering, inactive scope fixture,
 swallowed Internal errors, presence-only stats, oversized group 0, last-round
 aggregation and unchecked binary version. Mutated sources are restored.
-
 
 ## Documentation review (2026-11-26, feature/065-docs)
 

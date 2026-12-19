@@ -1,0 +1,246 @@
+module t v1.0.0;
+
+// Structural array patterns (#1601): fixed positions, one contiguous rest, and ordered guards.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Token = (identifier(name is string), assign, number(value is int));
+
+enum Event = (command(args is @string), idle);
+
+object Probe {
+    has reads is Atomic<int>;
+    has guards is Atomic<int>;
+
+    Probe() {
+        reads = Atomic(0);
+        guards = Atomic(0);
+    }
+
+    read(xs is @int) is @int {
+        reads.replace(reads.value() + 1);
+        xs;
+    }
+
+    allow(answer is bool) is bool {
+        guards.replace(guards.value() + 1);
+        answer;
+    }
+
+    readCount() is int {
+        reads.value();
+    }
+
+    guardCount() is int {
+        guards.value();
+    }
+
+    command(args is @string) is string {
+        match args {
+            case []: "help";
+            case ["version"]: "version";
+            case ["run", file, options...]: file + ":" + options.join(",");
+            case ["build", sources...]: sources.join(",");
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    fixed(xs is @int) is int {
+        match xs {
+            case []: 0;
+            case [x]: x;
+            case [2, 2]: 22;
+            case [_, _]: 2;
+            else {
+                -1;
+            }
+        };
+    }
+
+    middle(xs is @int) is @int {
+        match xs {
+            case [1, rest..., 9]: rest;
+            else {
+                [-1];
+            }
+        };
+    }
+
+    prefix(xs is @int) is @int {
+        match xs {
+            case [rest..., 9]: rest;
+            else {
+                [-1];
+            }
+        };
+    }
+
+    suffix(xs is @int) is @int {
+        match xs {
+            case [1, rest...]: rest;
+            else {
+                [-1];
+            }
+        };
+    }
+
+    nested(xs is @@int) is int {
+        match xs {
+            case [[a, b], [c, d]]: a + b + c + d;
+            else {
+                -1;
+            }
+        };
+    }
+
+    tokens(xs is @Token) is string {
+        match xs {
+            case [Token.identifier(name), Token.assign, Token.number(value)]: name + value.string();
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    event(e is Event) is string {
+        match e {
+            case Event.command(["run", file]): file;
+            else {
+                "invalid";
+            }
+        };
+    }
+
+    ordered(xs is @int) is int {
+        match self.read(xs) {
+            case [0, _...] if self.allow(true): 0;
+            case [1, tail...] if self.allow(false): tail.size();
+            case [1, tail...] if self.allow(true): tail.size();
+            else {
+                -1;
+            }
+        };
+    }
+
+    migration(xs is @int) is int {
+        let x = 99;
+        let expected = [4, 5];
+        match xs {
+            case expected: 45;
+            case _ if xs == [6, 7]: 67;
+            case [x]: x;
+            else {
+                -1;
+            }
+        };
+    }
+
+    all(xs is @int) is @int {
+        match xs {
+            case [rest...]: rest;
+        };
+    }
+
+    interval(xs is @int) is bool {
+        match xs {
+            case [1..=3, _..., 9]: true;
+            else {
+                false;
+            }
+        };
+    }
+}
+
+// A rejected slice must leave the subject's resources alive (#1601).
+object Tracked {
+    has drops is Atomic<int>;
+
+    Tracked(:drops);
+
+    destroy {
+        drops.replace(drops.value() + 1);
+    }
+}
+
+object LifetimeProbe {
+    has drops is Atomic<int>;
+
+    LifetimeProbe() {
+        drops = Atomic(0);
+    }
+
+    count() is int {
+        drops.value();
+    }
+
+    keep() is @Tracked {
+        match [Tracked(drops: drops), Tracked(drops: drops)] {
+            case [_, tail...] if tail.size() == 0: tail;
+            case [_, tail...]: tail;
+            else {
+                [];
+            }
+        };
+    }
+}
+
+main() is int {
+    let p = Probe();
+    let t = Tap(39);
+    t = t.is(p.command([]), "help", "empty args");
+    t = t.is(p.command(["version"]), "version", "singleton literal");
+    t = t.is(
+        p.command(["run", "main.ok", "--verbose", "--debug"]),
+        "main.ok:--verbose,--debug",
+        "run options"
+    );
+    t = t.is(p.command(["run", "main.ok"]), "main.ok:", "typed empty string rest");
+    t = t.is(p.command(["run"]), "invalid", "missing fixed element falls through");
+    t = t.is(p.command(["build", "a.ok", "b.ok"]), "a.ok,b.ok", "build sources");
+    t = t.is(p.command(["build"]), "", "empty build sources");
+    t = t.is(p.fixed([]), 0, "empty array");
+    t = t.is(p.fixed([7]), 7, "singleton binding");
+    t = t.is(p.fixed([2, 2]), 22, "repeated literals");
+    t = t.is(p.fixed([2, 3]), 2, "failed literal continues to wildcard");
+    t = t.is(p.fixed([1, 2, 3]), -1, "exact length");
+    t = t.ok(p.middle([1, 2, 3, 9]) == [2, 3], "middle rest preserves order");
+    let empty is @int = [];
+    t = t.ok(p.middle([1, 9]) == empty, "typed zero length middle rest");
+    t = t.ok(p.middle([1]) == [-1], "middle requires both fixed positions");
+    t = t.ok(p.prefix([2, 3, 9]) == [2, 3], "rest at start");
+    t = t.ok(p.prefix([9]) == empty, "empty starting rest");
+    t = t.ok(p.prefix([]) == [-1], "starting rest requires suffix");
+    t = t.ok(p.suffix([1, 2, 3]) == [2, 3], "rest at end");
+    t = t.ok(p.suffix([1]) == empty, "empty trailing rest");
+    t = t.is(p.nested([[1, 2], [3, 4]]), 10, "nested arrays");
+    t = t.is(p.nested([[1], [3, 4]]), -1, "nested length before index");
+    t = t.is(
+        p.tokens([Token.identifier("x"), Token.assign, Token.number(42)]),
+        "x42",
+        "variants inside array"
+    );
+    t = t.is(p.event(Event.command(["run", "main.ok"])), "main.ok", "array inside variant");
+    t = t.is(p.ordered([1, 2, 3]), 2, "false guard falls through");
+    t = t.is(p.readCount(), 1, "subject evaluated once");
+    t = t.is(p.guardCount(), 2, "guards only after structural success");
+    t = t.is(p.migration([7]), 7, "outer declaration cannot turn binding into equality");
+    t = t.is(p.migration([4, 5]), 45, "named array equality");
+    t = t.is(p.migration([6, 7]), 67, "explicit equality guard");
+    t = t.ok(p.interval([2, 4, 5, 9]), "interval and ignored middle");
+    t = t.ok(!p.interval([4, 9]), "failed interval");
+    t = t.ok(p.all([]) == empty, "rest-only matches empty");
+    t = t.ok(p.all([1, 2]) == [1, 2], "rest-only retains everything");
+    let lifetime = LifetimeProbe();
+    {
+        let kept = lifetime.keep();
+        t = t.is(kept.size(), 1, "slice escapes temporary subject after rejected guard");
+        t = t.is(lifetime.count(), 1, "only discarded head destroyed");
+    }
+    t = t.is(lifetime.count(), 2, "retained element destroyed exactly once");
+    let long = [1, 2..=10001, 9];
+    t = t.ok(p.interval(long), "fixed checks around a long ignored span");
+    t = t.is(p.middle(long).size(), 10000, "long named middle rest");
+    t.done();
+}

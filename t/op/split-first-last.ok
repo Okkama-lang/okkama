@@ -1,0 +1,105 @@
+module t v1.0.0;
+
+// t/op: text cut at one separator (#1589). `SplitFirst(origin:, separator:)` cuts at the first occurrence,
+// `SplitLast` at the last; `left()` is the text before it, `right()` the text after it as a present Maybe.
+// Without the separator, left() is the whole text and right() is none; a separator at the end gives a
+// present empty right(). Only that occurrence goes: whitespace and other occurrences stay. Positions are
+// characters in written order. On a hit, left + separator + right is the original. An empty separator is
+// an InvalidArgument. Either action may come first and any number of times.
+import "tap" take Tap;
+import "strings/split" take SplitFirst, SplitLast;
+import "error" take InvalidArgument;
+
+// "left|right" or "left|-" for none.
+object Shown {
+    has left is string;
+    has right is Maybe<string>;
+
+    Shown(:left, :right);
+
+    string() is string {
+        match right {
+            case Maybe.some(text): left + "|" + text;
+            case Maybe.none: left + "|-";
+        }
+    }
+}
+
+main() is int {
+    let t = Tap(14);
+    let first = (origin is string, separator is string) is string {
+        let parts = SplitFirst(origin: origin, separator: separator);
+        Shown(left: parts.left(), right: parts.right()).string();
+    };
+    let final = (origin is string, separator is string) is string {
+        let parts = SplitLast(origin: origin, separator: separator);
+        Shown(left: parts.left(), right: parts.right()).string();
+    };
+    let both = (origin is string, separator is string) is string {
+        first(origin, separator) + " / " + final(origin, separator);
+    };
+
+    t = t.is(both("a=b=c", "="), "a|b=c / a=b|c", "several separators: the first and the last");
+    t = t.is(both("path", "?"), "path|- / path|-", "no separator: all of it, and none");
+    t = t.is(both("path?", "?"), "path| / path|", "a separator at the end: a present empty right");
+    t = t.is(both("=v", "="), "|v / |v", "a separator at the start: an empty left");
+    t = t.is(both("=", "="), "| / |", "only the separator");
+    t = t.is(both("", "="), "|- / |-", "empty text");
+    t = t.is(both("==", "="), "|= / =|", "two separators side by side");
+    t = t.is(both("aaa", "aa"), "|a / a|", "overlapping occurrences of a longer separator");
+    t = t.is(
+        both("А→→Б→→В", "→→"),
+        "А|Б→→В / А→→Б|В",
+        "a separator of two characters, another script"
+    );
+    t = t.is(
+        both(" key = va lue ", "="),
+        " key | va lue  /  key | va lue ",
+        "whitespace is kept on both sides"
+    );
+    t = t.is(both("ab", "abc"), "ab|- / ab|-", "a separator longer than the text");
+    t = t.is(both("x😀y😀z", "😀"), "x|y😀z / x😀y|z", "a character beyond the BMP");
+
+    let reassembled = ["k=v", "=", "a=b=c", "==", "→→x→→", "😀=😀"].map() -> text {
+        let head = SplitFirst(origin: text, separator: "=");
+        let tail = SplitLast(origin: text, separator: "=");
+        let rebuilt = (left is string, right is Maybe<string>, separator is string) is string {
+            match right {
+                case Maybe.some(rest): left + separator + rest;
+                case Maybe.none: left;
+            }
+        };
+        rebuilt(head.left(), head.right(), "=") == text
+            && rebuilt(tail.left(), tail.right(), "=") == text;
+    };
+    let order = SplitLast(origin: "x.y.z", separator: ".");
+    let right_first = order.right();
+    let left_after = order.left();
+    t = t.ok(
+        reassembled == [true, true, true, true, true, true]
+            && right_first == Maybe.some("z")
+            && left_after == "x.y"
+            && order.left() == "x.y"
+            && order.right() == Maybe.some("z"),
+        "left + separator + right is the text; right first, then left, again and again"
+    );
+
+    let refused = (make is () is string) is string {
+        try {
+            make();
+        }
+        catch InvalidArgument.because(reason) {
+            reason;
+        }
+    };
+    t = t.is(
+        refused(() is string {
+            SplitFirst(origin: "abc", separator: "").left();
+        }) + "; " + refused(() is string {
+            SplitLast(origin: "", separator: "").left();
+        }),
+        "separator must not be empty; separator must not be empty",
+        "an empty separator is refused"
+    );
+    t.done();
+}

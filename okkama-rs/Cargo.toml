@@ -5,9 +5,9 @@ exclude = ["vendor", "crates/okkama-cli/tests/extensions/rust"]
 members = ["crates/okkama-ext", "crates/okkama-ext-abi", "crates/okkama-ext-macros", "crates/okkama-compiler", "crates/okkama-cli", "crates/okkama-native", "crates/okkama-sparrow", "crates/okkama-runtime-core", "crates/okkama-runtime-abi", "crates/sparrow-cli", "crates/blade", "crates/blade-cli", "crates/sparrow-core", "crates/okkama-persistent", "crates/okkama-devtrace", "crates/okkama-build-info", "crates/okkama-wasm", "crates/sparrow-wasm", "crates/okkama-port"]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.12.0"
 edition = "2024"
-rust-version = "1.97"
+rust-version = "1.100"
 license = "GPL-3.0-only"
 publish = false
 
@@ -29,7 +29,7 @@ lto = "fat"
 codegen-units = 1
 
 # #1109: crates whose code size matters more than their speed: the REPL's line editor, Markdown and TOML of the CLI,
-# Brotli, regex-syntax (the parser of path patterns) and SQLite's bundled C (−0.75 MB of the −0.8 MB; its std cells
+# Brotli and SQLite's bundled C (−0.75 MB of the −0.8 MB; its std cells
 # moved −1% to +10% in a short probe, and server databases come before SQLite's speed). Linux okkama 25.49 → 24.69 MB.
 [profile.release.package.rustyline]
 opt-level = "s"
@@ -42,8 +42,6 @@ opt-level = "s"
 [profile.release.package.brotli]
 opt-level = "s"
 [profile.release.package.brotli-decompressor]
-opt-level = "s"
-[profile.release.package.regex-syntax]
 opt-level = "s"
 
 # Gate tests (`cargo test --profile gate`): release optimizations without

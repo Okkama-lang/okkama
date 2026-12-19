@@ -1,0 +1,89 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+
+const LOW = 200;
+const HUGE = 100000000000000000000000000000;
+
+enum Response = (status(code is int), text(body is string));
+
+object Probe {
+    has out is Stdout;
+
+    Probe(out is Stdout) {
+        self.out = out;
+    }
+
+    read(n is int) is int {
+        out.writeln("read");
+        n;
+    }
+
+    sign(n is int) is int {
+        match self.read(n) {
+            case ..0: -1;
+            case 0: 0;
+            case 1..: 1;
+        };
+    }
+
+    forms(n is int) is string {
+        let a = match n { case 10..20: "a"; case _: "-"; };
+        let b = match n { case 10..=20: "b"; case _: "-"; };
+        let c = match n { case ..20: "c"; case _: "-"; };
+        let d = match n { case ..=20: "d"; case _: "-"; };
+        let e = match n { case 20..: "e"; case _: "-"; };
+        a + b + c + d + e;
+    }
+
+    first(n is int) is string {
+        match n {
+            case 204: "no content";
+            case LOW..300: "successful";
+            case 250..400: "overlap";
+            case _ if n > HUGE: "huge";
+            else {
+                "other";
+            }
+        };
+    }
+
+    kind(c is char) is string {
+        match c {
+            case 'a'..='z': "lower";
+            case '0'..='9': "digit";
+            case ..='\u{D7FF}': "low";
+            case '\u{E000}'..: "high";
+        };
+    }
+
+    ascii(b is byte) is bool {
+        match b {
+            case byte(0)..=byte(127): true;
+            case byte(128)..=byte(255): false;
+        };
+    }
+
+    response(r is Response) is string {
+        match r {
+            case Response.status(..200): "informational";
+            case Response.status(200..300): "successful";
+            case Response.status(300..): "other";
+            case .text(_): "text";
+        };
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Probe(out);
+    out.writeln(p.sign(-7), " ", p.sign(0), " ", p.sign(HUGE));
+    for [9, 10, 19, 20, 21] -> n {
+        out.writeln(n, " ", p.forms(n));
+    }
+    out.writeln(p.first(204), ", ", p.first(299), ", ", p.first(300), ", ", p.first(HUGE + 1), ", ", p.first(1));
+    out.writeln(p.kind('q'), " ", p.kind('7'), " ", p.kind('\u{D7FF}'), " ", p.kind('\u{10FFFF}'));
+    out.writeln(p.ascii(byte(127)), " ", p.ascii(byte(128)));
+    out.writeln(p.response(Response.status(101)), " ", p.response(Response.status(204)), " ", p.response(Response.status(599)), " ", p.response(Response.text("x")));
+    0;
+}

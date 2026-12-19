@@ -1,0 +1,79 @@
+module cross/p04_variant_workflow;
+import "tap" take Tap;
+
+enum Door = (locked, open, alarm);
+enum Signal = (key, push, timeout, reset);
+object Turnstile {
+    Turnstile();
+    step(state is Door, signal is Signal) is Door {
+        match state {
+            case .locked { if signal == Signal.key { Door.open; } else if signal == Signal.push { Door.alarm; } else { state; }; }
+            case .open { if signal in [Signal.push, Signal.timeout] { Door.locked; } else { state; }; }
+            case .alarm { if signal == Signal.reset { Door.locked; } else { state; }; }
+        };
+    }
+    name(state is Door) is string {
+        match state { case .locked: "L"; case .open: "O"; case .alarm: "A"; };
+    }
+    history(signals is @Signal) is @Door {
+        signals.reduce([Door.locked]) -> states, signal { [states..., self.step(states[#], signal)]; };
+    }
+    final(signals is @Signal) is string { self.name(self.history(signals)[#]); }
+    commands(words is @string) is @Signal {
+        words.reduce([]) -> signals, word {
+            match word {
+                case m/^key$/: [signals..., Signal.key];
+                case m/^push$/: [signals..., Signal.push];
+                case m/^timeout$/: [signals..., Signal.timeout];
+                case m/^reset$/: [signals..., Signal.reset];
+                else { signals; }
+            };
+        };
+    }
+}
+main() is int {
+    let t = Tap(40);
+    let gate = Turnstile();
+    let history = gate.history(gate.commands(qw/key push push reset/));
+    t = t.is(gate.name(gate.step(Door.locked, Signal.key)), "O", "locked key");
+    t = t.is(gate.name(gate.step(Door.locked, Signal.push)), "A", "locked push");
+    t = t.is(gate.name(gate.step(Door.locked, Signal.timeout)), "L", "locked timeout");
+    t = t.is(gate.name(gate.step(Door.locked, Signal.reset)), "L", "locked reset");
+    t = t.is(gate.name(gate.step(Door.open, Signal.key)), "O", "open key");
+    t = t.is(gate.name(gate.step(Door.open, Signal.push)), "L", "open push");
+    t = t.is(gate.name(gate.step(Door.open, Signal.timeout)), "L", "open timeout");
+    t = t.is(gate.name(gate.step(Door.open, Signal.reset)), "O", "open reset");
+    t = t.is(gate.name(gate.step(Door.alarm, Signal.key)), "A", "alarm key");
+    t = t.is(gate.name(gate.step(Door.alarm, Signal.push)), "A", "alarm push");
+    t = t.is(gate.name(gate.step(Door.alarm, Signal.timeout)), "A", "alarm timeout");
+    t = t.is(gate.name(gate.step(Door.alarm, Signal.reset)), "L", "alarm reset");
+    t = t.is(gate.final(gate.commands(qw//)), "L", "replay ");
+    t = t.is(gate.commands(qw//).size(), 0, "recognized ");
+    t = t.is(gate.final(gate.commands(qw/key/)), "O", "replay key");
+    t = t.is(gate.commands(qw/key/).size(), 1, "recognized key");
+    t = t.is(gate.final(gate.commands(qw/push/)), "A", "replay push");
+    t = t.is(gate.commands(qw/push/).size(), 1, "recognized push");
+    t = t.is(gate.final(gate.commands(qw/reset/)), "L", "replay reset");
+    t = t.is(gate.commands(qw/reset/).size(), 1, "recognized reset");
+    t = t.is(gate.final(gate.commands(qw/timeout/)), "L", "replay timeout");
+    t = t.is(gate.commands(qw/timeout/).size(), 1, "recognized timeout");
+    t = t.is(gate.final(gate.commands(qw/key push/)), "L", "replay key push");
+    t = t.is(gate.commands(qw/key push/).size(), 2, "recognized key push");
+    t = t.is(gate.final(gate.commands(qw/push key/)), "A", "replay push key");
+    t = t.is(gate.commands(qw/push key/).size(), 2, "recognized push key");
+    t = t.is(gate.final(gate.commands(qw/push reset key/)), "O", "replay push reset key");
+    t = t.is(gate.commands(qw/push reset key/).size(), 3, "recognized push reset key");
+    t = t.is(gate.final(gate.commands(qw/key timeout push/)), "A", "replay key timeout push");
+    t = t.is(gate.commands(qw/key timeout push/).size(), 3, "recognized key timeout push");
+    t = t.is(gate.final(gate.commands(qw/junk/)), "L", "replay junk");
+    t = t.is(gate.commands(qw/junk/).size(), 0, "recognized junk");
+    t = t.is(gate.final(gate.commands(qw/KEY reset/)), "L", "replay KEY reset");
+    t = t.is(gate.commands(qw/KEY reset/).size(), 1, "recognized KEY reset");
+    t = t.is(gate.final(gate.commands(qw/key key push push reset/)), "L", "replay key key push push reset");
+    t = t.is(gate.commands(qw/key key push push reset/).size(), 5, "recognized key key push push reset");
+    t = t.is(history.size(), 5, "initial state included");
+    t = t.is(history.map(gate.name($)).join(""), "LOLAL", "state history");
+    t = t.is(history[1..3].map(gate.name($)).join(""), "OL", "middle states");
+    t = t.is([Door...].map(gate.name($)).join(""), "LOA", "declared states");
+    t.done();
+}

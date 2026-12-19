@@ -26,6 +26,20 @@ fn value_text(value: &TokenValue) -> String {
             format!("string {} {}", literal.form.as_str(), quote(&literal.value))
         }
         TokenValue::Char(ch) => format!("char {}", quote(&ch.to_string())),
+        TokenValue::Regex(literal) => {
+            let mut out = format!("regex {} {}", literal.command.as_str(), quote(&literal.pattern));
+            if let Some((text, ..)) = &literal.replacement {
+                let _ = write!(out, " {}", quote(text));
+            }
+            if !literal.letters.is_empty() {
+                let _ = write!(out, " {}", literal.letters);
+            }
+            out
+        }
+        TokenValue::Words(words) => {
+            let quoted: Vec<String> = words.iter().map(|word| quote(word)).collect();
+            format!("words [{}]", quoted.join(" "))
+        }
     }
 }
 
@@ -99,6 +113,32 @@ fn write_value(writer: &mut JsonWriter<'_>, value: &TokenValue) {
             writer.string("char");
             writer.key("value");
             writer.string(&ch.to_string());
+        }
+        TokenValue::Regex(literal) => {
+            writer.key("type");
+            writer.string("regex");
+            writer.key("command");
+            writer.string(literal.command.as_str());
+            writer.key("pattern");
+            writer.string(&literal.pattern);
+            writer.key("replacement");
+            match &literal.replacement {
+                Some((text, ..)) => writer.string(text),
+                None => writer.raw("null"),
+            }
+            writer.key("flags");
+            writer.string(&literal.letters);
+        }
+        TokenValue::Words(words) => {
+            writer.key("type");
+            writer.string("words");
+            writer.key("words");
+            writer.open_array();
+            for word in words {
+                writer.array_element();
+                writer.string(word);
+            }
+            writer.close_array();
         }
     }
     writer.close_object();

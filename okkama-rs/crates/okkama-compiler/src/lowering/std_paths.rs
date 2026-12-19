@@ -24,6 +24,7 @@
 use super::LoweringError;
 use crate::source::Span;
 use crate::syntax::ast::{self, Expr, ExprKind, TypeExpr, TypeKind};
+use crate::syntax::regex::RegexLiteral;
 use crate::syntax::token::{StrLiteral, StringForm};
 
 /// Префикс пути импорта: модуль ищется только в стандартной библиотеке.
@@ -274,12 +275,15 @@ impl Rewrite {
     fn stmt(&mut self, stmt: &mut ast::Stmt) {
         use ast::StmtKind as S;
         match &mut stmt.kind {
-            S::Let { name, ty, value, .. } => {
+            S::Let { name, ty, value, exit, .. } => {
                 self.binding(name);
                 if let Some(ty) = ty {
                     self.ty(ty);
                 }
                 self.expr(value, false);
+                if let Some(exit) = exit {
+                    self.stmt(exit);
+                }
             }
             S::Defer { value } => self.expr(value, false),
             S::SuccessorAssign { value, condition, .. }
@@ -311,10 +315,13 @@ impl Rewrite {
             S::Block(block) => self.block(block),
             S::If(stmt) => self.if_stmt(stmt),
             S::Match(body) => self.match_body(body),
-            S::For { source, bindings, body, .. } => {
+            S::For { source, bindings, guard, body, .. } => {
                 self.expr(source, false);
                 for binding in bindings.iter() {
                     self.binding(&binding.name);
+                }
+                if let Some(guard) = guard {
+                    self.expr(guard, false);
                 }
                 self.block(body);
             }
@@ -340,6 +347,9 @@ impl Rewrite {
 
     fn if_stmt(&mut self, stmt: &mut ast::IfStmt) {
         self.expr(&mut stmt.condition, false);
+        if let Some(name) = &stmt.binding {
+            self.binding(name);
+        }
         self.block(&mut stmt.then_block);
         match &mut stmt.else_branch {
             Some(ast::ElseBranch::Block(block)) => self.block(block),
@@ -386,6 +396,15 @@ impl Rewrite {
         }
     }
 
+    /// The std modules a regex literal stands for (#1546): the checker names them as `std.…` paths.
+    fn regex(&mut self, literal: &RegexLiteral) {
+        for module in crate::analysis::regex_modules(literal) {
+            if !self.modules.iter().any(|(known, _)| known == module) {
+                self.modules.push((module.to_string(), literal.span));
+            }
+        }
+    }
+
     /// `called` — выражение стоит на месте вызываемого: путь из строчных
     /// сегментов называет native-функцию.
     fn expr(&mut self, expr: &mut Expr, called: bool) {
@@ -399,7 +418,7 @@ impl Rewrite {
                 self.expr(value, false);
                 self.expr(fallback, false);
             }
-            ExprKind::Literal(_) | ExprKind::SelfValue | ExprKind::OwnerField { .. } => {}
+            ExprKind::Element | ExprKind::Literal(_) | ExprKind::WordList(_) | ExprKind::ImpliedCase(_) | ExprKind::SelfValue | ExprKind::OwnerField { .. } => {}
             ExprKind::Name(name) => {
                 if name.text == "std" {
                     self.fail(
@@ -414,12 +433,23 @@ impl Rewrite {
             | ExprKind::Panic { value: inner }
             | ExprKind::TryMark { value: inner, .. }
             | ExprKind::Await { value: inner } => self.expr(inner, false),
+            ExprKind::Regex(literal) => self.regex(literal),
+            ExprKind::RegexMatch { subject, literal, .. } => {
+                self.expr(subject, false);
+                self.regex(literal);
+            }
             ExprKind::Spawn { call } => self.expr(call, false),
             ExprKind::Binary { left, right, .. }
             | ExprKind::Range { start: left, end: right, .. }
-            | ExprKind::StreamWrite { sink: left, source: right, .. } => {
+            | ExprKind::StreamWrite { sink: left, source: right, .. }
+            | ExprKind::Membership { value: left, collection: right, .. } => {
                 self.expr(left, false);
                 self.expr(right, false);
+            }
+            ExprKind::Interval { start, end, .. } => {
+                for bound in [start, end].into_iter().flatten() {
+                    self.expr(bound, false);
+                }
             }
             ExprKind::Call { callee, args } => {
                 self.expr(callee, true);
@@ -427,6 +457,21 @@ impl Rewrite {
             }
             ExprKind::ArrayCast { args, .. } => self.args(args),
             ExprKind::Get { object, .. } | ExprKind::Select { object, .. } => self.expr(object, false),
+            ExprKind::Reduce { collection, .. } => self.expr(collection, false), // #1571
+            ExprKind::LastIndex => {},
+            ExprKind::ArraySelection { object, selectors, fallback } => {
+                self.expr(object, false);
+                for selector in selectors {
+                    match selector {
+                        crate::syntax::ast::Selector::Index(value) => self.expr(value, false),
+                        crate::syntax::ast::Selector::Range { start, end, .. } => {
+                            if let Some(value) = start { self.expr(value, false); }
+                            if let Some(value) = end { self.expr(value, false); }
+                        }
+                    }
+                }
+                if let Some(value) = fallback { self.expr(value, false); }
+            }
             ExprKind::Index { object, index, fallback } => {
                 self.expr(object, false);
                 self.expr(index, false);
@@ -452,8 +497,15 @@ impl Rewrite {
                     self.expr(element, false);
                 }
             }
+            ExprKind::Guarded { value, guard } => {
+                self.expr(guard, false);
+                self.expr(value, false);
+            }
             ExprKind::Map { entries } => {
                 for entry in entries {
+                    if let Some(guard) = &mut entry.guard {
+                        self.expr(guard, false);
+                    }
                     self.expr(&mut entry.key, false);
                     self.expr(&mut entry.value, false);
                 }
@@ -579,6 +631,7 @@ mod tests {
     fn reserved_word_and_module_only_paths_are_errors() {
         for (body, message) in [
             ("main() is int { let std = 1; 0; }", "\"std\" is reserved"),
+            ("main() is int { if let std = m { } 0; }", "\"std\" is reserved"),
             ("main() is int { let m = std.io.stdout; 0; }", "names a module, not a declaration"),
             ("main() is int { let m = std; 0; }", "\"std\" is not a value"),
             ("main() is int { std.Stdout(); 0; }", "names a module before the declaration"),

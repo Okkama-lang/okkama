@@ -1,0 +1,7 @@
+module app v1.0.0;
+
+main() is int {
+    let m is Maybe<int> = Maybe.some(2);
+    let n = m else return 1;
+    n;
+}

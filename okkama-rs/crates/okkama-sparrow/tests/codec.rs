@@ -153,10 +153,13 @@ fn decoding_rejects_malformed_files() {
     assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 8"));
     // #1061: a file of the 0.6.0–0.6.4 format is refused by its version, not by an opcode.
     old[5] = 16;
-    assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 16 (this VM reads SPB 20; rebuild the program)"));
+    assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 16 (this VM reads SPB 21; rebuild the program)"));
     // #1402: a file of the 0.6.7–0.7.8 format, without the stub sites, is refused by its version too.
     old[5] = 19;
     assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 19"));
+    // #1569: a file of SPB 20, without `mbuilder.insert`, is refused by its version too.
+    old[5] = 20;
+    assert!(decode(&old).unwrap_err().to_string().contains("unsupported SPB version 20"));
     for cut in [6, bytes.len() / 2, bytes.len() - 1] {
         assert!(decode(&bytes[..cut]).is_err(), "truncated at {cut}");
     }

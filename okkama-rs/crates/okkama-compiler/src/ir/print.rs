@@ -769,6 +769,12 @@ fn write_inst(
             key,
             value,
         } => write!(f, "mbuilder.put {builder}, {key}, {value}"),
+        InstKind::MapBuilderInsert {
+            builder,
+            key,
+            value,
+            entry,
+        } => write!(f, "mbuilder.insert {builder}, {key}, {value}, {entry}"),
         InstKind::MapBuilderFinish(builder) => write!(f, "mbuilder.finish {builder}"),
     }
 }

@@ -2,12 +2,29 @@
 
 use super::{ActionResult, Block, MatchBody, Name, Param, TryBody};
 use crate::source::Span;
+use crate::syntax::regex::RegexLiteral;
 use crate::syntax::token::{FloatLiteral, IntLiteral, StrLiteral};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Selector {
+    Index(Expr),
+    Range { start: Option<Expr>, end: Option<Expr>, inclusive: bool, span: Span },
+}
+
+impl Selector {
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        let (a, b) = match self {
+            Self::Index(value) => (Some(value), None),
+            Self::Range { start, end, .. } => (start.as_ref(), end.as_ref()),
+        };
+        a.into_iter().chain(b)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +40,8 @@ pub enum ExprKind {
     Name(Name),
     /// `self`
     SelfValue,
+    /// The element bound by a collection shorthand (#1570).
+    Element,
     /// `( expr )` — kept because grouping changes how a reader (and the
     /// `for` source rule) sees the expression.
     Grouping(Box<Expr>),
@@ -37,6 +56,26 @@ pub enum ExprKind {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    /// `qr/…/`: a `Regex` (#1546).
+    Regex(Box<RegexLiteral>),
+    /// `qw/GET POST/` or `qw{…}` (#1566): an `@string` of the words, split by the lexer.
+    WordList(Vec<String>),
+    /// `.name` in a `match` pattern (#1607): a case of the enum that the
+    /// pattern's position expects, the subject's or a payload field's.
+    ImpliedCase(Name),
+    /// `subject =~ m/…/`, `subject !~ m/…/` or `subject =~ s/…/…/` (#1546).
+    RegexMatch {
+        negated: bool,
+        op_span: Span,
+        subject: Box<Expr>,
+        literal: Box<RegexLiteral>,
+    },
+    /// `value in collection` (#1568): whether the collection holds the value; `in` is contextual.
+    Membership {
+        op_span: Span,
+        value: Box<Expr>,
+        collection: Box<Expr>,
+    },
     /// `sink <- source`
     StreamWrite {
         op_span: Span,
@@ -49,6 +88,14 @@ pub enum ExprKind {
         op_span: Span,
         start: Box<Expr>,
         end: Box<Expr>,
+    },
+    /// An interval pattern with one bound (#1603): `..b`, `..=b` or `a..`, only in a case pattern. A closed
+    /// `a..b` is a `Range`, read as an interval when the subject is an int, a char or a byte.
+    Interval {
+        inclusive: bool,
+        op_span: Span,
+        start: Option<Box<Expr>>,
+        end: Option<Box<Expr>>,
     },
     /// `callee(args)` — calls, constructions and primitive casts such as
     /// `byte(112)` all share this node; telling them apart is semantic.
@@ -77,12 +124,17 @@ pub enum ExprKind {
         owner: Name,
         name: Name,
     },
+    /// Postfix operator reduction or adjacent comparison (#1571).
+    Reduce { collection: Box<Expr>, op: BinaryOp, op_span: Span },
     /// `object[index]` with an optional `else fallback`.
     Index {
         object: Box<Expr>,
         index: Box<Expr>,
         fallback: Option<Box<Expr>>,
     },
+    /// Array selection and receiver-relative last index (#1599).
+    ArraySelection { object: Box<Expr>, selectors: Vec<Selector>, fallback: Option<Box<Expr>> },
+    LastIndex,
     /// Postfix unpack `operand...`.
     Unpack {
         operand: Box<Expr>,
@@ -107,6 +159,12 @@ pub enum ExprKind {
     /// `[a, b]` (`[]` is empty)
     Array {
         elements: Vec<Expr>,
+    },
+    /// `value if guard`, only as an element of an array literal (#1569): the
+    /// element is there when the guard holds; the guard runs first.
+    Guarded {
+        value: Box<Expr>,
+        guard: Box<Expr>,
     },
     /// `[k: v]` (`[:]` is empty)
     Map {
@@ -157,19 +215,24 @@ pub enum Literal {
     Bool(bool),
 }
 
-/// A call argument: positional `expr` or named `name: expr`.
+/// A call argument: positional `expr`, named `name: expr`, or the shorthand `:name` (#1567). The parser
+/// expands the shorthand into the named argument `name: name`, whose label and value share the span of the
+/// identifier; `shorthand` only tells the formatter and the editor how it was written.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Argument {
     pub name: Option<Name>,
     pub value: Expr,
     pub span: Span,
+    pub shorthand: bool,
 }
 
-/// `key: value` in a map literal.
+/// `key: value` in a map literal, or `key: value if guard` (#1569): the
+/// guard runs first, and when it is false neither key nor value is evaluated.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MapEntry {
     pub key: Expr,
     pub value: Expr,
+    pub guard: Option<Expr>,
     pub span: Span,
 }
 
@@ -329,6 +392,7 @@ impl ExprKind {
             ExprKind::Throw(operand)
             | ExprKind::Grouping(operand)
             | ExprKind::Unary { operand, .. }
+            | ExprKind::Reduce { collection: operand, .. } // #1571
             | ExprKind::Unpack { operand, .. }
             | ExprKind::Get {
                 object: operand, ..
@@ -340,6 +404,7 @@ impl ExprKind {
             | ExprKind::TryMark { value: operand, .. }
             | ExprKind::Await { value: operand }
             | ExprKind::Spawn { call: operand }
+            | ExprKind::RegexMatch { subject: operand, .. }
             | ExprKind::If {
                 condition: operand, ..
             } => take(operand),
@@ -353,6 +418,11 @@ impl ExprKind {
                 source: right,
                 ..
             }
+            | ExprKind::Membership {
+                value: left,
+                collection: right,
+                ..
+            }
             | ExprKind::Range {
                 start: left,
                 end: right,
@@ -360,6 +430,21 @@ impl ExprKind {
             } => {
                 take(left);
                 take(right);
+            }
+            ExprKind::Interval { start, end, .. } => {
+                for bound in [start, end].into_iter().flatten() {
+                    take(bound);
+                }
+            }
+            ExprKind::ArraySelection { object, selectors, fallback } => {
+                take(object);
+                for selector in selectors.drain(..) {
+                    match selector {
+                        Selector::Index(value) => out.push(value),
+                        Selector::Range { start, end, .. } => { out.extend(start); out.extend(end); }
+                    }
+                }
+                out.extend(fallback.take().map(|v| *v));
             }
             ExprKind::Index {
                 object,
@@ -382,16 +467,26 @@ impl ExprKind {
             }
             ExprKind::ArrayCast { args, .. } => out.extend(args.drain(..).map(|arg| arg.value)),
             ExprKind::Array { elements } => out.append(elements),
+            ExprKind::Guarded { value, guard } => {
+                take(guard);
+                take(value);
+            }
             ExprKind::Map { entries } => {
                 for entry in entries.drain(..) {
+                    out.extend(entry.guard);
                     out.push(entry.key);
                     out.push(entry.value);
                 }
             }
             ExprKind::TypeValue(_)
             | ExprKind::Literal(_)
+            | ExprKind::Regex(_)
+            | ExprKind::LastIndex
+            | ExprKind::WordList(_)
+            | ExprKind::ImpliedCase(_)
             | ExprKind::Name(_)
             | ExprKind::SelfValue
+            | ExprKind::Element
             | ExprKind::OwnerField { .. }
             | ExprKind::AnonymousAction { .. }
             | ExprKind::Match(_)

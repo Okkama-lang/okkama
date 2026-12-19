@@ -146,7 +146,7 @@ jobs:
           test "$compressed" -le 2000000
       - name: Node smoke test (build with okkama-wasm, run with sparrow-wasm)
         run: node okkama-rs/tools/playground/smoke.mjs playground-node
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: playground-wasm
           path: playground-wasm
@@ -170,7 +170,7 @@ jobs:
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       # Адаптер собирает реализацию в свой каталог: кэшируем и его.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -199,7 +199,7 @@ jobs:
           exit $status
       - name: Keep the run report
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: conformance-${{ matrix.engine }}
           path: conformance/reports/runs/
@@ -248,7 +248,7 @@ jobs:
           case "$msrv" in *.*.*) ;; *) msrv="$msrv.0" ;; esac
           rustup toolchain install "$msrv" --profile minimal && rustup default "$msrv"
           rustc -V
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -270,7 +270,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry

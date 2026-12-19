@@ -794,7 +794,8 @@ impl<'s> Printer<'s> {
         self.members(&decl.members, decl.span);
     }
 
-    /// Тело объекта или fake: члены через пустую строку, кроме подряд идущих `has`.
+    /// Тело объекта или fake: члены через пустую строку, кроме подряд идущих `has` и подряд
+    /// идущих делегирований `… uses field;` (#1586): однострочники одного вида стоят группой.
     /// `span` — всё объявление: его ещё не напечатанные комментарии лежат в теле.
     fn members(&mut self, members: &[ObjectMember], span: Span) {
         let end = span.end;
@@ -804,12 +805,16 @@ impl<'s> Printer<'s> {
             return;
         }
         self.indent += 1;
-        let mut previous_has = false;
+        let mut previous = None;
         for (index, member) in members.iter().enumerate() {
-            let is_has = matches!(member, ObjectMember::Has(_));
-            let blank = index > 0 && !(is_has && previous_has);
+            let kind = match member {
+                ObjectMember::Has(_) => Some(0),
+                ObjectMember::Action(action) if action.delegate.is_some() => Some(1),
+                _ => None,
+            };
+            let blank = index > 0 && (kind.is_none() || kind != previous);
             self.line(member.span(), index == 0, blank, |p| p.member(member));
-            previous_has = is_has;
+            previous = kind;
         }
         self.leading_comments(end.saturating_sub(1), members.is_empty());
         self.newline();
@@ -945,7 +950,16 @@ impl<'s> Printer<'s> {
         self.result(&action.result);
         self.header_comments(action.body.span.start);
         self.word(" ");
-        self.header_block(&action.body);
+        // #1586: preserve the source declaration rather than its checked body.
+        if let Some(field) = &action.delegate {
+            self.word("uses ");
+            self.header_comments(field.span.start);
+            self.word(&field.text);
+            self.header_comments(action.body.span.end);
+            self.word(";");
+        } else {
+            self.header_block(&action.body);
+        }
     }
 
     fn role(&mut self, decl: &RoleDecl) {
@@ -1249,7 +1263,7 @@ impl<'s> Printer<'s> {
 
     fn stmt(&mut self, stmt: &Stmt) {
         match &stmt.kind {
-            StmtKind::Let { name, ty, value, once } => {
+            StmtKind::Let { name, ty, value, once, exit } => {
                 if *once {
                     self.word("once ");
                 }
@@ -1261,6 +1275,21 @@ impl<'s> Printer<'s> {
                 }
                 self.word(" = ");
                 self.expr(value);
+                // #1605: the exit, written as its statement without the `;`.
+                if let Some(exit) = exit {
+                    let (keyword, value) = match &exit.kind {
+                        StmtKind::Next { .. } => ("next", None),
+                        StmtKind::Last { value, .. } => ("last", value.as_ref()),
+                        StmtKind::Return { value, .. } => ("return", value.as_ref()),
+                        _ => unreachable!("a let exit is return, next or last"),
+                    };
+                    self.word(" else ");
+                    self.word(keyword);
+                    if let Some(value) = value {
+                        self.word(" ");
+                        self.expr(value);
+                    }
+                }
                 self.word(";");
             }
             StmtKind::Defer { value } => {
@@ -1351,6 +1380,7 @@ impl<'s> Printer<'s> {
                 is_async,
                 source,
                 bindings,
+                guard,
                 body,
             } => {
                 self.word(if *is_async { "for await " } else { "for " });
@@ -1361,6 +1391,10 @@ impl<'s> Printer<'s> {
                         self.word(", ");
                     }
                     self.word(&binding.name.text);
+                }
+                if let Some(guard) = guard {
+                    self.word(" if ");
+                    self.expr(guard);
                 }
                 self.word(" ");
                 self.header_block(body);
@@ -1421,6 +1455,11 @@ impl<'s> Printer<'s> {
 
     fn if_stmt(&mut self, found: &IfStmt) {
         self.word("if ");
+        if let Some(name) = &found.binding {
+            self.word("let ");
+            self.word(&name.text);
+            self.word(" = ");
+        }
         self.expr(&found.condition);
         self.word(" ");
         self.header_block(&found.then_block);
@@ -1559,9 +1598,25 @@ impl<'s> Printer<'s> {
                 self.word(" else ");
                 self.expr(fallback);
             }
-            ExprKind::Literal(_) => self.word(self.slice(expr.span)),
+            // A word list keeps its delimiters and its lines as written (#1566).
+            ExprKind::Literal(_) | ExprKind::Regex(_) | ExprKind::WordList(_) => self.word(self.slice(expr.span)),
+            ExprKind::ImpliedCase(name) => {
+                self.word(".");
+                self.word(&name.text);
+            }
+            ExprKind::RegexMatch { negated, op_span, subject, literal } => {
+                self.expr(subject);
+                self.word(if *negated { " !~" } else { " =~" });
+                if self.broken(op_span.end, literal.span.start) {
+                    self.continuation();
+                } else {
+                    self.word(" ");
+                }
+                self.word(self.slice(literal.span));
+            }
             ExprKind::Name(name) => self.word(&name.text),
             ExprKind::SelfValue => self.word("self"),
+            ExprKind::Element => self.word("$"), // #1570
             ExprKind::Grouping(inner) => {
                 self.word("(");
                 self.expr(inner);
@@ -1582,6 +1637,20 @@ impl<'s> Printer<'s> {
                 } else {
                     self.binary_chain(expr);
                 }
+            }
+            ExprKind::Membership {
+                value,
+                collection,
+                op_span,
+            } => {
+                self.expr(value);
+                self.word(" in");
+                if self.broken(op_span.end, collection.span.start) {
+                    self.continuation();
+                } else {
+                    self.word(" ");
+                }
+                self.expr(collection);
             }
             ExprKind::StreamWrite {
                 sink,
@@ -1607,6 +1676,20 @@ impl<'s> Printer<'s> {
                 self.word(if *inclusive { "..=" } else { ".." });
                 self.expr(end);
             }
+            ExprKind::Interval {
+                inclusive,
+                start,
+                end,
+                ..
+            } => {
+                if let Some(start) = start {
+                    self.expr(start);
+                }
+                self.word(if *inclusive { "..=" } else { ".." });
+                if let Some(end) = end {
+                    self.expr(end);
+                }
+            }
             ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Get { .. }) => self.chain(expr),
             ExprKind::Call { callee, args } => {
                 self.expr(callee);
@@ -1627,6 +1710,31 @@ impl<'s> Printer<'s> {
                 self.word(&owner.text);
                 self.word("::");
                 self.word(&name.text);
+            }
+            ExprKind::Reduce { collection, op, .. } => {
+                // #1571.
+                self.expr(collection);
+                self.word("[");
+                self.word(op.symbol());
+                self.word("]");
+            }
+            ExprKind::LastIndex => self.word("#"),
+            ExprKind::ArraySelection { object, selectors, fallback } => {
+                self.expr(object);
+                self.word("[");
+                for (i, selector) in selectors.iter().enumerate() {
+                    if i > 0 { self.word(", "); }
+                    match selector {
+                        crate::syntax::ast::Selector::Index(value) => self.expr(value),
+                        crate::syntax::ast::Selector::Range { start, end, inclusive, .. } => {
+                            if let Some(value) = start { self.expr(value); }
+                            self.word(if *inclusive { "..=" } else { ".." });
+                            if let Some(value) = end { self.expr(value); }
+                        }
+                    }
+                }
+                self.word("]");
+                if let Some(value) = fallback { self.word(" else "); self.expr(value); }
             }
             ExprKind::Index {
                 object,
@@ -1679,6 +1787,11 @@ impl<'s> Printer<'s> {
                     |element| element.span,
                 );
             }
+            ExprKind::Guarded { value, guard } => {
+                self.expr(value);
+                self.word(" if ");
+                self.expr(guard);
+            }
             ExprKind::Map { entries } => {
                 if entries.is_empty() {
                     self.word("[:]");
@@ -1692,6 +1805,10 @@ impl<'s> Printer<'s> {
                             p.expr(&entry.key);
                             p.word(": ");
                             p.expr(&entry.value);
+                            if let Some(guard) = &entry.guard {
+                                p.word(" if ");
+                                p.expr(guard);
+                            }
                         },
                         |entry| entry.span,
                     );
@@ -1763,6 +1880,13 @@ impl<'s> Printer<'s> {
             args,
             end,
             |p, arg| {
+                if arg.shorthand
+                    && let Some(name) = &arg.name
+                {
+                    p.word(":");
+                    p.word(&name.text);
+                    return;
+                }
                 if let Some(name) = &arg.name {
                     p.word(&name.text);
                     p.word(": ");
@@ -1844,7 +1968,7 @@ impl<'s> Printer<'s> {
         links.reverse();
         let plain = matches!(
             root.kind,
-            ExprKind::Name(_) | ExprKind::SelfValue | ExprKind::OwnerField { .. } | ExprKind::Select { .. }
+            ExprKind::Element | ExprKind::Name(_) | ExprKind::SelfValue | ExprKind::OwnerField { .. } | ExprKind::Select { .. }
         );
         let calls = |link: &&Expr| !matches!(link.kind, ExprKind::Get { .. });
         let mut breakable: Vec<bool> = links.iter().map(calls).collect();

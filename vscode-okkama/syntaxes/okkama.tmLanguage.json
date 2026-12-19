@@ -13,6 +13,12 @@
       "include": "#strings"
     },
     {
+      "include": "#regexes"
+    },
+    {
+      "include": "#wordLists"
+    },
+    {
       "include": "#numbers"
     },
     {
@@ -38,6 +44,9 @@
     },
     {
       "include": "#optionalVariants"
+    },
+    {
+      "include": "#arraySubscripts"
     },
     {
       "include": "#invalidSyntax"
@@ -158,6 +167,346 @@
         }
       ]
     },
+    "regexes": {
+      "patterns": [
+        {
+          "begin": "=~|!~",
+          "beginCaptures": {
+            "0": {
+              "name": "keyword.operator.match.okkama"
+            }
+          },
+          "end": "(?=\\S)(?![ms][/{]|//|/\\*)",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#regexMatches"
+            },
+            {
+              "name": "string.regexp.okkama",
+              "begin": "(s)(/)(?=\\s*$)",
+              "beginCaptures": {
+                "1": {
+                  "name": "keyword.other.regexp.okkama"
+                },
+                "2": {
+                  "name": "punctuation.definition.string.begin.okkama"
+                }
+              },
+              "end": "(/)([A-Za-z]*)",
+              "endCaptures": {
+                "1": {
+                  "name": "punctuation.definition.string.end.okkama"
+                },
+                "2": {
+                  "name": "keyword.other.regexp.okkama"
+                }
+              },
+              "patterns": [
+                {
+                  "begin": "\\G",
+                  "end": "(/)",
+                  "endCaptures": {
+                    "1": {
+                      "name": "punctuation.separator.regexp.okkama"
+                    }
+                  },
+                  "patterns": [
+                    {
+                      "name": "comment.line.number-sign.regexp.okkama",
+                      "match": "(?:^|(?<=\\s))#[^/]*"
+                    },
+                    {
+                      "include": "#regexPattern"
+                    }
+                  ]
+                },
+                {
+                  "include": "#regexReplacement"
+                }
+              ]
+            },
+            {
+              "name": "string.regexp.okkama",
+              "begin": "(s)(/)",
+              "beginCaptures": {
+                "1": {
+                  "name": "keyword.other.regexp.okkama"
+                },
+                "2": {
+                  "name": "punctuation.definition.string.begin.okkama"
+                }
+              },
+              "end": "(/)([A-Za-z]*)|$",
+              "endCaptures": {
+                "1": {
+                  "name": "punctuation.definition.string.end.okkama"
+                },
+                "2": {
+                  "name": "keyword.other.regexp.okkama"
+                }
+              },
+              "patterns": [
+                {
+                  "begin": "\\G",
+                  "end": "(/)|(?=$)",
+                  "endCaptures": {
+                    "1": {
+                      "name": "punctuation.separator.regexp.okkama"
+                    }
+                  },
+                  "patterns": [
+                    {
+                      "include": "#regexPattern"
+                    }
+                  ]
+                },
+                {
+                  "include": "#regexReplacement"
+                }
+              ]
+            },
+            {
+              "name": "string.regexp.okkama",
+              "begin": "(s)(\\{)",
+              "beginCaptures": {
+                "1": {
+                  "name": "keyword.other.regexp.okkama"
+                },
+                "2": {
+                  "name": "punctuation.definition.string.begin.okkama"
+                }
+              },
+              "end": "(\\})([A-Za-z]*)",
+              "endCaptures": {
+                "1": {
+                  "name": "punctuation.definition.string.end.okkama"
+                },
+                "2": {
+                  "name": "keyword.other.regexp.okkama"
+                }
+              },
+              "patterns": [
+                {
+                  "begin": "\\G",
+                  "end": "(\\}\\s*\\{)|(\\})",
+                  "endCaptures": {
+                    "1": {
+                      "name": "punctuation.separator.regexp.okkama"
+                    },
+                    "2": {
+                      "name": "punctuation.separator.regexp.okkama"
+                    }
+                  },
+                  "patterns": [
+                    {
+                      "name": "comment.line.number-sign.regexp.okkama",
+                      "match": "(?:^|(?<=\\s))#[^{}]*"
+                    },
+                    {
+                      "include": "#regexPattern"
+                    },
+                    {
+                      "include": "#regexBraces"
+                    }
+                  ]
+                },
+                {
+                  "include": "#regexReplacement"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "comment": "#1580: a regex case, `case m/.../` or `case m{...}`, as the lexer reads it right after `case`.",
+          "begin": "\\b(case)\\s+(?=m[/{])",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.conditional.okkama"
+            }
+          },
+          "end": "(?=\\S)(?!m[/{])",
+          "patterns": [
+            {
+              "include": "#regexMatches"
+            }
+          ]
+        },
+        {
+          "name": "string.regexp.okkama",
+          "begin": "(\\bqr)(/)(?=\\s*$)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.regexp.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(/)([A-Za-z]*)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            },
+            "2": {
+              "name": "keyword.other.regexp.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "comment.line.number-sign.regexp.okkama",
+              "match": "(?:^|(?<=\\s))#[^/]*"
+            },
+            {
+              "include": "#regexPattern"
+            }
+          ]
+        },
+        {
+          "name": "string.regexp.okkama",
+          "begin": "(\\bqr)(/)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.regexp.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(/)([A-Za-z]*)|$",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            },
+            "2": {
+              "name": "keyword.other.regexp.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#regexPattern"
+            }
+          ]
+        },
+        {
+          "name": "string.regexp.okkama",
+          "begin": "(\\bqr)(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.regexp.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(\\})([A-Za-z]*)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            },
+            "2": {
+              "name": "keyword.other.regexp.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "comment.line.number-sign.regexp.okkama",
+              "match": "(?:^|(?<=\\s))#[^{}]*"
+            },
+            {
+              "include": "#regexPattern"
+            },
+            {
+              "include": "#regexBraces"
+            }
+          ]
+        }
+      ]
+    },
+    "regexPattern": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.regexp.okkama",
+          "match": "\\\\(?:[pP]\\{[^}/]*\\}|x\\{[^}/]*\\}|.)"
+        },
+        {
+          "name": "constant.other.character-class.regexp.okkama",
+          "begin": "\\[\\^?\\]?",
+          "end": "\\]|(?=/)|$",
+          "patterns": [
+            {
+              "name": "constant.character.escape.regexp.okkama",
+              "match": "\\\\(?:[pP]\\{[^}/]*\\}|x\\{[^}/]*\\}|.)"
+            }
+          ]
+        },
+        {
+          "match": "(\\(\\?<)([A-Za-z_][A-Za-z0-9_]*)(>)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.group.regexp.okkama"
+            },
+            "2": {
+              "name": "variable.other.group.regexp.okkama"
+            },
+            "3": {
+              "name": "punctuation.definition.group.regexp.okkama"
+            }
+          }
+        },
+        {
+          "name": "punctuation.definition.group.regexp.okkama",
+          "match": "\\(\\?:|[()]"
+        },
+        {
+          "name": "keyword.operator.quantifier.regexp.okkama",
+          "match": "(?:[*+?]|\\{[0-9]+(?:,[0-9]*)?\\})\\??"
+        },
+        {
+          "name": "keyword.control.anchor.regexp.okkama",
+          "match": "[\\^$]"
+        },
+        {
+          "name": "keyword.operator.or.regexp.okkama",
+          "match": "\\|"
+        }
+      ]
+    },
+    "regexBraces": {
+      "patterns": [
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#regexPattern"
+            },
+            {
+              "include": "#regexBraces"
+            }
+          ]
+        }
+      ]
+    },
+    "regexReplacement": {
+      "patterns": [
+        {
+          "name": "variable.other.group.regexp.okkama",
+          "match": "\\$(?:[0-9]+|\\{[A-Za-z_][A-Za-z0-9_]*\\})"
+        },
+        {
+          "name": "constant.character.escape.regexp.okkama",
+          "match": "\\$\\$|\\\\(?:[nrt\\\\/{}\\\"]|u\\{[0-9A-Fa-f]{1,6}\\})"
+        },
+        {
+          "name": "invalid.illegal.escape.okkama",
+          "match": "\\\\."
+        }
+      ]
+    },
     "numbers": {
       "patterns": [
         {
@@ -180,6 +529,35 @@
     },
     "declarations": {
       "patterns": [
+        {
+          "comment": "#1586: delegation is contextual inside an action result header, including multiline signatures.",
+          "begin": "(\\))\\s+(is)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.parens.okkama"
+            },
+            "2": {
+              "name": "keyword.declaration.okkama"
+            }
+          },
+          "end": "(?=[;{}])",
+          "patterns": [
+            {
+              "match": "\\b(uses)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*(?:;|$))",
+              "captures": {
+                "1": {
+                  "name": "keyword.declaration.uses.okkama"
+                },
+                "2": {
+                  "name": "variable.other.member.okkama"
+                }
+              }
+            },
+            {
+              "include": "#typeComponents"
+            }
+          ]
+        },
         {
           "name": "storage.modifier.hidden.okkama",
           "match": "\\bhidden\\b(?=\\s+(?:object|role|enum|const)\\b|\\s+(?:async\\s+)?[a-z_][A-Za-z0-9_]*\\s*\\()"
@@ -336,7 +714,7 @@
         },
         {
           "name": "keyword.declaration.okkama",
-          "match": "\\b(module|import|take|as|native|object|role|does|enum|has|is|test|fake|destroy|let|const)\\b"
+          "match": "(?<!\\.)\\b(module|import|take|as|native|object|role|does|enum|has|is|test|fake|destroy|let|const)\\b"
         },
         {
           "name": "storage.modifier.async.okkama",
@@ -388,6 +766,61 @@
         }
       ]
     },
+    "arraySubscripts": {
+      "patterns": [
+        {
+          "comment": "#1599: receiver-relative last index inside postfix array brackets.",
+          "name": "meta.subscript.okkama",
+          "begin": "(?<=[A-Za-z0-9_\\)\\]])\\s*(\\[)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.brackets.okkama"
+            }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#arraySubscriptBody"
+            }
+          ]
+        }
+      ]
+    },
+    "arraySubscriptBody": {
+      "patterns": [
+        {
+          "begin": "\\[",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.okkama"
+            }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#arraySubscriptBody"
+            }
+          ]
+        },
+        {
+          "name": "variable.language.last-index.okkama",
+          "match": "#"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
     "invalidSyntax": {
       "patterns": [
         {
@@ -400,12 +833,20 @@
         },
         {
           "name": "invalid.illegal.unknown-character.okkama",
-          "match": "[$`#]"
+          "match": "[`#]|\\$(?=[A-Za-z0-9_&{])"
         }
       ]
     },
     "operators": {
       "patterns": [
+        {
+          "name": "variable.language.element.okkama",
+          "match": "\\$(?![A-Za-z0-9_&{])"
+        },
+        {
+          "name": "keyword.operator.membership.okkama",
+          "match": "(?<=[\\w)\\]\"'])\\s+in\\b(?=\\s*(?!is\\b)[\\w(\\[\"'!~-])"
+        },
         {
           "name": "keyword.operator.successor.okkama",
           "match": "\\^(?=\\s*[A-Za-z_][A-Za-z0-9_]*\\s*=)"
@@ -561,7 +1002,7 @@
       "patterns": [
         {
           "name": "meta.type.annotation.okkama",
-          "begin": "\\b(is)\\b",
+          "begin": "(?<!\\.)\\b(is)\\b",
           "beginCaptures": {
             "1": {
               "name": "keyword.declaration.okkama"
@@ -675,6 +1116,18 @@
           }
         },
         {
+          "comment": "A case named by its match subject (#1607): case .north, .received(.cash(amount)).",
+          "match": "(?:(?<=\\bcase )|(?<=[(,])|(?<=[(,] ))(\\.)([a-z_][a-zA-Z0-9_]*)\\b",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.okkama"
+            },
+            "2": {
+              "name": "constant.other.enum.okkama"
+            }
+          }
+        },
+        {
           "comment": "Case of an applied generic enum: Maybe<int>.none, Reading<T>.empty.",
           "match": "(?<=>)(\\.)([a-z_][a-zA-Z0-9_]*)\\b",
           "captures": {
@@ -685,6 +1138,192 @@
               "name": "constant.other.enum.okkama"
             }
           }
+        }
+      ]
+    },
+    "wordLists": {
+      "comment": "qw/GET POST/ and qw{...} (#1566): whitespace-separated words, over several lines too. A slash list that ends its line runs to the closing slash; otherwise an unfinished one ends with its line.",
+      "patterns": [
+        {
+          "name": "string.other.wordlist.okkama",
+          "begin": "(\\bqw)(/)(?=\\s*$)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.wordlist.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(/)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.okkama",
+              "match": "\\\\[\\\\/]"
+            }
+          ]
+        },
+        {
+          "name": "string.other.wordlist.okkama",
+          "begin": "(\\bqw)(/)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.wordlist.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(/)|$",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.okkama",
+              "match": "\\\\[\\\\/]"
+            }
+          ]
+        },
+        {
+          "name": "string.other.wordlist.okkama",
+          "begin": "(\\bqw)(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.wordlist.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(\\})",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.okkama",
+              "match": "\\\\[\\\\{}]"
+            },
+            {
+              "include": "#wordListBraces"
+            }
+          ]
+        }
+      ]
+    },
+    "wordListBraces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "name": "constant.character.escape.okkama",
+          "match": "\\\\[\\\\{}]"
+        },
+        {
+          "include": "#wordListBraces"
+        }
+      ]
+    },
+    "regexMatches": {
+      "patterns": [
+        {
+          "name": "string.regexp.okkama",
+          "begin": "(m)(/)(?=\\s*$)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.regexp.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(/)([A-Za-z]*)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            },
+            "2": {
+              "name": "keyword.other.regexp.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "comment.line.number-sign.regexp.okkama",
+              "match": "(?:^|(?<=\\s))#[^/]*"
+            },
+            {
+              "include": "#regexPattern"
+            }
+          ]
+        },
+        {
+          "name": "string.regexp.okkama",
+          "begin": "(m)(/)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.regexp.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(/)([A-Za-z]*)|$",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            },
+            "2": {
+              "name": "keyword.other.regexp.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#regexPattern"
+            }
+          ]
+        },
+        {
+          "name": "string.regexp.okkama",
+          "begin": "(m)(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.regexp.okkama"
+            },
+            "2": {
+              "name": "punctuation.definition.string.begin.okkama"
+            }
+          },
+          "end": "(\\})([A-Za-z]*)",
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.string.end.okkama"
+            },
+            "2": {
+              "name": "keyword.other.regexp.okkama"
+            }
+          },
+          "patterns": [
+            {
+              "name": "comment.line.number-sign.regexp.okkama",
+              "match": "(?:^|(?<=\\s))#[^{}]*"
+            },
+            {
+              "include": "#regexPattern"
+            },
+            {
+              "include": "#regexBraces"
+            }
+          ]
         }
       ]
     }

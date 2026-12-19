@@ -1,0 +1,101 @@
+module requests v1.0.0;
+
+import "io/stdout" take Stdout;
+import "strings/parse" take Number;
+
+enum LogError is Error = (line(text is string));
+
+// One line of an access log: "GET /users/42 200 85ms".
+object Request {
+    has method is string;
+    has path is @string;
+    has status is int;
+    has millis is int;
+
+    Request(line is string) {
+        confirm line =~ m/^(?<verb>[A-Z]+) (?<url>\S+) (?<code>\d{3}) (?<time>\d+)ms$/
+            else throw LogError.line(line);
+        method = verb;
+        path = url.split("/").filter($ != "");
+        status = Number(code).int();
+        millis = Number(time).int();
+    }
+
+    millis() is int {
+        millis;
+    }
+
+    failed() is bool {
+        status >= 400;
+    }
+
+    sent(methods is @string) is bool {
+        method in methods;
+    }
+
+    summary() is string {
+        method + " " + self.route() + ": " + self.family();
+    }
+
+    route() is string {
+        match path {
+            case [] if method in qw/GET HEAD/: "home";
+            case ["users", id] if id =~ m/^\d+$/: "user " + id;
+            case ["assets", file...]: "asset " + file.join("/");
+            case ["admin", _...]: "admin";
+            else {
+                "unknown";
+            }
+        };
+    }
+
+    family() is string {
+        match status {
+            case 200..300: "ok";
+            case 300..400: "redirect";
+            case 400..500: "client error";
+            else {
+                "server error";
+            }
+        };
+    }
+}
+
+object Totals {
+    has total is int;
+    has count is int;
+
+    Totals(:total, :count);
+
+    text() is string {
+        "total " + total.string() + "ms over " + count.string() + " requests";
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let lines = [
+        "GET / 200 12ms",
+        "GET /users/42 200 85ms",
+        "POST /users/x 404 9ms",
+        "GET /assets/css/site.css 304 4ms",
+        "this line is noise",
+        "OPTIONS / 204 1ms",
+        "DELETE /admin/cache 500 340ms",
+    ];
+    let requests = lines.filter($ =~ m/^[A-Z]+ /).map(Request($));
+
+    for requests -> request if !request.sent(qw/OPTIONS HEAD/) {
+        out.writeln(request.summary());
+    }
+
+    let times = requests.map($.millis());
+    let total = times[+] else 0;
+    let count = times.size();
+    out.writeln(Totals(:total, :count).text());
+    out.writeln("first and last: ", times[0, #].map($.string()).join(" and "));
+    out.writeln("in between: ", times[1..#].map($.string()).join(", "));
+    let failed = requests.filter($.failed()).map($.route());
+    out.writeln("failed: ", failed.join(", "));
+    0;
+}

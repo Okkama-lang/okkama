@@ -505,6 +505,24 @@
       "family": "Values and operators"
     },
     {
+      "id": "VAL.MEMBERSHIP",
+      "title": "`v in c` is a bool: an array by ==, an int range by its bounds, a map by its keys, an object through Membership<T>; strings refused; no chaining",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+        "docs/OkkamaBible/chapters/en/14-roles.md#14.7"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Values and operators"
+    },
+    {
       "id": "VAL.SCALAR-CASTS",
       "title": "int(), float(), byte(), string() primitive cast calls",
       "scope": "language",

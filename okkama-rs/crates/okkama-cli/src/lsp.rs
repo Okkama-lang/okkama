@@ -32,7 +32,7 @@ use lsp_types::{
         Notification as _, PublishDiagnostics,
     },
     request::{
-        Completion, DocumentHighlightRequest, DocumentSymbolRequest, Formatting, GotoDefinition,
+        CodeActionRequest, Completion, DocumentHighlightRequest, DocumentSymbolRequest, Formatting, GotoDefinition,
         HoverRequest, PrepareRenameRequest, References, Rename, Request as _, ResolveCompletionItem, SignatureHelpRequest,
     },
 };
@@ -119,6 +119,10 @@ pub fn run() -> ExitCode {
         definition_provider: Some(OneOf::Left(true)),
         document_symbol_provider: Some(OneOf::Left(true)),
         document_formatting_provider: Some(OneOf::Left(true)),
+        code_action_provider: Some(lsp_types::CodeActionProviderCapability::Options(lsp_types::CodeActionOptions {
+            code_action_kinds: Some(vec![lsp_types::CodeActionKind::QUICKFIX]),
+            ..lsp_types::CodeActionOptions::default()
+        })),
         references_provider: Some(OneOf::Left(true)),
         document_highlight_provider: Some(OneOf::Left(true)),
         rename_provider: Some(OneOf::Right(lsp_types::RenameOptions {
@@ -484,6 +488,7 @@ impl Server {
             DocumentSymbolRequest::METHOD => self.outline(params).map_or(Value::Null, |found| {
                 serde_json::to_value(found).unwrap_or(Value::Null)
             }),
+            CodeActionRequest::METHOD => serde_json::to_value(self.quick_fixes(params)).unwrap_or(Value::Null),
             Completion::METHOD => self.completion(params).map_or(Value::Null, |found| {
                 serde_json::to_value(found).unwrap_or(Value::Null)
             }),
@@ -846,12 +851,21 @@ impl Server {
         let (uri, found, lines) = self
             .occurrences(params)
             .ok_or("the file must parse before renaming")?;
+        let text = params
+            .pointer("/textDocument/uri")
+            .and_then(Value::as_str)
+            .and_then(|uri| self.documents.get(uri))
+            .map(|document| document.text.to_string())
+            .unwrap_or_default();
         let uri = Uri::from_str(&uri).map_err(|error| error.to_string())?;
         let edits = found
             .iter()
-            .map(|symbol| lsp_types::TextEdit {
-                range: lsp_range(lines.range(symbol.span)),
-                new_text: name.to_string(),
+            .map(|symbol| {
+                let (span, new_text) = ide::rename_edit(&text, symbol.span, name);
+                lsp_types::TextEdit {
+                    range: lsp_range(lines.range(span)),
+                    new_text,
+                }
             })
             .collect();
         let mut changes = HashMap::new();
@@ -913,6 +927,40 @@ impl Server {
             }),
             new_text: formatted,
         }])
+    }
+
+    /// The quick fixes of the diagnostics that touch the requested range, themselves or the text they change.
+    // `WorkspaceEdit::changes` is a `HashMap<Uri, _>` by lsp-types' definition.
+    #[allow(clippy::mutable_key_type)]
+    fn quick_fixes(&self, params: &Value) -> Vec<lsp_types::CodeAction> {
+        let Ok(params) = serde_json::from_value::<lsp_types::CodeActionParams>(params.clone()) else { return Vec::new() };
+        let uri = params.text_document.uri;
+        let Some(document) = self.documents.get(uri.as_str()) else { return Vec::new() };
+        let path = source_set::canonical(&document.path).display().to_string();
+        let own = document.inspection.diagnostics.iter().filter(|found| found.path == path);
+        own.filter_map(|found| {
+            let edit = found.fix.as_ref()?;
+            let touches = |range: ide::Range| {
+                let range = lsp_range(range);
+                range.end >= params.range.start && params.range.end >= range.start
+            };
+            if !touches(found.range) && !touches(edit.range) {
+                return None;
+            }
+            let change = lsp_types::TextEdit { range: lsp_range(edit.range), new_text: edit.text.clone() };
+            Some(lsp_types::CodeAction {
+                title: format!("Write {}", edit.text),
+                kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                diagnostics: Some(vec![lsp_diagnostic(found.range, found.severity, found.message.clone())]),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(HashMap::from([(uri.clone(), vec![change])])),
+                    ..lsp_types::WorkspaceEdit::default()
+                }),
+                is_preferred: Some(true),
+                ..lsp_types::CodeAction::default()
+            })
+        })
+        .collect()
     }
 
     fn outline(&self, params: &Value) -> Option<DocumentSymbolResponse> {
@@ -1085,7 +1133,7 @@ mod tests {
     fn the_editor_leaves_out_only_missing_docs_warnings() {
         let found = |code: Option<&str>, severity| ide::Diagnostic {
             path: "a.ok".into(), range: ide::Range::default(), severity, message: String::new(),
-            code: code.map(str::to_string), unnecessary: false,
+            code: code.map(str::to_string), unnecessary: false, fix: None,
         };
         assert!(!shown_in_editor(&found(Some("missing-docs"), ide::Severity::Warning)));
         assert!(shown_in_editor(&found(Some("missing-docs"), ide::Severity::Error)));

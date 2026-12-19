@@ -4,7 +4,7 @@
 //! | код | правило |
 //! | --- | --- |
 //! | `unused-import` | имя из `take` (или псевдоним `as`) не встречается в файле, и ни одна встроенная форма файла на него не опирается (`ordering` на `Comparing`, #1336) |
-//! | `unused-let` | значение `let` не читается (кроме имён с `_` в начале и объектов с `destroy`: их держат ради области жизни) |
+//! | `unused-let` | значение `let` не читается (кроме имён с `_` в начале, групп регекса и объектов с `destroy`: их держат ради области жизни) |
 //! | `unused-hidden` | `hidden`-действие объекта нигде не вызывается |
 //! | `unreachable` | оператор после `return`, `throw`, `next`, `last` или другого ухода управления |
 //! | `snake-case` | локальная, параметр, поле или действие не в `snake_case` |
@@ -12,6 +12,8 @@
 //! | `non-exhaustive-match` | `match` по enum без payload без `else` пропускает варианты (для payload-enum это ошибка анализа) |
 //! | `doc-note` | комментарий, который не документирует ни одно объявление, или обзор модуля по обе стороны импортов |
 //! | `missing-docs` | отсутствует документация публичного объявления; ошибка только в завершённых волнах std |
+//! | `word-list-comma` | слова `qw/…/` (#1566) выглядят как перечисление через запятую: каждое, кроме последнего, кончается `,`, а запятая войдёт в строку |
+//! | `word-list-quotes` | каждое слово `qw/…/` в кавычках, а кавычки войдут в строку |
 //! | `accessor` | публичное действие публичного объекта без параметров, чьё тело — только его поле (style guide 1.2, #1195); note: код выхода не меняет |
 //!
 //! Правила намеренно консервативны: ложное предупреждение хуже пропущенного.
@@ -47,6 +49,7 @@ pub fn lint(
         linter.accessor(body);
     }
     linter.imports(root);
+    linter.word_lists();
     linter.hidden_actions(root);
     linter.declarations(registry.modules[root].program);
     linter
@@ -92,6 +95,7 @@ impl Linter<'_, '_> {
             message,
             code: Some(code.to_string()),
             unnecessary,
+            fix: None,
         });
     }
 
@@ -150,6 +154,10 @@ impl Linter<'_, '_> {
                 continue;
             }
             if self.scoped(&decl.ty) {
+                continue;
+            }
+            // The name of a regex group also says what the group is (#1546).
+            if self.source.text()[..decl.span.start as usize].ends_with("(?<") {
                 continue;
             }
             self.warn(
@@ -346,6 +354,36 @@ impl Linter<'_, '_> {
     }
 
     // ---- исходник ----
+
+    /// #1566: punctuation is word content in `qw/…/`, so commas or quotes carried over from an array literal end
+    /// up in the strings. Only a list that looks wholly like that is flagged.
+    fn word_lists(&mut self) {
+        let lexed = lexer::lex(self.source.text());
+        for token in &lexed.tokens {
+            let Some(crate::syntax::token::TokenValue::Words(words)) = &token.value else { continue };
+            let Some((_, init)) = words.split_last() else { continue };
+            if !init.is_empty() && init.iter().all(|word| word.ends_with(',')) {
+                self.warn(
+                    token.span,
+                    "word-list-comma",
+                    "Possible unintended commas in a word list. Words are separated by whitespace. Commas become part of the resulting strings.".to_string(),
+                    false,
+                );
+            }
+            let quoted = |word: &String| {
+                let word = word.trim_end_matches(',');
+                word.len() >= 2 && (word.starts_with('"') && word.ends_with('"') || word.starts_with('\'') && word.ends_with('\''))
+            };
+            if words.iter().all(quoted) {
+                self.warn(
+                    token.span,
+                    "word-list-quotes",
+                    "Possible unintended quotes in a word list. Words need no quotes. Quotes become part of the resulting strings.".to_string(),
+                    false,
+                );
+            }
+        }
+    }
 
     fn imports(&mut self, root: usize) {
         let program = self.registry.modules[root].program;
@@ -622,6 +660,7 @@ pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value)
         | ExprKind::CapSelect { owner: value, .. }
@@ -703,20 +742,13 @@ pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
             }
         }
         ExprKind::Array(parts) => {
-            for part in parts {
-                match part {
-                    thir::ArrayPart::Value(value) => walk_expr(value, visit),
-                    thir::ArrayPart::Range { start, end, .. } => {
-                        walk_expr(start, visit);
-                        walk_expr(end, visit);
-                    }
-                }
+            for part in parts.iter().flat_map(thir::ArrayPart::exprs) {
+                walk_expr(part, visit);
             }
         }
-        ExprKind::Map(pairs) => {
-            for (key, value) in pairs {
-                walk_expr(key, visit);
-                walk_expr(value, visit);
+        ExprKind::Map(entries) => {
+            for part in entries.iter().flat_map(thir::MapEntry::exprs) {
+                walk_expr(part, visit);
             }
         }
         ExprKind::Index {
@@ -842,6 +874,7 @@ fn children_of<'b>(
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value)
         | ExprKind::CapSelect { owner: value, .. }
@@ -913,23 +946,8 @@ fn children_of<'b>(
             }
             out.extend(args.iter());
         }
-        ExprKind::Array(parts) => {
-            for part in parts {
-                match part {
-                    thir::ArrayPart::Value(value) => out.push(value),
-                    thir::ArrayPart::Range { start, end, .. } => {
-                        out.push(start);
-                        out.push(end);
-                    }
-                }
-            }
-        }
-        ExprKind::Map(pairs) => {
-            for (key, value) in pairs {
-                out.push(key);
-                out.push(value);
-            }
-        }
+        ExprKind::Array(parts) => out.extend(parts.iter().flat_map(thir::ArrayPart::exprs)),
+        ExprKind::Map(entries) => out.extend(entries.iter().flat_map(thir::MapEntry::exprs)),
         ExprKind::Index {
             object,
             index,
@@ -1077,7 +1095,7 @@ pub fn doc_notes(source: &SourceFile, doc: &crate::doc::ModuleDoc) -> Vec<Diagno
     let lines = LineIndex::new(source.text());
     doc.notes.iter().map(|note| Diagnostic {
         path: source.name().to_string(), range: lines.range(note.span), severity: Severity::Warning,
-        message: note.message.clone(), code: Some("doc-note".into()), unnecessary: false,
+        message: note.message.clone(), code: Some("doc-note".into()), unnecessary: false, fix: None,
     }).collect()
 }
 
@@ -1089,6 +1107,6 @@ pub fn missing_docs(source: &SourceFile, doc: &crate::doc::ModuleDoc, loader: &m
     doc.coverage().missing.into_iter().map(|missing| Diagnostic {
         path: source.name().to_string(), range: lines.range(missing.span), severity,
         message: format!("public declaration `{}` has no documentation", missing.name),
-        code: Some("missing-docs".into()), unnecessary: false,
+        code: Some("missing-docs".into()), unnecessary: false, fix: None,
     }).collect()
 }

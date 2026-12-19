@@ -94,6 +94,36 @@ class PlacementTests(unittest.TestCase):
         self.assertAlmostEqual(cell['spread'],.10)
         self.assertNotIn('layout',run.summarize([self.sample(100)]*3,3,1))
         self.assertNotIn('layout',run.summarize([self.sample(100,0)]*3,3,1))
+    def stacked(self,value,stack,**more):
+        return dict(self.sample(value),stack=stack,**more)
+    def test_stack_list_and_the_product_of_layouts(self):
+        self.assertEqual(run.stacks('0,1360,2720'),[0,1360,2720])
+        for bad in ['4096','0,0','-16','1k']:
+            with self.assertRaises(run.argparse.ArgumentTypeError):run.stacks(bad)
+        self.assertEqual(run.layouts(None,None),[(None,None)])
+        self.assertEqual(run.layouts([0,64],[0,1360]),[(0,0),(0,1360),(64,0),(64,1360)])
+        self.assertEqual(run.layout_env((None,1360)),{'SPARROW_CORE_STACK_SHIFT':'1360'})
+        self.assertEqual(run.layout_env((64,0)),{'SPARROW_CORE_CODE_SHIFT':'64','SPARROW_CORE_STACK_SHIFT':'0'})
+        self.assertEqual(run.layout_key(self.stacked(1,1360)),'s1360')
+        self.assertEqual(run.layout_key(self.stacked(1,1360,placement=64)),'64/s1360')
+    def test_a_cell_that_follows_the_stack_is_valid_and_layout_sensitive(self):
+        # int-big of #1549: steady under each shift, 23% slower under one.
+        steady=[self.stacked(v,s) for v,s in [(100,0),(101,1360),(123,2720),(101,0),(100,1360),(124,2720)]]
+        cell=run.summarize(steady,6,1)
+        self.assertEqual(cell['status'],'VALID');self.assertTrue(cell['layout_sensitive'])
+        self.assertEqual(set(cell['layout']),{'s0','s1360','s2720'})
+        self.assertLess(cell['ns_per_iteration'],102)
+        # The same values scattered within one layout are noise.
+        noisy=[self.stacked(v,s) for v,s in [(100,0),(101,1360),(100,2720),(123,0),(100,1360),(101,2720)]]
+        self.assertEqual(run.summarize(noisy,6,1)['status'],'INCONCLUSIVE')
+    def test_a_difference_inside_the_layouts_is_not_a_change(self):
+        shifts={'schema':2,'stacks':[0,1360]}
+        cell=lambda value,spread,sensitive:{'x':{'ir':{'status':'VALID','ns_per_iteration':value,'spread':spread,'layout_sensitive':sensitive}}}
+        before=dict(shifts,benchmarks=cell(100,.24,True));after=dict(shifts,benchmarks=cell(123,.02,False))
+        self.assertEqual(run.compare(before,after,'x','ir')['status'],'LAYOUT_SENSITIVE')
+        far=dict(shifts,benchmarks=cell(160,.02,False))
+        self.assertEqual(run.compare(before,far,'x','ir')['status'],'CHANGE')
+        self.assertEqual(run.compare(before,dict(after,stacks=[0]),'x','ir')['status'],'INCOMPATIBLE')
     def test_different_placements_are_incompatible(self):
         a={'schema':2,'placements':[0,64],'benchmarks':{'x':{'ir':{'status':'VALID','ns_per_iteration':100,'spread':.01}}}}
         b={'placements':[0,1024],'benchmarks':{'x':{'ir':{'status':'VALID','ns_per_iteration':100,'spread':.01}}}}

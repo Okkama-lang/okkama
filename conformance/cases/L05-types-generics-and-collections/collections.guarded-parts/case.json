@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.guarded-parts",
+  "title": "collections.guarded-parts",
+  "purpose": "Observe guard-before-part evaluation in written order, skipped element/key/value/range bounds, first and last kept elements, all and none retained including typed empty results and singleton entries, computed duplicate keys with one skipped entry, spread of a word list, and regex captures scoped into a guarded map entry.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.GUARDED-PARTS",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "AaXBbcZ:3:1:4\nMkvNOjw:2:10:20\n0:0:1\n0\na|b\n1\nvalue\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1615 (pins #1569)",
+    "expected_basis": "Literal guards run before each part in written order, skip its computation, and preserve its type evidence"
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

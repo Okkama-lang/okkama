@@ -1,0 +1,277 @@
+module t v1.0.0;
+
+// t/op: `if let name = source { … } else { … }` (#1604), the conditional binding of a Maybe. The source is
+// evaluated once; on `some` the block runs with the value bound to the name, its exact type, one layer
+// unwrapped; on `none` the else block runs, or nothing. The name lives in the block only. It is the match
+// `case Maybe.some(name) { … } case Maybe.none { … }`: return, next, last, defer and failures behave alike.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (now);
+
+// Counts the calls of `find`; `find(n)` is some(n * 10) for a positive n, none otherwise; `crack` throws.
+object Finder {
+    has calls is Atomic<int>;
+
+    Finder() {
+        calls = Atomic(0);
+    }
+
+    find(n is int) is Maybe<int> {
+        calls.replace(calls.value() + 1);
+        if n > 0: Maybe.some(n * 10) else: Maybe.none;
+    }
+
+    crack() is Maybe<int> {
+        calls.replace(calls.value() + 1);
+        throw Stop.now;
+    }
+
+    calls() is int {
+        calls.value();
+    }
+
+    // An early return from the block.
+    first_positive(items is @int) is int {
+        for items -> n {
+            if let found = self.find(n) {
+                return found;
+            }
+        }
+        -1;
+    }
+}
+
+object Box<T> {
+    has value is T;
+    has present is bool;
+
+    Box(:value, :present);
+
+    get() is Maybe<T> {
+        if present: Maybe.some(value) else: Maybe.none;
+    }
+}
+
+// The steps of an action, a defer among them.
+object Steps {
+    has log is Atomic<string>;
+
+    Steps() {
+        log = Atomic("");
+    }
+
+    note(step is string) is void {
+        log.replace(log.value() + step + ";");
+    }
+
+    log() is string {
+        log.value();
+    }
+
+    by_if_let(m is Maybe<int>) is string {
+        if let v = m {
+            defer self.note("deferred " + v.string());
+            self.note("body " + v.string());
+        }
+        self.note("after");
+        "done";
+    }
+
+    by_match(m is Maybe<int>) is string {
+        match m {
+            case Maybe.some(v) {
+                defer self.note("deferred " + v.string());
+                self.note("body " + v.string());
+            }
+            case Maybe.none {}
+        }
+        self.note("after");
+        "done";
+    }
+}
+
+main() is int {
+    let t = Tap(24);
+    let finder = Finder();
+
+    let seen = Atomic("");
+    if let v = finder.find(3) {
+        seen.replace("some " + v.string());
+    }
+    t = t.is(seen.value(), "some 30", "some: the block runs with the value");
+    t = t.is(finder.calls(), 1, "the source is evaluated once");
+
+    seen.replace("untouched");
+    if let v = finder.find(-1) {
+        seen.replace("some " + v.string());
+    }
+    t = t.is(seen.value(), "untouched", "none without else: nothing runs");
+
+    let branches = Atomic("");
+    if let v = finder.find(-2) {
+        branches.replace(branches.value() + "then " + v.string());
+    }
+    else {
+        branches.replace(branches.value() + "else");
+    }
+    t = t.is(branches.value(), "else", "none: the else block runs");
+    branches.replace("");
+    if let v = finder.find(4) {
+        branches.replace(branches.value() + "then " + v.string());
+    }
+    else {
+        branches.replace(branches.value() + "else");
+    }
+    t = t.is(branches.value(), "then 40", "some: only the block runs, not the else");
+    t = t.is(finder.calls(), 4, "one call per if let, some or none, with or without else");
+
+    let flag is Maybe<bool> = Maybe.some(false);
+    let zero is Maybe<int> = Maybe.some(0);
+    let empty is Maybe<string> = Maybe.some("");
+    let entered = Atomic("");
+    if let f = flag {
+        entered.replace(entered.value() + "false:" + f.string() + " ");
+    }
+    if let z = zero {
+        entered.replace(entered.value() + "zero:" + z.string() + " ");
+    }
+    if let s = empty {
+        entered.replace(entered.value() + "empty:[" + s + "]");
+    }
+    t = t.is(
+        entered.value(),
+        "false:false zero:0 empty:[]",
+        "false, zero and empty values are present"
+    );
+
+    let outer_none is Maybe<Maybe<int>> = Maybe.some(Maybe.none);
+    let layers = Atomic("");
+    if let inner = outer_none {
+        match inner {
+            case Maybe.some(x) {
+                layers.replace("inner " + x.string());
+            }
+            case Maybe.none {
+                layers.replace("inner none");
+            }
+        }
+    }
+    else {
+        layers.replace("outer none");
+    }
+    t = t.is(layers.value(), "inner none", "one layer: some(none) enters with a none inside");
+    let outer_some is Maybe<Maybe<int>> = Maybe.some(Maybe.some(7));
+    if let inner = outer_some {
+        layers.replace((inner else 0).string());
+    }
+    t = t.is(layers.value(), "7", "one layer: some(some(7)) binds some(7)");
+
+    let chain = (a is int, b is int) is string {
+        if let x = finder.find(a) {
+            "first " + x.string();
+        }
+        else if let y = finder.find(b) {
+            "second " + y.string();
+        }
+        else {
+            "neither";
+        }
+    };
+    t = t.is(chain(1, 2), "first 10", "else if let: the first some wins");
+    let calls_before = finder.calls();
+    t = t.is(chain(-1, 2), "second 20", "else if let: the second source after a none");
+    t = t.is(finder.calls() - calls_before, 2, "each link of the chain evaluates its source once");
+    t = t.is(chain(-1, -2), "neither", "every link none: the last else");
+
+    let m is Maybe<int> = Maybe.some(5);
+    let shadowed = Atomic(0);
+    if let m = m {
+        shadowed.replace(m + 1);
+    }
+    t = t.is(shadowed.value(), 6, "the name may shadow the source: inside it is the value");
+    let x = 100;
+    if let x = finder.find(9) {
+        shadowed.replace(x);
+    }
+    t = t.is(
+        shadowed.value() + x,
+        190,
+        "an outer name of the same spelling is untouched after the block"
+    );
+
+    let sum = Atomic(0);
+    for [3, -1, 4, -5, 9] -> n {
+        if let v = finder.find(n) {
+            sum.replace(sum.value() + v);
+        }
+        else {
+            next;
+        }
+        sum.replace(sum.value() + 1);
+    }
+    t = t.is(sum.value(), 163, "next in the else block skips the rest of the loop body");
+    let until = Atomic(0);
+    for [2, 3, -1, 7] -> n {
+        if let v = finder.find(n) {
+            until.replace(until.value() + v);
+        }
+        else {
+            last;
+        }
+    }
+    t = t.is(until.value(), 50, "last in the else block leaves the loop");
+    t = t.is(finder.first_positive([-3, 0, 6, 8]), 60, "return from the block");
+    t = t.is(finder.first_positive([-3, 0]), -1, "no some: the action goes on after the loop");
+
+    let calls_at_crack = finder.calls();
+    let cracked = try {
+        if let v = finder.crack() {
+            "entered " + v.string();
+        }
+        else {
+            "else";
+        }
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(
+        cracked + " " + (finder.calls() - calls_at_crack).string(),
+        "stopped 1",
+        "a failing source throws once, neither block runs"
+    );
+    let failed_inside = try {
+        if let v = finder.find(1) {
+            confirm v > 100 else throw Stop.now;
+        }
+        "passed";
+    }
+    catch Stop.now {
+        "thrown in the block";
+    };
+    t = t.is(failed_inside, "thrown in the block", "a throw in the block comes out as usual");
+
+    let boxed = Box(value: "kept", present: true);
+    let words = Atomic("");
+    if let word = boxed.get() {
+        words.replace(word.upper());
+    }
+    t = t.is(words.value(), "KEPT", "a generic payload keeps its exact type");
+
+    let steps_a = Steps();
+    let steps_b = Steps();
+    steps_a.by_if_let(Maybe.some(2));
+    steps_b.by_match(Maybe.some(2));
+    t = t.is(steps_a.log(), steps_b.log(), "defer in the block: the same order as the match");
+
+    let captured = Atomic("");
+    if let v = finder.find(2) {
+        let shout = (suffix is string) is string {
+            v.string() + suffix;
+        };
+        captured.replace(shout("!"));
+    }
+    t = t.is(captured.value(), "20!", "a closure in the block captures the value");
+    t.done();
+}

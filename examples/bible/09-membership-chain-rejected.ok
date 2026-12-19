@@ -1,0 +1,7 @@
+module bible/membership_chain v1.0.0;
+
+main() is int {
+    let flags = [true];
+    let ok = 1 in [1, 2] in flags;
+    0;
+}

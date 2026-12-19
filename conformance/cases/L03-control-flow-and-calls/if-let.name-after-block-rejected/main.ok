@@ -1,0 +1,10 @@
+module app v1.0.0;
+
+main() is int {
+    let found is Maybe<int> = Maybe.some(3);
+    if let n = found {
+        let _m = n;
+    }
+    let _after = n;
+    0;
+}

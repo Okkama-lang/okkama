@@ -1,36 +1,71 @@
 module bible/patterns v1.0.0;
 
-// Patterns go through the regex module, explicitly. The dialect is regular:
-// no backreferences and no lookaround, so every match runs in linear time.
 import "io/stdout" take Stdout;
 import "regex/pattern" take Regex, InvalidRegex;
+
+enum BadEntry is Error = (line(text is string));
+
+// One line of a deployment log: "2026-11-03 deploy".
+object Entry {
+    has day is string;
+    has event is string;
+
+    // After confirm the named groups are variables.
+    Entry(line is string) {
+        confirm line =~ m/^\d{4}-\d\d-(?<date>\d\d) (?<what>\w+)$/ else throw BadEntry.line(line);
+        day = date;
+        event = what;
+    }
+
+    string() is string {
+        event + " on day " + day;
+    }
+}
 
 main() is int {
     let out = Stdout();
     let log = "2026-11-03 deploy; 2026-11-14 rollback; 2026-11-16 deploy";
 
-    // Named groups read like the fields of a record.
-    let entry = Regex("(?<year>\\d{4})-(?<month>\\d{2})-(?<day>\\d{2}) (?<event>\\w+)");
-    for entry.all(log) -> each {
-        out.writeln(each.text("event") + " on day " + each.int("day").string());
+    // A regex that is a value: here it splits.
+    let separator = qr/;\s*/;
+    for separator.parts(log) -> line {
+        out.writeln(Entry(line).string());
     }
 
-    // Splitting and replacing by a pattern, and the literal forms beside them.
-    out.writeln(Regex(";\\s*").parts(log).join(" | "));
-    out.writeln(Regex("\\d{4}-\\d{2}-\\d{2}").replaced(origin: log, by: "<date>"));
-    out.writeln("1.5.0".split(".").join(" "));
+    // Without groups a match is a bool, with one group it is the group's text.
+    if log =~ m/rollback/ {
+        out.writeln("first rollback: " + (log =~ m/(\S+) rollback/ else "none"));
+    }
 
-    // The pattern that hangs a backtracking matcher: forty a's and a b.
-    let nested = Regex("(a+)+$");
-    out.writeln("nested quantifiers: " + nested.found("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab").string());
+    // With names the groups are variables, only where the match is certain.
+    if log =~ m/(?<year>\d{4})-(?<month>\d\d)/ && month == "11" {
+        out.writeln("November " + year);
+    }
 
-    // A malformed pattern is a typed error that says where it is wrong.
-    let broken = try {
+    // A match case may be a regex: tried in order, its groups named in the guard and the body.
+    for ["/users/42", "/users/0", "/health"] -> path {
+        let page = match path {
+            case "/health": "health";
+            case m{^/users/(?<id>\d+)$} if id != "0": "user " + id;
+            case _: "not found";
+        };
+        out.writeln(path + " -> " + page);
+    }
+
+    // s/…/…/ gives a new string.
+    out.writeln(log =~ s/(\d{4})-(\d\d)-(\d\d)/$3.$2.$1/g);
+
+    // A pattern that hangs a backtracking matcher: forty a's and a b.
+    let nested = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab" =~ m/(?:a+)+$/;
+    out.writeln("nested quantifiers: " + nested.string());
+
+    // A pattern that comes as data is checked when the program runs.
+    let typed = try {
         Regex("(?<year>\\d{4}").found(log).string();
     }
     catch e is InvalidRegex {
         e.text();
     };
-    out.writeln(broken);
+    out.writeln(typed);
     0;
 }

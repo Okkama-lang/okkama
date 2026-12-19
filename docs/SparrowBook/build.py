@@ -130,6 +130,7 @@ DESCRIPTIONS = {
     "map.diff": ("`a - b - …`: the entries of the first map whose keys are in none of the others", "`a - b - …`: записи первого словаря, ключей которых нет ни в одном из остальных"),
     "mbuilder.new": ("an empty map builder", "пустой сборщик словаря"),
     "mbuilder.put": ("put one entry; the result is the builder to use next", "добавить запись; результат — сборщик для дальнейшей работы"),
+    "mbuilder.insert": ("put entry `entry` (from 0) of a map literal with guards (#1569); a key already in the builder fails the literal, as `map.new` does", "добавить запись `entry` (с 0) литерала словаря со стражами (#1569); ключ, уже бывший в сборщике, — отказ литерала, как у `map.new`"),
     "mbuilder.finish": ("the built map", "собранный словарь"),
     "call": ("direct call; an async callee gives a cold future", "прямой вызов; async-функция даёт холодный future"),
     "fn.closure": ("a closure: captures fill the function's first parameters", "замыкание: захваты заполняют первые параметры функции"),

@@ -1,0 +1,4 @@
+09-membership-chain-rejected.ok:5:26: syntax error at "in": `in` does not chain: write (a in b) in c, or test each membership on its own.
+  |
+5 |     let ok = 1 in [1, 2] in flags;
+  |                          ^^

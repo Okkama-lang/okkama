@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.actions.uses-delegation",
+  "title": "actions.uses-delegation",
+  "purpose": "Observe `uses` delegation: a value and a void action, two parameters called by name in a different order, the wrapper's own default passed on, a role-typed field, a hidden delegating action, argument evaluation once and in written order, and `uses` still free as an ordinary name.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.ACTION-DELEGATION",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "total 10\n15\narg 2\ntotal 2\n7\narg 2\narg 1\n1,2\ntouched\ncash [c5]\n3\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.7",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for action delegation with `uses` (#1586, accepted design 2026-12-18)",
+    "expected_basis": "Bible 12.7: `act(params) is T uses field;` means `act(params) is T { field.act(params); }`; the wrapper's defaults apply; hidden actions may delegate; `uses` is a word only after an action signature."
+  },
+  "status": "mandatory"
+}

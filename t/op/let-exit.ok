@@ -1,0 +1,264 @@
+module t v1.0.0;
+
+// t/op: `let name = source else next|last|return` (#1605), a binding that leaves when the value is absent.
+// The source is a Maybe, or an index or key read written as the whole value. It is evaluated once; when it
+// holds a value, the name is bound to it, its exact type, one layer unwrapped; when it is absent, the exit
+// runs as the standalone statement would: next and last act on the innermost loop, return leaves the action,
+// a value of last or return is evaluated only then. It is the match `case Maybe.some(v): v; case Maybe.none:
+// exit;`: defers, failures and nested loops behave alike.
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+enum Stop is Error = (now);
+
+// Counts the calls of `find` and of `fallback`; `find(n)` is some(n * 10) for a positive n, none otherwise;
+// `crack` throws.
+object Finder {
+    has calls is Atomic<int>;
+    has fallbacks is Atomic<int>;
+
+    Finder() {
+        calls = Atomic(0);
+        fallbacks = Atomic(0);
+    }
+
+    find(n is int) is Maybe<int> {
+        calls.replace(calls.value() + 1);
+        if n > 0: Maybe.some(n * 10) else: Maybe.none;
+    }
+
+    crack() is Maybe<int> {
+        calls.replace(calls.value() + 1);
+        throw Stop.now;
+    }
+
+    fallback(n is int) is int {
+        fallbacks.replace(fallbacks.value() + 1);
+        n;
+    }
+
+    calls() is int {
+        calls.value();
+    }
+
+    fallbacks() is int {
+        fallbacks.value();
+    }
+
+    // return with a value: the value is computed only when the source is none.
+    plus_one(n is int) is int {
+        let v = self.find(n) else return self.fallback(-1);
+        v + 1;
+    }
+
+    // return in a void action.
+    note_found(n is int, log is Atomic<string>) is void {
+        let v = self.find(n) else return;
+        log.replace(log.value() + v.string() + ";");
+    }
+
+    cracked() is string {
+        let v = self.crack() else return "absent";
+        "present " + v.string();
+    }
+}
+
+// Hands out its items one at a time, then none.
+object Reader {
+    has items is @int;
+    has at is Atomic<int>;
+
+    Reader(:items) {
+        at = Atomic(0);
+    }
+
+    read() is Maybe<int> {
+        let i = at.value();
+        at.replace(i + 1);
+        let item = items[i] else return Maybe.none;
+        Maybe.some(item);
+    }
+}
+
+// The steps of an action, a defer among them.
+object Steps {
+    has log is Atomic<string>;
+
+    Steps() {
+        log = Atomic("");
+    }
+
+    note(step is string) is void {
+        log.replace(log.value() + step + ";");
+    }
+
+    log() is string {
+        log.value();
+    }
+
+    by_exit(m is Maybe<int>) is string {
+        defer self.note("deferred");
+        let v = m else return "early";
+        self.note("body " + v.string());
+        "done";
+    }
+
+    by_match(m is Maybe<int>) is string {
+        defer self.note("deferred");
+        let v = match m {
+            case Maybe.some(x) {
+                x;
+            }
+            case Maybe.none {
+                return "early";
+            }
+        };
+        self.note("body " + v.string());
+        "done";
+    }
+}
+
+main() is int {
+    let t = Tap(22);
+    let finder = Finder();
+
+    t = t.is(finder.plus_one(3), 31, "some: the name holds the value");
+    t = t.is(finder.calls(), 1, "the source is evaluated once");
+    t = t.is(
+        finder.fallbacks(),
+        0,
+        "the value of return is not computed when the source holds a value"
+    );
+    t = t.is(finder.plus_one(-3), -1, "none: return leaves the action with its value");
+    t = t.is(finder.fallbacks(), 1, "the value of return is computed once when the source is none");
+    t = t.is(finder.calls(), 2, "one call per binding, some or none");
+
+    let log = Atomic("");
+    finder.note_found(2, log);
+    finder.note_found(-2, log);
+    finder.note_found(4, log);
+    t = t.is(log.value(), "20;40;", "return in a void action skips the rest of the action");
+
+    let sum = Atomic(0);
+    for [3, -1, 4, -5, 9] -> n {
+        let v = finder.find(n) else next;
+        sum.replace(sum.value() + v + 1);
+    }
+    t = t.is(sum.value(), 163, "next skips the rest of the loop body");
+    let until = Atomic(0);
+    for [2, 3, -1, 7] -> n {
+        let v = finder.find(n) else last;
+        until.replace(until.value() + v);
+    }
+    t = t.is(until.value(), 50, "last leaves the loop");
+
+    let reader = Reader(items: [4, 5, 6]);
+    let total = Atomic(0);
+    let read = loop {
+        let item = reader.read() else last total.value();
+        total.replace(total.value() + item);
+    };
+    t = t.is(read, 15, "last with a value gives the loop its value");
+
+    let pairs = Atomic("");
+    for [1, 2] -> i {
+        for [1, -1, 3] -> j {
+            let v = finder.find(j) else next;
+            pairs.replace(pairs.value() + i.string() + ":" + v.string() + " ");
+        }
+        pairs.replace(pairs.value() + "| ");
+    }
+    t = t.is(
+        pairs.value(),
+        "1:10 1:30 | 2:10 2:30 | ",
+        "next in an inner loop skips only its body"
+    );
+    pairs.replace("");
+    for [1, 2] -> i {
+        for [1, -1, 3] -> j {
+            let v = finder.find(j) else last;
+            pairs.replace(pairs.value() + i.string() + ":" + v.string() + " ");
+        }
+    }
+    t = t.is(pairs.value(), "1:10 2:10 ", "last in an inner loop leaves only the inner loop");
+
+    let prices is %string:int = ["tea": 3, "cake": 5];
+    let bill = Atomic(0);
+    for ["tea", "soup", "cake"] -> item {
+        let price = prices[item] else next;
+        bill.replace(bill.value() + price);
+    }
+    t = t.is(bill.value(), 8, "a missing key takes the exit");
+    let xs = [10, 20, 30];
+    let picked = Atomic("");
+    for [2, 7, 0] -> i {
+        let x = xs[i] else next;
+        picked.replace(picked.value() + x.string() + " ");
+    }
+    t = t.is(picked.value(), "30 10 ", "an index out of range takes the exit");
+
+    let held is %string:Maybe<int> = ["gone": Maybe.none, "here": Maybe.some(1)];
+    let layers = Atomic("");
+    for ["gone", "here", "missing"] -> key {
+        let inner = held[key] else next;
+        layers.replace(layers.value() + key + "=" + (inner else -1).string() + " ");
+    }
+    t = t.is(
+        layers.value(),
+        "gone=-1 here=1 ",
+        "a key holding none is present: one layer unwrapped, the exit only for a missing key"
+    );
+
+    let flag is Maybe<bool> = Maybe.some(false);
+    let zero is Maybe<int> = Maybe.some(0);
+    let empty is Maybe<string> = Maybe.some("");
+    let present = loop {
+        let f = flag else last "flag absent";
+        let z = zero else last "zero absent";
+        let s = empty else last "empty absent";
+        last f.string() + " " + z.string() + " [" + s + "]";
+    };
+    t = t.is(present, "false 0 []", "false, zero and empty values are present");
+
+    let calls_at_crack = finder.calls();
+    let cracked = try {
+        finder.cracked();
+    }
+    catch Stop.now {
+        "stopped";
+    };
+    t = t.is(
+        cracked + " " + (finder.calls() - calls_at_crack).string(),
+        "stopped 1",
+        "a failing source throws once, the exit does not run"
+    );
+
+    let a = Steps();
+    let b = Steps();
+    t = t.is(
+        a.by_exit(Maybe.some(1)) + " " + a.log(),
+        "done body 1;deferred;",
+        "some: the body, then the defer"
+    );
+    t = t.is(a.by_exit(Maybe.none), "early", "none: return leaves the action");
+    t = t.is(a.log(), "body 1;deferred;deferred;", "the defer runs on the early return");
+    b.by_match(Maybe.some(1));
+    b.by_match(Maybe.none);
+    t = t.is(a.log(), b.log(), "the same steps as the explicit match");
+
+    let source_counted = Atomic(0);
+    let counted = (n is int) is Maybe<int> {
+        source_counted.replace(source_counted.value() + 1);
+        if n > 0: Maybe.some(n) else: Maybe.none;
+    };
+    let first = loop {
+        let v = counted(-1) else last counted(5) else 0;
+        last v;
+    };
+    t = t.is(
+        first.string() + " " + source_counted.value().string(),
+        "5 2",
+        "the value of last is an ordinary expression, its own fallback included"
+    );
+    t.done();
+}

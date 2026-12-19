@@ -10,6 +10,7 @@
 //! участвуют в слиянии ветвей.
 
 mod builtin;
+mod delegation;
 
 pub use builtin::{BlockForm, BuiltinAction, BuiltinPage, builtin_names, builtin_type_page};
 mod call;
@@ -17,9 +18,13 @@ mod collections;
 mod comparable;
 pub use comparable::Summaries as ComparabilitySummaries;
 mod consts;
+mod expected;
 mod expr;
 mod frame;
 mod generics;
+mod membership;
+mod regex;
+mod selection; // #1599
 mod stmt;
 mod variants;
 
@@ -32,6 +37,7 @@ use super::thir::{
 use super::ty::{ObjectId, ParamId, Ty};
 use crate::source::Span;
 use crate::syntax::ast;
+use expected::{Expected, ExpectedTy};
 
 /// Вид тела: от него зависят `self`, `return`, связывание полей.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -63,7 +69,7 @@ pub(super) struct LoopCtx {
     /// Bare `last` сохраняет накопленное значение (`for`), а не запрещён (`loop`).
     pub bare_last_ok: bool,
     /// Ожидаемый тип значения цикла: граница значений `last`.
-    pub expected: Option<Ty>,
+    pub expected: ExpectedTy,
     /// How many `defer`s enclosed the loop when it began: `next`/`last` cannot leave a `defer` for it.
     pub deferred: usize,
 }
@@ -102,8 +108,13 @@ pub(super) struct Checker<'r, 'a> {
     pub result: Option<Ty>,
     pub is_async: bool,
     pub locals: Vec<Local>,
+    /// Source uses of each active shorthand binding (#1570).
+    element_uses: Vec<usize>,
     pub scopes: Vec<HashMap<String, LocalId>>,
     pub loops: Vec<LoopCtx>,
+    pub index_receivers: Vec<Expr>, // #1599
+    /// A lexical receiver available through the lazy `$index_receiver` capture.
+    pub inherited_index_receiver: bool,
     /// The `defer` expressions being checked around the current point (#1246); an anonymous action inside one is a
     /// checker of its own and starts at zero.
     pub deferred: usize,
@@ -111,6 +122,9 @@ pub(super) struct Checker<'r, 'a> {
     pub catch_depth: usize,
     /// Текст ошибки `role.narrow` для текущей границы (`let x is R = …`).
     pub narrow_message: Option<String>,
+    /// The guard of a `for` (#1576), checked as the condition of the `if` it becomes: its errors say
+    /// `For guard`, not `If condition`.
+    pub for_guard: Option<Span>,
     /// Внешнее тело анонимного действия.
     pub outer: Option<Outer>,
     /// (outer local, inner local) in the order of first use in the body;
@@ -134,6 +148,14 @@ pub(super) struct Checker<'r, 'a> {
     /// The scope depth of the action body's own statements: a `once let`
     /// stands there, not in a nested block (#491).
     pub body_scope: Option<usize>,
+    /// The variables of regex groups met in the current statement (#1546): declared just before it.
+    pub before: Vec<Stmt>,
+    /// The names of every regex group of the body so far, for the message where one is out of sight.
+    pub group_names: Vec<String>,
+    /// The variables of groups: no source can rebind them, and the match does.
+    pub group_locals: Vec<LocalId>,
+    /// The matches of the body so far, for the messages where one stands for its text.
+    matches: Vec<regex::Found>,
 }
 
 /// Проверить все тела программы: зависимости раньше корня, в порядке исходника.
@@ -217,7 +239,7 @@ pub(super) fn infer_field_types(reg: &mut Registry<'_>) {
         let default = reg.objects[object].fields[field].default.expect("pending fields have an initializer");
         let marks = (reg.errors.len(), reg.warnings.len(), reg.key_uses.len(), reg.equality_uses.len());
         let mut checker = Checker::new(reg, Kind::Default, Some(ObjectId(object)), None);
-        let value = checker.value(default, None);
+        let value = checker.value(default, Expected::Free);
         let ty = Checker::ty_of(&value).taken();
         let diverges = value.diverges;
         let reported = reg.errors.len() > marks.0;
@@ -309,7 +331,7 @@ fn check_param_defaults(reg: &mut Registry<'_>, object: ObjectId) {
     for (value, ty) in defaults {
         let mut checker = Checker::new(reg, Kind::Default, Some(object), Some(ty.clone()));
         checker.self_ty = None;
-        let checked = checker.value(value, Some(&ty));
+        let checked = checker.value(value, Expected::Required(&ty));
         let _ = checker.coerce(checked, &ty, value.span, "Default value");
     }
 }
@@ -326,7 +348,7 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             continue;
         }
         let mut checker = Checker::new(reg, Kind::Default, Some(object), Some(ty.clone()));
-        let value = checker.value(default, Some(&ty));
+        let value = checker.value(default, Expected::Required(&ty));
         let value = checker.coerce(value, &ty, default.span, "Field default");
         let block = Block {
             stmts: vec![Stmt {
@@ -370,12 +392,19 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             let local = checker.declare_param(&param.name, ty.clone(), param.variadic);
             locals.push(local);
         }
+        // #1586: delegation becomes an ordinary checked body before lowering.
+        let errors_before = checker.reg.errors.len();
+        let delegated = decl.delegate.as_ref().map(|_| checker.delegation(decl, &params, successor));
+        if checker.reg.errors.len() != errors_before {
+            continue;
+        }
+        let body = delegated.as_ref().unwrap_or(&decl.body);
         let block = if successor {
-            let out = checker.block(&decl.body, false, None);
-            checker.replacement_tail(&out, &decl.body);
+            let out = checker.block(body, false, Expected::Free);
+            checker.replacement_tail(&out, body);
             checker.block_of(out)
         } else {
-            checker.body(&decl.body, &decl.name.text)
+            checker.body(body, &decl.name.text)
         };
         bodies.push(checker.finish(
             BodyOwner::Method { object, method },
@@ -453,7 +482,7 @@ fn check_ctor(reg: &mut Registry<'_>, object: ObjectId, ctor: usize) -> Body {
     };
     let block = match body {
         Some(body) => {
-            let out = checker.block(body, false, None);
+            let out = checker.block(body, false, Expected::Free);
             checker.block_of(out)
         }
         None => Block {
@@ -491,11 +520,15 @@ impl<'r, 'a> Checker<'r, 'a> {
             result,
             is_async: false,
             locals: Vec::new(),
+            element_uses: Vec::new(),
             scopes: vec![HashMap::new()],
             loops: Vec::new(),
+            index_receivers: Vec::new(),
+            inherited_index_receiver: false,
             deferred: 0,
             catch_depth: 0,
             narrow_message: None,
+            for_guard: None,
             outer: None,
             captures: Vec::new(),
             pending_captures: Vec::new(),
@@ -505,6 +538,10 @@ impl<'r, 'a> Checker<'r, 'a> {
             open_try: false,
             once_locals: Vec::new(),
             body_scope: None,
+            before: Vec::new(),
+            group_names: Vec::new(),
+            group_locals: Vec::new(),
+            matches: Vec::new(),
         }
     }
 
@@ -519,7 +556,12 @@ impl<'r, 'a> Checker<'r, 'a> {
         resolved
     }
 
-    pub fn finish(mut self, owner: BodyOwner, params: Vec<LocalId>, block: Block, span: Span) -> Body {
+    pub fn finish(mut self, owner: BodyOwner, params: Vec<LocalId>, mut block: Block, span: Span) -> Body {
+        // A body that is one expression has no statement before which its groups would stand.
+        block.stmts.splice(0..0, std::mem::take(&mut self.before));
+        for local in &self.group_locals {
+            self.locals[local.0].rebindable = true;
+        }
         if self.is_async
             && let Some(cell) = self.reg.standard.cell
         {
@@ -1019,6 +1061,11 @@ impl<'r, 'a> Checker<'r, 'a> {
             self.type_name(expected),
             self.type_name(actual)
         );
+        if let Some((hint, mended)) = self.text_wanted(span, expected) {
+            self.reg.set_module(self.module);
+            self.reg.error_fixed(span, format!("{message}. {hint}"), span, mended);
+            return;
+        }
         self.error(span, message);
     }
 
@@ -1082,7 +1129,7 @@ impl<'r, 'a> Checker<'r, 'a> {
         let result = self.result.clone();
         let want = result.is_some();
         self.body_scope = Some(self.scopes.len() + 1);
-        let out = self.block(block, want, result.as_ref());
+        let out = self.block(block, want, Expected::required(result.as_ref()));
         let tail_span = block.stmts.last().map_or(block.span, |stmt| stmt.span);
         let mut thir = self.block_of(out.clone());
         match (&out.ty, &result) {
@@ -1153,7 +1200,7 @@ impl<'r, 'a> Checker<'r, 'a> {
     }
 
     /// Блок как выражение; `expected` — тип, которого ждут от значения.
-    pub fn block(&mut self, block: &ast::Block, want: bool, expected: Option<&Ty>) -> Expr {
+    pub fn block(&mut self, block: &ast::Block, want: bool, expected: Expected<'_>) -> Expr {
         self.push_scope();
         let out = self.stmts(&block.stmts, want, expected, block.span);
         self.pop_scope();
@@ -1178,19 +1225,21 @@ impl<'r, 'a> Checker<'r, 'a> {
         &mut self,
         stmts: &[ast::Stmt],
         want: bool,
-        expected: Option<&Ty>,
+        expected: Expected<'_>,
         span: Span,
     ) -> Expr {
         let mut out: Vec<Stmt> = Vec::new();
         let mut ty = None;
         let mut diverged = false;
+        let enclosing = std::mem::take(&mut self.before);
         for (index, stmt) in stmts.iter().enumerate() {
             let last = index + 1 == stmts.len();
             let (mut checked, mut value) =
-                self.stmt(stmt, want && last, if last { expected } else { None });
+                self.stmt(stmt, want && last, if last { expected } else { Expected::Free });
             // Ожидаемый тип блока — граница его последнего значения: ветви
-            // `if`/`match`/`try` приводятся к нему каждая (§6.5).
-            if let (true, Some(target), Some(actual)) = (want && last, expected, value.ty.clone())
+            // `if`/`match`/`try` приводятся к нему каждая (§6.5). Под
+            // подсказкой значение сохраняет свой тип (#1553).
+            if let (true, Expected::Required(target), Some(actual)) = (want && last, expected, value.ty.clone())
                 && !value.diverges && actual != *target && !actual.is_error()
                     && let StmtKind::Expr(expr) = checked.kind {
                         checked.kind = match self.try_coerce(expr, target, "Value") {
@@ -1208,8 +1257,10 @@ impl<'r, 'a> Checker<'r, 'a> {
                     ty = value.ty;
                 }
             }
+            out.append(&mut self.before);
             out.push(checked);
         }
+        self.before = enclosing;
         Expr {
             kind: ExprKind::Block(Block { stmts: out, span }),
             ty: if diverged { Some(Ty::Never) } else { ty },

@@ -1,0 +1,46 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.loops.for-guard",
+  "title": "loops.for-guard",
+  "purpose": "Observe source evaluation before per-element guards, guard once before the body, false continuing, last stopping before later guards, empty and singleton sources, all and none selected, first/last word-list elements, next within the body, and regex capture bindings in the guarded body.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.FOR-GUARD",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "source1b123b3\ns1nnn\nfirst;last;\n13\nk:v\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.5",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for #1615 (pins #1576)",
+    "expected_basis": "A for guard runs once after each binding before the body; false continues and last stops before the next guard"
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

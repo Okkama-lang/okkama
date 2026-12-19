@@ -277,8 +277,14 @@ fn an_index_fallback_may_throw_or_panic() {
         body_sexpr("let c = m[k] else throw E.missing(k);"),
         format!("(LetStatement name=c type=_ value=(index m k else {thrown}))")
     );
-    // Control flow is still not a fallback.
-    assert_rejects("module app v1.0.0; main() is int { let c = m[k] else return 1; 0; }", "\"return\" is a statement. Use \"match\" or \"if\" for control flow.");
+    // #1605: the whole read of a let may end with an exit; anywhere else control flow is not a fallback.
+    assert_eq!(
+        body_sexpr("let c = m[k] else return 1;"),
+        "(LetStatement name=c type=_ value=(index m k) exit=(ReturnStatement value=1))"
+    );
+    let refused = "\"return\" is a statement. An exit ends only a whole let: `let x = source else return…;`; elsewhere use \"match\" or \"if\".";
+    assert_rejects("module app v1.0.0; main() is int { let c = m[n[k] else return 1]; 0; }", refused);
+    assert_rejects("module app v1.0.0; main() is int { f(m[k] else return 1); 0; }", refused);
 }
 
 #[test]
@@ -611,6 +617,27 @@ fn panic_takes_a_whole_expression() {
 }
 
 #[test]
+fn a_shorthand_argument_is_the_named_argument_of_its_name() {
+    // #1567: `:id` reads as `id: id`, alone or mixed with long named arguments.
+    assert_eq!(expr_sexpr("Customer(:id, :name)"), "(call Customer id:id name:name)");
+    assert_eq!(
+        expr_sexpr("Customer(:id, address: billing, :name,)"),
+        "(call Customer id:id address:billing name:name)"
+    );
+    assert_eq!(expr_sexpr("mailer.send(:to)"), "(call (. mailer send) to:to)");
+    for (source, expected) in [
+        ("Customer(:name.trim())", "A shorthand argument is one name; write the named argument \"name: expression\""),
+        ("Customer(:customer.name)", "A shorthand argument is one name"),
+        ("Customer(:a + 1)", "A shorthand argument is one name"),
+        ("Customer(:42)", "Expect a name after \":\": a shorthand argument is one name"),
+        ("Customer(:)", "Expect a name after \":\""),
+        ("Customer(: id)", "with no space after the colon"),
+    ] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ {source}; 0; }}"), expected);
+    }
+}
+
+#[test]
 fn named_constructor_projections_are_removed() {
     for source in [
         "value ParsedInt(answer)",
@@ -868,15 +895,21 @@ fn anonymous_actions_without_defaults_and_object_defaults_still_parse() {
     common::parse_ok("module app v1.0.0; object P { has n is int; P(n is int = 1) { self.n = n; } add(by is int = 1) is int { n + by; } } main() is int { 0; }");
 }
 
-/// #1458 F4: a fallback is a value, throw or panic; statement exits belong in if/match.
+/// #1458 F4: a fallback is a value, throw or panic; statement exits belong in if/match, or end a whole let (#1605).
 #[test]
 fn maybe_fallback_names_the_rejected_statement() {
     for statement in ["next", "last", "return 1"] {
         let name = statement.split_whitespace().next().unwrap();
-        assert_rejects(
-            &format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {statement}; 0; }}"),
-            &format!("After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{name}\" is a statement. Use \"match\" or \"if\" for control flow."),
-        );
+        let refused = format!("After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{name}\" is a statement. An exit ends only a whole let: `let x = source else {name}…;`; elsewhere use \"match\" or \"if\".");
+        for body in [
+            format!("let a = 10 + (m else {statement});"),
+            format!("out.writeln(m else {statement});"),
+            format!("a = m else {statement};"),
+            format!("let a = [m else {statement}];"),
+        ] {
+            assert_rejects(&format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; {body} 0; }}"), &refused);
+        }
+        common::parse_ok(&format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {statement}; 0; }}"));
     }
     for fallback in ["1", "throw Problem()", "panic \"absent\"", "if true { 1; } else { 2; }", "loop { last 1; }", "next()", "last()", "return()"] {
         common::parse_ok(&format!("module app; main() is int {{ let m is Maybe<int> = Maybe.none; let a = m else {fallback}; 0; }}"));
@@ -895,5 +928,151 @@ fn compact_case_names_the_rejected_statement() {
     }
     for value in ["1", "throw Problem()", "panic \"absent\"", "next()", "last()", "return()"] {
         common::parse_ok(&format!("module app; main() is int {{ let a = match 1 {{ case 1: {value}; case _: 2; }}; 0; }}"));
+    }
+}
+
+/// #1569: an element or an entry of a collection literal takes a guard after it; a conditional value
+/// before a guard is parenthesized.
+#[test]
+fn a_literal_element_or_entry_takes_a_guard() {
+    assert_eq!(
+        expr_sexpr("[\"build\", \"--release\" if release, 1..=3 if wide, [4 if deep] if nested]"),
+        "(array \"build\" (\"--release\" if release) ((..= 1 3) if wide) ((array (4 if deep)) if nested))"
+    );
+    assert_eq!(
+        expr_sexpr("[\"Accept\": json, \"Authorization\": token if signed && token != \"\"]"),
+        "(map \"Accept\":json \"Authorization\":token if (&& signed (!= token \"\")))"
+    );
+    assert_eq!(expr_sexpr("[(if a: 1 else: 2) if c]"), "(array ((group (if a {1} {2})) if c))");
+    assert_rejects(
+        "module app; main() is int { let v = [if a: 1 else: 2 if c]; 0; }",
+        "Put a conditional value in parentheses before its guard: \"(if … else …) if condition\".",
+    );
+    for broken in ["[1 if]", "[1 if c if d]", "[\"k\": 1 if]", "[1 if c: 2]"] {
+        assert!(
+            common::parse_in(&format!("module app; main() is int {{ let v = {broken}; 0; }}"), okkama_compiler::syntax::ParseMode::Full).is_err(),
+            "{broken}"
+        );
+    }
+}
+
+// #1571: standalone operators leave ordinary indexing intact.
+#[test]
+fn reduce_postfix_syntax() {
+    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
+        assert_eq!(expr_sexpr(&format!("xs[{op}]")), format!("(reduce xs {op})"));
+    }
+    assert_eq!(expr_sexpr("xs[-1]"), "(index xs (- 1))");
+    assert_eq!(expr_sexpr("xs[i + 1]"), "(index xs (+ i 1))");
+    for op in ["==", "!=", "&&", "||", "<<", ">>", ">>>", "!", "~"] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ xs[{op}]; 0; }}"),
+            &format!("Unsupported standalone operator `{op}` in postfix collection operation."));
+    }
+}
+
+// #1570: syntax alone does not decide whether a call is a collection operation.
+#[test]
+fn element_shorthand_syntax() {
+    assert_eq!(expr_sexpr("xs.map($ * $)"), "(call (. xs map) (* $ $))");
+    assert_eq!(expr_sexpr("$"), "$");
+    assert_rejects("module app v1.0.0; main() is int { [1].map($) -> x { x; }; 0; }",
+        "Collection shorthand cannot be combined with an explicit functional block");
+    assert_rejects("module app v1.0.0; action(_ is int) is int { 0; } main() is int { 0; }",
+        "Standalone `_` cannot be a binding name; give the binding a name.");
+    for body in ["let _ = 1;", "for [1] -> _ { 0; }", "[1].map() -> _ { 0; }", "let f = (_ is int) is int { 0; };"] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ {body} 0; }}"),
+            "Standalone `_` cannot be a binding name; give the binding a name.");
+    }
+
+}
+
+#[test]
+fn element_shorthand_runtime_fixture_parses() {
+    let text = include_str!("../../../../t/op/element-shorthand.ok");
+    let source = okkama_compiler::SourceFile::new("element-shorthand.ok", text).unwrap();
+    okkama_compiler::syntax::parse(&source, &Default::default()).unwrap();
+}
+
+// #1570: reduce's initial value belongs to the surrounding expression.
+#[test]
+fn element_shorthand_explicit_reduce_initial_value() {
+    expr_sexpr("[1].map([2].reduce($) -> sum, x { sum + x; })");
+    expr_sexpr("[true, false].filter($&&true)");
+}
+
+#[test]
+fn array_selection_parser() {
+    // #1599: commas in nested calls and ranges in nested literals remain local.
+    for expr in ["xs[..]", "xs[..3]", "xs[..=2]", "xs[2..]", "xs[2..3]", "xs[2..=2]", "xs[# - 2..]", "xs[0, #]", "xs[f(1, 2), g(3, 4)..h(5, 6)]", "xs[indices[#]]", "m[#][#]", "xs[([0..3])[0], 2]", "xs[2..8, 10, 12..20, 23..=31, 34]"] {
+        let text = format!("module app v1.0.0; main() is int {{ let a = {expr}; 0; }}");
+        parse_in(&text, ParseMode::Full).unwrap_or_else(|e| panic!("{expr}: {e:?}"));
+    }
+    for expr in ["xs[]", "xs[1,]", "xs[,1]", "xs[1..=]", "xs[..=]", "xs[1..2..3]"] {
+        let source = okkama_compiler::SourceFile::new("test.ok", format!("module app v1.0.0; main() is int {{ {expr}; 0; }}")).unwrap();
+        assert!(okkama_compiler::syntax::parse(&source, &Default::default()).is_err(), "{expr}");
+    }
+    for expr in ["#", "xs[0] else #", "xs[..] else #"] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ {expr}; 0; }}"), "`#` is available only inside an array subscript.");
+    }
+}
+
+#[test]
+fn array_selection_error_spans() {
+    // #1599: point at the offending selector token, including an unbound last index.
+    for (expr, offending) in [("#", "#"), ("xs[..=]", "]"), ("xs[0,]", "]"), ("xs[1..2..3]", "..") ] {
+        let text = format!("module app v1.0.0; main() is int {{ let a = {expr}; 0; }}");
+        let source = okkama_compiler::SourceFile::new("test.ok", &text).unwrap();
+        let errors = okkama_compiler::syntax::parse(&source, &Default::default()).unwrap_err();
+        let span = errors[0].span;
+        assert_eq!(&text[span.start as usize..span.end as usize], offending, "{expr}");
+    }
+}
+
+#[test]
+fn array_selection_keeps_other_syntax() {
+    // #1599: `#` keeps regex syntax and removed directives keep their diagnostic.
+    for expr in ["qr/a#b/", "text =~ m/a#b/", "xs[1 ^ 2]", "xs[~1]", "xs[last]", "[1..3, 5..=6]"] {
+        common::parse_ok(&format!("module app v1.0.0; main() is int {{ let x = {expr}; 0; }}"));
+    }
+    common::parse_ok("module app v1.0.0; main() is int { confirm xs[0, 1] == [1, 2] else panic \"bad\"; 0; }");
+    assert_rejects("module app v1.0.0; object A { #old }", "Action directives have been removed; use an explicit result type and an ordinary method call.");
+}
+
+
+/// #1568: membership shares equality precedence, and grouping makes chains explicit.
+#[test]
+fn membership_precedence_and_chains() {
+    for (source, expected) in [
+        ("a in 1..5 && b", "(&& (Membership value=a collection=(.. 1 5)) b)"),
+        ("x + 1 in xs", "(Membership value=(+ x 1) collection=xs)"),
+        ("!(a in b)", "(! (group (Membership value=a collection=b)))"),
+        ("(a in b) == c", "(== (group (Membership value=a collection=b)) c)"),
+    ] {
+        assert_eq!(expr_sexpr(source), expected, "{source}");
+    }
+    for (source, message) in [
+        ("a in b in c", "`in` does not chain: write (a in b) in c, or test each membership on its own."),
+        ("a == b in c", "`in` does not chain with == or !=: put the comparison in parentheses, (a == b) in c."),
+        ("a in b == c", "`in` does not chain with == or !=: put the membership in parentheses, (a in b) == c."),
+        ("a != b in c", "`in` does not chain with == or !=: put the comparison in parentheses, (a == b) in c."),
+        ("a in b != c", "`in` does not chain with == or !=: put the membership in parentheses, (a in b) == c."),
+    ] {
+        assert_eq!(common::parse_err(&format!("module app; main() is int {{ {source}; }}")), message);
+    }
+}
+
+/// #1568: `in` was an identifier on develop and remains contextual.
+#[test]
+fn membership_preserves_in_identifiers() {
+    common::parse_ok("module app; object Box { has in is int; Box(:in); value(in is int) is int { self.in + in; } } main() is int { let in = 3; let b = Box(in: in); b.value(in: in + 1); }");
+    assert_eq!(expr_sexpr("in + 1"), "(+ in 1)");
+    assert_eq!(expr_sexpr("x.in"), "(. x in)");
+}
+
+/// #1568: negation uses the ordinary boolean operator, with no negative membership syntax.
+#[test]
+fn membership_has_no_dedicated_negation() {
+    for source in ["a not in b", "a !in b"] {
+        assert_eq!(common::parse_err(&format!("module app; main() is int {{ {source}; }}")), "Expect \";\" after expression.");
     }
 }

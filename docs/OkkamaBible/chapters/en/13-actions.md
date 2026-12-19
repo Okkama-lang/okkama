@@ -104,6 +104,15 @@ action of an object, where the reader can find both the call and the exit.
 - **Positional or named, never both.** `hello.greet("Ada", "?")` and
   `hello.greet(mark: ".", name: "Alan")` are calls; a mix of the two is an
   error. Named arguments may come in any order.
+- **Shorthand arguments.** `:name` is the named argument `name: name`, the
+  call-site twin of a shorthand constructor (Section 12.4):
+  `Article(:id, :title, published: true)` passes the locals, parameters or
+  fields called `id` and `title` as they are, and only the change stands out.
+  It works wherever `name: name` would, for constructors and actions alike,
+  and mixes freely with long named arguments. It is one plain name; for
+  anything else, `:name.trim()` or `:42`, write the long form. The name
+  resolves exactly as the long form's value would, so a missing one is an
+  ordinary `Undefined variable` error, never a silent default.
 - **Defaults.** Trailing parameters may declare a default:
   `greet(name is string, mark is string = "!")`. A call leaves them out from
   the end positionally, or in any combination by name. A parameter after a
@@ -197,6 +206,14 @@ only as a last resort: a signature that fits the call as written wins, so
 `kind(1, "a")` still picks `kind(values is ...any)` over `kind(values is
 ...string)`. A value without `string()` is a compile error, and a spread
 `values...` is not converted.
+
+The conversion applies to the finished value. An expression computes in the
+tail exactly what it computes in a variable, so
+`out.writeln("sum ", xs.reduce(0) -> a, b { a + b; })` adds numbers and then
+prints the sum: taking a variable out, or putting it back in, changes nothing.
+The tail helps only an expression that does not say its type. In
+`out.writeln(Maybe.none else "empty")` nothing else names the `T` of
+`Maybe.none`, and the tail supplies `string`.
 
 ## 13.5 Successors
 

@@ -1,0 +1,82 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.cross.http-router",
+  "title": "Content negotiation after path routing",
+  "purpose": "Content negotiation after path routing. Each printed observation follows the cited interaction rules.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "VAL.MEMBERSHIP",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH-ARRAY",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.LET-EXIT",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ELEMENT-SHORTHAND",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY-SELECTION",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "VAL.EVAL-ORDER",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "text\nxml;text;\n404\n0\n406\nxml;\n404\n406\n404\n0\ntext\ntext;\njson\nxml;xml;json;\n404\n0\n406\n0\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.2",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/07-absence.md#7.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Rewritten independently for #1616",
+    "expected_basis": "Array patterns gate negotiation. find probes in order and stops at first supported kind. Failed route never calls supported. Written selector order yields text first, then duplicate xml before json."
+  },
+  "status": "mandatory"
+}

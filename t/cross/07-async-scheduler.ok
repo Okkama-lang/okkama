@@ -1,0 +1,105 @@
+module cross/p07_async_scheduler;
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+
+object Job {
+    has id, cost is int;
+    has trace is Atomic<string>;
+    Job(:id, :cost, :trace);
+    async execute() is int {
+        trace.replace(trace.value() + id.string() + "s;");
+        defer trace.replace(trace.value() + id.string() + "d;");
+        cost * 2;
+    }
+}
+object SuspendedJob {
+    has ready, gate is Event;
+    has cleanup is Atomic<int>;
+    SuspendedJob(:ready, :gate, :cleanup);
+    async execute() is int {
+        defer cleanup.replace(cleanup.value() + 1);
+        ready.set();
+        await gate.wait();
+        99;
+    }
+}
+object Queue {
+    Queue();
+    eligible(costs is @int) is @int { costs.filter($ in 1..=9); }
+    label(cost is int) is string {
+        match cost { case ..1: "skip"; case 1..=4: "short"; case 5..=9: "long"; case 10..: "skip"; };
+    }
+    async run(costs is @int, trace is Atomic<string>) is @int {
+        let results is Atomic<@int> = Atomic([]);
+        for self.eligible(costs) -> cost if self.label(cost) in qw/short long/ {
+            let worker = Job(id: cost, :cost, :trace);
+            let execute is async () is int = worker.execute;
+            let task = spawn execute();
+            let result = await task;
+            results.replace([results.value()..., result]);
+        }
+        results.value();
+    }
+}
+async main() is int {
+    let t = Tap(42);
+    let queue = Queue();
+    let trace = Atomic("");
+    let lazy = Job(id: 3, cost: 3, :trace).execute();
+    let before_await = trace.value();
+    let pending = lazy.done();
+    let first = await lazy;
+    let second = await lazy;
+    let ready = Event();
+    let gate = Event();
+    let cleanup = Atomic(0);
+    let blocked = spawn SuspendedJob(:ready, :gate, :cleanup).execute();
+    await ready.wait();
+    blocked.cancel();
+    let cancelled = try { await blocked; false; } catch e is Cancelled { true; };
+    let run = await queue.run([1,2,3], Atomic(""));
+    t = t.is(queue.label(-1), "skip", "queue class -1");
+    t = t.is(queue.label(0), "skip", "queue class 0");
+    t = t.is(queue.label(1), "short", "queue class 1");
+    t = t.is(queue.label(4), "short", "queue class 4");
+    t = t.is(queue.label(5), "long", "queue class 5");
+    t = t.is(queue.label(9), "long", "queue class 9");
+    t = t.is(queue.label(10), "skip", "queue class 10");
+    t = t.is(queue.label(100), "skip", "queue class 100");
+    t = t.is((await queue.run([], Atomic(""))) == [], true, "schedule []");
+    t = t.is(queue.eligible([]).size(), 0, "accepted []");
+    t = t.is((await queue.run([0], Atomic(""))) == [], true, "schedule [0]");
+    t = t.is(queue.eligible([0]).size(), 0, "accepted [0]");
+    t = t.is((await queue.run([1], Atomic(""))) == [2], true, "schedule [1]");
+    t = t.is(queue.eligible([1]).size(), 1, "accepted [1]");
+    t = t.is((await queue.run([9], Atomic(""))) == [18], true, "schedule [9]");
+    t = t.is(queue.eligible([9]).size(), 1, "accepted [9]");
+    t = t.is((await queue.run([10], Atomic(""))) == [], true, "schedule [10]");
+    t = t.is(queue.eligible([10]).size(), 0, "accepted [10]");
+    t = t.is((await queue.run([-2,0,10], Atomic(""))) == [], true, "schedule [-2,0,10]");
+    t = t.is(queue.eligible([-2,0,10]).size(), 0, "accepted [-2,0,10]");
+    t = t.is((await queue.run([1,2,3], Atomic(""))) == [2, 4, 6], true, "schedule [1,2,3]");
+    t = t.is(queue.eligible([1,2,3]).size(), 3, "accepted [1,2,3]");
+    t = t.is((await queue.run([9,1], Atomic(""))) == [18, 2], true, "schedule [9,1]");
+    t = t.is(queue.eligible([9,1]).size(), 2, "accepted [9,1]");
+    t = t.is((await queue.run([4,4], Atomic(""))) == [8, 8], true, "schedule [4,4]");
+    t = t.is(queue.eligible([4,4]).size(), 2, "accepted [4,4]");
+    t = t.is((await queue.run([0,2,10,5], Atomic(""))) == [4, 10], true, "schedule [0,2,10,5]");
+    t = t.is(queue.eligible([0,2,10,5]).size(), 2, "accepted [0,2,10,5]");
+    t = t.is(trace.value(), "3s;3d;", "lazy future executes once");
+    t = t.is(first, 6, "first await");
+    t = t.is(second, 6, "cached await");
+    t = t.is(lazy.done(), true, "completed future");
+    t = t.is(cancelled, true, "cancellation caught");
+    t = t.is(blocked.cancelled(), true, "cancel flag");
+    t = t.is(cleanup.value(), 1, "cancel defer once");
+    t = t.is(run[+] else 0, 12, "scheduled total");
+    t = t.is(run[<], true, "scheduled order");
+    t = t.is(run[0,#][+] else 0, 8, "scheduled endpoints");
+    t = t.is(queue.eligible([0,10])[+] else -1, -1, "no eligible fold");
+    t = t.is(trace.value().length(), 6, "no repeated cleanup");
+    t = t.is(before_await, "", "lazy job has no start effects");
+    t = t.is(pending, false, "unawaited lazy job is pending");
+    t.done();
+}

@@ -12,6 +12,7 @@ use std::rc::Rc;
 
 use okkama_runtime_core::{IntValue, Value, heap::ArrayHeap, ops};
 
+use super::expected::Expected;
 use super::{Checker, Kind};
 use crate::analysis::registry::{ConstResult, ConstState, Registry};
 use crate::analysis::thir::{
@@ -70,7 +71,7 @@ pub(super) fn evaluate(reg: &mut Registry<'_>, id: usize) -> Option<ConstResult>
         let declared = info.decl.ty.as_ref().map(|ty| checker.reg.resolve(ty, &[]));
         // The ordinary expression checker applies static comparability and the
         // AST constructor boundary before Eval sees any folded values (#1349).
-        let value = checker.value(&info.decl.value, declared.as_ref());
+        let value = checker.value(&info.decl.value, Expected::required(declared.as_ref()));
         let value = match &declared {
             Some(ty) if !value.diverges => checker.coerce(value, ty, info.decl.value.span, "Constant"),
             _ => value,
@@ -116,6 +117,23 @@ pub(super) fn constant_key(reg: &Registry<'_>, key: &Expr) -> Option<okkama_runt
     okkama_runtime_core::heap::MapKey::from_value(&value).ok()
 }
 
+/// The scalar an interval bound (#1603) stands for, computed by the rules of a
+/// module `const`: an int, a char or a byte. The error says why it is not one.
+pub(super) fn constant_scalar(reg: &Registry<'_>, bound: &Expr) -> Result<Constant, String> {
+    match (Eval { reg }).expr(bound)? {
+        Value::Int(value) => Ok(Constant::Int(value.to_string())),
+        Value::Char(value) => Ok(Constant::Char(value)),
+        Value::Byte(value) => Ok(Constant::Byte(value)),
+        _ => Err("its value is not an int, a char or a byte".into()),
+    }
+}
+
+/// Built-in `in` in a constant initializer, after ordinary operand checking.
+/// User membership calls never enter this path.
+pub(super) fn membership(reg: &Registry<'_>, item: &Expr, collection: &Expr) -> Result<bool, String> {
+    (Eval { reg }).membership(item, collection)
+}
+
 /// A short spelling of a constant key for a diagnostic.
 pub(super) fn key_text(key: &okkama_runtime_core::heap::MapKey) -> String {
     use okkama_runtime_core::heap::MapKey;
@@ -148,6 +166,36 @@ fn fault(error: impl std::fmt::Debug) -> String {
 }
 
 impl Eval<'_, '_> {
+    fn membership(&self, item: &Expr, collection: &Expr) -> Result<bool, String> {
+        let item = self.expr(item)?;
+        // A range is only an intermediate membership operand, not a new kind
+        // of stored constant. Use the runtime bounds and validity rules.
+        if let ExprKind::Range { start, end, inclusive } = &collection.kind {
+            let start = self.expr(start)?;
+            let end = self.expr(end)?;
+            let range = ops::range_new(start.as_int().map_err(fault)?, end.as_int().map_err(fault)?, *inclusive)
+                .map_err(fault)?;
+            let low = ops::range_part(&range, false).map_err(fault)?;
+            let high = ops::range_part(&range, true).map_err(fault)?;
+            let lower = ops::int_compare(ops::Cmp::Le, &low, &item).map_err(fault)?;
+            let upper = ops::int_compare(ops::Cmp::Lt, &item, &high).map_err(fault)?;
+            return Ok(matches!(lower, Value::Bool(true)) && matches!(upper, Value::Bool(true)));
+        }
+        let collection = self.expr(collection)?;
+        match collection {
+            Value::Array(_) => {
+                for element in ArrayHeap.elements(&collection).map_err(fault)?.iter() {
+                    if ops::equal(element, &item).map_err(fault)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            Value::Map(_) => Ok(ops::map_lookup(&collection, &item).map_err(fault)?.is_some()),
+            _ => Err("constant membership needs an array, range or map".into()),
+        }
+    }
+
     fn expr(&self, expr: &Expr) -> Outcome {
         match &expr.kind {
             ExprKind::Constant(constant) => scalar(constant),
@@ -210,8 +258,38 @@ impl Eval<'_, '_> {
             ExprKind::Array(parts) => {
                 let mut items = Vec::new();
                 for part in parts {
+                    // A constant guard (#1569) keeps or drops its part here.
+                    let part = match part {
+                        ArrayPart::Guarded { guard, part } => match self.expr(guard)? {
+                            Value::Bool(true) => &**part,
+                            Value::Bool(false) => continue,
+                            _ => return Err("a guard is a bool".into()),
+                        },
+                        part => part,
+                    };
                     match part {
+                        ArrayPart::Guarded { .. } => unreachable!("guards do not nest"),
                         ArrayPart::Value(value) => items.push(self.expr(value)?),
+                        // #1600: a constant array's elements, one level deep.
+                        ArrayPart::Spread(value) => {
+                            let inner = match &value.kind {
+                                ExprKind::Unpack(inner) => &**inner,
+                                _ => value,
+                            };
+                            let array = self.expr(inner)?;
+                            match ArrayHeap.elements(&array) {
+                                Ok(elements) => items.extend(elements.iter().cloned()),
+                                Err(_) => return Err("a spread takes an array".into()),
+                            }
+                        }
+                        ArrayPart::Selected { object, start, end, .. } => {
+                            let array = self.expr(object)?;
+                            let first = word(&self.expr(start)?)?;
+                            let last = word(&self.expr(end)?)?;
+                            let elements = ArrayHeap.elements(&array).map_err(|_| "a selection takes an array".to_string())?;
+                            if first < 0 || last < first || last as usize > elements.len() { return Err("Array index out of bounds".into()); }
+                            items.extend(elements[first as usize..last as usize].iter().cloned());
+                        }
                         ArrayPart::Range { start, end, inclusive } => {
                             let (start, end) = (self.expr(start)?, self.expr(end)?);
                             let (start, end) = (word(&start)?, word(&end)?);
@@ -231,8 +309,15 @@ impl Eval<'_, '_> {
             }
             ExprKind::Map(entries) => {
                 let mut pairs = Vec::new();
-                for (key, value) in entries {
-                    pairs.push((self.expr(key)?, self.expr(value)?));
+                for entry in entries {
+                    if let Some(guard) = &entry.guard {
+                        match self.expr(guard)? {
+                            Value::Bool(true) => {}
+                            Value::Bool(false) => continue,
+                            _ => return Err("a guard is a bool".into()),
+                        }
+                    }
+                    pairs.push((self.expr(&entry.key)?, self.expr(&entry.value)?));
                 }
                 ops::map_new(pairs).map_err(fault)
             }

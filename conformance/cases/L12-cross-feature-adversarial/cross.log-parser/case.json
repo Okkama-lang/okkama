@@ -1,0 +1,87 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L12.cross.log-parser",
+  "title": "Session log records reconstructed into active users",
+  "purpose": "Replay decoded login and logout variants, deduplicating arrivals and selecting independent windows.",
+  "level": "L12",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-ARRAY",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH-IMPLIED-CASE",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "VAL.MEMBERSHIP",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ELEMENT-SHORTHAND",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY-SPREAD",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.ARRAY-SELECTION",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "COLL.POSTFIX-OPERATORS",
+      "aspects": [
+        "interaction"
+      ]
+    },
+    {
+      "contract": "CTRL.MATCH-REGEX-CASE",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "bob,cy\n4\nada,bob\ncy\n0\n0\n0\nada\nbob/cy\n5\nnoise\na\ncy\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.2",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Rewritten independently for #1616",
+    "expected_basis": "Login deduplicates and logout filters only that user. After seven lines bob and cy remain; four arrival prefixes include the repeated ada login. Slices replay independently. Lengths 3+2=5."
+  },
+  "status": "mandatory"
+}

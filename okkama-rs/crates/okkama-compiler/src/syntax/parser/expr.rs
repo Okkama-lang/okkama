@@ -21,16 +21,19 @@
 //! | shift          | `<<` `>>` `>>>`                 |
 //! | term           | `+` `-`                         |
 //! | factor         | `*` `/` `%`                     |
+//! | regex          | `=~` `!~` (#1546)               |
 //! | unary          | `!` `-` `~` `await` `spawn` `panic` |
 //! | postfix        | functional `->`, call, `.name`, `::name`, `[i] else f`, `...` |
 
 use super::{PResult, Parser};
+use crate::diagnostics::{Diagnostic, Fix};
 use crate::source::Span;
 use crate::syntax::ast::{
     ActionResult, Argument, BinaryOp, Block, CatchClause, Expr, ExprKind, FunctionalOp, Literal, MapEntry,
     Name, ResultSpec, Stmt, StmtKind, TryBody, TypeExpr, TypeKind, UnaryOp,
 };
-use crate::syntax::token::{StrLiteral, StringForm, TokenKind, TokenValue, is_lower_word, is_type_word};
+use crate::syntax::regex::RegexCommand;
+use crate::syntax::token::{StrLiteral, StringForm, Token, TokenKind, TokenValue, is_lower_word, is_type_word};
 
 impl Parser<'_> {
     /// `expr = logic_or optional_else?`.
@@ -53,6 +56,7 @@ impl Parser<'_> {
             if optional
                 && parser.check(TokenKind::Else)
                 && !matches!(parser.nth(1).kind, TokenKind::LeftBrace | TokenKind::Colon)
+                && !parser.let_exit_follows()
             {
                 parser.advance();
                 let fallback = parser.fallback()?;
@@ -71,14 +75,25 @@ impl Parser<'_> {
         result
     }
 
-    /// A fallback supplies a value; statement exits belong in a match or if (#1458).
+    /// `else return|next|last` at the top level of a `let` initializer (#1605): the `let`'s exit, which the
+    /// expression leaves unread.
+    pub(super) fn let_exit_follows(&self) -> bool {
+        self.let_exit == Some(self.depth) && self.check(TokenKind::Else) && self.exit_at(1)
+    }
+
+    /// `return`, `next` or `last` as a statement at token `offset` from here, not a call or a member of a name
+    /// spelled so (`next()`).
+    pub(super) fn exit_at(&self, offset: usize) -> bool {
+        matches!(self.nth(offset).kind, TokenKind::Next | TokenKind::Last | TokenKind::Return)
+            && !matches!(self.nth(offset + 1).kind, TokenKind::LeftParen | TokenKind::Dot | TokenKind::DoubleColon)
+    }
+
+    /// A fallback supplies a value; statement exits belong in a match or if (#1458), or end a `let` (#1605).
     fn fallback(&mut self) -> PResult<Expr> {
-        if matches!(self.peek_kind(), TokenKind::Next | TokenKind::Last | TokenKind::Return)
-            && !matches!(self.nth(1).kind, TokenKind::LeftParen | TokenKind::Dot | TokenKind::DoubleColon)
-        {
+        if self.exit_at(0) {
             let construct = self.lexeme(self.peek());
             return Err(self.error_here(format!(
-                "After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{construct}\" is a statement. Use \"match\" or \"if\" for control flow."
+                "After \"else\", a fallback must be a value expression, \"throw\" or \"panic\"; \"{construct}\" is a statement. An exit ends only a whole let: `let x = source else {construct}…;`; elsewhere use \"match\" or \"if\"."
             )));
         }
         self.value_or_throw()
@@ -161,6 +176,16 @@ impl Parser<'_> {
         };
         let operation = FunctionalOp::from_name(&operation_name.text)
             .expect("the caller checked the operation name");
+        // #1570: a call has one body, either shorthand or explicit.
+        if matches!(operation, FunctionalOp::Map | FunctionalOp::Filter)
+            && let Some(span) = args.iter().find_map(|arg| crate::syntax::limits::element_span(&arg.value))
+        {
+            return Err(crate::diagnostics::Diagnostic::syntax(
+                "Collection shorthand cannot be combined with an explicit functional block; use one explicit block with a named binding.",
+                span,
+                crate::diagnostics::Found::Token("$".into()),
+            ));
+        }
         if let Some(named) = args.iter().find_map(|arg| arg.name.as_ref()) {
             let message = format!(
                 "Functional operation \"{}\" does not accept named arguments.",
@@ -239,9 +264,19 @@ impl Parser<'_> {
     /// Parses operators of level `min` (index into [`LEVELS`]) and tighter.
     fn binary(&mut self, min: usize) -> PResult<Expr> {
         let mut left = self.unary()?;
-        while let Some((level, operator)) = binary_operator(self.peek_kind()) {
+        while matches!(self.peek_kind(), TokenKind::Matches | TokenKind::NotMatches) {
+            left = self.regex_match(left)?;
+        }
+        while let Some((level, operator)) = self.operator_here() {
+            if self.selector_depth == Some(self.depth) && matches!(operator, Operator::Range { .. }) {
+                break; // #1599: the subscript owns this range delimiter.
+            }
             if level < min {
                 break;
+            }
+            // #1568: `in` takes no part in a chain with `==`, `!=` or another `in`.
+            if let Some(message) = membership_chain(&operator, &left) {
+                return Err(self.error_here(message));
             }
             // #1536: a chain of comparisons goes one way.
             if let (Operator::Binary(op), ExprKind::Binary { op: before, .. }) = (&operator, &left.kind)
@@ -252,10 +287,23 @@ impl Parser<'_> {
             }
             self.advance();
             let op_span = self.previous().span;
+            // #1603: `a..` with no end, in a case pattern only.
+            if let Operator::Range { inclusive } = operator
+                && self.case_patterns
+                && self.pattern_ends()
+            {
+                return self.open_above(left, inclusive, op_span);
+            }
             // Left associativity: the right operand only takes operators
             // that bind strictly tighter.
             let right = self.binary(level + 1)?;
             let span = left.span.to(right.span);
+            if let (Operator::Binary(BinaryOp::Add), ExprKind::RegexMatch { subject, literal, .. }) = (&operator, &right.kind)
+                && literal.command == RegexCommand::Match
+                && !literal.gives_text()
+            {
+                return Err(self.regex_of_sum(left.span.to(subject.span), right.span));
+            }
             left = Expr {
                 span,
                 kind: match operator {
@@ -270,6 +318,11 @@ impl Parser<'_> {
                         sink: Box::new(left),
                         source: Box::new(right),
                     },
+                    Operator::Membership => ExprKind::Membership {
+                        op_span,
+                        value: Box::new(left),
+                        collection: Box::new(right),
+                    },
                     Operator::Range { inclusive } => ExprKind::Range {
                         inclusive,
                         op_span,
@@ -279,7 +332,7 @@ impl Parser<'_> {
                 },
             };
             if LEVELS[level].chaining == Chaining::Single
-                && binary_operator(self.peek_kind()).is_some_and(|(next, _)| next == level)
+                && self.operator_here().is_some_and(|(next, _)| next == level)
             {
                 return Err(self.error_here("Range expressions cannot be chained."));
             }
@@ -287,12 +340,140 @@ impl Parser<'_> {
         Ok(left)
     }
 
+    /// The binary operator at the cursor and its level: a token of [`LEVELS`], or the contextual word `in`
+    /// (#1568) on the level of `==`, so a name `in` stays a name everywhere an operator cannot stand.
+    fn operator_here(&self) -> Option<(usize, Operator)> {
+        let token = self.peek();
+        if token.kind == TokenKind::Identifier && self.text_of(token.span) == "in" {
+            return binary_operator(TokenKind::EqualEqual).map(|(level, _)| (level, Operator::Membership));
+        }
+        binary_operator(token.kind)
+    }
+
+    /// `=~` or `!~` and the regex after it (#1546).
+    fn regex_match(&mut self, subject: Expr) -> PResult<Expr> {
+        let operator = self.advance();
+        let negated = operator.kind == TokenKind::NotMatches;
+        let sign = if negated { "!~" } else { "=~" };
+        if let ExprKind::Unary { op, op_span, operand } = &subject.kind {
+            let inner = self.text_of(operand.span).to_string();
+            let mut error = format!("\"{}\" takes only what stands before \"{sign}\".", op.symbol());
+            let mut fix = None;
+            if *op == UnaryOp::Not && !negated && self.peek_kind() == TokenKind::Regex {
+                let end = self.peek().span;
+                let mended = format!("{inner} !~ {}", self.text_of(end));
+                error.push_str(&format!(" A text that does not match is found with \"!~\". Write: {mended}"));
+                fix = Some((op_span.to(end), mended));
+            }
+            return Err(self.regex_error(&operator, error, fix));
+        }
+        let token = self.advance();
+        let literal = match &token.value {
+            Some(TokenValue::Regex(literal)) => literal.clone(),
+            _ => return Err(self.no_regex(&operator, &token, subject.span)),
+        };
+        let wrong = match (literal.command, negated) {
+            (RegexCommand::Quote, _) => Some((format!("After \"{sign}\" comes m/…/; qr/…/ makes a Regex to keep."), literal.as_match())),
+            (RegexCommand::Substitute, true) => Some(("\"!~\" asks whether nothing matches; a replacement takes \"=~\".".to_string(), String::new())),
+            (RegexCommand::Match, true) if literal.flags.global() => {
+                Some(("\"!~\" asks whether nothing matches, so the flag \"g\" has no use.".to_string(), literal.without_flag('g')))
+            }
+            _ => None,
+        };
+        if let Some((message, text)) = wrong {
+            let (span, text) = if text.is_empty() { (operator.span, "=~".to_string()) } else { (token.span, text) };
+            let shown = format!("{message} Write: {text}");
+            return Err(self.regex_error(&token, shown, Some((span, text))));
+        }
+        Ok(Expr {
+            span: subject.span.to(token.span),
+            kind: ExprKind::RegexMatch { negated, op_span: operator.span, subject: Box::new(subject), literal },
+        })
+    }
+
+    fn regex_error(&self, at: &Token, message: String, fix: Option<(Span, String)>) -> Diagnostic {
+        self.error_at(at, &message).fixed_by(fix.map(|(span, text)| Fix { span, text }))
+    }
+
+    /// `first + last =~ m/…/`: the match takes only `last`.
+    fn regex_of_sum(&self, sum: Span, matched: Span) -> Diagnostic {
+        let text = format!("({})", self.text_of(sum));
+        let message = format!("\"=~\" binds tighter than \"+\" and takes only the last text. Write: {text}{}", &self.text_of(sum.to(matched))[sum.range().len()..]);
+        let found = crate::diagnostics::Found::Token(self.text_of(matched).to_string());
+        Diagnostic::syntax(message, matched, found).fixed_by(Some(Fix { span: sum, text }))
+    }
+
+    /// Something else than a regex after `=~`.
+    fn no_regex(&self, operator: &Token, token: &Token, subject: Span) -> Diagnostic {
+        let negated = operator.kind == TokenKind::NotMatches;
+        let sign = if negated { "!~" } else { "=~" };
+        if let Some(TokenValue::Str(text)) = &token.value
+            && let Some(pattern) = crate::syntax::regex::quoted_pattern(&text.value)
+        {
+            let message = format!("After \"{sign}\" comes a regex, not a string. Write: {pattern}");
+            return self.regex_error(token, message, Some((token.span, pattern)));
+        }
+        if self.is_name_token(token) {
+            let name = self.lexeme(token);
+            let not = if negated { "!" } else { "" };
+            let text = format!("{not}{name}.found({})", self.text_of(subject));
+            let message = format!("After \"{sign}\" comes a regex written there: m/…/. A Regex in a variable is asked itself. Write: {text}");
+            return self.regex_error(token, message, Some((subject.to(token.span), text)));
+        }
+        if operator.kind == TokenKind::Matches && matches!(token.kind, TokenKind::Int | TokenKind::LeftParen) {
+            let message = "\"=~\" matches a text against a regex: text =~ m/…/. To assign a value with \"~\", put a space between them. Write: = ~";
+            return self.regex_error(operator, message.into(), Some((operator.span, "= ~".into())));
+        }
+        self.regex_error(token, format!("After \"{sign}\" comes a regex: m/…/ looks for a match, s/…/…/ replaces."), None)
+    }
+
     // ===== prefix forms ======================================================
+
+    /// Does the case pattern end here (#1603): the token after an open interval `a..`?
+    fn pattern_ends(&self) -> bool {
+        matches!(
+            self.peek_kind(),
+            TokenKind::Colon | TokenKind::LeftBrace | TokenKind::If | TokenKind::Comma | TokenKind::RightParen | TokenKind::RightBracket
+        )
+    }
+
+    /// `a..`, an interval open above (#1603); `a..=` lacks its last value. Kept out of [`Self::binary`] so the
+    /// recursive frame stays small.
+    #[inline(never)]
+    fn open_above(&mut self, left: Expr, inclusive: bool, op_span: Span) -> PResult<Expr> {
+        if inclusive {
+            return Err(self.error_at_span(op_span, "An interval `a..=` needs its last value: write `a..=b`, or `a..` for every value from `a` on."));
+        }
+        let span = left.span.to(op_span);
+        Ok(Expr { span, kind: ExprKind::Interval { inclusive, op_span, start: Some(Box::new(left)), end: None } })
+    }
+
+    /// `..b` and `..=b`, intervals open below (#1603), after the operator. Kept out of [`Self::unary`] so the
+    /// recursive frame stays small.
+    #[inline(never)]
+    fn open_below(&mut self) -> PResult<Expr> {
+        let inclusive = self.advance().kind == TokenKind::DotDotEqual;
+        let op_span = self.previous().span;
+        if self.pattern_ends() {
+            return Err(self.error_at_span(op_span, "An interval needs at least one bound: `..b`, `..=b` or `a..`; for any value write `_`."));
+        }
+        let level = LEVELS.iter().position(|level| level.chaining == Chaining::Single).expect("the range level");
+        let end = self.binary(level + 1)?;
+        if binary_operator(self.peek_kind()).is_some_and(|(next, _)| next == level) {
+            return Err(self.error_here("Range expressions cannot be chained."));
+        }
+        let span = op_span.to(end.span);
+        Ok(Expr { span, kind: ExprKind::Interval { inclusive, op_span, start: None, end: Some(Box::new(end)) } })
+    }
 
     /// Prefix forms. Each prefix operator recurses through [`Self::operand`],
     /// which counts against the nesting limit (`- - - x` is three levels).
     fn unary(&mut self) -> PResult<Expr> {
         let start = self.peek().span;
+        // #1603: `..b` and `..=b` in a case pattern only.
+        if self.case_patterns && matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEqual) {
+            return self.open_below();
+        }
         let op = match self.peek_kind() {
             TokenKind::Bang => Some(UnaryOp::Not),
             TokenKind::Minus => Some(UnaryOp::Negate),
@@ -336,24 +517,7 @@ impl Parser<'_> {
             return self.postfix();
         }
         if self.eat(TokenKind::Spawn) {
-            let keyword = self.previous().clone();
-            let call = self.operand()?;
-            let mut inner = &call;
-            while let ExprKind::Grouping(grouped) = &inner.kind {
-                inner = grouped;
-            }
-            if !matches!(
-                inner.kind,
-                ExprKind::Call { .. } | ExprKind::ArrayCast { .. }
-            ) {
-                return Err(self.error_at(&keyword, "spawn requires an action call"));
-            }
-            return Ok(Expr {
-                span: start.to(call.span),
-                kind: ExprKind::Spawn {
-                    call: Box::new(call),
-                },
-            });
+            return self.spawn_expression(start);
         }
         if self.eat(TokenKind::Panic) {
             let value = self.panic_value()?;
@@ -370,6 +534,30 @@ impl Parser<'_> {
             ));
         }
         self.postfix()
+    }
+
+    // #1614: this less common prefix carries a token and an expression;
+    // keep its locals out of every recursive unary frame in debug builds.
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn spawn_expression(&mut self, start: Span) -> PResult<Expr> {
+        let keyword = self.previous().clone();
+        let call = self.operand()?;
+        let mut inner = &call;
+        while let ExprKind::Grouping(grouped) = &inner.kind {
+            inner = grouped;
+        }
+        if !matches!(
+            inner.kind,
+            ExprKind::Call { .. } | ExprKind::ArrayCast { .. }
+        ) {
+            return Err(self.error_at(&keyword, "spawn requires an action call"));
+        }
+        Ok(Expr {
+            span: start.to(call.span),
+            kind: ExprKind::Spawn {
+                call: Box::new(call),
+            },
+        })
     }
 
     /// The operand of a prefix operator: one more `unary`, one level deeper.
@@ -499,7 +687,33 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat(TokenKind::LeftBracket) {
-                let index = self.expression()?;
+                // #1571: only a standalone operator changes indexing syntax.
+                if self.check_next(TokenKind::RightBracket)
+                    && matches!(self.peek().kind, TokenKind::Bang | TokenKind::Tilde)
+                {
+                    let op = if self.check(TokenKind::Bang) { "!" } else { "~" };
+                    return Err(self.error_here(format!("Unsupported standalone operator `{op}` in postfix collection operation.")));
+                }
+                if self.check_next(TokenKind::RightBracket)
+                    && let Some((_, Operator::Binary(op))) = binary_operator(self.peek().kind)
+                {
+                    let op_span = self.advance().span;
+                    if !matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply
+                        | BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::BitAnd
+                        | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Less
+                        | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual)
+                    {
+                        return Err(self.error_here(format!("Unsupported standalone operator `{}` in postfix collection operation.", op.symbol())));
+                    }
+                    let close = self.advance().span;
+                    expr = Expr {
+                        span: expr.span.to(close),
+                        kind: ExprKind::Reduce { collection: Box::new(expr), op, op_span },
+                    };
+                    continue;
+                }
+                // #1599: ranges here describe spans, not arrays of indices.
+                let mut selectors = self.array_selectors()?;
                 let close = self.consume(
                     TokenKind::RightBracket,
                     "Expect \"]\" after index expression.",
@@ -509,6 +723,7 @@ impl Parser<'_> {
                 let fallback = if !self.confirm_condition
                     && self.check(TokenKind::Else)
                     && self.nth(1).kind != TokenKind::Colon
+                    && !self.let_exit_follows()
                     && self.eat(TokenKind::Else)
                 {
                     Some(Box::new(self.fallback()?))
@@ -518,10 +733,11 @@ impl Parser<'_> {
                 let end = fallback.as_ref().map_or(close.span, |value| value.span);
                 expr = Expr {
                     span: expr.span.to(end),
-                    kind: ExprKind::Index {
-                        object: Box::new(expr),
-                        index: Box::new(index),
-                        fallback,
+                    kind: if selectors.len() == 1 && matches!(selectors[0], crate::syntax::ast::Selector::Index(_)) {
+                        let crate::syntax::ast::Selector::Index(index) = selectors.pop().unwrap() else { unreachable!() };
+                        ExprKind::Index { object: Box::new(expr), index: Box::new(index), fallback }
+                    } else {
+                        ExprKind::ArraySelection { object: Box::new(expr), selectors, fallback }
                     },
                 };
                 continue;
@@ -607,7 +823,7 @@ impl Parser<'_> {
                     kind: ExprKind::Get { object: Box::new(test()), name: Name { text: name.into(), span: start } },
                     span: start,
                 }),
-                args: args.into_iter().map(|value| Argument { name: None, span: value.span, value }).collect(),
+                args: args.into_iter().map(|value| Argument { name: None, span: value.span, value, shorthand: false }).collect(),
             },
             span,
         };
@@ -653,7 +869,13 @@ impl Parser<'_> {
 
     /// Arguments after `(` up to and including `)`.
     fn finish_call(&mut self, callee: Expr) -> PResult<Expr> {
-        let args = self.arguments()?;
+        // Only variant-shaped calls contain structural subpatterns. Computed value calls
+        // parse their arguments as ordinary expressions, including array guards and spreads.
+        let patterns = self.case_patterns && Self::pattern_callee(&callee);
+        let enclosing = std::mem::replace(&mut self.case_patterns, patterns);
+        let args = self.arguments();
+        self.case_patterns = enclosing;
+        let args = args?;
         let close = self.previous().span;
         Ok(Expr {
             span: callee.span.to(close),
@@ -662,6 +884,23 @@ impl Parser<'_> {
                 args,
             },
         })
+    }
+
+    fn pattern_callee(callee: &Expr) -> bool {
+        fn type_receiver(expr: &Expr) -> bool {
+            match &expr.kind {
+                ExprKind::Name(name) | ExprKind::Get { name, .. } => is_type_word(&name.text),
+                ExprKind::TypeValue(_) => true,
+                ExprKind::Grouping(inner) => type_receiver(inner),
+                _ => false,
+            }
+        }
+        match &callee.kind {
+            ExprKind::ImpliedCase(_) => true,
+            ExprKind::Get { object, .. } => type_receiver(object),
+            ExprKind::Grouping(inner) => Self::pattern_callee(inner),
+            _ => false,
+        }
     }
 
     /// `(arg ("," arg)* ","?)` after the `(`; consumes the `)`.
@@ -696,6 +935,9 @@ impl Parser<'_> {
                 "Constructor projections have been removed; use Type(args).method().",
             ));
         }
+        if self.check(TokenKind::Colon) {
+            return self.shorthand_argument();
+        }
         if self.check_name() && self.check_next(TokenKind::Colon) {
             let token = self.advance();
             let name = self.name_of(&token);
@@ -705,6 +947,7 @@ impl Parser<'_> {
                 span: name.span.to(value.span),
                 name: Some(name),
                 value,
+                shorthand: false,
             });
         }
         let value = self.expression()?;
@@ -712,6 +955,41 @@ impl Parser<'_> {
             span: value.span,
             name: None,
             value,
+            shorthand: false,
+        })
+    }
+
+    /// `:name`, the shorthand of the named argument `name: name` (#1567), as the shorthand constructor
+    /// declaration `Customer(:id)` names its fields. It is one plain name: anything else after the colon
+    /// asks for the long form.
+    fn shorthand_argument(&mut self) -> PResult<Argument> {
+        let colon = self.advance();
+        if !self.check_name() {
+            return Err(self.error_here(
+                "Expect a name after \":\": a shorthand argument is one name, \":name\" for \"name: name\".",
+            ));
+        }
+        if self.peek().span.start != colon.span.end {
+            return Err(self.error_here(
+                "A shorthand argument is written \":name\", with no space after the colon.",
+            ));
+        }
+        let token = self.advance();
+        let name = self.name_of(&token);
+        if !self.check(TokenKind::Comma) && !self.check(TokenKind::RightParen) {
+            let text = name.text.clone();
+            return Err(self.error_here(format!(
+                "A shorthand argument is one name; write the named argument \"{text}: expression\" for anything else."
+            )));
+        }
+        Ok(Argument {
+            span: colon.span.to(name.span),
+            value: Expr {
+                span: name.span,
+                kind: ExprKind::Name(name.clone()),
+            },
+            name: Some(name),
+            shorthand: true,
         })
     }
 
@@ -725,12 +1003,57 @@ impl Parser<'_> {
 
     // ===== primaries =========================================================
 
+    // #1599: restore the subscript scope even when editor recovery follows an error.
+    fn array_selectors(&mut self) -> PResult<Vec<crate::syntax::ast::Selector>> {
+        self.subscript_depth += 1;
+        let result = (|| {
+            let mut selectors = Vec::new();
+            loop {
+                let start_span = self.peek().span;
+                let start = if matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEqual) {
+                    None
+                } else { Some(self.selector_bound()?) };
+                let selector = if matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEqual) {
+                    let inclusive = self.advance().kind == TokenKind::DotDotEqual;
+                    let end = if matches!(self.peek_kind(), TokenKind::Comma | TokenKind::RightBracket) {
+                        if inclusive { return Err(self.error_here("An inclusive array selection requires an end bound.")); }
+                        None
+                    } else { Some(self.selector_bound()?) };
+                    let span = start_span.to(self.previous().span);
+                    crate::syntax::ast::Selector::Range { start, end, inclusive, span }
+                } else {
+                    crate::syntax::ast::Selector::Index(start.expect("a scalar selector"))
+                };
+                selectors.push(selector);
+                if !self.eat(TokenKind::Comma) { break; }
+            }
+            Ok(selectors)
+        })();
+        self.subscript_depth -= 1;
+        result
+    }
+
+    // #1599: only the outer range delimiter belongs to this selector.
+    fn selector_bound(&mut self) -> PResult<Expr> {
+        let saved = self.selector_depth.replace(self.depth + 1);
+        let result = self.expression();
+        self.selector_depth = saved;
+        result
+    }
+
     /// Primary expressions. Like `statement`, this is a small dispatcher:
     /// grouping recurses into `expression`, so the bulky forms live in
     /// their own functions to keep the recursive frame small.
     fn primary(&mut self) -> PResult<Expr> {
         let start = self.peek().span;
         match self.peek_kind() {
+            TokenKind::Hash => {
+                if self.subscript_depth == 0 {
+                    return Err(self.error_here("`#` is available only inside an array subscript."));
+                }
+                self.advance();
+                Ok(Expr { span: start, kind: ExprKind::LastIndex }) // #1599: binding is checked in analysis.
+            }
             TokenKind::At => {
                 self.advance();
                 self.array_cast(start)
@@ -742,6 +1065,11 @@ impl Parser<'_> {
             | TokenKind::Char
             | TokenKind::True
             | TokenKind::False => self.literal(),
+            // #1570: binding is resolved by semantic analysis.
+            TokenKind::Dollar => {
+                self.advance();
+                Ok(Expr { span: start, kind: ExprKind::Element })
+            }
             TokenKind::SelfKw => {
                 self.advance();
                 Ok(Expr {
@@ -749,10 +1077,31 @@ impl Parser<'_> {
                     kind: ExprKind::SelfValue,
                 })
             }
+            TokenKind::Regex => {
+                let token = self.advance();
+                let Some(TokenValue::Regex(literal)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
+                Ok(Expr { span: start, kind: ExprKind::Regex(literal) })
+            }
+            TokenKind::WordList => {
+                let token = self.advance();
+                let Some(TokenValue::Words(words)) = token.value else { return Err(self.error_at(&token, "Expect expression.")) };
+                Ok(Expr { span: start, kind: ExprKind::WordList(words) })
+            }
+            TokenKind::Dot => {
+                self.advance();
+                if !self.case_patterns {
+                    return Err(self.error_at_span(
+                        start,
+                        "A case written `.name` stands only in a match pattern, where the subject gives its enum; elsewhere write the enum: `Type.name`.",
+                    ));
+                }
+                let name = self.consume_member_name("Expect a case name after \".\".")?;
+                Ok(Expr { span: start.to(name.span), kind: ExprKind::ImpliedCase(name) })
+            }
             TokenKind::LeftParen => self.parenthesized(start),
             TokenKind::LeftBracket => {
                 self.advance();
-                self.bracket_literal(start)
+                if self.case_patterns { self.array_pattern(start) } else { self.bracket_literal(start) }
             }
             TokenKind::Loop => {
                 self.advance();
@@ -786,31 +1135,7 @@ impl Parser<'_> {
                     && is_generic_type_name(self.lexeme(self.nth(2)))
                     && self.nth(3).kind == TokenKind::Less) =>
             {
-                let from = self.pos;
-                // Only a token that can start a type is worth a try.
-                let first = if self.check_next(TokenKind::Less) { self.nth(2) } else { self.nth(4) };
-                let may_start = matches!(
-                    first.kind,
-                    TokenKind::At | TokenKind::Percent | TokenKind::LeftParen | TokenKind::Async
-                ) || self.is_name_token(first);
-                let mark = self.splits.len();
-                let parsed = if may_start { self.type_expr().ok() } else { None };
-                let parsed = parsed.filter(|_| !self.at_split_shift(mark));
-                match parsed {
-                    Some(ty) => Ok(Expr {
-                        span: ty.span,
-                        kind: ExprKind::TypeValue(ty),
-                    }),
-                    None => {
-                        self.pos = from;
-                        self.unsplit_since(mark);
-                        let token = self.advance();
-                        Ok(Expr {
-                            span: token.span,
-                            kind: ExprKind::Name(self.name_of(&token)),
-                        })
-                    }
-                }
+                self.generic_type_or_name()
             }
             _ if self.check_name() => {
                 let token = self.advance();
@@ -822,9 +1147,65 @@ impl Parser<'_> {
             _ => {
                 let token = self.peek().clone();
                 self.reject_reserved(&token)?;
+                if let Some(error) = self.regex_without_text(&token) {
+                    return Err(error);
+                }
                 Err(self.error_here(self.foreign_operator().unwrap_or("Expect expression.")))
             }
         }
+    }
+
+    // #1614: speculative type parsing must not enlarge every primary frame.
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn generic_type_or_name(&mut self) -> PResult<Expr> {
+        let from = self.pos;
+        // Only a token that can start a type is worth a try.
+        let first = if self.check_next(TokenKind::Less) { self.nth(2) } else { self.nth(4) };
+        let may_start = matches!(
+            first.kind,
+            TokenKind::At | TokenKind::Percent | TokenKind::LeftParen | TokenKind::Async
+        ) || self.is_name_token(first);
+        let mark = self.splits.len();
+        let parsed = if may_start { self.type_expr().ok() } else { None };
+        let parsed = parsed.filter(|_| !self.at_split_shift(mark));
+        match parsed {
+            Some(ty) => Ok(Expr {
+                span: ty.span,
+                kind: ExprKind::TypeValue(ty),
+            }),
+            None => {
+                self.pos = from;
+                self.unsplit_since(mark);
+                let token = self.advance();
+                Ok(Expr {
+                    span: token.span,
+                    kind: ExprKind::Name(self.name_of(&token)),
+                })
+            }
+        }
+    }
+
+    /// `line == m/a/`, `line.split(/,/)`: slashes around a pattern read as divisions.
+    fn regex_without_text(&self, here: &Token) -> Option<Diagnostic> {
+        let line = self.text[..here.span.start as usize].rfind('\n').map_or(0, |at| at + 1);
+        let start = if here.kind == TokenKind::Slash {
+            here.span.start
+        } else {
+            let on_line = self.tokens[..self.pos].iter().rposition(|token| (token.span.start as usize) < line).map_or(0, |at| at + 1);
+            let mut pairs = self.tokens[on_line..self.pos].windows(2);
+            let closed = self.pos > 0 && self.previous().kind == TokenKind::Slash;
+            let command = pairs.find(|pair| {
+                matches!(self.lexeme(&pair[0]), "m" | "s") && pair[1].kind == TokenKind::Slash && pair[0].span.end == pair[1].span.start
+            });
+            command.filter(|_| closed)?[0].span.start
+        };
+        let found = crate::syntax::regex::without_text(self.text, start as usize);
+        if here.kind == TokenKind::Slash && found.fix.is_none() {
+            return None;
+        }
+        let shown = found.fix.as_ref().map(|(_, text)| format!(" Write: {text}")).unwrap_or_default();
+        let error = self.error_at_span(found.span, &format!("{}{shown}", found.message));
+        Some(error.fixed_by(found.fix.map(|(span, text)| Fix { span, text })))
     }
 
     /// `x += 1`, `x++` and `x--` stop here with an operator and no right
@@ -870,8 +1251,10 @@ impl Parser<'_> {
                 Some(TokenValue::Float(value)) => Literal::Float(*value),
                 Some(TokenValue::Str(value)) => Literal::String(value),
                 Some(TokenValue::Char(value)) => Literal::Char(value),
-                // Literal tokens always carry a value; stay total anyway.
-                None => return Err(self.error_at(&token, "Expect expression.")),
+                // Literal tokens always carry a value, and a regex is no literal here; stay total anyway.
+                Some(TokenValue::Regex(_) | TokenValue::Words(_)) | None => {
+                    return Err(self.error_at(&token, "Expect expression."));
+                }
             },
         };
         Ok(Expr {
@@ -1026,6 +1409,29 @@ impl Parser<'_> {
         })
     }
 
+    /// Structural array patterns have their own boundary (#1601), independent of literal guards and maps.
+    #[inline(never)]
+    fn array_pattern(&mut self, start: Span) -> PResult<Expr> {
+        let mut elements = Vec::new();
+        let mut rest = false;
+        while !self.check(TokenKind::RightBracket) {
+            let element = self.expression()?;
+            if let ExprKind::Unpack { operand } = &element.kind {
+                if !matches!(operand.kind, ExprKind::Name(_)) {
+                    return Err(self.error_at_span(element.span, "An array rest pattern is name... or _..."));
+                }
+                if rest {
+                    return Err(self.error_at_span(element.span, "Only one rest pattern is allowed per array level"));
+                }
+                rest = true;
+            }
+            elements.push(element);
+            if !self.eat(TokenKind::Comma) || self.check(TokenKind::RightBracket) { break; }
+        }
+        let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after array pattern.")?;
+        Ok(Expr { span: start.to(close.span), kind: ExprKind::Array { elements } })
+    }
+
     /// After `[`: `[]`, `[:]`, `[a, b,]` or `[k: v, ...,]`. The first
     /// separator decides between an array and a map.
     fn bracket_literal(&mut self, start: Span) -> PResult<Expr> {
@@ -1052,37 +1458,86 @@ impl Parser<'_> {
         }
         let first = self.expression()?;
         if self.eat(TokenKind::Colon) {
-            let value = self.expression()?;
-            let mut entries = vec![MapEntry {
-                span: first.span.to(value.span),
-                key: first,
-                value,
-            }];
-            while self.eat(TokenKind::Comma) && !self.check(TokenKind::RightBracket) {
-                let key = self.expression()?;
-                self.consume(TokenKind::Colon, "Expect \":\" after map key.")?;
-                let value = self.expression()?;
-                entries.push(MapEntry {
-                    span: key.span.to(value.span),
-                    key,
-                    value,
-                });
-            }
-            let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after map literal.")?;
-            return Ok(Expr {
-                span: start.to(close.span),
-                kind: ExprKind::Map { entries },
-            });
+            self.map_literal(start, first)
+        } else {
+            self.array_literal(start, first)
         }
-        let mut elements = vec![first];
+    }
+
+    // #1614: keep collection tails out of the frame that parses the first
+    // element. Debug frames otherwise exhaust 2 MiB before the nesting guard.
+    // Optimized builds may inline these helpers as usual.
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn map_literal(&mut self, start: Span, first: Expr) -> PResult<Expr> {
+        let value = self.expression()?;
+        let mut entries = vec![self.map_entry(first, value)?];
         while self.eat(TokenKind::Comma) && !self.check(TokenKind::RightBracket) {
-            elements.push(self.expression()?);
+            let key = self.expression()?;
+            self.consume(TokenKind::Colon, "Expect \":\" after map key.")?;
+            let value = self.expression()?;
+            entries.push(self.map_entry(key, value)?);
+        }
+        let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after map literal.")?;
+        Ok(Expr {
+            span: start.to(close.span),
+            kind: ExprKind::Map { entries },
+        })
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn array_literal(&mut self, start: Span, first: Expr) -> PResult<Expr> {
+        let mut elements = vec![self.element(first)?];
+        while self.eat(TokenKind::Comma) && !self.check(TokenKind::RightBracket) {
+            let element = self.expression()?;
+            elements.push(self.element(element)?);
         }
         let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after array literal.")?;
         Ok(Expr {
             span: start.to(close.span),
             kind: ExprKind::Array { elements },
         })
+    }
+
+    /// An array element, with its guard if `if` follows (#1569).
+    fn element(&mut self, value: Expr) -> PResult<Expr> {
+        let Some(guard) = self.literal_guard(&value)? else {
+            return Ok(value);
+        };
+        Ok(Expr {
+            span: value.span.to(guard.span),
+            kind: ExprKind::Guarded {
+                value: Box::new(value),
+                guard: Box::new(guard),
+            },
+        })
+    }
+
+    /// A map entry, with its guard if `if` follows (#1569).
+    fn map_entry(&mut self, key: Expr, value: Expr) -> PResult<MapEntry> {
+        let guard = self.literal_guard(&value)?;
+        let end = guard.as_ref().map_or(value.span, |guard| guard.span);
+        Ok(MapEntry {
+            span: key.span.to(end),
+            key,
+            value,
+            guard,
+        })
+    }
+
+    /// `if condition` after an element or entry of a collection literal. A
+    /// conditional value before it is parenthesized, so that
+    /// `(if a: x else: y) if c` cannot be read as a guard of `y` alone.
+    fn literal_guard(&mut self, value: &Expr) -> PResult<Option<Expr>> {
+        if !self.check(TokenKind::If) {
+            return Ok(None);
+        }
+        if matches!(value.kind, ExprKind::If { .. }) {
+            return Err(self.error_here(
+                "Put a conditional value in parentheses before its guard: \"(if … else …) if condition\".",
+            ));
+        }
+        self.advance();
+        Ok(Some(self.expression()?))
     }
 
     /// After `if` in expression position: `expr block "else" (if_expr |
@@ -1092,6 +1547,11 @@ impl Parser<'_> {
     /// nesting limit.
     fn if_expression(&mut self, start: Span) -> PResult<Expr> {
         self.nested(|parser| {
+            if parser.check(TokenKind::Let) {
+                return Err(parser.error_here(
+                    "`if let` is a statement, not a value; for a value, match the Maybe or write `maybe else default`.",
+                ));
+            }
             let condition = parser.expression()?;
             parser.expect_if_body()?;
             if parser.check(TokenKind::Colon) {
@@ -1191,6 +1651,8 @@ enum Operator {
     Binary(BinaryOp),
     StreamWrite,
     Range { inclusive: bool },
+    /// `in` (#1568), on the level of `==`.
+    Membership,
 }
 
 /// How operators of one level combine with each other.
@@ -1269,6 +1731,25 @@ fn is_generic_type_name(text: &str) -> bool {
 }
 
 /// The level (index into [`LEVELS`]) and operation of a binary operator token.
+/// Why `operator` cannot follow `left` (#1568): `in` does not chain with `==`, `!=` or another `in`.
+fn membership_chain(operator: &Operator, left: &Expr) -> Option<&'static str> {
+    let equality = |kind: &ExprKind| {
+        matches!(kind, ExprKind::Binary { op: BinaryOp::Equal | BinaryOp::NotEqual, .. })
+    };
+    match (operator, &left.kind) {
+        (Operator::Membership, ExprKind::Membership { .. }) => {
+            Some("`in` does not chain: write (a in b) in c, or test each membership on its own.")
+        }
+        (Operator::Membership, kind) if equality(kind) => {
+            Some("`in` does not chain with == or !=: put the comparison in parentheses, (a == b) in c.")
+        }
+        (Operator::Binary(BinaryOp::Equal | BinaryOp::NotEqual), ExprKind::Membership { .. }) => {
+            Some("`in` does not chain with == or !=: put the membership in parentheses, (a in b) == c.")
+        }
+        _ => None,
+    }
+}
+
 fn binary_operator(kind: TokenKind) -> Option<(usize, Operator)> {
     LEVELS.iter().enumerate().find_map(|(level, entry)| {
         entry.operators.iter().find(|(token, _)| *token == kind).map(|&(_, operator)| (level, operator))

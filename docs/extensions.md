@@ -628,7 +628,7 @@ begin with `__okk_`, `__Okk` or `__OKK_` are reserved for it, and so are exporte
 symbols that begin with `okkama_extension`: `extension!` exports the descriptor
 `okkama_extension` and `okkama_extension_attach`. `okkama_ext::extras::revision()`
 answers what the host offers beyond ABI 1: `None` on a host without extras
-(Okkama 0.7.9 and older), otherwise the revision it implements (2 for 0.7.10 and 0.8.0).
+(Okkama 0.7.9 and older), otherwise the revision it implements (2 since 0.7.10).
 Ask it in any callback, from any thread; the SDK keeps its ABI 1 fallback for
 every extra a host does not offer. Use unwinding builds: `panic = "abort"`
 ends the process. `#[native(blocking)]` copies borrowed inputs into the job and

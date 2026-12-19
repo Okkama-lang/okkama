@@ -87,15 +87,16 @@ Operators, loosest first:
 | `\|\|` | boolean or |
 | `&&` | boolean and |
 | `<-` | write to a stream |
-| `==  !=` | equality |
+| `==  !=  in` | equality, membership |
 | `..  ..=` | range |
 | `<  <=  >  >=` | ordering |
 | `\|`  `^`  `&` | bitwise or, exclusive or, and (in this order) |
 | `<<  >>  >>>` | shifts |
 | `+  -` | addition, concatenation, collection `+` and `-` (Chapter 8) |
 | `*  /  %` | multiplication, division, remainder |
+| `=~  !~` | a match against a regex (Chapter 6) |
 | `!  -  ~` | not, negation, bitwise complement |
-| postfix | calls, member access, indexing, unpacking `...` |
+| postfix | calls, member access, indexing and array selection, `[op]`, unpacking `...` |
 
 The table departs from C in two places:
 
@@ -115,6 +116,24 @@ and nothing after the first false comparison is evaluated. A chain goes one way:
 it says nothing about `a` and `c`. `==` and `!=` do not chain, and parentheses
 end a chain: `(a < b) < c` compares a `bool`, which is an error.
 
+`value in collection` asks the collection whether it holds the value and gives
+a `bool`. An array answers by `==` against its elements, an integer range by
+its bounds without walking it (`status in 200..300`, `day in 1..=31`), a map by
+its keys; an object answers when it does `Membership<T>` (§14.7). A string is
+not a collection of its parts: `"ell" in text` is an error that points to
+`text.contains("ell")`. Both operands are evaluated once, left to right. `in`
+sits with `==`, so ranges and arithmetic bind tighter (`n + 1 in 0..10`) and
+`&&` looser. It does not chain with itself or with `==` and `!=`:
+`a in b in c` and `a == b in c` are syntax errors that ask for parentheses.
+There is no `not in`: write `!(method in allowed)`. Outside an expression `in`
+is an ordinary name.
+
+{{example:09-membership}}
+
+{{example:09-membership-chain-rejected}}
+
+{{example:09-membership-string-rejected}}
+
 Every operator requires operands of the right category and converts nothing:
 
 - `&&`, `||`, `!` and every condition take a `bool`. That includes the
@@ -132,6 +151,63 @@ Every operator requires operands of the right category and converts nothing:
   declares: `a + b` is `a.plus(b)` when the type of `a` does `Adding`, and
   `a < b` asks `a.order(b)` through `Comparing` (§14.7). An object without
   those roles has no operators.
+
+### Postfix reductions and collection comparisons
+
+`values[+]` folds a flat array or an integer range from left to right, using
+its first element as the accumulator: `[10, 3, 2][-]` computes `(10 - 3) - 2`.
+The reduction operators are `+`, `-`, `*`, `/`, `%`, `&`, `|` and `^`; `+`
+also joins string elements. The result is `Maybe<T>`: an empty input gives
+`Maybe.none`, a singleton gives `Maybe.some(element)` without calling the
+operator, and a longer input gives `Maybe.some(result)`. No identity is
+invented. `values[+] else 0` supplies an explicit, lazy fallback; it handles
+only empty input, and an operator's errors propagate normally.
+
+{{example:09-postfix-reduce}}
+
+Every step must satisfy `T op T → T` by the ordinary operator rules,
+including `Adding<T, T>` and the other operator roles (§14.7). There is no
+promotion: `int / int` gives `rat`, so `@int` cannot use `[/]`. Type checking
+still applies to empty and singleton inputs; the element type must be known
+and must not be `any`.
+
+{{example:09-postfix-division-rejected}}
+
+`values[<]`, `[<=]`, `[>]` and `[>=]` give a strict `bool`. They compare
+adjacent elements, like `a < b < c`, never a boolean with the next element.
+Empty and singleton inputs satisfy all four orderings. Repeated values fail
+strict ordering but may satisfy non-strict ordering: `[1, 2, 2][<]` is false,
+`[1, 2, 2][<=]` is true. Ordinary ordering rules apply, including
+`Comparing<T>`. Traversal stops at the first failed pair.
+
+{{example:09-postfix-order}}
+
+The source expression is evaluated once, and traversal follows its iteration
+order in one pass with constant auxiliary traversal space. A non-empty
+reduction makes exactly `n - 1` operator calls; a comparison makes at most
+`n - 1`. No pairs or intermediate collections are built, ranges are not
+materialized, and operations are neither reordered nor reassociated.
+
+Only flat arrays and integer ranges are sources. A string itself, a map,
+a nested collection or an arbitrary iteration source is rejected. Select
+`entries.keys()[+]` or `entries.values()[+]` explicitly for a map, or process
+flat rows with `matrix.map() -> row { row[+] else 0; }`.
+
+{{example:09-postfix-map-rejected}}
+
+This is a postfix operation, at the same precedence as indexing and calls:
+`order.prices()[+] else 0`, `!timestamps[<]`, `(prices[+] else 0) > budget`.
+Only a standalone supported operator in the brackets selects it;
+`numbers[0]`, `numbers[index + 1]` and `numbers[-1]` remain index expressions.
+The reduction's `else` is the ordinary `Maybe` fallback, not an index fallback.
+Equality, logical operators and shifts are not supported in brackets.
+
+{{example:09-postfix-operator-rejected}}
+
+An explicit initial accumulator still uses
+`values.reduce(100) -> sum, value { sum + value; }` (§8.2). There is no seed
+inside brackets, no prefix `[+] values`, and operators are not action values
+or arguments such as `values.reduce(0, +)`.
 
 ## 9.4 Choosing
 
@@ -178,13 +254,13 @@ always the conditional's, never a fallback.
 
 ### `match`
 
-`match` compares a subject with each case's values using `==`. A case may list
-several values, and `else` takes the rest. There is no fall-through and no
+`match` compares ordinary case values with its subject using `==`, or tests
+a structural pattern. A case may list several values, and `else` takes the rest. There is no fall-through and no
 `break`: each case is its own block, and cases that share a body list their
 values in one `case`, as `case "A", "B"` does above.
 
-A case value is compared, not tested. `case 1..5` compares an `int` with a
-range and is rejected as such. A condition on a value is a *guard*, written
+Ordinary case values are compared; intervals and structural patterns test
+the subject (see below). A condition on a value is a *guard*, written
 after the case: `case _ if n < 0` (issue #1242). The case is chosen when its
 value matches and its guard is `true`; otherwise the next case is tried. A
 guard is a `bool`, it cannot `await`, and a guarded case never counts toward
@@ -192,6 +268,122 @@ covering every possibility. A `match` that produces a value needs an `else`,
 unless its cases cover every possibility, which enums and `bool` can do:
 `case true` and `case false` need no `else` (issue #1241, Chapter 16). All
 its branches must have one type.
+
+### Interval cases
+
+Over an `int`, a `char` or a `byte` a case may name an interval (issue #1603):
+
+| Pattern | Matches `x` when |
+|---|---|
+| `a..b` | `a <= x && x < b` |
+| `a..=b` | `a <= x && x <= b` |
+| `..b` | `x < b` |
+| `..=b` | `x <= b` |
+| `a..` | `x >= a` |
+
+```typescript okkama
+let sign = match number {
+    case ..0: -1;
+    case 0: 0;
+    case 1..: 1;
+};
+let kind = match character {
+    case 'a'..='z': "lower";
+    case 'A'..='Z': "upper";
+    case '0'..='9': "digit";
+    case _: "other";
+};
+let ascii = match octet {
+    case byte(0)..=byte(127): true;
+    case byte(128)..=byte(255): false;
+};
+```
+
+The bounds are constants of the subject's own type: literals in any spelling,
+named constants (imported ones too), and constant expressions such as
+`byte(127)` or `LIMIT * 2`. There is no conversion between `int`, `char` and
+`byte`, so `case 0..='9'` over an `int` is an error. A variable is refused: a
+limit known only at run time is a guard, `case _ if x < limit`. The subject is
+evaluated once and compared with the bounds. The interval is never built and
+never walked, so `case 0..100000000000000000000` costs two comparisons. A
+`char` is ordered by its Unicode scalar value, with no case folding or
+collation. A `byte` runs from 0 to 255.
+
+An interval that holds no value is an error: `10..10` excludes its only
+value (write `10..=10` for it), `20..10` runs backwards, and `..byte(0)` has
+nothing below it. Cases are tried in order, so overlaps are legal and the
+earlier case wins: `case 204` before `case 200..300` takes 204 alone, and
+`50..150` after `0..100` still takes 100 to 149. A case that the earlier
+unguarded cases cover in full is unreachable and an error, as `0..100` is after
+`0..50` and `50..100`. Intervals and literals together can cover every value,
+so `sign` and `ascii` above need no `else`; `kind` needs its `case _`, since
+letters and digits leave other characters out. Coverage of `char` skips the
+surrogates U+D800 to U+DFFF, which are not `char` values: `..='\u{D7FF}'` and
+`'\u{E000}'..` cover every `char`. When a match that produces a value leaves a gap, the
+error names it: with only `..0` and `1..` it is "match over int does not
+cover 0". An interval also works in a payload field,
+`case Response.status(200..300)`, and as one of several patterns in a case.
+
+The forms with one bound exist only in a case pattern, and a closed range
+keeps its meaning everywhere else: `1..5` is a range value, `for 0..n` walks
+it, and over a range subject `case 1..3` compares two ranges with `==`.
+
+### Structural array cases
+
+A bracketed case is an array pattern (#1601): `case [x, y]` binds two
+items rather than comparing an array value. **This changes the meaning of
+direct array cases.** Names inside the brackets always bind, even when an
+outer variable has the same spelling; ordinary collision and shadowing rules
+apply, and a constant cannot be rebound. There is no per-item `let`.
+To compare existing values, write `let expected = [x, y]; case expected`,
+or `case _ if numbers == [x, y]` to compare when that case is reached.
+Computed items such as `[x + 1]` are refused with these migration forms.
+
+Without a rest, the length must match exactly: `[]` takes only an empty
+array, `[x]` one item, `[2, 2]` two equal literals. A wrong length or a
+failed item test tries the next case. Length is checked before reading an
+item, including in nested arrays; a mismatch never causes an indexing error.
+Only arrays match: strings, maps and iterators are not converted. For `@T`,
+a plain name binds a `T`; `_` ignores an item. Literals and intervals use
+the usual pattern rules (float patterns are refused). Names and wildcards
+alone require no equality comparison of the array or its items.
+
+One postfix `name...` or `_...` may appear at any position **per array
+level**. Fixed items before it match from the start, those after it from the
+end. The rest is the one contiguous span between them, in order, possibly
+empty, of type `@T`; there is no search or backtracking:
+
+| Pattern | Required length | Remainder |
+|---|---|---|
+| `[first, rest...]` | at least 1 | after the first item |
+| `[rest..., last_item]` | at least 1 | before the last item |
+| `[first, middle..., last_item]` | at least 2 | between the two ends |
+| `[first, _..., last_item]` | at least 2 | ignored |
+| `[all...]` or `[_...]` | any, including 0 | the whole array |
+
+Two rests at one level are an error, even if one is ignored. An ignored
+rest does not copy, allocate or walk the skipped span; an unused named rest
+is not materialized. A used rest follows ordinary array slice semantics and
+is extracted once for the guard and body together.
+
+{{example:09-array-patterns}}
+
+Arrays and variants nest both ways: `[[a, b], [c, d]]`,
+`[Token.identifier(name), Token.assign, Token.number(value)]` and
+`Event.command(["run", file])`. Each level checks its own length and type.
+Commas inside the brackets separate items, not case alternatives. Existing
+restrictions on bindings in alternatives still apply.
+
+The subject is evaluated once and cases are tried in order. After the whole
+pattern succeeds, its bindings are visible only in that case's guard and
+body. The guard runs once; false continues to the next case without leaking
+bindings. Compact and block cases have the same rules. Coverage includes
+lengths and item tests: `[]` and `[_, _...]` cover every array, but `[]` and
+`[1, _...]` do not. A guarded case proves no coverage; duplicates and cases
+hidden by earlier unguarded cases are errors. Where coverage cannot be
+proved, add `else` or `case _`.
+
+{{example:09-array-patterns-rejected}}
 
 ### Compact cases
 
@@ -241,6 +433,17 @@ A map is walked through `keys()` or `values()`, in sorted key order. A string
 is not a source by itself, but its characters are:
 `for text.characters() -> letter` (Chapter 6). There is exactly one binding. An index comes from a range:
 `for 0..names.size() -> i`.
+
+A guard after the binding picks the elements the body sees:
+`for users -> user if user.active() { user.notify(); }`. It is exactly
+`for users -> user { if user.active() { … } }`: the guard is a `bool`, it runs
+once per element, after the binding and before the body, and a false guard goes
+on to the next element. Nothing is filtered ahead of time, so `last` in the body
+stops before the next guard runs. The named groups of a regex the guard matches
+are variables of the body (Chapter 6):
+`for lines -> line if line =~ m/^(?<key>\w+)=(?<value>.*)$/ { … }`. A guard
+says which elements take part; `next if` still serves to give up on an element
+halfway through its body.
 
 ### `loop`
 
@@ -333,6 +536,9 @@ An expression is evaluated by these rules:
 - the left operand, then the right one, for every binary operator. Only `&&`
   and `||` may skip their right operand, as soon as the answer is known;
 - for `if` and `match`, the condition or subject once, then one branch;
+- for array selection, the receiver once, then selectors in written order;
+  both explicit bounds before the current check, no later selectors after a
+  miss (§8.1);
 - for `else`, the fallback only when the value is missing;
 - for `last value if c` and `x = value if c`, `c` first, and `value` only if
   `c` holds.

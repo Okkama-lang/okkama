@@ -1,0 +1,76 @@
+module cross/p09_text_statistics;
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+object Concordance {
+    Concordance();
+    words(text is string) is @string {
+        text.split(" ").filter($ =~ m/^[a-z]+$/);
+    }
+    counts(text is string) is %string:int {
+        let empty is %string:int = [:];
+        self.words(text).reduce(empty) -> frequencies, word {
+            frequencies + [word: (frequencies[word] else 0) + 1];
+        };
+    }
+    count(text, word is string) is int { self.counts(text)[word] else 0; }
+    letters(text is string) is int { self.words(text).map($.length())[+] else 0; }
+    ends(text is string) is string {
+        let words = self.words(text);
+        match words[0,#] else [] { case [first,last_word]: first + ":" + last_word; else { "empty"; } };
+    }
+    known(text is string) is int { self.words(text).filter($ in qw/red blue green/).size(); }
+}
+main() is int {
+    let t = Tap(42);
+    let stats = Concordance();
+    let text = "red blue red green red 99";
+    let counts = stats.counts(text);
+    let trace = Atomic("");
+    let formatted = counts.map() -> word, count {
+        trace.replace(trace.value() + word + ";"); word + "=" + count.string();
+    };
+    t = t.is(stats.words("").size(), 0, "word count ");
+    t = t.is(stats.letters(""), 0, "letter count ");
+    t = t.is(stats.known(""), 0, "known palette ");
+    t = t.is(stats.words("red").size(), 1, "word count red");
+    t = t.is(stats.letters("red"), 3, "letter count red");
+    t = t.is(stats.known("red"), 1, "known palette red");
+    t = t.is(stats.words("blue green").size(), 2, "word count blue green");
+    t = t.is(stats.letters("blue green"), 9, "letter count blue green");
+    t = t.is(stats.known("blue green"), 2, "known palette blue green");
+    t = t.is(stats.words("red red").size(), 2, "word count red red");
+    t = t.is(stats.letters("red red"), 6, "letter count red red");
+    t = t.is(stats.known("red red"), 2, "known palette red red");
+    t = t.is(stats.words("12 !").size(), 0, "word count 12 !");
+    t = t.is(stats.letters("12 !"), 0, "letter count 12 !");
+    t = t.is(stats.known("12 !"), 0, "known palette 12 !");
+    t = t.is(stats.words("Red blue").size(), 1, "word count Red blue");
+    t = t.is(stats.letters("Red blue"), 4, "letter count Red blue");
+    t = t.is(stats.known("Red blue"), 1, "known palette Red blue");
+    t = t.is(stats.words(" a  bb ").size(), 2, "word count  a  bb ");
+    t = t.is(stats.letters(" a  bb "), 3, "letter count  a  bb ");
+    t = t.is(stats.known(" a  bb "), 0, "known palette  a  bb ");
+    t = t.is(stats.words("red, red").size(), 1, "word count red, red");
+    t = t.is(stats.letters("red, red"), 3, "letter count red, red");
+    t = t.is(stats.known("red, red"), 1, "known palette red, red");
+    t = t.is(stats.words("x y z").size(), 3, "word count x y z");
+    t = t.is(stats.letters("x y z"), 3, "letter count x y z");
+    t = t.is(stats.known("x y z"), 0, "known palette x y z");
+    t = t.is(stats.words("green 3 blue red").size(), 3, "word count green 3 blue red");
+    t = t.is(stats.letters("green 3 blue red"), 12, "letter count green 3 blue red");
+    t = t.is(stats.known("green 3 blue red"), 3, "known palette green 3 blue red");
+    t = t.is(stats.count(text,"red"), 3, "red frequency");
+    t = t.is(stats.count(text,"blue"), 1, "blue frequency");
+    t = t.is(stats.count(text,"missing"), 0, "missing frequency");
+    t = t.is(stats.ends(text), "red:red", "first and last word");
+    t = t.is(stats.ends(""), "empty", "empty endpoints");
+    t = t.is(stats.ends("solo"), "solo:solo", "singleton endpoints");
+    t = t.is(counts.keys().join(","), "blue,green,red", "sorted lexicon");
+    t = t.is(counts.values()[+] else 0, 5, "frequency conservation");
+    t = t.is(counts.values()[<=], true, "nondecreasing frequencies");
+    t = t.is(stats.words(text)[1..3].join(" "), "blue red", "middle words");
+    t = t.is(trace.value(), "blue;green;red;", "frequency map visits sorted words");
+    t = t.is(formatted.join(","), "blue=1,green=1,red=3", "count formatting shares visitation order");
+    t.done();
+}

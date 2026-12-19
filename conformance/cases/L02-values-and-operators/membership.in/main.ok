@@ -1,0 +1,51 @@
+module app v1.0.0;
+
+import "io/stdout" take Stdout;
+import "operators" take Membership;
+
+object Weekend does Membership<int> {
+    Weekend();
+
+    membership(value is int) is bool {
+        value == 6 || value == 7;
+    }
+}
+
+object Probe {
+    has out is Stdout;
+
+    Probe(:out);
+
+    value(n is int) is int {
+        out.writeln("value");
+        n;
+    }
+
+    items() is @int {
+        out.writeln("items");
+        [1, 2, 3];
+    }
+
+    item(n is int) is int {
+        out.writeln("item " + n.string());
+        n;
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let p = Probe(:out);
+    let span = 10..20;
+    let empty is @int = [];
+    let ports = ["http": 80];
+    let days is Membership<int> = Weekend();
+    out.writeln(p.value(2) in p.items());
+    out.writeln(3 in [p.item(1), p.item(3)]);
+    out.writeln(9 in span, " ", 10 in span, " ", 19 in span, " ", 20 in span, " ", 20 in 10..=20);
+    out.writeln(1 in empty, " ", 1 in [], " ", "http" in ports, " ", "https" in ports);
+    out.writeln(6 in Weekend(), " ", 5 in days);
+    out.writeln(!(4 in [1, 2]), " ", 1 + 1 in 0..3 && "GET" in qw/GET HEAD/);
+    let in = 2;
+    out.writeln((in * 2).string());
+    0;
+}

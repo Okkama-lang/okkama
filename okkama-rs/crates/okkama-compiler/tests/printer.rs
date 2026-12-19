@@ -89,6 +89,8 @@ const ALL_KINDS: &[&str] = &[
     "ThrowExpression",
     "EnumVariant",
     "Range",
+    "RegexLiteral",
+    "RegexMatch",
     "ReturnStatement",
     "RoleDecl",
     "Select",

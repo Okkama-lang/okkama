@@ -242,6 +242,13 @@ impl Limits {
     /// Is `native` allowed? The refusal names its group.
     #[inline]
     pub fn permits(&self, native: okkama_runtime_abi::Native) -> Result<(), String> {
+        // Every native call asks (#1561), and most runs restrict nothing.
+        if self.profile.is_none() && self.natives.is_none() { Ok(()) } else { self.examine(native) }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn examine(&self, native: okkama_runtime_abi::Native) -> Result<(), String> {
         if let Some(profile) = self.profile
             && !profile.offers(native)
         {

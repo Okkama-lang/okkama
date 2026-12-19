@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.match.interval",
+  "title": "match.interval",
+  "purpose": "Observe interval cases: the five forms at both ends and next to them, an int far beyond 64 bits, a named constant bound, a literal before its interval, a partial overlap, a guarded remainder, char and byte ranges that cover the domain without else (the surrogate gap left out), intervals in a payload, the subject evaluated once.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CTRL.MATCH-INTERVAL",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "read\nread\nread\n-1 0 1\n9 --cd-\n10 abcd-\n19 abcd-\n20 -b-de\n21 ----e\nno content, successful, overlap, huge, other\nlower digit low high\ntrue false\ninformational successful other text\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.4",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.3"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for interval patterns (#1603, accepted design 2026-12-18)",
+    "expected_basis": "language.md 5 and Bible 9.4: `a..b` is a <= x < b, `a..=b` is a <= x <= b, `..b` x < b, `..=b` x <= b, `a..` x >= a; arms are tried in order; intervals and literals together can cover int, char and byte."
+  },
+  "status": "mandatory"
+}

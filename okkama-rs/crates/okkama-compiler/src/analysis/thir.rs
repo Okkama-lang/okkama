@@ -381,7 +381,7 @@ pub enum ExprKind {
         order: Option<Box<[usize]>>,
     },
     Array(Vec<ArrayPart>),
-    Map(Vec<(Expr, Expr)>),
+    Map(Vec<MapEntry>),
     Range {
         start: Box<Expr>,
         end: Box<Expr>,
@@ -399,6 +399,11 @@ pub enum ExprKind {
     },
     /// Новый массив из распаковки `xs...` (массив или variadic-привязка).
     Unpack(Box<Expr>),
+    /// The first value of a range, or its exclusive end (`end`), for `value in range` (#1568).
+    RangeBound {
+        range: Box<Expr>,
+        end: bool,
+    },
     /// Variadic-хвост вызова: отдельные значения и необязательная распаковка.
     Pack {
         items: Vec<Expr>,
@@ -458,11 +463,58 @@ pub enum ExprKind {
 #[derive(Clone, Debug)]
 pub enum ArrayPart {
     Value(Expr),
+    /// A validated outer-array span, streamed into one builder (#1599).
+    Selected { object: Expr, start: Expr, end: Expr, scalar: bool },
     Range {
         start: Expr,
         end: Expr,
         inclusive: bool,
     },
+    /// `xs...` (#1600): the elements of an array, or of a variadic binding,
+    /// in order, one level deep. The expression is the `Unpack`, an array.
+    Spread(Expr),
+    /// `part if guard` (#1569): the guard runs first; when it is false the
+    /// part is neither evaluated nor in the array. Never nested.
+    Guarded {
+        guard: Expr,
+        part: Box<ArrayPart>,
+    },
+}
+
+impl ArrayPart {
+    /// Its expressions in the order they run: a guard first. Not recursive
+    /// (guards do not nest): a recursive walk here, inlined into the THIR
+    /// walkers, kept fat LTO busy for over half an hour (#1608).
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        let (guard, part) = match self {
+            ArrayPart::Guarded { guard, part } => (Some(guard), &**part),
+            part => (None, part),
+        };
+        let (first, second) = match part {
+            ArrayPart::Value(value) | ArrayPart::Spread(value) => (Some(value), None),
+            ArrayPart::Range { start, end, .. } => (Some(start), Some(end)),
+            ArrayPart::Selected { object, start, .. } => (Some(object), Some(start)),
+            ArrayPart::Guarded { .. } => (None, None),
+        };
+        let third = if let ArrayPart::Selected { end, .. } = part { Some(end) } else { None };
+        guard.into_iter().chain(first).chain(second).chain(third)
+    }
+}
+
+/// `key: value` of a map literal, or `key: value if guard` (#1569): the guard
+/// runs first; when it is false neither key nor value is evaluated.
+#[derive(Clone, Debug)]
+pub struct MapEntry {
+    pub guard: Option<Expr>,
+    pub key: Expr,
+    pub value: Expr,
+}
+
+impl MapEntry {
+    /// Its expressions in the order they run: guard, key, value.
+    pub fn exprs(&self) -> impl Iterator<Item = &Expr> {
+        self.guard.iter().chain([&self.key, &self.value])
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -645,8 +697,17 @@ pub enum PatKind {
         case: usize,
         fields: Vec<Pat>,
     },
+    /// Structural array matching (#1601); rest is the split position among fixed fields.
+    Array { fields: Vec<Pat>, rest: Option<usize> },
     /// A value a scalar match compares with `==`.
     Value(Expr),
+    /// An interval of an int, a char or a byte (#1603): `lo <= x` when `lo` is given, and `x < hi` (`x <= hi` when
+    /// `inclusive`) when `hi` is; both bounds are constants of the subject's type, compared directly.
+    Interval {
+        lo: Option<Expr>,
+        hi: Option<Expr>,
+        inclusive: bool,
+    },
     /// A pattern already reported.
     Error,
 }
@@ -696,6 +757,9 @@ pub enum FunctionalOp {
     Map,
     Filter,
     Reduce,
+    /// #1571: seed from the first element, then traverse the remaining source.
+    ReduceFirst,
+    AllAdjacent,
     /// `any`, `all`, `find` (#150): stop at the first decisive item.
     Any,
     All,
@@ -708,6 +772,8 @@ pub struct Functional {
     pub source: Source,
     pub initial: Option<Expr>,
     /// Аккумулятор (reduce), затем элемент (или ключ и значение словаря).
+    /// #1571: ReduceFirst/AllAdjacent bind the seed to bindings[0] before
+    /// traversal; AllAdjacent only binds bindings[1] on subsequent steps.
     pub bindings: Vec<LocalId>,
     pub body: Block,
     /// `any`/`all`/`find`: the value at the first decisive item (it may read
@@ -772,6 +838,7 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value) => expr_uses_receiver(value),
         ExprKind::Binary { left, right, .. }
@@ -807,11 +874,8 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
                     Callee::Ctor { .. } | Callee::Native(_) | Callee::Test(_) => false,
                 }
         }
-        ExprKind::Array(parts) => parts.iter().any(|part| match part {
-            ArrayPart::Value(value) => expr_uses_receiver(value),
-            ArrayPart::Range { start, end, .. } => expr_uses_receiver(start) || expr_uses_receiver(end),
-        }),
-        ExprKind::Map(entries) => entries.iter().any(|(key, value)| expr_uses_receiver(key) || expr_uses_receiver(value)),
+        ExprKind::Array(parts) => parts.iter().flat_map(ArrayPart::exprs).any(expr_uses_receiver),
+        ExprKind::Map(entries) => entries.iter().flat_map(MapEntry::exprs).any(expr_uses_receiver),
         ExprKind::Index { object, index, fallback } => {
             expr_uses_receiver(object) || expr_uses_receiver(index) || fallback.as_deref().is_some_and(expr_uses_receiver)
         }
@@ -876,8 +940,12 @@ fn linear_value(expr: &Expr, acc: LocalId, map: bool, allowed: &mut usize) -> bo
             let mut parts = Vec::new();
             flatten_concat(*op, expr, &mut parts);
             let starts_with_acc = matches!(&parts[0].kind, ExprKind::Local(local) if *local == acc);
-            // A map grows by literal entries: a builder has no merge.
-            let literals = !map || parts[1..].iter().all(|part| matches!(part.kind, ExprKind::Map(_)));
+            // A map grows by literal entries: a builder has no merge. A
+            // guarded entry (#1569) keeps the literal whole.
+            let literals = !map
+                || parts[1..].iter().all(|part| {
+                    matches!(&part.kind, ExprKind::Map(entries) if entries.iter().all(|entry| entry.guard.is_none()))
+                });
             if starts_with_acc && literals {
                 *allowed += 1;
             }
@@ -968,6 +1036,7 @@ pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value) => one(value),
         ExprKind::Binary { left, right, .. }
@@ -999,14 +1068,8 @@ pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
                     Callee::Ctor { .. } | Callee::Native(_) | Callee::Test(_) => 0,
                 }
         }
-        ExprKind::Array(parts) => parts
-            .iter()
-            .map(|part| match part {
-                ArrayPart::Value(value) => one(value),
-                ArrayPart::Range { start, end, .. } => one(start) + one(end),
-            })
-            .sum(),
-        ExprKind::Map(entries) => entries.iter().map(|(key, value)| one(key) + one(value)).sum(),
+        ExprKind::Array(parts) => parts.iter().flat_map(ArrayPart::exprs).map(one).sum(),
+        ExprKind::Map(entries) => entries.iter().flat_map(MapEntry::exprs).map(one).sum(),
         ExprKind::Index { object, index, fallback } => one(object) + one(index) + fallback.as_deref().map_or(0, one),
         ExprKind::Functional(found) => {
             source_mentions(&found.source, local)
@@ -1132,6 +1195,7 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
         | ExprKind::Cast { value, .. }
         | ExprKind::Panic(value)
         | ExprKind::Unpack(value)
+        | ExprKind::RangeBound { range: value, .. }
         | ExprKind::Await(value)
         | ExprKind::Spawn(value) => visit(value),
         ExprKind::Binary { left, right, .. }
@@ -1184,19 +1248,12 @@ pub(crate) fn each_child<'e>(expr: &'e Expr, visit: &mut dyn FnMut(&'e Expr)) {
         }
         ExprKind::Array(parts) => {
             for part in parts {
-                match part {
-                    ArrayPart::Value(value) => visit(value),
-                    ArrayPart::Range { start, end, .. } => {
-                        visit(start);
-                        visit(end);
-                    }
-                }
+                part.exprs().for_each(&mut *visit);
             }
         }
         ExprKind::Map(entries) => {
-            for (key, value) in entries {
-                visit(key);
-                visit(value);
+            for entry in entries {
+                entry.exprs().for_each(&mut *visit);
             }
         }
         ExprKind::Index { object, index, fallback } => {

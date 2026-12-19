@@ -4,8 +4,8 @@ Sparrow is the bytecode of Okkama: `okkama build` writes it,
 the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tweed) verifies it
 and runs it, as machine code or on its interpreter (chapter 17). This book teaches its
 text form, Sparrow assembly (`.spa`), well enough to read what the compiler produces
-and to write programs by hand. It describes SPB version 20, the format of Okkama
-0.7.9, 0.7.10 and 0.8.0.
+and to write programs by hand. It describes SPB version 21, the format of Okkama
+0.7.9 to 0.10.0.
 
 Every example lives in [examples/](examples/) and is assembled, checked and
 run as part of writing this book; the result shown after each one is what
@@ -74,7 +74,7 @@ result. Comments start with `;`.
 ## 3. The shape of a file
 
 ```text
-sparrow 20                      ; format version
+sparrow 21                      ; format version
 module "name" "version"         ; the module's name and version (may be "")
 type t0 …                       ; the type table, in order
 enum enum0 "Name" ["a", "b"]    ; enums with their cases

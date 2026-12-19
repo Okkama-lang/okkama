@@ -266,7 +266,7 @@ mod tests {
 
     /// `for 0..a.size() -> i { total = total + a[i]; }`, the counter from r3. Registers: r0 and r1 arrays, r2 an int
     /// parameter, r3 the counter, r4 the total, r5 the length, r6 the test, r7 one, r8 the element.
-    const LOOP: &str = r#"sparrow 20
+    const LOOP: &str = r#"sparrow 21
 module "facts" "1.0.0"
 type t0 int
 type t1 bool

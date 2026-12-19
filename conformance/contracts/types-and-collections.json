@@ -98,7 +98,7 @@
       "spec_refs": [
         "docs/agents/language.md#3.11",
         "docs/OkkamaBible/chapters/en/17-generics.md#17.1",
-        "docs/OkkamaBible/chapters/en/a-grammar.md#A.5"
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {
@@ -188,6 +188,95 @@
         "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
         "docs/OkkamaBible/chapters/en/08-collections.md#8.7",
         "docs/OkkamaBible/chapters/en/b-builtins.md#B.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.ARRAY-SELECTION",
+      "title": "Array range and multiple selectors preserve order, duplicates and element types; receiver-relative # and whole-result bounds fallback with ordered short-circuit checks",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.ARRAY-SPREAD",
+      "title": "`xs...` in an array literal adds the elements of an array or variadic binding in order, one level, each source once; a guard covers the whole spread; elements join as they are",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.GUARDED-PARTS",
+      "title": "Literal guards run before each part in written order, skip its computation, and preserve its type evidence",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.5",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.WORD-LIST",
+      "title": "Word literals split whitespace at compile time into ordinary string arrays; only delimiters and backslash escape",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.1"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.ENUM-SPREAD",
+      "title": "`[E...]` lists every case of a payload-free enum in declaration order, inside an array literal only; a guard decides once for all of them; an enum with a payload case or another type is refused",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#4",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.1",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
       ],
       "status": "mandatory",
       "aspects": {
@@ -449,6 +538,42 @@
         "boundary": "n/a: the six names are a fixed list; each is refused the same way",
         "invalid": "required",
         "interaction": "n/a: the refusal happens at the declaration, before the name meets any other feature"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.POSTFIX-OPERATORS",
+      "title": "Postfix [op] folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Types, generics and collections"
+    },
+    {
+      "id": "COLL.ELEMENT-SHORTHAND",
+      "title": "One-expression $ shorthand for one-binding collection map/filter, with lexical element scopes and explicit-block semantics",
+      "scope": "language",
+      "spec_refs": [
+        "docs/agents/language.md#5",
+        "docs/OkkamaBible/chapters/en/08-collections.md#8.2",
+        "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
       },
       "family": "Types, generics and collections"
     }
