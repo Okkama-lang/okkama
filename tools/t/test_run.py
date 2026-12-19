@@ -28,5 +28,21 @@ class ConfigEnv(unittest.TestCase):
             self.assertEqual({key: env[key] for key in run.OWNED if key in env}, extra, config)
 
 
+class TimeoutScale(unittest.TestCase):
+    def test_long_live_graphs_get_a_jit_stress_budget(self):
+        for name, scale in (("op/split-while.ok", 20), ("lang/recursive-keys.ok", 5)):
+            path = os.path.join(run.SUITE, name)
+            self.assertEqual(run.timeout_scale(path, "sparrow-gc-stress"), scale)
+            self.assertEqual(run.timeout_scale(os.path.relpath(path), "sparrow-gc-stress"), scale)
+            self.assertEqual(run.timeout_scale(path, "sparrow"), 1)
+            self.assertEqual(run.timeout_scale(path, "sparrow-interp-gc-stress"), 20)
+            self.assertEqual(run.timeout_scale(path, "sparrow-tier-gc-stress"), 10)
+
+    def test_other_files_keep_the_default_budget(self):
+        for path in (os.path.join(run.SUITE, "op/other.ok"),
+                     os.path.join(run.ROOT, "elsewhere/op/split-while.ok")):
+            self.assertEqual(run.timeout_scale(path, "sparrow-gc-stress"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
