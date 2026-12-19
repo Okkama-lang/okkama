@@ -33,6 +33,8 @@ enum Source {
         element: Type,
         /// Its length, when [`Lowerer::source_count`] took it already (#1171).
         size: Option<ValueId>,
+        /// #1571: skip the element used to seed a postfix traversal.
+        start: Option<ValueId>,
     },
     Map {
         keys: ValueId,
@@ -289,6 +291,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     array: value.value,
                     element: (**element).clone(),
                     size: None,
+                    start: None,
                 }))
             }
             thir::Source::Varargs(local) => {
@@ -301,6 +304,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     array: value.value,
                     element: (**element).clone(),
                     size: None,
+                    start: None,
                 }))
             }
             thir::Source::Map(expr) => {
@@ -822,11 +826,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     body(lowerer, vec![index], state)
                 },
             ),
-            Source::Array { array, element, size } => {
+            Source::Array { array, element, size, start } => {
                 let zero = self.constant(Constant::Int(IntValue::from_i64(0)), span);
                 let size = size.unwrap_or_else(|| self.emit(InstKind::ArrayLen(array), Type::Int, span).value);
                 self.counted_loop(
-                    zero.value,
+                    start.unwrap_or(zero.value),
                     size,
                     false,
                     state,
@@ -1081,6 +1085,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             array: value.value,
             element: *element,
             size: None,
+            start: None,
         };
         let (out, _) =
             self.traverse(source, Vec::new(), &empty, span, |lowerer, mut items, _| {
@@ -1163,9 +1168,96 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         span: Span,
     ) -> Result<Out> {
         let owner = if self.temporary_source(&functional.source)? { home } else { around };
-        let Some(mut source) = self.source(&functional.source, owner, span)? else {
+        let Some(source) = self.source(&functional.source, owner, span)? else {
             return Ok(Out::Diverged);
         };
+        if matches!(functional.op, FunctionalOp::ReduceFirst | FunctionalOp::AllAdjacent) {
+            return self.postfix_functional(functional, expr, source, home, span);
+        }
+        self.functional_source(functional, expr, source, home, span)
+    }
+
+    /// #1571: check emptiness before reading the seed; no invented value of T.
+    fn postfix_functional(
+        &mut self,
+        functional: &'r thir::Functional,
+        expr: &'r thir::Expr,
+        mut source: Source,
+        home: CleanupId,
+        span: Span,
+    ) -> Result<Out> {
+        let comparison = functional.op == FunctionalOp::AllAdjacent;
+        let result = self.expr_type(expr)?;
+        let zero = self.constant(Constant::Int(IntValue::from_i64(0)), span);
+        let (start, bound, inclusive) = match &mut source {
+            Source::Range { start, end, inclusive } => (*start, *end, *inclusive),
+            Source::Array { array, size, .. } => {
+                let length = self.emit(InstKind::ArrayLen(*array), Type::Int, span).value;
+                *size = Some(length);
+                (zero.value, length, false)
+            }
+            _ => unreachable!("postfix operations require an array or range"),
+        };
+        let present = self.emit(InstKind::IntCompare {
+            op: if inclusive { CompareOp::Le } else { CompareOp::Lt },
+            left: start, right: bound,
+        }, Type::Bool, span);
+        let base = self.vars.len();
+        let nonempty = self.b.new_block();
+        let empty = self.b.new_block();
+        self.b.terminate(TermKind::Cond {
+            condition: present.value,
+            then_target: Target::new(nonempty), else_target: Target::new(empty),
+        }, span);
+        let env = self.snapshot();
+        self.b.switch_to(empty);
+        let value = if comparison {
+            self.constant(Constant::Bool(true), span)
+        } else {
+            self.emit(InstKind::VariantNew { case: 1, fields: vec![] }, result.clone(), span)
+        };
+        let mut arms: Vec<Arm> = self.arm(Out::Value(value)).into_iter().collect();
+        self.restore(&env);
+        self.b.switch_to(nonempty);
+        let first = match &source {
+            Source::Range { .. } => Typed { value: start, ty: Type::Int },
+            Source::Array { array, element, .. } => self.emit(
+                InstKind::ArrayGet { array: *array, index: start }, element.clone(), span,
+            ),
+            _ => unreachable!("checked source"),
+        };
+        let one = self.constant(Constant::Int(IntValue::from_i64(1)), span);
+        let next = self.emit(InstKind::IntBinary {
+            op: IntBinaryOp::Add, left: start, right: one.value,
+        }, Type::Int, span);
+        match &mut source {
+            Source::Range { start, .. } => *start = next.value,
+            Source::Array { start, .. } => *start = Some(next.value),
+            _ => unreachable!("checked source"),
+        }
+        self.push_scope();
+        self.bind_local(functional.bindings[0], first);
+        let out = self.functional_source(functional, expr, source, home, span)?;
+        self.pop_scope();
+        let out = match out {
+            Out::Value(value) if !comparison => Out::Value(self.emit(
+                InstKind::VariantNew { case: 0, fields: vec![value.value] }, result, span,
+            )),
+            out => out,
+        };
+        arms.extend(self.arm(out));
+        self.join(arms, base, true, span)
+    }
+
+    // #1571: the seeded paths share ordinary reduction and short-circuit lowering.
+    fn functional_source(
+        &mut self,
+        functional: &'r thir::Functional,
+        expr: &'r thir::Expr,
+        mut source: Source,
+        home: CleanupId,
+        span: Span,
+    ) -> Result<Out> {
         let items = source.items();
         let is_map = matches!(source, Source::Map { .. });
         let body = &functional.body;
@@ -1296,10 +1388,10 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 )?;
                 self.finish_builder(out, &state[0], span)
             }
-            FunctionalOp::Any | FunctionalOp::All | FunctionalOp::Find => {
+            FunctionalOp::Any | FunctionalOp::All | FunctionalOp::Find | FunctionalOp::AllAdjacent => {
                 self.early_exit(functional, source, span)
             }
-            FunctionalOp::Reduce => {
+            FunctionalOp::Reduce | FunctionalOp::ReduceFirst => {
                 let initial = functional
                     .initial
                     .as_ref()
@@ -1307,7 +1399,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                 if let Some(builder) = self.linear_accumulator(functional, expr, span)? {
                     return self.linear_reduce(functional, source, builder, span);
                 }
-                let result = self.expr_type(expr)?;
+                let result = self.expr_type(initial)?;
                 if !self.ctx.ownership || self.ctx.is_plain(&result) {
                     let Some(start) = self.value(initial)? else {
                         return Ok(Out::Diverged);
@@ -1542,8 +1634,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             return Ok(Out::Value(default));
         }
         let ran = self.constant(Constant::Bool(true), span);
-        let decides = functional.op != FunctionalOp::All;
-        let bindings = &functional.bindings;
+        let decides = !matches!(functional.op, FunctionalOp::All | FunctionalOp::AllAdjacent);
+        let bindings = if functional.op == FunctionalOp::AllAdjacent {
+            &functional.bindings[1..]
+        } else {
+            &functional.bindings[..]
+        };
         let body = &functional.body;
         let (out, _) = self.traverse_with(source, vec![ran, default], body, span, true, |lowerer, items, state| {
             let Some(verdict) = lowerer.functional_body(bindings, items.clone(), body)? else {
@@ -2198,6 +2294,7 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                             array: array.value,
                             element: source_element,
                             size: None,
+                            start: None,
                         },
                         vec![builder],
                         &empty,

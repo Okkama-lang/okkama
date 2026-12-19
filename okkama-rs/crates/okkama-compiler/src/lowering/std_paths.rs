@@ -451,6 +451,7 @@ impl Rewrite {
             }
             ExprKind::ArrayCast { args, .. } => self.args(args),
             ExprKind::Get { object, .. } | ExprKind::Select { object, .. } => self.expr(object, false),
+            ExprKind::Reduce { collection, .. } => self.expr(collection, false), // #1571
             ExprKind::Index { object, index, fallback } => {
                 self.expr(object, false);
                 self.expr(index, false);

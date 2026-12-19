@@ -834,3 +834,16 @@ fn guarded_elements_and_entries_keep_their_guards() {
     let text = "module app v1.0.0;\n\nmain() is int {\n    let args = [\"build\", \"--release\" if release, 1..=3 if wide];\n    let headers = [\"Accept\": json, \"Authorization\": token if signed];\n    let picked = [(if verbose: \"--verbose\" else: \"--quiet\") if logging];\n    let long = [\n        \"build\",\n        \"--release\" if release_requested_by_the_user,\n        \"--verbose\" if verbose_output_requested_by_the_user\n    ];\n    0;\n}\n";
     assert_eq!(fmt(text), text);
 }
+
+// #1571.
+#[test]
+fn reduce_postfix_round_trip() {
+    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
+        let text = format!("module app v1.0.0; main() is int {{ let x=order.values()[{op}]; 0; }}");
+        assert!(fmt(&text).contains(&format!("order.values()[{op}]")));
+    }
+    let text = fmt("module app v1.0.0; main() is int { let x=xs[+] else 0; let y=xs[-1] else 0; let z=!xs[<]; 0; }");
+    assert!(text.contains("xs[+] else 0"));
+    assert!(text.contains("xs[-1] else 0"));
+    assert!(text.contains("!xs[<]"));
+}

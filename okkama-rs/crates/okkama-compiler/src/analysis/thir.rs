@@ -739,6 +739,9 @@ pub enum FunctionalOp {
     Map,
     Filter,
     Reduce,
+    /// #1571: seed from the first element, then traverse the remaining source.
+    ReduceFirst,
+    AllAdjacent,
     /// `any`, `all`, `find` (#150): stop at the first decisive item.
     Any,
     All,
@@ -751,6 +754,8 @@ pub struct Functional {
     pub source: Source,
     pub initial: Option<Expr>,
     /// Аккумулятор (reduce), затем элемент (или ключ и значение словаря).
+    /// #1571: ReduceFirst/AllAdjacent bind the seed to bindings[0] before
+    /// traversal; AllAdjacent only binds bindings[1] on subsequent steps.
     pub bindings: Vec<LocalId>,
     pub body: Block,
     /// `any`/`all`/`find`: the value at the first decisive item (it may read

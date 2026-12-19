@@ -600,6 +600,31 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat(TokenKind::LeftBracket) {
+                // #1571: only a standalone operator changes indexing syntax.
+                if self.check_next(TokenKind::RightBracket)
+                    && matches!(self.peek().kind, TokenKind::Bang | TokenKind::Tilde)
+                {
+                    let op = if self.check(TokenKind::Bang) { "!" } else { "~" };
+                    return Err(self.error_here(format!("Unsupported standalone operator `{op}` in postfix collection operation.")));
+                }
+                if self.check_next(TokenKind::RightBracket)
+                    && let Some((_, Operator::Binary(op))) = binary_operator(self.peek().kind)
+                {
+                    let op_span = self.advance().span;
+                    if !matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply
+                        | BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::BitAnd
+                        | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Less
+                        | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual)
+                    {
+                        return Err(self.error_here(format!("Unsupported standalone operator `{}` in postfix collection operation.", op.symbol())));
+                    }
+                    let close = self.advance().span;
+                    expr = Expr {
+                        span: expr.span.to(close),
+                        kind: ExprKind::Reduce { collection: Box::new(expr), op, op_span },
+                    };
+                    continue;
+                }
                 let index = self.expression()?;
                 let close = self.consume(
                     TokenKind::RightBracket,

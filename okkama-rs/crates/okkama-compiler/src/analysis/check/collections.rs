@@ -20,6 +20,98 @@ struct Checked {
 }
 
 impl Checker<'_, '_> {
+    /// #1571: ordinary operators and first-element-seeded single-pass traversal.
+    pub(super) fn postfix_reduce(
+        &mut self,
+        collection: &ast::Expr,
+        op: ast::BinaryOp,
+        op_span: Span,
+        span: Span,
+    ) -> Expr {
+        use crate::analysis::thir::{Block, Stmt};
+        let value = self.value(collection, Expected::Free);
+        let collection_ty = Self::ty_of(&value).taken();
+        let element = match &collection_ty {
+            Ty::Array(item) if matches!(**item, Ty::Array(_) | Ty::Map(..) | Ty::Range) => {
+                self.error(op_span, format!("Cannot apply [{}] to {}. Operator reductions currently support flat collections only. Reduce individual elements explicitly using map or reduce.", op.symbol(), self.type_name(&collection_ty)));
+                return Self::poisoned(span);
+            }
+            Ty::Array(item) => (**item).clone(),
+            Ty::Range => Ty::Int,
+            Ty::Map(..) => {
+                self.error(op_span, format!("Cannot apply [{}] to {}. A map contains both keys and values. Select .keys()[{}] or .values()[{}] before applying an operator reduction.", op.symbol(), self.type_name(&collection_ty), op.symbol(), op.symbol()));
+                return Self::poisoned(span);
+            }
+            Ty::Error => return Self::poisoned(span),
+            _ => {
+                self.error(op_span, format!("Cannot apply [{}] to {}. Postfix collection operations require a flat array or integer range.", op.symbol(), self.type_name(&collection_ty)));
+                return Self::poisoned(span);
+            }
+        };
+        if matches!(element, Ty::Never | Ty::Any) {
+            self.error(op_span, format!("Cannot apply [{}] to {}. A statically known element type other than any is required.", op.symbol(), self.type_name(&collection_ty)));
+            return Self::poisoned(span);
+        }
+        let diverges = value.diverges;
+        let value = if Self::ty_of(&value) != collection_ty {
+            self.coerce(value, &collection_ty, collection.span, "Source")
+        } else {
+            value
+        };
+        let source = if let ExprKind::Range { start, end, inclusive } = value.kind {
+            Source::Range { start, end, inclusive }
+        } else {
+            Source::Array(Box::new(value))
+        };
+        let maybe = Ty::Variant(crate::analysis::ty::EnumId(0), vec![element.clone()]);
+        self.push_scope();
+        let name = |suffix: &str| ast::Name { text: format!("$postfix{suffix}"), span };
+        let item_name = name("item");
+        let item = self.declare(&item_name, element.clone(), false);
+        let previous_name = name("previous");
+        let previous = self.declare(&previous_name, element.clone(), false);
+        // #1571: the previous element is a compiler-owned traversal slot.
+        self.locals[previous.0].rebindable = true;
+        let read = |local, ty: &Ty| Self::typed(ExprKind::Local(local), ty.clone(), span);
+        let boolean = |b| Self::typed(ExprKind::Constant(Constant::Bool(b)), Ty::Bool, span);
+        // Check even empty/singleton inputs through the ordinary expression path.
+        let operation = ast::Expr {
+            span: op_span,
+            kind: ast::ExprKind::Binary {
+                op,
+                op_span,
+                left: Box::new(ast::Expr { kind: ast::ExprKind::Name(previous_name), span }),
+                right: Box::new(ast::Expr { kind: ast::ExprKind::Name(item_name), span }),
+            },
+        };
+        let operation = self.value(&operation, Expected::Free);
+        let comparison = op.ascends().is_some();
+        let result = Self::ty_of(&operation).taken();
+        if !result.is_error() && !comparison && result != element {
+            self.error(op_span, format!("Cannot reduce {} with `{}` because {} {} {} produces {}. A reduction requires the operator result to have the same type as the collection element.", self.type_name(&collection_ty), op.symbol(), self.type_name(&element), op.symbol(), self.type_name(&element), self.type_name(&result)));
+        }
+        let ty = if comparison { Ty::Bool } else { maybe };
+        let body = if comparison {
+            let compared = self.new_local(&name("compared"), Ty::Bool, false);
+            Block { stmts: vec![
+                Stmt { kind: StmtKind::Let { local: compared, value: operation, once: false }, span },
+                Stmt { kind: StmtKind::Rebind { local: previous, value: read(item, &element) }, span },
+                Stmt { kind: StmtKind::Expr(read(compared, &Ty::Bool)), span },
+            ], span }
+        } else {
+            self.block_of(operation)
+        };
+        let mut out = Self::typed(ExprKind::Functional(Box::new(Functional {
+            op: if comparison { FunctionalOp::AllAdjacent } else { FunctionalOp::ReduceFirst }, source,
+            initial: Some(if comparison { boolean(true) } else { read(previous, &element) }),
+            bindings: vec![previous, item], body,
+            found: comparison.then(|| Box::new(boolean(false))),
+        })), ty, span);
+        self.pop_scope();
+        out.diverges = diverges;
+        out
+    }
+
     /// Элемент обхода `collections/iteration.Iterating<T>`: сама роль, её
     /// сужение из другой роли с `cursor() is Cursor<T>` (`List<T>`,
     /// `Sequencing<T>`; проверка во время исполнения) или тип, который её делает.

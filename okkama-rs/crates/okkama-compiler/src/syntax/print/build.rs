@@ -602,6 +602,9 @@ fn expr_node(expr: &Expr) -> Node {
         ExprKind::OwnerField { owner, name: field } => Node::new("OwnerField", span)
             .field("owner", name(owner))
             .field("name", name(field)),
+        ExprKind::Reduce { collection, op, .. } => Node::new("Reduce", span)
+            .field("collection", Value::node(expr_node(collection)))
+            .field("op", Value::Word(op.symbol().into())), // #1571
         ExprKind::Index {
             object,
             index,

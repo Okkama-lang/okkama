@@ -96,7 +96,7 @@ Operators, loosest first:
 | `*  /  %` | multiplication, division, remainder |
 | `=~  !~` | a match against a regex (Chapter 6) |
 | `!  -  ~` | not, negation, bitwise complement |
-| postfix | calls, member access, indexing, unpacking `...` |
+| postfix | calls, member access, indexing, `[op]`, unpacking `...` |
 
 The table departs from C in two places:
 
@@ -133,6 +133,63 @@ Every operator requires operands of the right category and converts nothing:
   declares: `a + b` is `a.plus(b)` when the type of `a` does `Adding`, and
   `a < b` asks `a.order(b)` through `Comparing` (§14.7). An object without
   those roles has no operators.
+
+### Postfix reductions and collection comparisons
+
+`values[+]` folds a flat array or an integer range from left to right, using
+its first element as the accumulator: `[10, 3, 2][-]` computes `(10 - 3) - 2`.
+The reduction operators are `+`, `-`, `*`, `/`, `%`, `&`, `|` and `^`; `+`
+also joins string elements. The result is `Maybe<T>`: an empty input gives
+`Maybe.none`, a singleton gives `Maybe.some(element)` without calling the
+operator, and a longer input gives `Maybe.some(result)`. No identity is
+invented. `values[+] else 0` supplies an explicit, lazy fallback; it handles
+only empty input, and an operator's errors propagate normally.
+
+{{example:09-postfix-reduce}}
+
+Every step must satisfy `T op T → T` by the ordinary operator rules,
+including `Adding<T, T>` and the other operator roles (§14.7). There is no
+promotion: `int / int` gives `rat`, so `@int` cannot use `[/]`. Type checking
+still applies to empty and singleton inputs; the element type must be known
+and must not be `any`.
+
+{{example:09-postfix-division-rejected}}
+
+`values[<]`, `[<=]`, `[>]` and `[>=]` give a strict `bool`. They compare
+adjacent elements, like `a < b < c`, never a boolean with the next element.
+Empty and singleton inputs satisfy all four orderings. Repeated values fail
+strict ordering but may satisfy non-strict ordering: `[1, 2, 2][<]` is false,
+`[1, 2, 2][<=]` is true. Ordinary ordering rules apply, including
+`Comparing<T>`. Traversal stops at the first failed pair.
+
+{{example:09-postfix-order}}
+
+The source expression is evaluated once, and traversal follows its iteration
+order in one pass with constant auxiliary traversal space. A non-empty
+reduction makes exactly `n - 1` operator calls; a comparison makes at most
+`n - 1`. No pairs or intermediate collections are built, ranges are not
+materialized, and operations are neither reordered nor reassociated.
+
+Only flat arrays and integer ranges are sources. A string itself, a map,
+a nested collection or an arbitrary iteration source is rejected. Select
+`entries.keys()[+]` or `entries.values()[+]` explicitly for a map, or process
+flat rows with `matrix.map() -> row { row[+] else 0; }`.
+
+{{example:09-postfix-map-rejected}}
+
+This is a postfix operation, at the same precedence as indexing and calls:
+`order.prices()[+] else 0`, `!timestamps[<]`, `(prices[+] else 0) > budget`.
+Only a standalone supported operator in the brackets selects it;
+`numbers[0]`, `numbers[index + 1]` and `numbers[-1]` remain index expressions.
+The reduction's `else` is the ordinary `Maybe` fallback, not an index fallback.
+Equality, logical operators and shifts are not supported in brackets.
+
+{{example:09-postfix-operator-rejected}}
+
+An explicit initial accumulator still uses
+`values.reduce(100) -> sum, value { sum + value; }` (§8.2). There is no seed
+inside brackets, no prefix `[+] values`, and operators are not action values
+or arguments such as `values.reduce(0, +)`.
 
 ## 9.4 Choosing
 

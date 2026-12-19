@@ -1,0 +1,1 @@
+09-postfix-division-rejected.ok:5:25: semantic error: Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element.

@@ -92,6 +92,8 @@ pub enum ExprKind {
         owner: Name,
         name: Name,
     },
+    /// Postfix operator reduction or adjacent comparison (#1571).
+    Reduce { collection: Box<Expr>, op: BinaryOp, op_span: Span },
     /// `object[index]` with an optional `else fallback`.
     Index {
         object: Box<Expr>,
@@ -355,6 +357,7 @@ impl ExprKind {
             ExprKind::Throw(operand)
             | ExprKind::Grouping(operand)
             | ExprKind::Unary { operand, .. }
+            | ExprKind::Reduce { collection: operand, .. } // #1571
             | ExprKind::Unpack { operand, .. }
             | ExprKind::Get {
                 object: operand, ..

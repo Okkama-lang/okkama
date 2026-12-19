@@ -1668,6 +1668,13 @@ impl<'s> Printer<'s> {
                 self.word("::");
                 self.word(&name.text);
             }
+            ExprKind::Reduce { collection, op, .. } => {
+                // #1571.
+                self.expr(collection);
+                self.word("[");
+                self.word(op.symbol());
+                self.word("]");
+            }
             ExprKind::Index {
                 object,
                 index,

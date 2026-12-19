@@ -1,5 +1,28 @@
 # State (update at the end of every task)
 
+## #1571 — postfix operator reductions and adjacent comparisons (2026-12-19; 0.11)
+
+Approved for stable 0.12.0. Implementation is in the #1571 draft commit plus the existing uncommitted follow-up;
+this documentation task does not change compiler code or `t/`. Parser (`syntax/parser/expr.rs`): a supported
+standalone operator followed by `]` creates `ExprKind::Reduce { collection, op, op_span }`; ordinary indexing,
+including negative indexes, keeps its path. Unsupported standalone operators are syntax errors. AST printing,
+limits, fmt and standard-path discovery visit the source; IDE tests inspect the source and `Maybe<int>` result,
+and VS Code tokenization tests retain the ordinary arithmetic/bitwise/comparison scopes.
+
+Analysis (`check/collections.rs::postfix_reduce`): only flat arrays and integer ranges, known non-any element type;
+maps point to `.keys()`/`.values()`, nested collections to explicit `map`/`reduce`. A synthetic binary expression
+uses ordinary operator/role checking, even for empty/singleton input; reductions require the result to equal the
+element type (`int / int -> rat` fails). THIR uses `FunctionalOp::ReduceFirst` or `AllAdjacent`, with previous/item
+bindings. Lowering (`lowering/body/collections.rs::postfix_functional`) evaluates the source once, branches on
+emptiness before reading a seed, skips the first array/range element in traversal, and shares ordinary reduce or
+early-exit lowering. `Maybe` is built outside the fold loop; comparisons return bool without allocating variants.
+Ranges are traversed by bounds, not by an intermediate array. The follow-up adds cycle-based allocation checks in
+`tests/lowering_collections.rs` and boundary coverage in `t/op/reduce-postfix.ok` (73 assertions).
+
+Docs: Bible 8.2, 9.3 and A.4 (EN/RU); Book 11.1/11.7 (EN/RU); agents 5/9; examples/bible/09-postfix-*;
+CHANGELOG Language. OCS: `COLL.POSTFIX-OPERATORS`, two run cases and six negatives with positive controls under
+`L05.collections.postfix-*`.
+
 ## develop is 0.11.0-dev (2026-12-17)
 
 0.10.0 is merged into `main` (PR #1548, 5ecfab008) and tagged v0.10.0; `main` is merged back here. The work of 0.11 is the
@@ -1062,8 +1085,6 @@ this is reported, not silently fixed; filing is left to the coordinator because 
 No performance result is claimed. Coordinator owns D-1172 and the later quiet-machine 1.97.1 vs 1.100.1
 micro A/B (seeds 1/2, B1 C1 C2 B2) plus ladder steady state, before changing pins.
 
-
-
 ## #1447 SQLite request/reply audit complete — feature/1447 (2026-12-12)
 
 Worktree p-0710-1447, all Cargo products/raw artifacts t-0710-1447/sqlite-audit. Owner authorized a
@@ -1856,7 +1877,6 @@ The first cold adapter run timed out during its build and the initial explicit-f
 fixture had an any/int inference conflict; both were corrected and the runs repeated.
 No pending DEC-04 work, commits, CHANGELOG edits, push, fmt or role-policy changes.
 
-
 ## #1350 generic equality — feature/1349-equality, release/079 (2026-12-12)
 
 Compiler scope implemented in p-0790-1349, uncommitted, on #1349's 34e4170e4.
@@ -1906,7 +1926,6 @@ This is an existing equality-dependent std consumer exposed by the new CAS check
 no std API/model or runtime change was made. Targeted std set/frequency/Atomic execution
 passes on both engines; the full std release gate is not claimed. No commits, push,
 CHANGELOG edits, new syntax/opcodes, SPB or runtime changes.
-
 
 ## #1349 equality — feature/1349-equality, release/079 (2026-12-12)
 
@@ -2143,7 +2162,6 @@ CI 48802383959 green.
 - Next: PR release/078 → main, tag v0.7.8 on the merge commit (explicit SHA, checked before push), Packages, the
   image, main into develop.
 
-
 ## Release 0.7.7 — release/077 (2026-12-11)
 
 Board v0.7.7 complete: #1403, #1406, #1281, #1426 (language and std) and the packages #1285–#1287 (their own repos,
@@ -2153,7 +2171,6 @@ not in the CHANGELOG). Version 0.7.7 (5f275220b), CHANGELOG [0.7.7], the Bible r
   +13.3% inconclusive (seed spread 25%, noisy in 0.7.5 too).
 - Next: PR release/077 → main, tag v0.7.7 on the merge commit (explicit SHA, checked before push), Packages, then the
   image (`gh workflow run image.yml --ref main -f version=0.7.7 -f publish=true`), main into develop.
-
 
 ## #1281 the server reports what it wrote — feature/1281-wire-outcome on feature/1403-source-stacks 047cb7bfb (2026-12-11)
 
@@ -3426,7 +3443,6 @@ pulled and smoked. **Smoke (local, emulated amd64):** platform, x86_64, 10001:10
 hello, collections, JIT (Fibonacci.at 2312 bytes of machine code), TLS 200, `--ext` C sample; 201 MB unpacked.
 **Next:** PR to main (Alex merges), then `gh workflow run image.yml --ref main -f publish=true`, package visibility
 (public needs a package admin in the UI if the token cannot), anonymous pull and smoke by digest, then #1237 Done.
-
 
 ## 0.7.3 candidate (release/073, 2026-12-04)
 
@@ -5570,7 +5586,6 @@ is clean. No full suites, campaigns or host long-recursion checks were run.
 Mutation checks reject the old unpinned lowering, inactive scope fixture,
 swallowed Internal errors, presence-only stats, oversized group 0, last-round
 aggregation and unchecked binary version. Mutated sources are restored.
-
 
 ## Documentation review (2026-11-26, feature/065-docs)
 

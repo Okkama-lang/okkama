@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.postfix-order",
+  "title": "collections.postfix-order",
+  "purpose": "Observe source evaluation once, left fold via Adding, lazy fallback only for empty input, singleton without calls, Comparing short-circuit before a throwing pair, and propagation of operator errors past else.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.POSTFIX-OPERATORS",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "source\nadd 1 2\nadd 3 3\n6\nfallback\n17\n42\ncompare 3 2\nfalse\nadd 1 99\noperator error\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for postfix operator reductions (#1571, approved design)",
+    "expected_basis": "Observe source evaluation once, left fold via Adding, lazy fallback only for empty input, singleton without calls, Comparing short-circuit before a throwing pair, and propagation of operator errors past else."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}
