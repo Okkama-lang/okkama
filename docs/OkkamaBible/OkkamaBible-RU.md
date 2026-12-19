@@ -5005,6 +5005,9 @@ key, value`. Операции **энергичные**: `map` порождает
 и обходить весь массив (тикет #150). Поиску равного элемента блок вообще не
 нужен: `xs.contains(y)`.
 
+Свёртка `values[+]` начинает с первого элемента и даёт `Maybe<T>` (§9.3).
+Проверки порядка вроде `values[<=]` возвращают `bool`.
+
 ## 8.3 Словари
 
 Словарь `%K:V` сопоставляет ключам значения. Литералы словарей пишутся в
@@ -5879,7 +5882,7 @@ main() is int {
 | `*  /  %` | умножение, деление, остаток |
 | `=~  !~` | сопоставление с регексом (глава 6) |
 | `!  -  ~` | отрицание, минус, побитовое дополнение |
-| постфикс | вызовы, доступ к членам, индексация, распаковка `...` |
+| постфикс | вызовы, доступ к членам, индексация, `[op]`, распаковка `...` |
 
 Таблица расходится с C в двух местах:
 
@@ -5916,6 +5919,261 @@ main() is int {
   объявленные им роли: `a + b` — это `a.plus(b)`, если тип `a` делает
   `Adding`, а `a < b` спрашивает `a.order(b)` через `Comparing` (§14.7). У
   объекта без этих ролей операторов нет.
+
+### Постфиксная свёртка и сравнение элементов коллекции
+
+`values[+]` сворачивает плоский массив или целочисленный диапазон слева
+направо, начиная с первого элемента: `[10, 3, 2][-]` вычисляет `(10 - 3) - 2`.
+Операторы свёртки — `+`, `-`, `*`, `/`, `%`, `&`, `|` и `^`; `+` также
+соединяет строки. Результат — `Maybe<T>`: пустая коллекция даёт `Maybe.none`,
+один элемент — `Maybe.some(element)` без вызова оператора, несколько —
+`Maybe.some(result)`. Нейтральное значение не подставляется.
+`values[+] else 0` явно задаёт запасное значение, которое вычисляется только
+для пустой коллекции. Ошибки оператора распространяются обычным образом.
+
+```typescript okkama
+module bible/postfix_reduce v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let numbers = [1, 2, 3, 4, 5];
+    out.writeln((numbers[+] else 0).string(), " ", (numbers[*] else 1).string());
+    out.writeln(([10, 3, 2][-] else 0).string());
+    out.writeln(([rat(100, 1), rat(5, 1), rat(2, 1)][/] else rat(0, 1)).string());
+    out.writeln(([20, 6, 3][%] else 0).string());
+    out.writeln(
+        ([7, 3][&] else 0).string(),
+        " ",
+        ([4, 1][|] else 0).string(),
+        " ",
+        ([7, 3][^] else 0).string()
+    );
+    out.writeln(["Hello", ", ", "world!"][+] else "");
+    let empty is @int = [];
+    out.writeln((empty[+] else 17).string(), " ", ([42][+] else 0).string());
+    out.writeln(empty[<].string(), " ", [5][>=].string());
+    out.writeln([1, 2, 2][<].string(), " ", [1, 2, 2][<=].string());
+    out.writeln([3, 2, 1][>].string(), " ", [3, 3, 3][>=].string());
+    out.writeln([1, 3, 2][<].string());
+    out.writeln(
+        ((1..6)[*] else 1).string(),
+        " ",
+        ((1..1)[+] else 17).string(),
+        " ",
+        ((1..=1)[+] else 0).string()
+    );
+    let prices = ["apple": 100, "banana": 200];
+    out.writeln((prices.values()[+] else 0).string());
+    let rows = [[1, 2], [3, 4]];
+    out.writeln(rows.map() -> row {
+        (row[+] else 0).string();
+    }.join(","));
+    out.writeln(
+        numbers[0].string(),
+        " ",
+        (numbers[-1] else 9).string(),
+        " ",
+        numbers[1 + 1].string()
+    );
+    out.writeln((numbers.reduce(100) -> sum, n {
+        sum + n;
+    }).string());
+    0;
+}
+```
+
+Вывод:
+
+```text
+15 120
+5
+10
+2
+3 5 4
+Hello, world!
+17 42
+true true
+false true
+true true
+false
+120 17 1
+300
+3,7
+1 9 3
+115
+```
+
+На каждом шаге должно выполняться `T op T → T` по обычным правилам
+оператора, в том числе через `Adding<T, T>` и другие операторные роли
+(§14.7). Автоматического расширения типа нет: `int / int` даёт `rat`,
+поэтому для `@int` свёртка `[/]` запрещена. Типы проверяются и для пустой
+коллекции, и для единственного элемента; тип элемента должен быть известен
+статически и отличаться от `any`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = [10, 2, 5];
+    let result = values[/];
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+09-postfix-division-rejected.ok:5:25: semantic error: Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element.
+```
+
+`values[<]`, `[<=]`, `[>]` и `[>=]` дают строгий `bool`. Они сравнивают
+соседние элементы, как `a < b < c`, а не результат сравнения со следующим
+элементом. Пустая коллекция и один элемент удовлетворяют всем четырём
+условиям. Повторы нарушают строгий порядок, но могут сохранять нестрогий:
+`[1, 2, 2][<]` — false, `[1, 2, 2][<=]` — true. Действуют обычные правила
+упорядочивания, в том числе `Comparing<T>`. Обход прекращается на первой
+паре, для которой условие не выполнено.
+
+```typescript okkama
+module bible/postfix_order v1.0.0;
+
+import "io/stdout" take Stdout;
+import "operators" take Adding;
+import "compare" take Comparing, Order;
+
+enum Stop is Error = (operator, empty);
+
+object Amount does Adding<Amount, Amount>, Comparing<Amount> {
+    has n is int;
+
+    Amount(:n);
+
+    value() is int {
+        n;
+    }
+
+    plus(other is Amount) is Amount {
+        Stdout().writeln("add ", n.string(), " ", other.value().string());
+        throw Stop.operator if other.value() == 99;
+        Amount(n: n + other.value());
+    }
+
+    order(other is Amount) is Order {
+        Stdout().writeln("compare ", n.string(), " ", other.value().string());
+        throw Stop.operator if other.value() == 99;
+        n.order(other.value());
+    }
+}
+
+object Probe {
+    Probe();
+
+    values() is @Amount {
+        Stdout().writeln("source");
+        [Amount(n: 1), Amount(n: 2), Amount(n: 3)];
+    }
+
+    fallback() is Amount {
+        Stdout().writeln("fallback");
+        Amount(n: 17);
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let probe = Probe();
+    out.writeln((probe.values()[+] else probe.fallback()).value().string());
+    let empty is @Amount = [];
+    out.writeln((empty[+] else probe.fallback()).value().string());
+    out.writeln(([Amount(n: 42)][+] else throw Stop.empty).value().string());
+    out.writeln([Amount(n: 3), Amount(n: 2), Amount(n: 99)][<].string());
+    try {
+        let result = [Amount(n: 1), Amount(n: 99)][+] else probe.fallback();
+        out.writeln(result.value().string());
+    }
+    catch Stop.operator {
+        out.writeln("operator error");
+    }
+    0;
+}
+```
+
+Вывод:
+
+```text
+source
+add 1 2
+add 3 3
+6
+fallback
+17
+42
+compare 3 2
+false
+add 1 99
+operator error
+```
+
+Выражение источника вычисляется один раз; элементы обходятся в обычном
+порядке за один проход с постоянной дополнительной памятью для обхода.
+Непустая свёртка вызывает оператор ровно `n - 1` раз, сравнение — не более
+`n - 1`. Промежуточные пары и коллекции не создаются, диапазон не превращается
+в массив. Порядок операндов и расстановка скобок при вычислении сохраняются.
+
+Источником может быть только плоский массив или целочисленный диапазон.
+Строка сама по себе, словарь, вложенная коллекция и произвольный источник
+итерации отвергаются. У словаря нужно явно выбрать `entries.keys()[+]` или
+`entries.values()[+]`, а плоские строки матрицы можно обработать отдельно:
+`matrix.map() -> row { row[+] else 0; }`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = ["a": 1];
+    let result = values[+];
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+09-postfix-map-rejected.ok:5:25: semantic error: Cannot apply [+] to %string:int. A map contains both keys and values. Select .keys()[+] or .values()[+] before applying an operator reduction.
+```
+
+Приоритет — как у индексации и вызова: `order.prices()[+] else 0`,
+`!timestamps[<]`, `(prices[+] else 0) > budget`. Новая форма распознаётся,
+только если в скобках стоит один поддерживаемый оператор; `numbers[0]`,
+`numbers[index + 1]` и `numbers[-1]` остаются обращениями по индексу.
+После свёртки `else` обрабатывает обычный `Maybe`, а не отсутствие индекса.
+Равенство, логические операторы и сдвиги в этой форме запрещены.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = [1, 2];
+    let result = values[==];
+    0;
+}
+```
+
+Ответ компилятора:
+
+```text
+09-postfix-operator-rejected.ok:5:27: syntax error at "]": Unsupported standalone operator `==` in postfix collection operation.
+  |
+5 |     let result = values[==];
+  |                           ^
+```
+
+Для явного начального аккумулятора по-прежнему служит
+`values.reduce(100) -> sum, value { sum + value; }` (§8.2). Начального
+значения внутри скобок и префиксной формы `[+] values` нет. Операторы не
+становятся значениями действий или аргументами вроде `values.reduce(0, +)`.
 
 ## 9.4 Выбор
 
@@ -28191,7 +28449,10 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ]
+                     | "[" collection_op "]" | "..." } ;
+collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
+              | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
@@ -28217,7 +28478,7 @@ cannot be chained.»).
 | мультипликативные | `*` `/` `%` |
 | регекс | `=~` `!~` |
 | префиксные | `!` `-` `~` `await` `spawn` `panic` |
-| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `...` |
+| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `[op]`, `...` |
 
 Следствия:
 

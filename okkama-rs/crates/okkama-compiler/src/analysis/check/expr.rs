@@ -274,6 +274,9 @@ impl Checker<'_, '_> {
                     span,
                 )
             }
+            ast::ExprKind::Reduce { collection, op, op_span } => {
+                self.postfix_reduce(collection, *op, *op_span, span)
+            }
             ast::ExprKind::Index {
                 object,
                 index,

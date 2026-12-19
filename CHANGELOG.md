@@ -10,6 +10,13 @@ Development line 0.11 (unstable, nightlies only; it becomes the stable 0.12.0).
 
 ### Language
 
+- **Postfix operator reductions and collection comparisons (#1571).** `values[+]` folds a flat array or integer
+  range left from its first element into `Maybe<T>`: empty gives none, singleton some(element) without an operator
+  call; `else` supplies an explicit lazy fallback. `+ - * / % & | ^` use ordinary operator roles and require
+  `T op T → T`, so integer `[/]` is rejected. `[<] [<=] [>] [>=]` compare adjacent pairs into `bool`, stop at the
+  first failure and give true for empty/singleton input. The source runs once; ranges are not materialized.
+  Maps require `.keys()`/`.values()`; nested collections, unsupported sources/operators and unstable result types
+  are diagnosed. Indexing and seeded `reduce` keep their existing syntax and behavior.
 - **An action can forward to a field with `uses` (#1586).** `closed() is bool uses origin;` means exactly
   `closed() is bool { origin.closed(); }`. The full signature stays on the wrapper; the target is the same-named public
   action of the field's declared type, a role included, and its parameter names, order and types, result and `async`

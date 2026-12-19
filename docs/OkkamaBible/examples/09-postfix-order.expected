@@ -1,0 +1,11 @@
+source
+add 1 2
+add 3 3
+6
+fallback
+17
+42
+compare 3 2
+false
+add 1 99
+operator error

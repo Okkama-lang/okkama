@@ -230,6 +230,7 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
                 expr_node(bound);
             }
         }
+        ExprKind::Reduce { collection, .. } => expr_node(collection), // #1571
         ExprKind::Index {
             object,
             index,

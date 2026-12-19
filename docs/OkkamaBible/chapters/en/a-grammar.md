@@ -407,7 +407,10 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ]
+                     | "[" collection_op "]" | "..." } ;
+collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
+              | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
@@ -432,7 +435,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | multiplicative | `*` `/` `%` |
 | regex | `=~` `!~` |
 | prefix | `!` `-` `~` `await` `spawn` `panic` |
-| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `...` |
+| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `[op]`, `...` |
 
 These levels have some consequences:
 

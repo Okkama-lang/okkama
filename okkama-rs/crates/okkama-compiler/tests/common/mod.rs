@@ -173,6 +173,7 @@ pub fn sexpr_node(node: &Node) -> String {
         "Get" => format!("(. {} {})", f("object"), f("name")),
         "Select" => format!("(:: {} {})", f("object"), f("name")),
         "OwnerField" => format!("(owner:: {} {})", f("owner"), f("name")),
+        "Reduce" => format!("(reduce {} {})", f("collection"), f("op")), // #1571
         "Index" => match field(node, "fallback") {
             Value::Absent => format!("(index {} {})", f("object"), f("index")),
             _ => format!(

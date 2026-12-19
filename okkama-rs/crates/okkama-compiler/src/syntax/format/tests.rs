@@ -862,3 +862,16 @@ fn uses_delegation_comments_round_trip() {
     assert!(formatted.contains("/* receiver */"));
     assert!(formatted.contains("/* end */"));
 }
+
+// #1571.
+#[test]
+fn reduce_postfix_round_trip() {
+    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
+        let text = format!("module app v1.0.0; main() is int {{ let x=order.values()[{op}]; 0; }}");
+        assert!(fmt(&text).contains(&format!("order.values()[{op}]")));
+    }
+    let text = fmt("module app v1.0.0; main() is int { let x=xs[+] else 0; let y=xs[-1] else 0; let z=!xs[<]; 0; }");
+    assert!(text.contains("xs[+] else 0"));
+    assert!(text.contains("xs[-1] else 0"));
+    assert!(text.contains("!xs[<]"));
+}

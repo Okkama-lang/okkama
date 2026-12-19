@@ -152,6 +152,9 @@ would otherwise write `reduce(false) -> found, x { found || x.overdue(); }`
 and walk the whole array (issue #150). A search for an equal element needs
 no block at all: `xs.contains(y)`.
 
+For a first-element-seeded operator fold, use `values[+]` (§9.3); its result
+is `Maybe<T>`. Collection orderings such as `values[<=]` return `bool`.
+
 ## 8.3 Maps
 
 A map `%K:V` associates keys with values. Map literals use brackets with

@@ -1501,3 +1501,15 @@ fn uses_delegation_role_navigation() {
     assert!(target.hover.contains("Reading.f() is int"));
     assert_eq!(target.definition.as_ref().unwrap().range.start.line, 1);
 }
+
+// #1571: generated traversal locals stay hidden; source names and result types remain available.
+#[test]
+fn reduce_postfix_inspection() {
+    let text = "module app v1.0.0; main() is int { let xs = [1, 2]; let sum = xs[+]; let _ordered = xs[<=]; let total = sum else 0; total; }";
+    let inspection = inspect(text);
+    assert!(inspection.parsed);
+    assert!(inspection.diagnostics.is_empty(), "{:?}", inspection.diagnostics);
+    assert!(at(&inspection, text, "sum else", 0, 1).hover.contains("Maybe<int>"));
+    assert!(at(&inspection, text, "xs[+]", 0, 1).hover.contains("@int"));
+    assert!(at(&inspection, text, "total;", 0, 1).hover.contains("int"));
+}

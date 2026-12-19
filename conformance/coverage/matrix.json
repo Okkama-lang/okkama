@@ -2744,6 +2744,85 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order"
+     ],
+     "mandatory_cases": [
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order"
+     ],
+     "mandatory_cases": [
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L05.collections.postfix-division-rejected",
+      "L05.collections.postfix-map-rejected",
+      "L05.collections.postfix-nested-rejected",
+      "L05.collections.postfix-operator-rejected",
+      "L05.collections.postfix-ordering-rejected",
+      "L05.collections.postfix-string-rejected"
+     ],
+     "mandatory_cases": [
+      "L05.collections.postfix-division-rejected",
+      "L05.collections.postfix-map-rejected",
+      "L05.collections.postfix-nested-rejected",
+      "L05.collections.postfix-operator-rejected",
+      "L05.collections.postfix-ordering-rejected",
+      "L05.collections.postfix-string-rejected"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L05.collections.postfix-division-rejected.control",
+      "L05.collections.postfix-map-rejected.control",
+      "L05.collections.postfix-nested-rejected.control",
+      "L05.collections.postfix-operator-rejected.control",
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order",
+      "L05.collections.postfix-ordering-rejected.control",
+      "L05.collections.postfix-string-rejected.control"
+     ],
+     "mandatory_cases": [
+      "L05.collections.postfix-division-rejected.control",
+      "L05.collections.postfix-map-rejected.control",
+      "L05.collections.postfix-nested-rejected.control",
+      "L05.collections.postfix-operator-rejected.control",
+      "L05.collections.postfix-operators",
+      "L05.collections.postfix-order",
+      "L05.collections.postfix-ordering-rejected.control",
+      "L05.collections.postfix-string-rejected.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "COLL.POSTFIX-OPERATORS",
+   "discrepancies": [],
+   "family": "Types, generics and collections",
+   "scope": "language",
+   "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+   ],
+   "status": "mandatory",
+   "title": "Postfix [op] folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L05.typed-identity.first-boundary-tags-empty"
      ],
      "mandatory_cases": [
@@ -5667,7 +5746,7 @@
    "spec_refs": [
     "docs/agents/language.md#3.11",
     "docs/OkkamaBible/chapters/en/17-generics.md#17.1",
-    "docs/OkkamaBible/chapters/en/a-grammar.md#A.5"
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
    ],
    "status": "mandatory",
    "title": "Applied types supply exactly the declared number of arguments; no explicit call-site specialization"
@@ -36255,5 +36334,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "802b2602a9e174d8949c65cf0ecec0ebe1719f6bbd46b618a8d0310f389ae3fd"
+ "suite_tree_sha256": "f6f88426af009d5113ceb46635ea96a78841b2859d4b4b96a7916b87beef01a3"
 }

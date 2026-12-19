@@ -4951,6 +4951,9 @@ would otherwise write `reduce(false) -> found, x { found || x.overdue(); }`
 and walk the whole array (issue #150). A search for an equal element needs
 no block at all: `xs.contains(y)`.
 
+For a first-element-seeded operator fold, use `values[+]` (§9.3); its result
+is `Maybe<T>`. Collection orderings such as `values[<=]` return `bool`.
+
 ## 8.3 Maps
 
 A map `%K:V` associates keys with values. Map literals use brackets with
@@ -5822,7 +5825,7 @@ Operators, loosest first:
 | `*  /  %` | multiplication, division, remainder |
 | `=~  !~` | a match against a regex (Chapter 6) |
 | `!  -  ~` | not, negation, bitwise complement |
-| postfix | calls, member access, indexing, unpacking `...` |
+| postfix | calls, member access, indexing, `[op]`, unpacking `...` |
 
 The table departs from C in two places:
 
@@ -5859,6 +5862,258 @@ Every operator requires operands of the right category and converts nothing:
   declares: `a + b` is `a.plus(b)` when the type of `a` does `Adding`, and
   `a < b` asks `a.order(b)` through `Comparing` (§14.7). An object without
   those roles has no operators.
+
+### Postfix reductions and collection comparisons
+
+`values[+]` folds a flat array or an integer range from left to right, using
+its first element as the accumulator: `[10, 3, 2][-]` computes `(10 - 3) - 2`.
+The reduction operators are `+`, `-`, `*`, `/`, `%`, `&`, `|` and `^`; `+`
+also joins string elements. The result is `Maybe<T>`: an empty input gives
+`Maybe.none`, a singleton gives `Maybe.some(element)` without calling the
+operator, and a longer input gives `Maybe.some(result)`. No identity is
+invented. `values[+] else 0` supplies an explicit, lazy fallback; it handles
+only empty input, and an operator's errors propagate normally.
+
+```typescript okkama
+module bible/postfix_reduce v1.0.0;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let numbers = [1, 2, 3, 4, 5];
+    out.writeln((numbers[+] else 0).string(), " ", (numbers[*] else 1).string());
+    out.writeln(([10, 3, 2][-] else 0).string());
+    out.writeln(([rat(100, 1), rat(5, 1), rat(2, 1)][/] else rat(0, 1)).string());
+    out.writeln(([20, 6, 3][%] else 0).string());
+    out.writeln(
+        ([7, 3][&] else 0).string(),
+        " ",
+        ([4, 1][|] else 0).string(),
+        " ",
+        ([7, 3][^] else 0).string()
+    );
+    out.writeln(["Hello", ", ", "world!"][+] else "");
+    let empty is @int = [];
+    out.writeln((empty[+] else 17).string(), " ", ([42][+] else 0).string());
+    out.writeln(empty[<].string(), " ", [5][>=].string());
+    out.writeln([1, 2, 2][<].string(), " ", [1, 2, 2][<=].string());
+    out.writeln([3, 2, 1][>].string(), " ", [3, 3, 3][>=].string());
+    out.writeln([1, 3, 2][<].string());
+    out.writeln(
+        ((1..6)[*] else 1).string(),
+        " ",
+        ((1..1)[+] else 17).string(),
+        " ",
+        ((1..=1)[+] else 0).string()
+    );
+    let prices = ["apple": 100, "banana": 200];
+    out.writeln((prices.values()[+] else 0).string());
+    let rows = [[1, 2], [3, 4]];
+    out.writeln(rows.map() -> row {
+        (row[+] else 0).string();
+    }.join(","));
+    out.writeln(
+        numbers[0].string(),
+        " ",
+        (numbers[-1] else 9).string(),
+        " ",
+        numbers[1 + 1].string()
+    );
+    out.writeln((numbers.reduce(100) -> sum, n {
+        sum + n;
+    }).string());
+    0;
+}
+```
+
+Output:
+
+```text
+15 120
+5
+10
+2
+3 5 4
+Hello, world!
+17 42
+true true
+false true
+true true
+false
+120 17 1
+300
+3,7
+1 9 3
+115
+```
+
+Every step must satisfy `T op T → T` by the ordinary operator rules,
+including `Adding<T, T>` and the other operator roles (§14.7). There is no
+promotion: `int / int` gives `rat`, so `@int` cannot use `[/]`. Type checking
+still applies to empty and singleton inputs; the element type must be known
+and must not be `any`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = [10, 2, 5];
+    let result = values[/];
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-postfix-division-rejected.ok:5:25: semantic error: Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element.
+```
+
+`values[<]`, `[<=]`, `[>]` and `[>=]` give a strict `bool`. They compare
+adjacent elements, like `a < b < c`, never a boolean with the next element.
+Empty and singleton inputs satisfy all four orderings. Repeated values fail
+strict ordering but may satisfy non-strict ordering: `[1, 2, 2][<]` is false,
+`[1, 2, 2][<=]` is true. Ordinary ordering rules apply, including
+`Comparing<T>`. Traversal stops at the first failed pair.
+
+```typescript okkama
+module bible/postfix_order v1.0.0;
+
+import "io/stdout" take Stdout;
+import "operators" take Adding;
+import "compare" take Comparing, Order;
+
+enum Stop is Error = (operator, empty);
+
+object Amount does Adding<Amount, Amount>, Comparing<Amount> {
+    has n is int;
+
+    Amount(:n);
+
+    value() is int {
+        n;
+    }
+
+    plus(other is Amount) is Amount {
+        Stdout().writeln("add ", n.string(), " ", other.value().string());
+        throw Stop.operator if other.value() == 99;
+        Amount(n: n + other.value());
+    }
+
+    order(other is Amount) is Order {
+        Stdout().writeln("compare ", n.string(), " ", other.value().string());
+        throw Stop.operator if other.value() == 99;
+        n.order(other.value());
+    }
+}
+
+object Probe {
+    Probe();
+
+    values() is @Amount {
+        Stdout().writeln("source");
+        [Amount(n: 1), Amount(n: 2), Amount(n: 3)];
+    }
+
+    fallback() is Amount {
+        Stdout().writeln("fallback");
+        Amount(n: 17);
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let probe = Probe();
+    out.writeln((probe.values()[+] else probe.fallback()).value().string());
+    let empty is @Amount = [];
+    out.writeln((empty[+] else probe.fallback()).value().string());
+    out.writeln(([Amount(n: 42)][+] else throw Stop.empty).value().string());
+    out.writeln([Amount(n: 3), Amount(n: 2), Amount(n: 99)][<].string());
+    try {
+        let result = [Amount(n: 1), Amount(n: 99)][+] else probe.fallback();
+        out.writeln(result.value().string());
+    }
+    catch Stop.operator {
+        out.writeln("operator error");
+    }
+    0;
+}
+```
+
+Output:
+
+```text
+source
+add 1 2
+add 3 3
+6
+fallback
+17
+42
+compare 3 2
+false
+add 1 99
+operator error
+```
+
+The source expression is evaluated once, and traversal follows its iteration
+order in one pass with constant auxiliary traversal space. A non-empty
+reduction makes exactly `n - 1` operator calls; a comparison makes at most
+`n - 1`. No pairs or intermediate collections are built, ranges are not
+materialized, and operations are neither reordered nor reassociated.
+
+Only flat arrays and integer ranges are sources. A string itself, a map,
+a nested collection or an arbitrary iteration source is rejected. Select
+`entries.keys()[+]` or `entries.values()[+]` explicitly for a map, or process
+flat rows with `matrix.map() -> row { row[+] else 0; }`.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = ["a": 1];
+    let result = values[+];
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-postfix-map-rejected.ok:5:25: semantic error: Cannot apply [+] to %string:int. A map contains both keys and values. Select .keys()[+] or .values()[+] before applying an operator reduction.
+```
+
+This is a postfix operation, at the same precedence as indexing and calls:
+`order.prices()[+] else 0`, `!timestamps[<]`, `(prices[+] else 0) > budget`.
+Only a standalone supported operator in the brackets selects it;
+`numbers[0]`, `numbers[index + 1]` and `numbers[-1]` remain index expressions.
+The reduction's `else` is the ordinary `Maybe` fallback, not an index fallback.
+Equality, logical operators and shifts are not supported in brackets.
+
+```typescript okkama
+module app v1.0.0;
+
+main() is int {
+    let values = [1, 2];
+    let result = values[==];
+    0;
+}
+```
+
+The compiler answers:
+
+```text
+09-postfix-operator-rejected.ok:5:27: syntax error at "]": Unsupported standalone operator `==` in postfix collection operation.
+  |
+5 |     let result = values[==];
+  |                           ^
+```
+
+An explicit initial accumulator still uses
+`values.reduce(100) -> sum, value { sum + value; }` (§8.2). There is no seed
+inside brackets, no prefix `[+] values`, and operators are not action values
+or arguments such as `values.reduce(0, +)`.
 
 ## 9.4 Choosing
 
@@ -27930,7 +28185,10 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ]
+                     | "[" collection_op "]" | "..." } ;
+collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
+              | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
@@ -27955,7 +28213,7 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | multiplicative | `*` `/` `%` |
 | regex | `=~` `!~` |
 | prefix | `!` `-` `~` `await` `spawn` `panic` |
-| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `...` |
+| postfix | `::name`, `.name`, call and functional block, `[i] else f`, `[op]`, `...` |
 
 These levels have some consequences:
 

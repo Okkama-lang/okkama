@@ -4,6 +4,21 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Postfix folds seed from the first element, comparisons retain the previous one (#1571, 2026-12-19)
+
+Owner's approved #1571 design: postfix `[op]` only; an explicit seed keeps `.reduce(seed) -> …`, and operators do
+not become values. Flat arrays and integer ranges only; maps require a projection, nesting requires explicit
+row-wise processing. The unseeded result is `Maybe<T>`, never an invented identity. Each ordinary binary operator
+must close over the element type, so integer division is refused rather than promoting the accumulator to `rat`.
+Ordering uses adjacent pairs and a strict bool, vacuously true for zero pairs, stopping at the first failed pair.
+
+Implementation choice in the existing follow-up: `ReduceFirst`/`AllAdjacent` share collection traversal but seed
+before its loop. This avoids wrapping/unwrapping `Maybe` at every step, needs no dummy value of the element type,
+and leaves empty/singleton behavior explicit. Lowering checks emptiness before reading the seed, returns none/true
+for empty input and wraps the completed fold once. The source is evaluated once and ranges remain bounds-based;
+side effects and error propagation follow the ordinary operator path. An `else` is a Maybe fallback after a fold,
+not an index fallback and not an operator-error handler. Type checks still run for empty/singleton inputs.
+
 ## Two gc-stress files get a timeout scale, not smaller data (#1613, 2026-12-19)
 
 `t/op/split-while.ok` check 17 (a 99 999-element prefix: "a loop, not a deep stack") and `t/lang/recursive-keys.ok`

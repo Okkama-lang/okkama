@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.postfix-operators",
+  "title": "collections.postfix-operators",
+  "purpose": "Observe all eight reductions, four orderings, repeated values, empty/singleton arrays and ranges, string concatenation, explicit map projection, row-wise map, indexing and unchanged seeded reduce.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.POSTFIX-OPERATORS",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "15 120\n5\n10\n2\n3 5 4\nHello, world!\n17 42\ntrue true\nfalse true\ntrue true\nfalse\n120 17 1\n300\n3,7\n1 9 3\n115\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for postfix operator reductions (#1571, approved design)",
+    "expected_basis": "Observe all eight reductions, four orderings, repeated values, empty/singleton arrays and ranges, string concatenation, explicit map projection, row-wise map, indexing and unchanged seeded reduce."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

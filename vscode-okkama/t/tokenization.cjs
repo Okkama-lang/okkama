@@ -54,6 +54,10 @@ let checks = 0;
   check('object C { C(:name); renamed() is ^C { ^name="New"; } }', 0, '^', 'keyword.operator.successor.okkama');
   check('^name = "New";', 0, '^', 'keyword.operator.successor.okkama');
   check('let flags = a ^ b;', 0, '^', 'keyword.operator.bitwise.okkama');
+  // #1571: postfix operators keep their ordinary highlighting scopes.
+  for (const op of ['+', '-', '*', '/', '%']) check(`let n = xs[${op}] else 0;`, 0, op, 'keyword.operator.arithmetic.okkama');
+  for (const op of ['&', '|', '^']) check(`let n = xs[${op}];`, 0, op, 'keyword.operator.bitwise.okkama');
+  for (const op of ['<', '<=', '>', '>=']) check(`if xs[${op}] {}`, 0, op, 'keyword.operator.comparison.okkama');
   check('let n = 1_000;', 0, '1_000', 'constant.numeric.integer.okkama');
   check('let n = 1_000.25_5;', 0, '1_000.25_5', 'constant.numeric.float.okkama');
   check('let n = 0x7FFF_FFFF;', 0, '0x7FFF_FFFF', 'constant.numeric.integer.okkama');

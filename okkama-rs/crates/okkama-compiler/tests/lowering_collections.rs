@@ -358,3 +358,80 @@ fn ordering_of_a_typed_empty_array_still_sorts() {
         assert!(listing.contains("okkama.array.ordering"), "{body}: the runtime sorts\n{listing}");
     }
 }
+
+// #1571: the shared traversals must produce valid SSA, including a carried previous element.
+#[test]
+fn reduce_postfix_lowering() {
+    for body in [
+        "[1, 2, 3][+] else 0;",
+        "[10, 3, 2][-] else 0;",
+        "[42][+] else 0;",
+        "if [42][<] { 1; } else { 0; }",
+        "let xs is @int = []; xs[+] else 17;",
+        "if [1, 2, 3][<] { 1; } else { 0; }",
+        "let xs is @int = []; if xs[>=] { 1; } else { 0; }",
+        "(1..6)[*] else 1;",
+        "(1..1)[+] else 17;",
+        "(1..=1)[+] else 0;",
+        "if (1..1)[<] { 1; } else { 0; }",
+        "if (1..=1)[<] { 1; } else { 0; }",
+        "let r = 1..6; r[+] else 0;",
+        "if (1..6)[<=] { 1; } else { 0; }",
+        "let rows = [[1, 2], [3, 4]]; let sums = rows.map() -> row { row[+] else 0; }; sums[0];",
+        "let m = [1: 2, 3: 4]; m.values()[+] else 0;",
+        "let s = [\"a\", \"b\"][+] else \"\"; s.length();",
+    ] {
+        main_listing(body);
+    }
+}
+
+#[test]
+fn reduce_postfix_range_has_no_materialization() {
+    for body in ["(1..100)[+] else 0;", "if (1..100)[<] { 1; } else { 0; }"] {
+        let listing = main_listing(body);
+        assert!(!listing.contains("array.new") && !listing.contains("builder."), "{listing}");
+    }
+}
+
+// #1571: Maybe allocation belongs after the numeric loop, never on a back edge.
+#[test]
+fn reduce_postfix_numeric_loops_do_not_allocate_variants() {
+    for body in [
+        "[1, 2, 3][+] else 0;",
+        "if [1, 2, 3][<] { 1; } else { 0; }",
+        "(0..1_000_000)[+] else 0;",
+        "if (0..1_000_000)[<] { 1; } else { 0; }",
+    ] {
+        let module = lower(body).expect("postfix lowering");
+        ir::verify(&module).expect("valid SSA");
+        let main = module.functions.iter().find(|f| f.symbol == "main").expect("main");
+        // Transitive reachability identifies every block on a cycle, including
+        // conditional blocks inside the loop, without depending on block numbers.
+        let count = main.blocks.len();
+        let mut reaches = vec![vec![false; count]; count];
+        for (i, block) in main.blocks.iter().enumerate() {
+            for target in block.term.kind.targets() {
+                reaches[i][target.block.0] = true;
+            }
+        }
+        for via in 0..count {
+            for from in 0..count {
+                for to in 0..count {
+                    reaches[from][to] |= reaches[from][via] && reaches[via][to];
+                }
+            }
+        }
+        assert!((0..count).any(|i| reaches[i][i]), "expected a numeric loop: {body}");
+        for (i, block) in main.blocks.iter().enumerate() {
+            if reaches[i][i] {
+                assert!(block.insts.iter().all(|inst| !matches!(inst.kind, ir::InstKind::VariantNew { .. })),
+                    "variant.new inside loop: {body}\n{module}");
+            }
+        }
+        if body.contains("[<]") {
+            assert!(main.blocks.iter().flat_map(|b| &b.insts)
+                .all(|inst| !matches!(inst.kind, ir::InstKind::VariantNew { .. })),
+                "comparison needs no Maybe: {body}\n{module}");
+        }
+    }
+}

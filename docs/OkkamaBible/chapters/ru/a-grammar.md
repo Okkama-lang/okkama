@@ -410,7 +410,10 @@ unary      = ( "!" | "-" | "~" ) unary
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
-                     | "[" expression "]" [ "else" fallback ] | "..." } ;
+                     | "[" expression "]" [ "else" fallback ]
+                     | "[" collection_op "]" | "..." } ;
+collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
+              | "<" | "<=" | ">" | ">=" ;
 call       = "(" [ argument { "," argument } [ "," ] ] ")" ;
 argument   = [ name ":" ] expression | ":" name ;  (* ":" name is name ":" name *)
 ```
@@ -436,7 +439,7 @@ cannot be chained.»).
 | мультипликативные | `*` `/` `%` |
 | регекс | `=~` `!~` |
 | префиксные | `!` `-` `~` `await` `spawn` `panic` |
-| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `...` |
+| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[i] else f`, `[op]`, `...` |
 
 Следствия:
 

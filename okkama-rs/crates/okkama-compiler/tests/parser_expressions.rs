@@ -955,3 +955,17 @@ fn a_literal_element_or_entry_takes_a_guard() {
         );
     }
 }
+
+// #1571: standalone operators leave ordinary indexing intact.
+#[test]
+fn reduce_postfix_syntax() {
+    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
+        assert_eq!(expr_sexpr(&format!("xs[{op}]")), format!("(reduce xs {op})"));
+    }
+    assert_eq!(expr_sexpr("xs[-1]"), "(index xs (- 1))");
+    assert_eq!(expr_sexpr("xs[i + 1]"), "(index xs (+ i 1))");
+    for op in ["==", "!=", "&&", "||", "<<", ">>", ">>>", "!", "~"] {
+        assert_rejects(&format!("module app v1.0.0; main() is int {{ xs[{op}]; 0; }}"),
+            &format!("Unsupported standalone operator `{op}` in postfix collection operation."));
+    }
+}
