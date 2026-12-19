@@ -37,6 +37,11 @@ let checks = 0;
     try { assert.equal(Boolean(found), !absent, `${JSON.stringify(word)}: ${scope} in ${JSON.stringify(row.line)}; got ${JSON.stringify(token?.scopes)}`); }
     catch (error) { failures.push(error.message); }
   }
+  // #1586: contextual uses, including an action whose ordinary name is uses.
+  check('closed() is bool uses origin;', 0, 'uses', 'keyword.declaration.uses.okkama');
+  check('async f(x is int) is Box<int> uses lease;', 0, 'uses', 'keyword.declaration.uses.okkama');
+  check('async f(x is int) is Box<int>\n    uses lease;', 1, 'uses', 'keyword.declaration.uses.okkama');
+  check('uses() is int { let uses = 1; uses; }', 0, 'uses', 'keyword.declaration.uses.okkama', true);
   check('let name = match p { case Maybe.some(v): v; case Maybe.none: "none"; };', 0, 'some', 'constant.other.enum.okkama');
   check('let name = p ?? 1;', 0, '??', 'invalid.illegal.removed-operator.okkama');
   check('let name = Presence<string>.none;', 0, 'none', 'invalid.illegal.reserved-word.okkama', true);

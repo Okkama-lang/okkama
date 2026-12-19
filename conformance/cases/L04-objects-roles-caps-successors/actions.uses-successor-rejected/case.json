@@ -1,0 +1,49 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L04.actions.uses-successor-rejected",
+  "title": "actions.uses-successor-rejected",
+  "purpose": "Verify a successor action cannot delegate: it keeps a written body.",
+  "level": "L04",
+  "contracts": [
+    {
+      "contract": "OBJ.ACTION-DELEGATION",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 22
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#3.3",
+    "docs/OkkamaBible/chapters/en/12-objects.md#12.7",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for action delegation with `uses` (#1586, accepted design 2026-12-18)",
+    "expected_basis": "Bible 12.7: constructors, destroy and successor actions keep their bodies."
+  },
+  "status": "mandatory",
+  "control_of": "L04.actions.uses-successor-rejected.control"
+}

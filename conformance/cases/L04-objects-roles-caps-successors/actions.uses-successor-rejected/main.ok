@@ -1,0 +1,27 @@
+module app v1.0.0;
+
+object Counter {
+    has start is int;
+
+    Counter(:start);
+
+    total(step is int) is int {
+        start + step;
+    }
+
+    bumped() is ^Counter {
+        ^start = start + 1;
+    }
+}
+
+object Wallet {
+    has counter is Counter;
+
+    Wallet(:counter);
+
+    bumped() is ^Wallet uses counter;
+}
+
+main() is int {
+    0;
+}

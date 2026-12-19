@@ -4,6 +4,17 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## `uses` delegation becomes an ordinary body in analysis (#1586, 2026-12-19)
+
+- Desugared in analysis into an ordinary body, not a lowering path: parity with the handwritten forward is by
+  construction, no optimizer pass involved.
+- Builtin targets are allowed (`size() is int uses items;` over `@T`): the design limits the receiver to a direct field,
+  not to object types. Builtin actions have no parameter names, so only types, order, result and `async` are compared.
+- "No action with this name" is reported as a signature mismatch with `actual no action with this name`, so the one
+  message shape covers missing, inaccessible and mismatched targets.
+- fmt keeps consecutive delegations in one group, as in the design's examples; a body or another member kind starts a
+  new group.
+
 ## `[E...]` is expanded in analysis, payload-free enums only (#1602, 2026-12-19)
 
 Owner's spec (comment on #1602) and word (2026-12-18, «только там», «не переборщи»): only payload-free enums, only

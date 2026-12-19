@@ -297,6 +297,15 @@ for an action called for its effect. The value is the last expression.
 - Recursion is an ordinary `self.` call; a self tail call runs in constant
   stack. An action whose every path calls itself is a compile error.
 - Returning the receiver is written `same() is Name { self; }`.
+- `name(params) is T uses field;` (#1586) replaces a body that only forwards
+  to a direct field: it means `{ field.name(params); }`. The target is the
+  same-named public action of the field's declared type (a role too); names,
+  order and types of the parameters, the result and `async` must match
+  exactly (`Delegation signature mismatch on Counter: expected …; actual …`).
+  The wrapper's defaults apply and every argument is passed on. Ordinary and
+  hidden actions, sync and async, may delegate; constructors, `destroy` and
+  successors may not. Only one field name follows `uses`; elsewhere `uses` is
+  an ordinary name.
 
 ```typescript okkama,run
 module actions;
@@ -1967,7 +1976,7 @@ member      = "has" name { "," name } ( "is" type [ "=" expression ] | "=" expre
             | "cap" NAME "{" { NAME "is" type block } "}" | test ;
 constructor = Name params block | Name "(" ")" ";"
             | Name "(" ":" name { "," ":" name } ")" ( ";" | block ) ;
-action      = [ "async" ] name params "is" result block ;
+action      = [ "async" ] name params "is" result ( block | "uses" name ";" ) ;
 result      = "void" | "^" type | type ;
 params      = "(" [ group { "," group } ] ")" ;
 group       = name { "," name } "is" type [ "=" expression ]   (* the default is the last name's *)

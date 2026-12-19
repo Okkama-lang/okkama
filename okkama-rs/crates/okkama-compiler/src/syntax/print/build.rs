@@ -197,13 +197,19 @@ fn test_node(decl: &TestDecl) -> Node {
 }
 
 fn action_node(decl: &ActionDecl) -> Node {
-    Node::new("ActionDecl", decl.span)
+    let node = Node::new("ActionDecl", decl.span)
         .field("async", Value::Bool(decl.is_async))
         .field("visibility", Value::word(decl.visibility.as_str()))
         .field("name", name(&decl.name))
         .field("params", list(&decl.params, param_node))
         .field("result", Value::node(result_node(&decl.result)))
-        .field("body", Value::node(block_node(&decl.body)))
+        .field("body", Value::node(block_node(&decl.body)));
+    // #1586: ordinary action dumps remain unchanged.
+    if let Some(field) = &decl.delegate {
+        node.field("delegate", name(field))
+    } else {
+        node
+    }
 }
 
 /// Layout hints that only `okkama fmt` reads (`shares_type` here, `compact`,

@@ -1,0 +1,1 @@
+12-delegation-rejected.ok:21:37: semantic error: Delegation signature mismatch on Counter: expected total(count is int) is int; actual total(step is int) is int. Write an explicit body for adaptation.

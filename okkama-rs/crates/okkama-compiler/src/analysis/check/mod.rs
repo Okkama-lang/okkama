@@ -10,6 +10,7 @@
 //! участвуют в слиянии ветвей.
 
 mod builtin;
+mod delegation;
 
 pub use builtin::{BlockForm, BuiltinAction, BuiltinPage, builtin_names, builtin_type_page};
 mod call;
@@ -384,12 +385,19 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             let local = checker.declare_param(&param.name, ty.clone(), param.variadic);
             locals.push(local);
         }
+        // #1586: delegation becomes an ordinary checked body before lowering.
+        let errors_before = checker.reg.errors.len();
+        let delegated = decl.delegate.as_ref().map(|_| checker.delegation(decl, &params, successor));
+        if checker.reg.errors.len() != errors_before {
+            continue;
+        }
+        let body = delegated.as_ref().unwrap_or(&decl.body);
         let block = if successor {
-            let out = checker.block(&decl.body, false, Expected::Free);
-            checker.replacement_tail(&out, &decl.body);
+            let out = checker.block(body, false, Expected::Free);
+            checker.replacement_tail(&out, body);
             checker.block_of(out)
         } else {
-            checker.body(&decl.body, &decl.name.text)
+            checker.body(body, &decl.name.text)
         };
         bodies.push(checker.finish(
             BodyOwner::Method { object, method },
