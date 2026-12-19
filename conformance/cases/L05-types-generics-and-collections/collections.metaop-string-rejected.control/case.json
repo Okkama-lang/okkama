@@ -1,0 +1,36 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.metaop-string-rejected.control",
+  "title": "collections.metaop-string-rejected.control",
+  "purpose": "A string is not a flat array or integer range; the offending expression is repaired to (@+ [values]).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.METAOPERATORS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Authored for prefix collection metaoperators (#1571, approved design)",
+    "expected_basis": "A string is not a flat array or integer range; the offending expression is repaired to (@+ [values])."
+  },
+  "status": "mandatory"
+}

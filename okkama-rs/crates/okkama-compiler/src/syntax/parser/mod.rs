@@ -114,6 +114,7 @@ pub(crate) struct Parser<'s> {
     /// While parsing the top level of a `confirm` condition: an `else` there
     /// belongs to the `confirm`, not to an index fallback, so
     /// `confirm size >= pair[1] else panic "short";` keeps its handler (#521).
+    /// Also set at a metaoperator operand: its trailing `else` belongs to the reduction.
     /// Every nested expression clears it: `(xs[i] else 0)` is a fallback.
     confirm_condition: bool,
     /// While parsing the patterns of a `match` case: `.name` is a case of the

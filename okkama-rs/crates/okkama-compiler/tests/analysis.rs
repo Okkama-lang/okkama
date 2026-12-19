@@ -3781,16 +3781,16 @@ fn uses_delegation_builtin_signatures() {
 // #1571: type checking is independent of collection cardinality.
 #[test]
 fn reduce_postfix_types() {
-    for expr in ["[1, 2][+]", "[10, 3, 2][-]", "[2, 3][*]", "[7, 3][%]", "[7, 3][&]", "[7, 3][|]", "[7, 3][^]", "[1.0, 2.0][/]", "[\"a\", \"b\"][+]", "(1..5)[*]"] {
+    for expr in ["@+ [1, 2]", "@- [10, 3, 2]", "@* [2, 3]", "@% [7, 3]", "@& [7, 3]", "@| [7, 3]", "@^ [7, 3]", "@/ [1.0, 2.0]", "@+ [\"a\", \"b\"]", "@* (1..5)"] {
         assert!(messages(&format!("main() is int {{ let x = {expr}; 0; }}")).is_empty(), "{expr}");
     }
     for op in ["<", "<=", ">", ">="] {
-        let source = format!("main() is int {{ let xs is @int = []; let b is bool = xs[{op}]; let c is bool = [1][{op}]; 0; }}");
+        let source = format!("main() is int {{ let xs is @int = []; let b is bool = @{op} xs; let c is bool = @{op} [1]; 0; }}");
         assert!(messages(&source).is_empty(), "{source}");
     }
-    assert!(messages("main() is int { let xs is @int = []; let n is Maybe<int> = xs[+]; let x is int = n else 0; 0; }").is_empty());
+    assert!(messages("main() is int { let xs is @int = []; let n is Maybe<int> = @+ xs; let x is int = n else 0; 0; }").is_empty());
     for input in ["[10, 2, 5]", "[10]", "xs"] {
-        let source = format!("main() is int {{ let xs is @int = []; let x = {input}[/]; 0; }}");
+        let source = format!("main() is int {{ let xs is @int = []; let x = @/ {input}; 0; }}");
         assert_eq!(messages(&source), ["Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element."]);
     }
 }
@@ -3798,34 +3798,34 @@ fn reduce_postfix_types() {
 #[test]
 fn reduce_postfix_diagnostics() {
     for (expr, expected) in [
-        ("[\"a\": 1][+]", "Cannot apply [+] to %string:int. A map contains both keys and values. Select .keys()[+] or .values()[+] before applying an operator reduction."),
-        ("[[1]][+]", "Cannot apply [+] to @@int. Operator reductions currently support flat collections only. Reduce individual elements explicitly using map or reduce."),
-        ("\"abc\"[+]", "Cannot apply [+] to string. Postfix collection operations require a flat array or integer range."),
-        ("[][+]", "Cannot apply [+] to []. A statically known element type other than any is required."),
+        ("@+ [\"a\": 1]", "Cannot apply @+ to %string:int. A map contains both keys and values. Select them first: @+ map.keys() or @+ map.values()."),
+        ("@+ [[1]]", "Cannot apply @+ to @@int. Collection metaoperators support flat collections only. Reduce individual elements explicitly using map or reduce."),
+        ("@+ \"abc\"", "Cannot apply @+ to string. Collection metaoperators require a flat array or integer range."),
+        ("@+ []", "Cannot apply @+ to []. A statically known element type other than any is required."),
     ] {
         assert_eq!(messages(&format!("main() is int {{ let x = {expr}; 0; }}")), [expected], "{expr}");
     }
-    assert_eq!(messages("main() is int { let xs is @any = [1]; let x = xs[+]; 0; }"),
-        ["Cannot apply [+] to @any. A statically known element type other than any is required."]);
-    assert_eq!(messages("main() is int { let x = [true][<]; 0; }"),
+    assert_eq!(messages("main() is int { let xs is @any = [1]; let x = @+ xs; 0; }"),
+        ["Cannot apply @+ to @any. A statically known element type other than any is required."]);
+    assert_eq!(messages("main() is int { let x = @< [true]; 0; }"),
         ["Operator < cannot be applied to bool and bool"]);
-    assert_eq!(messages("main() is int { let x = [\"a\"][-]; 0; }"),
+    assert_eq!(messages("main() is int { let x = @- [\"a\"]; 0; }"),
         ["Operator - cannot be applied to string and string"]);
-    assert_eq!(messages("main() is int { let xs is any = [1]; let x = xs[+]; 0; }"),
-        ["Cannot apply [+] to any. Postfix collection operations require a flat array or integer range."]);
+    assert_eq!(messages("main() is int { let xs is any = [1]; let x = @+ xs; 0; }"),
+        ["Cannot apply @+ to any. Collection metaoperators require a flat array or integer range."]);
 }
 
 #[test]
 fn reduce_postfix_operator_roles() {
     let decls = "import \"operators\" take Adding; import \"compare\" take Comparing, Order; object M does Adding<M, M>, Comparing<M> { has n is int; M(:n); plus(x is M) is M { M(n: n + x.n()); } n() is int { n; } order(x is M) is Order { n.order(x.n()); } }";
-    for body in ["let x = [M(n: 1), M(n: 2)][+];", "let x is bool = [M(n: 1), M(n: 2)][<];", "let xs is @M = []; let x = xs[+];"] {
+    for body in ["let x = @+ [M(n: 1), M(n: 2)];", "let x is bool = @< [M(n: 1), M(n: 2)];", "let xs is @M = []; let x = @+ xs;"] {
         let found = std_messages(&format!("{decls} main() is int {{ {body} 0; }}"));
         assert!(found.is_empty(), "{body}: {found:?}");
     }
-    assert_eq!(std_messages("import \"operators\" take Adding; object N does Adding<N, int> { N(); plus(x is N) is int { 1; } } main() is int { let x = [N()][+]; 0; }"),
+    assert_eq!(std_messages("import \"operators\" take Adding; object N does Adding<N, int> { N(); plus(x is N) is int { 1; } } main() is int { let x = @+ [N()]; 0; }"),
         ["Cannot reduce @N with `+` because N + N produces int. A reduction requires the operator result to have the same type as the collection element."]);
     for op in ["-", ">"] {
-        let found = std_messages(&format!("object N {{ N(); }} main() is int {{ let x = [N()][{op}]; 0; }}"));
+        let found = std_messages(&format!("object N {{ N(); }} main() is int {{ let x = @{op} [N()]; 0; }}"));
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains(if op == "-" { "Subtracting" } else { "Comparing" }), "{found:?}");
     }
@@ -3833,8 +3833,8 @@ fn reduce_postfix_operator_roles() {
 
 #[test]
 fn reduce_postfix_tap_parses() {
-    let text = include_str!("../../../../t/op/reduce-postfix.ok");
-    let source = SourceFile::new("reduce-postfix.ok", text).unwrap();
+    let text = include_str!("../../../../t/op/metaop-reduce.ok");
+    let source = SourceFile::new("metaop-reduce.ok", text).unwrap();
     syntax::parse(&source, &ParseOptions::default()).expect("#1571 TAP syntax");
 }
 
@@ -3854,7 +3854,7 @@ fn reduce_postfix_tap_checks() {
             if path == "tap" { Ok(Some("tap.ok".into())) } else { Std.resolve(path, importer) }
         }
     }
-    let source = SourceFile::new("reduce-postfix.ok", include_str!("../../../../t/op/reduce-postfix.ok")).unwrap();
+    let source = SourceFile::new("metaop-reduce.ok", include_str!("../../../../t/op/metaop-reduce.ok")).unwrap();
     let program = syntax::parse(&source, &ParseOptions::default()).unwrap();
     let result = lowering::check_linked_files(&[RootFile { program: &program, source: &source }], &mut TapStd);
     match result {

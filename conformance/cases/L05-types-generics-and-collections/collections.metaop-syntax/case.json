@@ -1,0 +1,45 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.metaop-syntax",
+  "title": "collections.metaop-syntax",
+  "purpose": "Prefix metaoperator syntax, unary precedence and array/regex interoperability",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.METAOPERATORS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1619",
+    "expected_basis": "Prefix metaoperator syntax, unary precedence and array/regex interoperability"
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

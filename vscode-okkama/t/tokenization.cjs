@@ -65,10 +65,13 @@ let checks = 0;
   check('let x = xs[0, # - 1..];', 0, '#', 'variable.language.last-index.okkama');
   check('let x = matrix[#][#];', 0, '#', 'variable.language.last-index.okkama');
   check('let x = #;', 0, '#', 'invalid.illegal.unknown-character.okkama');
-  // #1571: postfix operators keep their ordinary highlighting scopes.
-  for (const op of ['+', '-', '*', '/', '%']) check(`let n = xs[${op}] else 0;`, 0, op, 'keyword.operator.arithmetic.okkama');
-  for (const op of ['&', '|', '^']) check(`let n = xs[${op}];`, 0, op, 'keyword.operator.bitwise.okkama');
-  for (const op of ['<', '<=', '>', '>=']) check(`if xs[${op}] {}`, 0, op, 'keyword.operator.comparison.okkama');
+  // #1571: prefix metaoperators keep their ordinary highlighting scopes.
+  for (const op of ['+', '-', '*', '/', '%']) check(`let n = @${op} xs else 0;`, 0, `@${op}`, 'keyword.operator.arithmetic.okkama');
+  for (const op of ['&', '|', '^']) check(`let n = @${op} xs;`, 0, `@${op}`, 'keyword.operator.bitwise.okkama');
+  for (const op of ['<', '<=', '>', '>=']) check(`if @${op} xs {}`, 0, `@${op}`, 'keyword.operator.comparison.okkama');
+  for (const source of ['let xs is @int = [];', 'let xs is @@int = [];', 'let xs = @int(1, 2);', 'let xs is @Type = [];']) {
+    check(source, 0, '@', 'storage.modifier.collection.okkama');
+  }
   check('let n = 1_000;', 0, '1_000', 'constant.numeric.integer.okkama');
   check('let n = 1_000.25_5;', 0, '1_000.25_5', 'constant.numeric.float.okkama');
   check('let n = 0x7FFF_FFFF;', 0, '0x7FFF_FFFF', 'constant.numeric.integer.okkama');

@@ -40,6 +40,9 @@
       "include": "#enumCases"
     },
     {
+      "include": "#metaoperators"
+    },
+    {
       "include": "#types"
     },
     {
@@ -837,8 +840,16 @@
         }
       ]
     },
+    "metaoperators": {
+      "patterns": [
+        { "name": "keyword.operator.arithmetic.okkama", "match": "@[+*/%\\-]" },
+        { "name": "keyword.operator.bitwise.okkama", "match": "@[&|^]" },
+        { "name": "keyword.operator.comparison.okkama", "match": "@[<>]=?" }
+      ]
+    },
     "operators": {
       "patterns": [
+
         {
           "name": "variable.language.element.okkama",
           "match": "\\$(?![A-Za-z0-9_&{])"

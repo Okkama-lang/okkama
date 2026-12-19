@@ -19,7 +19,7 @@ object Terrain {
         };
     }
     traversable(points is @@int) is @int { self.path(points).filter($ in 0..10); }
-    cost(points is @@int) is int { self.traversable(points)[+] else 0; }
+    cost(points is @@int) is int { @+ self.traversable(points) else 0; }
 }
 main() is int {
     let t = Tap(44);
@@ -65,12 +65,12 @@ main() is int {
     t = t.is(land.edge(1) == [4,4], true, "singleton edge repeats");
     t = t.is(land.edge(2).size(), 0, "empty row edge");
     t = t.is(land.edge(4).size(), 0, "missing row edge");
-    t = t.is(sample[+ ] else 0, 13, "walk cost sum");
-    t = t.is(sample[<], true, "walk ascending");
-    t = t.is(sample[1..=#][+] else 0, 12, "walk tail cost");
+    t = t.is(@+ sample else 0, 13, "walk cost sum");
+    t = t.is(@< sample, true, "walk ascending");
+    t = t.is(@+ sample[1..=#] else 0, 12, "walk tail cost");
     t = t.is(matrix[#][#], 7, "nested last receiver");
     t = t.is(matrix[3,0][0][#], 7, "row selection keeps rows");
-    t = t.is(sample[0,0,#][+] else 0, 9, "revisited start");
+    t = t.is(@+ sample[0,0,#] else 0, 9, "revisited start");
     t = t.is(land.traversable([[1,1]]).size(), 0, "all impassable");
     t = t.is(Terrain(rows: []).cost([[0,0]]), 0, "empty terrain");
     t = t.is(ordered == [3,1], true, "written coordinate order");

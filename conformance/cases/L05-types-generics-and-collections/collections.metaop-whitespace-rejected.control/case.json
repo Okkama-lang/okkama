@@ -1,0 +1,41 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.metaop-whitespace-rejected.control",
+  "title": "collections.metaop-whitespace-rejected.control",
+  "purpose": "Prefix metaoperator syntax, unary precedence and array/regex interoperability",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.METAOPERATORS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1619",
+    "expected_basis": "Prefix metaoperator syntax, unary precedence and array/regex interoperability"
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

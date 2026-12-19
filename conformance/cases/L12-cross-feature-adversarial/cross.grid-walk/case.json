@@ -30,7 +30,7 @@
       ]
     },
     {
-      "contract": "COLL.POSTFIX-OPERATORS",
+      "contract": "COLL.METAOPERATORS",
       "aspects": [
         "interaction"
       ]

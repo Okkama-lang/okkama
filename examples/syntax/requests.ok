@@ -90,7 +90,7 @@ main() is int {
     }
 
     let times = requests.map($.millis());
-    let total = times[+] else 0;
+    let total = @+ times else 0;
     let count = times.size();
     out.writeln(Totals(:total, :count).text());
     out.writeln("first and last: ", times[0, #].map($.string()).join(" and "));

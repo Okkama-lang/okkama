@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## 0.12.1: collection metaoperators in prefix form (2026-12-19; #1619)
+
+Owner 2026-12-19: `xs[+]` read like indexing next to `xs[0]`, `xs[..3]` and `xs[0, #]`; 0.12.1 replaces 0.12.0 with
+`@+ xs`, `@< xs` (decisions.md). Branch release/0121 from main (v0.12.0). Parser (`unary()` → `metaoperator()`,
+out of line), the bracket form refused with a fix, formatter, analysis messages, VS Code 0.14.1, OCS COLL.METAOPERATORS
+(the postfix cases renamed, ledger D-048, five new cases), t/op/metaop-reduce.ok and metaoperators.ok, t/cross,
+Bible, Book, README, examples. okkama-compiler 1127 and okkama-cli 723 tests pass; t/ 595 checks on both engines.
+
 ## Release 0.12.0 published; develop is 0.13.0-dev (2026-12-19; PR #1617)
 
 v0.12.0 = c6aa9e49f, the merge of release/0120 into main; the third stable line. The release branch added the

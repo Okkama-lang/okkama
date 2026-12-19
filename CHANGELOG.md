@@ -6,7 +6,34 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.1] — 2026-12-19
+
+Replaces 0.12.0. The collection operators of 0.12.0 read like indexing: `xs[+]` sat next to `xs[0]`, `xs[..3]` and
+`xs[0, #]` and was hard to tell from them. In 0.12.1 they are prefix metaoperators with `@`, the sign of arrays in
+Okkama: `@+ prices else 0`, `@< timestamps`. What they do has not changed. Use 0.12.1 instead of 0.12.0.
+
+**What to check when you upgrade from 0.12.0:**
+
+- `xs[op]` is an error. The message and its quick fix give the replacement: `numbers[+]` becomes `@+ numbers`
+  (#1619).
+
+### Language
+
+- **Collection metaoperators are prefix: `@+ xs` (#1619).** `@+ @- @* @/ @% @& @| @^` fold a flat array or an
+  integer range from its first element into `Maybe<T>`, and `@< @<= @> @>=` compare adjacent elements into a `bool`.
+  The meaning is the one of 0.12.0. `@` and the operator are one token (`@ + xs` is refused). A metaoperator is a
+  unary prefix operator: member access, calls, indexing and selections bind tighter (`@+ matrix[0]`,
+  `@+ orders.map($.amount()) else 0`), and `else` applies to the reduction. `okkama fmt` writes one space after the
+  metaoperator and keeps needed parentheses (`@* (1..=10) else 1`). Array types (`@int`, `@@int`), array casts and
+  regex literals are unchanged.
+
+### Tools
+
+- The VS Code extension 0.14.1 highlights the metaoperators (#1619).
+
 ## [0.12.0] — 2026-12-19
+
+Replaced by 0.12.1, which writes the collection operators as prefix metaoperators (`@+ xs` instead of `xs[+]`).
 
 The third stable line, made of what the development line 0.11 added to 0.10. It is mostly the language: code says
 what it means in fewer words. `match` takes arrays apart (`case ["assets", file...]`), tests intervals
@@ -11560,7 +11587,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/Okkama-lang/okkama/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Okkama-lang/okkama/compare/v0.10.0...v0.12.0
 [0.10.0]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...v0.10.0
 [0.8.3]: https://github.com/Okkama-lang/okkama/compare/v0.8.2...v0.8.3

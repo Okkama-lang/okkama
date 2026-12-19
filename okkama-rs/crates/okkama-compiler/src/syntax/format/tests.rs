@@ -865,15 +865,15 @@ fn uses_delegation_comments_round_trip() {
 
 // #1571.
 #[test]
-fn reduce_postfix_round_trip() {
+fn reduce_prefix_round_trip() {
     for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
-        let text = format!("module app v1.0.0; main() is int {{ let x=order.values()[{op}]; 0; }}");
-        assert!(fmt(&text).contains(&format!("order.values()[{op}]")));
+        let text = format!("module app v1.0.0; main() is int {{ let x=@{op} order.values(); 0; }}");
+        assert!(fmt(&text).contains(&format!("@{op} order.values()")));
     }
-    let text = fmt("module app v1.0.0; main() is int { let x=xs[+] else 0; let y=xs[-1] else 0; let z=!xs[<]; 0; }");
-    assert!(text.contains("xs[+] else 0"));
+    let text = fmt("module app v1.0.0; main() is int { let x=@+ xs else 0; let y=xs[-1] else 0; let z=!@< xs; 0; }");
+    assert!(text.contains("@+ xs else 0"));
     assert!(text.contains("xs[-1] else 0"));
-    assert!(text.contains("!xs[<]"));
+    assert!(text.contains("!@< xs"));
 }
 
 // #1570: dollar placeholders and regex dollars retain their spelling.
@@ -914,4 +914,13 @@ fn membership_round_trip() {
     for line in ["let x = a in b;", "let y = !(a in b);", "let z = (a in b) == c;"] {
         assert!(formatted.contains(line), "{formatted}");
     }
+}
+
+#[test]
+fn metaoperator_grouping_round_trip() {
+    let text = fmt("module a; main() is int { let a=@*(1..=10) else 1; let b=@+matrix[0] else 0; let c=@+xs[..3] else 0; let d=(@+ xs else 0)-(@+ ys else 0); let e=@+ xs.filter($>0).map($*2) else 0; 0; }");
+    assert!(text.contains("@* (1..=10) else 1"));
+    assert!(text.contains("@+ matrix[0] else 0"));
+    assert!(text.contains("@+ xs[..3] else 0"));
+    assert_eq!(fmt(&text), text);
 }

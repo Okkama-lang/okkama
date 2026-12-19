@@ -29,6 +29,7 @@ fn nested(shape: &str, depth: usize) -> String {
         "brackets" => ("[", "1", "]"),
         "blocks" => ("{ ", "1;", " }"),
         "ifs" => ("if a { ", "1;", " }"),
+        "metaoperator" => ("@+ ", "xs", ""),
         "unary" => ("-", "1", ""),
         "await" => ("await ", "x", ""),
         "try?" => ("try? ", "1", ""),
@@ -49,8 +50,8 @@ fn nested(shape: &str, depth: usize) -> String {
     }
 }
 
-const SHAPES: [&str; 12] = [
-    "parens", "brackets", "blocks", "ifs", "unary", "await", "try?", "try!", "calls", "lambdas",
+const SHAPES: [&str; 13] = [
+    "metaoperator", "parens", "brackets", "blocks", "ifs", "unary", "await", "try?", "try!", "calls", "lambdas",
     "types", "generics",
 ];
 

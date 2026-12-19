@@ -410,14 +410,15 @@ expression = binary [ "else" fallback ] ;                              (* fallba
 fallback   = "throw" expression | expression ;
 binary     = matched { binary_op matched } ;                           (* by the table below *)
 matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
-unary      = ( "!" | "-" | "~" ) unary
+unary      = "@" collection_op unary          (* @ and operator are adjacent *)
+           | ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
                      | "[" selector { "," selector } "]" [ "else" fallback ]
-                     | "[" collection_op "]" | "..." } ;
+                     | "..." } ;
 selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
 bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
@@ -448,8 +449,8 @@ cannot be chained.»).
 | аддитивные | `+` `-` |
 | мультипликативные | `*` `/` `%` |
 | регекс | `=~` `!~` |
-| префиксные | `!` `-` `~` `await` `spawn` `panic` |
-| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[selectors] else f`, `[op]`, `...` |
+| префиксные | `@op` `!` `-` `~` `await` `spawn` `panic` |
+| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[selectors] else f`, `...` |
 
 Следствия:
 

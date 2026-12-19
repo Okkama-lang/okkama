@@ -33,7 +33,7 @@ main() is int {
     let trace = Atomic("");
     let matrix is @@int = [[1,0,3],[4],[],[-1,2,5]];
     let image = Raster(pixels:matrix,:trace);
-    out.writeln(image.border(0)[+] else 0);
+    out.writeln(@+ image.border(0) else 0);
     out.writeln(trace.value());
     trace.replace("");
     out.writeln(image.border(1).size());
@@ -44,17 +44,17 @@ main() is int {
     out.writeln(missed[0]);
     out.writeln(trace.value());
     let positive = image.positive(matrix);
-    out.writeln(positive[0][+] else 0);
-    out.writeln(positive[#][+] else 0);
+    out.writeln(@+ positive[0] else 0);
+    out.writeln(@+ positive[#] else 0);
     out.writeln(positive[2].size());
-    out.writeln(positive.map($.size())[+] else 0);
+    out.writeln(@+ positive.map($.size()) else 0);
     out.writeln(image.shape([[3,4],[2]]));
     out.writeln(image.shape([[],[2,3]]));
     out.writeln(image.shape([[1,1],[2]]));
     out.writeln(matrix[3,0][0][#]);
     out.writeln(matrix[0][#]);
     out.writeln(matrix[1][#]);
-    out.writeln(positive[3][<]);
-    out.writeln(positive[3][0,#][+] else 0);
+    out.writeln(@< positive[3]);
+    out.writeln(@+ positive[3][0,#] else 0);
     0;
 }

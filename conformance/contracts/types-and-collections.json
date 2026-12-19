@@ -542,8 +542,8 @@
       "family": "Types, generics and collections"
     },
     {
-      "id": "COLL.POSTFIX-OPERATORS",
-      "title": "Postfix [op] folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool",
+      "id": "COLL.METAOPERATORS",
+      "title": "Prefix @op folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool",
       "scope": "language",
       "spec_refs": [
         "docs/agents/language.md#5",
