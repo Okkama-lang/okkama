@@ -485,24 +485,7 @@ impl Parser<'_> {
             return self.postfix();
         }
         if self.eat(TokenKind::Spawn) {
-            let keyword = self.previous().clone();
-            let call = self.operand()?;
-            let mut inner = &call;
-            while let ExprKind::Grouping(grouped) = &inner.kind {
-                inner = grouped;
-            }
-            if !matches!(
-                inner.kind,
-                ExprKind::Call { .. } | ExprKind::ArrayCast { .. }
-            ) {
-                return Err(self.error_at(&keyword, "spawn requires an action call"));
-            }
-            return Ok(Expr {
-                span: start.to(call.span),
-                kind: ExprKind::Spawn {
-                    call: Box::new(call),
-                },
-            });
+            return self.spawn_expression(start);
         }
         if self.eat(TokenKind::Panic) {
             let value = self.panic_value()?;
@@ -519,6 +502,30 @@ impl Parser<'_> {
             ));
         }
         self.postfix()
+    }
+
+    // #1614: this less common prefix carries a token and an expression;
+    // keep its locals out of every recursive unary frame in debug builds.
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn spawn_expression(&mut self, start: Span) -> PResult<Expr> {
+        let keyword = self.previous().clone();
+        let call = self.operand()?;
+        let mut inner = &call;
+        while let ExprKind::Grouping(grouped) = &inner.kind {
+            inner = grouped;
+        }
+        if !matches!(
+            inner.kind,
+            ExprKind::Call { .. } | ExprKind::ArrayCast { .. }
+        ) {
+            return Err(self.error_at(&keyword, "spawn requires an action call"));
+        }
+        Ok(Expr {
+            span: start.to(call.span),
+            kind: ExprKind::Spawn {
+                call: Box::new(call),
+            },
+        })
     }
 
     /// The operand of a prefix operator: one more `unary`, one level deeper.
@@ -996,31 +1003,7 @@ impl Parser<'_> {
                     && is_generic_type_name(self.lexeme(self.nth(2)))
                     && self.nth(3).kind == TokenKind::Less) =>
             {
-                let from = self.pos;
-                // Only a token that can start a type is worth a try.
-                let first = if self.check_next(TokenKind::Less) { self.nth(2) } else { self.nth(4) };
-                let may_start = matches!(
-                    first.kind,
-                    TokenKind::At | TokenKind::Percent | TokenKind::LeftParen | TokenKind::Async
-                ) || self.is_name_token(first);
-                let mark = self.splits.len();
-                let parsed = if may_start { self.type_expr().ok() } else { None };
-                let parsed = parsed.filter(|_| !self.at_split_shift(mark));
-                match parsed {
-                    Some(ty) => Ok(Expr {
-                        span: ty.span,
-                        kind: ExprKind::TypeValue(ty),
-                    }),
-                    None => {
-                        self.pos = from;
-                        self.unsplit_since(mark);
-                        let token = self.advance();
-                        Ok(Expr {
-                            span: token.span,
-                            kind: ExprKind::Name(self.name_of(&token)),
-                        })
-                    }
-                }
+                self.generic_type_or_name()
             }
             _ if self.check_name() => {
                 let token = self.advance();
@@ -1036,6 +1019,36 @@ impl Parser<'_> {
                     return Err(error);
                 }
                 Err(self.error_here(self.foreign_operator().unwrap_or("Expect expression.")))
+            }
+        }
+    }
+
+    // #1614: speculative type parsing must not enlarge every primary frame.
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn generic_type_or_name(&mut self) -> PResult<Expr> {
+        let from = self.pos;
+        // Only a token that can start a type is worth a try.
+        let first = if self.check_next(TokenKind::Less) { self.nth(2) } else { self.nth(4) };
+        let may_start = matches!(
+            first.kind,
+            TokenKind::At | TokenKind::Percent | TokenKind::LeftParen | TokenKind::Async
+        ) || self.is_name_token(first);
+        let mark = self.splits.len();
+        let parsed = if may_start { self.type_expr().ok() } else { None };
+        let parsed = parsed.filter(|_| !self.at_split_shift(mark));
+        match parsed {
+            Some(ty) => Ok(Expr {
+                span: ty.span,
+                kind: ExprKind::TypeValue(ty),
+            }),
+            None => {
+                self.pos = from;
+                self.unsplit_since(mark);
+                let token = self.advance();
+                Ok(Expr {
+                    span: token.span,
+                    kind: ExprKind::Name(self.name_of(&token)),
+                })
             }
         }
     }
@@ -1290,20 +1303,34 @@ impl Parser<'_> {
         }
         let first = self.expression()?;
         if self.eat(TokenKind::Colon) {
-            let value = self.expression()?;
-            let mut entries = vec![self.map_entry(first, value)?];
-            while self.eat(TokenKind::Comma) && !self.check(TokenKind::RightBracket) {
-                let key = self.expression()?;
-                self.consume(TokenKind::Colon, "Expect \":\" after map key.")?;
-                let value = self.expression()?;
-                entries.push(self.map_entry(key, value)?);
-            }
-            let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after map literal.")?;
-            return Ok(Expr {
-                span: start.to(close.span),
-                kind: ExprKind::Map { entries },
-            });
+            self.map_literal(start, first)
+        } else {
+            self.array_literal(start, first)
         }
+    }
+
+    // #1614: keep collection tails out of the frame that parses the first
+    // element. Debug frames otherwise exhaust 2 MiB before the nesting guard.
+    // Optimized builds may inline these helpers as usual.
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn map_literal(&mut self, start: Span, first: Expr) -> PResult<Expr> {
+        let value = self.expression()?;
+        let mut entries = vec![self.map_entry(first, value)?];
+        while self.eat(TokenKind::Comma) && !self.check(TokenKind::RightBracket) {
+            let key = self.expression()?;
+            self.consume(TokenKind::Colon, "Expect \":\" after map key.")?;
+            let value = self.expression()?;
+            entries.push(self.map_entry(key, value)?);
+        }
+        let close = self.consume(TokenKind::RightBracket, "Expect \"]\" after map literal.")?;
+        Ok(Expr {
+            span: start.to(close.span),
+            kind: ExprKind::Map { entries },
+        })
+    }
+
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn array_literal(&mut self, start: Span, first: Expr) -> PResult<Expr> {
         let mut elements = vec![self.element(first)?];
         while self.eat(TokenKind::Comma) && !self.check(TokenKind::RightBracket) {
             let element = self.expression()?;
