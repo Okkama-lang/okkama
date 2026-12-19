@@ -5200,8 +5200,8 @@ key, value`. Операции **энергичные**: `map` порождает
 и обходить весь массив (тикет #150). Поиску равного элемента блок вообще не
 нужен: `xs.contains(y)`.
 
-Свёртка `values[+]` начинает с первого элемента и даёт `Maybe<T>` (§9.3).
-Проверки порядка вроде `values[<=]` возвращают `bool`.
+Свёртка `@+ values` начинает с первого элемента и даёт `Maybe<T>` (§9.3).
+Проверки порядка вроде `@<= values` возвращают `bool`.
 
 ### Текущий элемент: `$`
 
@@ -6314,8 +6314,8 @@ main() is int {
 | `+  -` | сложение, склейка, `+` и `-` над коллекциями (глава 8) |
 | `*  /  %` | умножение, деление, остаток |
 | `=~  !~` | сопоставление с регексом (глава 6) |
-| `!  -  ~` | отрицание, минус, побитовое дополнение |
-| постфикс | вызовы, доступ к членам, индексация и выборка из массива, `[op]`, распаковка `...` |
+| `@op  !  -  ~` | метаоператоры коллекций (`@+ xs`), отрицание, минус, побитовое дополнение |
+| постфикс | вызовы, доступ к членам, индексация и выборка из массива, распаковка `...` |
 
 Таблица расходится с C в двух местах:
 
@@ -6434,15 +6434,15 @@ main() is int {
   `Adding`, а `a < b` спрашивает `a.order(b)` через `Comparing` (§14.7). У
   объекта без этих ролей операторов нет.
 
-### Постфиксная свёртка и сравнение элементов коллекции
+### Префиксная свёртка и сравнение элементов коллекции
 
-`values[+]` сворачивает плоский массив или целочисленный диапазон слева
-направо, начиная с первого элемента: `[10, 3, 2][-]` вычисляет `(10 - 3) - 2`.
+`@+ values` сворачивает плоский массив или целочисленный диапазон слева
+направо, начиная с первого элемента: `@- [10, 3, 2]` вычисляет `(10 - 3) - 2`.
 Операторы свёртки — `+`, `-`, `*`, `/`, `%`, `&`, `|` и `^`; `+` также
 соединяет строки. Результат — `Maybe<T>`: пустая коллекция даёт `Maybe.none`,
 один элемент — `Maybe.some(element)` без вызова оператора, несколько —
 `Maybe.some(result)`. Нейтральное значение не подставляется.
-`values[+] else 0` явно задаёт запасное значение, которое вычисляется только
+`@+ values else 0` явно задаёт запасное значение, которое вычисляется только
 для пустой коллекции. Ошибки оператора распространяются обычным образом.
 
 ```typescript okkama
@@ -6453,36 +6453,36 @@ import "io/stdout" take Stdout;
 main() is int {
     let out = Stdout();
     let numbers = [1, 2, 3, 4, 5];
-    out.writeln((numbers[+] else 0).string(), " ", (numbers[*] else 1).string());
-    out.writeln(([10, 3, 2][-] else 0).string());
-    out.writeln(([rat(100, 1), rat(5, 1), rat(2, 1)][/] else rat(0, 1)).string());
-    out.writeln(([20, 6, 3][%] else 0).string());
+    out.writeln((@+ numbers else 0).string(), " ", (@* numbers else 1).string());
+    out.writeln((@- [10, 3, 2] else 0).string());
+    out.writeln((@/ [rat(100, 1), rat(5, 1), rat(2, 1)] else rat(0, 1)).string());
+    out.writeln((@% [20, 6, 3] else 0).string());
     out.writeln(
-        ([7, 3][&] else 0).string(),
+        (@& [7, 3] else 0).string(),
         " ",
-        ([4, 1][|] else 0).string(),
+        (@| [4, 1] else 0).string(),
         " ",
-        ([7, 3][^] else 0).string()
+        (@^ [7, 3] else 0).string()
     );
-    out.writeln(["Hello", ", ", "world!"][+] else "");
+    out.writeln(@+ ["Hello", ", ", "world!"] else "");
     let empty is @int = [];
-    out.writeln((empty[+] else 17).string(), " ", ([42][+] else 0).string());
-    out.writeln(empty[<].string(), " ", [5][>=].string());
-    out.writeln([1, 2, 2][<].string(), " ", [1, 2, 2][<=].string());
-    out.writeln([3, 2, 1][>].string(), " ", [3, 3, 3][>=].string());
-    out.writeln([1, 3, 2][<].string());
+    out.writeln((@+ empty else 17).string(), " ", (@+ [42] else 0).string());
+    out.writeln((@< empty).string(), " ", (@>= [5]).string());
+    out.writeln((@< [1, 2, 2]).string(), " ", (@<= [1, 2, 2]).string());
+    out.writeln((@> [3, 2, 1]).string(), " ", (@>= [3, 3, 3]).string());
+    out.writeln((@< [1, 3, 2]).string());
     out.writeln(
-        ((1..6)[*] else 1).string(),
+        (@* (1..6) else 1).string(),
         " ",
-        ((1..1)[+] else 17).string(),
+        (@+ (1..1) else 17).string(),
         " ",
-        ((1..=1)[+] else 0).string()
+        (@+ (1..=1) else 0).string()
     );
     let prices = ["apple": 100, "banana": 200];
-    out.writeln((prices.values()[+] else 0).string());
+    out.writeln((@+ prices.values() else 0).string());
     let rows = [[1, 2], [3, 4]];
     out.writeln(rows.map() -> row {
-        (row[+] else 0).string();
+        (@+ row else 0).string();
     }.join(","));
     out.writeln(
         numbers[0].string(),
@@ -6522,7 +6522,7 @@ false
 На каждом шаге должно выполняться `T op T → T` по обычным правилам
 оператора, в том числе через `Adding<T, T>` и другие операторные роли
 (§14.7). Автоматического расширения типа нет: `int / int` даёт `rat`,
-поэтому для `@int` свёртка `[/]` запрещена. Типы проверяются и для пустой
+поэтому для `@int` свёртка `@/` запрещена. Типы проверяются и для пустой
 коллекции, и для единственного элемента; тип элемента должен быть известен
 статически и отличаться от `any`.
 
@@ -6531,7 +6531,7 @@ module app v1.0.0;
 
 main() is int {
     let values = [10, 2, 5];
-    let result = values[/];
+    let result = @/ values;
     0;
 }
 ```
@@ -6539,14 +6539,14 @@ main() is int {
 Ответ компилятора:
 
 ```text
-09-postfix-division-rejected.ok:5:25: semantic error: Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element.
+09-metaop-division-rejected.ok:5:19: semantic error: Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element.
 ```
 
-`values[<]`, `[<=]`, `[>]` и `[>=]` дают строгий `bool`. Они сравнивают
+`@< values`, `@<=`, `@>` и `@>=` дают строгий `bool`. Они сравнивают
 соседние элементы, как `a < b < c`, а не результат сравнения со следующим
 элементом. Пустая коллекция и один элемент удовлетворяют всем четырём
 условиям. Повторы нарушают строгий порядок, но могут сохранять нестрогий:
-`[1, 2, 2][<]` — false, `[1, 2, 2][<=]` — true. Действуют обычные правила
+`@< [1, 2, 2]` — false, `@<= [1, 2, 2]` — true. Действуют обычные правила
 упорядочивания, в том числе `Comparing<T>`. Обход прекращается на первой
 паре, для которой условие не выполнено.
 
@@ -6598,13 +6598,13 @@ object Probe {
 main() is int {
     let out = Stdout();
     let probe = Probe();
-    out.writeln((probe.values()[+] else probe.fallback()).value().string());
+    out.writeln((@+ probe.values() else probe.fallback()).value().string());
     let empty is @Amount = [];
-    out.writeln((empty[+] else probe.fallback()).value().string());
-    out.writeln(([Amount(n: 42)][+] else throw Stop.empty).value().string());
-    out.writeln([Amount(n: 3), Amount(n: 2), Amount(n: 99)][<].string());
+    out.writeln((@+ empty else probe.fallback()).value().string());
+    out.writeln((@+ [Amount(n: 42)] else throw Stop.empty).value().string());
+    out.writeln((@< [Amount(n: 3), Amount(n: 2), Amount(n: 99)]).string());
     try {
-        let result = [Amount(n: 1), Amount(n: 99)][+] else probe.fallback();
+        let result = @+ [Amount(n: 1), Amount(n: 99)] else probe.fallback();
         out.writeln(result.value().string());
     }
     catch Stop.operator {
@@ -6638,16 +6638,16 @@ operator error
 
 Источником может быть только плоский массив или целочисленный диапазон.
 Строка сама по себе, словарь, вложенная коллекция и произвольный источник
-итерации отвергаются. У словаря нужно явно выбрать `entries.keys()[+]` или
-`entries.values()[+]`, а плоские строки матрицы можно обработать отдельно:
-`matrix.map() -> row { row[+] else 0; }`.
+итерации отвергаются. У словаря нужно явно выбрать `@+ entries.keys()` или
+`@+ entries.values()`, а плоские строки матрицы можно обработать отдельно:
+`matrix.map() -> row { @+ row else 0; }`.
 
 ```typescript okkama
 module app v1.0.0;
 
 main() is int {
     let values = ["a": 1];
-    let result = values[+];
+    let result = @+ values;
     0;
 }
 ```
@@ -6655,12 +6655,11 @@ main() is int {
 Ответ компилятора:
 
 ```text
-09-postfix-map-rejected.ok:5:25: semantic error: Cannot apply [+] to %string:int. A map contains both keys and values. Select .keys()[+] or .values()[+] before applying an operator reduction.
+09-metaop-map-rejected.ok:5:19: semantic error: Cannot apply @+ to %string:int. A map contains both keys and values. Select them first: @+ map.keys() or @+ map.values().
 ```
 
-Приоритет — как у индексации и вызова: `order.prices()[+] else 0`,
-`!timestamps[<]`, `(prices[+] else 0) > budget`. Новая форма распознаётся,
-только если в скобках стоит один поддерживаемый оператор; `numbers[0]`,
+Приоритет — как у унарных префиксных операторов; индексация и вызовы связываются сильнее: `@+ order.prices() else 0`,
+`!@< timestamps`, `(@+ prices else 0) > budget`. Между `@` и оператором пробел недопустим; `numbers[0]`,
 `numbers[index + 1]` и `numbers[-1]` остаются обращениями по индексу.
 После свёртки `else` обрабатывает обычный `Maybe`, а не отсутствие индекса.
 Равенство, логические операторы и сдвиги в этой форме запрещены.
@@ -6670,7 +6669,7 @@ module app v1.0.0;
 
 main() is int {
     let values = [1, 2];
-    let result = values[==];
+    let result = @== values;
     0;
 }
 ```
@@ -6678,15 +6677,14 @@ main() is int {
 Ответ компилятора:
 
 ```text
-09-postfix-operator-rejected.ok:5:27: syntax error at "]": Unsupported standalone operator `==` in postfix collection operation.
+09-metaop-operator-rejected.ok:5:19: syntax error at "==": Unsupported collection metaoperator `@==`.
   |
-5 |     let result = values[==];
-  |                           ^
+5 |     let result = @== values;
+  |                   ^^
 ```
 
 Для явного начального аккумулятора по-прежнему служит
-`values.reduce(100) -> sum, value { sum + value; }` (§8.2). Начального
-значения внутри скобок и префиксной формы `[+] values` нет. Операторы не
+`values.reduce(100) -> sum, value { sum + value; }` (§8.2). Начальное значение в метаоператоре не задаётся. Операторы не
 становятся значениями действий или аргументами вроде `values.reduce(0, +)`.
 
 ## 9.4 Выбор
@@ -28648,7 +28646,7 @@ in the updated map: ada 700
 
 Каждый пункт стоит ровно в одной группе. Пункты с тикетом приводятся по
 номеру, чтобы читатель мог проверить состояние после декабря 2026 года,
-когда глава последний раз сверялась с выпуском 0.12.0; пункты без тикета
+когда глава последний раз сверялась с выпуском 0.12.1; пункты без тикета
 ссылаются на раздел, где они обоснованы.
 
 ## 27.1 Закрыто, пока писалась книга
@@ -28720,11 +28718,11 @@ in the updated map: ada 700
 умеют ждать (#1499), цепочки сравнений (#1536) и импорт папки как одного
 модуля (#1534) появились в 0.10.0.
 
-0.12.0 сделал повседневный код короче, не добавив новых видов сущностей.
+0.12 сделал повседневный код короче, не добавив новых видов сущностей.
 `match` разбирает массивы (#1601), проверяет интервалы (#1603) и регексы
 (#1580), а случай можно назвать по его месту (#1607); `value in collection`
 спрашивает коллекцию (#1568); `xs[a..b]`, `xs[i, j]` и `#` выбирают (#1599),
-а `xs[+]` сворачивает (#1571); `$` — текущий элемент `filter` и `map`
+а `@+ xs` сворачивает (#1571); `$` — текущий элемент `filter` и `map`
 (#1570); у `for` бывает охранник (#1576), как и у элементов литерала (#1569);
 массивы и случаи перечисления раскрываются в литералах (#1600, #1602);
 `qw/…/` — список слов (#1566); `f(:name)` передаёт переменную по её имени
@@ -28735,7 +28733,7 @@ in the updated map: ada 700
 
 Интерпретаторы, парсеры и компиляторы — классические программы, которые пишут
 на рекурсивных типах и вложенных образцах, и теперь и то и другое
-объявляется и разбирается напрямую (раздел 16.3). После них в 0.12.0 нет
+объявляется и разбирается напрямую (раздел 16.3). После них в 0.12.1 нет
 ни одной задуманной возможности языка, которой бы не хватало; открытым в
 языке остаются вопросы раздела 27.4.
 
@@ -29291,14 +29289,15 @@ expression = binary [ "else" fallback ] ;                              (* fallba
 fallback   = "throw" expression | expression ;
 binary     = matched { binary_op matched } ;                           (* by the table below *)
 matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
-unary      = ( "!" | "-" | "~" ) unary
+unary      = "@" collection_op unary          (* @ and operator are adjacent *)
+           | ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
                      | "[" selector { "," selector } "]" [ "else" fallback ]
-                     | "[" collection_op "]" | "..." } ;
+                     | "..." } ;
 selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
 bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
@@ -29329,8 +29328,8 @@ cannot be chained.»).
 | аддитивные | `+` `-` |
 | мультипликативные | `*` `/` `%` |
 | регекс | `=~` `!~` |
-| префиксные | `!` `-` `~` `await` `spawn` `panic` |
-| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[selectors] else f`, `[op]`, `...` |
+| префиксные | `@op` `!` `-` `~` `await` `spawn` `panic` |
+| постфиксные | `::name`, `.name`, вызов и функциональный блок, `[selectors] else f`, `...` |
 
 Следствия:
 
@@ -29615,7 +29614,7 @@ is a role`, раздел 4.7).
 
 # Приложение C. Указатель стандартной библиотеки
 
-465 публичных модулей стандартной библиотеки выпуска 0.12.0 по областям, с
+465 публичных модулей стандартной библиотеки выпуска 0.12.1 по областям, с
 однострочным описанием из документации самого модуля. Список порождается из
 `okkama man` (раздел 22.12), который читает те же комментарии, поэтому
 `okkama man MODULE` печатает полную страницу любого названного здесь модуля.

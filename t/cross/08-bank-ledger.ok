@@ -81,13 +81,13 @@ main() is int {
     t = t.is(ledger.replay([0,0]).entries().size(), 0, "accepted postings [0,0]");
     t = t.is(original.balance(), 10, "predecessor unchanged");
     t = t.is(credited.balance(), 15, "credit successor");
-    t = t.is(credited.entries()[+] else 0, 5, "credit journal");
+    t = t.is(@+ credited.entries() else 0, 5, "credit journal");
     t = t.is(ledger.band(0), "empty", "zero band");
     t = t.is(ledger.band(10), "small", "band upper");
     t = t.is(ledger.band(11), "funded", "funded band");
     t = t.is(journal.value(), "deferred;closed;caught;", "unwind order");
     t = t.is(failure, true, "typed banking failure");
-    t = t.is(ledger.replay([2,3]).entries()[<], true, "ordered postings");
-    t = t.is(ledger.replay([2,3]).entries()[0,#][+] else 0, 5, "posting endpoints");
+    t = t.is(@< ledger.replay([2,3]).entries(), true, "ordered postings");
+    t = t.is(@+ ledger.replay([2,3]).entries()[0,#] else 0, 5, "posting endpoints");
     t.done();
 }

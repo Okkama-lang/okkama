@@ -407,14 +407,15 @@ expression = binary [ "else" fallback ] ;                              (* fallba
 fallback   = "throw" expression | expression ;
 binary     = matched { binary_op matched } ;                           (* by the table below *)
 matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
-unary      = ( "!" | "-" | "~" ) unary
+unary      = "@" collection_op unary          (* @ and operator are adjacent *)
+           | ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)
            | "panic" expression
            | postfix ;
 postfix    = primary { "::" name | "." name | call [ functional ]
                      | "[" selector { "," selector } "]" [ "else" fallback ]
-                     | "[" collection_op "]" | "..." } ;
+                     | "..." } ;
 selector   = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
 bound      = expression ;   (* outer .. / ..= delimit the selector; nested expressions keep their grammar *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^"
@@ -444,8 +445,8 @@ except ranges, which do not chain ("Range expressions cannot be chained.").
 | additive | `+` `-` |
 | multiplicative | `*` `/` `%` |
 | regex | `=~` `!~` |
-| prefix | `!` `-` `~` `await` `spawn` `panic` |
-| postfix | `::name`, `.name`, call and functional block, `[selectors] else f`, `[op]`, `...` |
+| prefix | `@op` `!` `-` `~` `await` `spawn` `panic` |
+| postfix | `::name`, `.name`, call and functional block, `[selectors] else f`, `...` |
 
 These levels have some consequences:
 

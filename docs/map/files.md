@@ -2,7 +2,7 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 46 files, 31075 lines
+## front — 46 files, 31113 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
@@ -40,7 +40,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/ast/types.rs` 45 — Type expressions and action result specifications.
 - `okkama-compiler/src/syntax/lexer/mod.rs` 867 — The Okkama lexer.
 - `okkama-compiler/src/syntax/parser/decl.rs` 886 — Module items and object/role members.
-- `okkama-compiler/src/syntax/parser/expr.rs` 1479 — Expressions.
+- `okkama-compiler/src/syntax/parser/expr.rs` 1517 — Expressions.
 - `okkama-compiler/src/syntax/parser/mod.rs` 603 — The Okkama parser.
 - `okkama-compiler/src/syntax/parser/stmt.rs` 632 — Blocks and statements.
 - `okkama-compiler/src/syntax/parser/types.rs` 195 — Type expressions, result specifications and generic parameter lists.

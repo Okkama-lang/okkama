@@ -363,23 +363,23 @@ fn ordering_of_a_typed_empty_array_still_sorts() {
 #[test]
 fn reduce_postfix_lowering() {
     for body in [
-        "[1, 2, 3][+] else 0;",
-        "[10, 3, 2][-] else 0;",
-        "[42][+] else 0;",
-        "if [42][<] { 1; } else { 0; }",
-        "let xs is @int = []; xs[+] else 17;",
-        "if [1, 2, 3][<] { 1; } else { 0; }",
-        "let xs is @int = []; if xs[>=] { 1; } else { 0; }",
-        "(1..6)[*] else 1;",
-        "(1..1)[+] else 17;",
-        "(1..=1)[+] else 0;",
-        "if (1..1)[<] { 1; } else { 0; }",
-        "if (1..=1)[<] { 1; } else { 0; }",
-        "let r = 1..6; r[+] else 0;",
-        "if (1..6)[<=] { 1; } else { 0; }",
-        "let rows = [[1, 2], [3, 4]]; let sums = rows.map() -> row { row[+] else 0; }; sums[0];",
-        "let m = [1: 2, 3: 4]; m.values()[+] else 0;",
-        "let s = [\"a\", \"b\"][+] else \"\"; s.length();",
+        "@+ [1, 2, 3] else 0;",
+        "@- [10, 3, 2] else 0;",
+        "@+ [42] else 0;",
+        "if @< [42] { 1; } else { 0; }",
+        "let xs is @int = []; @+ xs else 17;",
+        "if @< [1, 2, 3] { 1; } else { 0; }",
+        "let xs is @int = []; if @>= xs { 1; } else { 0; }",
+        "@* (1..6) else 1;",
+        "@+ (1..1) else 17;",
+        "@+ (1..=1) else 0;",
+        "if @< (1..1) { 1; } else { 0; }",
+        "if @< (1..=1) { 1; } else { 0; }",
+        "let r = 1..6; @+ r else 0;",
+        "if @<= (1..6) { 1; } else { 0; }",
+        "let rows = [[1, 2], [3, 4]]; let sums = rows.map() -> row { @+ row else 0; }; sums[0];",
+        "let m = [1: 2, 3: 4]; @+ m.values() else 0;",
+        "let s = @+ [\"a\", \"b\"] else \"\"; s.length();",
     ] {
         main_listing(body);
     }
@@ -387,7 +387,7 @@ fn reduce_postfix_lowering() {
 
 #[test]
 fn reduce_postfix_range_has_no_materialization() {
-    for body in ["(1..100)[+] else 0;", "if (1..100)[<] { 1; } else { 0; }"] {
+    for body in ["@+ (1..100) else 0;", "if @< (1..100) { 1; } else { 0; }"] {
         let listing = main_listing(body);
         assert!(!listing.contains("array.new") && !listing.contains("builder."), "{listing}");
     }
@@ -397,10 +397,10 @@ fn reduce_postfix_range_has_no_materialization() {
 #[test]
 fn reduce_postfix_numeric_loops_do_not_allocate_variants() {
     for body in [
-        "[1, 2, 3][+] else 0;",
-        "if [1, 2, 3][<] { 1; } else { 0; }",
-        "(0..1_000_000)[+] else 0;",
-        "if (0..1_000_000)[<] { 1; } else { 0; }",
+        "@+ [1, 2, 3] else 0;",
+        "if @< [1, 2, 3] { 1; } else { 0; }",
+        "@+ (0..1_000_000) else 0;",
+        "if @< (0..1_000_000) { 1; } else { 0; }",
     ] {
         let module = lower(body).expect("postfix lowering");
         ir::verify(&module).expect("valid SSA");
@@ -428,7 +428,7 @@ fn reduce_postfix_numeric_loops_do_not_allocate_variants() {
                     "variant.new inside loop: {body}\n{module}");
             }
         }
-        if body.contains("[<]") {
+        if body.contains("@<") {
             assert!(main.blocks.iter().flat_map(|b| &b.insts)
                 .all(|inst| !matches!(inst.kind, ir::InstKind::VariantNew { .. })),
                 "comparison needs no Maybe: {body}\n{module}");

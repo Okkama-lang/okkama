@@ -1319,30 +1319,30 @@ with no value. **`let`** declares and binds at once (`let x = e;`,
 `let x is T = e;`); a name is not declared twice in one scope, and an inner
 block may shadow it.
 
-**Postfix collection operators** (#1571). A flat `@T` or integer range may
-use `[+]`, `[-]`, `[*]`, `[/]`, `[%]`, `[&]`, `[|]`, `[^]`: fold left from the
+**Prefix collection metaoperators** (#1571). A flat `@T` or integer range may
+use `@+`, `@-`, `@*`, `@/`, `@%`, `@&`, `@|`, `@^`: fold left from the
 first element into `Maybe<T>` (empty: none; singleton: some(element), no
 operator call). No implicit identity; `else` is lazy and only handles empty
 input, never operator errors. Ordinary roles apply and `T op T → T` must
-hold exactly, even for empty/singleton input: `@int` cannot use `[/]` because
-`int / int → rat`. `[<]`, `[<=]`, `[>]`, `[>=]` compare adjacent elements
+hold exactly, even for empty/singleton input: `@int` cannot use `@/` because
+`int / int → rat`. `@<`, `@<=`, `@>`, `@>=` compare adjacent elements
 with ordinary ordering/`Comparing<T>`, return strict `bool`, give true for
 empty/singleton input and stop at the first failed pair. Source once,
 iteration order, one pass, constant auxiliary traversal space; no range
 materialization. Maps need `.keys()`/`.values()`; nested collections, strings
 as sources, `any` elements and arbitrary iteration sources are rejected.
-Only a standalone supported operator selects this postfix form; `xs[-1]`
+The `@` and operator must be adjacent; `xs[-1]`
 and `xs[i + 1]` stay indexing. Equality, logical operators and shifts are
 not eligible. A seed uses the unchanged `.reduce(seed) -> acc, item { … }`;
-there are no prefix reductions or operator arguments.
+operators are not action arguments.
 
 ```typescript okkama,run
 module postfix_operators;
 import "io/stdout" take Stdout;
 main() is int {
     let empty is @int = [];
-    Stdout().writeln(([10, 3, 2][-] else 0).string(), " ", (empty[+] else 17).string());
-    Stdout().writeln([1, 2, 2][<].string(), " ", [1, 2, 2][<=].string(), " ", empty[>].string());
+    Stdout().writeln((@- [10, 3, 2] else 0).string(), " ", (@+ empty else 17).string());
+    Stdout().writeln((@< [1, 2, 2]).string(), " ", (@<= [1, 2, 2]).string(), " ", (@> empty).string());
     0;
 }
 ```
@@ -1353,7 +1353,7 @@ false true true
 
 **Operators**, loosest first: `else` (fallback), `||`, `&&`, `<-` (write to a
 stream), `== != in`, `.. ..=`, `< <= > >=`, `|`, `^`, `&`, `<< >> >>>`, `+ -`,
-`* / %`, `=~ !~` (a regex, 4.1), prefix `! - ~ await spawn panic`, postfix `.`, `::`, calls, `[selectors]`, `[op]`,
+`* / %`, `=~ !~` (a regex, 4.1), prefix `@op ! - ~ await spawn panic`, postfix `.`, `::`, calls, `[selectors]`,
 `...`. Bitwise operators bind tighter than comparisons. Comparisons chain one
 way: `0 < x <= 9` is `0 < x && x <= 9` with `x` evaluated once, at any length;
 `a < b > c` is a syntax error, and `==`/`!=` do not chain. **`v in c`** (#1568)
@@ -2130,8 +2130,8 @@ expression  = binary [ "else" fallback ] ;               (* a Maybe fallback: th
 fallback    = "throw" expression | expression ;
 binary      = matched { operator matched } ;
 matched     = unary { ( "=~" | "!~" ) REGEX } ;             (* REGEX: m/…/ or s/…/…/ with flags, 4.1 *)
-unary       = ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
-postfix     = primary { "." name | "::" name | "[" selector { "," selector } "]" [ "else" fallback ] | "[" collection_op "]" | "..."
+unary       = "@" collection_op unary | ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
+postfix     = primary { "." name | "::" name | "[" selector { "," selector } "]" [ "else" fallback ] | "..."
                       | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
                         [ "->" name { "," name } block ] } ;
 selector    = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;

@@ -60,6 +60,14 @@ functional checker before lowering. This preserves eager shapes, type rules and 
 Standalone `_` is deliberately no longer a variable/parameter name; migrate to a named binding, retaining patterns
 and `_name`. Regex dollars keep their lexical meaning. `$` is a primary expression, so operator precedence is unchanged.
 
+## Collection operators are prefix metaoperators: `@+ xs` (#1619, owner 2026-12-19)
+
+Supersedes the postfix syntax of the next entry; its semantics stay. Owner's final design: `@+ @- @* @/ @% @& @|
+@^ @< @<= @> @>=` are unary prefix operators (`@` and the operator adjacent, one unit), postfix forms bind tighter,
+`else` applies to the reduction. `xs[op]` is a parse error with a quick fix, no alias. Released as 0.12.1, which
+replaces 0.12.0. The parser builds the same `ExprKind::Reduce`; analysis and lowering are unchanged. At the operand's
+top level the parser sets `confirm_condition`, so an index fallback does not take the reduction's `else`.
+
 ## Postfix folds seed from the first element, comparisons retain the previous one (#1571, 2026-12-19)
 
 Owner's approved #1571 design: postfix `[op]` only; an explicit seed keeps `.reduce(seed) -> …`, and operators do

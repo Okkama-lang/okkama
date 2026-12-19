@@ -1,1 +1,0 @@
-09-postfix-map-rejected.ok:5:25: semantic error: Cannot apply [+] to %string:int. A map contains both keys and values. Select .keys()[+] or .values()[+] before applying an operator reduction.
