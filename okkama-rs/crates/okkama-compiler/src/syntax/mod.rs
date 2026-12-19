@@ -76,10 +76,9 @@ impl ParseOptions {
     ///
     /// The deepest nesting in `std/`, `examples/` and the conformance
     /// sources is 20 levels, so 64 leaves ample room. At this limit the
-    /// most stack-hungry shapes (nested anonymous actions and block
-    /// statements, ~22 KiB per level in unoptimised builds, under 7 KiB
-    /// optimised) still fit a 2 MiB thread stack; `parser_robustness`
-    /// checks this.
+    /// recursive parser frames must still fit a 2 MiB thread stack in
+    /// unoptimised builds (#1614). `parser_robustness` checks both accepted
+    /// nesting and rejection, including collection tails and guards.
     pub const DEFAULT_MAX_NESTING: usize = 64;
 
     /// The default tree depth limit.
