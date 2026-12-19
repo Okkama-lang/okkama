@@ -62,3 +62,19 @@ role Membership<T> {
     // Whether the value belongs to it.
     membership(value is T) is bool;
 }
+
+hidden object EvenNumbers does Membership<int> {
+    EvenNumbers();
+
+    membership(value is int) is bool {
+        value % 2 == 0;
+    }
+}
+
+test "in asks the Membership<T> on its right" {
+    let evens is Membership<int> = EvenNumbers();
+    test.is(4 in evens, true);
+    test.is(3 in evens, false);
+    test.is(!(7 in EvenNumbers()), true);
+    test.is(evens.membership(10), true);
+}
