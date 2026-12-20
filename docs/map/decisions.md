@@ -4994,7 +4994,7 @@ rendered into buffers and passed as `content is Html`; no raw-output tag exists,
 
 ## template2 API: `Template2().render("path", params)` (owner 2026-12-20, 1629)
 
-Users call templates by name, not generated objects: Blade generates a project module `templates` with
+Users call templates by name, not generated objects: Blade generates a project module `template2` with
 `Template2.render` overloaded per parameter shape, a `match` on the name inside; unknown names throw
 `UnknownTemplate` and are underlined by the language server. `% params (…)` replaces `% template Name`;
 `% layout "main"` and `include "card"` resolve by name at generation time, as in Mojolicious.
