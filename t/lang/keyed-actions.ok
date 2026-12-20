@@ -1,0 +1,76 @@
+module keyed_actions;
+
+import "tap" take Tap;
+import "keyed" take ImportedMessages, HELLO;
+
+object Messages {
+    has prefix is string;
+
+    Messages(:prefix);
+
+    text() is string {
+        "ordinary";
+    }
+
+    text(=> key is string) is string {
+        "hello"(name is string) {
+            prefix + name;
+        }
+
+        "debug"(message is string) {
+            key + ": " + message;
+        }
+
+        "same"(name is string) {
+            self.text(=> "hello", :name);
+        }
+
+        "empty"() {
+            prefix;
+        }
+
+        "pair"(left is string, right is string = "R") {
+            left + right;
+        }
+
+        "a/b"() {
+            "/";
+        }
+
+        "a_b"() {
+            "_";
+        }
+
+        "a-b"() {
+            "-";
+        }
+    }
+}
+
+main() is int {
+    let t = Tap(12);
+    let m = Messages(prefix: "Hi ");
+    let name = "Ada";
+    let key = "caller";
+    t = t.is(m.text(=> HELLO, :name), "Hi Ada", "imported const and shorthand");
+    t = t.is(m.text(=> "debug", message: key), "debug: caller", "key binding is lexical");
+    t = t.is(m.text(), "ordinary", "ordinary beside family");
+    t = t.is(m.text(=> "same", :name), "Hi Ada", "call via self");
+    t = t.is(m.text(=> "empty"), "Hi ", "zero arguments");
+    t = t.is(m.text(=> "pair", right: "b", left: "a"), "ab", "named reorder");
+    t = t.is(m.text(=> "pair", left: "a"), "aR", "default");
+    t = t.is(m.text(=> "pair", "x", "y"), "xy", "positional arguments");
+    t = t.is(
+        m.text(=> "a/b") + m.text(=> "a_b") + m.text(=> "a-b"),
+        "/_-",
+        "internal identities do not collide"
+    );
+    t = t.is(ImportedMessages().text(=> HELLO), "hello: Ada", "imported object family");
+    t = t.is(
+        ImportedMessages().text(=> "hello", name: "Grace"),
+        "hello: Grace",
+        "same key on another object"
+    );
+    t = t.is(m.text(=> "hello", name: "x"), "Hi x", "same types and different parameter names");
+    t.done();
+}

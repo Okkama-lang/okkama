@@ -945,11 +945,37 @@ impl<'s> Printer<'s> {
             self.word("async ");
         }
         self.word(&action.name.text);
-        self.params(&action.params, action.body.span.start);
+        if let Some(family) = &action.family {
+            self.word("(=> ");
+            self.word(&family.binding.name.text);
+            self.word(" is ");
+            self.ty(&family.binding.ty);
+            self.word(")");
+        } else {
+            self.params(&action.params, action.body.span.start);
+        }
         self.header_comments(action.result.span().start);
         self.result(&action.result);
         self.header_comments(action.body.span.start);
         self.word(" ");
+        if let Some(family) = &action.family {
+            self.word("{");
+            self.indent += 1;
+            for (index, variant) in family.variants.iter().enumerate() {
+                self.line(variant.span, index == 0, index > 0, |p| {
+                    p.expr(&variant.keyed.as_deref().unwrap().1);
+                    p.params(&variant.params, variant.body.span.start);
+                    p.header_comments(variant.body.span.start);
+                    p.word(" ");
+                    p.header_block(&variant.body);
+                });
+            }
+            self.leading_comments(action.body.span.end.saturating_sub(1), family.variants.is_empty());
+            self.newline();
+            self.indent -= 1;
+            self.word("}");
+            return;
+        }
         // #1586: preserve the source declaration rather than its checked body.
         if let Some(field) = &action.delegate {
             self.word("uses ");
@@ -1691,9 +1717,9 @@ impl<'s> Printer<'s> {
                 }
             }
             ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Get { .. }) => self.chain(expr),
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, key } => {
                 self.expr(callee);
-                self.args(args, expr.span.end);
+                self.keyed_args(key.as_deref(), args, expr.span.end);
             }
             ExprKind::ArrayCast { target, args, .. } => {
                 self.word("@");
@@ -1872,6 +1898,23 @@ impl<'s> Printer<'s> {
         }
     }
 
+    fn keyed_args(&mut self, key: Option<&Expr>, args: &[Argument], end: u32) {
+        let Some(key) = key else { return self.args(args, end); };
+        let parts: Vec<_> = std::iter::once((key.clone(), None)).chain(args.iter().map(|arg| (arg.value.clone(), Some(arg.clone())))).collect();
+        self.list("(", ")", &parts, end, |p, (expr, arg)| {
+            if let Some(arg) = arg { p.argument(arg); }
+            else { p.word("=> "); p.expr(expr); }
+        }, |(expr, arg)| arg.as_ref().map_or(expr.span, |arg| arg.span));
+    }
+
+    fn argument(&mut self, arg: &Argument) {
+        if arg.shorthand && let Some(name) = &arg.name {
+            self.word(":"); self.word(&name.text); return;
+        }
+        if let Some(name) = &arg.name { self.word(&name.text); self.word(": "); }
+        self.expr(&arg.value);
+    }
+
     fn args(&mut self, args: &[Argument], end: u32) {
         self.list(
             "(",
@@ -1997,7 +2040,7 @@ impl<'s> Printer<'s> {
             self.word(".");
             self.word(&name.text);
             match &link.kind {
-                ExprKind::Call { args, .. } => self.args(args, link.span.end),
+                ExprKind::Call { args, key, .. } => self.keyed_args(key.as_deref(), args, link.span.end),
                 ExprKind::Functional { args, bindings, body, .. } => {
                     self.args(args, body.span.start);
                     self.word(" ->");
@@ -2069,7 +2112,7 @@ fn sole_expression(block: &Block) -> Option<&Expr> {
 /// `if test.case(name) { try { …; test.case#end(); } catch test.case#error is Error { … } } else {}`: the block
 /// without the `case#end` call the parser appended. None for any other `if`.
 fn test_case<'a>(condition: &'a Expr, then_block: &Block, else_block: &Block) -> Option<(&'a Expr, Block)> {
-    let ExprKind::Call { callee, args } = &condition.kind else {
+    let ExprKind::Call { callee, args, .. } = &condition.kind else {
         return None;
     };
     let ExprKind::Get { object, name } = &callee.kind else {

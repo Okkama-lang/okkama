@@ -630,6 +630,27 @@ impl Inspection {
 
     /// Дополнения в `offset` текущего текста `text`; инспекция построена по `analyzed`.
     pub fn complete(&self, analyzed: &str, text: &str, offset: u32) -> Vec<Completion> {
+        let prefix = &text[..(offset as usize).min(text.len())];
+        if let Some(open) = prefix.rfind('(') {
+            let tail = prefix[open + 1..].trim_start();
+            if let Some(key_text) = tail.strip_prefix("=>")
+                && !key_text.contains(',') {
+                let mut start = open;
+                while start > 0 && is_ident(text.as_bytes()[start - 1]) { start -= 1; }
+                if start > 0 && text.as_bytes()[start - 1] == b'.'
+                    && let Some(receiver) = self.infer(analyzed, text, start - 1, 0) {
+                    let name = &text[start..open];
+                    return self.members_for(&receiver).into_iter().filter(|member| member.label == name)
+                        .filter_map(|member| {
+                            let detail = member.detail.strip_prefix("(=> ")?;
+                            let key = serde_json::Deserializer::from_str(detail).into_iter::<String>().next()?.ok()?;
+                            let quoted = serde_json::to_string(&key).ok()?;
+                            Some(Completion { label: quoted.clone(), insert: quoted, detail: member.detail,
+                                kind: CompletionKind::EnumMember, documentation: member.documentation, snippet: false })
+                        }).collect();
+                }
+            }
+        }
         match Context::at(text, offset) {
             Context::Member { anchor, literal } => {
                 if literal {
@@ -828,6 +849,12 @@ impl Inspection {
                     .map(|global| format!("{name}{}", global.detail)),
             );
         }
+        if let Some(written) = text[open + 1..offset].trim_start().strip_prefix("=>") {
+            if let Some(Ok(key)) = serde_json::Deserializer::from_str(written.trim_start()).into_iter::<String>().next() {
+                let marker = format!("(=> {key:?}");
+                candidates.retain(|candidate| candidate.contains(&marker));
+            } else { candidates.truncate(1); }
+        } else { candidates.retain(|candidate| !candidate.contains("(=> ")); }
         let mut wanted: Vec<&str> = before.iter().flatten().map(String::as_str).collect();
         wanted.extend(arg_name(&current));
         let label = candidates

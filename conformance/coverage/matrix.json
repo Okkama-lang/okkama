@@ -1617,6 +1617,71 @@
    "aspects": {
     "boundary": {
      "cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "mandatory_cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-order",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "mandatory_cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-order",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.calls.static-key-duplicate",
+      "L03.calls.static-key-unknown"
+     ],
+     "mandatory_cases": [
+      "L03.calls.static-key-duplicate",
+      "L03.calls.static-key-unknown"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "mandatory_cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CALL.STATIC-KEY",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
+   ],
+   "status": "mandatory",
+   "title": "A static string key selects exactly one object action variant before ordinary argument checking"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
       "L03.variadic.calls"
      ],
      "mandatory_cases": [
@@ -37109,5 +37174,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "67698c28969a8122bf8f2bd57244cecb9d07b0f354315541e714ac5b87318c2d"
+ "suite_tree_sha256": "71d53da309e49019c03c02cafe282d9360e522987b8e8c4afeb686629c1ee0ea"
 }

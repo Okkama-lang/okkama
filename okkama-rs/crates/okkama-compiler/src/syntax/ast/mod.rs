@@ -302,8 +302,17 @@ impl Visibility {
     }
 }
 
+/// A family keeps its source header and its ordinary action-shaped variants.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ActionFamily {
+    pub binding: Param,
+    pub variants: Vec<ActionDecl>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActionDecl {
+    pub family: Option<Box<ActionFamily>>,
+    pub keyed: Option<Box<(Name, Expr)>>,
     /// Written direct receiver of `uses field;` (#1586); body is synthesized during analysis.
     pub delegate: Option<Name>,
     pub is_async: bool,

@@ -164,7 +164,7 @@ impl Parser<'_> {
             "Expect \"->\" before functional bindings.",
         )?;
         let start = call.span;
-        let ExprKind::Call { callee, args } = call.into_kind() else {
+        let ExprKind::Call { callee, args, .. } = call.into_kind() else {
             unreachable!("finish_functional is only called for member calls");
         };
         let ExprKind::Get {
@@ -862,6 +862,7 @@ impl Parser<'_> {
         let test = || Expr { kind: ExprKind::Name(Name { text: "test".into(), span: start }), span: start };
         let action = |name: &str, args: Vec<Expr>| Expr {
             kind: ExprKind::Call {
+                key: None,
                 callee: Box::new(Expr {
                     kind: ExprKind::Get { object: Box::new(test()), name: Name { text: name.into(), span: start } },
                     span: start,
@@ -875,6 +876,7 @@ impl Parser<'_> {
         let caught = Name { text: "test.case#error".into(), span: start };
         let text = Expr {
             kind: ExprKind::Call {
+                key: None,
                 callee: Box::new(Expr {
                     kind: ExprKind::Get {
                         object: Box::new(Expr { kind: ExprKind::Name(caught.clone()), span }),
@@ -916,6 +918,13 @@ impl Parser<'_> {
         // parse their arguments as ordinary expressions, including array guards and spreads.
         let patterns = self.case_patterns && Self::pattern_callee(&callee);
         let enclosing = std::mem::replace(&mut self.case_patterns, patterns);
+        let key = if self.eat(TokenKind::KeyArrow) {
+            let key = self.key_expression()?;
+            if !self.check(TokenKind::RightParen) {
+                self.consume(TokenKind::Comma, "Expect comma after static key.")?;
+            }
+            Some(Box::new(key))
+        } else { None };
         let args = self.arguments();
         self.case_patterns = enclosing;
         let args = args?;
@@ -923,10 +932,16 @@ impl Parser<'_> {
         Ok(Expr {
             span: callee.span.to(close),
             kind: ExprKind::Call {
+                key,
                 callee: Box::new(callee),
                 args,
             },
         })
+    }
+
+    /// Parse the source key separately from the ordinary argument list.
+    pub(super) fn key_expression(&mut self) -> PResult<Expr> {
+        self.expression()
     }
 
     fn pattern_callee(callee: &Expr) -> bool {

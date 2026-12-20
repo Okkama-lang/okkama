@@ -1596,3 +1596,40 @@ fn cap_fields_have_hover_definition_and_completion() {
     let wrong = lowering::inspect(&file, &mut loader, false);
     assert!(wrong.diagnostics.iter().any(|error| error.message.contains("missing")), "{:?}", wrong.diagnostics);
 }
+
+#[test]
+fn keyed_action_editor_selects_only_the_requested_variant() {
+    let text = r#"module app;
+object M { M(); text(=> key is string) is string {
+    "hello"(name is string) { name; }
+    "debug"(message is string) { key + message; }
+} }
+main() is int { let m = M(); m.text(=> "hello", name: "Ada"); 0; }
+"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let at = text.rfind("text(").unwrap() as u32;
+    let symbol = index.symbols.iter().find(|symbol| symbol.span.start == at).expect("method symbol");
+    assert!(symbol.hover.contains("hello") && symbol.hover.contains("name is string"), "{}", symbol.hover);
+    assert!(!symbol.hover.contains("debug"));
+    let target = symbol.definition.as_ref().expect("variant definition");
+    assert_eq!(target.range.start.line, 2);
+    let offset = text.rfind("name: \"Ada\"").unwrap() as u32;
+    let (signature, _, _) = index.signature(text, text, offset).expect("chosen signature");
+    assert!(signature.contains("hello") && !signature.contains("message"), "{signature}");
+    let partial = text.replace("=> \"hello\", name: \"Ada\"", "=> ");
+    let keys = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+    assert!(keys.iter().any(|key| key.label == "\"hello\""), "{keys:?}");
+    assert!(keys.iter().any(|key| key.label == "\"debug\""), "{keys:?}");
+}
+
+#[test]
+fn unknown_static_key_has_typo_fix_and_editable_source_stub() {
+    let text = r#"module app; object M { M(); text(=> key is string) is string { "hello"(name is string) { name; } } } main() is int { M().text(=> "helo", name: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().any(|diagnostic| diagnostic.fix.as_ref().is_some_and(|edit| edit.text == "\"hello\"")), "{:?}", index.diagnostics);
+    let action = index.key_actions.first().expect("Add key source action");
+    assert!(action.text.contains("\"helo\"()"));
+    assert!(action.text.contains("..."));
+    assert_eq!(action.target.path, "/app/main.ok");
+}

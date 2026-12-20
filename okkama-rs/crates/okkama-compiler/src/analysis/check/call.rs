@@ -1713,6 +1713,16 @@ impl Checker<'_, '_> {
         let object_name = self.type_name(&Ty::Object(object, type_args.clone()));
         let shapes = self.method_shapes(object, &type_args, &name.text);
         if shapes.is_empty() {
+            if self.reg.objects[object.0].decl.is_some_and(|decl| decl.members.iter().any(|member| matches!(member,
+                ast::ObjectMember::Action(action) if action.family.is_some() && action.name.text == name.text))) {
+                let message = format!("Family {}.{} requires a static key: add `=>` before the key", object_name, name.text);
+                let insertion = self.reg.modules[self.module].source.and_then(|source| source.text().get(name.span.end as usize..span.end as usize))
+                    .and_then(|tail| tail.find('(')).map(|offset| name.span.end + offset as u32 + 1);
+                if let Some(at) = insertion {
+                    self.reg.error_fixed(name.span, message, Span::new(at, at), "=> ".into());
+                } else { self.error(name.span, message); }
+                return Self::poisoned(span);
+            }
             let message = format!("Object \"{object_name}\" has no action \"{}\"", name.text);
             if !self.other_regex_action(&Ty::Object(object, Vec::new()), name) {
                 self.error(name.span, message);
@@ -1722,6 +1732,13 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         }
+        let display = self.reg.objects[object.0].methods[shapes[0].0].decl
+            .and_then(|decl| decl.keyed.as_deref().map(|(_, key)| (decl.name.text.clone(), key)));
+        let display_name = display.and_then(|(family, key)| {
+            let module = self.reg.objects[object.0].module;
+            super::keyed::key_value(self.reg, module, key).map(|key| format!("{family}(=> {key:?})"))
+        });
+        let name = &ast::Name { text: display_name.unwrap_or_else(|| name.text.clone()), span: name.span };
         let hint = self.unique_shape(&shapes, args);
         let call = self.call_arguments(args, hint.as_ref());
         let plain: Vec<Shape> = shapes.iter().map(|(_, shape)| shape.clone()).collect();

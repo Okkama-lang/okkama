@@ -392,3 +392,30 @@ fn lsp_a_regex_mistake_has_a_quick_fix_and_a_group_is_renamed_in_its_pattern() {
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn lsp_keyed_family_rechecks_imports_and_offers_source_actions() {
+    let dir = scratch("keyed-actions");
+    let library = "module messages;\nobject Messages { Messages(); text(=> key is string) is string {\n    \"hello\"(name is string) { name; }\n} }\n";
+    let lib = write(&dir, "messages.ok", library);
+    let wrong = "module app;\nimport \"messages\" take Messages;\nmain() is int { Messages().text(=> \"helo\", name: \"Ada\"); 0; }\n";
+    let main = write(&dir, "main.ok", wrong);
+    let mut client = Lsp::new();
+    client.open(&lib, library);
+    client.open(&main, wrong);
+    let range = json!({"start": {"line": 2, "character": 36}, "end": {"line": 2, "character": 36}});
+    let actions = client.request("textDocument/codeAction", json!({"textDocument": {"uri": main}, "range": range, "context": {"diagnostics": []}}));
+    let actions = actions.as_array().expect("actions");
+    assert!(actions.iter().any(|action| action["title"] == "Write \"hello\""), "{actions:?}");
+    let add = actions.iter().find(|action| action["title"] == "Add key").expect("Add key action");
+    assert!(add["edit"]["changes"][&lib][0]["newText"].as_str().unwrap().contains("\"helo\"()"));
+    let right = wrong.replace("helo", "hello");
+    client.change(&main, 2, &right);
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().all(|(_, severity, _)| *severity != 1));
+    client.change(&lib, 2, &library.replace("hello", "renamed"));
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().any(|(_, _, message)| message.contains("has no key")));
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}

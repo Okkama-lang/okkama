@@ -529,6 +529,22 @@
         "interaction": "required"
       },
       "family": "Control flow and calls"
+    },
+    {
+      "id": "CALL.STATIC-KEY",
+      "title": "A static string key selects exactly one object action variant before ordinary argument checking",
+      "scope": "language",
+      "spec_refs": [
+        "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
+      ],
+      "status": "mandatory",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "required"
+      },
+      "family": "Control flow and calls"
     }
   ]
 }

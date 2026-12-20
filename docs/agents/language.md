@@ -340,6 +340,39 @@ Hello, Ada! Hello, Alan?
 2432902008176640000, ready: true
 ```
 
+
+#### Actions selected by a static key
+
+An object may declare one family per action name. The header gives one string
+key binding and one explicit result shared by all variants:
+
+```typescript
+text(=> key is string) is string {
+    "hello"(name is string) { "Hello, " + name; }
+    "debug"(message is string) { key + ": " + message; }
+    "empty"() { ""; }
+}
+```
+
+Call it with `messages.text(=> "hello", name: "Ada")`. The receiver's static
+type, action name and string key select exactly one variant before ordinary
+argument checking. Equal parameter types and different parameter names are
+allowed across keys. Every body is checked, including unused variants, with
+ordinary access to `self`, fields and the declared result.
+
+A key is a string literal or a string `const` reference, including an imported
+constant. Constant expressions belong in the const declaration, not at the key
+site. Duplicate values after decoding and const evaluation are errors; strings
+are compared without path normalization. Within a variant `key` is a local
+constant equal to its key and cannot clash with a parameter.
+
+Arguments following the key are all positional or all named; `:name`, reordered
+names and trailing defaults keep their ordinary rules and evaluation order.
+An ordinary action with the same name may coexist: `=>` selects the family,
+and a call without it selects the ordinary action. Families are available only
+on objects and are not action values. Calls compile to direct methods with no
+hidden key argument or runtime lookup.
+
 ### 3.4 Successors and rebinding
 
 A successor is an action declared `is ^Self`. It stages new field values

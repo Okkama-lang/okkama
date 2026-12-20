@@ -204,6 +204,9 @@ fn action_node(decl: &ActionDecl) -> Node {
         .field("params", list(&decl.params, param_node))
         .field("result", Value::node(result_node(&decl.result)))
         .field("body", Value::node(block_node(&decl.body)));
+    let node = if let Some(family) = &decl.family {
+        node.field("keyParameter", Value::node(param_node(&family.binding))).field("variants", list(&family.variants, action_node))
+    } else if let Some((_, key)) = decl.keyed.as_deref() { node.field("key", Value::node(expr_node(key))) } else { node };
     // #1586: ordinary action dumps remain unchanged.
     if let Some(field) = &decl.delegate {
         node.field("delegate", name(field))
@@ -610,9 +613,11 @@ fn expr_node(expr: &Expr) -> Node {
             )
             .field("start", opt_node(start.as_deref(), expr_node))
             .field("end", opt_node(end.as_deref(), expr_node)),
-        ExprKind::Call { callee, args } => Node::new("Call", span)
-            .field("callee", Value::node(expr_node(callee)))
-            .field("arguments", list(args, argument_node)),
+        ExprKind::Call { callee, args, key } => {
+            let node = Node::new("Call", span).field("callee", Value::node(expr_node(callee)))
+                .field("arguments", list(args, argument_node));
+            if let Some(key) = key { node.field("key", Value::node(expr_node(key))) } else { node }
+        },
         ExprKind::ArrayCast { target, args } => Node::new("ArrayCast", span)
             .field("target", name(target))
             .field("arguments", list(args, argument_node)),

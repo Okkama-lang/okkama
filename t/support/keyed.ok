@@ -1,0 +1,13 @@
+module keyed;
+
+const HELLO = "hel" + "lo";
+
+object ImportedMessages {
+    ImportedMessages();
+
+    text(=> key is string) is string {
+        HELLO(name is string = "Ada") {
+            key + ": " + name;
+        }
+    }
+}

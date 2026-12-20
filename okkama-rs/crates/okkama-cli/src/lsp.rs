@@ -1166,7 +1166,7 @@ impl Server {
         if document.template.is_some() { return Vec::new(); }
         let path = source_set::canonical(&document.path).display().to_string();
         let own = document.inspection.diagnostics.iter().filter(|found| found.path == path);
-        own.filter_map(|found| {
+        let mut actions: Vec<_> = own.filter_map(|found| {
             let edit = found.fix.as_ref()?;
             let touches = |range: ide::Range| {
                 let range = lsp_range(range);
@@ -1188,7 +1188,20 @@ impl Server {
                 ..lsp_types::CodeAction::default()
             })
         })
-        .collect()
+        .collect();
+        for action in &document.inspection.key_actions {
+            let range = lsp_range(action.range);
+            if range.end < params.range.start || params.range.end < range.start { continue; }
+            let Some(target) = path_uri(&action.target.path) else { continue; };
+            actions.push(lsp_types::CodeAction {
+                title: "Add key".into(), kind: Some(lsp_types::CodeActionKind::QUICKFIX),
+                edit: Some(lsp_types::WorkspaceEdit {
+                    changes: Some(HashMap::from([(target, vec![lsp_types::TextEdit { range: lsp_range(action.target.range), new_text: action.text.clone() }])])),
+                    ..Default::default()
+                }), ..Default::default()
+            });
+        }
+        actions
     }
 
     fn outline(&self, params: &Value) -> Option<DocumentSymbolResponse> {

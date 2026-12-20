@@ -532,6 +532,10 @@ impl Linter<'_, '_> {
                 ast::ObjectMember::Action(action) => {
                     self.name(&action.name, "action");
                     self.params(&action.params);
+                    if let Some(family) = &action.family {
+                        self.name(&family.binding.name, "key");
+                        for variant in &family.variants { self.params(&variant.params); }
+                    }
                 }
                 ast::ObjectMember::Constructor(ctor) => {
                     if let ast::ConstructorForm::Full { params, .. } = &ctor.form {

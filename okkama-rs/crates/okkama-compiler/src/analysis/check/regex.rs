@@ -209,7 +209,7 @@ impl Checker<'_, '_> {
         let origin = ast::Expr { kind: ast::ExprKind::Name(name), span: subject.span };
         let call = ast::Expr {
             kind: ast::ExprKind::Call {
-                callee: Box::new(member(SEARCH, &["RegexMatches"], span)),
+                key: None, callee: Box::new(member(SEARCH, &["RegexMatches"], span)),
                 args: vec![argument("origin", origin), argument("regex", quoted(literal))],
             },
             span,
@@ -577,5 +577,5 @@ fn quoted(literal: &RegexLiteral) -> ast::Expr {
     if !flags.is_empty() {
         args.push(argument(ast::Expr { kind: ast::ExprKind::Array { elements: flags }, span }));
     }
-    ast::Expr { kind: ast::ExprKind::Call { callee: Box::new(member(PATTERN, &["Regex"], span)), args }, span }
+    ast::Expr { kind: ast::ExprKind::Call { key: None, callee: Box::new(member(PATTERN, &["Regex"], span)), args }, span }
 }

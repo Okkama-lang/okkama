@@ -157,7 +157,7 @@ impl Checker<'_, '_> {
             ast::Argument { name: None, value, span: param.name.span, shorthand: false }
         }).collect();
         let mut value = Expr {
-            kind: ExprKind::Call { callee: Box::new(callee), args },
+            kind: ExprKind::Call { key: None, callee: Box::new(callee), args },
             span: decl.body.span,
         };
         if decl.is_async {

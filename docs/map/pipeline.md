@@ -23,6 +23,16 @@ trace.
 Where one ownership rule lives in several rows, rules.md lists them. The aim is lowering plus the runtime, with
 one elaboration pass (#909) and one debug-only checker (#910).
 
+Static keyed object actions (`=>`, #1629 phase A) keep their family header and
+variant spans in the AST. Registry collection gives each variant a separate
+internal method name; `analysis/check/keyed.rs` evaluates literal/const keys,
+checks duplicate values and selects one method before ordinary argument binding.
+The key binding is a constant initializer in THIR, omitted when unused. Lowering
+uses the existing direct method call and adds no ABI parameter or instruction.
+IDE indexing retains the chosen variant's signature and source definition;
+unknown keys supply typo fixes and editable source variant stubs. Documentation
+extracts every key and its parameter signature from the source family.
+
 Static equality (#1349/#1350) belongs to `analysis/check/comparable.rs`: registry-cached
 object/variant declaration summaries reach a finite fixpoint, recording a fixed refusal
 and the parameters needed for equality. Field/payload witnesses name nested opaque leaves.

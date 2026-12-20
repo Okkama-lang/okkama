@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.calls.static-key-unknown.control",
+  "title": "Valid control for calls.static-key-unknown",
+  "purpose": "Pin static selection independently of signature shape and ordinary overloads.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.STATIC-KEY",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Owner-approved keyed actions v1, phase A",
+    "expected_basis": "Static receiver, family name and decoded string value select a unique variant; duplicate and missing keys are compile errors."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": []
+  }
+}

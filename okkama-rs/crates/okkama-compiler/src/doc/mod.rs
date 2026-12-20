@@ -480,7 +480,10 @@ fn object_member(source: &SourceFile, lines: &CommentLines<'_>, member: &ast::Ob
             MemberDoc {
                 name: action.name.text.clone(),
                 kind: MemberKind::Action,
-                signature: action_text(source, action.is_async, &action.name, &action.params, &action.result),
+                signature: if let Some(family) = &action.family {
+                    let variants = family.variants.iter().map(|variant| format!("    {}{}", source.slice(variant.keyed.as_deref().unwrap().1.span), params_text(source, &variant.params))).collect::<Vec<_>>().join("\n");
+                    format!("{}(=> {} is string) is {} {{\n{}\n}}", action.name.text, family.binding.name.text, result_text(&action.result), variants)
+                } else { action_text(source, action.is_async, &action.name, &action.params, &action.result) },
                 doc,
                 span: action.span,
             }

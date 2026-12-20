@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Language
+
+- Object action families select a typed variant with a static string key:
+  `messages.text(=> "hello", name: "Ada")`. Keys are literals or string consts;
+  each variant has its own parameters and shares the explicit family result.
+  Ordinary argument rules and overload identity are unchanged.
+
 ### Added
 
 - Template2 renders named templates with typed parameters through an explicit

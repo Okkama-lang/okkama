@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.calls.static-key-order",
+  "title": "Receiver and written arguments run once in source order, defaults afterwards",
+  "purpose": "The static key does not participate in runtime argument evaluation; reordered named arguments retain their effect order.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.STATIC-KEY",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "receiver;second;first;default;first;second;default;\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Owner-approved keyed actions v1, phase A",
+    "expected_basis": "Static receiver, family name and decoded string value select a unique variant; duplicate and missing keys are compile errors."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

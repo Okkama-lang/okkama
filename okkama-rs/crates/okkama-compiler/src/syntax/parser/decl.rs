@@ -524,6 +524,35 @@ impl Parser<'_> {
             false
         };
         let name = self.consume_action_name("Expect action name.")?;
+        if self.check(TokenKind::LeftParen) && self.check_next(TokenKind::KeyArrow) {
+            if !in_object {
+                return Err(self.error_here("Keyed actions are allowed only on objects."));
+            }
+            self.advance();
+            self.advance();
+            let binding = self.parameter()?;
+            self.consume(TokenKind::RightParen, "A family requires exactly one string key parameter.")?;
+            self.consume(TokenKind::Is, "A family requires an explicit result type.")?;
+            let result = self.result_spec()?;
+            let open = self.consume(TokenKind::LeftBrace, "Expect family body.")?.span;
+            let mut variants = Vec::new();
+            while !self.check(TokenKind::RightBrace) && !self.is_at_end() {
+                let key = self.declared_key()?;
+                let params = self.parameter_list(ParamContext::Action)?;
+                let body = self.block()?;
+                variants.push(ActionDecl {
+                    family: None, keyed: Some(Box::new((binding.name.clone(), key.clone()))),
+                    delegate: None, is_async, visibility, name: name.clone(), params,
+                    result: result.clone(), span: key.span.to(body.span), body,
+                });
+            }
+            let close = self.consume(TokenKind::RightBrace, "Expect end of family.")?.span;
+            return Ok(ActionDecl {
+                family: Some(Box::new(crate::syntax::ast::ActionFamily { binding, variants })),
+                keyed: None, delegate: None, is_async, visibility, name, params: Vec::new(),
+                result, body: Block { stmts: Vec::new(), span: open.to(close) }, span: start.to(close),
+            });
+        }
         let params = self.parameter_list(ParamContext::Action)?;
         self.consume(
             TokenKind::Is,
@@ -543,6 +572,7 @@ impl Parser<'_> {
             (None, self.block()?)
         };
         Ok(ActionDecl {
+            family: None, keyed: None,
             delegate,
             is_async,
             visibility,
@@ -552,6 +582,21 @@ impl Parser<'_> {
             span: start.to(body.span),
             body,
         })
+    }
+
+    fn declared_key(&mut self) -> PResult<crate::syntax::ast::Expr> {
+        use crate::syntax::ast::{Expr, ExprKind, Literal};
+        if self.check(TokenKind::String) {
+            let token = self.advance();
+            return Ok(Expr { span: token.span, kind: ExprKind::Literal(Literal::String(self.string_lit(&token).literal)) });
+        }
+        let name = self.consume_binding_name("Expect a string literal or string const reference as variant key.")?;
+        let mut key = Expr { span: name.span, kind: ExprKind::Name(name) };
+        while self.eat(TokenKind::Dot) {
+            let name = self.consume_binding_name("Expect qualified string const name.")?;
+            key = Expr { span: key.span.to(name.span), kind: ExprKind::Get { object: Box::new(key), name } };
+        }
+        Ok(key)
     }
 
     /// A role signature: `async? name(params) is Result;`

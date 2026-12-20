@@ -973,6 +973,7 @@ fn inspect_stages(
     let index = crate::ide::build(&registry, &bodies, &files, root, loader);
     inspection.diagnostics.extend(index.diagnostics);
     inspection.symbols = index.symbols;
+    inspection.key_actions = index.key_actions;
     inspection.members = index.members;
     inspection.scopes = index.scopes;
     inspection.globals = index.globals;

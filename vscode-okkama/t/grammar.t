@@ -230,4 +230,8 @@ for my $identifier ('in', 'let in = 3;', 'has in is int;', 'f(in is int)', 'x.in
     ok($identifier !~ $membership_regex, "ordinary identifier stays ordinary: $identifier (#1568)");
 }
 
+my $key_arrow = $repository->{operators}{patterns};
+ok((scalar grep { ($_->{match} // '') eq '=>|->' } @$key_arrow),
+    'static key arrow is highlighted as one operator');
+
 done_testing;

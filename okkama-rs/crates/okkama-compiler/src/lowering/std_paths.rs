@@ -206,6 +206,11 @@ impl Rewrite {
     }
 
     fn action(&mut self, action: &mut ast::ActionDecl) {
+        if let Some(family) = &mut action.family {
+            self.ty(&mut family.binding.ty);
+            for variant in &mut family.variants { self.action(variant); }
+        }
+        if let Some((_, key)) = action.keyed.as_deref_mut() { self.expr(key, false); }
         self.params(&mut action.params);
         self.result(&mut action.result);
         self.block(&mut action.body);
@@ -451,7 +456,8 @@ impl Rewrite {
                     self.expr(bound, false);
                 }
             }
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, key } => {
+                if let Some(key) = key { self.expr(key, false); }
                 self.expr(callee, true);
                 self.args(args);
             }
