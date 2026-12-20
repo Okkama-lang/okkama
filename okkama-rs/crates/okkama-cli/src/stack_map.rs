@@ -40,7 +40,7 @@ pub fn exec_renderer(artifact: &Path, std: PathBuf) -> Option<Box<sparrow_core::
     let artifact = artifact.to_path_buf();
     Some(Box::new(move |functions: &[okkama_sparrow::Function], trace: &[Site]| {
         let name = |function: u32| {
-            functions.get(function as usize).map_or("?", |function| frame_name(&function.symbol)).to_string()
+            functions.get(function as usize).map_or_else(|| "?".to_string(), |function| frame_name(&function.symbol).into_owned())
         };
         match map_for(&artifact) {
             Some(map) => map.render(trace, &name, &|kind, path| read(kind, path, &std), &digest),

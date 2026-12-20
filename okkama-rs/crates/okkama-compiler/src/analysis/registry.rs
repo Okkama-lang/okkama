@@ -3081,9 +3081,28 @@ impl<'a> Registry<'a> {
                     result = Some(Ty::Error);
                 }
             let candidate = MethodInfo {
-                name: if action.keyed.is_some() {
-                    format!("{}$key${}", action.name.text, methods.len())
-                } else { action.name.text.clone() },
+                // A keyed variant's internal name carries its key as written, so a stack trace or a lowering
+                // diagnostic names it as declared (#1643, `failure::frame_name`).
+                name: match action.keyed.as_deref() {
+                    Some((_, key)) => {
+                        let module = self.objects[id.0].module;
+                        // Its tokens as written, without the comments between them (`- /* note */ 1` is `-1`).
+                        let written = self.modules[module]
+                            .source
+                            .and_then(|source| source.text().get(key.span.start as usize..key.span.end as usize))
+                            .map(|text| {
+                                crate::syntax::lexer::lex(text)
+                                    .tokens
+                                    .iter()
+                                    .filter(|token| token.kind != crate::syntax::token::TokenKind::Eof)
+                                    .filter_map(|token| text.get(token.span.start as usize..token.span.end as usize))
+                                    .collect::<String>()
+                            })
+                            .unwrap_or_default();
+                        okkama_runtime_core::failure::keyed_symbol(&action.name.text, methods.len(), &written)
+                    }
+                    None => action.name.text.clone(),
+                },
                 params,
                 result,
                 successor,

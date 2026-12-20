@@ -848,10 +848,12 @@ impl<'r, 'a> Ctx<'r, 'a> {
     /// requests of the chain that led to `symbol`.
     fn chain(&self, symbol: &str, depth: u32) -> String {
         // Names of a growing chain grow too: keep their start and end.
+        // A keyed variant reads as declared (#1643).
         let short = |name: &str| {
+            let name = okkama_runtime_core::failure::frame_name(name);
             let chars: Vec<char> = name.chars().collect();
             if chars.len() <= 80 {
-                return name.to_string();
+                return name.into_owned();
             }
             let head: String = chars[..40].iter().collect();
             let tail: String = chars[chars.len() - 30..].iter().collect();

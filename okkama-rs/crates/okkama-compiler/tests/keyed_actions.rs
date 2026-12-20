@@ -143,11 +143,11 @@ main() is int { let m = M(); m.f(=> "a/b") + m.f(=> "a_b") + m.f(=> "a-b") + m.t
     okkama_compiler::ir::verify(&module).unwrap();
     let ir = module.to_string();
     for i in 0..3 {
-        assert!(ir.contains(&format!("func @M.f$key${i}(%0: M) -> int")), "{ir}");
-        assert!(ir.contains(&format!("call @M.f$key${i}(")), "{ir}");
+        assert!(ir.contains(&format!("func @M.f$key${i}$(%0: M) -> int")), "{ir}");
+        assert!(ir.contains(&format!("call @M.f$key${i}$(")), "{ir}");
     }
     for key in ["a/b", "a_b", "a-b"] { assert!(!ir.contains(&format!("const {key:?}")), "{ir}"); }
-    assert!(ir.contains("func @M.text$key$3(%0: M, %1: str) -> str"), "{ir}");
+    assert!(ir.contains("func @M.text$key$3$(%0: M, %1: str) -> str"), "{ir}");
     assert!(ir.contains("const \"debug\""), "{ir}");
 }
 
@@ -284,7 +284,7 @@ fn typed_binding_lowers_without_hidden_argument() {
     let file = SourceFile::new("keyed.ok", "module app; object A { A(); status(=> 404 as code) is int { code; } } main() is int { A().status(=> 0x194); }").unwrap();
     let parsed = syntax::parse(&file, &ParseOptions::default()).unwrap();
     let ir = okkama_compiler::lowering::with_passes("none", || okkama_compiler::lowering::lower_program(&parsed)).unwrap().to_string();
-    assert!(ir.contains("func @A.status$key$0(%0: A) -> int"), "{ir}");
+    assert!(ir.contains("func @A.status$key$0$(%0: A) -> int"), "{ir}");
     assert!(ir.contains("const 404"), "{ir}");
 }
 #[test]
@@ -355,7 +355,7 @@ fn enum_as_binding_uses_the_original_declaration_and_no_key_abi_parameter() {
     let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
     let ir = okkama_compiler::lowering::with_passes("none", || okkama_compiler::lowering::lower_program(&program)).unwrap();
     okkama_compiler::ir::verify(&ir).unwrap();
-    assert!(ir.to_string().contains("func @A.format$key$0(%0: A) -> Format"), "{ir}");
+    assert!(ir.to_string().contains("func @A.format$key$0$(%0: A) -> Format"), "{ir}");
 }
 
 macro_rules! rejected_page {
