@@ -4982,3 +4982,12 @@ encoding (script, style, event and style attributes, comments, unquoted attribut
 URL attributes are assembled and checked once. Branches must leave the HTML state unchanged. Blocks and layouts are
 rendered into buffers and passed as `content is Html`; no raw-output tag exists, only `Html.trusted`.
 
+
+## template2 = Mojolicious `.ep` conventions; generated modules in target/generated (owner 2026-12-20)
+
+- Syntax follows Mojo::Template / Mojolicious rendering exactly (`begin`/`end`, `%=` lines, `<%==` raw in text only,
+  `=%>` trimming, `%%`, line continuation, `% layout` + `<%= content %>`); Okkama replaces Perl. The Mojo::Template
+  documentation is the reference; no mix with Rails or Mustache conventions (#1626).
+- `HtmlReply(page is HtmlRendering)` and `HtmlReply(html is Html)` in `web/reply` (#1627).
+- Blade writes generated modules to `target/generated/` (mirrored paths), found by imports like `pkg/`; never beside
+  templates, not committed (#1628). Importing modules as bytecode is not available; not pursued now.
