@@ -29044,6 +29044,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.TEMPLATE.HTML_STATE",
+   "discrepancies": [],
+   "family": "Standard library: template",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/template/html_state.ok"
+   ],
+   "status": "mandatory",
+   "title": "std template/html_state public contract (HtmlContextError, HtmlTemplateCharacter, HtmlTemplateState, TemplateUrl)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.TEMPLATE.JSON",
    "discrepancies": [],
    "family": "Standard library: template",
@@ -29269,6 +29305,78 @@
    ],
    "status": "mandatory",
    "title": "std template/tree public contract (InvalidTemplateTreeNode, TemplateTree, TemplateTreeKind, TemplateTreeNode)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.TEMPLATE2.GENERATE",
+   "discrepancies": [],
+   "family": "Standard library: template2",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/template2/generate.ok"
+   ],
+   "status": "mandatory",
+   "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, main)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.TEMPLATE2.HTML",
+   "discrepancies": [],
+   "family": "Standard library: template2",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/template2/html.ok"
+   ],
+   "status": "mandatory",
+   "title": "std template2/html public contract (Html, HtmlOut, HtmlRendering)"
   },
   {
    "aspects": {
@@ -36470,6 +36578,9 @@
    "STD.TEMPLATE.HTML_LIBRARY [normal]",
    "STD.TEMPLATE.HTML_LIBRARY [boundary]",
    "STD.TEMPLATE.HTML_LIBRARY [invalid]",
+   "STD.TEMPLATE.HTML_STATE [normal]",
+   "STD.TEMPLATE.HTML_STATE [boundary]",
+   "STD.TEMPLATE.HTML_STATE [invalid]",
    "STD.TEMPLATE.JSON [normal]",
    "STD.TEMPLATE.JSON [boundary]",
    "STD.TEMPLATE.JSON [invalid]",
@@ -36491,6 +36602,12 @@
    "STD.TEMPLATE.TREE [normal]",
    "STD.TEMPLATE.TREE [boundary]",
    "STD.TEMPLATE.TREE [invalid]",
+   "STD.TEMPLATE2.GENERATE [normal]",
+   "STD.TEMPLATE2.GENERATE [boundary]",
+   "STD.TEMPLATE2.GENERATE [invalid]",
+   "STD.TEMPLATE2.HTML [normal]",
+   "STD.TEMPLATE2.HTML [boundary]",
+   "STD.TEMPLATE2.HTML [invalid]",
    "STD.TERMINAL.CAPABILITY [normal]",
    "STD.TERMINAL.CAPABILITY [boundary]",
    "STD.TERMINAL.CAPABILITY [invalid]",
@@ -36935,6 +37052,7 @@
    "STD.TEMPLATE.ENGINE",
    "STD.TEMPLATE.HTML",
    "STD.TEMPLATE.HTML_LIBRARY",
+   "STD.TEMPLATE.HTML_STATE",
    "STD.TEMPLATE.JSON",
    "STD.TEMPLATE.LIBRARY",
    "STD.TEMPLATE.MODEL",
@@ -36942,6 +37060,8 @@
    "STD.TEMPLATE.RENDER",
    "STD.TEMPLATE.SECTIONS",
    "STD.TEMPLATE.TREE",
+   "STD.TEMPLATE2.GENERATE",
+   "STD.TEMPLATE2.HTML",
    "STD.TERMINAL.CAPABILITY",
    "STD.TERMINAL.ERROR",
    "STD.TERMINAL.MODE",
@@ -36989,5 +37109,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "8bb1e0d1cafa4740145d80090a7386426fa6c0d7b61ca5fc3e56cf3ff33ee0c3"
+ "suite_tree_sha256": "4804b4462d6fa0f4b7f326b3622d5ec2f8df0df99077d5a174a8399b6dcb605c"
 }
