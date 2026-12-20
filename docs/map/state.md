@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## #1623 — Mustache `template` fixed for ordinary pages (2026-12-20)
+
+`std/template` HTML mode: quoted URL attributes (`href`, `src`, `action`, `formaction`, `poster`, `cite`) allow
+http, https, mailto and relative references, checked only where the scheme is not settled by static text; sections
+and partials in an unsettled scheme position are refused at compile time. `title`/`textarea` take escaped text;
+common form attributes accepted. Names search enclosing contexts (first segment only, null shadows).
+`HtmlTemplate` takes `TemplatePartials` for layouts. Render cost on a 40 KB page: develop 1.161 ms, #1623
+1.170 ms (+0.8%); first use costs ~10 ms more once per process (more engine code to load), not per template.
+
 ## 0.12.1: collection metaoperators in prefix form (2026-12-19; #1619)
 
 Owner 2026-12-19: `xs[+]` read like indexing next to `xs[0]`, `xs[..3]` and `xs[0, #]`; 0.12.1 replaces 0.12.0 with

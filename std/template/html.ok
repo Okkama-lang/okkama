@@ -1,46 +1,54 @@
 module template/html v1.0.0;
 
-// HTML templates that escape each value for where it lands.
+// The HTML entry point: templates that escape each value for where it lands.
 //
 //     let card = HtmlTemplate("<p title=\"{{.}}\">Hello, {{.}}</p>");
 //     card.string(Json("Ada & \"friends\""));   // <p title="Ada &amp; &quot;friends&quot;">…
 //
-// Values may go into text and into a whitelist of quoted ordinary attributes;
-// anywhere else, such as an event handler attribute, the template is refused
-// with InvalidHtmlTemplate before anything is written. The template's own
-// markup must be balanced; nothing is sanitized or repaired.
+// Values may go into text, title/textarea RCDATA, and approved quoted
+// attributes, including form attributes. URL attributes allow http, https,
+// mailto and relative references; unsafe URLs throw TemplateError.unsafe_url
+// at render. Values are HTML escaped without changing URL percent encoding.
+// Sections and partials in an unsettled URL scheme position are refused
+// at compile time; place them after a static /, ?, # or allowed scheme prefix.
+// Script, style, comments, event/style attributes and unquoted values are
+// refused with InvalidHtmlTemplate. Markup must be balanced.
 //
-// HtmlTemplate is template/engine's Template with TemplateEscaping.html and no
-// partials (#178): the one engine compiles, checks and renders it, and its
-// refusals come back as InvalidHtmlTemplate. Sections are checked as the
-// engine checks them; a partial is refused, as there is no library.
+// HtmlTemplate uses template/engine's Template with TemplateEscaping.html.
+// Pass TemplatePartials for layouts; Template(escaping: html) also works.
 
-import "template/engine" take Template, TemplateEscaping, TemplateLimits, TemplateError;
+import "template/engine" take Template, TemplatePartials, TemplateEscaping, TemplateLimits,
+    TemplateError;
 import "template/compile" take InvalidTemplateLimits;
-import "json" take Json;
+import "json" take Json, JsonField;
 import "io/stream" take WritingText;
+import "async/atomic" take Atomic;
 
 // An HTML template.
 object HtmlTemplate {
     has origin is string;
+    has partials is TemplatePartials;
     has maximum_input, maximum_nodes, maximum_output is int;
 
     // A template of source, within 65536 characters, 10000 nodes and 1 MiB of
-    // output.
-    HtmlTemplate(source is string) {
+    // output; optional partial sources for layouts.
+    HtmlTemplate(source is string, partials is TemplatePartials = TemplatePartials()) {
+        self.partials = partials;
         origin = source;
         maximum_input = 65536;
         maximum_nodes = 10000;
         maximum_output = 1048576;
     }
 
-    // The same within these limits.
+    // The same within these limits, with optional partial sources.
     HtmlTemplate(
         source is string,
         maximum_input is int,
         maximum_nodes is int,
-        maximum_output is int
+        maximum_output is int,
+        partials is TemplatePartials = TemplatePartials()
     ) {
+        self.partials = partials;
         confirm maximum_input >= 0 && maximum_nodes >= 0 && maximum_output >= 0
             else throw InvalidTemplateLimits.invalid;
         origin = source;
@@ -65,7 +73,7 @@ object HtmlTemplate {
         }
         catch TemplateError.partial(name) {
             throw InvalidHtmlTemplate.because(
-                "partial " + name + " needs a library: use template/engine"
+                "partial " + name + " is missing from TemplatePartials"
             );
         }
     }
@@ -80,7 +88,7 @@ object HtmlTemplate {
         }
         catch TemplateError.partial(name) {
             throw InvalidHtmlTemplate.because(
-                "partial " + name + " needs a library: use template/engine"
+                "partial " + name + " is missing from TemplatePartials"
             );
         }
     }
@@ -89,6 +97,7 @@ object HtmlTemplate {
         once let engine = Template(
             source: origin,
             escaping: TemplateEscaping.html,
+            partials: partials,
             limits: TemplateLimits(
                 characters: maximum_input,
                 tokens: maximum_nodes,
@@ -123,4 +132,67 @@ test "HTML templates refuse event attributes, raw content and unfinished markup"
     test.throws(InvalidTemplateLimits) {
         HtmlTemplate(source: "", maximum_input: -1, maximum_nodes: 0, maximum_output: 0);
     };
+}
+
+test "HTML entry point renders layouts with partials and enclosing data" {
+    let partials = TemplatePartials([
+        "layout": "<title>{{title}}</title><ul>{{#items}}{{>item}}{{/items}}</ul>",
+        "item": "<li><a href='{{url}}'>{{name}}</a></li>"
+    ]);
+    let page = HtmlTemplate(source: "{{>layout}}", partials: partials);
+    let data = Json(
+        JsonField("title", "A & B"),
+        JsonField("url", "/blog"),
+        JsonField("items", Json([Json(JsonField("name", "Ada <3"))]))
+    );
+    test.is(
+        page.string(data),
+        "<title>A &amp; B</title><ul><li><a href='/blog'>Ada &lt;3</a></li></ul>"
+    );
+    let output = TemplateHtmlWrites();
+    page.write(data, output);
+    test.is(output.string(), page.string(data));
+    test.is(
+        HtmlTemplate(
+            source: "{{>text}}",
+            maximum_input: 100,
+            maximum_nodes: 10,
+            maximum_output: 100,
+            partials: TemplatePartials(["text": "{{.}}"])
+        ).string(Json("<&")),
+        "&lt;&amp;"
+    );
+    test.throws(TemplateError) {
+        HtmlTemplate("<a href='{{.}}'>x</a>").string(Json("javascript:x"));
+    };
+    test.throws(InvalidHtmlTemplate) {
+        HtmlTemplate(
+            source: "<script>{{>text}}</script>",
+            partials: TemplatePartials(["text": "{{.}}"])
+        ).string(Json("x"));
+    };
+}
+
+hidden object TemplateHtmlWrites does WritingText {
+    has text is Atomic<string>;
+
+    TemplateHtmlWrites() {
+        text = Atomic("");
+    }
+
+    write(values is ...string) is void {
+        let listed is @string = values...;
+        for listed -> value {
+            text.replace(text.value() + value);
+        }
+    }
+
+    writeln(values is ...string) is void {
+        self.write(values...);
+        self.write("\n");
+    }
+
+    string() is string {
+        text.value();
+    }
 }
