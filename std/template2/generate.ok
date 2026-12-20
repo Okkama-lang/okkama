@@ -15,7 +15,9 @@ module template2/generate v1.0.0;
 // % template Name (parameters); declares one template; % import copies an
 // import. % layout Call(args); passes the body as the last content argument.
 // % lines and <% code %> contain Okkama; <%= value %> inserts a typed value.
-// %# and <%# … %> are comments; <%% emits <%. Wrappers use
+// %= and %== insert escaped and raw values; <%== value %> is raw in text only.
+// =%> trims surrounding whitespace; backslash continues a text line.
+// %# and <%# … %> are comments; <%% emits <% and %% emits %. Wrappers use
 // <%= Call(args) begin %> … <% end %>. Code-only lines emit no newline.
 // Identifiers beginning with template2_ are reserved for generated bindings.
 // Every control-flow brace must preserve the complete HTML context. Quoted
@@ -119,13 +121,28 @@ object GeneratedTemplate {
                             || source.slice(e.value(), e.value() + 1) == "\n";
                         e.replace(e.value() + 1);
                     }
-                    if j.value() + 1 == e.value()
-                        || source.slice(j.value() + 1, j.value() + 2) != "#" {
-                        result.replace(
-                            result.value() + [
-                                Piece.code(source.slice(j.value() + 1, e.value()), j.value() + 1)
-                            ]
-                        );
+                    let tail = source.slice(j.value() + 1, e.value());
+                    if tail.starts_with("%") {
+                        result.replace(result.value() + [Piece.literal(
+                            source.slice(i.value(), j.value()) + "%",
+                            i.value()
+                        )]);
+                        i.replace(j.value() + 2);
+                        literal.replace(i.value());
+                        next;
+                    }
+                    else {
+                        if !tail.starts_with("#") {
+                            if tail.starts_with("=") {
+                                result.replace(result.value() + [Piece.value(
+                                    tail.slice(1, tail.length()),
+                                    j.value() + 2
+                                )]);
+                            }
+                            else {
+                                result.replace(result.value() + [Piece.code(tail, j.value() + 1)]);
+                            }
+                        }
                     }
                     i.replace(if e.value() < source.length() {
                         e.value() + 1;
@@ -179,19 +196,75 @@ object GeneratedTemplate {
                 else {
                     self.end_code(start);
                 };
+                let trim = end > start && source.slice(end - 1, end) == "=";
+                let stop = if trim {
+                    end - 1;
+                }
+                else {
+                    end;
+                };
+                if trim && result.value().size() > 0 {
+                    let n = result.value().size() - 1;
+                    match result.value()[n] {
+                        case Piece.literal(text, offset) {
+                            result.replace(
+                                result.value().slice(0, n) + [
+                                    Piece.literal(text.trim_end(), offset)
+                                ]
+                            );
+                        }
+                        else {}
+                    };
+                }
                 if marker == "=" {
-                    result.replace(result.value() + [Piece.value(source.slice(start, end), start)]);
+                    result.replace(
+                        result.value() + [Piece.value(source.slice(start, stop), start)]
+                    );
                 }
                 else {
                     if marker != "#" {
                         result.replace(
-                            result.value() + [Piece.code(source.slice(start, end), start)]
+                            result.value() + [Piece.code(source.slice(start, stop), start)]
                         );
                     }
                 }
                 i.replace(end + 2);
+                if trim {
+                    loop {
+                        last if i.value() >= source.length()
+                            || source.slice(i.value(), i.value() + 1).trim() != "";
+                        i.replace(i.value() + 1);
+                    }
+                }
                 literal.replace(i.value());
                 next;
+            }
+            if source.slice(i.value(), i.value() + 1) == "\\" && i.value() + 1 < source.length() {
+                let following = source.slice(i.value() + 1, i.value() + 2);
+                let crlf = source.slice(i.value() + 1, source.length()).starts_with("\r\n");
+                if following == "\\" || following == "\n" || crlf {
+                    if literal.value() < i.value() {
+                        result.replace(
+                            result.value() + [
+                                Piece.literal(
+                                    source.slice(literal.value(), i.value()),
+                                    literal.value()
+                                )
+                            ]
+                        );
+                    }
+                    if following == "\\" {
+                        result.replace(result.value() + [Piece.literal("\\", i.value())]);
+                    }
+                    i.replace(i.value() + if crlf {
+                        3;
+                    }
+                    else {
+                        2;
+                    });
+                    literal.replace(i.value());
+                    next;
+                }
             }
             i.replace(i.value() + 1);
         }
@@ -450,6 +523,37 @@ object GeneratedTemplate {
                             || code.starts_with("import ") {
                             next;
                         }
+                        if (code.ends_with(" begin") || code == "begin")
+                            && CodeScanner(text: code).positions().contains(code.length() - 1) {
+                            if !state.value().key().starts_with("text|") {
+                                self.fail(offset, "capture requires text context");
+                            }
+                            let binding = code.slice(0, code.length() - 5).trim_end();
+                            if !binding.ends_with("=") {
+                                self.fail(offset, "capture requires an Okkama binding ending in =");
+                            }
+                            let n = wrappers.value().size();
+                            emitter.user(
+                                "",
+                                text.slice(
+                                    0,
+                                    text.length() - text.trim_start().length() + code.length() - 5
+                                ),
+                                " (() is Html {",
+                                offset
+                            );
+                            emitter.line("let template2_slot" + n.string() + " = TextBuffer();");
+                            emitter.line("{");
+                            emitter.line("let template2_slot" + n.string() +
+                                "_out = HtmlOut(destination: template2_slot" + n.string() + ");");
+                            wrappers.replace(wrappers.value() + [binding]);
+                            wrapper_offsets.replace(wrapper_offsets.value() + [offset]);
+                            wrapper_contexts.replace(
+                                wrapper_contexts.value() + [state.value().key()]
+                            );
+                            blocks.replace(blocks.value() + [-offset - 1]);
+                            next;
+                        }
                         if code == "end" {
                             if wrappers.value().size() == 0 {
                                 self.fail(offset, "end without begin");
@@ -468,15 +572,25 @@ object GeneratedTemplate {
                             wrapper_offsets.replace(wrapper_offsets.value().slice(0, n));
                             wrapper_contexts.replace(wrapper_contexts.value().slice(0, n));
                             blocks.replace(blocks.value().slice(0, blocks.value().size() - 1));
-                            emitter.user(
-                                "        " + self.output(wrappers.value().size()) + ".text(",
-                                call.slice(0, call.length() - 1),
-                                self.content_separator(call) +
-                                    "content: Html.trusted(template2_slot" + n.string() +
-                                    ".string())));",
-                                o
-                            );
-                            emitter.line("        }");
+                            if call.ends_with("=") {
+                                emitter.line(
+                                    "Html.trusted(template2_slot" + n.string() + ".string());"
+                                );
+                                emitter.line("})();");
+                            }
+                            else {
+                                emitter.user(
+                                    "        " + self.output(
+                                        wrappers.value().size()
+                                    ) + ".text(",
+                                    call.slice(0, call.length() - 1),
+                                    self.content_separator(call) +
+                                        "content: Html.trusted(template2_slot" + n.string() +
+                                        ".string())));",
+                                    o
+                                );
+                                emitter.line("        }");
+                            }
                         }
                         else {
                             if code.starts_with("case ")
@@ -519,16 +633,28 @@ object GeneratedTemplate {
                         }
                     }
                     case Piece.value(text, offset) {
-                        let value = text.trim();
-                        let o = offset + text.length() - text.trim_start().length();
-                        let quotes = state.value().quotes();
-                        if value.starts_with("=") {
-                            self.fail(
-                                offset,
-                                "raw output syntax is not supported; use Html.trusted"
-                            );
+                        let raw = text.starts_with("=");
+                        let expression = if raw {
+                            text.slice(1, text.length());
                         }
-                        if value.ends_with(" begin") {
+                        else {
+                            text;
+                        };
+                        let expression_offset = offset + if raw {
+                            1;
+                        }
+                        else {
+                            0;
+                        };
+                        let value = expression.trim();
+                        let o = expression_offset + expression.length() -
+                            expression.trim_start().length();
+                        let quotes = state.value().quotes();
+                        if raw && (quotes || !state.value().key().starts_with("text|")) {
+                            self.fail(offset, "raw output requires text context");
+                        }
+                        if value.ends_with(" begin")
+                            && CodeScanner(text: value).positions().contains(value.length() - 1) {
                             if quotes || !state.value().key().starts_with("text|") {
                                 self.fail(offset, "wrapper requires text context");
                             }
@@ -552,28 +678,33 @@ object GeneratedTemplate {
                             blocks.replace(blocks.value() + [-o - 1]);
                         }
                         else {
-                            let place = if state.value().url() {
-                                "url";
+                            let place = if raw {
+                                "raw";
                             }
                             else {
-                                if quotes {
-                                    "attribute";
+                                if state.value().url() {
+                                    "url";
                                 }
                                 else {
-                                    if state.value().key().starts_with("text|") {
-                                        "text";
+                                    if quotes {
+                                        "attribute";
                                     }
                                     else {
-                                        "rcdata";
+                                        if state.value().key().starts_with("text|") {
+                                            "text";
+                                        }
+                                        else {
+                                            "rcdata";
+                                        }
                                     }
-                                }
+                                };
                             };
                             emitter.user(
                                 "        " + self.output(wrappers.value().size()) + "." + place +
                                     "(",
-                                text,
+                                expression,
                                 ");",
-                                offset
+                                expression_offset
                             );
                         }
                     }
@@ -1145,4 +1276,41 @@ hidden object CodeRegex {
         }
         cursor.value();
     }
+}
+
+test "Mojo line forms, raw context, trimming and continuation" {
+    let pieces = GeneratedTemplate(
+        source: "% template P ();\n%= name\n%== name\n%% hello\n",
+        file: "p.tok",
+        module_name: "p"
+    ).string();
+    test.ok(pieces.contains(".text( name);"));
+    test.ok(pieces.contains(".raw( name);"));
+    test.ok(pieces.contains(".write(\"%\");"));
+    test.ok(pieces.contains(" hello\\n"));
+    let trimmed = GeneratedTemplate(
+        source: "% template P ();\na \n<%# ignored =%> \n b",
+        file: "p.tok",
+        module_name: "p"
+    ).string();
+    test.ok(trimmed.contains(".write(\"a\");"));
+    test.ok(trimmed.contains(".write(\"b\");"));
+    for [
+        "<p title='<%== x %>'></p>",
+        "<a href='<%== x %>'>x</a>",
+        "<title><%== x %></title>",
+        "<textarea><%== x %></textarea>"
+    ] -> body {
+        test.throws(GenerationError) {
+            GeneratedTemplate(source: "% template P ();\n" + body, file: "p.tok", module_name: "p")
+                .string();
+        };
+    }
+    let continued = GeneratedTemplate(
+        source: "% template P ();\na\\\nb",
+        file: "p.tok",
+        module_name: "p"
+    ).string();
+    test.ok(continued.contains(".write(\"a\");"));
+    test.ok(continued.contains(".write(\"b\");"));
 }

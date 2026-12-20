@@ -259,6 +259,16 @@ let checks = 0;
   }
   // #1624: templates embed Okkama both at the HTML root and inside attributes.
   grammar = await registry.loadGrammar('text.html.okkama-tok');
+  for (const form of ['<%= name =%>', '<%== name %>', '%= name', '%== name']) {
+    check(form, 0, 'name', 'source.okkama');
+  }
+  check('<%= name =%>after', 0, '=%>', 'punctuation.section.embedded.end.okkama-tok');
+  check('<%# ignored =%>after', 0, 'after', 'comment.block.okkama-tok', true);
+  check('%% literal', 0, '%%', 'constant.character.escape.okkama-tok');
+  check('text\\\nnext', 0, '\\', 'constant.character.escape.okkama-tok');
+  check('text\\\\\nnext', 0, '\\\\', 'constant.character.escape.okkama-tok');
+  check('% let x = begin\nbody\n% end', 0, 'begin', 'keyword.control.template.okkama-tok');
+  check('% let x = begin\nbody\n% end', 2, 'end', 'keyword.control.template.okkama-tok');
   check('% template Card (name is string);', 0, 'template', 'keyword.declaration.template.okkama-tok');
   check('% template Card (name is string);', 0, 'string', 'storage.type.primitive.okkama');
   check('% layout Main(title: name);', 0, 'layout', 'keyword.declaration.template.okkama-tok');

@@ -38,6 +38,27 @@ class Template2(unittest.TestCase):
 
     def test_compile_and_render(self):
         cases = [
+            ('<%== value %>', 'int', '42', '42'),
+            ('<%== value %>', 'Html', 'Html.trusted("<b>ok</b>")', '<b>ok</b>'),
+            ('<%== \n value\n =%>', 'string', '"🦀<&"', '🦀<&'),
+            ('<%== value %>', 'string', '"<b>raw</b>"', '<b>raw</b>'),
+            ('%= value\n%== value\n', 'string', '"<&"', '&lt;&amp;<&'),
+            ('%% <%= value %>\n', 'string', '"<&"', '% &lt;&amp;\n'),
+            ('  %% <%= value %>\r\n', 'string', '"<&"', '  % &lt;&amp;\n'),
+            ('a\\\r\nb', 'string', '"unused"', 'ab'),
+            ('%% literal\n', 'string', '"unused"', '% literal\n'),
+            ('a \\' + '\nb', 'string', '"unused"', 'a b'),
+            ('a\\\\\nb', 'string', '"unused"', 'a\\\nb'),
+            ('a\\\\\\\nb', 'string', '"unused"', 'a\\b'),
+            ('a \n <%# trimmed =%> \n b', 'string', '"unused"', 'ab'),
+            ('a \n <%= value =%> \n b', 'string', '"<&"', 'a&lt;&amp;b'),
+            ('a \n <% let x = 1; =%> \n b', 'string', '"unused"', 'ab'),
+            ('% let x = 1; // begin\n<%= value // begin\n%>', 'int', '42', '42'),
+            ('%# comment\n<%# ignored %><%= value %>', 'int', '42', '42'),
+            ('% let captured = begin\n<b><%= value %></b>\n% end\n<%= captured %>',
+             'string', '"<&"', '<b>&lt;&amp;</b>\n'),
+            ('<% let captured = begin %><b><%= value %></b><% end %><%= captured %>',
+             'string', '"<&"', '<b>&lt;&amp;</b>'),
             ('<p title="<%= value %>"><%= value %></p>', 'string', '"<&\\\""',
              '<p title="&lt;&amp;&quot;">&lt;&amp;"</p>'),
             ('<title><%= value %></title>', 'string', '"</title>"', '<title>&lt;/title&gt;</title>'),
@@ -182,7 +203,10 @@ class Template2(unittest.TestCase):
             self.assertIn('titel', result.stderr)
 
     def test_generation_positions(self):
-        for body in ['<script><%= x %></script>', '<p onclick="<%= x %>"></p>',
+        for body in ['<p title="<%== x %>"></p>', '<a href="<%== x %>">x</a>',
+                     '<title><%== x %></title>', '<textarea><%== x %></textarea>',
+                     '% let captured = begin\n<b>\n% end',
+                     '<script><%= x %></script>', '<p onclick="<%= x %>"></p>',
                      '<p title=<%= x %>></p>', '<!-- <%= x %> -->', '<style><%= x %></style>',
                      '<%= W() begin %><b><% end %>', '<% end %>', '<%= W() begin %>',
                      '% for [1] -> n {\n<b>\n% }\n</b>',
@@ -211,13 +235,14 @@ class Template2(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             result = self.generate(folder, '% import "panel" take Panel;\n% template Page ();\n'
                 '<%= Panel( /* , %> */ ) begin %>a<%= Panel() begin %>b<% end %><% end %>'
-                '<%= Panel() begin %><% if true { %>c<% } %><% end %>')
+                '<%= Panel() begin %><% if true { %>c<% } %><% end %>'
+                '\n%= Panel() begin\nd\n% end')
             self.assertEqual(result.returncode, 0, result.stderr)
             (folder / 'main.ok').write_text('module main; import "page" take Page; import "io/stdout" take Stdout; '
                 'main() is int { Page().write(Stdout()); 0; }')
             result = command(OKKAMA, 'run', folder / 'main.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(result.stdout, '<section>a<section>b</section></section><section>c</section>')
+            self.assertEqual(result.stdout, '<section>a<section>b</section></section><section>c</section>\n<section>d\n</section>')
 
     def test_blade_example(self):
         import shutil

@@ -24137,27 +24137,55 @@ Declare a Blade step with `inputs = ["views/**/*.tok"]` and
 becomes `views/card.ok`, module `views/card`. Import `Card` and call
 `Card(:post).write(destination)` or `.html()`.
 
-A `%` line (leading whitespace allowed) or `<% code %>` holds Okkama code;
-code-only lines consume their newline. `%#` and `<%# … %>` are comments;
-`<%%` emits `<%`. `<%= expression %>` inserts a value. Strings, numbers,
-bools and chars are escaped for text, RCDATA, quoted attributes or URLs.
-Complete URL values, including literal and adjacent dynamic pieces, are checked
-against the Mustache engine's scheme policy: relative, http, https and mailto.
-Event/style attributes, script/style bodies, comments, unquoted attributes and
-interpolated names are refused with `FILE:LINE:COL`. Branches and loops must
-preserve their starting HTML context, including the open element stack.
+The syntax reference is [Mojo::Template](https://docs.mojolicious.org/Mojo/Template)
+and [Mojolicious rendering](https://docs.mojolicious.org/Mojolicious/Guides/Rendering).
+Code and expressions use Okkama. The delimiters and rendering conventions are `.ep` conventions:
 
-Every generated object does `template2/html.HtmlRendering`. Templates and
-`Html` values stream raw in text only; neither is accepted in attributes or
-RCDATA. `Html.trusted(text)` explicitly admits trusted markup. There is no raw
-string interpolation syntax and unsupported value types are compile errors.
+| Tag | Line form | Meaning |
+|---|---|---|
+| `<% code %>` | `% code` | Execute code; the line form consumes its newline |
+| `<%= expression %>` | `%= expression` | Insert an escaped value |
+| `<%== expression %>` | `%== expression` | Insert raw output, in text only |
+| `<%# comment %>` | `%# comment` | Comment, without output |
+| `<%%` | `%%` | Emit literal `<%` or `%` |
+
+Percent lines may be indented. `=%>` trims whitespace before and after the tag.
+A percent line behaves as `<% line =%>` with its own indentation and newline
+removed. A trailing `\` continues a text line without emitting the newline;
+`\\` emits one literal backslash and preserves the following newline.
+
+Strings, numbers, bools and chars are escaped for text, RCDATA, quoted
+attributes or URLs. Complete URL values, including literal and adjacent dynamic
+pieces, allow relative references, http, https and mailto. Event/style
+attributes, script/style bodies, comments, unquoted attributes and interpolated
+names are refused with `FILE:LINE:COL`. Branches and loops preserve their starting
+HTML context, including the open element stack. Raw output in attributes, URLs
+or RCDATA is a generation error.
+
+Every generated object does `template2/html.HtmlRendering`. Templates and `Html`
+values stream raw in text only; neither is accepted in attributes or RCDATA.
+`Html.trusted(text)` explicitly admits trusted markup. Unsupported value types
+are compile errors, including for raw output.
 
 Imports precede `% template Name (parameters);`. An optional
-`% layout Main(title: title);` follows it before the body: the body is rendered
-as `Html` and passed as the last `content` argument. A layout declares
-`content is Html`. A partial is simply `<%= Card(:post) %>`; a wrapper is
-`<%= Panel(title: "Posts") begin %> … <% end %>`. Wrappers nest and must
-preserve text context. Layouts may themselves use layouts.
+`% layout Main(title: title);` follows it before the body. The page body is
+passed as the last `content` argument; the layout declares `content is Html`
+and inserts it with `<%= content %>`. Layout parameters are Okkama call arguments.
+Layouts may themselves use layouts. A partial is simply `<%= Card(:post) %>`.
+
+A block uses `begin` and `end`: `<%= Panel(title: "Posts") begin %> … <% end %>`
+passes captured `Html` as `content`. The line forms `%= Panel() begin` and
+`% end` work the same way. `% let fragment = begin` captures a block as `Html`
+for later `<%= fragment %>`. Blocks nest and preserve text context.
+
+Perl-specific facilities do not apply: Perl variables and package namespaces,
+`use`/`no` directives, `strict`/`warnings`, Perl escaping callbacks and the Perl
+runtime compilation/evaluation API (`namespace`, `vars`, Perl `prepend`/`append`
+and the `escape` callback). Mojo constructor options for custom tag,
+line, escape, capture and comment delimiters are not exposed: `.tok` uses the
+default syntax above. Mojolicious stash lookup, controller helpers, named
+content slots, layout lookup by name and request-driven template selection are
+application facilities; `.tok` uses typed parameters, imports and Okkama calls.
 
 Generated statements carry source-line comments. The last comment contains a
 compact v1 source map of unchanged user-code spans, documented in
