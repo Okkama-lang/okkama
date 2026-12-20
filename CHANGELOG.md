@@ -18,6 +18,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - `template2` follows Mojo::Template syntax: raw `<%== … %>` in text, line expressions, `%%`, `=%>` trimming, backslash continuation and `begin`/`end` captures; layouts receive typed `content` (#1626).
 
 - `std/template2`: typed HTML templates in `.tok` files (Mojolicious-style `%` lines and `<%= %>` tags with Okkama code), turned by a Blade `[[generate]]` step into ordinary Okkama objects, so the compiler checks every expression. Values are escaped for where they land and by type; `% layout`, wrappers (`<%= Panel(…) begin %> … <% end %>`), partials and `% import` (#1622).
+- `std/web/reply`: `HtmlReply` takes a template2 page (`HtmlReply(Template2().render("feedback/form", …))`) or `Html` as well as a string, with status and headers (#1627).
 - `std/template`: quoted URL attributes (`href`, `src`, `action`, …) accept http, https, mailto and relative references and refuse other schemes, including concealed ones; `title` and `textarea` take escaped text; common form attributes accept values. Names are also found in enclosing contexts. `HtmlTemplate` takes `TemplatePartials` for layouts (#1623).
 
 ### Tools
