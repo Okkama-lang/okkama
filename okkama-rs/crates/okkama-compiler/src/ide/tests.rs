@@ -2152,3 +2152,113 @@ main() is int { Executor().run(=> "charge", "k", 1).size(); }
         assert_eq!(forwarding_notes(program), [], "{program}");
     }
 }
+
+/// #1635 (review): targets callers could not be pointed at keep the family quiet: a hidden object, and a role's
+/// fake (test code); so does an argument narrowed from one role to another (a check at run time), a parameter
+/// handed on twice or not at all, and two verbs among three keys. Ordinary overloads that forward exactly the
+/// same way have no keys and stay quiet too.
+#[test]
+fn lint_keeps_forwarding_to_unreachable_or_checked_targets_quiet() {
+    for program in [
+        FORWARDING.replace("object Users {", "hidden object Users {"),
+        FORWARDING.replace("delete(id is int) is string", "delete(id is int, again is int) is string").replace("Users().delete(:id)", "Users().delete(id: id, again: id)"),
+        FORWARDING.replace("execute(=> \"users/delete\", id is int) is string { Users().delete(:id); }", "execute(=> \"users/delete\", id is int, spare is int) is string { Users().delete(:id); }").replace("app.execute(=> \"users/delete\", 1)", "app.execute(=> \"users/delete\", 1, 2)"),
+        FORWARDING.replace("    Reports();\n    monthly() is string { \"report\"; }", "    Reports();\n    monthly() is string { \"report\"; }\n    refund(id is int) is string { id.string(); }").replace("execute(=> \"reports/monthly\") is string { Reports().monthly(); }", "execute(=> \"reports/monthly\", id is int) is string { Reports().refund(:id); }").replace("app.execute(=> \"reports/monthly\")", "app.execute(=> \"reports/monthly\", 3)"),
+    ] {
+        assert_eq!(forwarding_notes(&program), [], "{program}");
+    }
+    let narrowed = r#"module demo;
+role Named { name() is string; }
+role Counted { name() is string; count() is int; }
+object Item does Named, Counted { Item(); name() is string { "item"; } count() is int { 1; } }
+object Users { Users(); delete(who is Named) is string { who.name(); } }
+object Payments { Payments(); refund(id is int) is string { id.string(); } }
+object Reports { Reports(); monthly() is string { "report"; } }
+object Application {
+    Application();
+    execute(=> "users/delete", who is Counted) is string { Users().delete(:who); }
+    execute(=> "payments/refund", id is int) is string { Payments().refund(:id); }
+    execute(=> "reports/monthly") is string { Reports().monthly(); }
+}
+main() is int { Application().execute(=> "users/delete", Item()).length(); }
+"#;
+    assert_eq!(forwarding_notes(narrowed), [], "{narrowed}");
+    let overloads = r#"module demo;
+object Users { Users(); delete(id is int) is string { id.string(); } }
+object Payments { Payments(); refund(code is string) is string { code; } }
+object Reports { Reports(); monthly() is string { "report"; } }
+object Application {
+    Application();
+    execute(id is int) is string { Users().delete(:id); }
+    execute(code is string) is string { Payments().refund(:code); }
+    execute() is string { Reports().monthly(); }
+}
+main() is int { let app = Application(); app.execute(1).length() + app.execute("x").length() + app.execute().length(); }
+"#;
+    assert_eq!(forwarding_notes(overloads), [], "{overloads}");
+    let keyed = overloads
+        .replace("execute(id is int)", "execute(=> 1, id is int)")
+        .replace("execute(code is string)", "execute(=> 2, code is string)")
+        .replace("execute() is string", "execute(=> 3) is string")
+        .replace("app.execute(1)", "app.execute(=> 1, 1)")
+        .replace("app.execute(\"x\")", "app.execute(=> 2, \"x\")")
+        .replace("app.execute()", "app.execute(=> 3)");
+    assert_eq!(forwarding_notes(&keyed).len(), 1, "the same family with keys: {keyed}");
+    let wrapped = narrowed.replace("who is Counted) is string", "who is Item) is string");
+    assert_eq!(forwarding_notes(&wrapped).len(), 1, "a role wrap passes the value on: {wrapped}");
+    let fake = r#"module demo;
+role Reports { monthly() is string; fake { monthly() is string { "fake"; } } }
+object Users { Users(); delete(id is int) is string { id.string(); } }
+object Payments { Payments(); refund(id is int) is string { id.string(); } }
+object Application {
+    Application();
+    execute(=> "users/delete", id is int) is string { Users().delete(:id); }
+    execute(=> "payments/refund", id is int) is string { Payments().refund(:id); }
+    execute(=> "reports/monthly") is string { Reports.fake().monthly(); }
+}
+test "runs" { test.is(Application().execute(=> "reports/monthly"), "fake"); }
+"#;
+    let source = SourceFile::new("/app/main.ok", fake).unwrap();
+    let inspection = lowering::inspect(&source, &mut Memory(HashMap::new()), true);
+    assert!(inspection.diagnostics.iter().all(|found| found.severity != Severity::Error), "{:?}", inspection.diagnostics);
+    assert!(inspection.diagnostics.iter().all(|found| found.code.as_deref() != Some("keyed-forwarding") && !found.message.contains('$')), "{:?}", inspection.diagnostics);
+}
+
+/// #1633 (review): a default value declared in an imported module and expanded at a call here declares its locals
+/// in that module: no finding of this file names them, and their offsets (past this file's end) cannot crash lint.
+#[test]
+fn lint_skips_locals_of_imported_defaults() {
+    let library = format!(
+        "module lib;\n// {}\nobject A {{ A(); f(x is int = if true {{ let Spare = 1; 2; }} else {{ 3; }}) is int {{ x; }} }}\n",
+        "x".repeat(600)
+    );
+    let text = "module app;\nimport \"lib\" take A;\nmain() is int { A().f(); }\n";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".to_string(), library)]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    let codes: Vec<_> = index.diagnostics.iter().filter_map(|found| found.code.clone()).collect();
+    assert!(!codes.iter().any(|code| code == "unused-let" || code == "snake-case"), "{:?}", index.diagnostics);
+}
+
+/// #1634 (review): compiler errors name a keyed action as declared too, not by its internal name.
+#[test]
+fn errors_name_keyed_actions_as_declared() {
+    let index = inspect("module s;\nhidden object Secret { Secret(); }\nobject A { A(); get(=> \"email\") is Secret { Secret(); } }\nmain() is int { 0; }\n");
+    let error = index.diagnostics.iter().find(|found| found.message.contains("exposes hidden type")).expect("the leak");
+    assert_eq!(error.message, "Public action \"get(=> \"email\")\" of \"A\" exposes hidden type \"Secret\"");
+}
+
+/// #1633 (review): only the whole generator mark makes a file generated.
+#[test]
+fn generated_mark_needs_generator_and_input() {
+    use crate::ide::is_generated;
+    for text in [
+        "// Generated by Do not edit.\n",
+        "// Generated by gen.ok. Do not edit.\n",
+        "// Generated by  from a.txt. Do not edit.\n",
+        "// Generated by gen.ok from . Do not edit.\n",
+        "// Generated by gen.ok from a.txt Do not edit.\n",
+    ] {
+        assert!(!is_generated(text), "{text}");
+    }
+}

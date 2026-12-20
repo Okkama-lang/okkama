@@ -799,6 +799,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             rebindable,
             variadic,
             span: name.span,
+            module: self.module,
         });
         LocalId(self.locals.len() - 1)
     }

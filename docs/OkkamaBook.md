@@ -5800,7 +5800,7 @@ what was meant:
 | `missing-docs` | a public declaration has no documentation |
 | `doc-note` | a comment documents no declaration, or a module overview is on both sides of the imports |
 | `unresolved-doc-link` | a `[Name]` link in documentation names nothing |
-| `keyed-forwarding` | every public variant of a keyed family, three or more, only hands its parameters unchanged to an action of another object, over at least three objects and three actions; a note |
+| `keyed-forwarding` | every public variant of a keyed family, three or more, only hands its parameters unchanged to an ordinary (not keyed) public action of another public object, over at least three objects and three actions; a note |
 | `accessor` | a public action without parameters only returns a field of its object (style guide 1.2); a note |
 
 A finding is a warning, except `accessor` and `keyed-forwarding`, which are

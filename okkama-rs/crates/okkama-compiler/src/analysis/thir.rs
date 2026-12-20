@@ -21,6 +21,9 @@ pub struct Local {
     /// Variadic-привязка: читается только распаковкой `name...`.
     pub variadic: bool,
     pub span: Span,
+    /// The module whose text `span` is in: a default value expanded at a call declares its locals in the
+    /// default's module, not the caller's (#1633).
+    pub module: usize,
 }
 
 /// Чьё тело.

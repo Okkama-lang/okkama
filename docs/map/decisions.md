@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Idiom lint: notes only, idiom pages from one table, generated files skipped (#1632, 2026-12-20, Claude)
+
+Heuristic idiom rules are notes (exit status 0) until held-out evidence and the owner say otherwise; their
+thresholds are sampling choices, not language rules. A rule's idiom page comes from `ide::rule_doc`, shared by
+CLI and LSP. Generated files are recognised by Blade's whole first-line mark only (no knowledge of template2)
+and get no lint finding; their errors still show. keyed-forwarding targets only ordinary public actions of
+public objects, through a field or an argument-less construction, with transparent coercions only.
+
 ## Generated-module lookup stays outside std (#1628 review, 2026-12-20)
 
 FileLoader skips generated-module lookup for std importers and candidates. Each compilation or LSP snapshot

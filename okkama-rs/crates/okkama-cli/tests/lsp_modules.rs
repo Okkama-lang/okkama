@@ -477,7 +477,7 @@ fn lsp_second_review_async_keys_and_equivalent_partial_selectors() {
     let mut client = Lsp::new();
     client.open(&main, text);
     client.settle(&main);
-    assert!(client.diagnostics(&main).unwrap().iter().any(|(_, _, message)| message.contains("hidden action `f`")));
+    assert!(client.diagnostics(&main).unwrap().iter().any(|(_, _, message)| message.contains("hidden action `f(=> 3)`")));
     assert!(client.diagnostics(&main).unwrap().iter().all(|(_, _, message)| !message.contains("$key$")));
     let mut version = 1;
     for key in ["", "2, ", "0x2, ", "TWO, "] {
