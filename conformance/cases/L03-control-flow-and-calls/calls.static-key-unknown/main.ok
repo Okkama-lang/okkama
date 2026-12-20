@@ -3,11 +3,9 @@ const HELLO = "hel" + "lo";
 object Messages {
     Messages();
     text() is string { "ordinary"; }
-    text(=> key is string) is string {
-        "hello"(name is string = "Ada") { name; }
-        "debug"(message is string) { key + message; }
-        "empty"() { ""; }
-    }
+    text(=> "hello", name is string = "Ada") is string { name; }
+    text(=> "debug" as key, message is string) is string { key + message; }
+    text(=> "empty") is string { ""; }
 }
 main() is int {
     let m = Messages();

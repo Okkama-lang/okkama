@@ -204,9 +204,10 @@ fn action_node(decl: &ActionDecl) -> Node {
         .field("params", list(&decl.params, param_node))
         .field("result", Value::node(result_node(&decl.result)))
         .field("body", Value::node(block_node(&decl.body)));
-    let node = if let Some(family) = &decl.family {
-        node.field("keyParameter", Value::node(param_node(&family.binding))).field("variants", list(&family.variants, action_node))
-    } else if let Some((_, key)) = decl.keyed.as_deref() { node.field("key", Value::node(expr_node(key))) } else { node };
+    let node = if let Some((binding, key)) = decl.keyed.as_deref() {
+        let node = node.field("key", Value::node(expr_node(key)));
+        if let Some(binding) = binding { node.field("keyBinding", name(binding)) } else { node }
+    } else { node };
     // #1586: ordinary action dumps remain unchanged.
     if let Some(field) = &decl.delegate {
         node.field("delegate", name(field))

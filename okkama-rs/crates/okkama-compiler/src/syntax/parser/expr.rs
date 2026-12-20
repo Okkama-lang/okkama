@@ -920,6 +920,9 @@ impl Parser<'_> {
         let enclosing = std::mem::replace(&mut self.case_patterns, patterns);
         let key = if self.eat(TokenKind::KeyArrow) {
             let key = self.key_expression()?;
+            if self.check(TokenKind::As) {
+                return Err(self.error_here("A key binding with as is allowed only in declarations."));
+            }
             if !self.check(TokenKind::RightParen) {
                 self.consume(TokenKind::Comma, "Expect comma after static key.")?;
             }

@@ -533,6 +533,14 @@
     "declarations": {
       "patterns": [
         {
+          "comment": "#1629: optional constant binding in a flat keyed action declaration.",
+          "match": "\\b(as)\\s+([a-z_][A-Za-z0-9_]*)(?=\\s*[,\\)])",
+          "captures": {
+            "1": { "name": "keyword.declaration.okkama" },
+            "2": { "name": "variable.parameter.key.okkama" }
+          }
+        },
+        {
           "comment": "#1586: delegation is contextual inside an action result header, including multiline signatures.",
           "begin": "(\\))\\s+(is)\\b",
           "beginCaptures": {

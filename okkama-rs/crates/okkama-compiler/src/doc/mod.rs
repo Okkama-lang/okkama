@@ -480,9 +480,12 @@ fn object_member(source: &SourceFile, lines: &CommentLines<'_>, member: &ast::Ob
             MemberDoc {
                 name: action.name.text.clone(),
                 kind: MemberKind::Action,
-                signature: if let Some(family) = &action.family {
-                    let variants = family.variants.iter().map(|variant| format!("    {}{}", source.slice(variant.keyed.as_deref().unwrap().1.span), params_text(source, &variant.params))).collect::<Vec<_>>().join("\n");
-                    format!("{}(=> {} is string) is {} {{\n{}\n}}", action.name.text, family.binding.name.text, result_text(&action.result), variants)
+                signature: if let Some((binding, key)) = action.keyed.as_deref() {
+                    let params = params_text(source, &action.params);
+                    let tail = params.trim_start_matches('(').trim_end_matches(')');
+                    format!("{}(=> {}{}{}{}) is {}", action.name.text, source.slice(key.span),
+                        binding.as_ref().map_or(String::new(), |name| format!(" as {}", name.text)),
+                        if tail.is_empty() { "" } else { ", " }, tail, result_text(&action.result))
                 } else { action_text(source, action.is_async, &action.name, &action.params, &action.result) },
                 doc,
                 span: action.span,

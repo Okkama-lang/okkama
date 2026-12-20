@@ -8,6 +8,13 @@
 
 use super::{Completion, CompletionKind, Inspection};
 
+/// End a selector at a delimiter token, including quoted commas and parentheses.
+fn selector_text(text: &str) -> &str {
+    use crate::syntax::{lexer, token::TokenKind};
+    let end = lexer::lex(text).tokens.into_iter().find(|token| matches!(token.kind, TokenKind::Comma | TokenKind::RightParen | TokenKind::Eof)).map_or(text.len(), |token| token.span.start as usize);
+    text[..end].trim()
+}
+
 /// Что дополнять в позиции.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Context {
@@ -643,8 +650,7 @@ impl Inspection {
                     return self.members_for(&receiver).into_iter().filter(|member| member.label == name)
                         .filter_map(|member| {
                             let detail = member.detail.strip_prefix("(=> ")?;
-                            let key = serde_json::Deserializer::from_str(detail).into_iter::<String>().next()?.ok()?;
-                            let quoted = serde_json::to_string(&key).ok()?;
+                            let quoted = selector_text(detail).to_string();
                             Some(Completion { label: quoted.clone(), insert: quoted, detail: member.detail,
                                 kind: CompletionKind::EnumMember, documentation: member.documentation, snippet: false })
                         }).collect();
@@ -778,21 +784,20 @@ impl Inspection {
         let offset = (offset as usize).min(bytes.len());
         let mut depth = 0usize;
         let mut commas = Vec::new();
-        let mut index = offset;
-        let open = loop {
-            if index == 0 {
-                return None;
-            }
-            index -= 1;
-            match bytes[index] {
-                b')' | b']' => depth += 1,
-                b'(' | b'[' if depth > 0 => depth -= 1,
-                b'(' => break index,
-                b'[' | b'{' | b'}' | b';' => return None,
-                b',' if depth == 0 => commas.push(index),
+        use crate::syntax::{lexer, token::TokenKind};
+        let tokens = lexer::lex(&text[..offset]).tokens;
+        let mut open = None;
+        for token in tokens.iter().rev() {
+            match token.kind {
+                TokenKind::RightParen | TokenKind::RightBracket => depth += 1,
+                TokenKind::LeftParen | TokenKind::LeftBracket if depth > 0 => depth -= 1,
+                TokenKind::LeftParen => { open = Some(token.span.start as usize); break; }
+                TokenKind::LeftBracket | TokenKind::LeftBrace | TokenKind::RightBrace | TokenKind::Semicolon => return None,
+                TokenKind::Comma if depth == 0 => commas.push(token.span.start as usize),
                 _ => {}
             }
-        };
+        }
+        let open = open?;
         let mut start = open;
         while start > 0 && is_ident(bytes[start - 1]) {
             start -= 1;
@@ -850,9 +855,15 @@ impl Inspection {
             );
         }
         if let Some(written) = text[open + 1..offset].trim_start().strip_prefix("=>") {
-            if let Some(Ok(key)) = serde_json::Deserializer::from_str(written.trim_start()).into_iter::<String>().next() {
-                let marker = format!("(=> {key:?}");
-                candidates.retain(|candidate| candidate.contains(&marker));
+            let key = selector_text(written);
+            let unchanged = map_offset(analyzed, text, (open + 1) as u32)
+                .and_then(|at| analyzed.get(at as usize..))
+                .and_then(|tail| tail.trim_start().strip_prefix("=>"))
+                .is_some_and(|tail| selector_text(tail) == key);
+            if unchanged && candidates.first().is_some_and(|candidate| candidate.contains("(=> ")) {
+                candidates.truncate(1);
+            } else if !key.is_empty() {
+                candidates.retain(|candidate| candidate.split_once("(=> ").is_some_and(|(_, tail)| selector_text(tail) == key));
             } else { candidates.truncate(1); }
         } else { candidates.retain(|candidate| !candidate.contains("(=> ")); }
         let mut wanted: Vec<&str> = before.iter().flatten().map(String::as_str).collect();
@@ -895,29 +906,26 @@ fn parameters(label: &str) -> Vec<String> {
     let Some(open) = label.find('(') else {
         return Vec::new();
     };
-    let bytes = label.as_bytes();
-    let mut depth = 0;
-    let mut current = String::new();
+    use crate::syntax::{lexer, token::TokenKind};
+    let tail = &label[open + 1..];
+    let mut depth = 0usize;
+    let mut start = 0usize;
     let mut out = Vec::new();
-    for (index, ch) in label[open + 1..].char_indices() {
-        let byte = bytes[open + 1 + index];
-        match byte {
-            b'(' | b'<' => depth += 1,
-            b')' if depth == 0 => {
-                if !current.trim().is_empty() {
-                    out.push(current.trim().to_string());
-                }
-                return out;
+    for token in lexer::lex(tail).tokens {
+        match token.kind {
+            TokenKind::LeftParen | TokenKind::Less => depth += 1,
+            TokenKind::RightParen if depth == 0 => {
+                let last = tail[start..token.span.start as usize].trim();
+                if !last.is_empty() { out.push(last.to_string()); }
+                break;
             }
-            b')' | b'>' => depth -= 1,
-            b',' if depth == 0 => {
-                out.push(current.trim().to_string());
-                current.clear();
-                continue;
+            TokenKind::RightParen | TokenKind::Greater => depth = depth.saturating_sub(1),
+            TokenKind::Comma if depth == 0 => {
+                out.push(tail[start..token.span.start as usize].trim().to_string());
+                start = token.span.end as usize;
             }
             _ => {}
         }
-        current.push(ch);
     }
     out
 }

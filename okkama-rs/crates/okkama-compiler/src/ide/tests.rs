@@ -1600,10 +1600,8 @@ fn cap_fields_have_hover_definition_and_completion() {
 #[test]
 fn keyed_action_editor_selects_only_the_requested_variant() {
     let text = r#"module app;
-object M { M(); text(=> key is string) is string {
-    "hello"(name is string) { name; }
-    "debug"(message is string) { key + message; }
-} }
+object M { M(); text(=> "hello", name is string) is string { name; }
+    text(=> "debug" as key, message is string) is string { key + message; } }
 main() is int { let m = M(); m.text(=> "hello", name: "Ada"); 0; }
 "#;
     let index = inspect(text);
@@ -1613,7 +1611,7 @@ main() is int { let m = M(); m.text(=> "hello", name: "Ada"); 0; }
     assert!(symbol.hover.contains("hello") && symbol.hover.contains("name is string"), "{}", symbol.hover);
     assert!(!symbol.hover.contains("debug"));
     let target = symbol.definition.as_ref().expect("variant definition");
-    assert_eq!(target.range.start.line, 2);
+    assert_eq!(target.range.start.line, 1);
     let offset = text.rfind("name: \"Ada\"").unwrap() as u32;
     let (signature, _, _) = index.signature(text, text, offset).expect("chosen signature");
     assert!(signature.contains("hello") && !signature.contains("message"), "{signature}");
@@ -1625,11 +1623,90 @@ main() is int { let m = M(); m.text(=> "hello", name: "Ada"); 0; }
 
 #[test]
 fn unknown_static_key_has_typo_fix_and_editable_source_stub() {
-    let text = r#"module app; object M { M(); text(=> key is string) is string { "hello"(name is string) { name; } } } main() is int { M().text(=> "helo", name: "Ada"); 0; }"#;
+    let text = r#"module app; object M { M(); text(=> "hello", name is string) is string { name; } } main() is int { M().text(=> "helo", name: "Ada"); 0; }"#;
     let index = inspect(text);
     assert!(index.diagnostics.iter().any(|diagnostic| diagnostic.fix.as_ref().is_some_and(|edit| edit.text == "\"hello\"")), "{:?}", index.diagnostics);
     let action = index.key_actions.first().expect("Add key source action");
-    assert!(action.text.contains("\"helo\"()"));
+    assert!(action.text.contains("text(=> \"helo\")"));
     assert!(action.text.contains("..."));
     assert_eq!(action.target.path, "/app/main.ok");
+}
+
+#[test]
+fn typed_keys_complete_and_select_flat_signatures() {
+    let text = r#"module app; enum Format = (plain, markdown); object M { M();
+    text(=> "x", name is string) is int { 1; }
+    character(=> 'x', count is int) is int { count; }
+    render(=> Format.plain, value is int) is int { value; }
+    render(=> Format.markdown, title is string) is int { 2; }
+    status(=> 404 as code) is int { code; }
+} main() is int { let m = M(); m.render(=> Format.markdown, title: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    for (action, key) in [("text", "\"x\""), ("character", "'x'"), ("render", "Format.markdown"), ("status", "404")] {
+        let partial = text.replace("render(=> Format.markdown, title: \"Ada\")", &format!("{action}(=> "));
+        let keys = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+        assert!(keys.iter().any(|item| item.label == key), "{keys:?}");
+    }
+    let at = text.rfind("title:").unwrap() as u32;
+    let (signature, _, _) = index.signature(text, text, at).unwrap();
+    assert!(signature.contains("Format.markdown") && signature.contains("title is string") && !signature.contains("value is int"), "{signature}");
+}
+
+#[test]
+fn const_key_signature_uses_selected_variant_and_counts_ordinary_parameters() {
+    let text = r#"module app; const MD = 404; object M { M();
+    status(=> 200, other is int) is int { other; }
+    status(=> 404, value is string) is int { 1; }
+} main() is int { M().status(=> MD, value: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let at = text.rfind("value:").unwrap() as u32;
+    let (signature, params, active) = index.signature(text, text, at).unwrap();
+    assert!(signature.contains("404") && !signature.contains("other"), "{signature}");
+    assert_eq!(params, ["=> 404", "value is string"]);
+    assert_eq!(active, 1);
+}
+
+#[test]
+fn qualified_enum_and_negative_key_navigation_cover_the_entire_key() {
+    let text = "module app; enum Format = (markdown); object M { M(); render(=> Format.markdown) is int { 1; } status(=> -1) is int { 2; } } main() is int { M().render(=> Format.markdown); M().status(=> -0x1); 0; }";
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    for (key, declared) in [("Format.markdown", "Format.markdown"), ("-0x1", "-1")] {
+        let at = text.rfind(key).unwrap() as u32;
+        let symbol = index.symbols.iter().find(|symbol| symbol.span == Span::new(at, at + key.len() as u32) && symbol.hover.contains("(=> ")).expect("complete key symbol");
+        let target = symbol.definition.as_ref().expect("variant declaration");
+        assert_eq!(target.range.start.character, text.find(declared).unwrap() as u32);
+    }
+}
+
+#[test]
+fn quoted_key_delimiters_do_not_change_signature_parameter_positions() {
+    let text = r#"module app; object M { M(); text(=> "a,(b)", title is string) is int { 1; } } main() is int { M().text(=> "a,(b)", title: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let (signature, params, active) = index.signature(text, text, text.rfind("title:").unwrap() as u32).unwrap();
+    assert!(signature.contains("a,(b)"));
+    assert_eq!(params, ["=> \"a,(b)\"", "title is string"]);
+    assert_eq!(active, 1);
+}
+
+#[test]
+fn imported_enum_key_completions_use_visible_aliases_or_consts() {
+    let library = "module lib; enum Format = (markdown); const MD = Format.markdown; object Page { Page(); render(=> MD) is int { 1; } }";
+    for (imports, call, expected) in [
+        ("import \"lib\" as l;", "l.Page().render(=> l.Format.markdown)", "l.Format.markdown"),
+        ("import \"lib\" take Page, MD;", "Page().render(=> MD)", "MD"),
+        ("import \"lib\" as l take Page, MD;", "l.Page().render(=> l.MD)", "l.MD"),
+    ] {
+        let text = format!("module app; {imports} main() is int {{ {call}; }}");
+        let file = SourceFile::new("/app/main.ok", &text).unwrap();
+        let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+        let inspection = lowering::inspect(&file, &mut loader, false);
+        assert!(inspection.analysed, "{:?}", inspection.diagnostics);
+        let partial = text.replace(&format!("=> {expected})"), "=> ");
+        let keys = inspection.complete(&text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+        assert!(keys.iter().any(|key| key.label == expected), "{keys:?}");
+    }
 }

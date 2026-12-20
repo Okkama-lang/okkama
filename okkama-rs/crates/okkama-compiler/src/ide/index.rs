@@ -266,7 +266,7 @@ impl<'r, 'a> Builder<'r, 'a> {
             .map(|decl| self.doc(info.module, decl.span))
             .unwrap_or_default();
         let names: Vec<String> = found.params.iter().map(|(name, _)| name.clone()).collect();
-        let key = found.decl.and_then(|decl| decl.keyed.as_deref()).and_then(|(_, key)| self.registry.action_key(info.module, key));
+        let key = found.decl.and_then(|decl| decl.keyed.as_deref()).and_then(|(_, key)| self.registry.action_key_in(info.module, key, self.root));
         let public_name = found.decl.map_or(found.name.as_str(), |decl| decl.name.text.as_str());
         let mut completion = completion_call(
             public_name,
@@ -281,8 +281,8 @@ impl<'r, 'a> Builder<'r, 'a> {
         );
         if let Some(key) = key {
             let tail = params.join(", ");
-            completion.detail = format!("(=> {key:?}{}{}) is {result}", if tail.is_empty() { "" } else { ", " }, tail);
-            completion.insert = format!("{public_name}(=> {key:?}{})", if names.is_empty() { String::new() } else { format!(", {}", names.iter().enumerate().map(|(i, name)| format!("{name}: ${{{}:{name}}}", i + 1)).collect::<Vec<_>>().join(", ")) });
+            completion.detail = format!("(=> {key}{}{}) is {result}", if tail.is_empty() { "" } else { ", " }, tail);
+            completion.insert = format!("{public_name}(=> {key}{})", if names.is_empty() { String::new() } else { format!(", {}", names.iter().enumerate().map(|(i, name)| format!("{name}: ${{{}:{name}}}", i + 1)).collect::<Vec<_>>().join(", ")) });
         }
         completion
     }
@@ -1096,9 +1096,12 @@ impl<'r, 'a> Builder<'r, 'a> {
             .clone();
         if self.registry.objects[object.0].methods[method].decl.is_some_and(|decl| decl.keyed.is_some()) {
             let tokens = lexer::lex(&self.text()[from as usize..to as usize]).tokens;
-            if let Some(pair) = tokens.windows(2).find(|pair| pair[0].kind == TokenKind::KeyArrow) {
-                let key_span = Span::new(from + pair[1].span.start, from + pair[1].span.end);
-                self.push_typed(key_span, hover.clone(), definition.clone(), None);
+            if let Some(arrow) = tokens.iter().position(|token| token.kind == TokenKind::KeyArrow) {
+                let key_tokens: Vec<_> = tokens[arrow + 1..].iter().take_while(|token| !matches!(token.kind, TokenKind::Comma | TokenKind::RightParen | TokenKind::Eof)).collect();
+                if let (Some(first), Some(last)) = (key_tokens.first(), key_tokens.last()) {
+                    let key_span = Span::new(from + first.span.start, from + last.span.end);
+                    self.push_typed(key_span, hover.clone(), definition.clone(), None);
+                }
             }
         }
         self.push_typed(at, hover, definition, result.as_ref());
@@ -1108,8 +1111,8 @@ impl<'r, 'a> Builder<'r, 'a> {
         let info = &self.registry.objects[object.0];
         let found = &info.methods[method];
         let mut params = self.params(&found.params, found.variadic);
-        if let Some(key) = found.decl.and_then(|decl| decl.keyed.as_deref()).and_then(|(_, key)| self.registry.action_key(info.module, key)) {
-            params.insert(0, format!("=> {key:?}"));
+        if let Some(key) = found.decl.and_then(|decl| decl.keyed.as_deref()).and_then(|(_, key)| self.registry.action_key_in(info.module, key, self.root)) {
+            params.insert(0, format!("=> {key}"));
         }
         // A successor's result is `Ty::Successor`, which prints its own `^` (#1117).
         let result = self.result_name(&found.result);

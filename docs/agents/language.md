@@ -343,35 +343,52 @@ Hello, Ada! Hello, Alan?
 
 #### Actions selected by a static key
 
-An object may declare one family per action name. The header gives one string
-key binding and one explicit result shared by all variants:
+An object family consists of all flat keyed actions with the same name,
+wherever they appear in the object. Each declaration gives its own parameters
+and explicit result. All keys in the family have one type and all results agree:
 
 ```typescript
-text(=> key is string) is string {
-    "hello"(name is string) { "Hello, " + name; }
-    "debug"(message is string) { key + ": " + message; }
-    "empty"() { ""; }
-}
+text(=> "hello", name is string) is string { "Hello, " + name; }
+text(=> "debug" as key, message is string) is string { key + ": " + message; }
+text(=> "empty") is string { ""; }
+status(=> 404 as code) is int { code; }
+status(=> 200) is int { 200; }
 ```
 
-Call it with `messages.text(=> "hello", name: "Ada")`. The receiver's static
-type, action name and string key select exactly one variant before ordinary
-argument checking. Equal parameter types and different parameter names are
-allowed across keys. Every body is checked, including unused variants, with
-ordinary access to `self`, fields and the declared result.
+Call `messages.text(=> "hello", name: "Ada")` or `messages.status(=> 0x194)`.
+The static receiver, name and canonical key select one action before ordinary
+argument checking. Parameter names and shapes do not select keys. Every body
+is checked, including unused actions, with ordinary access to fields and `self`.
 
-A key is a string literal or a string `const` reference, including an imported
-constant. Constant expressions belong in the const declaration, not at the key
-site. Duplicate values after decoding and const evaluation are errors; strings
-are compared without path normalization. Within a variant `key` is a local
-constant equal to its key and cannot clash with a parameter.
+Keys are `string`, arbitrary precision `int` (including negatives and all
+integer bases), `char`, `bool`, or qualified cases of an enum without payloads.
+A visible `const`, including an imported one, may supply any of these values.
+Expressions belong in the const initializer, never directly at a key site.
+Variables, fields, calls, conversions, other types and entire enums with any
+payload are refused. Enum identity belongs to its declaration. There is no
+coercion between `1`, `"1"`, `'1'` and `true`, and no path normalization.
+`404`, `0x194` and a const equal to 404 denote the same key; declaring them
+twice reports both positions, even when the parameter lists differ.
 
-Arguments following the key are all positional or all named; `:name`, reordered
-names and trailing defaults keep their ordinary rules and evaluation order.
-An ordinary action with the same name may coexist: `=>` selects the family,
-and a call without it selects the ordinary action. Families are available only
-on objects and are not action values. Calls compile to direct methods with no
-hidden key argument or runtime lookup.
+Only a declaration may give the optional `as name` binding. It is an immutable
+local constant of the exact key type, cannot clash with a parameter and is
+substituted in the body. Without `as` there is no implicit name. The binding
+adds no argument, arity or public API parameter.
+
+Arguments after the key remain all positional or all named. Shorthand `:name`,
+reordered names, trailing defaults and the ordinary evaluation order remain:
+receiver and explicit expressions once in source order, then omitted defaults
+in declaration order. An ordinary same-name action may coexist; the arrow
+selects the family and its absence selects the ordinary action. A missing
+arrow when only a family exists gets a fix-it hint. Families exist only on
+objects and cannot be passed as action values. Calls lower to direct methods,
+with no hidden key parameter, runtime lookup or new VM instruction.
+
+Short declarations and calls stay on one line; a split list keeps `=> key,`
+on its own line. Formatting preserves flat declaration order and comments.
+Editor completion distinguishes strings, characters and enum cases, signature
+help and navigation use the selected action, and unknown keys offer a spelling
+fix and an editable separate action stub. Documentation shows flat signatures.
 
 ### 3.4 Successors and rebinding
 
@@ -2132,7 +2149,9 @@ member      = "has" name { "," name } ( "is" type [ "=" expression ] | "=" expre
             | "cap" NAME "{" { NAME "is" type block } "}" | test ;
 constructor = Name params block | Name "(" ")" ";"
             | Name "(" ":" name { "," ":" name } ")" ( ";" | block ) ;
-action      = [ "async" ] name params "is" result ( block | "uses" name ";" ) ;
+action      = keyed_action | [ "async" ] name params "is" result ( block | "uses" name ";" ) ;
+keyed_action = [ "async" ] name "(" "=>" key [ "as" name ] [ "," group { "," group } ] ")" "is" result block ;
+key         = STRING | [ "-" ] INT | CHAR | "true" | "false" | NAME { "." NAME } ;
 result      = "void" | "^" type | type ;
 params      = "(" [ group { "," group } ] ")" ;
 group       = name { "," name } "is" type [ "=" expression ]   (* the default is the last name's *)
@@ -2165,8 +2184,10 @@ binary      = matched { operator matched } ;
 matched     = unary { ( "=~" | "!~" ) REGEX } ;             (* REGEX: m/…/ or s/…/…/ with flags, 4.1 *)
 unary       = "@" collection_op unary | ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
 postfix     = primary { "." name | "::" name | "[" selector { "," selector } "]" [ "else" fallback ] | "..."
-                      | "(" [ [ name ":" ] expression { "," [ name ":" ] expression } ] ")"
-                        [ "->" name { "," name } block ] } ;
+                      | "(" [ call_args ] ")" [ "->" name { "," name } block ] } ;
+call_args   = "=>" key [ "," arguments ] | arguments ;
+arguments   = argument { "," argument } [ "," ] ;
+argument    = ":" name | [ name ":" ] expression ;
 selector    = bound | [ bound ] ".." [ bound ] | [ bound ] "..=" bound ;
 bound       = expression ;  (* outer .. / ..= separate bounds *)
 collection_op = "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^" | "<" | "<=" | ">" | ">=" ;

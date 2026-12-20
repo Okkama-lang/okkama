@@ -532,7 +532,7 @@
     },
     {
       "id": "CALL.STATIC-KEY",
-      "title": "A static string key selects exactly one object action variant before ordinary argument checking",
+      "title": "A typed static key selects exactly one flat object action before ordinary argument checking",
       "scope": "language",
       "spec_refs": [
         "docs/OkkamaBible/chapters/en/13-actions.md#13.18"

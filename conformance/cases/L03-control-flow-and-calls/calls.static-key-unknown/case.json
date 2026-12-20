@@ -28,7 +28,7 @@
       ],
       "line": {
         "file": "main.ok",
-        "line": 14
+        "line": 12
       }
     },
     "stdout": {
@@ -42,8 +42,8 @@
     "timeout_s": 30
   },
   "provenance": {
-    "origin": "Owner-approved keyed actions v1, phase A",
-    "expected_basis": "Static receiver, family name and decoded string value select a unique variant; duplicate and missing keys are compile errors."
+    "origin": "Owner-approved keyed actions v2, phase A",
+    "expected_basis": "Static receiver, family name and canonical typed value select a unique variant; duplicate and missing keys are compile errors."
   },
   "status": "mandatory",
   "requires": {

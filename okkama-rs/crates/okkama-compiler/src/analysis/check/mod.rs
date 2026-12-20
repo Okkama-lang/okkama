@@ -14,7 +14,7 @@ mod delegation;
 
 pub use builtin::{BlockForm, BuiltinAction, BuiltinPage, builtin_names, builtin_type_page};
 mod call;
-mod keyed;
+pub(crate) mod keyed;
 mod collections;
 mod comparable;
 pub use comparable::Summaries as ComparabilitySummaries;
@@ -395,14 +395,16 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             let local = checker.declare_param(&param.name, ty.clone(), param.variadic);
             locals.push(local);
         }
-        let key_local = if let Some((binding, key)) = decl.keyed.as_deref() {
+        let key_local = if let Some((Some(binding), key)) = decl.keyed.as_deref() {
             if let Some(param) = decl.params.iter().find(|param| param.name.text == binding.text) {
                 checker.error(param.name.span, "Variant parameter conflicts with the constant key binding");
                 None
             } else {
-                let local = checker.declare_param(binding, Ty::Str, false);
-                checker.constant_locals.push(local);
-                keyed::key_value(checker.reg, checker.module, key).map(|value| (local, value, key.span))
+                checker.reg.key_values.get(&(checker.module, key.span)).cloned().map(|(ty, value)| {
+                    let local = checker.declare_param(binding, ty.clone(), false);
+                    checker.constant_locals.push(local);
+                    (local, ty, value, key.span)
+                })
             }
         } else { None };
         // #1586: delegation becomes an ordinary checked body before lowering.
@@ -419,10 +421,10 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
         } else {
             checker.body(body, &decl.name.text)
         };
-        if let Some((local, value, span)) = key_local
+        if let Some((local, ty, value, span)) = key_local
             && super::thir::local_mentions(&block, local) > 0 {
             block.stmts.insert(0, Stmt { span, kind: StmtKind::Let {
-                local, once: false, value: Checker::typed(ExprKind::Constant(super::thir::Constant::Str(value)), Ty::Str, span),
+                local, once: false, value: Checker::typed(value.expression(), ty, span),
             }});
         }
         bodies.push(checker.finish(

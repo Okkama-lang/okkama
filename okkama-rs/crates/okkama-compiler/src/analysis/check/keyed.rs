@@ -1,50 +1,147 @@
-//! Static string keys select an ordinary object method before argument checking.
+//! Typed static selectors choose a direct object method before argument checking.
+use std::collections::HashMap;
 use super::{Checker, Expected, Kind, consts};
-use crate::analysis::{registry::Registry, thir::{ConstValue, Constant, Expr}, ty::{ObjectId, Ty}};
+use crate::analysis::{registry::{Registry, TypeRef, ConstState, ConstResult}, thir::{ConstValue, Constant, Expr, ExprKind}, ty::{EnumId, ObjectId, Ty}};
 use crate::{source::Span, syntax::ast};
 
-pub(super) fn key_value(reg: &mut Registry<'_>, module: usize, key: &ast::Expr) -> Option<String> {
-    if let ast::ExprKind::Literal(ast::Literal::String(value)) = &key.kind {
-        return Some(value.value.clone());
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Key { Scalar(Constant), Enum(EnumId, usize) }
+impl Key {
+    pub(super) fn expression(&self) -> ExprKind {
+        match self { Self::Scalar(value) => ExprKind::Constant(value.clone()), Self::Enum(ty, case) => ExprKind::EnumCase { ty: *ty, case: *case } }
     }
-    if matches!(&key.kind, ast::ExprKind::Literal(_)) {
-        reg.error(key.span, "A static action key must have type string");
+    fn source(&self, reg: &Registry<'_>) -> String {
+        self.source_in(reg, reg.current_module())
+    }
+    pub(crate) fn source_in(&self, reg: &Registry<'_>, module: usize) -> String {
+        match self {
+            Self::Scalar(Constant::Str(v)) => quoted(v, '"'),
+            Self::Scalar(Constant::Char(v)) => quoted(&v.to_string(), '\''),
+            Self::Scalar(Constant::Int(v)) => v.clone(),
+            Self::Scalar(Constant::Bool(v)) => v.to_string(),
+            Self::Enum(id, case) => {
+                let info = &reg.enums[id.0];
+                let scope = &reg.modules[module];
+                if let Some(name) = scope.scope.types.iter().filter(|(_, ty)| **ty == TypeRef::Enum(*id)).map(|(name, _)| name).min() {
+                    return format!("{name}.{}", info.cases[*case]);
+                }
+                if let Some(alias) = scope.namespaces.iter().filter(|(_, namespace)| namespace.modules.contains(&info.module)
+                    && namespace.only.as_ref().is_none_or(|only| only.contains(&info.name))
+                    && !reg.modules[info.module].hidden.contains(&info.name)).map(|(alias, _)| alias).min() {
+                    return format!("{alias}.{}.{}", info.name, info.cases[*case]);
+                }
+                if let Some(name) = scope.scope.consts.iter().filter(|(_, index)| matches!(reg.const_state.get(**index), Some(ConstState::Done(Some(ConstResult { value: ConstValue::Enum(found, variant), .. }))) if found == id && variant == case)).map(|(name, _)| name).min() {
+                    return name.clone();
+                }
+                let mut const_names = Vec::new();
+                for (alias, namespace) in &scope.namespaces {
+                    for owner in &namespace.modules {
+                        for (name, index) in &reg.modules[*owner].own.consts {
+                            if namespace.only.as_ref().is_none_or(|only| only.contains(name))
+                                && !reg.modules[*owner].hidden.contains(name)
+                                && matches!(reg.const_state.get(*index), Some(ConstState::Done(Some(ConstResult { value: ConstValue::Enum(found, variant), .. }))) if found == id && variant == case) {
+                                const_names.push(format!("{alias}.{name}"));
+                            }
+                        }
+                    }
+                }
+                const_names.into_iter().min().unwrap_or_else(|| format!("{}.{}", info.name, info.cases[*case]))
+            },
+            _ => unreachable!("validated key"),
+        }
+    }
+}
+/// Source edits must use Okkama escapes, including NUL (Rust's `\0` is not one).
+fn quoted(value: &str, quote: char) -> String {
+    let mut out = String::from(quote);
+    for ch in value.chars() {
+        match ch {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\\' => out.push_str("\\\\"),
+            ch if ch == quote => { out.push('\\'); out.push(ch); }
+            ch if ch.is_control() => out.push_str(&format!("\\u{{{:x}}}", ch as u32)),
+            ch => out.push(ch),
+        }
+    }
+    out.push(quote);
+    out
+}
+#[derive(Clone, Debug)]
+pub(crate) struct Family {
+    ty: Ty,
+    result: Option<Ty>,
+    variants: HashMap<Key, (usize, Span)>,
+}
+pub(super) fn key_value(reg: &mut Registry<'_>, module: usize, key: &ast::Expr) -> Option<(Ty, Key)> {
+    fn path(expr: &ast::Expr) -> bool {
+        match &expr.kind {
+            ast::ExprKind::Name(_) => true,
+            ast::ExprKind::Get { object, .. } => path(object),
+            _ => false,
+        }
+    }
+    let allowed = match &key.kind {
+        ast::ExprKind::Literal(_) => true,
+        ast::ExprKind::Name(_) | ast::ExprKind::Get { .. } => path(key),
+        ast::ExprKind::Unary { op: ast::UnaryOp::Negate, operand, .. } => matches!(operand.kind, ast::ExprKind::Literal(ast::Literal::Int(_))),
+        _ => false,
+    };
+    // A dotted selector is resolved by the ordinary checker, but may only
+    // yield an enum case or an imported constant, never a computed field.
+    if !allowed {
+        reg.error(key.span, "A static action key requires a literal, qualified enum variant or const reference");
         return None;
     }
-    let id = match &key.kind {
-        ast::ExprKind::Name(name) => reg.find_const(module, &name.text),
-        ast::ExprKind::Get { object, name } => match &object.kind {
-            ast::ExprKind::Name(space) => reg.find_qualified_const(module, &space.text, &name.text),
-            _ => None,
-        },
+    let previous = reg.current_module();
+    reg.set_module(module);
+    let mut checker = Checker::new(reg, Kind::Const, None, None);
+    checker.module = module;
+    let expr = checker.value(key, Expected::Free);
+    let ty = Checker::ty_of(&expr).taken();
+    let value = consts::action_selector(checker.reg, &expr);
+    checker.reg.set_module(previous);
+    if ty.is_error() { return None; }
+    let result = match (value, &ty) {
+        (Some(ConstValue::Scalar(value)), ty) if matches!((&value, ty),
+            (Constant::Str(_), Ty::Str) | (Constant::Int(_), Ty::Int) |
+            (Constant::Char(_), Ty::Char) | (Constant::Bool(_), Ty::Bool)) => Some(Key::Scalar(value)),
+        (Some(ConstValue::Enum(id, case)), Ty::Enum(_)) if !checker.reg.enums[id.0].variant => Some(Key::Enum(id, case)),
         _ => None,
     };
-    if let Some(id) = id {
-        if let Some(value) = consts::evaluate(reg, id) {
-            if let ConstValue::Scalar(Constant::Str(value)) = value.value { return Some(value); }
-            reg.error(key.span, "A static action key must have type string");
-        }
+    if let Some(value) = result {
+        checker.reg.key_values.insert((module, key.span), (ty.clone(), value.clone()));
+        Some((ty, value))
     } else {
-        reg.error(key.span, "A static action key requires a string literal or string const reference");
+        checker.reg.error(key.span, "A static action key requires string, int, char, bool or a payload-free enum literal or const reference");
+        None
     }
-    None
 }
 
 pub(super) fn check_keys(reg: &mut Registry<'_>, object: ObjectId) {
+    if !reg.keyed_objects.insert(object) { return; }
     let module = reg.objects[object.0].module;
-    let declarations: Vec<_> = reg.objects[object.0].methods.iter().filter_map(|method| {
+    let declarations: Vec<_> = reg.objects[object.0].methods.iter().enumerate().filter_map(|(index, method)| {
         let decl = method.decl?;
-        let (_, key) = decl.keyed.as_deref()?;
-        Some((decl.name.text.clone(), key))
+        Some((index, decl.name.text.clone(), &decl.keyed.as_deref()?.1, method.result.clone(), decl.result.span()))
     }).collect();
-    let mut keys = std::collections::HashMap::new();
-    for (name, key) in declarations {
-        if let Some(value) = key_value(reg, module, key)
-            && let Some(first) = keys.insert((name.clone(), value.clone()), key.span) {
-                reg.error(key.span, format!("Family {name} declares duplicate key {value:?}"));
-                reg.error(first, "The key is first declared here");
+    let previous = reg.current_module(); reg.set_module(module);
+    for (index, name, key, result, result_span) in declarations {
+        let Some((ty, value)) = key_value(reg, module, key) else { continue; };
+        let family = reg.keyed_families.entry((object, name.clone())).or_insert_with(|| Family { ty: ty.clone(), result: result.clone(), variants: HashMap::new() });
+        let wrong_type = family.ty != ty;
+        let wrong_result = family.result != result;
+        let duplicate = family.variants.insert(value.clone(), (index, key.span));
+        if wrong_type { reg.error(key.span, format!("Family {name} has inconsistent key type: expected {}, got {}", reg.type_name(&reg.keyed_families[&(object, name.clone())].ty), reg.type_name(&ty))); }
+        if wrong_result { reg.error(result_span, format!("Family {name} has inconsistent result type")); }
+        if let Some((_, first)) = duplicate {
+            let source = value.source(reg);
+            reg.error(key.span, format!("Family {name} declares duplicate key {source}"));
+            reg.error(first, "The key is first declared here");
         }
     }
+    reg.set_module(previous);
 }
 
 impl Checker<'_, '_> {
@@ -63,7 +160,6 @@ impl Checker<'_, '_> {
             self.error(receiver.span, "A keyed action requires a statically known object receiver");
             return Self::poisoned(span);
         };
-        // A local or field cannot stand for a const, even when its value is known.
         let root = match &key.kind {
             ast::ExprKind::Name(name) => Some(name),
             ast::ExprKind::Get { object, .. } => match &object.kind { ast::ExprKind::Name(name) => Some(name), _ => None },
@@ -71,70 +167,84 @@ impl Checker<'_, '_> {
         };
         if let Some(key_name) = root
             && (self.local(&key_name.text).is_some() || self.own_field(&key_name.text).is_some()) {
-            self.error(key.span, "A static action key requires a string literal or string const reference");
+            self.error(key.span, "A static action key requires a literal, qualified enum variant or const reference");
             return Self::poisoned(span);
         }
-        let Some(value) = key_value(self.reg, self.module, key) else { return Self::poisoned(span); };
-        let info = &self.reg.objects[object.0];
-        let module = info.module;
-        let owner = info.name.clone();
-        let methods: Vec<_> = info.methods.iter().filter_map(|method| {
-            let decl = method.decl?;
-            if decl.name.text != name.text { return None; }
-            Some((method.name.clone(), &decl.keyed.as_deref()?.1))
-        }).collect();
-        let mut available = Vec::new();
-        for (internal, declared) in methods {
-            if let Some(candidate) = key_value(self.reg, module, declared) {
-                if candidate == value {
-                    let method = self.reg.objects[object.0].methods.iter().find(|method| method.name == internal).expect("registered variant");
-                    let parameters = method.params.iter().map(|(name, ty)| format!("{name} is {}", self.type_name(ty))).collect::<Vec<_>>().join(", ");
-                    let result = method.result.as_ref().map_or_else(|| "void".into(), |ty| self.type_name(ty));
-                    let signature = format!("{owner}.{}(=> {value:?}{}{}) is {result}", name.text, if parameters.is_empty() { "" } else { ", " }, parameters);
-                    let named = args.iter().filter(|arg| arg.name.is_some()).count();
-                    if named != 0 && named != args.len() {
-                        self.error(span, format!("A call cannot mix positional and named arguments; selected {signature}"));
-                        return Self::poisoned(span);
-                    }
-                    let selected = ast::Name { text: internal, span: name.span };
-                    let before = self.reg.errors.len();
-                    let result = self.object_method(target, object, types, &selected, args, on_self, span);
-                    for error in &mut self.reg.errors[before..] {
-                        error.message.push_str(&format!("; selected {signature}"));
-                    }
-                    return result;
-                }
-                available.push(candidate);
-            }
+        let Some((ty, value)) = key_value(self.reg, self.module, key) else { return Self::poisoned(span); };
+        check_keys(self.reg, object);
+        let owner = self.reg.objects[object.0].name.clone();
+        let module = self.reg.objects[object.0].module;
+        let Some(family) = self.reg.keyed_families.get(&(object, name.text.clone())) else {
+            self.error(name.span, format!("{owner}.{} has no keyed action family", name.text));
+            return Self::poisoned(span);
+        };
+        if family.ty != ty {
+            self.error(key.span, format!("Family {owner}.{} has incompatible key type: expected {}, got {}", name.text, self.type_name(&family.ty), self.type_name(&ty)));
+            return Self::poisoned(span);
         }
-        if let Some(family) = self.reg.objects[object.0].decl.and_then(|decl| decl.members.iter().find_map(|member| match member {
-            ast::ObjectMember::Action(action) if action.name.text == name.text && action.family.is_some() => Some(action),
-            _ => None,
-        })) {
-            let at = family.body.span.end.saturating_sub(1);
-            let text = format!("\n        {value:?}() {{\n            // Add the variant parameters and implementation.\n            ...\n        }}\n    ");
+        if let Some((index, _)) = family.variants.get(&value) {
+            let method = &self.reg.objects[object.0].methods[*index];
+            let parameters = method.params.iter().map(|(name, ty)| format!("{name} is {}", self.type_name(ty))).collect::<Vec<_>>().join(", ");
+            let result = method.result.as_ref().map_or_else(|| "void".into(), |ty| self.type_name(ty));
+            let signature = format!("{owner}.{}(=> {}{}{}) is {result}", name.text, value.source(self.reg), if parameters.is_empty() { "" } else { ", " }, parameters);
+            let named = args.iter().filter(|arg| arg.name.is_some()).count();
+            if named != 0 && named != args.len() {
+                self.error(span, format!("A call cannot mix positional and named arguments; selected {signature}"));
+                return Self::poisoned(span);
+            }
+            let selected = ast::Name { text: method.name.clone(), span: name.span };
+            let before = self.reg.errors.len();
+            let result = self.object_method(target, object, types, &selected, args, on_self, span);
+            for error in &mut self.reg.errors[before..] { error.message.push_str(&format!("; selected {signature}")); }
+            return result;
+        }
+        let mut available: Vec<_> = family.variants.keys().map(|key| key.source(self.reg)).collect(); available.sort();
+        let source = value.source(self.reg);
+        if let Some(decl) = self.reg.objects[object.0].decl {
+            let at = decl.span.end.saturating_sub(1);
+            let result = family.variants.values().next().and_then(|(index, _)| {
+                let action = self.reg.objects[object.0].methods[*index].decl?;
+                Some(self.reg.modules[module].source?.slice(action.result.span()).to_string())
+            }).unwrap_or_else(|| family.result.as_ref().map_or_else(|| "void".into(), |ty| self.reg.type_name_in(module, ty)));
+            let source = value.source_in(self.reg, module);
+            let text = format!("\n    {}(=> {source}) is {result} {{\n        // Add parameters and implementation.\n        ...\n    }}\n", name.text);
             self.reg.key_actions.push((self.module, key.span, module, Span::new(at, at), text));
         }
-        let hint = available.iter().min_by_key(|candidate| distance(candidate, &value))
-            .filter(|candidate| distance(candidate, &value) <= 2)
-            .map_or(String::new(), |candidate| format!(". Did you mean {candidate:?}?"));
-        let message = format!("{owner}.{} has no key {value:?}{hint}", name.text);
-        if let Some(candidate) = available.iter().min_by_key(|candidate| distance(candidate, &value)).filter(|candidate| distance(candidate, &value) <= 2) {
-            self.reg.error_fixed(key.span, message, key.span, format!("{candidate:?}"));
-        } else { self.error(key.span, message); }
+        let candidate = available.iter().min_by_key(|candidate| distance(candidate, &source)).filter(|candidate| distance(candidate, &source) <= 2);
+        let hint = candidate.map_or(String::new(), |candidate| format!(". Did you mean {candidate}?"));
+        let message = format!("{owner}.{} has no key {source}{hint}", name.text);
+        if let Some(candidate) = candidate { self.reg.error_fixed(key.span, message, key.span, candidate.clone()); }
+        else { self.error(key.span, message); }
         Self::poisoned(span)
     }
 }
-
 fn distance(a: &str, b: &str) -> usize {
     let mut row: Vec<_> = (0..=b.chars().count()).collect();
     for (i, x) in a.chars().enumerate() {
         let mut diagonal = row[0]; row[0] = i + 1;
         for (j, y) in b.chars().enumerate() {
-            let previous = row[j + 1];
-            row[j + 1] = (diagonal + usize::from(x != y)).min(row[j] + 1).min(previous + 1);
-            diagonal = previous;
+            let previous = row[j + 1]; row[j + 1] = (diagonal + usize::from(x != y)).min(row[j] + 1).min(previous + 1); diagonal = previous;
         }
     }
     *row.last().unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quoted;
+    use crate::syntax::{lexer, token::TokenValue};
+
+    #[test]
+    fn key_source_edits_round_trip_controls_quotes_and_unicode() {
+        for ch in ['\0', '\u{8}', '\n', '\r', '\t', '\\', '\'', '"', 'Ж'] {
+            let source = quoted(&ch.to_string(), '\'');
+            let lexed = lexer::lex(&source);
+            assert!(lexed.diagnostics.is_empty(), "{source}: {:?}", lexed.diagnostics);
+            assert_eq!(lexed.tokens[0].value, Some(TokenValue::Char(ch)));
+            let source = quoted(&ch.to_string(), '"');
+            let lexed = lexer::lex(&source);
+            assert!(lexed.diagnostics.is_empty(), "{source}: {:?}", lexed.diagnostics);
+            assert!(matches!(&lexed.tokens[0].value, Some(TokenValue::Str(value)) if value.value == ch.to_string()));
+        }
+    }
 }

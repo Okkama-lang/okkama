@@ -1619,11 +1619,19 @@
      "cases": [
       "L03.calls.static-key",
       "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
       "L03.calls.static-key-unknown.control"
      ],
      "mandatory_cases": [
       "L03.calls.static-key",
       "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
       "L03.calls.static-key-unknown.control"
      ],
      "requirement": "required"
@@ -1632,13 +1640,21 @@
      "cases": [
       "L03.calls.static-key",
       "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
       "L03.calls.static-key-order",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
       "L03.calls.static-key-unknown.control"
      ],
      "mandatory_cases": [
       "L03.calls.static-key",
       "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
       "L03.calls.static-key-order",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
       "L03.calls.static-key-unknown.control"
      ],
      "requirement": "required"
@@ -1646,10 +1662,16 @@
     "invalid": {
      "cases": [
       "L03.calls.static-key-duplicate",
+      "L03.calls.static-key-enum-identity",
+      "L03.calls.static-key-int-duplicate",
+      "L03.calls.static-key-payload-enum",
       "L03.calls.static-key-unknown"
      ],
      "mandatory_cases": [
       "L03.calls.static-key-duplicate",
+      "L03.calls.static-key-enum-identity",
+      "L03.calls.static-key-int-duplicate",
+      "L03.calls.static-key-payload-enum",
       "L03.calls.static-key-unknown"
      ],
      "requirement": "required"
@@ -1658,11 +1680,19 @@
      "cases": [
       "L03.calls.static-key",
       "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
       "L03.calls.static-key-unknown.control"
      ],
      "mandatory_cases": [
       "L03.calls.static-key",
       "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
       "L03.calls.static-key-unknown.control"
      ],
      "requirement": "required"
@@ -1676,7 +1706,7 @@
     "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
    ],
    "status": "mandatory",
-   "title": "A static string key selects exactly one object action variant before ordinary argument checking"
+   "title": "A typed static key selects exactly one flat object action before ordinary argument checking"
   },
   {
    "aspects": {
@@ -37174,5 +37204,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "71d53da309e49019c03c02cafe282d9360e522987b8e8c4afeb686629c1ee0ea"
+ "suite_tree_sha256": "4b5be4ee32f831b6d687c89bc4965ead9f259b12981d4dfc11eb466e14f3cd9e"
 }

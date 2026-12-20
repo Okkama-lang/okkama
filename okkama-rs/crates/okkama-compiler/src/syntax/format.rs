@@ -945,37 +945,20 @@ impl<'s> Printer<'s> {
             self.word("async ");
         }
         self.word(&action.name.text);
-        if let Some(family) = &action.family {
-            self.word("(=> ");
-            self.word(&family.binding.name.text);
-            self.word(" is ");
-            self.ty(&family.binding.ty);
-            self.word(")");
-        } else {
-            self.params(&action.params, action.body.span.start);
-        }
+        if let Some((binding, key)) = action.keyed.as_deref() {
+            let selector_span = binding.as_ref().map_or(key.span, |name| key.span.to(name.span));
+            let items: Vec<Option<Param>> = std::iter::once(None).chain(action.params.iter().cloned().map(Some)).collect();
+            self.list("(", ")", &items, action.body.span.start, |p, item| {
+                if let Some(param) = item { p.param(param); } else {
+                    p.word("=> "); p.header_comments(key.span.start); p.expr(key);
+                    if let Some(binding) = binding { p.word(" as "); p.header_comments(binding.span.start); p.word(&binding.text); }
+                }
+            }, |item| item.as_ref().map_or(selector_span, |param| param.span));
+        } else { self.params(&action.params, action.body.span.start); }
         self.header_comments(action.result.span().start);
         self.result(&action.result);
         self.header_comments(action.body.span.start);
         self.word(" ");
-        if let Some(family) = &action.family {
-            self.word("{");
-            self.indent += 1;
-            for (index, variant) in family.variants.iter().enumerate() {
-                self.line(variant.span, index == 0, index > 0, |p| {
-                    p.expr(&variant.keyed.as_deref().unwrap().1);
-                    p.params(&variant.params, variant.body.span.start);
-                    p.header_comments(variant.body.span.start);
-                    p.word(" ");
-                    p.header_block(&variant.body);
-                });
-            }
-            self.leading_comments(action.body.span.end.saturating_sub(1), family.variants.is_empty());
-            self.newline();
-            self.indent -= 1;
-            self.word("}");
-            return;
-        }
         // #1586: preserve the source declaration rather than its checked body.
         if let Some(field) = &action.delegate {
             self.word("uses ");
@@ -1039,24 +1022,26 @@ impl<'s> Printer<'s> {
             ")",
             params,
             close,
-            |p, param| {
-                p.word(&param.name.text);
+            |p, param| p.param(param),
+            |param| param.span,
+        );
+    }
+
+    fn param(&mut self, param: &Param) {
+                self.word(&param.name.text);
                 // `a, b is T` keeps its single type (#232).
                 if param.shares_type {
                     return;
                 }
-                p.word(" is ");
+                self.word(" is ");
                 if param.variadic {
-                    p.word("...");
+                    self.word("...");
                 }
-                p.ty(&param.ty);
+                self.ty(&param.ty);
                 if let Some(default) = &param.default {
-                    p.word(" = ");
-                    p.expr(default);
+                    self.word(" = ");
+                    self.expr(default);
                 }
-            },
-            |param| param.span,
-        );
     }
 
     fn result(&mut self, result: &ResultSpec) {

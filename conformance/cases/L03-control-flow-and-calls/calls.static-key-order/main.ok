@@ -7,10 +7,8 @@ object Trace {
 }
 object Target {
     Target();
-    text(=> key is string) is string {
-        "pair"(first is string, second is string, third is string = Trace().step("default;")) {
+    text(=> "pair", first is string, second is string, third is string = Trace().step("default;")) is string {
             first + second + third;
-        }
     }
 }
 main() is int {

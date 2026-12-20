@@ -8,10 +8,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Language
 
-- Object action families select a typed variant with a static string key:
-  `messages.text(=> "hello", name: "Ada")`. Keys are literals or string consts;
-  each variant has its own parameters and shares the explicit family result.
-  Ordinary argument rules and overload identity are unchanged.
+- Flat keyed object actions: `text(=> "hello", name is string) is string { ... }`.
+  A family has one key type (`string`, `int`, `char`, `bool` or payload-free enum)
+  and one result type. Visible consts select the same canonical values as literals;
+  optional declaration-only `as name` binds a local constant. Calls select one
+  direct method before ordinary argument checking, without a hidden key argument.
+  Formatting, documentation and editor tools show flat signatures (#1629).
 
 ### Added
 

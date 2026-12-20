@@ -234,4 +234,10 @@ my $key_arrow = $repository->{operators}{patterns};
 ok((scalar grep { ($_->{match} // '') eq '=>|->' } @$key_arrow),
     'static key arrow is highlighted as one operator');
 
+for my $declaration ('status(=> 404 as code) is int { code; }',
+    q{apply(=> '+' as sign, a, b is int) is int { a + b; }},
+    'render(=> Format.markdown as format, text is string) is string { text; }') {
+    ok(section_matches('declarations', $declaration), "flat keyed declaration binding: $declaration");
+}
+
 done_testing;

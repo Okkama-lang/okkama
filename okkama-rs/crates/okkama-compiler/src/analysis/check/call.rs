@@ -1714,7 +1714,7 @@ impl Checker<'_, '_> {
         let shapes = self.method_shapes(object, &type_args, &name.text);
         if shapes.is_empty() {
             if self.reg.objects[object.0].decl.is_some_and(|decl| decl.members.iter().any(|member| matches!(member,
-                ast::ObjectMember::Action(action) if action.family.is_some() && action.name.text == name.text))) {
+                ast::ObjectMember::Action(action) if action.keyed.is_some() && action.name.text == name.text))) {
                 let message = format!("Family {}.{} requires a static key: add `=>` before the key", object_name, name.text);
                 let insertion = self.reg.modules[self.module].source.and_then(|source| source.text().get(name.span.end as usize..span.end as usize))
                     .and_then(|tail| tail.find('(')).map(|offset| name.span.end + offset as u32 + 1);
@@ -1736,7 +1736,7 @@ impl Checker<'_, '_> {
             .and_then(|decl| decl.keyed.as_deref().map(|(_, key)| (decl.name.text.clone(), key)));
         let display_name = display.and_then(|(family, key)| {
             let module = self.reg.objects[object.0].module;
-            super::keyed::key_value(self.reg, module, key).map(|key| format!("{family}(=> {key:?})"))
+            self.reg.action_key(module, key).map(|key| format!("{family}(=> {key})"))
         });
         let name = &ast::Name { text: display_name.unwrap_or_else(|| name.text.clone()), span: name.span };
         let hint = self.unique_shape(&shapes, args);

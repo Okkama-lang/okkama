@@ -196,15 +196,7 @@ fn action_outline(action: &ast::ActionDecl, lines: &LineIndex<'_>) -> OutlineIte
         detail,
         OutlineKind::Action,
         action.span,
-        action.family.as_ref().map_or_else(Vec::new, |family| family.variants.iter().map(|variant| {
-            let key = &variant.keyed.as_deref().unwrap().1;
-            let name = ast::Name { text: match &key.kind {
-                ast::ExprKind::Literal(ast::Literal::String(value)) => format!("{:?}", value.value),
-                ast::ExprKind::Name(name) => name.text.clone(),
-                _ => "key".into(),
-            }, span: key.span };
-            item(lines, &name, signature_text(&variant.params, &variant.result), OutlineKind::Action, variant.span, Vec::new())
-        }).collect()),
+        Vec::new(),
     )
 }
 

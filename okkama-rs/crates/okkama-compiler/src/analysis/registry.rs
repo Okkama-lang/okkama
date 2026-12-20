@@ -386,6 +386,9 @@ pub struct Registry<'a> {
     /// Every use of a module constant in a body: module, span, constant (#1006).
     /// THIR folds the value in, so the IDE finds the declaration here.
     pub const_uses: Vec<(usize, Span, usize)>,
+    pub(crate) keyed_families: HashMap<(ObjectId, String), super::check::keyed::Family>,
+    pub keyed_objects: HashSet<ObjectId>,
+    pub(crate) key_values: HashMap<(usize, Span), (Ty, super::check::keyed::Key)>,
     pub key_actions: Vec<(usize, Span, usize, Span, String)>,
     /// По одному на `consts`, заполняется при проверке тел.
     pub const_state: Vec<ConstState>,
@@ -504,6 +507,9 @@ impl<'a> Registry<'a> {
             natives: Vec::new(),
             consts: Vec::new(),
             const_uses: Vec::new(),
+            keyed_families: HashMap::new(),
+            keyed_objects: HashSet::new(),
+            key_values: HashMap::new(),
             key_actions: Vec::new(),
             const_state: Vec::new(),
             params: Vec::new(),
@@ -1697,19 +1703,11 @@ impl<'a> Registry<'a> {
     /// `NAME`: константа модуля или взятая импортом (#153).
     /// Evaluated source key for editor and documentation consumers after analysis.
     pub fn action_key(&self, module: usize, key: &ast::Expr) -> Option<String> {
-        if let ast::ExprKind::Literal(ast::Literal::String(value)) = &key.kind { return Some(value.value.clone()); }
-        let id = match &key.kind {
-            ast::ExprKind::Name(name) => self.find_const(module, &name.text),
-            ast::ExprKind::Get { object, name } => match &object.kind {
-                ast::ExprKind::Name(space) => self.find_qualified_const(module, &space.text, &name.text),
-                _ => None,
-            },
-            _ => None,
-        }?;
-        match self.const_state.get(id)? {
-            ConstState::Done(Some(ConstResult { value: super::thir::ConstValue::Scalar(super::thir::Constant::Str(value)), .. })) => Some(value.clone()),
-            _ => None,
-        }
+        self.action_key_in(module, key, module)
+    }
+
+    pub(crate) fn action_key_in(&self, module: usize, key: &ast::Expr, context: usize) -> Option<String> {
+        self.key_values.get(&(module, key.span)).map(|(_, value)| value.source_in(self, context))
     }
 
     pub fn find_const(&self, module: usize, name: &str) -> Option<usize> {
@@ -2825,7 +2823,6 @@ impl<'a> Registry<'a> {
         let mut ctor_decls = Vec::new();
         let mut actions: Vec<&'a ast::ActionDecl> = Vec::new();
         let mut destroy = None;
-        let mut families = HashSet::new();
         for member in &decl.members {
             match member {
                 ast::ObjectMember::Has(has) => {
@@ -2870,21 +2867,10 @@ impl<'a> Registry<'a> {
                 }
                 ast::ObjectMember::Constructor(ctor) => ctor_decls.push(ctor),
                 ast::ObjectMember::Action(action) => {
-                    if let Some(family) = &action.family {
-                        if decl.name.text.ends_with("$fake") {
-                            self.error(action.name.span, "Keyed actions are allowed only on objects");
-                        }
-                        if !families.insert(action.name.text.clone()) {
-                            self.error(action.name.span, "An object may declare only one family with this name");
-                        }
-                        let ty = self.resolve(&family.binding.ty, &scope);
-                        if ty != Ty::Str || family.binding.variadic || family.binding.default.is_some() {
-                            self.error(family.binding.span, "A family requires one string key parameter without a default");
-                        }
-                        actions.extend(family.variants.iter());
-                    } else {
-                        actions.push(action);
+                    if action.keyed.is_some() && decl.name.text.ends_with("$fake") {
+                        self.error(action.name.span, "Keyed actions are allowed only on objects");
                     }
+                    actions.push(action);
                 },
                 ast::ObjectMember::Destroy(block) => {
                     if destroy.is_some() {
