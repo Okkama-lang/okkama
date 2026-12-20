@@ -10,18 +10,18 @@ object Main does HtmlRendering { // views/layouts/main.tok:1
         self.title = title;
         self.content = content;
     }
-    write(destination is WritingText) is void {
-        let out = HtmlOut(destination: destination);
-        destination.write("<!DOCTYPE html><html><head><title>"); // views/layouts/main.tok:2
-        out.rcdata( title ); // views/layouts/main.tok:2
-        destination.write("</title></head><body>"); // views/layouts/main.tok:2
-        out.text( content ); // views/layouts/main.tok:2
-        destination.write("</body></html>\n"); // views/layouts/main.tok:2
+    write(template2_destination is WritingText) is void {
+        let template2_out = HtmlOut(destination: template2_destination);
+        template2_destination.write("<!DOCTYPE html><html><head><title>"); // views/layouts/main.tok:2
+        template2_out.rcdata( title ); // views/layouts/main.tok:2
+        template2_destination.write("</title></head><body>"); // views/layouts/main.tok:2
+        template2_out.text( content ); // views/layouts/main.tok:2
+        template2_destination.write("</body></html>\n"); // views/layouts/main.tok:2
     }
     html() is Html {
-        let buffer = TextBuffer();
-        self.write(buffer);
-        Html.trusted(buffer.string());
+        let template2_buffer = TextBuffer();
+        self.write(template2_buffer);
+        Html.trusted(template2_buffer.string());
     }
 }
-// okkama-source-map v1 "views/layouts/main.tok" 6:8:4:1:12 9:10:32:1:18 16:20:7:2:38 18:18:9:2:71
+// okkama-source-map v1 "views/layouts/main.tok" 6:8:4:1:12 9:10:32:1:18 16:30:7:2:38 18:28:9:2:71

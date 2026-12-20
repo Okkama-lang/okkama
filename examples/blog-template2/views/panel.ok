@@ -10,18 +10,18 @@ object Panel does HtmlRendering { // views/panel.tok:1
         self.title = title;
         self.content = content;
     }
-    write(destination is WritingText) is void {
-        let out = HtmlOut(destination: destination);
-        destination.write("<section><h2>"); // views/panel.tok:2
-        out.text( title ); // views/panel.tok:2
-        destination.write("</h2>"); // views/panel.tok:2
-        out.text( content ); // views/panel.tok:2
-        destination.write("</section>\n"); // views/panel.tok:2
+    write(template2_destination is WritingText) is void {
+        let template2_out = HtmlOut(destination: template2_destination);
+        template2_destination.write("<section><h2>"); // views/panel.tok:2
+        template2_out.text( title ); // views/panel.tok:2
+        template2_destination.write("</h2>"); // views/panel.tok:2
+        template2_out.text( content ); // views/panel.tok:2
+        template2_destination.write("</section>\n"); // views/panel.tok:2
     }
     html() is Html {
-        let buffer = TextBuffer();
-        self.write(buffer);
-        Html.trusted(buffer.string());
+        let template2_buffer = TextBuffer();
+        self.write(template2_buffer);
+        Html.trusted(template2_buffer.string());
     }
 }
-// okkama-source-map v1 "views/panel.tok" 6:8:5:1:12 9:11:32:1:19 16:18:7:2:17 18:18:9:2:34
+// okkama-source-map v1 "views/panel.tok" 6:8:5:1:12 9:11:32:1:19 16:28:7:2:17 18:28:9:2:34

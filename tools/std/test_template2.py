@@ -65,6 +65,91 @@ class Template2(unittest.TestCase):
                     g, c, n, line, col = map(int, span.split(':'))
                     self.assertEqual(lines[g-1][c-1:c-1+n], source.splitlines()[line-1][col-1:col-1+n])
 
+    def assert_source_map(self, generated, source):
+        lines = generated.splitlines()
+        mapping = lines[-1].split(' v1 ', 1)[1]
+        _, end = json.JSONDecoder().raw_decode(mapping)
+        for span in mapping[end:].split():
+            g, c, n, line, col = map(int, span.split(':'))
+            self.assertEqual(lines[g-1][c-1:c-1+n], source.splitlines()[line-1][col-1:col-1+n])
+
+    def test_review_compile_regressions(self):
+        cases = [
+            ('% import "strings/buffer" take TextBuffer;\n% template Page ();\n'
+             '% let destination = TextBuffer();\n% let out = "middle";\nbefore<%= out %>after',
+             'Page()', 'beforemiddleafter'),
+            ('% template Page (out, destination is string);\n<%= out %><%= destination %>',
+             'Page(out: "a", destination: "b")', 'ab'),
+            ('% template Page (a is bool = 1 < 2, b is string = "ok");\n<%= a %><%= b %>',
+             'Page()', 'trueok'),
+            ('% template Page (a is bool = 2 > 1, b is string = "ok");\n<%= a %><%= b %>',
+             'Page()', 'trueok'),
+            ('% template Page (a is string = ```a,b%>"```, b is string = "ok" /* , { %> */);\n'
+             '% let s = "x"; /* { */\n% let c = \'{\';\n<%= a %><%= b %><%= s %>',
+             'Page()', 'a,b%&gt;"okx'),
+            ('% template Page ();\n<%= ```%>``` %><%= ```"``` %><%= "ok" /* %> { , */ %>',
+             'Page()', '%&gt;"ok'),
+            ('% template   Page (a is string);\n<%= a %>', 'Page(a: "ok")', 'ok'),
+            ('% template Page ();\n<a href="<%= "https://x" %>">x</a>',
+             'Page()', '<a href="https://x">x</a>'),
+            ('% template Page ();\n% if true {\n    % if true {\nyes\n% }\n% }',
+             'Page()', 'yes\n'),
+            ('% template Page ();\n<%= ```a\n  b\n c``` %>', 'Page()', 'a\n  b\n c'),
+        ]
+        for source, call, expected in cases:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                result = self.generate(folder, source)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                generated = (folder / 'page.ok').read_text()
+                self.assert_source_map(generated, source)
+                self.assertNotIn('.url_literal("", "")', generated)
+                (folder / 'main.ok').write_text('module main; import "page" take Page; '
+                    'import "io/stdout" take Stdout; '
+                    f'main() is int {{ {call}.write(Stdout()); 0; }}')
+                result = command(OKKAMA, 'run', folder / 'main.ok')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+                if 'if true' in source:
+                    self.assertRegex(generated, r'\n        if true \{.*\n            if true \{.*\n                template2_destination.write')
+
+    def test_review_positioned_refusals(self):
+        cases = [
+            ('% template Page ();\n<p>hello</p>\n% import "io/stdout" take Stdout;',
+             '3:2: imports must precede template'),
+            ('% template Page ();\n% layout ;\n% layout ;\nhello', '2:10: layout requires a call'),
+            ('% template Page ();\n% layout ', '2:2: layout requires a call'),
+            ('% template Page ();\n% layout Panel();\n% layout Panel();',
+             '3:2: layout must follow template'),
+            ('% template Page (template2_slot0 is string);',
+             '1:18: identifier prefix template2_ is reserved'),
+            ('% template Page ();\n% let template2_out = "bad";',
+             '2:7: identifier prefix template2_ is reserved'),
+            ('% template Page ();\n% if true {\n<%= Panel() begin %>\n% }\n% if false {\n<% end %>\n% }',
+             '4:3: user brace cannot close wrapper'),
+            ('% template Page ();\n<%= Panel() begin %>\n% if true {\n<% end %>\n% }',
+             '4:3: wrapper changes HTML or code context'),
+        ]
+        for source, error in cases:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
+                result = self.generate(Path(temp), source)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('page.tok:' + error, result.stderr)
+
+    def test_layout_whitespace_source_map(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'panel.tok').write_text('% template Panel (content is Html);\n<%= content %>')
+            result = command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--',
+                             folder, 'panel.tok', 'panel.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            source = '% import "panel" take Panel;\n% template   Page ();\n% layout   Panel();\nhello'
+            result = self.generate(folder, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assert_source_map((folder / 'page.ok').read_text(), source)
+            result = command(OKKAMA, 'check', folder / 'page.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_compiler_refuses_unsupported_types_and_typo(self):
         for typ, expression in [('string', 'value::typo'), ('@int', 'value'),
                                 ('Html', 'value'), ('HtmlRendering', 'value')]:
@@ -117,7 +202,8 @@ class Template2(unittest.TestCase):
             result = command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--', folder, 'panel.tok', 'panel.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
             result = self.generate(folder, '% import "panel" take Panel;\n% template Page ();\n'
-                '<%= Panel() begin %>a<%= Panel() begin %>b<% end %><% end %><%= Panel() begin %>c<% end %>')
+                '<%= Panel( /* , %> */ ) begin %>a<%= Panel() begin %>b<% end %><% end %>'
+                '<%= Panel() begin %><% if true { %>c<% } %><% end %>')
             self.assertEqual(result.returncode, 0, result.stderr)
             (folder / 'main.ok').write_text('module main; import "page" take Page; import "io/stdout" take Stdout; '
                 'main() is int { Page().write(Stdout()); 0; }')
