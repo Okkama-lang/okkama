@@ -381,6 +381,7 @@ hidden object TemplateHtmlPlan {
 hidden object TemplateHtmlResult {
     has reversed is List<TemplateStep>;
     has prefix is string = "";
+    has analysis is TemplateUrlAnalysis = TemplateUrlAnalysis();
     has settled, dynamic is bool = false;
     has state is HtmlTemplateState;
     has done is %string:@TemplateStep;
@@ -398,8 +399,10 @@ hidden object TemplateHtmlResult {
         done is %string:@TemplateStep,
         prefix is string = "",
         settled is bool = false,
-        dynamic is bool = false
+        dynamic is bool = false,
+        analysis is TemplateUrlAnalysis = TemplateUrlAnalysis()
     ) {
+        self.analysis = analysis;
         self.prefix = prefix;
         self.settled = settled;
         self.dynamic = dynamic;
@@ -438,8 +441,13 @@ hidden object TemplateHtmlResult {
             done: done,
             prefix: prefix,
             settled: settled,
-            dynamic: dynamic
+            dynamic: dynamic,
+            analysis: analysis
         );
+    }
+
+    analysis() is TemplateUrlAnalysis {
+        analysis;
     }
 
     prefix() is string {
@@ -455,14 +463,20 @@ hidden object TemplateHtmlResult {
     }
 
     // Carry the URL analysis to the next step, without runtime lexer state.
-    url(prefix is string, settled is bool, dynamic is bool) is TemplateHtmlResult {
+    url(
+        prefix is string,
+        settled is bool,
+        dynamic is bool,
+        analysis is TemplateUrlAnalysis = TemplateUrlAnalysis()
+    ) is TemplateHtmlResult {
         TemplateHtmlResult(
             reversed: reversed,
             state: state,
             done: done,
             prefix: prefix,
             settled: settled,
-            dynamic: dynamic
+            dynamic: dynamic,
+            analysis: analysis
         );
     }
 }
@@ -509,7 +523,8 @@ hidden object TemplateHtmlPass {
                     ).url(
                         result.prefix(),
                         result.settled(),
-                        result.dynamic() || (here.url() && !result.settled())
+                        result.dynamic() || (here.url() && !result.settled()),
+                        result.analysis()
                     );
                 }
                 case TemplateTreeKind.partial {
@@ -588,6 +603,41 @@ hidden object TemplateHtmlPass {
     }
 }
 
+// Incremental literal scheme analysis. Entity uncertainty and controls prevent
+// settlement; the runtime checks the assembled prefix instead. A delimiter
+// freezes the scheme buffer, which never exceeds seven characters.
+hidden object TemplateUrlAnalysis {
+    has scheme is string = "";
+    has delimiter, control, entity, relative is bool = false;
+
+    TemplateUrlAnalysis();
+
+    following(char is string) is ^TemplateUrlAnalysis {
+        if char == "&" {
+            ^entity = true;
+        }
+        if char.characters()[0].code() < 32 || char.characters()[0].code() == 127 {
+            ^control = true;
+        }
+        if !delimiter {
+            if ["/", "?", "#", ":"].contains(char) {
+                ^delimiter = true;
+                ^relative = char != ":";
+            }
+            else if scheme.length() < 7 {
+                ^scheme = scheme + HtmlTemplateCharacter(char).lower();
+            }
+        }
+    }
+
+    settled(dynamic is bool) is bool {
+        delimiter
+            && !control
+            && !entity
+            && (relative || (!dynamic && ["http", "https", "mailto"].contains(scheme)));
+    }
+}
+
 // Compile literal boundaries once. Only an unsettled dynamic URL prefix gets
 // collection steps; all other text retains the ordinary output path.
 hidden object TemplateHtmlLiteral {
@@ -595,7 +645,8 @@ hidden object TemplateHtmlLiteral {
     has text, prefix is string;
     has state is HtmlTemplateState;
     has settled, dynamic is bool;
-    has start, index is int;
+    has start, index, prefix_start is int;
+    has analysis is TemplateUrlAnalysis;
 
     TemplateHtmlLiteral(initial is TemplateHtmlResult, text is string) {
         result = initial;
@@ -606,6 +657,8 @@ hidden object TemplateHtmlLiteral {
         self.text = text;
         start = 0;
         index = 0;
+        prefix_start = 0;
+        analysis = initial.analysis();
     }
 
     result() is TemplateHtmlResult {
@@ -622,6 +675,8 @@ hidden object TemplateHtmlLiteral {
         ^index = index + 1;
         if !state.url() && after.url() {
             ^prefix = "";
+            ^prefix_start = index + 1;
+            ^analysis = TemplateUrlAnalysis();
             ^settled = false;
             ^dynamic = false;
         }
@@ -644,22 +699,13 @@ hidden object TemplateHtmlLiteral {
                     ^start = index;
                 }
                 ^prefix = "";
+                ^prefix_start = index + 1;
                 ^dynamic = false;
             }
             else {
-                let collected = prefix + char;
-                ^prefix = collected;
-                let decoded = collected.lower();
-                if !decoded.contains("&")
-                    && decoded.characters().all() -> scalar {
-                        scalar.code() >= 32 && scalar.code() != 127;
-                    }
-                    && (((decoded.contains("/") || decoded.contains("?") || decoded.contains("#"))
-                    && !decoded.contains(":"))
-                    || (!dynamic
-                    && (decoded.starts_with("http:")
-                    || decoded.starts_with("https:")
-                    || decoded.starts_with("mailto:")))) {
+                let updated = analysis.following(char);
+                ^analysis = updated;
+                if updated.settled(dynamic) {
                     if dynamic {
                         ^result = self.piece(
                             result,
@@ -679,7 +725,17 @@ hidden object TemplateHtmlLiteral {
 
     finished() is TemplateHtmlResult {
         self.piece(result, text.slice(start, index), state, dynamic, false)
-            .url(prefix, settled, dynamic);
+            .url(
+                if !settled && !dynamic && state.url() {
+                    prefix + text.slice(prefix_start, index);
+                }
+                else {
+                    prefix;
+                },
+                settled,
+                dynamic,
+                analysis
+            );
     }
 
     hidden piece(
@@ -901,7 +957,6 @@ hidden object TemplateRun {
                         value;
                     };
                     if step.url() {
-                        TemplateUrl(value).check();
                         if step.url_begin() {
                             sink.begin_url(step.url_prefix());
                         }
@@ -1112,7 +1167,16 @@ hidden object TemplateSink {
     }
 
     finish_url() is void {
-        TemplateUrl(pending_url.value()).check();
+        let escaped = pending_url.value();
+        // Remove output escaping before the URL policy decodes references.
+        // This also retains conservative refusal of entity-encoded values.
+        let value = if escaped.contains("&") {
+            UnescapedHtml(escaped).string();
+        }
+        else {
+            escaped;
+        };
+        TemplateUrl(value).check();
         pending_url.replace("");
     }
 
@@ -1144,7 +1208,7 @@ hidden object TemplateSink {
     }
 }
 
-// A conservative URL policy, checked before escaping and on the assembled
+// A conservative URL policy, checked on the assembled escaped
 // attribute prefix. Decode references so an encoded scheme cannot conceal its kind.
 hidden object TemplateUrl {
     has value is string;
@@ -2587,4 +2651,77 @@ test "HTML: branches cannot replace a settled URL with an unsettled attribute" {
         "<a href='/{{>reopen}}{{x}}'>x</a>",
         TemplatePartials(["reopen": reopened])
     ).reason().contains("does not leave"));
+}
+
+test "HTML: safe schemes may span literals and adjacent values" {
+    for ["http", "https", "mailto"] -> scheme {
+        let tail = if scheme == "mailto" {
+            ":a@example.test";
+        }
+        else {
+            "://example.test";
+        };
+        let data = Json(JsonField("a", scheme), JsonField("b", tail));
+        for [scheme + "{{b}}", "{{a}}{{b}}", "{{a}}" + tail] -> source {
+            test.is(
+                Template(source: "<a href='" + source + "'>x</a>", escaping: TemplateEscaping.html)
+                    .string(data),
+                "<a href='" + scheme + tail + "'>x</a>"
+            );
+        }
+    }
+    for [
+        ["java", "script:x"],
+        ["da", "ta:text/html,x"],
+        ["java", "\nscript:x"],
+        ["java&#11", "5;cript:x"],
+        ["javascript&col", "on;x"]
+    ] -> parts {
+        let data = Json(JsonField("a", parts[0]), JsonField("b", parts[1]));
+        for [parts[0] + "{{b}}", "{{a}}{{b}}", "{{a}}" + parts[1]] -> source {
+            test.throws(TemplateError) {
+                Template(source: "<a href='" + source + "'>x</a>", escaping: TemplateEscaping.html)
+                    .string(data);
+            };
+        }
+    }
+    // A numeric entity begins in the literal and finishes after the value.
+    test.throws(TemplateError) {
+        Template(source: "<a href='java&#11{{x}};cript:'>x</a>", escaping: TemplateEscaping.html)
+            .string(Json(JsonField("x", "5")));
+    };
+}
+
+test "HTML: repeated partials retain each settled URL prefix" {
+    let source = "<a href='/{{>tail}}'>x</a><a href='https:{{>tail}}'>y</a>";
+    test.is(
+        Template(
+            source: source,
+            escaping: TemplateEscaping.html,
+            partials: TemplatePartials(["tail": "{{.}}"])
+        ).string(Json("javascript:x&")),
+        "<a href='/javascript:x&amp;'>x</a><a href='https:javascript:x&amp;'>y</a>"
+    );
+}
+
+test "HTML: inverted branches may reopen only settled attributes in either outcome" {
+    for [true, false] -> flag {
+        let data = Json(JsonField("t", flag), JsonField("x", "javascript:x"));
+        let source = "<a href='/{{^t}}x' href='https:{{/t}}{{x}}'>x</a>";
+        test.is(
+            Template(source: source, escaping: TemplateEscaping.html).string(data),
+            if flag {
+                "<a href='/javascript:x'>x</a>";
+            }
+            else {
+                "<a href='/x' href='https:javascript:x'>x</a>";
+            }
+        );
+        test.throws(TemplateError) {
+            Template(
+                source: "<a href='/{{^t}}x' href='java{{/t}}{{x}}'>x</a>",
+                escaping: TemplateEscaping.html
+            ).string(data);
+        };
+    }
 }

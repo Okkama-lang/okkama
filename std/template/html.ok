@@ -196,3 +196,10 @@ hidden object TemplateHtmlWrites does WritingText {
         text.value();
     }
 }
+
+test "HTML: long unsettled literal URL prefixes compile in linear time" {
+    for ["a".repeat(60000), "a&amp;" + "a".repeat(60000)] -> prefix {
+        let source = "<a href='" + prefix + "{{.}}'>x</a>";
+        test.is(HtmlTemplate(source).string(Json("")), "<a href='" + prefix + "'>x</a>");
+    }
+}

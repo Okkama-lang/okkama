@@ -8,7 +8,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
-- `std/template`: HTML URL attributes validate unsettled schemes at render and reject sections/partials in unsettled scheme positions at compile time; title/textarea accept escaped text, and common form attributes accept values. Names search enclosing Mustache contexts; `HtmlTemplate` is the HTML entry point and accepts `TemplatePartials` for layouts (#1623).
+- `std/template`: HTML URL attributes validate assembled unsettled schemes across literal/value boundaries at render and reject sections/partials in unsettled scheme positions at compile time; title/textarea accept escaped text, and common form attributes accept values. Names search enclosing Mustache contexts; `HtmlTemplate` is the HTML entry point and accepts `TemplatePartials` for layouts (#1623).
 
 ## [0.12.1] — 2026-12-19
 

@@ -801,7 +801,9 @@ Quoted `href`, `src`, `action`, `formaction`, `poster` and `cite` values allow
 `http`, `https`, `mailto` and references without a scheme. Rendering rejects
 other schemes, including ones concealed with controls or HTML entities, with
 `TemplateError.unsafe_url(value)`. Allowed values receive HTML attribute escaping;
-percent encoding is unchanged. Static `/`, `?`, `#` or allowed scheme prefixes
+percent encoding is unchanged. Unsettled URL prefixes are checked as the assembled
+literals and values, so `https{{suffix}}` and `{{a}}{{b}}` may form a safe scheme
+across boundaries. Static `/`, `?`, `#` or allowed scheme prefixes
 settle the scheme; subsequent values need only attribute escaping. Sections and
 partials before the scheme is settled are refused at compile time
 (`TemplateError.html`, wrapped by `HtmlTemplate` as `InvalidHtmlTemplate`). Scripts, styles, comments, event/style attributes
