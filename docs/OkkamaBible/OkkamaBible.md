@@ -24163,6 +24163,10 @@ Generated statements carry source-line comments. The last comment contains a
 compact v1 source map of unchanged user-code spans, documented in
 `template2/generate`. See `examples/blog-template2` for a complete Blade project.
 
+VS Code highlights HTML and embedded Okkama in `.tok` files. The language server
+uses the generated module and source map for diagnostics, hover, completion,
+signature help, definitions and template symbols directly in the template.
+
 # Chapter 23. Building a CLI tool
 
 The chapters before this one describe the language a piece at a time. This

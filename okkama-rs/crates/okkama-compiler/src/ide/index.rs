@@ -227,6 +227,17 @@ impl<'r, 'a> Builder<'r, 'a> {
         match ty {
             Ty::Object(id, _) => self.object_members(*id, false),
             Ty::Role(id, _) => self.role_members(*id),
+            Ty::Cap(id, args, index) => {
+                let info = &self.registry.objects[id.0];
+                let cap = &info.caps[*index];
+                let env: Vec<_> = info.params.iter().copied().zip(args.iter().cloned()).collect();
+                cap.fields.iter().map(|(name, ty, _)| Completion {
+                    label: name.clone(), kind: CompletionKind::Field,
+                    detail: self.ty(&ty.subst(&env)),
+                    documentation: format!("computed field of `{key}`"),
+                    insert: name.clone(), snippet: false,
+                }).collect()
+            },
             Ty::Param(param) => match self.registry.params[param.0].bound.clone() {
                 Some(bound) => self
                     .members_of(&bound)
@@ -942,7 +953,20 @@ impl<'r, 'a> Builder<'r, 'a> {
                 self.expr(source, body, object);
             }
             ExprKind::CapSelect { owner, .. } => self.expr(owner, body, object),
-            ExprKind::CapRead { cap, .. } => self.expr(cap, body, object),
+            ExprKind::CapRead { cap, object: target, index, field } => {
+                self.expr(cap, body, object);
+                let info = &self.registry.objects[target.0];
+                let capability = &info.caps[*index];
+                let (name, _, _) = &capability.fields[*field];
+                let declaration = &capability.decl.fields[*field];
+                let module = info.module;
+                let signature = format!("{}::{}::{} is {}", info.name, capability.name, name, self.result_name(&expr.ty));
+                let hover = self.hover(module, declaration.span, &signature);
+                let definition = self.location(module, declaration.name.span);
+                if let Some(at) = self.member_after(cap.span.end, expr.span.end, name) {
+                    self.push_typed(at, hover, definition, expr.ty.as_ref());
+                }
+            },
         }
     }
 
@@ -1037,7 +1061,7 @@ impl<'r, 'a> Builder<'r, 'a> {
     fn member_after(&self, from: u32, to: u32, name: &str) -> Option<Span> {
         let text = self.text().get(from as usize..to as usize)?;
         let trimmed = text.trim_start();
-        let rest = trimmed.strip_prefix('.')?;
+        let rest = trimmed.strip_prefix("::").or_else(|| trimmed.strip_prefix('.'))?;
         let gap = text.len() - rest.len();
         let rest_trimmed = rest.trim_start();
         let start = from as usize + gap + (rest.len() - rest_trimmed.len());

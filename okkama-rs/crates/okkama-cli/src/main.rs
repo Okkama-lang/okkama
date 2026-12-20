@@ -1200,7 +1200,7 @@ impl ModuleLoader for FileLoader {
 
     fn resolve(&mut self, path: &str, importer: &str) -> Result<Option<String>, String> {
         let (file, dirs) = self.candidates(path, importer);
-        Ok(locate(&file, &dirs).map(|found| found.display().to_string()))
+        Ok(self.locate_overlay(&file, &dirs).map(|found| found.display().to_string()))
     }
 
     fn resolve_std(&mut self, path: &str, _importer: &str) -> Result<Option<String>, String> {
@@ -1361,9 +1361,18 @@ impl FileLoader {
         dirs
     }
 
+    /// Virtual editor modules take their place in the ordinary import search order.
+    fn locate_overlay(&self, file: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+        dirs.iter().find_map(|dir| {
+            let candidate = dir.join(file);
+            let canonical = std::fs::canonicalize(&candidate).unwrap_or(candidate);
+            (self.overlay.contains_key(&canonical) || canonical.is_file()).then_some(canonical)
+        })
+    }
+
     /// Первый файл `file` из каталогов `dirs`, разобранный как модуль.
     fn load_from(&mut self, file: &str, dirs: &[PathBuf]) -> Result<Option<LoadedModule>, String> {
-        if let Some(canonical) = locate(file, dirs) {
+        if let Some(canonical) = self.locate_overlay(file, dirs) {
             let id = canonical.display().to_string();
             let name = self.base.as_deref().map_or_else(|| id.clone(), |base| okkama_compiler::source::display_name(&id, base));
             let text = match self.overlay.get(&canonical) {

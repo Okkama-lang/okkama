@@ -12,10 +12,22 @@ let checks = 0;
   await onig.loadWASM(wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength));
   const registry = new textmate.Registry({
     onigLib: Promise.resolve({createOnigScanner: p => new onig.OnigScanner(p), createOnigString: s => new onig.OnigString(s)}),
-    loadGrammar: async scope => scope === 'source.okkama'
-      ? textmate.parseRawGrammar(fs.readFileSync(path.join(root, 'syntaxes/okkama.tmLanguage.json'), 'utf8'), 'okkama.json') : null,
+    loadGrammar: async scope => {
+      const files = {'source.okkama': 'okkama', 'text.html.okkama-tok': 'okkama-template'};
+      if (files[scope]) return textmate.parseRawGrammar(fs.readFileSync(path.join(root, `syntaxes/${files[scope]}.tmLanguage.json`), 'utf8'), 'grammar.json');
+      // An HTML host with nested tag/attribute scopes exercises injections without
+      // depending on a locally installed VS Code or downloading its HTML grammar.
+      if (scope === 'text.html.basic') return {
+        scopeName: scope,
+        patterns: [{name: 'meta.tag.html', begin: '<[A-Za-z/]', end: '>', patterns: [
+          {name: 'string.quoted.double.html', begin: '"', end: '"'},
+          {name: 'entity.other.attribute-name.html', match: '[a-z]+(?==)'},
+        ]}],
+      };
+      return null;
+    },
   });
-  const grammar = await registry.loadGrammar('source.okkama');
+  let grammar = await registry.loadGrammar('source.okkama');
   function tokenize(source) {
     let stack = textmate.INITIAL;
     return source.split('\n').map(line => {
@@ -252,6 +264,30 @@ let checks = 0;
     try { assert.deepEqual(last.scopes, ['source.okkama'], `unclosed highlighting context in ${file}`); }
     catch (error) { failures.push(error.message); }
   }
+  // #1624: templates embed Okkama both at the HTML root and inside attributes.
+  grammar = await registry.loadGrammar('text.html.okkama-tok');
+  check('% template Card (name is string);', 0, 'template', 'keyword.declaration.template.okkama-tok');
+  check('% template Card (name is string);', 0, 'string', 'storage.type.primitive.okkama');
+  check('% layout Main(title: name);', 0, 'layout', 'keyword.declaration.template.okkama-tok');
+  check('% let count = 42;\n<p>after</p>', 0, '42', 'constant.numeric.integer.okkama');
+  check('% let count = 42;\n<p>after</p>', 1, 'after', 'source.okkama', true);
+  check('% if true {\n<p>inside</p>\n% }\n<p>after</p>', 1, 'inside', 'source.okkama', true);
+  check('% if true {\n<p>inside</p>\n% }\n<p>after</p>', 3, 'after', 'source.okkama', true);
+  check('<p><%= post::title %></p>', 0, 'title', 'variable.other.member.cap.okkama');
+  check('<a href="<%= post::url %>">link</a>', 0, 'url', 'variable.other.member.cap.okkama');
+  check('<a href="<%= post::url %>">link</a>', 0, 'href', 'entity.other.attribute-name.html');
+  check('<%= Panel(title: "text") begin %>body<% end %>', 0, 'begin', 'keyword.control.template.okkama-tok');
+  check('<%= Panel(title: "text") begin %>body<% end %>', 0, 'end', 'keyword.control.template.okkama-tok');
+  check('<% let x = 1; %>after', 0, 'let', 'keyword.declaration.okkama');
+  check('<% if true { %><p>inside</p><% } %>after', 0, 'inside', 'source.okkama', true);
+  check('<% let x = "%>"; %>after', 0, '%>', 'string.quoted.double.okkama');
+  check('<% let x = "%>"; %>after', 0, 'after', 'source.okkama', true);
+  check('%# let comment = 42;', 0, 'let', 'comment.line.percentage.okkama-tok');
+  check('<%# multi\nlet x = 1; %>after', 1, 'let', 'comment.block.okkama-tok');
+  check('<%# multi\nlet x = 1; %>after', 1, 'after', 'comment.block.okkama-tok', true);
+  check('<%%= escaped', 0, '<%%', 'constant.character.escape.okkama-tok');
+  check('<%%= escaped', 0, 'escaped', 'source.okkama', true);
+  check('template layout begin end', 0, 'template', 'keyword.declaration.template.okkama-tok', true);
   console.log(JSON.stringify({checks, passed: checks - failures.length, failed: failures.length, failures}, null, 2));
   registry.dispose();
   if (failures.length) process.exitCode = 1;
