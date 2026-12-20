@@ -4991,3 +4991,10 @@ rendered into buffers and passed as `content is Html`; no raw-output tag exists,
 - `HtmlReply(page is HtmlRendering)` and `HtmlReply(html is Html)` in `web/reply` (#1627).
 - Blade writes generated modules to `target/generated/` (mirrored paths), found by imports like `pkg/`; never beside
   templates, not committed (#1628). Importing modules as bytecode is not available; not pursued now.
+
+## template2 API: `Template2().render("path", params)` (owner 2026-12-20, 1629)
+
+Users call templates by name, not generated objects: Blade generates a project module `templates` with
+`Template2.render` overloaded per parameter shape, a `match` on the name inside; unknown names throw
+`UnknownTemplate` and are underlined by the language server. `% params (…)` replaces `% template Name`;
+`% layout "main"` and `include "card"` resolve by name at generation time, as in Mojolicious.
