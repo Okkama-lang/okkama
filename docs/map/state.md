@@ -1,5 +1,13 @@
 # State (update at the end of every task)
 
+## #1626, #1628 — template2 Mojolicious forms; generated modules in target/generated (2026-12-20)
+
+#1626: `%=`/`%==` lines, `<%==` raw (text only), `%%`/`<%%`, `=%>`, `\` continuation, `% end`; vscode-okkama 0.15.1.
+#1628: Blade writes `target/generated/<path>.ok`; the loader resolves it like `pkg/` (cached package roots and
+canonical paths: check of examples/web/notes.ok 0.37 s → 0.22 s); a real sibling `.ok` is a conflict.
+Next: #1629 `Template2().render("name", params)` and #1627 HtmlReply + examples/feedback-service (draft on
+feat/1627-feedback).
+
 ## #1622 — std template2: typed `.tok` templates (2026-12-20)
 
 `std:template2/generate` (Okkama) turns `.tok` into an object that does `HtmlRendering`; runtime `template2/html`
