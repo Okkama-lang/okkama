@@ -17,6 +17,8 @@ fn bin_dir() -> PathBuf {
 #[test]
 fn template2_generator_and_blog_example() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap();
+    assert!(std::fs::read_dir(repo.join("examples/blog-template2/views")).unwrap()
+        .flatten().all(|entry| entry.path().extension().is_none_or(|ext| ext != "ok")));
     let okkama = bin_dir().join(format!("okkama{}", std::env::consts::EXE_SUFFIX));
     let output = Command::new("python3")
         .arg(repo.join("tools/std/test_template2.py"))

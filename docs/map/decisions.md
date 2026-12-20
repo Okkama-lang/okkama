@@ -4,6 +4,14 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Generated-module lookup stays outside std (#1628 review, 2026-12-20)
+
+FileLoader skips generated-module lookup for std importers and candidates. Each compilation or LSP snapshot
+caches package roots by directory (including misses), generated-directory existence by package, and canonical
+paths. Only packages with `target/generated` participate; virtual editor modules also make that directory
+available for their snapshot. The LSP constructs a fresh loader after collecting overlays, so filesystem
+lookup caches do not survive editor updates. Canonicalize std once when configuring the loader.
+
 ## Two template engines in std: `template` (Mustache) and `template2` (generated) (owner 2026-12-20)
 
 Templates must not take Json built by hand in a controller. `template2` is a generator, run by Blade build hooks

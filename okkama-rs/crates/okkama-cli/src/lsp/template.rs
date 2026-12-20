@@ -229,6 +229,13 @@ pub fn source_map(text: &str) -> Option<(String, &str)> {
     Some((file, &line[stream.byte_offset()..]))
 }
 
+/// The overlay has the same project-relative location as Blade's build artifact.
+pub fn generated_path(path: &Path) -> PathBuf {
+    let root = blade::manifest::package_root(path)
+        .unwrap_or_else(|| path.parent().unwrap_or(Path::new(".")).to_path_buf());
+    root.join("target/generated").join(path.strip_prefix(&root).unwrap()).with_extension("ok")
+}
+
 /// One compiled generator and a private scratch tree per server session.
 pub struct Generator {
     directory: PathBuf,
@@ -277,7 +284,8 @@ impl Generator {
         let input = scratch.join(relative);
         std::fs::create_dir_all(input.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(&input, source).map_err(|e| e.to_string())?;
-        let output_path = relative.with_extension("ok");
+        let output_path = Path::new("target/generated").join(relative).with_extension("ok");
+        std::fs::create_dir_all(scratch.join(&output_path).parent().unwrap()).map_err(|e| e.to_string())?;
         let output = output(
             Command::new(&self.executable)
                 .arg("exec")

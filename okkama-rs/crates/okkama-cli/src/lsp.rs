@@ -370,7 +370,7 @@ impl Server {
                     Document {
                         completion_fallback: None,
                         template: (path.extension().is_some_and(|e| e == "tok")).then(|| template::Template { path: path.clone(), source: text.to_string(), ..Default::default() }),
-                        path: if path.extension().is_some_and(|e| e == "tok") { path.with_extension("ok") } else { path.clone() },
+                        path: if path.extension().is_some_and(|e| e == "tok") { template::generated_path(&path) } else { path.clone() },
                         text: if path.extension().is_some_and(|e| e == "tok") { Rc::from("") } else { Rc::from(text) },
                         inspection: Rc::default(),
                         answers: ide::Answering::default(),
@@ -449,7 +449,7 @@ impl Server {
         // A file is published by its URI: names stay whole (#1119).
         loader.base = None;
         if let Some(stdlib) = &self.stdlib {
-            loader.stdlib = stdlib.clone();
+            loader.set_stdlib(stdlib.clone());
         }
         loader.import_dirs.extend(self.import_dirs.iter().cloned());
         loader.test_mode = test_mode;

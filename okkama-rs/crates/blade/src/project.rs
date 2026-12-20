@@ -351,6 +351,11 @@ fn inputs(project: &Project) -> Result<Vec<String>, String> {
     let skip = project.output_path().parent().map(Path::to_path_buf);
     let mut found = Vec::new();
     let mut stack = vec![project.root.clone()];
+    let generated = project.root.join("target/generated");
+    // Generated sources remain inputs even when the build output directory is skipped.
+    if generated.is_dir() {
+        stack.push(generated.clone());
+    }
     while let Some(dir) = stack.pop() {
         let entries = std::fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         for entry in entries {
@@ -359,7 +364,8 @@ fn inputs(project: &Project) -> Result<Vec<String>, String> {
             let kind = entry.file_type().map_err(|error| format!("{}: {error}", path.display()))?;
             let name = entry.file_name();
             if kind.is_dir() {
-                if !name.to_string_lossy().starts_with('.') && Some(&path) != skip.as_ref() {
+                if !name.to_string_lossy().starts_with('.') && path != generated
+                    && (Some(&path) != skip.as_ref() || path.starts_with(&generated)) {
                     stack.push(path);
                 }
                 continue;
@@ -713,6 +719,21 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn generated_modules_are_build_inputs_under_target() {
+        let temp = Temp::new("generated-inputs");
+        temp.write(MANIFEST, "[module]\nname = \"app\"\n");
+        temp.write("src/main.ok", "module app;\n");
+        temp.write("target/generated/views/page.ok", "module views/page;\n");
+        temp.write("target/unrelated.ok", "module unrelated;\n");
+        let project = Project::parse(&temp.0, "[module]\nname = \"app\"\n").unwrap();
+        assert!(inputs(&project).unwrap().contains(&"target/generated/views/page.ok".to_string()));
+        assert!(!inputs(&project).unwrap().contains(&"target/unrelated.ok".to_string()));
+        let before = fingerprint(&project).unwrap();
+        temp.write("target/generated/views/page.ok", "module changed;\n");
+        assert_ne!(fingerprint(&project).unwrap(), before);
     }
 
     fn age(file: &Path, hours: u64) {

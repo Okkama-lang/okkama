@@ -110,7 +110,7 @@ fn files(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<(), String>
 }
 
 fn output(input: &str) -> String {
-    Path::new(input)
+    Path::new("target/generated").join(input)
         .with_extension("ok")
         .to_string_lossy()
         .into_owned()
@@ -229,11 +229,12 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
             .collect();
         for input in &inputs {
             let out = output(input);
-            if out == *input {
-                return Err(format!("generate: input {input} is also its output {out}"));
-            }
             if let Some(other) = outputs.insert(out.to_lowercase(), input.clone()) {
                 return Err(format!("generate: {other} and {input} both produce {out}"));
+            }
+            let sibling = Path::new(input).with_extension("ok");
+            if root.join(&sibling).exists() {
+                return Err(format!("generate: both {} and its generated module {out}", sibling.display()));
             }
             safe_path(&root, &out)?;
             if root.join(&out).exists() && !owns(&root, &step.generator, input)? {
@@ -320,6 +321,8 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
                 .arg(&root);
             for input in &inputs {
                 safe_path(&root, &output(input))?;
+                std::fs::create_dir_all(root.join(output(input)).parent().unwrap())
+                    .map_err(|e| e.to_string())?;
                 command.arg(input).arg(output(input));
             }
             let status = command

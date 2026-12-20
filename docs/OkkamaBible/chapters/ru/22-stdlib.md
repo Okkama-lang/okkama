@@ -855,8 +855,14 @@ partial до определения схемы отклоняются при к�
 
 В Blade объяви `[[generate]]` с `inputs = ["views/**/*.tok"]` и
 `generator = "std:template2/generate"`. Из `views/card.tok` получится
-`views/card.ok`, модуль `views/card`. Импортируй `Card` и вызывай
+`target/generated/views/card.ok`, модуль `views/card`. Импортируй `Card` и вызывай
 `Card(:post).write(destination)` или `.html()`.
+
+Результаты — артефакты сборки: добавь `target/` в `.gitignore`.
+Импорт `import "views/card" take Card;` находит модуль в `target/generated/`
+проекта, как пакеты в `pkg/`. Настоящий `views/card.ok` рядом с шаблоном
+конфликтует с его сгенерированным модулем. LSP размещает виртуальный модуль
+по тому же пути и переводит определения обратно в `.tok`.
 
 Справочник синтаксиса — [Mojo::Template](https://docs.mojolicious.org/Mojo/Template)
 и [рендеринг Mojolicious](https://docs.mojolicious.org/Mojolicious/Guides/Rendering).

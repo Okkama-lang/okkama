@@ -32,9 +32,11 @@ if os.environ.get('TEMPLATE2_REQUIRED') and not BUILT:
 @unittest.skipUnless(BUILT, 'needs built okkama and blade (set OKKAMA)')
 class Template2(unittest.TestCase):
     def generate(self, folder, source):
+        (folder / 'blade.toml').write_text('[module]\nname = "test"\n')
+        (folder / 'target/generated').mkdir(parents=True, exist_ok=True)
         (folder / 'page.tok').write_text(source)
         return command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--',
-                       folder, 'page.tok', 'page.ok')
+                       folder, 'page.tok', 'target/generated/page.ok')
 
     def test_compile_and_render(self):
         cases = [
@@ -84,7 +86,8 @@ class Template2(unittest.TestCase):
                 run = command(OKKAMA, 'run', folder / 'main.ok')
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual(run.stdout, expected)
-                generated = (folder / 'page.ok').read_text()
+                generated = (folder / 'target/generated/page.ok').read_text()
+                self.assertIn('\nmodule page;\n', generated)
                 lines = generated.splitlines()
                 mapping = lines[-1].split(' v1 ', 1)[1]
                 # Source paths are JSON strings, followed by scalar spans.
@@ -130,7 +133,7 @@ class Template2(unittest.TestCase):
                 folder = Path(temp)
                 result = self.generate(folder, source)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                generated = (folder / 'page.ok').read_text()
+                generated = (folder / 'target/generated/page.ok').read_text()
                 self.assert_source_map(generated, source)
                 self.assertNotIn('.url_literal("", "")', generated)
                 (folder / 'main.ok').write_text('module main; import "page" take Page; '
@@ -168,15 +171,16 @@ class Template2(unittest.TestCase):
     def test_layout_whitespace_source_map(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
+            (folder / 'target/generated').mkdir(parents=True, exist_ok=True)
             (folder / 'panel.tok').write_text('% template Panel (content is Html);\n<%= content %>')
             result = command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--',
-                             folder, 'panel.tok', 'panel.ok')
+                             folder, 'panel.tok', 'target/generated/panel.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
             source = '% import "panel" take Panel;\n% template   Page ();\n% layout   Panel();\nhello'
             result = self.generate(folder, source)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assert_source_map((folder / 'page.ok').read_text(), source)
-            result = command(OKKAMA, 'check', folder / 'page.ok')
+            self.assert_source_map((folder / 'target/generated/page.ok').read_text(), source)
+            result = command(OKKAMA, 'check', folder / 'target/generated/page.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_compiler_refuses_unsupported_types_and_typo(self):
@@ -187,7 +191,7 @@ class Template2(unittest.TestCase):
                 body = f'<p title="<%= {expression} %>"></p>'
                 result = self.generate(folder, f'% template Page (value is {typ});\n{body}')
                 self.assertEqual(result.returncode, 0, result.stderr)
-                checked = command(OKKAMA, 'check', folder / 'page.ok')
+                checked = command(OKKAMA, 'check', folder / 'target/generated/page.ok')
                 self.assertNotEqual(checked.returncode, 0)
                 self.assertIn('page.ok:', checked.stderr)
 
@@ -197,7 +201,7 @@ class Template2(unittest.TestCase):
             (folder / 'blog.ok').write_text('module blog; object Post { Post(); cap Card { title is string { "Title"; } } }')
             result = self.generate(folder, '% import "blog" take Post;\n% template Page (post is Post::Card);\n<%= post::titel %>')
             self.assertEqual(result.returncode, 0, result.stderr)
-            result = command(OKKAMA, 'check', folder / 'page.ok')
+            result = command(OKKAMA, 'check', folder / 'target/generated/page.ok')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('page.ok:', result.stderr)
             self.assertIn('titel', result.stderr)
@@ -230,8 +234,9 @@ class Template2(unittest.TestCase):
     def test_nested_and_sequential_wrappers(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
+            (folder / 'target/generated').mkdir(parents=True, exist_ok=True)
             (folder / 'panel.tok').write_text('% template Panel (content is Html);\n<section><%= content %></section>')
-            result = command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--', folder, 'panel.tok', 'panel.ok')
+            result = command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--', folder, 'panel.tok', 'target/generated/panel.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
             result = self.generate(folder, '% import "panel" take Panel;\n% template Page ();\n'
                 '<%= Panel( /* , %> */ ) begin %>a<%= Panel() begin %>b<% end %><% end %>'
@@ -255,12 +260,11 @@ class Template2(unittest.TestCase):
                 result = command(blade, action, cwd=folder)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 if action == 'generate':
-                    # The committed outputs are what the generator makes today.
-                    for generated in folder.glob('views/**/*.ok'):
-                        committed = ROOT / 'examples/blog-template2' / generated.relative_to(folder)
-                        self.assertEqual(generated.read_text(), committed.read_text(), committed)
-                    for generated in folder.glob('views/**/*.ok'):
-                        source = generated.with_suffix('.tok').read_text()
+                    outputs = list(folder.glob('target/generated/views/**/*.ok'))
+                    self.assertEqual(len(outputs), len(list(folder.glob('views/**/*.tok'))))
+                    self.assertEqual(list(folder.glob('views/**/*.ok')), [])
+                    for generated in outputs:
+                        source = (folder / generated.relative_to(folder / 'target/generated')).with_suffix('.tok').read_text()
                         lines = generated.read_text().splitlines()
                         mapping = lines[-1].split(' v1 ', 1)[1]
                         _, end = json.JSONDecoder().raw_decode(mapping)
@@ -269,6 +273,16 @@ class Template2(unittest.TestCase):
                             self.assertEqual(lines[g-1][c-1:c-1+n], source.splitlines()[line-1][col-1:col-1+n])
                 if action == 'run':
                     self.assertEqual(result.stdout, (folder / 'main.expected').read_text())
+            for args in [('check', 'main.ok'), ('build', 'main.ok', '-o', 'target/direct.spb'),
+                         ('run', 'main.ok')]:
+                result = command(OKKAMA, *args, cwd=folder)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if args[0] == 'run':
+                    self.assertEqual(result.stdout, (folder / 'main.expected').read_text())
+            (folder / 'views/posts.ok').write_text('module handwritten;\n')
+            result = command(OKKAMA, 'check', 'main.ok', cwd=folder)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('and its generated module', result.stderr)
 
 
 if __name__ == '__main__':

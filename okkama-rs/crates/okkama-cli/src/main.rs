@@ -1151,6 +1151,11 @@ fn lower_source(sources: &[SourceFile], tests: bool) -> Result<(ir::Module, Stri
 /// корня проекта; файлы std ищут импорты только в std.
 struct FileLoader {
     import_dirs: Vec<PathBuf>,
+    /// Filesystem lookup caches live for one compilation/editor snapshot.
+    package_roots: std::collections::HashMap<PathBuf, Option<PathBuf>>,
+    generated_dirs: std::collections::HashMap<PathBuf, Option<PathBuf>>,
+    canonical_paths: std::collections::HashMap<PathBuf, PathBuf>,
+    importer_paths: std::collections::HashMap<String, PathBuf>,
     stdlib: PathBuf,
     /// Тестовый режим (§14): импорты разбираются с fakes и тестами.
     test_mode: bool,
@@ -1171,16 +1176,26 @@ struct FileLoader {
 impl FileLoader {
     /// Std из запроса conformance; каталоги импорта — из окружения.
     fn with_stdlib(stdlib: PathBuf) -> Self {
-        Self {
-            stdlib,
-            ..Self::from_env()
-        }
+        let mut loader = Self::from_env();
+        loader.set_stdlib(stdlib);
+        loader
+    }
+
+    fn set_stdlib(&mut self, stdlib: PathBuf) {
+        self.stdlib = std::fs::canonicalize(&stdlib).unwrap_or(stdlib);
     }
 
     fn from_env() -> Self {
         Self {
             import_dirs: import_dirs(),
-            stdlib: stdlib_dir(),
+            stdlib: {
+                let dir = stdlib_dir();
+                std::fs::canonicalize(&dir).unwrap_or(dir)
+            },
+            package_roots: Default::default(),
+            generated_dirs: Default::default(),
+            canonical_paths: Default::default(),
+            importer_paths: Default::default(),
             test_mode: false,
             overlay: std::collections::HashMap::new(),
             unavailable: std::collections::HashSet::new(),
@@ -1197,12 +1212,12 @@ impl FileLoader {
 
 impl ModuleLoader for FileLoader {
     fn load(&mut self, path: &str, importer: &str) -> Result<Option<LoadedModule>, String> {
-        let (file, dirs) = self.candidates(path, importer);
+        let (file, dirs) = self.candidates(path, importer)?;
         self.load_from(&file, &dirs)
     }
 
     fn resolve(&mut self, path: &str, importer: &str) -> Result<Option<String>, String> {
-        let (file, dirs) = self.candidates(path, importer);
+        let (file, dirs) = self.candidates(path, importer)?;
         Ok(self.locate_overlay(&file, &dirs).map(|found| found.display().to_string()))
     }
 
@@ -1211,11 +1226,22 @@ impl ModuleLoader for FileLoader {
     }
 
     fn folder(&mut self, folder: &str, importer: &str) -> Option<std::collections::BTreeMap<String, String>> {
-        let itself = importer_path(importer);
-        let itself = std::fs::canonicalize(&itself).unwrap_or(itself);
+        let itself = self.importer(importer);
+        let itself = self.canonical_path(&itself);
         let mut files: Option<std::collections::BTreeMap<String, String>> = None;
-        for dir in self.search_dirs(&format!("{folder}/file"), importer) {
-            let Ok(dir) = std::fs::canonicalize(dir.join(folder)) else { continue };
+        let std_importer = self.in_std(&itself);
+        let dirs = self.search_dirs(&format!("{folder}/file"), importer).into_iter().flat_map(|dir| {
+            let source = dir.join(folder);
+            let generated = if std_importer || self.in_std(&source) {
+                None
+            } else {
+                self.generated_module(&source.join("<module>"))
+                    .and_then(|file| file.parent().map(Path::to_path_buf))
+            };
+            std::iter::once(source).chain(generated)
+        });
+        for dir in dirs {
+            let Ok(dir) = std::fs::canonicalize(dir) else { continue };
             let Ok(entries) = std::fs::read_dir(&dir) else { continue };
             let files = files.get_or_insert_default();
             for entry in entries.flatten() {
@@ -1254,11 +1280,11 @@ impl ModuleLoader for FileLoader {
         if !manifest::is_dependency_path(path) {
             return Ok(());
         }
-        let importer = importer_path(importer);
+        let importer = self.importer(importer);
         if self.in_std(&importer) {
             return Ok(());
         }
-        let Some(package) = manifest::package_root(&importer) else {
+        let Some(package) = self.package_root(&importer) else {
             return Ok(());
         };
         let found = manifest::Manifest::read(&package)?;
@@ -1273,8 +1299,8 @@ impl ModuleLoader for FileLoader {
     }
 
     fn in_project(&mut self, file: &str) -> bool {
-        let file = importer_path(file);
-        !self.in_std(&file) && manifest::package_root(&file).is_some()
+        let file = self.importer(file);
+        !self.in_std(&file) && self.package_root(&file).is_some()
     }
 
     /// `std.…`: модуль только из std, а не из каталога импорта или программы.
@@ -1285,7 +1311,7 @@ impl ModuleLoader for FileLoader {
 
     /// A file is the file system's: `std/json.ok` typed from the repository and the found std file are one.
     fn identity(&mut self, file: &str) -> String {
-        std::fs::canonicalize(file).map_or_else(|_| file.to_string(), |path| path.display().to_string())
+        self.canonical_path(Path::new(file)).display().to_string()
     }
 }
 
@@ -1327,8 +1353,65 @@ fn locate(file: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
 }
 
 impl FileLoader {
+    fn importer(&mut self, importer: &str) -> PathBuf {
+        if let Some(path) = self.importer_paths.get(importer) {
+            return path.clone();
+        }
+        let path = importer_path(importer);
+        self.importer_paths.insert(importer.to_string(), path.clone());
+        path
+    }
+
+    fn canonical_path(&mut self, file: &Path) -> PathBuf {
+        if let Some(path) = self.canonical_paths.get(file) {
+            return path.clone();
+        }
+        let canonical = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+        self.canonical_paths.insert(file.to_path_buf(), canonical.clone());
+        canonical
+    }
+
+    /// Cache every visited directory, including misses and nested package roots.
+    fn package_root(&mut self, file: &Path) -> Option<PathBuf> {
+        let mut visited = Vec::new();
+        let mut root = None;
+        for dir in file.ancestors().skip(1) {
+            if let Some(cached) = self.package_roots.get(dir) {
+                root = cached.clone();
+                break;
+            }
+            visited.push(dir.to_path_buf());
+            if dir.join(manifest::MANIFEST).is_file() {
+                root = Some(dir.to_path_buf());
+                break;
+            }
+        }
+        for dir in visited {
+            self.package_roots.insert(dir, root.clone());
+        }
+        root
+    }
+
+    fn generated_dir(&mut self, root: &Path) -> Option<PathBuf> {
+        self.generated_dirs.entry(root.to_path_buf()).or_insert_with(|| {
+            let dir = root.join("target/generated");
+            // Unsaved editor templates need no on-disk generated directory.
+            (dir.is_dir() || self.overlay.keys().chain(self.unavailable.iter()).any(|file| file.starts_with(&dir)))
+                .then_some(dir)
+        }).clone()
+    }
+
+    /// Std never participates in package generation, even inside a Blade project.
+    fn generated_module(&mut self, file: &Path) -> Option<PathBuf> {
+        if self.in_std(file) { return None; }
+        let root = self.package_root(file)?;
+        let relative = file.strip_prefix(&root).ok()?;
+        if relative.starts_with("target") { return None; }
+        Some(self.generated_dir(&root)?.join(relative))
+    }
+
     /// The file name of import `path` and the directories to look in.
-    fn candidates(&self, path: &str, importer: &str) -> (String, Vec<PathBuf>) {
+    fn candidates(&mut self, path: &str, importer: &str) -> Result<(String, Vec<PathBuf>), String> {
         let file = if path.ends_with(".ok") {
             path.to_string()
         } else {
@@ -1336,27 +1419,38 @@ impl FileLoader {
         };
         // A module never imports itself: `"json"` from app/json.ok skips
         // app/json.ok and finds std/json.
-        let itself = importer_path(importer);
-        let itself = std::fs::canonicalize(&itself).unwrap_or(itself);
-        let dirs = self
-            .search_dirs(path, importer)
-            .into_iter()
-            .filter(|dir| {
-                let candidate = importer_path(&dir.join(&file).to_string_lossy());
-                std::fs::canonicalize(&candidate).unwrap_or(candidate) != itself
-            })
-            .collect();
-        (file, dirs)
+        let itself = self.importer(importer);
+        let itself = self.canonical_path(&itself);
+        let std_importer = self.in_std(&itself);
+        let mut dirs = Vec::new();
+        for dir in self.search_dirs(path, importer) {
+            let real = dir.join(&file);
+            let candidate = self.canonical_path(&real);
+            if candidate == itself { continue; }
+            if std_importer || self.in_std(&real) {
+                dirs.push(dir);
+                continue;
+            }
+            let generated = self.generated_module(&candidate);
+            if generated.as_ref() == Some(&itself) { continue; }
+            if let Some(generated) = generated {
+                let exists = |p: &Path| p.is_file() || self.overlay.contains_key(p) || self.unavailable.contains(p);
+                if exists(&real) && exists(&generated) {
+                    return Err(format!("both {} and its generated module {}", real.display(), generated.display()));
+                }
+            }
+            dirs.push(dir);
+        }
+        Ok((file, dirs))
     }
 
     fn in_std(&self, file: &Path) -> bool {
-        let stdlib = std::fs::canonicalize(&self.stdlib).unwrap_or_else(|_| self.stdlib.clone());
-        file.starts_with(stdlib)
+        file.starts_with(&self.stdlib)
     }
 
     /// Каталоги поиска импорта `path` из файла `importer`, по порядку.
-    fn search_dirs(&self, path: &str, importer: &str) -> Vec<PathBuf> {
-        let importer = importer_path(importer);
+    fn search_dirs(&mut self, path: &str, importer: &str) -> Vec<PathBuf> {
+        let importer = self.importer(importer);
         let base = importer
             .parent()
             .map(Path::to_path_buf)
@@ -1366,24 +1460,33 @@ impl FileLoader {
         if self.in_std(&importer) {
             return vec![self.stdlib.clone(), base];
         }
-        let package = manifest::package_root(&importer);
+        let package = self.package_root(&importer);
         if let Some(package) = &package
             && manifest::is_dependency_path(path) {
                 return vec![manifest::project_root(package)];
             }
+        let base = package.as_ref().and_then(|root| {
+            base.strip_prefix(root.join("target/generated")).ok().map(|relative| root.join(relative))
+        }).unwrap_or(base);
         let mut dirs = vec![base];
-        dirs.extend(package.filter(|package| !dirs.contains(package)));
+        if let Some(package) = package {
+            if !dirs.contains(&package) { dirs.push(package.clone()); }
+            if let Some(generated) = self.generated_dir(&package) { dirs.push(generated); }
+        }
         dirs.extend(self.import_dirs.iter().cloned());
         dirs.push(self.stdlib.clone());
         dirs
     }
 
     /// Virtual editor modules take their place in the ordinary import search order.
-    fn locate_overlay(&self, file: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    fn locate_overlay(&mut self, file: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
         dirs.iter().find_map(|dir| {
             let candidate = dir.join(file);
-            let canonical = std::fs::canonicalize(&candidate).unwrap_or(candidate);
-            (self.unavailable.contains(&canonical) || self.overlay.contains_key(&canonical) || canonical.is_file()).then_some(canonical)
+            let generated = if self.in_std(dir) { None } else { self.generated_module(&candidate) };
+            std::iter::once(candidate).chain(generated).find_map(|candidate| {
+                let canonical = self.canonical_path(&candidate);
+                (self.unavailable.contains(&canonical) || self.overlay.contains_key(&canonical) || canonical.is_file()).then_some(canonical)
+            })
         })
     }
 
@@ -1986,5 +2089,81 @@ mod tests {
         let outcome = run(&args(&["frobnicate", "x.ok"]));
         assert_eq!(outcome.code, EXIT_USAGE);
         assert!(outcome.stdout.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod generated_module_tests {
+    use super::*;
+
+    #[test]
+    fn std_imports_ignore_generated_modules_inside_a_package() {
+        let root = std::env::temp_dir().join(format!("okkama-std-generated-loader-{}", std::process::id()));
+        for dir in ["std/nested", "target/generated/std/nested"] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        std::fs::write(root.join("blade.toml"), "[module]\nname = \"sample\"\n").unwrap();
+        std::fs::write(root.join("std/nested/model.ok"), "module model;").unwrap();
+        std::fs::write(root.join("target/generated/std/nested/model.ok"), "module duplicate;").unwrap();
+        let mut loader = FileLoader::with_stdlib(root.join("std"));
+        let entry = root.join("std/nested/main.ok").display().to_string();
+        let expected = root.join("std/nested/model.ok").canonicalize().unwrap().display().to_string();
+        assert_eq!(loader.resolve("nested/model", &entry).unwrap(), Some(expected.clone()));
+        assert!(loader.load("nested/model", &entry).unwrap().is_some());
+        assert_eq!(loader.folder("nested", &entry).unwrap().get("model"), Some(&expected));
+        assert!(loader.package_roots.is_empty());
+        assert!(loader.generated_dirs.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn packages_without_generated_directory_skip_it_but_allow_virtual_templates() {
+        let root = std::env::temp_dir().join(format!("okkama-no-generated-loader-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("blade.toml"), "[module]\nname = \"sample\"\n").unwrap();
+        let root = root.canonicalize().unwrap();
+        let entry = root.join("src/main.ok").display().to_string();
+        let mut loader = FileLoader::from_env();
+        assert_eq!(loader.resolve("views/missing", &entry).unwrap(), None);
+        assert_eq!(loader.generated_dirs.get(&root), Some(&None));
+        assert!(!loader.search_dirs("views/missing", &entry).contains(&root.join("target/generated")));
+        assert_eq!(loader.package_roots.get(&root.join("src")), Some(&Some(root.clone())));
+        // Each editor snapshot has its own caches, populated after overlays.
+        let mut loader = FileLoader::from_env();
+        let virtual_file = root.join("target/generated/views/unsaved.ok");
+        loader.overlay.insert(virtual_file.clone(), std::rc::Rc::from("module unsaved;"));
+        assert_eq!(loader.resolve("views/unsaved", &entry).unwrap(), Some(virtual_file.display().to_string()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn project_generated_imports_follow_package_roots_and_refuse_real_duplicates() {
+        let root = std::env::temp_dir().join(format!("okkama-generated-loader-{}", std::process::id()));
+        let write = |name: &str, text: &str| {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("blade.toml", "[module]\nname = \"sample\"\n");
+        write("target/generated/views/posts.ok", "module views/posts;\n");
+        write("views/model.ok", "module model;\n");
+        write("pkg/util/blade.toml", "[module]\nname = \"util\"\n");
+        write("pkg/util/target/generated/view.ok", "module view;\n");
+        let mut loader = FileLoader::from_env();
+        let entry = root.join("src/main.ok").display().to_string();
+        let expected = root.join("target/generated/views/posts.ok").canonicalize().unwrap().display().to_string();
+        assert_eq!(loader.resolve("views/posts", &entry).unwrap(), Some(expected.clone()));
+        assert!(loader.load("views/posts", &entry).unwrap().is_some());
+        assert_eq!(loader.folder("views", &entry).unwrap().get("posts"), Some(&expected));
+        let virtual_file = root.join("target/generated/views/unsaved.ok");
+        loader.overlay.insert(virtual_file.clone(), std::rc::Rc::from("module unsaved;"));
+        assert_eq!(loader.resolve("views/unsaved", &entry).unwrap(), Some(virtual_file.display().to_string()));
+        assert_eq!(loader.resolve("pkg/util/view", &entry).unwrap(), Some(root.join("pkg/util/target/generated/view.ok").canonicalize().unwrap().display().to_string()));
+        assert_eq!(loader.resolve("model", &expected).unwrap(), Some(root.join("views/model.ok").canonicalize().unwrap().display().to_string()));
+        assert_eq!(loader.resolve("views/posts", &expected).unwrap(), None);
+        write("views/posts.ok", "module handwritten;\n");
+        assert!(loader.resolve("views/posts", &entry).unwrap_err().contains("and its generated module"));
+        assert!(loader.load("views/posts", &entry).unwrap_err().contains("and its generated module"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

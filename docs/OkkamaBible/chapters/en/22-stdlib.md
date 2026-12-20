@@ -828,8 +828,13 @@ generated source. There is no template parsing while rendering.
 
 Declare a Blade step with `inputs = ["views/**/*.tok"]` and
 `generator = "std:template2/generate"` under `[[generate]]`. `views/card.tok`
-becomes `views/card.ok`, module `views/card`. Import `Card` and call
-`Card(:post).write(destination)` or `.html()`.
+becomes `target/generated/views/card.ok`, module `views/card`. Import it with
+`import "views/card" take Card;` and call
+`Card(:post).write(destination)` or `.html()`. Outputs are build artifacts:
+ignore `target/` in git. The compiler and LSP resolve them from the project
+root, like packages in `pkg/`; a real `views/card.ok` conflicts with its
+generated module. The LSP overlays this generated path and maps definitions
+back to the `.tok`.
 
 The syntax reference is [Mojo::Template](https://docs.mojolicious.org/Mojo/Template)
 and [Mojolicious rendering](https://docs.mojolicious.org/Mojolicious/Guides/Rendering).

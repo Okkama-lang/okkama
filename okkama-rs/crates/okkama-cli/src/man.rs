@@ -149,11 +149,11 @@ pub(crate) fn command(args: &[String]) -> Outcome {
         // #1197: a group of std modules (`regex` for `regex/…`) that is not a module itself lists its modules.
         // #1196: a builtin type's spelling is its page (which names a module of that name); `array` and `map` are
         // one when no module has the word.
-        [target] if builtin_spelling(target) => builtin_page(&loader, target, None, format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
-        [target, name] if builtin_spelling(target) => builtin_page(&loader, target, Some(name), format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
+        [target] if builtin_spelling(target) => builtin_page(&mut loader, target, None, format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
+        [target, name] if builtin_spelling(target) => builtin_page(&mut loader, target, Some(name), format).unwrap_or_else(|| Err(format!("no builtin type {target}"))),
         [target] => match module_page(&mut loader, target, None, format, &style, &mut warnings) {
             Err(_) if format != Format::Json && std_group(&loader, target) => group_index(&loader, target, format, &style),
-            Err(message) if resolve(&loader, target).is_err() => builtin_page(&loader, target, None, format).unwrap_or(Err(message)),
+            Err(message) if resolve(&mut loader, target).is_err() => builtin_page(&mut loader, target, None, format).unwrap_or(Err(message)),
             page => page,
         },
         [target, name] => module_page(&mut loader, target, Some(name), format, &style, &mut warnings),
@@ -185,7 +185,7 @@ fn builtin_spelling(target: &str) -> bool {
 
 /// The page of a builtin type (#1196): its actions with their signatures from the compiler's own table, and the
 /// forms with a block; with `name`, that one action. `None` when `target` names no builtin type.
-fn builtin_page(loader: &FileLoader, target: &str, name: Option<&str>, format: Format) -> Option<Result<String, String>> {
+fn builtin_page(loader: &mut FileLoader, target: &str, name: Option<&str>, format: Format) -> Option<Result<String, String>> {
     use okkama_compiler::analysis::check::{BuiltinAction, builtin_type_page};
     let mut page = builtin_type_page(target)?;
     let shown = page.shown;
@@ -559,7 +559,7 @@ fn export(loader: &mut FileLoader, format: Format, directory: &Path, warnings: &
 
 /// The source file of `target`: a file path as it is, a module path through
 /// the importer's search.
-fn resolve(loader: &FileLoader, target: &str) -> Result<PathBuf, String> {
+fn resolve(loader: &mut FileLoader, target: &str) -> Result<PathBuf, String> {
     let as_file = target.ends_with(".ok")
         || target.starts_with("./")
         || target.starts_with("../")
@@ -580,8 +580,8 @@ fn resolve(loader: &FileLoader, target: &str) -> Result<PathBuf, String> {
     if std_only {
         return in_std.ok_or_else(|| format!("no std module {path} in {}", loader.stdlib.display()));
     }
-    let (file, dirs) = loader.candidates(path, "<input>");
-    let found = locate(&file, &dirs);
+    let (file, dirs) = loader.candidates(path, "<input>")?;
+    let found = loader.locate_overlay(&file, &dirs);
     match (found, in_std) {
         (Some(found), Some(std)) if found != std => Err(format!(
             "{path} is both {} and a std module; say ./{path}.ok or std/{path}",
