@@ -2723,6 +2723,59 @@ fn lint_notes_a_forwarding_keyed_family() {
     );
 }
 
+/// #1643: a keyed action is named as declared, never by its internal symbol, wherever a name reaches the user: the
+/// infinite-recursion and endless-specialization diagnostics, the trap of an action called before its object is
+/// built, and every stack trace (`okkama run`, `okkama exec` with and without the map, `OKKAMA_TRACE=vm`). The key
+/// reads as written, whatever its characters.
+#[test]
+fn keyed_actions_are_named_as_declared_in_diagnostics_and_traces() {
+    // Whatever trace mode the caller's environment asks for: source frames unless `vm` is asked here.
+    let run = |args: &[&str]| okkama().env_remove("OKKAMA_TRACE").args(args).output().unwrap();
+    let check = |name: &str, source: &str| {
+        let file = TempFile::new(name, source.as_bytes());
+        let output = run(&["check", file.path()]);
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        stderr(&output)
+    };
+    let text = check("keyed-recursion.ok", "module app;\nobject L { L(); spin(=> 1) is int { self.spin(=> 1); } }\nmain() is int { 0; }\n");
+    assert!(text.contains("Infinite recursion: \"L.spin(=> 1)\" cannot complete without calling itself"), "{text}");
+    let text = check(
+        "keyed-specialization.ok",
+        "module app;\nobject Box<T> { has value is T; Box(value is T) { self.value = value; } }\nobject Grow<T> {\n    has value is T;\n    Grow(value is T) { self.value = value; }\n    deep(=> \"a.b\", n is int) is int { if n == 0 { 0; } else { Grow(value: Box(value: value)).deep(=> \"a.b\", n - 1) + 1; } }\n}\nmain() is int { Grow(value: 1).deep(=> \"a.b\", 3); }\n",
+    );
+    assert!(text.contains("generic specializations") && text.contains(".deep(=> \"a.b\")") && !text.contains("$key$"), "{text}");
+    let node = TempFile::new(
+        "keyed-pending.ok",
+        b"module app;\nobject Node { has child is Child; Node() { child = Child(self); } read(=> - /* a note */ 1) is int { 1; } }\nobject Child { Child(n is Node) { n.read(=> -1); } }\nmain() is int { Node(); 0; }\n",
+    );
+    let output = run(&["run", node.path()]);
+    // The key as written, without the comment inside it.
+    assert!(stderr(&output).contains("Action \"read(=> -1)\" on object \"Node\" was called before its construction completed"), "{}", stderr(&output));
+    let source = "module app;\nconst K = \"a.b\";\nobject Box { Box(); at(=> K, i is int) is int { [1, 2][i]; } at(=> \"x y\", i is int) is int { i; } }\nmain() is int { Box().at(=> \"a.b\", 5) + Box().at(=> \"x y\", 1); }\n";
+    let file = TempFile::new("keyed-trace.ok", source.as_bytes());
+    let output = run(&["run", file.path()]);
+    assert!(stderr(&output).contains("  at Box.at(=> K) ("), "{}", stderr(&output));
+    let dir = std::env::temp_dir().join(format!("okkama-keyed-trace-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let spb = dir.join("trace.spb");
+    let output = run(&["build", "-o", spb.to_str().unwrap(), file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let exec = |vm: bool| {
+        let mut command = okkama();
+        command.env_remove("OKKAMA_TRACE");
+        if vm {
+            command.env("OKKAMA_TRACE", "vm");
+        }
+        stderr(&command.args(["exec", spb.to_str().unwrap()]).output().unwrap())
+    };
+    assert!(exec(false).contains("  at Box.at(=> K) ("), "{}", exec(false));
+    assert!(exec(true).contains("  at Box.at(=> K) [f"), "{}", exec(true));
+    std::fs::remove_file(dir.join("trace.spb.map")).unwrap();
+    let text = exec(false);
+    assert!(text.contains("  at Box.at(=> K)\n") && !text.contains("$key$"), "{text}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
 /// 0 (owner's ruling on M1); a warning or an error next to it still makes it 1. The same object with the action its
 /// callers need instead is lint-clean.

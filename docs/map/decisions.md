@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A keyed variant's key lives in its internal name (#1643, 2026-12-20, Claude)
+
+Stack traces and lowering diagnostics show only function symbols, also from a built `.spb` without its map.
+The key as written is encoded into the symbol (`at$key$N$KEY`, restricted to `[A-Za-z0-9_$]`) and decoded by
+`failure::frame_name`, instead of a display-name field in the bytecode: no format change, and every renderer
+already goes through `frame_name`. The index stays in the name, so variants are distinct whatever their keys read.
+A key longer than 60 characters is shortened in the name (the index keeps it unique). Developer dumps
+(`SPARROW_CORE_STATS`, compile and register profiles, `okkama ir`) keep the raw symbol: they are
+machine-read, tab- or `key=value`-separated, and must match the IR.
+
 ## Idiom lint: notes only, idiom pages from one table, generated files skipped (#1632, 2026-12-20, Claude)
 
 Heuristic idiom rules are notes (exit status 0) until held-out evidence and the owner say otherwise; their

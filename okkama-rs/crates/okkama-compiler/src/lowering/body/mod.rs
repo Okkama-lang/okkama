@@ -1893,7 +1893,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         self.b.terminate(
             TermKind::Trap {
                 code: TrapCode::Pending,
-                message: format!("Action \"{action}\" on object \"{name}\" was called before its construction completed"),
+                // A keyed variant is named as declared (#1643).
+                message: format!(
+                    "Action \"{}\" on object \"{name}\" was called before its construction completed",
+                    okkama_runtime_core::failure::frame_name(action)
+                ),
             },
             span,
         );

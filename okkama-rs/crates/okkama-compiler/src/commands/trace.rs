@@ -16,7 +16,7 @@ use std::fmt::Write;
 /// Пустая строка — стек пуст. Paths inside `cwd` are shown relative to it.
 pub fn render_trace(module: &ir::Module, trace: &[Site], cwd: Option<&str>) -> String {
     let name = |site: Site| {
-        module.functions.get(site.function as usize).map_or("?", |function| frame_name(&function.symbol)).to_string()
+        module.functions.get(site.function as usize).map_or_else(|| "?".to_string(), |function| frame_name(&function.symbol).into_owned())
     };
     render_places_or(trace, &name, &|site| {
         let (source, span) = place(module, site)?;

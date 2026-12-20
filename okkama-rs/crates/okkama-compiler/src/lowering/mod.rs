@@ -585,8 +585,8 @@ fn lower_analyzed(
     let infinite = ir::recursion::infinite(&module);
     if let Some(func) = infinite.first() {
         let name = |id: &ir::FuncId| {
-            let symbol = &module.functions[id.0].symbol;
-            format!("\"{}\"", symbol.split('#').next().unwrap_or(symbol))
+            // Without an overload number; a keyed variant as declared (#1643).
+            format!("\"{}\"", okkama_runtime_core::failure::frame_name(&module.functions[id.0].symbol))
         };
         let others: Vec<String> = infinite.iter().filter(|other| *other != func).map(name).collect();
         let message = if others.is_empty() {

@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1643 — keyed actions named as declared in traces and lowering diagnostics (2026-12-20)
+
+A keyed variant's internal name carries its key as written: `failure::keyed_symbol` gives `at$key$N$KEY` (bytes
+other than ASCII letters, digits and `_` as `$hh`), and `failure::frame_name` reads it back as `at(=> KEY)` for
+every stack renderer and for the recursion, specialization and pending-construction messages. Without the
+module's source (tests' `lower_program`) the key reads `…`. No bytecode format change.
+
 ## #1634, #1633, #1635 — idiom lint: keyed names, CLI/LSP parity, keyed-forwarding (epic #1632, 2026-12-20)
 
 Lint names keyed actions as declared (`get(=> "email")`) in accessor, unused-hidden and hidden-error;
@@ -10,7 +17,7 @@ not edit.`, `ide::is_generated`) gets no lint finding, errors stay. New note `ke
 (ide/lint.rs `keyed_forwarders`): 0 findings over 4190 corpus files (13 declare keyed actions, none forward).
 `thir::Local.module`: locals of a default expanded from another module are not linted (crash fixed).
 Open: #1640 (lint analyses files alone, editor the module), #1641 (syntax error hides notes), #1642 (findings
-inside defaults expanded from another module), #1643 (`$key$` in lowering diagnostics and traces), #1636, #1637.
+inside defaults expanded from another module), #1636, #1637.
 
 ## #1629, #1627 — keyed actions; template2 `render(=> "path", …)`; HtmlReply(page) (2026-12-20)
 

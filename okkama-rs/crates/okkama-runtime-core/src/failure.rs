@@ -1,5 +1,6 @@
 //! Engine-independent failure records carried on exceptional control-flow edges. A record's kind and
 //! message do not change; its cause and secondary links are set as failures are linked (`RefCell`).
+use std::borrow::Cow;
 use std::{
     cell::RefCell,
     fmt,
@@ -294,16 +295,101 @@ pub fn describe(failure: &Failure) -> String {
 const STACK_LINES: usize = 40;
 
 /// Имя функции для стека: символ без номера перегрузки или конструктора
-/// (`Bag.new#1` → `Bag.new`); номер анонимного действия остаётся.
-pub fn frame_name(symbol: &str) -> &str {
-    match symbol.rsplit_once('#') {
+/// (`Bag.new#1` → `Bag.new`); номер анонимного действия остаётся. An action with a static key reads as it is
+/// declared (#1643): `Box.at$key$0$$22a$22` → `Box.at(=> "a")` (see [`keyed_symbol`]).
+pub fn frame_name(symbol: &str) -> Cow<'_, str> {
+    let name = match symbol.rsplit_once('#') {
+        // An anonymous action is the compiler's `lambda#N`: its number is its name.
         Some((name, number))
-            if !name.ends_with("lambda") && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) =>
+            if !(name == "lambda" || name.ends_with(".lambda"))
+                && !number.is_empty()
+                && number.bytes().all(|b| b.is_ascii_digit()) =>
         {
             name
         }
         _ => symbol,
+    };
+    keyed_display(name).map_or(Cow::Borrowed(name), Cow::Owned)
+}
+
+/// Where a keyed action's internal name starts its key (#1643).
+const KEY_MARK: &str = "$key$";
+
+/// The longest key, in characters, a keyed action's internal name keeps whole.
+const KEY_CHARS: usize = 60;
+
+/// The internal name of the keyed action `name`'s variant `index` whose key is written `key` (#1643):
+/// `name$key$INDEX$KEY`, the key's bytes other than ASCII letters, digits and `_` as `$hh`. The index keeps
+/// variants apart whatever their keys read; the key lets a stack or a diagnostic name the variant as declared.
+pub fn keyed_symbol(name: &str, index: usize, key: &str) -> String {
+    let mut out = format!("{name}{KEY_MARK}{index}$");
+    // A long key is shortened (the index already keeps the variants apart): a symbol stays small, and so does
+    // every message that names it.
+    let chars: Vec<char> = key.chars().collect();
+    let shortened;
+    let key = if chars.len() > KEY_CHARS {
+        let head: String = chars[..KEY_CHARS - 20].iter().collect();
+        let tail: String = chars[chars.len() - 16..].iter().collect();
+        shortened = format!("{head}…{tail}");
+        shortened.as_str()
+    } else {
+        key
+    };
+    for byte in key.bytes() {
+        if byte.is_ascii_alphanumeric() || byte == b'_' {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("${byte:02x}"));
+        }
     }
+    out
+}
+
+/// `Box.at$key$0$$22a$22` → `Box.at(=> "a")`; text after the encoded key (a type argument list) follows the
+/// parenthesis. `None` for a name without a key.
+fn keyed_display(symbol: &str) -> Option<String> {
+    let (head, rest) = symbol.split_once(KEY_MARK)?;
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if digits == 0 {
+        return None;
+    }
+    let rest = &rest[digits..];
+    let Some(encoded) = rest.strip_prefix('$') else {
+        return Some(format!("{head}(=> …){rest}"));
+    };
+    let mut key = Vec::new();
+    let bytes = encoded.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'$' if i + 2 < bytes.len() && bytes[i + 1].is_ascii_hexdigit() && bytes[i + 2].is_ascii_hexdigit() =>
+            {
+                key.push(u8::from_str_radix(&encoded[i + 1..i + 3], 16).unwrap_or(b'?'));
+                i += 3;
+            }
+            byte if byte.is_ascii_alphanumeric() || byte == b'_' => {
+                key.push(byte);
+                i += 1;
+            }
+            _ => break,
+        }
+    }
+    // A key's control characters (a newline in a string key) are shown escaped: a stack keeps one line per frame.
+    let key: String = if key.is_empty() {
+        "…".to_string()
+    } else {
+        String::from_utf8_lossy(&key)
+            .chars()
+            .map(|ch| match ch {
+                '\n' => "\\n".to_string(),
+                '\r' => "\\r".to_string(),
+                '\t' => "\\t".to_string(),
+                ch if ch.is_control() => format!("\\u{{{:x}}}", ch as u32),
+                ch => ch.to_string(),
+            })
+            .collect()
+    };
+    Some(format!("{head}(=> {key}){}", &encoded[i..]))
 }
 
 /// The text of a `...` stub site (#1402): the warning a launch prints for each site before user code runs, and
@@ -448,6 +534,28 @@ mod tests {
         assert_eq!(frame_name("Box<int>.get"), "Box<int>.get");
         assert_eq!(frame_name("lambda#0"), "lambda#0");
         assert_eq!(frame_name("main"), "main");
+        // #1643: keyed actions read as declared, whatever their key's characters.
+        for key in ["\"a.b#c\"", "1", "Color.red", "'\\n'", "PHONE", "\"файл/путь\"", "true"] {
+            let symbol = format!("Box.{}", keyed_symbol("at", 3, key));
+            assert!(symbol.bytes().all(|b| b.is_ascii_alphanumeric() || b"_$.".contains(&b)), "{symbol}");
+            assert_eq!(frame_name(&symbol), format!("Box.at(=> {key})"));
+        }
+        assert_eq!(frame_name(&format!("{}<int>", keyed_symbol("Box.at", 0, "1"))), "Box.at(=> 1)<int>");
+        assert_eq!(frame_name("Box.at$key$0"), "Box.at(=> …)");
+        // A `$` in a key, hex-looking text, and a name that only looks keyed.
+        for key in ["\"a$41$key$9\"", "\"$22\"", "\"\""] {
+            assert_eq!(frame_name(&keyed_symbol("f", 0, key)), format!("f(=> {key})"));
+        }
+        assert_eq!(frame_name("lookup$key$cache"), "lookup$key$cache");
+        // Control characters stay on the frame's line; a long key is shortened.
+        assert_eq!(frame_name(&keyed_symbol("f", 0, "\"a\n  at forged\u{1b}\"")), "f(=> \"a\\n  at forged\\u{1b}\")");
+        let long = format!("\"{}\"", "x".repeat(1 << 20));
+        let symbol = keyed_symbol("f", 0, &long);
+        assert!(symbol.len() < 200, "{}", symbol.len());
+        assert!(frame_name(&symbol).starts_with("f(=> \"xxxx") && frame_name(&symbol).ends_with("xx\")"), "{}", frame_name(&symbol));
+        // An ordinary action whose name ends in `lambda` loses its overload number; the compiler's `lambda#N` keeps it.
+        assert_eq!(frame_name("L.spinlambda#0"), "L.spinlambda");
+        assert_eq!(frame_name("lambda#3"), "lambda#3");
     }
 
     #[test]
