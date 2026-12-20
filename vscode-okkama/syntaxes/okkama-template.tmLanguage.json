@@ -92,7 +92,7 @@
     }
   },
   "injections": {
-    "L:text.html.okkama-tok -source.okkama -comment -constant.character.escape.okkama-tok": {
+    "L:text.html.okkama-tok -source.okkama -comment.block.okkama-tok -comment.line.percentage.okkama-tok -constant.character.escape.okkama-tok": {
       "patterns": [
         {
           "include": "#template"

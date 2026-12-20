@@ -15,15 +15,8 @@ let checks = 0;
     loadGrammar: async scope => {
       const files = {'source.okkama': 'okkama', 'text.html.okkama-tok': 'okkama-template'};
       if (files[scope]) return textmate.parseRawGrammar(fs.readFileSync(path.join(root, `syntaxes/${files[scope]}.tmLanguage.json`), 'utf8'), 'grammar.json');
-      // An HTML host with nested tag/attribute scopes exercises injections without
-      // depending on a locally installed VS Code or downloading its HTML grammar.
-      if (scope === 'text.html.basic') return {
-        scopeName: scope,
-        patterns: [{name: 'meta.tag.html', begin: '<[A-Za-z/]', end: '>', patterns: [
-          {name: 'string.quoted.double.html', begin: '"', end: '"'},
-          {name: 'entity.other.attribute-name.html', match: '[a-z]+(?==)'},
-        ]}],
-      };
+      // VS Code's actual HTML grammar, pinned locally for offline tests.
+      if (scope === 'text.html.basic') return textmate.parseRawGrammar(fs.readFileSync(path.join(__dirname, 'fixtures/html.tmLanguage.json'), 'utf8'), 'html.json');
       return null;
     },
   });
@@ -273,6 +266,8 @@ let checks = 0;
   check('% let count = 42;\n<p>after</p>', 1, 'after', 'source.okkama', true);
   check('% if true {\n<p>inside</p>\n% }\n<p>after</p>', 1, 'inside', 'source.okkama', true);
   check('% if true {\n<p>inside</p>\n% }\n<p>after</p>', 3, 'after', 'source.okkama', true);
+  check('<!-- <%= post::title %> -->', 0, 'title', 'variable.other.member.cap.okkama');
+  check('<!-- <%# post::title %> -->', 0, 'title', 'comment.block.okkama-tok');
   check('<p><%= post::title %></p>', 0, 'title', 'variable.other.member.cap.okkama');
   check('<a href="<%= post::url %>">link</a>', 0, 'url', 'variable.other.member.cap.okkama');
   check('<a href="<%= post::url %>">link</a>', 0, 'href', 'entity.other.attribute-name.html');

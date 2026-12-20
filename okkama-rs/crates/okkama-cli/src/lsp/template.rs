@@ -2,7 +2,47 @@
 use okkama_compiler::Span;
 use okkama_compiler::ide::{self, LineIndex};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+const GENERATOR_DEADLINE: Duration = Duration::from_secs(10);
+
+fn output(command: &mut Command, directory: &Path) -> Result<Output, String> {
+    let stdout = directory.join("stdout");
+    let stderr = directory.join("stderr");
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(
+            std::fs::File::create(&stdout).map_err(|e| e.to_string())?,
+        ))
+        .stderr(Stdio::from(
+            std::fs::File::create(&stderr).map_err(|e| e.to_string())?,
+        ))
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let start = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if start.elapsed() < GENERATOR_DEADLINE => {
+                std::thread::sleep(Duration::from_millis(10))
+            }
+            other => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(other.err().map_or_else(
+                    || "template generator timed out".to_string(),
+                    |e| e.to_string(),
+                ));
+            }
+        }
+    };
+    Ok(Output {
+        status,
+        stdout: std::fs::read(stdout).map_err(|e| e.to_string())?,
+        stderr: std::fs::read(stderr).map_err(|e| e.to_string())?,
+    })
+}
 
 #[derive(Default)]
 pub struct Template {
@@ -13,21 +53,28 @@ pub struct Template {
     pub error: Option<(ide::Range, String)>,
 }
 
-fn scalar_offset(text: &str, line: u32, column: u32) -> u32 {
+fn checked_scalar_offset(text: &str, line: u32, column: u32) -> Option<u32> {
+    let row = line.checked_sub(1)? as usize;
+    let col = column.checked_sub(1)? as usize;
     let start = text
         .split_inclusive('\n')
-        .take(line.saturating_sub(1) as usize)
+        .take(row)
         .map(str::len)
         .sum::<usize>();
-    let tail = text[start.min(text.len())..]
-        .split('\n')
-        .next()
-        .unwrap_or_default();
-    (start
-        + tail
-            .char_indices()
-            .nth(column.saturating_sub(1) as usize)
-            .map_or(tail.len(), |(i, _)| i)) as u32
+    let tail = text.get(start..)?.split('\n').next()?;
+    if row > text.bytes().filter(|b| *b == b'\n').count() {
+        return None;
+    }
+    let byte = if col == tail.chars().count() {
+        tail.len()
+    } else {
+        tail.char_indices().nth(col)?.0
+    };
+    u32::try_from(start.checked_add(byte)?).ok()
+}
+
+fn scalar_offset(text: &str, line: u32, column: u32) -> u32 {
+    checked_scalar_offset(text, line, column).unwrap_or(text.len() as u32)
 }
 
 impl Template {
@@ -39,29 +86,49 @@ impl Template {
         let header_start = scalar_offset(&source, header_line + 1, 1);
         let header_length = source.lines().nth(header_line as usize).unwrap_or("").len() as u32;
         let header =
-            LineIndex::new(&source).range(Span::new(header_start, header_start + header_length));
+            LineIndex::new(&source).range(Span::new(header_start, header_start.saturating_add(header_length)));
         let mut result = Self {
             path,
             source,
             header,
             ..Self::default()
         };
-        if let Some((_, entries)) = source_map(generated) {
+        let parse = || -> Option<Vec<(Span, Span)>> {
+            let (_, entries) = source_map(generated)?;
+            let mut map = Vec::new();
             for entry in entries.split_whitespace() {
-                let parts: Vec<u32> = entry.split(':').filter_map(|n| n.parse().ok()).collect();
-                if let [line, col, len, original_line, original_col] = parts.as_slice() {
-                    let g = scalar_offset(generated, *line, *col);
-                    let s = scalar_offset(&result.source, *original_line, *original_col);
-                    let ge = scalar_offset(generated, *line, col.saturating_add(*len));
-                    let se = scalar_offset(
-                        &result.source,
-                        *original_line,
-                        original_col.saturating_add(*len),
-                    );
-                    result.map.push((Span::new(g, ge), Span::new(s, se)));
+                let parts = entry
+                    .split(':')
+                    .map(str::parse::<u32>)
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok()?;
+                let [line, col, len, original_line, original_col] = *parts.as_slice() else {
+                    return None;
+                };
+                if len == 0 {
+                    return None;
                 }
+                let g = checked_scalar_offset(generated, line, col)?;
+                let ge = checked_scalar_offset(generated, line, col.checked_add(len)?)?;
+                let s = checked_scalar_offset(&result.source, original_line, original_col)?;
+                let se = checked_scalar_offset(
+                    &result.source,
+                    original_line,
+                    original_col.checked_add(len)?,
+                )?;
+                if generated.get(g as usize..ge as usize)?
+                    != result.source.get(s as usize..se as usize)?
+                {
+                    return None;
+                }
+                if map.iter().any(|(old, _): &(Span, Span)| old.end > g) {
+                    return None;
+                }
+                map.push((Span::new(g, ge), Span::new(s, se)));
             }
-        }
+            Some(map)
+        };
+        result.map = parse().unwrap_or_default();
         result
     }
 
@@ -71,13 +138,13 @@ impl Template {
             .map
             .iter()
             .find(|(_, s)| s.start <= offset && offset <= s.end)?;
-        let relative = &self.source[s.start as usize..offset as usize];
-        Some(
-            g.start
-                + generated[g.start as usize..g.end as usize]
-                    .char_indices()
-                    .nth(relative.chars().count())
-                    .map_or(g.end - g.start, |(i, _)| i as u32),
+        let relative = self.source.get(s.start as usize..offset as usize)?;
+        g.start.checked_add(
+            generated
+                .get(g.start as usize..g.end as usize)?
+                .char_indices()
+                .nth(relative.chars().count())
+                .map_or(g.end - g.start, |(i, _)| i as u32),
         )
     }
 
@@ -95,8 +162,14 @@ impl Template {
             .and_then(|line| line.trim_start().strip_prefix("has "))
             .and_then(|tail| tail.split_whitespace().next())
             && let Some((_, source)) = self.map.iter().find(|(_, source)| {
-                let text = &self.source[source.start as usize..source.end as usize];
-                text.starts_with(name) && text[name.len()..].starts_with(" is ")
+                self.source
+                    .get(source.start as usize..source.end as usize)
+                    .is_some_and(|text| {
+                        text.starts_with(name)
+                            && text
+                                .get(name.len()..)
+                                .is_some_and(|tail| tail.starts_with(" is "))
+                    })
             })
         {
             return LineIndex::new(&self.source)
@@ -118,24 +191,30 @@ impl Template {
         let lines = LineIndex::new(generated);
         let start = lines.offset(range.start);
         let end = lines.offset(range.end);
-        let Some((g, s)) = self
-            .map
-            .iter()
-            .find(|(g, _)| g.start <= start && start <= g.end)
-        else {
-            return self.header;
-        };
-        let translate = |offset: u32| {
-            let count = generated[g.start as usize..offset.min(g.end) as usize]
+        // Both endpoints must be mapped; otherwise use the template header.
+        let translate = |offset: u32| -> Option<u32> {
+            let (g, s) = self
+                .map
+                .iter()
+                .find(|(g, _)| g.start <= offset && offset <= g.end)?;
+            let count = generated
+                .get(g.start as usize..offset as usize)?
                 .chars()
                 .count();
-            s.start
-                + self.source[s.start as usize..s.end as usize]
-                    .char_indices()
-                    .nth(count)
-                    .map_or(s.end - s.start, |(i, _)| i as u32)
+            let copied = self.source.get(s.start as usize..s.end as usize)?;
+            let relative = if count == copied.chars().count() {
+                copied.len()
+            } else {
+                copied.char_indices().nth(count)?.0
+            };
+            s.start.checked_add(relative as u32)
         };
-        LineIndex::new(&self.source).range(Span::new(translate(start), translate(end.max(start))))
+        match (translate(start), translate(end)) {
+            (Some(start), Some(end)) if start <= end => {
+                LineIndex::new(&self.source).range(Span::new(start, end))
+            }
+            _ => self.header,
+        }
     }
 }
 
@@ -175,14 +254,15 @@ impl Generator {
             directory,
             executable: std::env::current_exe().map_err(|e| e.to_string())?,
         };
-        let output = Command::new(&result.executable)
-            .env("OKKAMA_STDLIB_DIR", stdlib)
-            .arg("build")
-            .arg(stdlib.join("template2/generate.ok"))
-            .arg("-o")
-            .arg(result.directory.join("generator.spb"))
-            .output()
-            .map_err(|e| e.to_string())?;
+        let output = output(
+            Command::new(&result.executable)
+                .env("OKKAMA_STDLIB_DIR", stdlib)
+                .arg("build")
+                .arg(stdlib.join("template2/generate.ok"))
+                .arg("-o")
+                .arg(result.directory.join("generator.spb")),
+            &result.directory,
+        )?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).into_owned());
         }
@@ -198,14 +278,15 @@ impl Generator {
         std::fs::create_dir_all(input.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(&input, source).map_err(|e| e.to_string())?;
         let output_path = relative.with_extension("ok");
-        let output = Command::new(&self.executable)
-            .arg("exec")
-            .arg(self.directory.join("generator.spb"))
-            .arg(&scratch)
-            .arg(relative)
-            .arg(&output_path)
-            .output()
-            .map_err(|e| e.to_string())?;
+        let output = output(
+            Command::new(&self.executable)
+                .arg("exec")
+                .arg(self.directory.join("generator.spb"))
+                .arg(&scratch)
+                .arg(relative)
+                .arg(&output_path),
+            &self.directory,
+        )?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).into_owned());
         }
@@ -227,6 +308,84 @@ pub fn generation_error(message: &str, source: &str) -> (ide::Range, String) {
         }
     }
     (ide::Range::default(), message.trim().to_string())
+}
+
+pub type Input = (String, Option<i32>, PathBuf, String);
+pub type Batch = (u64, Vec<(String, Option<i32>, Result<String, String>)>);
+pub type Job = (u64, PathBuf, Vec<(PathBuf, String)>, Vec<Input>);
+type Sources = Vec<(PathBuf, String)>;
+
+/// One worker owns the cache and subprocesses. Track all std sources conservatively.
+pub fn worker() -> (
+    std::sync::mpsc::Sender<Job>,
+    std::sync::mpsc::Receiver<Batch>,
+) {
+    let (send, jobs) = std::sync::mpsc::channel::<Job>();
+    let (results, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut cached: Option<(Sources, Generator)> = None;
+        for (revision, stdlib, buffers, inputs) in jobs {
+            fn read_tree(root: &Path, files: &mut Sources) -> Result<(), String> {
+                for entry in std::fs::read_dir(root).map_err(|e| e.to_string())? {
+                    let path = entry.map_err(|e| e.to_string())?.path();
+                    if path.is_dir() {
+                        read_tree(&path, files)?;
+                    } else if path.extension().is_some_and(|ext| ext == "ok") {
+                        files.push((
+                            path.clone(),
+                            std::fs::read_to_string(path).map_err(|e| e.to_string())?,
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            let mut files = Vec::new();
+            let build = read_tree(&stdlib, &mut files).and_then(|()| {
+                for (path, text) in buffers {
+                    if path.starts_with(&stdlib) {
+                        files.retain(|(old, _)| old != &path);
+                        files.push((path, text));
+                    }
+                }
+                files.sort();
+                if cached.as_ref().is_none_or(|(old, _)| old != &files) {
+                    cached = None;
+                    let shadow = std::env::temp_dir().join(format!(
+                        "okkama-generator-stdlib-{}-{revision}",
+                        std::process::id()
+                    ));
+                    std::fs::create_dir_all(&shadow).map_err(|e| e.to_string())?;
+                    let result = (|| {
+                        for (path, text) in &files {
+                            let target =
+                                shadow.join(path.strip_prefix(&stdlib).map_err(|e| e.to_string())?);
+                            std::fs::create_dir_all(target.parent().unwrap())
+                                .map_err(|e| e.to_string())?;
+                            std::fs::write(target, text).map_err(|e| e.to_string())?;
+                        }
+                        Generator::new(&shadow)
+                    })();
+                    let _ = std::fs::remove_dir_all(shadow);
+                    cached = Some((files, result?));
+                }
+                Ok(())
+            });
+            let generated = inputs
+                .into_iter()
+                .map(|(uri, version, path, source)| {
+                    let result = match &build {
+                        Ok(()) => cached.as_ref().unwrap().1.generate(&path, &source),
+                        Err(error) => Err(error.clone()),
+                    };
+                    (uri, version, result)
+                })
+                .collect();
+            if results.send((revision, generated)).is_err() {
+                break;
+            }
+        }
+    });
+    (send, receive)
 }
 
 #[cfg(test)]
@@ -304,6 +463,70 @@ mod tests {
         assert!(source_map("// okkama-source-map v2 \"page.tok\" 2:3:4:5:6").is_none());
         assert!(source_map("// okkama-source-map v1 page.tok 2:3:4:5:6").is_none());
         assert!(source_map("module page;").is_none());
+    }
+
+    #[test]
+    fn maps_reject_malformed_out_of_bounds_and_mismatched_copies() {
+        for entries in [
+            "garbage",
+            "1:1:x:3:1:1",
+            "1:1:99:1:1",
+            "99:1:1:1:1",
+            "1:1:1:1:99",
+            "1:1:1:1:1",
+            "1:1:1:1:2 garbage",
+        ] {
+            let generated = format!("x\n// okkama-source-map v1 \"page.tok\" {entries}\n");
+            let template = Template::parse("page.tok".into(), "ax".into(), &generated);
+            assert!(template.map.is_empty(), "{entries}");
+        }
+    }
+
+    #[test]
+    fn multiline_unicode_crlf_endpoints_map_independently() {
+        let source = "<% call(名,\r\n  🦀); %>\r\n";
+        let generated =
+            "  call(名,\r\n  🦀);\r\n// okkama-source-map v1 \"page.tok\" 1:3:8:1:4 2:1:5:2:1\n";
+        let template = Template::parse("page.tok".into(), source.into(), generated);
+        assert_eq!(template.map.len(), 2);
+        assert_eq!(
+            template.range(
+                generated,
+                ide::Range {
+                    start: position(0, 2),
+                    end: position(1, 6)
+                }
+            ),
+            ide::Range {
+                start: position(0, 3),
+                end: position(1, 6)
+            }
+        );
+        // Missing endpoints follow the explicit header fallback policy.
+        assert_eq!(
+            template.range(
+                generated,
+                ide::Range {
+                    start: position(0, 0),
+                    end: position(1, 6)
+                }
+            ),
+            template.header
+        );
+        // Even stale/untrusted callers cannot panic by shortening either text.
+        assert_eq!(template.offset("", position(1, 3)), None);
+        let _ = template.range("", ide::Range::default());
+    }
+
+    #[test]
+    fn subprocess_deadline_kills_and_reaps() {
+        let dir = std::env::temp_dir().join(format!("okkama-deadline-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = Instant::now();
+        let error = output(Command::new("sh").arg("-c").arg("exec sleep 60"), &dir).unwrap_err();
+        assert_eq!(error, "template generator timed out");
+        assert!(start.elapsed() < GENERATOR_DEADLINE + Duration::from_secs(3));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -29,7 +29,12 @@ impl Lsp {
 
     /// A client with `capabilities`.
     fn with(capabilities: Value) -> Self {
+        Self::with_std(capabilities, &tree::std_dir())
+    }
+
+    fn with_std(capabilities: Value, stdlib: &Path) -> Self {
         let mut child = okkama()
+            .env("OKKAMA_STDLIB_DIR", stdlib)
             .arg("lsp")
             .env_remove("OKKAMA_IMPORT_DIRS")
             .stdin(Stdio::piped())
@@ -465,6 +470,324 @@ fn template_calls_resolve_other_open_templates_and_their_parameters() {
     );
     assert!(!dir.join("views/card.ok").exists());
     assert!(!dir.join("views/page.ok").exists());
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn shortened_invalid_snapshot_invalidates_importers_and_recovers() {
+    let dir = project("invalid-snapshot");
+    let tok = write(&dir, "views/card.tok", TEMPLATE);
+    let main = write(&dir, "main.ok", MAIN);
+    let mut client = Lsp::new();
+    client.open(&tok, TEMPLATE);
+    client.settle(&tok);
+    client.open(&main, MAIN);
+    client.settle(&tok);
+    no_errors(&client, &main);
+    // A stale generated file on disk must be shadowed by the failed virtual module too.
+    write(
+        &dir,
+        "views/card.ok",
+        "module views/card; import \"blog\" take Post; object Card { Card(post is Post::Card) {} html() is string { \"\"; } }",
+    );
+    client.change(&tok, 2, "<%");
+    let symbols = client.request(
+        "textDocument/documentSymbol",
+        json!({"textDocument": {"uri": tok}}),
+    );
+    assert!(
+        symbols.is_null() || symbols.as_array().is_some_and(Vec::is_empty),
+        "{symbols}"
+    );
+    assert_eq!(client.version(&tok), json!(2));
+    assert!(
+        client
+            .diagnostics(&tok)
+            .unwrap()
+            .iter()
+            .any(|(_, severity, _)| *severity == 1)
+    );
+    assert!(
+        client
+            .diagnostics(&main)
+            .unwrap()
+            .iter()
+            .any(|(_, severity, _)| *severity == 1)
+    );
+    assert!(client.at("textDocument/definition", &main, 3, 17).is_null());
+    client.change(&tok, 3, TEMPLATE);
+    client.settle(&tok);
+    no_errors(&client, &tok);
+    no_errors(&client, &main);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn importer_sorting_first_sees_new_template_signature_in_same_batch() {
+    let dir = project("batch-signature");
+    let ztext = "% template Z(value is int);\n<%= value %>\n";
+    let atext = "% import \"z\" take Z;\n% template A();\n<%= Z(value: 1) %>\n";
+    let a = write(&dir, "a.tok", atext);
+    let z = write(&dir, "z.tok", ztext);
+    let mut client = Lsp::new();
+    client.open(&z, ztext);
+    client.open(&a, atext);
+    client.settle(&a);
+    no_errors(&client, &a);
+    client.change(&z, 2, &ztext.replace("value is int", "value is string"));
+    client.settle(&a);
+    assert!(
+        client
+            .diagnostics(&a)
+            .unwrap()
+            .iter()
+            .any(|(_, severity, _)| *severity == 1)
+    );
+    client.change(&z, 3, ztext);
+    client.settle(&a);
+    no_errors(&client, &a);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn virtual_template_and_unsaved_ok_exclude_themselves_from_import_search() {
+    let dir = project("self-import");
+    let mut client = Lsp::new();
+    for (file, text) in [
+        (
+            "json.tok",
+            "% import \"json\" take Json;\n% template Page();\n",
+        ),
+        (
+            "json.ok",
+            "module local_json;\nimport \"json\" take Json;\n",
+        ),
+    ] {
+        let document = uri(&dir.join(file));
+        client.open(&document, text);
+        client.settle(&document);
+        no_errors(&client, &document);
+        client.notify(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": document}}),
+        );
+    }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let target = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy_tree(&path, &target);
+        } else {
+            std::fs::copy(path, target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn generator_rebuilds_from_disk_and_buffers_and_retries_failed_builds() {
+    let dir = project("generator-rebuild");
+    let stdlib = dir.join("std");
+    copy_tree(&tree::std_dir(), &stdlib);
+    let generate = stdlib.join("template2/generate.ok");
+    let original = std::fs::read_to_string(&generate).unwrap();
+    let tok = write(&dir, "page.tok", "% template Page();\n");
+    let mut client = Lsp::with_std(json!({}), &stdlib);
+    client.open(&tok, "% template Page();\n");
+    client.settle(&tok);
+    no_errors(&client, &tok);
+    std::fs::write(&generate, "broken generator").unwrap();
+    client.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({"changes": [{"uri": uri(&generate), "type": 2}]}),
+    );
+    client.settle(&tok);
+    assert!(
+        client
+            .diagnostics(&tok)
+            .unwrap()
+            .iter()
+            .any(|(_, severity, _)| *severity == 1)
+    );
+    // Retry without invalidating an error cache: repaired disk build succeeds on save.
+    std::fs::write(&generate, &original).unwrap();
+    client.notify(
+        "textDocument/didSave",
+        json!({"textDocument": {"uri": tok}}),
+    );
+    client.settle(&tok);
+    no_errors(&client, &tok);
+    let generator_uri = uri(&generate);
+    client.open(&generator_uri, "broken buffer");
+    client.settle(&tok);
+    assert!(
+        client
+            .diagnostics(&tok)
+            .unwrap()
+            .iter()
+            .any(|(_, severity, _)| *severity == 1)
+    );
+    client.change(&generator_uri, 2, &original);
+    client.settle(&tok);
+    no_errors(&client, &tok);
+    // A successful rebuild must execute changed code, rather than cached bytecode.
+    let changed = "module template2/generate; import \"io/stdout\" take Stderr; main() is int { Stderr().writeln(\"rebuilt generator\"); 1; }";
+    client.change(&generator_uri, 3, changed);
+    client.settle(&tok);
+    assert!(
+        client
+            .diagnostics(&tok)
+            .unwrap()
+            .iter()
+            .any(|(_, _, message)| message.contains("rebuilt generator"))
+    );
+    client.change(&generator_uri, 4, &original);
+    client.settle(&tok);
+    no_errors(&client, &tok);
+    std::fs::write(&generate, changed).unwrap();
+    client.notify(
+        "textDocument/didClose",
+        json!({"textDocument": {"uri": generator_uri}}),
+    );
+    client.settle(&tok);
+    assert!(
+        client
+            .diagnostics(&tok)
+            .unwrap()
+            .iter()
+            .any(|(_, _, message)| message.contains("rebuilt generator"))
+    );
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn hanging_generator_does_not_block_ok_hover_and_superseded_results_are_discarded() {
+    let dir = project("generator-hang");
+    let stdlib = dir.join("std");
+    copy_tree(&tree::std_dir(), &stdlib);
+    let generator = stdlib.join("template2/generate.ok");
+    let original = std::fs::read_to_string(&generator).unwrap();
+    std::fs::write(
+        &generator,
+        "module template2/generate; main() is int { loop {} 0; }",
+    )
+    .unwrap();
+    let tok = write(&dir, "page.tok", "% template Page();\n");
+    let ordinary = write(
+        &dir,
+        "ordinary.ok",
+        "module ordinary; main() is int { let value = 42; value; }\n",
+    );
+    let mut client = Lsp::with_std(json!({}), &stdlib);
+    client.open(
+        &ordinary,
+        "module ordinary; main() is int { let value = 42; value; }\n",
+    );
+    client.open(&tok, "% template Page();\n");
+    let start = std::time::Instant::now();
+    let hover = client.at("textDocument/hover", &ordinary, 0, 50);
+    assert!(!hover.is_null(), "{hover}");
+    assert!(start.elapsed() < Duration::from_secs(3));
+    client.settle(&tok);
+    assert!(
+        client
+            .diagnostics(&tok)
+            .unwrap()
+            .iter()
+            .any(|(_, _, message)| message.contains("template generator timed out")),
+        "{:?}",
+        client.diagnostics(&tok)
+    );
+    // Start another hanging run, then supersede its version while it runs.
+    client.change(&tok, 2, "% template Old();\n");
+    client.at("textDocument/hover", &ordinary, 0, 50);
+    std::fs::write(&generator, original).unwrap();
+    client.change(&tok, 3, "% template Current();\n");
+    client.settle(&tok);
+    no_errors(&client, &tok);
+    assert_eq!(client.version(&tok), json!(3));
+    let symbols = client.request(
+        "textDocument/documentSymbol",
+        json!({"textDocument": {"uri": tok}}),
+    );
+    assert!(
+        symbols
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["name"] == "Current"),
+        "{symbols}"
+    );
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn malformed_disk_maps_keep_definition_in_generated_file() {
+    let dir = project("malformed-map");
+    write(&dir, "views/card.tok", TEMPLATE);
+    let main = write(&dir, "main.ok", MAIN);
+    let generated = dir.join("views/card.ok");
+    let mut client = Lsp::new();
+    for (index, entries) in [
+        "garbage",
+        "4:8:999:2:12",
+        "4:8:4:99:12",
+        "4:8:4:2:1",
+        "4:8:x:4:2:12",
+    ]
+    .iter()
+    .enumerate()
+    {
+        std::fs::write(&generated, format!("// Generated by std:template2/generate\nmodule views/card;\nimport \"blog\" take Post;\nobject Card {{ Card(post is Post::Card) {{}} html() is string {{ \"\"; }} }}\n// okkama-source-map v1 \"views/card.tok\" {entries}\n")).unwrap();
+        if index == 0 {
+            client.open(&main, MAIN);
+        } else {
+            client.change(&main, index as i32 + 1, MAIN);
+        }
+        client.settle(&main);
+        no_errors(&client, &main);
+        let target = client.at("textDocument/definition", &main, 3, 17);
+        assert_eq!(target["uri"], json!(uri(&generated)), "{entries}: {target}");
+    }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn generation_failure_reconciles_previously_published_dependency_diagnostics() {
+    let dir = project("dependency-diagnostics");
+    let tok = write(&dir, "views/card.tok", TEMPLATE);
+    let blog = write(&dir, "blog.ok", &BLOG.replace("{ title; }", "{ missing; }"));
+    let mut client = Lsp::new();
+    client.open(&tok, TEMPLATE);
+    client.settle(&tok);
+    assert!(
+        client
+            .diagnostics(&blog)
+            .unwrap()
+            .iter()
+            .any(|(_, severity, _)| *severity == 1)
+    );
+    client.change(&tok, 2, "<%");
+    client.settle(&tok);
+    assert_eq!(client.diagnostics(&blog), Some(vec![]));
+    assert!(
+        client
+            .diagnostics(&tok)
+            .unwrap()
+            .iter()
+            .any(|(_, severity, _)| *severity == 1)
+    );
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }

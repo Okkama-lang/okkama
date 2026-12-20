@@ -46,10 +46,14 @@ use super::FileLoader;
 mod source_set;
 mod template;
 
-/// Открытый файл.
+/// One versioned document snapshot: source, generated overlay, map and inspection.
+/// Template edits invalidate the entire generated state before scheduling work.
 struct Document {
     path: PathBuf,
     template: Option<template::Template>,
+    /// Local completion only: a coherent historical (generated text, inspection) pair.
+    /// Never used for ranges, definitions, overlays, or after generation failure.
+    completion_fallback: Option<(Rc<str>, Rc<Inspection>)>,
     /// Shared, not copied, with the loaders' overlays and `answers` (#472).
     text: Rc<str>,
     inspection: Rc<Inspection>,
@@ -68,7 +72,12 @@ struct Server {
     import_dirs: Vec<PathBuf>,
     /// Closed files' module headers, for finding a file's module (#1399).
     headers: source_set::Headers,
-    generator: Option<Result<template::Generator, String>>,
+    generation: std::sync::mpsc::Sender<template::Job>,
+    generated: std::sync::mpsc::Receiver<template::Batch>,
+    revision: u64,
+    generating: bool,
+    pending: Vec<String>,
+    deferred: Vec<Request>,
 }
 
 /// The id of the server's request that asks the client to report changed `.ok` files and `blade.toml` (#1399).
@@ -187,13 +196,14 @@ pub fn run() -> ExitCode {
         let request = Request::new(WATCH_REQUEST.to_string().into(), "client/registerCapability".to_string(), registration);
         let _ = connection.sender.send(Message::Request(request));
     }
+    let (generation, generated) = template::worker();
     let mut server = Server {
         connection,
         documents: HashMap::new(),
         stdlib,
         import_dirs,
         headers: source_set::Headers::default(),
-        generator: None,
+        generation, generated, revision: 0, generating: false, pending: Vec::new(), deferred: Vec::new(),
     };
     let code = server.serve();
     drop(server);
@@ -211,8 +221,11 @@ fn is_exit(message: &Message) -> bool {
 impl Server {
     fn serve(&mut self) -> ExitCode {
         loop {
-            let Ok(message) = self.connection.receiver.recv() else {
-                return ExitCode::SUCCESS;
+            self.finish_generation();
+            let message = match self.connection.receiver.recv_timeout(std::time::Duration::from_millis(10)) {
+                Ok(message) => message,
+                Err(error) if error.is_timeout() => continue,
+                Err(_) => return ExitCode::SUCCESS,
             };
             let mut dirty = Vec::new();
             if is_exit(&message) {
@@ -236,9 +249,76 @@ impl Server {
 
     /// Generate changed templates before checking the modules that import their overlays.
     fn check_pending(&mut self, dirty: &mut Vec<String>) {
-        dirty.sort_by_key(|uri| (!self.documents.get(uri).is_some_and(|d| d.template.is_some()), uri.clone()));
-        dirty.dedup();
-        for uri in dirty.drain(..) { self.check(&uri); }
+        if dirty.is_empty() { return; }
+        self.revision += 1;
+        self.pending.append(dirty);
+        self.pending.sort();
+        self.pending.dedup();
+        if !self.generating { self.start_generation(); }
+    }
+
+    fn start_generation(&mut self) {
+        self.pending.extend(self.documents.keys().cloned());
+        self.pending.sort();
+        self.pending.dedup();
+        let inputs: Vec<_> = self.documents.iter().filter_map(|(uri, d)| {
+            let t = d.template.as_ref()?;
+            Some((uri.clone(), d.version, t.path.clone(), t.source.clone()))
+        }).collect();
+        if inputs.is_empty() {
+            for uri in std::mem::take(&mut self.pending) { self.check(&uri); }
+            self.answer_deferred();
+            return;
+        }
+        let loader = self.loader(false);
+        let buffers = self.documents.values().filter(|d| d.template.is_none())
+            .map(|d| (source_set::canonical(&d.path), d.text.to_string())).collect();
+        self.generating = self.generation.send((self.revision, std::fs::canonicalize(&loader.stdlib).unwrap_or(loader.stdlib), buffers, inputs)).is_ok();
+    }
+
+    fn finish_generation(&mut self) {
+        let Ok((revision, results)) = self.generated.try_recv() else { return; };
+        self.generating = false;
+        if revision != self.revision {
+            self.start_generation();
+            return;
+        }
+        let failed = results.iter().any(|(_, _, result)| result.is_err());
+        // Install every overlay before inspecting any importer, regardless of URI order.
+        for (uri, version, result) in results {
+            let Some(document) = self.documents.get_mut(&uri).filter(|d| d.version == version) else { continue; };
+            let Some(old) = document.template.take() else { continue; };
+            document.inspection = Rc::default();
+            document.answers = ide::Answering::default();
+            match result {
+                Ok(text) => {
+                    document.template = Some(template::Template::parse(old.path, old.source, &text));
+                    document.text = Rc::from(text);
+                }
+                Err(message) => {
+                    document.completion_fallback = None;
+                    document.text = Rc::from("");
+                    let error = template::generation_error(&message, &old.source);
+                    document.template = Some(template::Template { error: Some(error), map: Vec::new(), ..old });
+                }
+            }
+        }
+        if failed {
+            // Import failure must not keep historical constructor signatures alive.
+            for document in self.documents.values_mut() {
+                document.answers = ide::Answering::default();
+                document.completion_fallback = None;
+            }
+        }
+        for uri in std::mem::take(&mut self.pending) { self.check(&uri); }
+        self.answer_deferred();
+    }
+
+    fn answer_deferred(&mut self) {
+        for request in std::mem::take(&mut self.deferred) {
+            let response = self.request(request);
+            let _ = self.connection.sender.send(Message::Response(response));
+        }
     }
 
     /// `true` — конец сеанса.
@@ -250,6 +330,16 @@ impl Server {
                 }
                 // Запрос отвечает по текущему тексту: сначала незавершённые проверки.
                 self.check_pending(dirty);
+                if self.generating && request.params.pointer("/textDocument/uri").and_then(Value::as_str)
+                    .is_some_and(|uri| self.documents.get(uri).is_some_and(|d| d.template.is_some()) || request.method == DocumentSymbolRequest::METHOD) {
+                    self.deferred.push(request);
+                    return false;
+                }
+                if self.generating && let Some(uri) = request.params.pointer("/textDocument/uri").and_then(Value::as_str) {
+                    // Requests for ordinary code stay responsive, including fresh edits.
+                    // Bulk dependency checks wait until the complete overlay batch is installed.
+                    self.check(uri);
+                }
                 let response = self.request(request);
                 let _ = self.connection.sender.send(Message::Response(response));
             }
@@ -278,9 +368,10 @@ impl Server {
                 self.documents.insert(
                     uri.to_string(),
                     Document {
+                        completion_fallback: None,
                         template: (path.extension().is_some_and(|e| e == "tok")).then(|| template::Template { path: path.clone(), source: text.to_string(), ..Default::default() }),
-                        path: if path.extension().is_some_and(|e| e == "tok") { path.with_extension("ok") } else { path },
-                        text: Rc::from(text),
+                        path: if path.extension().is_some_and(|e| e == "tok") { path.with_extension("ok") } else { path.clone() },
+                        text: if path.extension().is_some_and(|e| e == "tok") { Rc::from("") } else { Rc::from(text) },
                         inspection: Rc::default(),
                         answers: ide::Answering::default(),
                         published: Vec::new(),
@@ -289,7 +380,7 @@ impl Server {
                 );
                 // Сразу: правки, пришедшие следом, не должны лишить файл
                 // проанализированного варианта (дополнение опирается на него).
-                self.check(uri);
+                if self.documents.get(uri).is_some_and(|d| d.template.is_some()) { dirty.push(uri.to_string()); } else { self.check(uri); }
                 dirty.extend(self.documents.keys().filter(|other| *other != uri).cloned());
             }
             DidChangeTextDocument::METHOD => {
@@ -304,7 +395,15 @@ impl Server {
                     .and_then(Value::as_str);
                 let version = params.pointer("/textDocument/version").and_then(Value::as_i64).and_then(|v| i32::try_from(v).ok());
                 if let (Some(document), Some(text)) = (self.documents.get_mut(uri), text) {
-                    if let Some(template) = &mut document.template { template.source = text.to_string(); }
+                    if let Some(template) = &mut document.template {
+                        if let Some((text, inspection)) = document.answers.answering() {
+                            document.completion_fallback = Some((Rc::clone(text), Rc::clone(inspection)));
+                        }
+                        *template = template::Template { path: template.path.clone(), source: text.to_string(), ..Default::default() };
+                        document.text = Rc::from("");
+                        document.inspection = Rc::default();
+                        document.answers = ide::Answering::default();
+                    }
                     else { document.text = Rc::from(text); }
                     document.version = version;
                     dirty.push(uri.to_string());
@@ -354,10 +453,13 @@ impl Server {
         }
         loader.import_dirs.extend(self.import_dirs.iter().cloned());
         loader.test_mode = test_mode;
-        for document in self.documents.values().filter(|d| d.template.is_none()).chain(self.documents.values().filter(|d| d.template.is_some())) {
+        for document in self.documents.values().filter(|d| d.template.is_none()).chain(self.documents.values().filter(|d| d.template.is_some() && !d.text.is_empty())) {
             let canonical =
                 std::fs::canonicalize(&document.path).unwrap_or_else(|_| document.path.clone());
             loader.overlay.insert(canonical, Rc::clone(&document.text));
+        }
+        for document in self.documents.values().filter(|d| d.template.is_some() && d.text.is_empty()) {
+            loader.unavailable.insert(source_set::canonical(&document.path));
         }
         loader
     }
@@ -366,35 +468,24 @@ impl Server {
     fn open_texts(&self) -> HashMap<PathBuf, Rc<str>> {
         self.documents
             .values()
-            .filter(|d| d.template.is_none()).chain(self.documents.values().filter(|d| d.template.is_some()))
+            .filter(|d| d.template.is_none()).chain(self.documents.values().filter(|d| d.template.is_some() && !d.text.is_empty()))
             .map(|document| (source_set::canonical(&document.path), Rc::clone(&document.text)))
             .collect()
     }
 
     fn check(&mut self, uri: &str) {
-        if let Some(template) = self.documents.get(uri).and_then(|d| d.template.as_ref()) {
-            let (path, source) = (template.path.clone(), template.source.clone());
-            if self.generator.is_none() { self.generator = Some(template::Generator::new(&self.loader(false).stdlib)); }
-            let generated = match self.generator.as_ref().unwrap() {
-                Ok(generator) => generator.generate(&path, &source),
-                Err(error) => Err(error.clone()),
-            };
-            let document = self.documents.get_mut(uri).unwrap();
-            match generated {
-                Ok(text) => {
-                    document.template = Some(template::Template::parse(path, source, &text));
-                    document.text = Rc::from(text);
+        if let Some(document) = self.documents.get(uri)
+            && let Some(template) = &document.template {
+            if let Some((range, message)) = &template.error {
+                let path = template.path.display().to_string();
+                for old in document.published.iter().filter(|old| **old != path && !self.open_path(old)) {
+                    self.publish(old, Vec::new(), None);
                 }
-                Err(error) => {
-                    let error = template::generation_error(&error, &source);
-                    document.template.as_mut().unwrap().error = Some(error.clone());
-                    let version = document.version;
-                    let published_path = path.display().to_string();
-                    if !document.published.contains(&published_path) { document.published.push(published_path); }
-                    self.publish(&path.display().to_string(), vec![lsp_diagnostic(error.0, ide::Severity::Error, error.1)], version);
-                    return;
-                }
+                self.publish(&path, vec![lsp_diagnostic(*range, ide::Severity::Error, message.clone())], document.version);
+                self.documents.get_mut(uri).unwrap().published = vec![path];
+                return;
             }
+            if document.text.is_empty() { return; }
         }
         let Some(document) = self.documents.get(uri) else {
             return;
@@ -742,7 +833,17 @@ impl Server {
         if let Some(found) = self.std_completion(params) {
             return Some(found);
         }
-        let (document, offset, analyzed, inspection) = self.position(params)?;
+        let (document, offset, analyzed, inspection) = self.position(params).or_else(|| {
+            let document = self.documents.get(params.pointer("/textDocument/uri")?.as_str()?)?;
+            let template = document.template.as_ref()?;
+            if template.error.is_some() { return None; }
+            let (text, inspection) = document.completion_fallback.as_ref()?;
+            let position = ide::Position {
+                line: u32::try_from(params.pointer("/position/line")?.as_u64()?).ok()?,
+                character: u32::try_from(params.pointer("/position/character")?.as_u64()?).ok()?,
+            };
+            Some((document, template.offset(&document.text, position)?, &**text, &**inspection))
+        })?;
         // После `(` и `,` — только имена аргументов: остальное всплывёт при наборе.
         let argument = matches!(
             params
@@ -795,7 +896,17 @@ impl Server {
     }
 
     fn signature_help(&self, params: &Value) -> Option<lsp_types::SignatureHelp> {
-        let (document, offset, analyzed, inspection) = self.position(params)?;
+        let (document, offset, analyzed, inspection) = self.position(params).or_else(|| {
+            let document = self.documents.get(params.pointer("/textDocument/uri")?.as_str()?)?;
+            let template = document.template.as_ref()?;
+            if template.error.is_some() { return None; }
+            let (text, inspection) = document.completion_fallback.as_ref()?;
+            let position = ide::Position {
+                line: u32::try_from(params.pointer("/position/line")?.as_u64()?).ok()?,
+                character: u32::try_from(params.pointer("/position/character")?.as_u64()?).ok()?,
+            };
+            Some((document, template.offset(&document.text, position)?, &**text, &**inspection))
+        })?;
         let (label, parameters, active) = inspection.signature(analyzed, &document.text, offset)?;
         Some(lsp_types::SignatureHelp {
             signatures: vec![lsp_types::SignatureInformation {
@@ -958,8 +1069,10 @@ impl Server {
             && let Some(tok) = Path::new(&path).parent()?.ancestors().map(|root| root.join(&file)).find(|candidate| candidate.is_file())
                 && let Ok(source) = std::fs::read_to_string(&tok) {
                 let template = template::Template::parse(tok.clone(), source, &text);
-                range = template.definition_range(&text, range);
-                path = tok.display().to_string();
+                if !template.map.is_empty() {
+                    range = template.definition_range(&text, range);
+                    path = tok.display().to_string();
+                }
         }
         Some(GotoDefinitionResponse::Scalar(lsp_types::Location { uri: path_uri(&path)?, range: lsp_range(range) }))
     }
@@ -1193,7 +1306,8 @@ mod tests {
         let uri = path_uri(app.to_str().unwrap()).unwrap().to_string();
         let library_uri = path_uri(path.to_str().unwrap()).unwrap().to_string();
         let (connection, _client) = Connection::memory();
-        let mut server = Server { connection, documents: HashMap::new(), stdlib: None, import_dirs: Vec::new(), headers: source_set::Headers::default(), generator: None };
+        let (generation, generated) = template::worker();
+    let mut server = Server { connection, documents: HashMap::new(), stdlib: None, import_dirs: Vec::new(), headers: source_set::Headers::default(), generation, generated, revision: 0, generating: false, pending: Vec::new(), deferred: Vec::new() };
         let mut dirty = Vec::new();
         for (uri, text) in [(&uri, text.to_string()), (&library_uri, library.replace("Integer amount", "Unsaved amount"))] {
             server.notification(Notification::new("textDocument/didOpen".into(), serde_json::json!({"textDocument": {"uri": uri, "text": text, "version": 1}})), &mut dirty);
