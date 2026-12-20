@@ -2704,6 +2704,25 @@ fn lint_names_a_keyed_action_as_declared() {
     assert!(text.contains("note[accessor]: action `get(=> \"email\")`") && !text.contains("$key$"), "{text}");
 }
 
+/// #1635: `keyed-forwarding` is a note with its idiom's page (OI-060): lint prints it and its status stays 0.
+#[test]
+fn lint_notes_a_forwarding_keyed_family() {
+    let source = "module app;\n\n// Removes users.\nobject Users {\n    // Users.\n    Users();\n\n    // Removes one.\n    delete(id is int) is int {\n        id;\n    }\n}\n\n// Refunds.\nobject Payments {\n    // Payments.\n    Payments();\n\n    // Refunds one.\n    refund(id is int) is int {\n        id + 1;\n    }\n}\n\n// Reports.\nobject Reports {\n    // Reports.\n    Reports();\n\n    // This month's.\n    monthly() is int {\n        3;\n    }\n}\n\n// Runs commands by name.\nobject Application {\n    // An application.\n    Application();\n\n    // Removes a user.\n    execute(=> \"users/delete\", id is int) is int {\n        Users().delete(:id);\n    }\n\n    // Refunds a payment.\n    execute(=> \"payments/refund\", id is int) is int {\n        Payments().refund(:id);\n    }\n\n    // Reports the month.\n    execute(=> \"reports/monthly\") is int {\n        Reports().monthly();\n    }\n}\n\nmain() is int {\n    let app = Application();\n    app.execute(=> \"users/delete\", 1) + app.execute(=> \"payments/refund\", 2) + app.execute(=> \"reports/monthly\");\n}\n";
+    let file = TempFile::new("keyed-forwarding.ok", source.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}:42:5: note[keyed-forwarding]: every one of the 3 keyed variants of `Application.execute` only forwards \
+             its parameters to another object's action (`Users.delete`, `Payments.refund`, `Reports.monthly`); do \
+             these keys name one behavior, or should callers ask those objects directly?\n    = idiom OI-060 (No \
+             Redundant Intermediaries): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-060.md\n",
+            file.path()
+        )
+    );
+}
+
 /// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
 /// 0 (owner's ruling on M1); a warning or an error next to it still makes it 1. The same object with the action its
 /// callers need instead is lint-clean.

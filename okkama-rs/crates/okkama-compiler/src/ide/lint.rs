@@ -14,6 +14,7 @@
 //! | `missing-docs` | отсутствует документация публичного объявления; ошибка только в завершённых волнах std |
 //! | `word-list-comma` | слова `qw/…/` (#1566) выглядят как перечисление через запятую: каждое, кроме последнего, кончается `,`, а запятая войдёт в строку |
 //! | `word-list-quotes` | каждое слово `qw/…/` в кавычках, а кавычки войдут в строку |
+//! | `keyed-forwarding` | каждый публичный вариант семейства действий с ключом (не меньше трёх) только передаёт свои параметры, без изменений, одному действию другого объекта, и объекты и действия разные (OI-060, #1635); note: код выхода не меняет |
 //! | `accessor` | публичное действие публичного объекта без параметров, чьё тело — только его поле (style guide 1.2, #1195); note: код выхода не меняет |
 //!
 //! Правила намеренно консервативны: ложное предупреждение хуже пропущенного. Сгенерированный файл
@@ -50,12 +51,13 @@ impl RuleDoc {
 }
 
 /// The idiom of the lint rule `code` (#1633), if the rule checks one: `accessor` (a public action that only
-/// returns a field: OI-002), `hidden-error` (OI-038), `non-exhaustive-match` (OI-028).
+/// returns a field: OI-002), `hidden-error` (OI-038), `non-exhaustive-match` (OI-028), `keyed-forwarding` (OI-060).
 pub fn rule_doc(code: &str) -> Option<RuleDoc> {
     let (idiom, title) = match code {
         "accessor" => ("OI-002", "Behavioral Autonomy"),
         "hidden-error" => ("OI-038", "Failure Boundaries"),
         "non-exhaustive-match" => ("OI-028", "Semantic Alternatives"),
+        "keyed-forwarding" => ("OI-060", "No Redundant Intermediaries"),
         _ => return None,
     };
     Some(RuleDoc { idiom, title })
@@ -93,6 +95,7 @@ pub fn lint(
         linter.local_names(body);
         linter.accessor(body);
     }
+    linter.keyed_forwarders(bodies, root);
     linter.imports(root);
     linter.word_lists();
     linter.hidden_actions(root);
@@ -104,6 +107,44 @@ pub fn lint(
         .out
         .dedup_by(|a, b| a.range == b.range && a.message == b.message);
     linter.out
+}
+
+/// The one action a keyed variant's body hands its parameters to (#1635): the body is a single call of another
+/// object's action on a field or on a construction without arguments, and its arguments are the variant's
+/// parameters, each once and unchanged (a coercion to a role changes the static type only). Anything else (an
+/// adapted argument, a constant, a second statement, a call through a role) is the variant's own work.
+fn forwarded_call(body: &Body) -> Option<(ObjectId, usize)> {
+    fn bare(mut expr: &thir::Expr) -> &thir::Expr {
+        while let ExprKind::Coerce { value, .. } = &expr.kind {
+            expr = value;
+        }
+        expr
+    }
+    let [stmt] = body.block.stmts.as_slice() else {
+        return None;
+    };
+    let value = match &stmt.kind {
+        StmtKind::Expr(value) | StmtKind::Return(Some(value)) => bare(value),
+        _ => return None,
+    };
+    let ExprKind::Call { callee: Callee::Method { receiver, object, method }, args, .. } = &value.kind else {
+        return None;
+    };
+    match &bare(receiver).kind {
+        ExprKind::Field(_) => {}
+        ExprKind::Call { callee: Callee::Ctor { .. }, args, .. } if args.is_empty() => {}
+        _ => return None,
+    }
+    let mut params: HashSet<LocalId> = body.params.iter().copied().collect();
+    for arg in args {
+        let ExprKind::Local(id) = &bare(arg).kind else {
+            return None;
+        };
+        if !params.remove(id) {
+            return None;
+        }
+    }
+    params.is_empty().then_some((*object, *method))
 }
 
 struct Linter<'r, 'a> {
@@ -172,6 +213,75 @@ impl Linter<'_, '_> {
         self.called.extend(found);
         for inner in closures(block) {
             self.calls_in_block(&inner.block);
+        }
+    }
+
+    /// `keyed-forwarding` (OI-060, #1635), a review question and never a failure: every public variant of a keyed
+    /// family, three or more, only forwards its parameters to one action of another object, and the variants reach
+    /// at least three objects and three actions. The keys then name unrelated work behind one name; the note asks
+    /// whether they express one behavior. A family whose variants share the target action (one verb), adapt an
+    /// argument, or do work of their own is quiet; so are hidden actions, hidden objects and fakes. One note per
+    /// family, on its first variant's name.
+    fn keyed_forwarders(&mut self, bodies: &[Body], root: usize) {
+        const DISTINCT: usize = 3;
+        let registry = self.registry;
+        let mut families = std::collections::BTreeMap::<(usize, &str), Vec<(Span, &Body)>>::new();
+        for body in bodies.iter().filter(|body| body.module == root) {
+            let thir::BodyOwner::Method { object, method } = body.owner else {
+                continue;
+            };
+            let owner = &registry.objects[object.0];
+            let action = &owner.methods[method];
+            let Some(decl) = action.decl else {
+                continue;
+            };
+            if decl.keyed.is_none()
+                || action.hidden
+                || registry.modules[owner.module].hidden.contains(&owner.name)
+                || crate::syntax::prune::is_fake_object_name(&owner.name)
+            {
+                continue;
+            }
+            families.entry((object.0, decl.name.text.as_str())).or_default().push((decl.name.span, body));
+        }
+        for ((object, name), mut family) in families {
+            if family.len() < DISTINCT {
+                continue;
+            }
+            family.sort_by_key(|(span, _)| span.start);
+            let mut targets = HashSet::new();
+            let mut actions = HashSet::new();
+            let mut examples = Vec::new();
+            let forwards = family.iter().all(|(_, body)| {
+                let Some((target, method)) = forwarded_call(body) else {
+                    return false;
+                };
+                let owner = &registry.objects[target.0];
+                let action = &owner.methods[method];
+                if target.0 == object || action.decl.is_none_or(|decl| decl.keyed.is_some()) {
+                    return false;
+                }
+                targets.insert(target.0);
+                actions.insert(action.name.as_str());
+                examples.push(format!("`{}.{}`", owner.name, action.name));
+                true
+            });
+            if forwards && targets.len() >= DISTINCT && actions.len() >= DISTINCT {
+                examples.truncate(DISTINCT);
+                let more = if family.len() > DISTINCT { ", …" } else { "" };
+                self.note(
+                    family[0].0,
+                    "keyed-forwarding",
+                    format!(
+                        "every one of the {} keyed variants of `{}.{name}` only forwards its parameters to another \
+                         object's action ({}{more}); do these keys name one behavior, or should callers ask those \
+                         objects directly?",
+                        family.len(),
+                        registry.objects[object].name,
+                        examples.join(", ")
+                    ),
+                );
+            }
         }
     }
 

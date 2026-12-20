@@ -5800,16 +5800,18 @@ what was meant:
 | `missing-docs` | a public declaration has no documentation |
 | `doc-note` | a comment documents no declaration, or a module overview is on both sides of the imports |
 | `unresolved-doc-link` | a `[Name]` link in documentation names nothing |
+| `keyed-forwarding` | every public variant of a keyed family, three or more, only hands its parameters unchanged to an action of another object, over at least three objects and three actions; a note |
 | `accessor` | a public action without parameters only returns a field of its object (style guide 1.2); a note |
 
-A finding is a warning, except `accessor`, which is a note: a review aid that
-lint prints and the editor shows as information, but that never makes lint's
-exit status 1. Errors and warnings do. Lint also prints everything `okkama
+A finding is a warning, except `accessor` and `keyed-forwarding`, which are
+notes: review aids that lint prints and the editor shows as information, but
+that never make lint's exit status 1. Errors and warnings do. Lint also prints everything `okkama
 check` reports for the file.
 
 A rule that checks an idiom of the Okkama idiom catalogue names it: `accessor`
 (OI-002, Behavioral Autonomy), `hidden-error` (OI-038, Failure Boundaries) and
-`non-exhaustive-match` (OI-028, Semantic Alternatives). Lint prints the
+`non-exhaustive-match` (OI-028, Semantic Alternatives) and `keyed-forwarding`
+(OI-060, No Redundant Intermediaries). Lint prints the
 idiom's page under the finding, and the editor links the finding's code to the
 same page:
 

@@ -923,14 +923,18 @@ test mode) and reports everything check reports, then adds the lint rules:
 unused-import, unused-let, unused-hidden, unreachable, snake-case,
 hidden-error, non-exhaustive-match, doc-note (a comment that documents no
 declaration, or a module overview on both sides of the imports),
-missing-docs and unresolved-doc-link, and the note accessor (a public
+missing-docs and unresolved-doc-link, and the notes accessor (a public
 action without parameters whose body only returns one of its object's
-fields; not one that answers a role the object does, nor `string()`).
+fields; not one that answers a role the object does, nor `string()`) and
+keyed-forwarding (every public variant of a keyed family, three or more,
+only hands its parameters unchanged to an action of another object, over at
+least three objects and three actions).
 Missing public docs warn for user modules. Completed std documentation waves
 require full public declaration coverage; other std areas still warn. Prints
 `file:line:column: severity[rule]: message` (check's findings without a
 rule), severity `error`, `warning` or `note`; a rule that checks an idiom of
-the catalogue (accessor, hidden-error, non-exhaustive-match) adds the line
+the catalogue (accessor, hidden-error, non-exhaustive-match,
+keyed-forwarding) adds the line
 `    = idiom OI-NNN (title): URL`, the page the editor links the rule to.
 Exit status 1 if an error or a warning was reported (a note is a review aid
 and never fails the run). A `let` whose name starts with `_` is never

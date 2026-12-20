@@ -1987,3 +1987,168 @@ fn lint_leaves_generated_files_to_their_generator() {
     let broken = generated.replace("size; }", "size + \"x\"; }");
     assert!(matches!(codes(&broken).as_slice(), [(None, Severity::Error)]), "{:?}", codes(&broken));
 }
+
+fn forwarding_notes(text: &str) -> Vec<(u32, String)> {
+    let source = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::new());
+    let inspection = lowering::inspect(&source, &mut loader, false);
+    let mut notes = Vec::new();
+    for found in inspection.diagnostics {
+        assert_ne!(found.severity, Severity::Error, "{found:?}");
+        if found.code.as_deref() == Some("keyed-forwarding") {
+            assert_eq!(found.severity, Severity::Note);
+            notes.push((found.range.start.line, found.message));
+        }
+    }
+    notes
+}
+
+const FORWARDING: &str = r#"module demo;
+
+object Users {
+    Users();
+    delete(id is int) is string { "delete " + id.string(); }
+}
+
+object Payments {
+    Payments();
+    refund(id is int) is string { "refund " + id.string(); }
+}
+
+object Reports {
+    Reports();
+    monthly() is string { "report"; }
+}
+
+object Application {
+    Application();
+    execute(=> "users/delete", id is int) is string { Users().delete(:id); }
+    execute(=> "payments/refund", id is int) is string { Payments().refund(:id); }
+    execute(=> "reports/monthly") is string { Reports().monthly(); }
+}
+
+main() is int {
+    let app = Application();
+    app.execute(=> "users/delete", 1).length() + app.execute(=> "payments/refund", 2).length()
+        + app.execute(=> "reports/monthly").length();
+}
+"#;
+
+/// #1635: a keyed family whose every public variant only forwards its parameters to another object's action, over
+/// three objects and three actions, gets one note on its first variant, whatever the family is called. Through
+/// fields and with a role result too.
+#[test]
+fn lint_notes_keyed_families_that_only_forward() {
+    let notes = forwarding_notes(FORWARDING);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].0, 19);
+    assert_eq!(
+        notes[0].1,
+        "every one of the 3 keyed variants of `Application.execute` only forwards its parameters to another object's \
+         action (`Users.delete`, `Payments.refund`, `Reports.monthly`); do these keys name one behavior, or should \
+         callers ask those objects directly?"
+    );
+    assert_eq!(forwarding_notes(&FORWARDING.replace("execute(", "run(")).len(), 1);
+    let fields = FORWARDING
+        .replace("    Application();\n", "    has users is Users;\n    has payments is Payments;\n    Application() { users = Users(); payments = Payments(); }\n")
+        .replace("Users().delete(:id)", "users.delete(:id)")
+        .replace("Payments().refund(:id)", "self.payments.refund(:id)");
+    assert!(fields.contains("users.delete(:id)") && fields.contains("self.payments.refund(:id)"), "{fields}");
+    assert_eq!(forwarding_notes(&fields).len(), 1, "{fields}");
+    // Each variant's string result is coerced to the family's `any`.
+    let role = FORWARDING
+        .replace(") is string { Users()", ") is any { Users()")
+        .replace(") is string { Payments()", ") is any { Payments()")
+        .replace(") is string { Reports()", ") is any { Reports()")
+        .replace(".length() + app.execute(=> \"payments/refund\", 2).length()\n        + app.execute(=> \"reports/monthly\").length();", ";\n    app.execute(=> \"payments/refund\", 2);\n    app.execute(=> \"reports/monthly\");\n    0;");
+    assert_eq!(role.matches(") is any {").count(), 3, "{role}");
+    assert_eq!(forwarding_notes(&role).len(), 1, "{role}");
+}
+
+/// #1635: what keyed-forwarding leaves alone: an adapted argument, a constant argument, a second statement, a
+/// local receiver, one verb behind every key, fewer than three variants, objects or actions, a call back into the
+/// same object, a hidden variant's family below three public ones, a hidden object, a role's fake, and ordinary
+/// overloads (no keys).
+#[test]
+fn lint_leaves_keyed_families_that_do_their_own_work() {
+    for program in [
+        FORWARDING.replace("Users().delete(:id)", "Users().delete(id: id + 1)"),
+        FORWARDING.replace("Payments().refund(:id)", "Payments().refund(id: 7)"),
+        FORWARDING.replace("Reports().monthly(); }", "let report = Reports(); report.monthly(); }"),
+        FORWARDING.replace("Reports().monthly(); }", "\"audit\"; Reports().monthly(); }"),
+        FORWARDING.replace("monthly", "read").replace("refund", "read").replace("delete", "read"),
+        FORWARDING.replace("    Reports();\n    monthly() is string { \"report\"; }", "    Reports();\n    monthly() is string { \"report\"; }\n    yearly() is string { \"year\"; }").replace("Reports().monthly(); }", "Reports().yearly(); }").replace("Payments().refund(:id)", "Reports().monthly()").replace("execute(=> \"payments/refund\", id is int)", "execute(=> \"payments/refund\")").replace("app.execute(=> \"payments/refund\", 2)", "app.execute(=> \"payments/refund\")"),
+        FORWARDING.replace("    execute(=> \"reports/monthly\") is string { Reports().monthly(); }\n", "").replace("\n        + app.execute(=> \"reports/monthly\").length()", ""),
+        FORWARDING.replace("Reports().monthly(); }", "self.size(); }\n    size() is string { \"self\"; }"),
+        FORWARDING.replace("execute(=> \"reports/monthly\") is string", "hidden execute(=> \"reports/monthly\") is string").replace("\n        + app.execute(=> \"reports/monthly\").length()", ""),
+        FORWARDING.replace("object Application {", "hidden object Application {"),
+        FORWARDING.replace("execute(=> \"users/delete\", id is int)", "execute(id is int)").replace("execute(=> \"payments/refund\", id is int)", "execute(id is string)").replace("Payments().refund(:id)", "Payments().refund(id: id.length())").replace("execute(=> \"reports/monthly\")", "execute()").replace("app.execute(=> \"users/delete\", 1)", "app.execute(1)").replace("app.execute(=> \"payments/refund\", 2)", "app.execute(\"2\")").replace("app.execute(=> \"reports/monthly\")", "app.execute()"),
+    ] {
+        assert_eq!(forwarding_notes(&program), [], "{program}");
+    }
+}
+
+/// #1635: the families real code has are quiet: a catalogue of pages (constructions, as template2 renders), SQL by
+/// key (constant queries), and an executor whose variants authorize, keep an idempotency key and return a receipt.
+#[test]
+fn lint_keeps_catalogues_queries_and_executors_quiet() {
+    let catalogue = r#"module app;
+role Page { text() is string; }
+object A does Page { A(); text() is string { "a"; } }
+object B does Page { B(); text() is string { "b"; } }
+object C does Page { C(); text() is string { "c"; } }
+object Views {
+    Views();
+    render(=> "a") is Page { A(); }
+    render(=> "b") is Page { B(); }
+    render(=> "c") is Page { C(); }
+}
+main() is int { Views().render(=> "a").text().length(); }
+"#;
+    let queries = r#"module app;
+object Db {
+    Db();
+    rows(sql is string, id is int) is @string { [sql + id.string()]; }
+}
+object Store {
+    has db is Db;
+    Store() { db = Db(); }
+    find(=> "user", id is int) is @string { db.rows("select * from users where id = ?", id); }
+    find(=> "order", id is int) is @string { db.rows("select * from orders where id = ?", id); }
+    find(=> "invoice", id is int) is @string { db.rows("select * from invoices where id = ?", id); }
+}
+main() is int { Store().find(=> "user", 1).size(); }
+"#;
+    let executor = r#"module app;
+object Receipt { has text is string; Receipt(:text); size() is int { text.length(); } }
+object Ledger { Ledger(); charge(cents is int) is Receipt { Receipt(text: "charged"); } }
+object Mailer { Mailer(); send(to is string) is Receipt { Receipt(text: "sent"); } }
+object Archive { Archive(); store(name is string) is Receipt { Receipt(text: "stored"); } }
+object Executor {
+    has seen is @string;
+    Executor() { seen = []; }
+    run(=> "charge", key is string, cents is int) is Receipt {
+        if seen.contains(key) {
+            return Receipt(text: "duplicate");
+        }
+        Ledger().charge(:cents);
+    }
+    run(=> "mail", key is string, to is string) is Receipt {
+        if key.length() == 0 {
+            return Receipt(text: "unauthorized");
+        }
+        Mailer().send(:to);
+    }
+    run(=> "archive", key is string, name is string) is Receipt {
+        if key.length() == 0 {
+            return Receipt(text: "unauthorized");
+        }
+        Archive().store(:name);
+    }
+}
+main() is int { Executor().run(=> "charge", "k", 1).size(); }
+"#;
+    for program in [catalogue, queries, executor] {
+        assert_eq!(forwarding_notes(program), [], "{program}");
+    }
+}
