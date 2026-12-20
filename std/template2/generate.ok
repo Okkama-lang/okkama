@@ -415,7 +415,10 @@ object GeneratedTemplate {
         for groups -> group {
             let signature = group;
             if CodeScanner(text: signature.source()).identifiers().size() == 0 {
-                self.fail(decl_offset.value() + param_start + consumed.value(), "expected parameter name");
+                self.fail(
+                    decl_offset.value() + param_start + consumed.value(),
+                    "expected parameter name"
+                );
             }
             let field = signature.name();
             pending.replace(pending.value() + [field]);
@@ -2039,17 +2042,28 @@ test "named partial and layout arguments have source spans" {
 // Keep in sync with Blade's template_output: import paths and declarations must agree.
 hidden object TemplateModule {
     has path is string;
-    TemplateModule(path is string) { self.path = path; }
+
+    TemplateModule(path is string) {
+        self.path = path;
+    }
+
     string() is string {
         path.split("/").map() -> part {
-            if part != "" && part.characters().all() -> c {
-                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789".contains(c.string());
-            } && "abcdefghijklmnopqrstuvwxyz_".contains(part.slice(0, 1))
+            if part != ""
+                && part.characters().all() -> c {
+                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789".contains(
+                        c.string()
+                    );
+                }
+                && "abcdefghijklmnopqrstuvwxyz_".contains(part.slice(0, 1))
                 && part != "template2"
                 && !part.starts_with("template2_") {
                 part;
-            } else {
-                "template2_" + part.characters().map() -> c { c.code().string(); }.join("_");
+            }
+            else {
+                "template2_" + part.characters().map() -> c {
+                    c.code().string();
+                }.join("_");
             }
         }.join("/");
     }
@@ -2057,11 +2071,30 @@ hidden object TemplateModule {
 
 test "empty parameter groups report their source position" {
     try {
-        GeneratedTemplate(source: "% params (a is string,, b is string);", file: "page.tok", module_name: "page").string();
+        GeneratedTemplate(
+            source: "% params (a is string,, b is string);",
+            file: "page.tok",
+            module_name: "page"
+        ).string();
         test.ok(false);
-    } catch GenerationError.at(line, column, message) {
+    }
+    catch GenerationError.at(line, column, message) {
         test.is(line, 1);
         test.is(column, 23);
         test.is(message, "expected parameter name");
     }
+}
+
+test "TemplateParameter reads one parameter group and TemplateImport one import" {
+    let parameter = TemplateParameter(text: " items is @string = [\"a, b\"]");
+    test.is(parameter.name(), "items");
+    test.is(parameter.type().trim(), "@string");
+    test.ok(parameter.default_start() > parameter.type_start());
+    let bare = TemplateParameter(text: "count is int");
+    test.is(bare.default_start(), -1);
+    test.is(bare.source(), "count is int");
+    let taken = TemplateImport(text: "import \"blog\" take Post, Comment");
+    test.is(taken.path(), "\"blog\"");
+    test.ok(taken.tokens().contains("Post") && taken.tokens().contains("Comment"));
+    test.is(taken.string(), "import \"blog\" take Post, Comment");
 }

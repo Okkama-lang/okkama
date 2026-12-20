@@ -85,7 +85,9 @@ object HtmlReply does Responding {
     // A template2 page, rendered once, with status and headers.
     HtmlReply(page is HtmlRendering, status is Status = Status.ok, headers is Headers = Headers()) {
         match page.html() {
-            case Html.trusted(text) { html = text; }
+            case Html.trusted(text) {
+                html = text;
+            }
         }
         code = BodyStatus(status).status();
         given = headers;
@@ -94,7 +96,9 @@ object HtmlReply does Responding {
     // Markup already admitted as Html, with status and headers.
     HtmlReply(markup is Html, status is Status = Status.ok, headers is Headers = Headers()) {
         match markup {
-            case Html.trusted(text) { html = text; }
+            case Html.trusted(text) {
+                html = text;
+            }
         }
         code = BodyStatus(status).status();
         given = headers;
