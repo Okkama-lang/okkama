@@ -239,7 +239,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-devtrace/src/instructions.rs` 61 — #1404: native process counters, never estimates from elapsed time. The process includes all threads;
 - `okkama-devtrace/src/lib.rs` 332 — Development instrumentation (owner, 2026-11-20): events, counters, timers and dumps at every step of the
 
-## cli — 15 files, 6569 lines
+## cli — 15 files, 6591 lines
 
 - `okkama-cli/src/agents.rs` 219 — `okkama agents` (#1190): the entry point for AI agents. Nobody but its authors knows Okkama, so the toolchain
 - `okkama-cli/src/core.rs` 98 — The Sparrow core (`sparrow-core`) behind `okkama exec`, `okkama run`
@@ -255,7 +255,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/version.rs` 37 — `okkama --version` (#1500): what this binary was built from, and which standard library it uses.
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
-- `okkama-cli/src/lsp/template.rs` 514 — Virtual template modules and the generator's scalar source map (#1624).
+- `okkama-cli/src/lsp/template.rs` 536 — Virtual template modules and the generator's scalar source map (#1624).
 
 ## other — 96 files, 32155 lines
 

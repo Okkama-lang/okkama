@@ -430,6 +430,29 @@ mod tests {
     }
 
     #[test]
+    fn mojo_forms_map_only_copied_expressions() {
+        for form in ["<%= 名😀 =%>", "<%== 名😀 %>", "%= 名😀", "%== 名😀"] {
+            let source = format!("% template Page ();\n{form}\n");
+            let byte = form.find('名').unwrap();
+            let column = form[..byte].chars().count() + 1;
+            let generated = format!(
+                "sink(名😀);\n// okkama-source-map v1 \"page.tok\" 1:6:2:2:{column}\n"
+            );
+            let template = Template::parse(PathBuf::from("page.tok"), source, &generated);
+            assert_eq!(template.map.len(), 1, "{form}");
+            let start = form[..byte].encode_utf16().count() as u32;
+            assert_eq!(template.offset(&generated, position(1, start)), Some(5));
+            assert_eq!(template.offset(&generated, position(1, 0)), None);
+            assert_eq!(
+                template.range(&generated, ide::Range {
+                    start: position(0, 5), end: position(0, 8),
+                }),
+                ide::Range { start: position(1, start), end: position(1, start + 3) }
+            );
+        }
+    }
+
+    #[test]
     fn unmapped_generated_errors_fall_back_to_the_template_header() {
         let source = "<!-- 🦀 -->\n% template Page (name is string); // 🦀\n<p>hello</p>\n";
         let generated = "module page;\nobject Page {}\n";

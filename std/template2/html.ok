@@ -53,6 +53,39 @@ object HtmlOut {
         url_escaped.replace([]);
     }
 
+    // Explicit raw interpolation, admitted by the generator only in text.
+    raw(value is string) is void {
+        destination.write(value);
+    }
+
+    raw(value is Html) is void {
+        self.text(value);
+    }
+
+    raw(value is HtmlRendering) is void {
+        self.text(value);
+    }
+
+    raw(value is int) is void {
+        self.raw(value.string());
+    }
+
+    raw(value is float) is void {
+        self.raw(value.string());
+    }
+
+    raw(value is rat) is void {
+        self.raw(value.string());
+    }
+
+    raw(value is bool) is void {
+        self.raw(value.string());
+    }
+
+    raw(value is char) is void {
+        self.raw(value.string());
+    }
+
     rcdata(value is string) is void {
         self.text(value);
     }
@@ -240,4 +273,18 @@ test "every scalar overload is escaped in attributes, URLs and RCDATA" {
     out.rcdata(true);
     out.rcdata('<');
     test.is(buffer.string(), "11.51/2false&quot;22.52/3true&amp;33.53/4true&lt;");
+}
+
+test "HtmlOut raw overloads preserve trusted text and scalar spelling" {
+    let buffer = TextBuffer();
+    let out = HtmlOut(destination: buffer);
+    out.raw("<&");
+    out.raw(42);
+    out.raw(1.5);
+    out.raw(1 / 2);
+    out.raw(true);
+    out.raw('<');
+    out.raw(Html.trusted("<i>ok</i>"));
+    out.raw(Sample());
+    test.is(buffer.string(), "<&421.51/2true<<i>ok</i><b>partial</b>");
 }

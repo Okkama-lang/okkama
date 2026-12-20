@@ -13,13 +13,17 @@
     "template": {
       "patterns": [
         {
+          "name": "constant.character.escape.okkama-tok",
+          "match": "^[ \\t]*%%|\\\\(?:\\\\|$)"
+        },
+        {
           "name": "comment.line.percentage.okkama-tok",
-          "match": "^\\s*%#.*$"
+          "match": "^[ \\t]*%#.*$"
         },
         {
           "name": "comment.block.okkama-tok",
           "begin": "<%#",
-          "end": "%>"
+          "end": "=?%>"
         },
         {
           "name": "constant.character.escape.okkama-tok",
@@ -28,13 +32,13 @@
         {
           "name": "meta.embedded.block.okkama-tok",
           "contentName": "source.okkama",
-          "begin": "<%=?",
+          "begin": "<%={0,2}",
           "beginCaptures": {
             "0": {
               "name": "punctuation.section.embedded.begin.okkama-tok"
             }
           },
-          "end": "%>",
+          "end": "=?%>",
           "endCaptures": {
             "0": {
               "name": "punctuation.section.embedded.end.okkama-tok"
@@ -56,7 +60,7 @@
         {
           "name": "meta.embedded.line.okkama-tok",
           "contentName": "source.okkama",
-          "begin": "^\\s*(%)(?![#%])",
+          "begin": "^[ \\t]*(%={0,2})(?![#%])",
           "beginCaptures": {
             "1": {
               "name": "punctuation.section.embedded.begin.okkama-tok"

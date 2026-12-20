@@ -69,6 +69,12 @@ ok(grep($_ eq 'onLanguage:okkama-template', $package->{activationEvents}->@*), '
 is_deeply($template_configuration->{comments}{blockComment}, ['<%#', '%>'], 'template block comments');
 ok(grep($_->{open} eq '<%' && $_->{close} eq '%>', $template_configuration->{autoClosingPairs}->@*), 'template tag auto-closing');
 ok(grep(($_->{include} // '') eq 'text.html.basic', $template->{patterns}->@*), 'HTML grammar embedded');
+my @template_rules = $template->{repository}{template}{patterns}->@*;
+for my $literal ('%%', '<%%', "\\") {
+    ok(grep(exists($_->{match}) && $literal =~ /$_->{match}/,
+        grep(($_->{name} // '') eq 'constant.character.escape.okkama-tok', @template_rules)),
+        "template escape $literal is highlighted");
+}
 compile_patterns($template, 'template');
 
 sub section_matches($section, $source) {
