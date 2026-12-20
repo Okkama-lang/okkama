@@ -59,6 +59,10 @@ pub fn build(registry: &Registry<'_>, bodies: &[Body], files: &[SourceFile], roo
     }).collect();
     diagnostics.extend(super::lint::missing_docs(&files[root], &docs.modules[root], loader));
     diagnostics.extend(super::lint::doc_notes(&files[root], &docs.modules[root]));
+    // A generated file's findings are its generator's to fix (#1633): only check's errors stay.
+    if super::lint::is_generated(files[root].text()) {
+        diagnostics.retain(|found| found.severity == super::Severity::Error);
+    }
     let mut builder = Builder {
         registry,
         files,

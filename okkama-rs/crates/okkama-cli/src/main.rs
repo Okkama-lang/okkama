@@ -929,10 +929,13 @@ fields; not one that answers a role the object does, nor `string()`).
 Missing public docs warn for user modules. Completed std documentation waves
 require full public declaration coverage; other std areas still warn. Prints
 `file:line:column: severity[rule]: message` (check's findings without a
-rule), severity `error`, `warning` or `note`; exit status 1 if an error or a
-warning was reported (a note is a review aid and never fails the run). A
-`let` whose name starts with `_` is never reported as unused, nor an import
-a builtin needs (`ordering()` compares through `Comparing`).
+rule), severity `error`, `warning` or `note`; a rule that checks an idiom of
+the catalogue (accessor, hidden-error, non-exhaustive-match) adds the line
+`    = idiom OI-NNN (title): URL`, the page the editor links the rule to.
+Exit status 1 if an error or a warning was reported (a note is a review aid
+and never fails the run). A `let` whose name starts with `_` is never
+reported as unused, nor an import a builtin needs (`ordering()` compares
+through `Comparing`).
 ";
 
 fn lint_command(args: &[String]) -> Outcome {
@@ -990,6 +993,10 @@ fn lint_command(args: &[String]) -> Outcome {
                 found.range.start.character + 1,
                 found.message
             ));
+            // The rule's idiom (#1633), the page the editor links the diagnostic's code to.
+            if let Some(doc) = found.code.as_deref().and_then(okkama_compiler::ide::rule_doc) {
+                stdout.push_str(&format!("    = idiom {} ({}): {}\n", doc.idiom, doc.title, doc.url()));
+            }
             // A note is a review aid (#1195): shown, never a failure.
             if code == 0 && found.severity != okkama_compiler::ide::Severity::Note {
                 code = 1;
