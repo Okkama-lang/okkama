@@ -1,0 +1,24 @@
+module benchmark;
+
+import "blog" take Post;
+import "views/posts" take PostsPage;
+import "time/clock" take SystemClock;
+import "io/stdout" take Stdout;
+import "template2/html" take Html;
+
+main() is int {
+    let post = Post(title: "Types <3", url: "/posts/types?x=1&y=2");
+    let posts = [post::Card];
+    let page = PostsPage(:posts);
+    page.html();
+    let clock = SystemClock();
+    let before = clock.monotonic_instant();
+    for (0..1000) -> iteration {
+        page.html();
+    }
+    Stdout().writeln(
+        clock.monotonic_instant().minus(before).nanoseconds().string(),
+        " ns / 1000 renders"
+    );
+    0;
+}

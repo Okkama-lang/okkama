@@ -1,0 +1,17 @@
+module blog;
+
+object Post {
+    has title, url is string;
+
+    Post(:title, :url);
+
+    cap Card {
+        title is string {
+            title;
+        }
+
+        url is string {
+            url;
+        }
+    }
+}

@@ -24120,6 +24120,49 @@ innermost first. For `{{blog.url}}`, only `blog` searches this stack: `url` must
 exist inside that value. A present null shadows enclosing values, and `{{.}}`
 continues to mean the current context.
 
+### Typed generated templates (`template2`)
+
+`template2/generate` compiles `.tok` files into ordinary Okkama modules before
+compilation. The compiler checks expressions, caps and parameter types in the
+generated source. There is no template parsing while rendering.
+
+```html
+% import "blog" take Post;
+% template Card (post is Post::Card);
+<article><a href="<%= post::url %>"><%= post::title %></a></article>
+```
+
+Declare a Blade step with `inputs = ["views/**/*.tok"]` and
+`generator = "std:template2/generate"` under `[[generate]]`. `views/card.tok`
+becomes `views/card.ok`, module `views/card`. Import `Card` and call
+`Card(:post).write(destination)` or `.html()`.
+
+A `%` line (leading whitespace allowed) or `<% code %>` holds Okkama code;
+code-only lines consume their newline. `%#` and `<%# … %>` are comments;
+`<%%` emits `<%`. `<%= expression %>` inserts a value. Strings, numbers,
+bools and chars are escaped for text, RCDATA, quoted attributes or URLs.
+Complete URL values, including literal and adjacent dynamic pieces, are checked
+against the Mustache engine's scheme policy: relative, http, https and mailto.
+Event/style attributes, script/style bodies, comments, unquoted attributes and
+interpolated names are refused with `FILE:LINE:COL`. Branches and loops must
+preserve their starting HTML context, including the open element stack.
+
+Every generated object does `template2/html.HtmlRendering`. Templates and
+`Html` values stream raw in text only; neither is accepted in attributes or
+RCDATA. `Html.trusted(text)` explicitly admits trusted markup. There is no raw
+string interpolation syntax and unsupported value types are compile errors.
+
+Imports precede `% template Name (parameters);`. An optional
+`% layout Main(title: title);` follows it before the body: the body is rendered
+as `Html` and passed as the last `content` argument. A layout declares
+`content is Html`. A partial is simply `<%= Card(:post) %>`; a wrapper is
+`<%= Panel(title: "Posts") begin %> … <% end %>`. Wrappers nest and must
+preserve text context. Layouts may themselves use layouts.
+
+Generated statements carry source-line comments. The last comment contains a
+compact v1 source map of unchanged user-code spans, documented in
+`template2/generate`. See `examples/blog-template2` for a complete Blade project.
+
 # Chapter 23. Building a CLI tool
 
 The chapters before this one describe the language a piece at a time. This

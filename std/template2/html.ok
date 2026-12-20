@@ -1,0 +1,243 @@
+module template2/html v1.0.0;
+
+// Typed HTML output. Strings and scalars are escaped for their destination.
+// Html.trusted(text) explicitly admits trusted markup. HtmlRendering values
+// stream directly into text; neither kind has an attribute or URL overload.
+import "io/stream" take WritingText;
+import "html/entities" take EscapedHtml;
+import "async/atomic" take Atomic;
+import "template/html_state" take TemplateUrl;
+import "strings/buffer" take TextBuffer;
+import "template/html_state" as shared_error;
+
+// Markup from a generated template or an explicitly trusted source.
+enum Html = (trusted(text is string));
+
+// The contract implemented by generated templates.
+role HtmlRendering {
+    write(destination is WritingText) is void;
+    html() is Html;
+}
+
+// A destination with overloads selected by the compiler at every insertion.
+// HtmlOut(destination: buffer).text("<&"); writes &lt;&amp; to buffer.
+object HtmlOut {
+    has destination is WritingText;
+    has url_raw is Atomic<@TextBuffer>;
+    has url_escaped is Atomic<@TextBuffer>;
+
+    HtmlOut(destination is WritingText) {
+        self.destination = destination;
+        let empty is @TextBuffer = [];
+        url_raw = Atomic(empty);
+        url_escaped = Atomic(empty);
+    }
+
+    // Begin a complete quoted URL, including its literal and dynamic pieces.
+    begin_url() is void {
+        url_raw.replace([TextBuffer()]);
+        url_escaped.replace([TextBuffer()]);
+    }
+
+    // Constant pieces, decoded at generation time for the scheme check.
+    url_literal(raw is string, escaped is string) is void {
+        url_raw.value()[0].write(raw);
+        url_escaped.value()[0].write(escaped);
+    }
+
+    // Validate the assembled URL before writing its attribute contents.
+    end_url() is void {
+        TemplateUrl(url_raw.value()[0].string()).check();
+        destination.write(url_escaped.value()[0].string());
+        url_raw.replace([]);
+        url_escaped.replace([]);
+    }
+
+    rcdata(value is string) is void {
+        self.text(value);
+    }
+
+    text(value is string) is void {
+        destination.write(EscapedHtml(value).string());
+    }
+
+    attribute(value is string) is void {
+        destination.write(EscapedHtml(origin: value, quotes: true).string());
+    }
+
+    url(value is string) is void {
+        if url_raw.value().size() > 0 {
+            url_raw.value()[0].write(value);
+            url_escaped.value()[0].write(EscapedHtml(origin: value, quotes: true).string());
+        }
+        else {
+            TemplateUrl(value).check();
+            self.attribute(value);
+        }
+    }
+
+    text(value is Html) is void {
+        match value {
+            case Html.trusted(text): destination.write(text);
+        };
+    }
+
+    text(value is HtmlRendering) is void {
+        value.write(destination);
+    }
+
+    rcdata(value is int) is void {
+        self.text(value.string());
+    }
+
+    text(value is int) is void {
+        self.text(value.string());
+    }
+
+    rcdata(value is float) is void {
+        self.text(value.string());
+    }
+
+    text(value is float) is void {
+        self.text(value.string());
+    }
+
+    rcdata(value is rat) is void {
+        self.text(value.string());
+    }
+
+    text(value is rat) is void {
+        self.text(value.string());
+    }
+
+    rcdata(value is bool) is void {
+        self.text(value.string());
+    }
+
+    text(value is bool) is void {
+        self.text(value.string());
+    }
+
+    rcdata(value is char) is void {
+        self.text(value.string());
+    }
+
+    text(value is char) is void {
+        self.text(value.string());
+    }
+
+    attribute(value is int) is void {
+        self.attribute(value.string());
+    }
+
+    attribute(value is float) is void {
+        self.attribute(value.string());
+    }
+
+    attribute(value is rat) is void {
+        self.attribute(value.string());
+    }
+
+    attribute(value is bool) is void {
+        self.attribute(value.string());
+    }
+
+    attribute(value is char) is void {
+        self.attribute(value.string());
+    }
+
+    url(value is int) is void {
+        self.url(value.string());
+    }
+
+    url(value is float) is void {
+        self.url(value.string());
+    }
+
+    url(value is rat) is void {
+        self.url(value.string());
+    }
+
+    url(value is bool) is void {
+        self.url(value.string());
+    }
+
+    url(value is char) is void {
+        self.url(value.string());
+    }
+}
+
+hidden object Sample does HtmlRendering {
+    Sample();
+
+    write(destination is WritingText) is void {
+        destination.write("<b>partial</b>");
+    }
+
+    html() is Html {
+        Html.trusted("<b>partial</b>");
+    }
+}
+
+test "HtmlOut escapes scalars by place and streams HtmlRendering and Html" {
+    let buffer = TextBuffer();
+    let out = HtmlOut(destination: buffer);
+    let rendering is HtmlRendering = Sample();
+    test.is(rendering.html(), Html.trusted("<b>partial</b>"));
+    out.text("<&\"");
+    out.attribute("'\"");
+    out.url("/a?x=1&y=2");
+    out.text(42);
+    out.text(true);
+    out.text('x');
+    out.text(1.5);
+    out.text(1 / 2);
+    out.text(Html.trusted("<i>trusted</i>"));
+    out.text(Sample());
+    test.is(
+        buffer.string(),
+        "&lt;&amp;\"&#39;&quot;/a?x=1&amp;y=242truex1.51/2<i>trusted</i><b>partial</b>"
+    );
+    test.throws(shared_error.HtmlContextError) {
+        out.url("javascript:x");
+    };
+}
+
+test "assembled URL schemes cannot hide across adjacent values and literals" {
+    let out = HtmlOut(destination: TextBuffer());
+    out.begin_url();
+    out.url_literal("java", "java");
+    out.url("script");
+    out.url_literal(":x", ":x");
+    test.throws(shared_error.HtmlContextError) {
+        out.end_url();
+    };
+    let buffer = TextBuffer();
+    let safe = HtmlOut(destination: buffer);
+    safe.begin_url();
+    safe.url_literal("https://x/?a=", "https://x/?a=");
+    safe.url("javascript:x&y");
+    safe.end_url();
+    test.is(buffer.string(), "https://x/?a=javascript:x&amp;y");
+}
+
+test "every scalar overload is escaped in attributes, URLs and RCDATA" {
+    let buffer = TextBuffer();
+    let out = HtmlOut(destination: buffer);
+    out.attribute(1);
+    out.attribute(1.5);
+    out.attribute(1 / 2);
+    out.attribute(false);
+    out.attribute('"');
+    out.url(2);
+    out.url(2.5);
+    out.url(2 / 3);
+    out.url(true);
+    out.url('&');
+    out.rcdata(3);
+    out.rcdata(3.5);
+    out.rcdata(3 / 4);
+    out.rcdata(true);
+    out.rcdata('<');
+    test.is(buffer.string(), "11.51/2false&quot;22.52/3true&amp;33.53/4true&lt;");
+}

@@ -48,6 +48,7 @@ module template/engine v1.0.0;
 // sections nest, how many section bodies render, the output's UTF-8 bytes and
 // the members of an object read on a path. Going past one is its own error.
 
+import "template/html_state" as shared;
 import "template/tree" take TemplateTree, TemplateTreeNode, TemplateTreeKind;
 import "template/compile" take TemplateFailure, InvalidTemplateLimits, TemplateOutputLimitExceeded;
 import "template/json" take JsonTemplateStrings, TemplateJsonLimitExceeded, NonScalarTemplateValue;
@@ -1218,55 +1219,11 @@ hidden object TemplateUrl {
     }
 
     check() is void {
-        if value.starts_with("/") || value.starts_with("?") || value.starts_with("#") {
-            return;
+        try {
+            shared.TemplateUrl(value).check();
         }
-        let decoded = if value.contains("&") {
-            UnescapedHtml(value).string();
-        }
-        else {
-            value;
-        };
-        let start = Atomic(0);
-        let end = Atomic(decoded.length());
-        for decoded.characters() -> char {
-            if start.value() < end.value() && HtmlTemplateCharacter(char.string()).space() {
-                start.replace(start.value() + 1);
-            }
-            else {
-                last;
-            }
-        }
-        for (0..decoded.length()) -> offset {
-            let index = decoded.length() - offset - 1;
-            if index >= start.value()
-                && HtmlTemplateCharacter(decoded.slice(index, index + 1)).space() {
-                end.replace(index);
-            }
-            else {
-                last;
-            }
-        }
-        let trimmed = decoded.slice(start.value(), end.value());
-        let scheme = Atomic("");
-        for trimmed.characters() -> char {
-            let text = char.string();
-            if ["/", "?", "#"].contains(text) {
-                return;
-            }
-            if text == ":" {
-                confirm ["http", "https", "mailto"].contains(scheme.value())
-                    else throw TemplateError.unsafe_url(value);
-                return;
-            }
-            // Refuse embedded ASCII controls rather than normalizing them.
-            confirm char.code() >= 32 && char.code() != 127
-                else throw TemplateError.unsafe_url(value);
-            // Seven characters already cannot be an allowed scheme; retain
-            // only that prefix while scanning a long relative reference.
-            if scheme.value().length() <= 6 {
-                scheme.replace(scheme.value() + HtmlTemplateCharacter(text).lower());
-            }
+        catch shared.HtmlContextError.unsafe_url(text) {
+            throw TemplateError.unsafe_url(text);
         }
     }
 }
@@ -1308,584 +1265,61 @@ hidden object TemplateCollected does WritingText {
 // the stack at 64. following() returns the next context without mutating this
 // one. The full constructor is infrastructure, not an application data schema.
 hidden object HtmlTemplateState {
-    has mode, tag, attribute, quote, pending is string;
-    has stack is List<string>;
+    has origin is shared.HtmlTemplateState;
 
     HtmlTemplateState() {
-        mode = "text";
-        tag = "";
-        attribute = "";
-        quote = "";
-        pending = "";
-        let empty is List<string> = EmptyList();
-        stack = empty;
+        origin = shared.HtmlTemplateState();
     }
 
-    HtmlTemplateState(:mode, :tag, :attribute, :quote, :pending, :stack);
+    HtmlTemplateState(origin is shared.HtmlTemplateState) {
+        self.origin = origin;
+    }
 
-    // The whole state as one text, to compare two states: a section or a
-    // partial must leave the state it found.
     key() is string {
-        let open is @string = stack.map() -> name {
-            name;
-        };
-        // In text the lexer looks at nothing but the open elements.
-        if mode == "text" {
-            return "text|||||" + open.join(",");
-        }
-        mode + "|" + tag + "|" + attribute + "|" + quote + "|" + pending + "|" + open.join(",");
+        origin.key();
     }
 
-    // The state after text, character by character.
     after(text is string) is HtmlTemplateState {
-        text.characters().reduce(self) -> state, char {
-            state.following(char.string());
-        };
+        try {
+            HtmlTemplateState(origin.after(text));
+        }
+        catch shared.HtmlContextError.html(reason) {
+            throw TemplateError.html(reason);
+        }
+    }
+
+    following(text is string) is HtmlTemplateState {
+        try {
+            HtmlTemplateState(origin.following(text));
+        }
+        catch shared.HtmlContextError.html(reason) {
+            throw TemplateError.html(reason);
+        }
     }
 
     quotes() is bool {
-        if mode == "text" || (mode == "raw" && (tag == "title" || tag == "textarea")) {
-            return false;
+        try {
+            origin.quotes();
         }
-        confirm mode == "quoted"
-            else throw TemplateError.html("interpolation outside text or quoted attribute");
-        let allowed = self.url()
-            || [
-                "value",
-                "name",
-                "placeholder",
-                "type",
-                "for",
-                "rel",
-                "target",
-                "width",
-                "height",
-                "min",
-                "max",
-                "step",
-                "pattern",
-                "autocomplete",
-                "maxlength",
-                "minlength",
-                "size",
-                "rows",
-                "cols",
-                "label",
-                "form",
-                "list",
-                "accept"
-            ].contains(attribute)
-            || attribute == "id"
-            || attribute == "class"
-            || attribute == "title"
-            || attribute == "alt"
-            || attribute == "role"
-            || attribute == "lang"
-            || attribute == "dir"
-            || (attribute.length() > 5 && attribute.starts_with("aria-"))
-            || (attribute.length() > 5 && attribute.starts_with("data-"));
-        confirm allowed
-            else throw TemplateError.html(
-                "interpolation in restricted attribute: " + attribute
-            );
-        true;
-    }
-
-    url() is bool {
-        mode == "quoted"
-            && ["href", "src", "action", "formaction", "poster", "cite"].contains(attribute);
+        catch shared.HtmlContextError.html(reason) {
+            throw TemplateError.html(reason);
+        }
     }
 
     finish() is void {
-        confirm mode == "text" && stack.size() == 0
-            else throw TemplateError.html("unfinished HTML context");
+        try {
+            origin.finish();
+        }
+        catch shared.HtmlContextError.html(reason) {
+            throw TemplateError.html(reason);
+        }
     }
 
-    following(value is string) is HtmlTemplateState {
-        let char = HtmlTemplateCharacter(value);
-        if mode == "text" {
-            if value == "<" {
-                return HtmlTemplateState(
-                    mode: "open",
-                    tag: "",
-                    attribute: "",
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            return self;
-        }
-        if mode == "open" {
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "close_start",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == "!" {
-                return HtmlTemplateState(
-                    mode: "bang",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            confirm char.letter() else throw TemplateError.html("invalid tag start");
-            return HtmlTemplateState(
-                mode: "tag",
-                tag: char.lower(),
-                attribute: attribute,
-                quote: quote,
-                pending: pending,
-                stack: stack
-            );
-        }
-        if mode == "tag" {
-            if char.name() {
-                confirm tag.length() < 128
-                    else throw TemplateError.html("tag name limit exceeded");
-                return HtmlTemplateState(
-                    mode: mode,
-                    tag: tag + char.lower(),
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "space",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "slash",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            throw TemplateError.html("invalid tag name");
-        }
-        if mode == "space" || mode == "after_attr" {
-            if char.space() {
-                return self;
-            }
-            if mode == "after_attr" && value == "=" {
-                return HtmlTemplateState(
-                    mode: "value",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "slash",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            confirm char.letter() else throw TemplateError.html("invalid attribute name");
-            return HtmlTemplateState(
-                mode: "attr",
-                tag: tag,
-                attribute: char.lower(),
-                quote: quote,
-                pending: pending,
-                stack: stack
-            );
-        }
-        if mode == "attr" {
-            if char.name() {
-                confirm attribute.length() < 128
-                    else throw TemplateError.html("attribute name limit exceeded");
-                return HtmlTemplateState(
-                    mode: mode,
-                    tag: tag,
-                    attribute: attribute + char.lower(),
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "after_attr",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == "=" {
-                return HtmlTemplateState(
-                    mode: "value",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "slash",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            throw TemplateError.html("invalid attribute name");
-        }
-        if mode == "value" {
-            if char.space() {
-                return self;
-            }
-            if value == "\"" || value == "'" {
-                return HtmlTemplateState(
-                    mode: "quoted",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: value,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            confirm value != ">" && value != "<" && value != "=" && value != "`"
-                else throw TemplateError.html("invalid unquoted attribute");
-            return HtmlTemplateState(
-                mode: "unquoted",
-                tag: tag,
-                attribute: attribute,
-                quote: quote,
-                pending: pending,
-                stack: stack
-            );
-        }
-        if mode == "quoted" {
-            if value == quote {
-                return HtmlTemplateState(
-                    mode: "after_quote",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            return self;
-        }
-        if mode == "unquoted" {
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "space",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            confirm value != "<" && value != "=" && value != "`" && value != "\"" && value != "'"
-                else throw TemplateError.html("invalid unquoted attribute");
-            return self;
-        }
-        if mode == "after_quote" {
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "space",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "slash",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            throw TemplateError.html("attributes require whitespace separation");
-        }
-        if mode == "slash" {
-            confirm value == ">" else throw TemplateError.html("invalid self-closing tag");
-            return self.opened(true);
-        }
-        if mode == "close_start" {
-            confirm char.letter() else throw TemplateError.html("invalid closing tag");
-            return HtmlTemplateState(
-                mode: "close",
-                tag: char.lower(),
-                attribute: attribute,
-                quote: quote,
-                pending: pending,
-                stack: stack
-            );
-        }
-        if mode == "close" {
-            if char.name() {
-                confirm tag.length() < 128
-                    else throw TemplateError.html("tag name limit exceeded");
-                return HtmlTemplateState(
-                    mode: mode,
-                    tag: tag + char.lower(),
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "close_space",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            confirm value == ">" else throw TemplateError.html("invalid closing tag");
-            return self.closed();
-        }
-        if mode == "close_space" {
-            if char.space() {
-                return self;
-            }
-            confirm value == ">" else throw TemplateError.html("invalid closing tag");
-            return self.closed();
-        }
-        if mode == "bang" {
-            if value == ">" {
-                confirm pending == "doctype html" && stack.size() == 0
-                    else throw TemplateError.html("unsupported declaration");
-                return HtmlTemplateState(
-                    mode: "text",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            let following_text = pending + char.lower();
-            if following_text == "--" {
-                return HtmlTemplateState(
-                    mode: "comment",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            confirm following_text == "-"
-                || (following_text.length() <= 12
-                && following_text == "doctype html".slice(0, following_text.length()))
-                else throw TemplateError.html("unsupported declaration");
-            return HtmlTemplateState(
-                mode: mode,
-                tag: tag,
-                attribute: attribute,
-                quote: quote,
-                pending: following_text,
-                stack: stack
-            );
-        }
-        if mode == "comment" {
-            if value == "-" {
-                confirm pending.length() < 2
-                    else throw TemplateError.html("invalid comment");
-                return HtmlTemplateState(
-                    mode: mode,
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending + value,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                confirm pending == "--"
-                    else throw TemplateError.html("ambiguous comment ending");
-                return HtmlTemplateState(
-                    mode: "text",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            confirm value != "<" && pending != "--"
-                else throw TemplateError.html("ambiguous comment content");
-            return HtmlTemplateState(
-                mode: mode,
-                tag: tag,
-                attribute: attribute,
-                quote: quote,
-                pending: "",
-                stack: stack
-            );
-        }
-        if mode == "raw" {
-            if value == "<" {
-                return HtmlTemplateState(
-                    mode: "raw_close",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            return self;
-        }
-        if mode == "raw_close" {
-            let ending = "/" + tag;
-            if value == ">" {
-                confirm pending == ending
-                    else throw TemplateError.html("invalid raw-element close");
-                return self.closed();
-            }
-            if pending == ending && char.space() {
-                return self;
-            }
-            let following_text = pending + char.lower();
-            confirm following_text.length() <= ending.length()
-                && following_text == ending.slice(0, following_text.length())
-                else throw TemplateError.html("ambiguous raw-element content");
-            return HtmlTemplateState(
-                mode: mode,
-                tag: tag,
-                attribute: attribute,
-                quote: quote,
-                pending: following_text,
-                stack: stack
-            );
-        }
-        throw TemplateError.html("unknown internal HTML context");
-    }
-
-    hidden opened(slash is bool) is HtmlTemplateState {
-        confirm tag != "svg" && tag != "math" && tag != "plaintext"
-            else throw TemplateError.html("unsupported foreign or plaintext element");
-        let empty = [
-            "area",
-            "base",
-            "br",
-            "col",
-            "embed",
-            "hr",
-            "img",
-            "input",
-            "link",
-            "meta",
-            "param",
-            "source",
-            "track",
-            "wbr"
-        ].contains(tag);
-        confirm !slash || empty
-            else throw TemplateError.html("self-closing non-void element");
-        if empty {
-            return HtmlTemplateState(
-                mode: "text",
-                tag: "",
-                attribute: "",
-                quote: "",
-                pending: "",
-                stack: stack
-            );
-        }
-        confirm stack.size() < 64
-            else throw TemplateError.html("HTML nesting limit exceeded");
-        let raw = [
-            "script",
-            "style",
-            "title",
-            "textarea",
-            "xmp",
-            "iframe",
-            "noembed",
-            "noframes",
-            "noscript"
-        ].contains(tag);
-        return HtmlTemplateState(
-            mode: if raw {
-                "raw";
-            }
-            else {
-                "text";
-            },
-            tag: tag,
-            attribute: "",
-            quote: "",
-            pending: "",
-            stack: stack.prefix(tag)
-        );
-    }
-
-    hidden closed() is HtmlTemplateState {
-        confirm stack.size() > 0 && stack.first() == tag
-            else throw TemplateError.html("mismatched closing HTML tag");
-        return HtmlTemplateState(
-            mode: "text",
-            tag: "",
-            attribute: "",
-            quote: "",
-            pending: "",
-            stack: stack.tail()
-        );
+    url() is bool {
+        origin.url();
     }
 }
 
-// Internal ASCII lexical observations, deliberately not Unicode case folding.
 hidden object HtmlTemplateCharacter {
     has origin is string;
 
@@ -1893,30 +1327,12 @@ hidden object HtmlTemplateCharacter {
         self.origin = origin;
     }
 
-    letter() is bool {
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(origin);
-    }
-
-    name() is bool {
-        self.letter() || "0123456789-".contains(origin);
-    }
-
     space() is bool {
-        origin == " "
-            || origin == "\t"
-            || origin == "\r"
-            || origin == "\n"
-            || origin == Utf8Decoded([byte(12)]).string();
+        shared.HtmlTemplateCharacter(origin).space();
     }
 
     lower() is string {
-        let parts = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(origin);
-        if parts.size() == 2 {
-            "abcdefghijklmnopqrstuvwxyz".slice(parts[0].length(), parts[0].length() + 1);
-        }
-        else {
-            origin;
-        }
+        shared.HtmlTemplateCharacter(origin).lower();
     }
 }
 

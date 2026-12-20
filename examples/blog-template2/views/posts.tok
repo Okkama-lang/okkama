@@ -1,0 +1,11 @@
+% import "blog" take Post;
+% import "views/layouts/main" take Main;
+% import "views/panel" take Panel;
+% import "views/card" take Card;
+% template PostsPage (posts is @Post::Card);
+% layout Main(title: "Okkama & friends");
+<%= Panel(title: "Posts") begin %>
+% for posts -> post {
+<%= Card(:post) %>
+% }
+<% end %>
