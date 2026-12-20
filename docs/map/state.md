@@ -7,7 +7,8 @@
 `template/html_state`. `% template`, `% layout`, `begin … end` wrappers, `% import`; generated names use the
 reserved `template2_` prefix; a source map closes each module. Example `examples/blog-template2` (Blade project),
 checked in CI by blade's `template2_example` test (runs tools/std/test_template2.py). Render ~7 µs per blog page.
-Editor support #1624 on branch feat/1624-tok-editor (review fixes in progress).
+Editor support #1624 merged: vscode-okkama 0.15.0 grammar; `okkama lsp` serves `.tok` through the generated
+module (worker thread, 10 s deadline, strict source maps, versioned snapshots).
 
 ## #1621 — Blade build hooks `[[generate]]` (2026-12-20)
 
