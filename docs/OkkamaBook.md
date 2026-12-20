@@ -5829,7 +5829,9 @@ generator is what to fix. Its errors still show.
 The editor (`okkama lsp`) shows the same findings, except the `missing-docs`
 warning: it would flag every public declaration while it is being written
 (#1382). Run `okkama lint` to see it; a completed std wave's `missing-docs`
-error still shows in the editor.
+error still shows in the editor. Lint also runs the stages `okkama check` runs
+after the analysis (lowering, the literal `Regex` patterns); the editor leaves
+them to `okkama check` and `okkama lint`.
 
 A file of a module that spans several files is analysed with its other files,
 as `okkama check` takes them (#1399): in a blade project, the files `[build]

@@ -89,6 +89,7 @@ pub fn lint(
         lines: LineIndex::new(source.text()),
         out: Vec::new(),
         called: HashSet::new(),
+        root,
     };
     for body in bodies {
         linter.calls_in_block(&body.block);
@@ -161,6 +162,8 @@ struct Linter<'r, 'a> {
     out: Vec<Diagnostic>,
     /// Вызванные действия: (объект, номер действия).
     called: HashSet<(usize, usize)>,
+    /// The linted module: what another module's text declares (an expanded default) is not reported here.
+    root: usize,
 }
 
 impl Linter<'_, '_> {
@@ -334,7 +337,7 @@ impl Linter<'_, '_> {
         for local in lets {
             let decl = &body.locals[local.0];
             // A local of a default value expanded here is the default's module's (#1633).
-            if reads.contains(&local) || decl.name.starts_with('_') || decl.span.is_empty() || decl.module != body.module {
+            if reads.contains(&local) || decl.name.starts_with('_') || decl.span.is_empty() || decl.module != self.root {
                 continue;
             }
             if self.scoped(&decl.ty) {
@@ -357,7 +360,9 @@ impl Linter<'_, '_> {
         self.unreachable(&body.block);
         self.enum_matches(&body.block);
         self.hidden_throws(body);
-        for inner in closures(&body.block) {
+        // A closure of a default expanded from another module is that module's text (#1633).
+        let root = self.root;
+        for inner in closures(&body.block).into_iter().filter(|inner| inner.module == root) {
             self.body(inner);
         }
     }

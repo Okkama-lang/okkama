@@ -2225,19 +2225,37 @@ test "runs" { test.is(Application().execute(=> "reports/monthly"), "fake"); }
 }
 
 /// #1633 (review): a default value declared in an imported module and expanded at a call here declares its locals
-/// in that module: no finding of this file names them, and their offsets (past this file's end) cannot crash lint.
+/// and closures in that module: no finding of this file names them (`unused-let`, `snake-case`, `unreachable` in
+/// the closure), whether their
+/// offsets fall inside this file or past its end (which crashed lint). The same declarations in this file are
+/// reported.
 #[test]
 fn lint_skips_locals_of_imported_defaults() {
-    let library = format!(
-        "module lib;\n// {}\nobject A {{ A(); f(x is int = if true {{ let Spare = 1; 2; }} else {{ 3; }}) is int {{ x; }} }}\n",
-        "x".repeat(600)
-    );
-    let text = "module app;\nimport \"lib\" take A;\nmain() is int { A().f(); }\n";
-    let file = SourceFile::new("/app/main.ok", text).unwrap();
-    let mut loader = Memory(HashMap::from([("lib".to_string(), library)]));
-    let index = lowering::inspect(&file, &mut loader, false);
-    let codes: Vec<_> = index.diagnostics.iter().filter_map(|found| found.code.clone()).collect();
-    assert!(!codes.iter().any(|code| code == "unused-let" || code == "snake-case"), "{:?}", index.diagnostics);
+    let text = format!("module app;\nimport \"lib\" take A;\n// {}\nmain() is int {{ A().f() + A().g(); }}\n", "x".repeat(300));
+    for padding in [0, 600] {
+        let library = format!(
+            "module lib;\n// {}\nobject A {{ A(); f(x is int = if true {{ let spareValue = 1; 2; }} else {{ 3; }}) is int {{ x; }} \
+             g(h is () is int = () is int {{ let otherValue = 1; return 2; 3; }}) is int {{ h(); }} }}\n",
+            "y".repeat(padding)
+        );
+        let file = SourceFile::new("/app/main.ok", text.as_str()).unwrap();
+        let mut loader = Memory(HashMap::from([("lib".to_string(), library.clone())]));
+        let index = lowering::inspect(&file, &mut loader, false);
+        assert!(index.analysed && index.diagnostics.iter().all(|found| found.severity != Severity::Error), "{:?}", index.diagnostics);
+        let found: Vec<_> = index.diagnostics.iter().filter(|found| found.code.is_some()).collect();
+        assert!(
+            found.iter().all(|found| !matches!(found.code.as_deref(), Some("unused-let" | "snake-case" | "unreachable"))),
+            "padding {padding}: {found:?}"
+        );
+        let own = format!("module app;\n{}\nmain() is int {{ A().f() + A().g(); }}\n", library.lines().nth(2).unwrap());
+        let codes: Vec<_> = inspect(&own).diagnostics.iter().filter_map(|found| found.code.clone()).collect();
+        assert!(
+            codes.iter().filter(|code| *code == "unused-let").count() == 2
+                && codes.iter().any(|code| code == "snake-case")
+                && codes.iter().any(|code| code == "unreachable"),
+            "{codes:?}"
+        );
+    }
 }
 
 /// #1634 (review): compiler errors name a keyed action as declared too, not by its internal name.
@@ -2246,6 +2264,9 @@ fn errors_name_keyed_actions_as_declared() {
     let index = inspect("module s;\nhidden object Secret { Secret(); }\nobject A { A(); get(=> \"email\") is Secret { Secret(); } }\nmain() is int { 0; }\n");
     let error = index.diagnostics.iter().find(|found| found.message.contains("exposes hidden type")).expect("the leak");
     assert_eq!(error.message, "Public action \"get(=> \"email\")\" of \"A\" exposes hidden type \"Secret\"");
+    let index = inspect("module s;\nconst PHONE = \"phone\";\nhidden object Secret { Secret(); }\nobject A { A(); get(=> PHONE) is Secret { Secret(); } }\nmain() is int { 0; }\n");
+    let error = index.diagnostics.iter().find(|found| found.message.contains("exposes hidden type")).expect("the leak");
+    assert_eq!(error.message, "Public action \"get(=> PHONE)\" of \"A\" exposes hidden type \"Secret\"");
 }
 
 /// #1633 (review): only the whole generator mark makes a file generated.
@@ -2261,4 +2282,29 @@ fn generated_mark_needs_generator_and_input() {
     ] {
         assert!(!is_generated(text), "{text}");
     }
+}
+
+/// #1635 (review): results are coerced the same way: a role wrap of each target's result keeps the family a
+/// forwarder; a target whose result is narrowed to the family's role (a check at run time) does its own work.
+#[test]
+fn lint_forwarding_results_are_wrapped_or_checked() {
+    let program = r#"module demo;
+role Named { name() is string; }
+role Counted { name() is string; count() is int; }
+object Item does Named, Counted { Item(); name() is string { "item"; } count() is int { 1; } }
+object Users { Users(); delete(id is int) is Item { Item(); } }
+object Payments { Payments(); refund(id is int) is Item { Item(); } }
+object Reports { Reports(); monthly() is Item { Item(); } }
+object Application {
+    Application();
+    execute(=> "users/delete", id is int) is Named { Users().delete(:id); }
+    execute(=> "payments/refund", id is int) is Named { Payments().refund(:id); }
+    execute(=> "reports/monthly") is Named { Reports().monthly(); }
+}
+main() is int { Application().execute(=> "reports/monthly").name().length(); }
+"#;
+    assert_eq!(forwarding_notes(program).len(), 1, "{program}");
+    let narrowed = program.replace("monthly() is Item { Item(); }", "monthly() is Counted { Item(); }");
+    assert_ne!(narrowed, program);
+    assert_eq!(forwarding_notes(&narrowed), [], "{narrowed}");
 }

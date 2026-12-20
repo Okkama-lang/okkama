@@ -9,7 +9,8 @@ hidden-error OI-038, non-exhaustive-match OI-028, keyed-forwarding OI-060): `okk
 not edit.`, `ide::is_generated`) gets no lint finding, errors stay. New note `keyed-forwarding`
 (ide/lint.rs `keyed_forwarders`): 0 findings over 4190 corpus files (13 declare keyed actions, none forward).
 `thir::Local.module`: locals of a default expanded from another module are not linted (crash fixed).
-Open: #1640 (lint analyses files alone, editor the module), #1641 (syntax error hides notes), #1636, #1637.
+Open: #1640 (lint analyses files alone, editor the module), #1641 (syntax error hides notes), #1642 (findings
+inside defaults expanded from another module), #1643 (`$key$` in lowering diagnostics and traces), #1636, #1637.
 
 ## #1629, #1627 — keyed actions; template2 `render(=> "path", …)`; HtmlReply(page) (2026-12-20)
 

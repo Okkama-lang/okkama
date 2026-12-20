@@ -1728,15 +1728,17 @@ impl<'a> Registry<'a> {
     }
 
     /// An action as its declaration names it in messages (#1634): `get(=> "email")` for a keyed action, whose
-    /// registry name is the internal `get$key$0`; the plain name otherwise. Before the keys are evaluated, a
-    /// keyed action reads as `get(=> …)`.
+    /// registry name is the internal `get$key$0`, with the key as written (`get(=> PHONE)`); the plain name
+    /// otherwise.
     pub fn action_display(&self, module: usize, method: &MethodInfo<'_>) -> String {
         let Some(decl) = method.decl else {
             return method.name.clone();
         };
         match decl.keyed.as_deref() {
             Some((_, key)) => {
-                let key = self.action_key(module, key).unwrap_or_else(|| "…".to_string());
+                // The key as written (`PHONE`), as lint names it; its value when the text is not at hand.
+                let written = self.modules[module].source.and_then(|source| source.text().get(key.span.start as usize..key.span.end as usize));
+                let key = written.map(str::to_string).or_else(|| self.action_key(module, key)).unwrap_or_else(|| "…".to_string());
                 format!("{}(=> {key})", decl.name.text)
             }
             None => decl.name.text.clone(),
