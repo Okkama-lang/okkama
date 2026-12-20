@@ -5425,6 +5425,11 @@ Write `.tok` templates and pass typed parameters to `Template2().render`.
 A Blade `[[generate]]` step with `inputs = ["views/**/*.tok"]` and
 `generator = "std:template2/generate"` names templates relative to `views/`,
 without the extension: `views/admin/users.tok` is `"admin/users"`.
+Keys retain the original path, including hyphens, digits and Unicode (for example,
+`"new-post"`, `"404"` and `"страница"`). The generator encodes path segments that
+cannot be module identifiers into collision-free internal module names.
+Identifiers beginning with `template2_` (or `Template2_` for generated types) are
+reserved inside template code.
 
 ```html
 % import "blog" take Post;
@@ -5478,7 +5483,8 @@ maps template diagnostics to `.tok`, completes keys in `render(=> "…")`, shows
 the selected signature and opens the `.tok` on definition. A near typo offers a
 spelling fix. “Add key” creates a new `.tok` in the configured template root and
 regenerates normally; it never edits `target/generated`, overwrites an existing
-file or escapes the template root. A `% params` declaration uses named arguments
+file or escapes the template root. The new file must match the generation step’s
+input globs and stay outside excluded directories (`target/`, `pkg/`, hidden directories). A `% params` declaration uses named arguments
 only when their types are known; otherwise complete the declaration yourself.
 See `examples/blog-template2` for a complete project.
 

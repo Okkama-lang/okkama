@@ -5000,9 +5000,25 @@ rendered into buffers and passed as `content is Html`; no raw-output tag exists,
 - Blade writes generated modules to `target/generated/` (mirrored paths), found by imports like `pkg/`; never beside
   templates, not committed (#1628). Importing modules as bytecode is not available; not pursued now.
 
-## template2 API: `Template2().render("path", params)` (owner 2026-12-20, 1629)
+## Keyed actions `name(=> KEY, …)`; template2 renders by path (owner's spec v2, 2026-12-20, #1629)
 
-Users call templates by name, not generated objects: Blade generates a project module `template2` with
-`Template2.render` overloaded per parameter shape, a `match` on the name inside; unknown names throw
-`UnknownTemplate` and are underlined by the language server. `% params (…)` replaces `% template Name`;
-`% layout "main"` and `include "card"` resolve by name at generation time, as in Mojolicious.
+A keyed action is a flat declaration `name(=> KEY [as binding], params) is R { … }`, called as
+`recv.name(=> KEY, args)`. KEY is a literal or const of string, int, char, bool, or a payload-free enum.
+One family per object and name, with one key type and one result type. Each key has exactly one signature.
+The front end picks the variant; the call lowers to the ordinary direct call: no hidden argument and no
+runtime lookup. An `as` binding is a local constant.
+
+The call rules are unchanged: arguments are never mixed, and overloads never differ by names (owner). Rejected:
+- `render("path", …)` overloads by shape: names conflict, `render(string, string)`;
+- per-template actions;
+- `params:` objects and dynamic maps;
+- the nested family block of spec v1.
+
+template2 generates one `render(=> "path", …) is HtmlRendering` per `.tok` in `target/generated/template2.ok`
+(module `template2`, imported explicitly). Keys are file paths under the glob root. Unsafe segments are encoded
+in the internal module names only. `% params`, `% layout "name"` and `include "name"` resolve by path. The
+language server's "Add key" creates the `.tok`.
+
+Measured: render(=>) is equal to a direct page call within spread; Mustache is about 4.1x slower per render.
+Related: objects with many actions compile in linear time (#1631); index narrowing #1630; cyclic defaults
+are an error (#1638).

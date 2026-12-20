@@ -14,6 +14,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   optional declaration-only `as name` binds a local constant. Calls select one
   direct method before ordinary argument checking, without a hidden key argument.
   Formatting, documentation and editor tools show flat signatures (#1629).
+- A default value that calls its own action, directly or through another action, is a compile error at the default instead of a compiler crash (#1638).
 
 ### Standard library
 
@@ -29,6 +30,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- The compiler checks and lowers objects with many actions in linear time: 100,000 actions in one object build in under a second (#1631).
 - Blade writes generated modules to `target/generated/`, mirroring input paths. Project imports and LSP overlays resolve these build artifacts without committing them; a source module beside its template conflicts with its generated module (#1628).
 
 - Editor support for `.tok` templates: HTML and Okkama highlighting in VS Code 0.15.0; source-mapped diagnostics, hover, completion, signature help, definitions and template symbols in `okkama lsp` (#1624).

@@ -285,6 +285,46 @@ class Template2(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn('render(=> "new")', (folder / 'target/generated/template2.ok').read_text())
 
+    def test_review_signatures_and_reserved_defaults(self):
+        cases = [
+            ('% import "blog" take Post;', 'vals is %string:Post', 'vals: [:]'),
+            ('% import "blog.ok";', 'post is blog.Post::Card', 'post: Post()::Card'),
+            ('', 'title is string, content is Html,', 'title: "Hi", content: Html.trusted("")'),
+            ('', 'title is string, /* body */ content is Html', 'title: "Hi", content: Html.trusted("")'),
+            ('% import "blog" take Template2Defaults;', 'x is string = Template2Defaults().name()', ''),
+            ('% import "blog" take Post; % import "async/atomic" take Atomic;', 'items is @Atomic<Post>', 'items: []'),
+            ('% import "blog" take Post; % import "async/atomic" take Atomic;', 'vals is %string:@Atomic<@Post::Card>', 'vals: [:]'),
+        ]
+        for imports, params, args in cases:
+            with self.subTest(params=params), tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                (folder / 'blog.ok').write_text('module blog; object Post { Post(); cap Card {} } object Template2Defaults { Template2Defaults(); name() is string { "ok"; } }')
+                result = self.generate(folder, imports.replace('; %', ';\n%') + '\n% params (' + params + ');\nOK')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "template2/html" take Html; import "blog" take Post; main() is int { Template2().render(=> "page"' + (', ' + args if args else '') + ').html(); 0; }')
+                result = command(OKKAMA, 'check', folder / 'main.ok')
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_encoded_file_keys_and_last_deletion(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'views').mkdir()
+            (folder / 'blade.toml').write_text('[module]\nname = "test"\n[[generate]]\ninputs = ["views/**/*.tok"]\ngenerator = "std:template2/generate"\n')
+            keys = ['new-post', '404', 'страница', 'a_b', 'a-b', 'Card', 'template2_97_45_98']
+            for key in keys:
+                (folder / 'views' / (key + '.tok')).write_text('OK')
+            blade = Path(OKKAMA).with_name('blade')
+            result = command(blade, 'generate', cwd=folder)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; main() is int { let t = Template2(); ' + ''.join('t.render(=> "' + k + '").html();' for k in keys) + '0; }')
+            result = command(OKKAMA, 'check', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for key in keys:
+                (folder / 'views' / (key + '.tok')).unlink()
+            result = command(blade, 'generate', cwd=folder)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((folder / 'target/generated/template2.ok').exists())
+
     def test_default_evaluated_once_in_source_scope(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
@@ -308,8 +348,7 @@ class Template2(unittest.TestCase):
             self.assertEqual(registry.count('render(=> '), 1)
             generated = (folder / 'target/generated/page.ok').read_text()
             self.assertIn(params, generated)
-            for i in range(10):
-                self.assertIn(f'p{i} is string = template2_0.Template2Defaults().template2_default_{i+1}()', registry)
+            self.assertEqual(registry.count(" is string = "), 10)
             (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "io/stdout" take Stdout; main() is int { Template2().render(=> "page", path: "ok").write(Stdout()); 0; }')
             result = command(OKKAMA, 'run', folder / 'main.ok')
             self.assertEqual(result.returncode, 0, result.stderr)

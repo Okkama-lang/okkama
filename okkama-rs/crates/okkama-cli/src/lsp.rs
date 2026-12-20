@@ -275,6 +275,7 @@ impl Server {
             }
         }
         if inputs.is_empty() {
+            self.generated_overlays.clear();
             for uri in std::mem::take(&mut self.pending) { self.check(&uri); }
             self.answer_deferred();
             return;
@@ -463,6 +464,15 @@ impl Server {
         }
         loader.import_dirs.extend(self.import_dirs.iter().cloned());
         loader.test_mode = test_mode;
+        for document in self.documents.values().filter(|d| d.template.is_none()) {
+            if let Some(root) = blade::manifest::package_root(&document.path)
+                && let Ok(manifest) = blade::manifest::Manifest::read(&root)
+                && manifest.generate.iter().any(|s| s.generator == "std:template2/generate")
+                && template::catalog(&document.path).is_empty()
+                && !self.documents.values().any(|d| d.template.as_ref().is_some_and(|t| t.path.starts_with(&root))) {
+                loader.unavailable.insert(source_set::canonical(&root.join("target/generated/template2.ok")));
+            }
+        }
         for (path, text) in &self.generated_overlays { loader.overlay.insert(source_set::canonical(path), Rc::from(text.as_str())); }
         for document in self.documents.values().filter(|d| d.template.is_none()).chain(self.documents.values().filter(|d| d.template.is_some() && !d.text.is_empty())) {
             let canonical =
@@ -638,7 +648,9 @@ impl Server {
                     let uri = args.first().and_then(Value::as_str).ok_or("missing document")?;
                     let key = args.get(1).and_then(Value::as_str).ok_or("missing key")?;
                     let document = self.documents.get(uri).ok_or("document is closed")?;
-                    let call = template::render_calls(&document.text).into_iter().find(|call| call.name == key).ok_or("call no longer exists")?;
+                    let start = args.get(2).and_then(Value::as_u64).ok_or("missing call position")?;
+                    let end = args.get(3).and_then(Value::as_u64).ok_or("missing call range")?;
+                    let call = template::render_calls(&document.text).into_iter().find(|call| call.name == key && u64::from(call.span.start) == start && u64::from(call.span.end) == end && Self::is_template_call(document, call)).ok_or("call no longer exists")?;
                     let target = template::new_template(&document.path, key)?;
                     let content = self.template_stub(document, &call);
                     std::fs::create_dir_all(target.parent().ok_or("no parent")?).map_err(|e| e.to_string())?;
@@ -1166,9 +1178,16 @@ impl Server {
     }
 
     fn is_template_call(document: &Document, call: &template::RenderCall) -> bool {
-        if template::catalog(&document.path).is_empty() { return false; }
-        document.inspection.symbol_at(call.receiver.start).is_some_and(|symbol| {
-            symbol.ty.as_deref().is_some_and(|ty| ty == "Template2" || ty.ends_with(".Template2")) || symbol.hover.contains("object Template2")
+        let Some(root) = blade::manifest::package_root(&document.path) else { return false; };
+        let target = source_set::canonical(&root.join("target/generated/template2.ok"));
+        // Resolve the called action, including unknown-key actions, through the IDE index.
+        let method = call.receiver.end;
+        document.inspection.symbols.iter().any(|symbol| {
+            symbol.span.start >= method && symbol.span.end <= call.span.start
+                && symbol.definition.as_ref().is_some_and(|location| source_set::canonical(Path::new(&location.path)) == target)
+        }) || document.inspection.key_actions.iter().any(|action| {
+            action.range == LineIndex::new(&document.text).range(call.span)
+                && source_set::canonical(Path::new(&action.target.path)) == target
         })
     }
 
@@ -1228,32 +1247,21 @@ impl Server {
             })
         })
         .collect();
-        for call in template::render_calls(&document.text) {
-            let range = lsp_range(LineIndex::new(&document.text).range(call.span));
-            if range.end < params.range.start || params.range.end < range.start { continue; }
-            if document.inspection.diagnostics.iter().any(|d| lsp_range(d.range) == range && d.message.starts_with("Template2.render has no key "))
-                && template::new_template(&document.path, &call.name).is_ok() {
-                actions.push(lsp_types::CodeAction {
-                    title: "Add key".into(), kind: Some(lsp_types::CodeActionKind::QUICKFIX),
-                    command: Some(lsp_types::Command { title: "Create template and regenerate".into(), command: "okkama.template2.addKey".into(), arguments: Some(vec![serde_json::json!(uri), serde_json::json!(call.name)]) }),
-                    ..Default::default()
-                });
-            }
-        }
         for action in &document.inspection.key_actions {
             let range = lsp_range(action.range);
             if range.end < params.range.start || params.range.end < range.start { continue; }
-            if Path::new(&action.target.path).ends_with("target/generated/template2.ok") {
+            if blade::manifest::package_root(&document.path).is_some_and(|root| source_set::canonical(Path::new(&action.target.path)) == source_set::canonical(&root.join("target/generated/template2.ok"))) {
                 if let Some(call) = template::render_calls(&document.text).into_iter().find(|c| lsp_range(LineIndex::new(&document.text).range(c.span)) == range)
                     && template::new_template(&document.path, &call.name).is_ok() {
                     actions.push(lsp_types::CodeAction {
                         title: "Add key".into(), kind: Some(lsp_types::CodeActionKind::QUICKFIX),
-                        command: Some(lsp_types::Command { title: "Create template and regenerate".into(), command: "okkama.template2.addKey".into(), arguments: Some(vec![serde_json::json!(uri), serde_json::json!(call.name)]) }),
+                        command: Some(lsp_types::Command { title: "Create template and regenerate".into(), command: "okkama.template2.addKey".into(), arguments: Some(vec![serde_json::json!(uri), serde_json::json!(call.name), serde_json::json!(call.span.start), serde_json::json!(call.span.end)]) }),
                         ..Default::default()
                     });
                 }
                 continue;
             }
+            if std::fs::read_to_string(&action.target.path).is_ok_and(|text| text.starts_with("// Generated by ")) { continue; }
             let Some(target) = path_uri(&action.target.path) else { continue; };
             actions.push(lsp_types::CodeAction {
                 title: "Add key".into(), kind: Some(lsp_types::CodeActionKind::QUICKFIX),

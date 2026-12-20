@@ -816,6 +816,7 @@ fn named_render_names_complete_define_and_report_invalid_calls() {
     let dir = project("named-render");
     write(&dir, "blade.toml", "[module]\nname = \"sample\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n");
     let tok = write(&dir, "views/admin/users.tok", "<p>users</p>");
+    for key in ["about", "404", "new-post"] { write(&dir, &format!("views/{key}.tok"), "OK"); }
     let text = "module main; import \"template2\" take Template2; main() is int { Template2().render(=> \"admin/users\").html(); 0; }";
     let main = write(&dir, "main.ok", text);
     let mut client = Lsp::new();
@@ -830,6 +831,13 @@ fn named_render_names_complete_define_and_report_invalid_calls() {
     assert_eq!(found["uri"], tok, "{found}");
     let found = client.at("textDocument/completion", &main, 0, column);
     assert!(found.as_array().unwrap().iter().any(|item| item["label"] == "admin/users"), "{found}");
+    let empty = text.replace("Template2().render(=> \"admin/users\")", "let t = Template2(); t.render(=> \"\")");
+    client.change(&main, 10, &empty);
+    client.settle(&main);
+    let column = empty.find("=> \"\"").unwrap() as u32 + 4;
+    let found = client.request("textDocument/completion", json!({"textDocument":{"uri":main},"position":{"line":0,"character":column},"context":{"triggerKind":2,"triggerCharacter":"\""}}));
+    let labels: Vec<_> = found.as_array().unwrap().iter().map(|item| item["label"].as_str().unwrap()).collect();
+    assert_eq!(labels, ["404", "about", "admin/users", "new-post"], "{found}");
     client.change(&main, 2, &text.replace("admin/users", "admin/missing"));
     client.settle(&main);
     assert!(client.diagnostics(&main).unwrap().iter().any(|(_,_,message)| message.contains("has no key \"admin/missing\"")));
@@ -845,15 +853,16 @@ fn generated_add_key_creates_source_and_regenerates_without_overwriting() {
     let dir = project("add-key");
     write(&dir, "blade.toml", "[module]\nname = \"sample\"\n[build]\nentry = \"main.ok\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n");
     write(&dir, "views/about.tok", "<p>about</p>\n");
-    let text = "module main; import \"template2\" take Template2; main() is int { let t = Template2(); t.render(=> \"auth/new\", email: \"a\", count: 2).html(); 0; }";
+    let text = "module main; import \"template2\" take Template2; object Other { Other(); render(=> \"auth/new\", count is int) is int { count; } } main() is int { Other().render(=> \"auth/new\", count: 1); let t = Template2(); t.render(=> \"auth/new\", email: \"a\", count: 2).html(); 0; }";
     let main = write(&dir, "main.ok", text);
     let mut client = Lsp::new();
     client.open(&main, text);
     client.settle(&main);
-    let column = text.find("auth/new").unwrap() as u32;
+    let column = text.rfind("auth/new").unwrap() as u32;
     let fixes = client.request("textDocument/codeAction", json!({"textDocument":{"uri":main},"range":{"start":{"line":0,"character":column},"end":{"line":0,"character":column+8}},"context":{"diagnostics":[]}}));
     let action = fixes.as_array().unwrap().iter().find(|a| a["title"] == "Add key").unwrap_or_else(|| panic!("template Add key action: {fixes}; diagnostics: {:?}", client.diagnostics(&main)));
     assert!(action.get("edit").is_none(), "{action}");
+    assert_eq!(fixes.as_array().unwrap().iter().filter(|a| a["title"] == "Add key").count(), 1, "{fixes}");
     client.request("workspace/executeCommand", action["command"].clone());
     client.settle(&main);
     assert_eq!(std::fs::read_to_string(dir.join("views/auth/new.tok")).unwrap(), "% params (email is string, count is int);\n");
@@ -864,7 +873,7 @@ fn generated_add_key_creates_source_and_regenerates_without_overwriting() {
     let unknown = text.replace("auth/new", "auth/untyped").replace("email: \"a\", count: 2", "email: \"a\" + \"b\"");
     client.change(&main, 2, &unknown);
     client.settle(&main);
-    let column = unknown.find("auth/untyped").unwrap() as u32;
+    let column = unknown.rfind("auth/untyped").unwrap() as u32;
     let fixes = client.request("textDocument/codeAction", json!({"textDocument":{"uri":main},"range":{"start":{"line":0,"character":column},"end":{"line":0,"character":column+12}},"context":{"diagnostics":[]}}));
     let action = fixes.as_array().unwrap().iter().find(|a| a["title"] == "Add key").expect("untyped template Add key");
     client.request("workspace/executeCommand", action["command"].clone());
@@ -901,4 +910,65 @@ fn keyed_render_signatures_and_typo_fixes_use_the_selected_template() {
     assert_eq!(edits[0]["range"], json!({"start":{"line":0,"character":column-1},"end":{"line":0,"character":column+10}}));
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn handwritten_template2_family_never_uses_template_catalog() {
+    let dir = project("own-family");
+    write(&dir, "views/card.tok", "OK");
+    let text = "module main; object Template2 { Template2(); render(=> \"card\") is int { 1; } } main() is int { let t = Template2(); t.render(=> \"card\"); t.render(=> \"other\"); 0; }";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    let column = text.rfind("card").unwrap() as u32;
+    let definition = client.at("textDocument/definition", &main, 0, column);
+    assert_eq!(definition["uri"], main, "{definition}");
+    let column = text.find("other").unwrap() as u32;
+    let fixes = client.request("textDocument/codeAction", json!({"textDocument":{"uri":main},"range":{"start":{"line":0,"character":column},"end":{"line":0,"character":column+5}},"context":{"diagnostics":[]}}));
+    let adds: Vec<_> = fixes.as_array().unwrap().iter().filter(|a| a["title"] == "Add key").collect();
+    assert_eq!(adds.len(), 1, "{fixes}");
+    assert!(adds[0].get("command").is_none());
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn deleting_last_template_invalidates_generated_registry() {
+    let dir = project("last-template");
+    write(&dir, "blade.toml", "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n");
+    let tok = write(&dir, "views/about.tok", "OK");
+    let text = "module main; import \"template2\" take Template2; main() is int { Template2().render(=> \"about\").html(); 0; }";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    no_errors(&client, &main);
+    write(&dir, "target/generated/template2.ok", "// Generated by std:template2/generate from template2. Do not edit.\nmodule template2; import \"template2/html\" take Html, HtmlRendering; import \"io/stream\" take WritingText; object Old does HtmlRendering { Old(); write(destination is WritingText) is void {} html() is Html { Html.trusted(\"OK\"); } } object Template2 { Template2(); render(=> \"about\") is HtmlRendering { Old(); } }");
+    std::fs::remove_file(dir.join("views/about.tok")).unwrap();
+    client.notify("workspace/didChangeWatchedFiles", json!({"changes":[{"uri":tok,"type":3}]}));
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().any(|(_,severity,_)| *severity == 1));
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn partial_and_layout_type_errors_point_to_the_source_argument() {
+    for (name, source) in [
+        ("include", "<p>begin</p>\n<%= include \"panel\", title: 42, content: Html.trusted(\"\") %>"),
+        ("layout", "% params ();\n% layout \"panel\", title: 42;\nbody"),
+    ] {
+        let dir = project(name);
+        write(&dir, "blade.toml", "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n");
+        write(&dir, "views/panel.tok", "% params (title is string, content is Html);\n<%= title %><%= content %>");
+        let tok = write(&dir, "views/page.tok", source);
+        let mut client = Lsp::new();
+        client.open(&tok, source);
+        client.settle(&tok);
+        let errors = json!(client.published[&tok].1);
+        assert!(errors.as_array().unwrap().iter().any(|d| d["severity"] == 1 && d["range"]["start"]["line"] == 1 && d["range"]["start"]["character"].as_u64().unwrap() == source.lines().nth(1).unwrap().find("42").unwrap() as u64), "{errors}");
+        drop(client);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

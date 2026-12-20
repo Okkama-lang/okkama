@@ -475,7 +475,7 @@ pub fn render_calls(text: &str) -> Vec<RenderCall> {
 
 /// Resolve a new template using Blade's configured root, refusing traversal and symlinks.
 pub fn new_template(path: &Path, key: &str) -> Result<PathBuf, String> {
-    if key.is_empty() || key.split('/').any(|s| s.is_empty() || s == "." || s == ".." || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')) {
+    if key.is_empty() || key.split('/').any(|s| s.is_empty() || s == "." || s == ".." || s.chars().any(|c| c.is_control() || matches!(c, '\\' | ':'))) {
         return Err("invalid template key".into());
     }
     let root = blade::manifest::package_root(path).ok_or("no Blade project")?;
@@ -483,6 +483,9 @@ pub fn new_template(path: &Path, key: &str) -> Result<PathBuf, String> {
     let step = manifest.generate.iter().find(|s| s.generator == "std:template2/generate").ok_or("no template2 generator")?;
     let target = root.join(blade::generate::template_root(step)).join(format!("{key}.tok"));
     let relative = target.strip_prefix(&root).map_err(|e| e.to_string())?;
+    if !blade::generate::accepts_input(step, &relative.to_string_lossy().replace('\\', "/")) {
+        return Err("template is outside generator inputs".into());
+    }
     let mut current = root.clone();
     for component in relative.components() {
         if !matches!(component, std::path::Component::Normal(_)) { return Err("template path escapes project".into()); }
@@ -527,6 +530,12 @@ let quoted = "Template2().render(\"ignored\")";"#;
             assert!(new_template(&path, key).is_err(), "{key}");
         }
         assert_eq!(new_template(&path, "auth/login").unwrap(), dir.join("views/auth/login.tok"));
+        for key in ["new-post", "404", "страница"] { assert!(new_template(&path, key).is_ok()); }
+        std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
+        assert!(new_template(&path, "auth/login").is_err());
+        std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"**/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
+        for key in ["target/generated/page", "pkg/page", "views/.hidden/page"] { assert!(new_template(&path, key).is_err()); }
+        std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
         std::fs::write(dir.join("views/existing.tok"), "keep").unwrap();
         assert!(new_template(&path, "existing").is_err());
         #[cfg(unix)] {

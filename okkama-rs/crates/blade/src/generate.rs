@@ -77,6 +77,16 @@ fn matches(pattern: &[&str], path: &[&str]) -> bool {
     }
 }
 
+/// Whether a proposed input will be visited and selected by this generation step.
+pub fn accepts_input(step: &Generate, file: &str) -> bool {
+    let parts: Vec<_> = file.split('/').collect();
+    crate::manifest::generation_path(file)
+        && !parts[..parts.len().saturating_sub(1)].iter().any(|p| p.starts_with('.'))
+        && !matches!(parts.first(), Some(&"target" | &"pkg"))
+        && step.inputs.iter().any(|pattern| matches(
+            &pattern.split('/').filter(|p| *p != ".").collect::<Vec<_>>(), &parts))
+}
+
 fn files(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<(), String> {
     for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -129,8 +139,7 @@ pub fn template_inputs(root: &Path, step: &Generate) -> Result<Vec<(String, std:
     files(root, root, &mut all)?;
     let prefix = template_root(step);
     all.sort();
-    Ok(all.into_iter().filter(|file| step.inputs.iter().any(|pattern|
-        matches(&pattern.split('/').filter(|p| *p != ".").collect::<Vec<_>>(), &file.split('/').collect::<Vec<_>>())))
+    Ok(all.into_iter().filter(|file| accepts_input(step, file))
         .map(|file| {
             let name = file.strip_prefix(&format!("{prefix}/")).unwrap_or(&file).trim_end_matches(".tok").to_string();
             (name, root.join(file))
@@ -242,17 +251,7 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
     for step in steps {
         let inputs: BTreeSet<String> = all
             .iter()
-            .filter(|file| {
-                step.inputs.iter().any(|pattern| {
-                    matches(
-                        &pattern
-                            .split('/')
-                            .filter(|part| *part != ".")
-                            .collect::<Vec<_>>(),
-                        &file.split('/').collect::<Vec<_>>(),
-                    )
-                })
-            })
+            .filter(|file| accepts_input(step, file))
             .cloned()
             .collect();
         let mut owned_inputs = inputs.clone();
@@ -389,6 +388,21 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn proposed_inputs_obey_globs_and_walk_exclusions() {
+        for (pattern, file, expected) in [
+            ("views/*.tok", "views/auth/login.tok", false),
+            ("views/**/*.tok", "views/auth/new-post.tok", true),
+            ("**/*.tok", "target/generated/page.tok", false),
+            ("**/*.tok", "pkg/page.tok", false),
+            ("**/*.tok", "views/.hidden/page.tok", false),
+            ("**/*.tok", "views/страница.tok", true),
+        ] {
+            let step = Generate { inputs: vec![pattern.into()], generator: "std:template2/generate".into() };
+            assert_eq!(accepts_input(&step, file), expected, "{file}");
+        }
+    }
+
     #[test]
     fn names_use_glob_roots_even_with_one_nested_input() {
         for (inputs, expected) in [

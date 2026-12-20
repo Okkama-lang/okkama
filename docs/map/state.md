@@ -1,12 +1,27 @@
 # State (update at the end of every task)
 
+## #1629, #1627 — keyed actions; template2 `render(=> "path", …)`; HtmlReply(page) (2026-12-20)
+
+Language: `name(=> KEY [as b], params) is R` and calls `recv.name(=> KEY, args)`. Keys are string, int, char,
+bool, payload-free enum, or a const of those. The variant is chosen statically and lowered to a direct call.
+Checks and lowering are in analysis/check/keyed.rs, with the family index in the registry. The language server
+gives key completion, signature help, "Add key", and a missing-arrow fix. OCS cases are `calls.static-key-*`
+and `args.*`; t/ has lang/keyed-*.ok.
+
+template2: one keyed `render` per `.tok` in target/generated/template2.ok. Examples blog-template2 and
+feedback-service use it; feedback-service has a server check, examples/feedback-service/check.py.
+
+std/web/reply has `HtmlReply(page is HtmlRendering | markup is Html, …)`.
+
+Also: #1631 (linear compile for objects with many actions; 100k actions build in 0.8 s) and #1638 (cyclic
+default → error). bench/template2 is the render benchmark: keyed ≈ direct, Mustache ×4.1.
+Open: #1630 (unchecked `as u32` index narrowing in Sparrow codegen), #1625.
+
 ## #1626, #1628 — template2 Mojolicious forms; generated modules in target/generated (2026-12-20)
 
 #1626: `%=`/`%==` lines, `<%==` raw (text only), `%%`/`<%%`, `=%>`, `\` continuation, `% end`; vscode-okkama 0.15.1.
 #1628: Blade writes `target/generated/<path>.ok`; the loader resolves it like `pkg/` (cached package roots and
 canonical paths: check of examples/web/notes.ok 0.37 s → 0.22 s); a real sibling `.ok` is a conflict.
-Next: #1629 `Template2().render("name", params)` and #1627 HtmlReply + examples/feedback-service (draft on
-feat/1627-feedback).
 
 ## #1622 — std template2: typed `.tok` templates (2026-12-20)
 
