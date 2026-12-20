@@ -30,6 +30,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- `okkama lint` and the editor name a keyed action as its declaration spells it, `get(=> "email")`, in the `accessor`, `unused-hidden` and `hidden-error` findings, never by an internal name (#1634).
 - The compiler checks and lowers objects with many actions in linear time: 100,000 actions in one object build in under a second (#1631).
 - Blade writes generated modules to `target/generated/`, mirroring input paths. Project imports and LSP overlays resolve these build artifacts without committing them; a source module beside its template conflicts with its generated module (#1628).
 

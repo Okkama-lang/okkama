@@ -21,7 +21,7 @@
 use std::collections::HashSet;
 
 use super::{Diagnostic, LineIndex, Severity};
-use crate::analysis::registry::Registry;
+use crate::analysis::registry::{MethodInfo, Registry};
 use crate::analysis::thir::{self, Body, Callee, ExprKind, LocalId, StmtKind};
 use crate::analysis::ty::{ObjectId, Ty};
 use crate::source::{SourceFile, Span};
@@ -71,6 +71,19 @@ struct Linter<'r, 'a> {
 }
 
 impl Linter<'_, '_> {
+    /// The action as its declaration spells it (#1634): `get(=> "email")` for a keyed action, whose registry name
+    /// is the internal `get$key$0`, with the key as written (`get(=> PHONE)`); the plain name otherwise. Only
+    /// actions of the linted module are named, so the key's text is in this source.
+    fn action_label(&self, method: &MethodInfo<'_>) -> String {
+        let Some(decl) = method.decl else {
+            return method.name.clone();
+        };
+        match decl.keyed.as_deref() {
+            Some((_, key)) => format!("{}(=> {})", decl.name.text, self.source.slice(key.span)),
+            None => decl.name.text.clone(),
+        }
+    }
+
     fn warn(&mut self, span: Span, code: &str, message: String, unnecessary: bool) {
         self.push(Severity::Warning, span, code, message, unnecessary);
     }
@@ -132,7 +145,8 @@ impl Linter<'_, '_> {
                         "unused-hidden",
                         format!(
                             "hidden action `{}` of `{}` is never called",
-                            decl.name.text, object.name
+                            self.action_label(method),
+                            object.name
                         ),
                         true,
                     );
@@ -236,7 +250,8 @@ impl Linter<'_, '_> {
                     "hidden-error",
                     format!(
                         "public action `{}` throws hidden error `{}`; callers cannot catch it by type",
-                        info.methods[method].name, error.name
+                        self.action_label(&info.methods[method]),
+                        error.name
                     ),
                     false,
                 );
@@ -300,7 +315,10 @@ impl Linter<'_, '_> {
             format!(
                 "action `{}` of `{}` only returns its field `{}`; give `{}` the action its callers need \
                  instead (tell, don't ask: style guide 1.2)",
-                action.name, info.name, field.name, info.name
+                self.action_label(action),
+                info.name,
+                field.name,
+                info.name
             ),
         );
     }

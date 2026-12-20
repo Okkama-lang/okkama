@@ -2188,6 +2188,52 @@ fn lsp_shows_an_accessor_note_as_information() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// #1634: the language server names keyed actions as declared, with the same ranges as `okkama lint`: the
+/// accessor `get(=> "email")` as Information and the unused hidden `probe(=> "email")` as a Warning.
+#[test]
+fn lsp_names_keyed_actions_as_declared() {
+    let dir = std::env::temp_dir().join(format!("okkama-lsp-keyed-lint-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let text = "module users;\n\n// A user.\nobject User {\n    has email is string;\n\n    // A user with an address.\n    User(:email);\n\n    // The address.\n    get(=> \"email\") is string {\n        email;\n    }\n\n    // Never asked.\n    hidden probe(=> \"email\") is int {\n        1;\n    }\n}\n";
+    std::fs::write(dir.join("users.ok"), text).unwrap();
+    let uri = format!("file://{}", dir.join("users.ok").display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri, "version": 1, "text": text}}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri}}));
+    let published = seen
+        .iter()
+        .find(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri.as_str())
+        .expect("the file's diagnostics");
+    let found: Vec<(u64, u64, u64, String, u64, String)> = published["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let range = &d["range"];
+            (
+                range["start"]["line"].as_u64().unwrap(),
+                range["start"]["character"].as_u64().unwrap(),
+                range["end"]["character"].as_u64().unwrap(),
+                d["code"].as_str().unwrap_or("").to_string(),
+                d["severity"].as_u64().unwrap(),
+                d["message"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(found.len(), 2, "{published}");
+    let (line, start, end, code, severity, message) = &found[0];
+    assert_eq!((*line, *start, *end, code.as_str(), *severity), (10, 4, 7, "accessor", 3), "{published}");
+    assert!(message.starts_with("action `get(=> \"email\")` of `User` only returns its field `email`"), "{message}");
+    let (line, start, end, code, severity, message) = &found[1];
+    assert_eq!((*line, *start, *end, code.as_str(), *severity), (15, 11, 16, "unused-hidden", 2), "{published}");
+    assert_eq!(message, "hidden action `probe(=> \"email\")` of `User` is never called");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1017: checking a file that imports an open one does not replace the open
 /// file's own diagnostics (its `unresolved-doc-link` warning; #1382: no
 /// longer `missing-docs`, which the editor leaves out) with what the
@@ -2543,6 +2589,35 @@ fn lint_counts_an_import_a_builtin_needs_as_used() {
         let without = TempFile::new(&format!("without-{name}"), without.as_bytes());
         assert_eq!(run(&["check", without.path()]).status.code(), Some(0), "{name} compiles without `Comparing`");
     }
+}
+
+/// #1634: a keyed action is named as its declaration spells it, `get(=> "email")`, never the internal
+/// `get$key$0`, at its name. An accessor alone leaves lint's status 0; an unused hidden keyed action is a warning
+/// that names its key too, and makes it 1.
+#[test]
+fn lint_names_a_keyed_action_as_declared() {
+    let source = "module users;\n\n// A user.\nobject User {\n    has email is string;\n\n    // A user with an address.\n    User(:email);\n\n    // The address.\n    get(=> \"email\") is string {\n        email;\n    }\n}\n";
+    let file = TempFile::new("keyed-accessor.ok", source.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}:11:5: note[accessor]: action `get(=> \"email\")` of `User` only returns its field `email`; give \
+             `User` the action its callers need instead (tell, don't ask: style guide 1.2)\n",
+            file.path()
+        )
+    );
+    let hidden = source.replace("\n}\n", "\n\n    // Never asked.\n    hidden probe(=> \"email\") is int {\n        1;\n    }\n}\n");
+    let file = TempFile::new("keyed-hidden.ok", hidden.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(
+        text.contains(&format!("{}:16:12: warning[unused-hidden]: hidden action `probe(=> \"email\")` of `User` is never called", file.path())),
+        "{text}"
+    );
+    assert!(text.contains("note[accessor]: action `get(=> \"email\")`") && !text.contains("$key$"), "{text}");
 }
 
 /// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status

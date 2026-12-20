@@ -649,6 +649,55 @@ main() is int {
     assert!(found[5].3.contains("`priced` of `Shelf` only returns its field `line`"), "{found:?}");
 }
 
+/// #1634: keyed actions are named as the source spells them, `get(=> "email")`, never by the internal
+/// `get$key$N`, in `accessor`, `unused-hidden` and `hidden-error`; a constant key reads as the constant. The
+/// finding stays on the action's name, and ordinary overloads keep their plain name.
+#[test]
+fn lint_names_keyed_actions_as_the_source_spells_them() {
+    let text = r#"module app v1.0.0;
+const PHONE = "phone";
+enum Field = (email, phone);
+hidden enum Inner is Error = (broken(code is int));
+
+object User {
+    has email, phone is string;
+    User(:email, :phone);
+    get(=> "email") is string { email; }
+    get(=> PHONE) is string { self.phone; }
+    hidden probe(=> Field.email) is int { 1; }
+    check(=> 7, n is int) is int {
+        confirm n > 0 else throw Inner.broken(n);
+        n;
+    }
+    size(n is int) is int { n; }
+    size(s is string) is int { s.length(); }
+}
+
+main() is int {
+    let user = User(email: "a@b", phone: "1");
+    user.get(=> "email").length() + user.get(=> "phone").length() + user.check(=> 7, 1) + user.size(1) + user.size("x");
+}
+"#;
+    let found = accessors(text, false);
+    let places: Vec<_> = found.iter().map(|(line, start, end, _)| (*line, *start, *end)).collect();
+    assert_eq!(places, [(8, 4, 7), (9, 4, 7)], "{found:?}");
+    assert!(found[0].3.starts_with("action `get(=> \"email\")` of `User` only returns its field `email`"), "{found:?}");
+    assert!(found[1].3.starts_with("action `get(=> PHONE)` of `User` only returns its field `phone`"), "{found:?}");
+    let source = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("shop/money".to_string(), LIBRARY.to_string())]));
+    let inspection = lowering::inspect(&source, &mut loader, false);
+    let message = |code: &str| {
+        let found: Vec<_> = inspection.diagnostics.iter().filter(|found| found.code.as_deref() == Some(code)).collect();
+        assert_eq!(found.len(), 1, "{code}: {:?}", inspection.diagnostics);
+        (found[0].range.start.line, found[0].range.start.character, found[0].message.clone())
+    };
+    assert_eq!(message("unused-hidden"), (10, 11, "hidden action `probe(=> Field.email)` of `User` is never called".to_string()));
+    let (line, _, hidden_error) = message("hidden-error");
+    assert_eq!(line, 12);
+    assert!(hidden_error.contains("public action `check(=> 7)` throws hidden error `Inner`"), "{hidden_error}");
+    assert!(inspection.diagnostics.iter().all(|found| !found.message.contains("$key$")), "{:?}", inspection.diagnostics);
+}
+
 /// #1195: what `accessor` leaves alone. A computed answer, a call on a field, a parameter or a local, an action
 /// with parameters, a hidden action, an action of a hidden object, an async action, a successor, a void action,
 /// a `once let`, constructors, a cap, `main`, tests, a role's fake (test code), and an action that answers a
@@ -1817,7 +1866,7 @@ fn inaccessible_enum_key_is_never_offered_as_an_edit() {
 fn unused_hidden_keyed_action_uses_public_name() {
     let index = inspect("module app; object A { A(); hidden f(=> \"secret\") is int { 1; } } main() is int { 0; }");
     let warning = index.diagnostics.iter().find(|error| error.message.contains("hidden action")).unwrap();
-    assert!(warning.message.contains("`f`"), "{warning:?}");
+    assert!(warning.message.contains("`f(=> \"secret\")`"), "{warning:?}");
     assert!(!warning.message.contains("$key$"));
 }
 
