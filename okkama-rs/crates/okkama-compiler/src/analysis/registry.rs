@@ -793,11 +793,11 @@ impl<'a> Registry<'a> {
             }
             for method in &info.methods {
                 for (name, ty) in &method.params {
-                    let what = format!("parameter \"{name}\" of action \"{}\" has type {}", method.name, shown(ty));
+                    let what = format!("parameter \"{name}\" of action \"{}\" has type {}", self.action_display(module, method), shown(ty));
                     uses.push((ty.clone(), false, what));
                 }
                 if let Some(result) = &method.result {
-                    uses.push((result.clone(), true, format!("action \"{}\" returns {}", method.name, shown(result))));
+                    uses.push((result.clone(), true, format!("action \"{}\" returns {}", self.action_display(module, method), shown(result))));
                 }
             }
             for cap in &info.caps {
@@ -1727,6 +1727,24 @@ impl<'a> Registry<'a> {
         self.action_key_in(module, key, module)
     }
 
+    /// An action as its declaration names it in messages (#1634): `get(=> "email")` for a keyed action, whose
+    /// registry name is the internal `get$key$0`, with the key as written (`get(=> PHONE)`); the plain name
+    /// otherwise.
+    pub fn action_display(&self, module: usize, method: &MethodInfo<'_>) -> String {
+        let Some(decl) = method.decl else {
+            return method.name.clone();
+        };
+        match decl.keyed.as_deref() {
+            Some((_, key)) => {
+                // The key as written (`PHONE`), as lint names it; its value when the text is not at hand.
+                let written = self.modules[module].source.and_then(|source| source.text().get(key.span.start as usize..key.span.end as usize));
+                let key = written.map(str::to_string).or_else(|| self.action_key(module, key)).unwrap_or_else(|| "…".to_string());
+                format!("{}(=> {key})", decl.name.text)
+            }
+            None => decl.name.text.clone(),
+        }
+    }
+
     pub(crate) fn action_key_in(&self, module: usize, key: &ast::Expr, context: usize) -> Option<String> {
         self.key_values.get(&(module, key.span)).and_then(|(_, value)| value.accessible_source_in(self, context))
     }
@@ -2352,7 +2370,8 @@ impl<'a> Registry<'a> {
                         action.name.span,
                         format!(
                             "Public action \"{}\" of \"{}\" exposes hidden type \"{hidden}\"",
-                            method.name, object.name
+                            self.action_display(module, method),
+                            object.name
                         ),
                     ));
                 }

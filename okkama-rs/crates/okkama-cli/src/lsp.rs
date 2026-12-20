@@ -547,6 +547,10 @@ impl Server {
             let mut diagnostic = lsp_diagnostic(found.range, found.severity, found.message.clone());
             if let Some(code) = &found.code {
                 diagnostic.code = Some(lsp_types::NumberOrString::String(code.clone()));
+                // The rule's idiom (#1633), the page `okkama lint` names under the finding.
+                diagnostic.code_description = ide::rule_doc(code)
+                    .and_then(|doc| Uri::from_str(&doc.url()).ok())
+                    .map(|href| lsp_types::CodeDescription { href });
             }
             if found.unnecessary {
                 diagnostic.tags = Some(vec![lsp_types::DiagnosticTag::UNNECESSARY]);
