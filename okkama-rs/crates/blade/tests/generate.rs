@@ -511,3 +511,26 @@ fn real_sibling_is_a_conflict_before_generator_invocation() {
     assert!(!p.0.join("runs.txt").exists());
     assert_eq!(p.read("data/value.ok"), "module real;\n");
 }
+
+#[test]
+fn template_registry_is_owned_recorded_regenerated_and_cleaned() {
+    let p = Package::new("template-registry");
+    std::fs::create_dir_all(p.0.join("views/admin")).unwrap();
+    p.write("blade.toml", "[module]\nname = \"templates\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n");
+    p.write("views/admin/users.tok", "<p>users</p>");
+    p.ok(&["generate"]);
+    let registry = p.read("target/generated/template2.ok");
+    assert!(registry.contains("case \"admin/users\""), "{registry}");
+    let record = p.read("target/blade-generate.json");
+    assert!(record.contains("target/generated/template2.ok"));
+    std::fs::remove_file(p.0.join("target/generated/template2.ok")).unwrap();
+    p.ok(&["generate"]);
+    assert_eq!(p.read("target/generated/template2.ok"), registry);
+    p.write("target/generated/template2.ok", "module handwritten;");
+    p.fails(&["generate"], "refusing to overwrite");
+    assert_eq!(p.read("target/generated/template2.ok"), "module handwritten;");
+    p.write("target/generated/template2.ok", &registry);
+    std::fs::remove_file(p.0.join("views/admin/users.tok")).unwrap();
+    p.ok(&["generate"]);
+    assert!(!p.0.join("target/generated/template2.ok").exists());
+}

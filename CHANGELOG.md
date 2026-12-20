@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Added
+
+- Template2 renders named templates with typed parameters through an explicit
+  `import "template2" take Template2;`. Templates declare `% params`, resolve
+  layouts and includes by name, and return `HtmlRendering` (#1629).
+
+
 ### Standard library
 
 - `template2` follows Mojo::Template syntax: raw `<%== … %>` in text, line expressions, `%%`, `=%>` trimming, backslash continuation and `begin`/`end` captures; layouts receive typed `content` (#1626).

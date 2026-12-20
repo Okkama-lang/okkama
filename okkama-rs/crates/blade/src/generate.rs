@@ -109,6 +109,34 @@ fn files(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<(), String>
     Ok(())
 }
 
+/// Stable template-name root derived from the fixed directories of input globs.
+pub fn template_root(step: &Generate) -> String {
+    let mut common: Option<Vec<&str>> = None;
+    for pattern in &step.inputs {
+        let mut parts: Vec<_> = pattern.split('/').filter(|p| *p != ".").collect();
+        parts.pop();
+        let fixed: Vec<_> = parts.into_iter().take_while(|p| !p.contains(['*', '?', '['])).collect();
+        if let Some(common) = &mut common {
+            common.truncate(common.iter().zip(&fixed).take_while(|(a,b)| a == b).count());
+        } else { common = Some(fixed); }
+    }
+    common.unwrap_or_default().join("/")
+}
+
+/// Template names and source files for editor tooling, using the same globs as generation.
+pub fn template_inputs(root: &Path, step: &Generate) -> Result<Vec<(String, std::path::PathBuf)>, String> {
+    let mut all = Vec::new();
+    files(root, root, &mut all)?;
+    let prefix = template_root(step);
+    all.sort();
+    Ok(all.into_iter().filter(|file| step.inputs.iter().any(|pattern|
+        matches(&pattern.split('/').filter(|p| *p != ".").collect::<Vec<_>>(), &file.split('/').collect::<Vec<_>>())))
+        .map(|file| {
+            let name = file.strip_prefix(&format!("{prefix}/")).unwrap_or(&file).trim_end_matches(".tok").to_string();
+            (name, root.join(file))
+        }).collect())
+}
+
 fn output(input: &str) -> String {
     Path::new("target/generated").join(input)
         .with_extension("ok")
@@ -227,7 +255,11 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
             })
             .cloned()
             .collect();
-        for input in &inputs {
+        let mut owned_inputs = inputs.clone();
+        if step.generator == "std:template2/generate" && !inputs.is_empty() {
+            owned_inputs.insert("template2".to_string());
+        }
+        for input in &owned_inputs {
             let out = output(input);
             if let Some(other) = outputs.insert(out.to_lowercase(), input.clone()) {
                 return Err(format!("generate: {other} and {input} both produce {out}"));
@@ -286,11 +318,15 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
             crate::install::checksum_of(&root, &inputs.iter().cloned().collect::<Vec<_>>())?;
         use sha2::{Digest, Sha256};
         let signature = format!("{tools}{step:?}\n{digest}\n{:?}", Sha256::digest(source));
+        let mut owned_inputs = inputs.clone();
+        if step.generator == "std:template2/generate" && !inputs.is_empty() {
+            owned_inputs.insert("template2".to_string());
+        }
         let mut record = serde_json::json!({
             "signature": signature, "generator": step.generator,
-            "outputs": inputs.iter().map(|input| output(input)).collect::<Vec<_>>(), "inputs": inputs,
+            "outputs": owned_inputs.iter().map(|input| output(input)).collect::<Vec<_>>(), "inputs": owned_inputs,
         });
-        let owned = inputs
+        let owned = owned_inputs
             .iter()
             .map(|input| owns(&root, &step.generator, input))
             .collect::<Result<Vec<_>, _>>()?
@@ -319,6 +355,9 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
                 .arg(&generator)
                 .arg("--")
                 .arg(&root);
+            if step.generator == "std:template2/generate" {
+                command.env("OKKAMA_TEMPLATE2_ROOT", template_root(step));
+            }
             for input in &inputs {
                 safe_path(&root, &output(input))?;
                 std::fs::create_dir_all(root.join(output(input)).parent().unwrap())
@@ -331,7 +370,7 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
             if !status.success() {
                 return Err(format!("generate: {} failed", step.generator));
             }
-            for input in &inputs {
+            for input in &owned_inputs {
                 if !owns(&root, &step.generator, input)? {
                     return Err(format!(
                         "generate: {} from {input}: missing header {}",
@@ -350,6 +389,18 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn names_use_glob_roots_even_with_one_nested_input() {
+        for (inputs, expected) in [
+            (vec!["views/**/*.tok"], "views"),
+            (vec!["views/admin/*.tok", "views/layouts/*.tok"], "views"),
+            (vec!["*.tok"], ""),
+        ] {
+            let step = Generate { inputs: inputs.into_iter().map(str::to_string).collect(), generator: "std:template2/generate".into() };
+            assert_eq!(template_root(&step), expected);
+        }
+    }
+
     #[test]
     fn globs_cover_direct_and_nested_files() {
         for (pattern, file, expected) in [

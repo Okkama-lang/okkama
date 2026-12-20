@@ -90,7 +90,7 @@
         },
         {
           "name": "keyword.declaration.template.okkama-tok",
-          "match": "\\b(?:template|layout)\\b"
+          "match": "\\b(?:params|layout|include)\\b"
         }
       ]
     }

@@ -29376,7 +29376,7 @@
     "std/template2/html.ok"
    ],
    "status": "mandatory",
-   "title": "std template2/html public contract (Html, HtmlOut, HtmlRendering)"
+   "title": "std template2/html public contract (Html, HtmlOut, HtmlRendering, UnknownTemplate)"
   },
   {
    "aspects": {
@@ -37109,5 +37109,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "4804b4462d6fa0f4b7f326b3622d5ec2f8df0df99077d5a174a8399b6dcb605c"
+ "suite_tree_sha256": "67698c28969a8122bf8f2bd57244cecb9d07b0f354315541e714ac5b87318c2d"
 }

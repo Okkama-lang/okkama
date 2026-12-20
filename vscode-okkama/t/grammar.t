@@ -75,6 +75,11 @@ for my $literal ('%%', '<%%', "\\") {
         grep(($_->{name} // '') eq 'constant.character.escape.okkama-tok', @template_rules)),
         "template escape $literal is highlighted");
 }
+my $template_declaration = $template->{repository}{keywords}{patterns}[1]{match};
+for my $word (qw(params layout include)) {
+    like($word, qr/$template_declaration/, "$word is a template keyword");
+}
+unlike('template', qr/$template_declaration/, 'removed template declaration is not a keyword');
 compile_patterns($template, 'template');
 
 sub section_matches($section, $source) {

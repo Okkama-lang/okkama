@@ -7334,7 +7334,7 @@
     },
     {
       "id": "STD.TEMPLATE2.HTML",
-      "title": "std template2/html public contract (Html, HtmlOut, HtmlRendering)",
+      "title": "std template2/html public contract (Html, HtmlOut, HtmlRendering, UnknownTemplate)",
       "family": "Standard library: template2",
       "spec_refs": [
         "std/template2/html.ok"

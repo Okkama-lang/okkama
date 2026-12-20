@@ -12,8 +12,8 @@ module template2/generate v1.0.0;
 // Generated punctuation has no mapping. FILE is the relative .tok path.
 // Consumers can use these spans for virtual documents without reading files.
 //
-// % template Name (parameters); declares one template; % import copies an
-// import. % layout Call(args); passes the body as the last content argument.
+// % params (parameters); declares parameters; % import copies an
+// import. % layout "name", args; passes the body as the last content argument.
 // % lines and <% code %> contain Okkama; <%= value %> inserts a typed value.
 // %= and %== insert escaped and raw values; <%== value %> is raw in text only.
 // =%> trims surrounding whitespace; backslash continues a text line.
@@ -32,6 +32,7 @@ import "cli/arguments" take ProcessArguments;
 import "fs/file" take File;
 import "fs/path" take Path;
 import "io/stdout" take Stderr;
+import "os/environment" take Environment;
 
 // A generation error at a one-based source position.
 enum GenerationError is Error = (at(line is int, column is int, message is string));
@@ -43,15 +44,25 @@ hidden enum Piece = (
 );
 
 // A source template, compiled independently of filesystem I/O.
-// GeneratedTemplate(source: "% template Page ();", file: "page.tok",
+// GeneratedTemplate(source: "% params ();", file: "page.tok",
 //     module_name: "page").string();
 object GeneratedTemplate {
     has source, file, module_name is string;
+    has templates is %string:string;
+    has parameter_lists is %string:string;
 
-    GeneratedTemplate(source is string, file is string, module_name is string) {
+    GeneratedTemplate(
+        source is string,
+        file is string,
+        module_name is string,
+        templates is %string:string = [:],
+        parameter_lists is %string:string = [:]
+    ) {
         self.source = source;
         self.file = file;
         self.module_name = module_name;
+        self.templates = templates;
+        self.parameter_lists = parameter_lists;
     }
 
     hidden fail(offset is int, message is string) is void {
@@ -300,6 +311,14 @@ object GeneratedTemplate {
         emitter.line("import \"template2/html\" take Html, HtmlRendering, HtmlOut;");
         emitter.line("import \"io/stream\" take WritingText;");
         emitter.line("import \"strings/buffer\" take TextBuffer;");
+        for templates.keys() -> template2_name {
+            if templates[template2_name] != module_name
+                && (source.contains("include " + SourceQuoted(text: template2_name).string())
+                || source.contains("layout " + SourceQuoted(text: template2_name).string())) {
+                emitter.line("import " + SourceQuoted(text: templates[template2_name]).string() +
+                    " as " + self.alias(templates[template2_name]) + ";");
+            }
+        }
         let declaration = Atomic("");
         let decl_offset = Atomic(0);
         let layout = Atomic("");
@@ -318,14 +337,20 @@ object GeneratedTemplate {
                     }
                     else {
                         if code.starts_with("template ") {
+                            self.fail(
+                                offset,
+                                "use % params (parameters); instead of % template Name"
+                            );
+                        }
+                        if code.starts_with("params ") {
                             if declaration.value() != "" || body_seen.value() {
                                 self.fail(offset, "template must precede body and occur once");
                             }
-                            declaration.replace(code.slice(9, code.length()).trim());
+                            declaration.replace(code.slice(7, code.length()).trim());
                             decl_offset.replace(
-                                offset + text.length() - text.trim_start().length() + 9 +
-                                    code.slice(9, code.length()).length() -
-                                    code.slice(9, code.length()).trim_start().length()
+                                offset + text.length() - text.trim_start().length() + 7 +
+                                    code.slice(7, code.length()).length() -
+                                    code.slice(7, code.length()).trim_start().length()
                             );
                         }
                         else {
@@ -333,8 +358,7 @@ object GeneratedTemplate {
                                 if code == "layout" {
                                     self.fail(offset, "layout requires a call");
                                 }
-                                if declaration.value() == ""
-                                    || layout_seen.value()
+                                if layout_seen.value()
                                     || body_seen.value() {
                                     self.fail(offset, "layout must follow template, before body");
                                 }
@@ -367,18 +391,20 @@ object GeneratedTemplate {
                 case Piece.value(_, _): body_seen.replace(true);
             };
         }
-        if declaration.value() == "" {
-            self.fail(0, "expected % template Name (parameters);");
+        let header = if declaration.value() == "" {
+            "()";
         }
-        let header = Trailing(declaration.value()).without(";").trim();
+        else {
+            Trailing(declaration.value()).without(";").trim();
+        };
         let parts = header.split("(");
         if parts.size() < 2 || !header.ends_with(")") {
             self.fail(decl_offset.value(), "expected template name and parameters");
         }
-        let name = parts[0].trim();
+        let name = "Rendering";
         let param_start = header.split("(")[0].length() + 1;
         let params = header.slice(param_start, header.length() - 1);
-        emitter.user("object ", name, " does HtmlRendering {", decl_offset.value());
+        emitter.line("object " + name + " does HtmlRendering {");
         // Split top-level parameter groups, preserving nested type arguments.
         let groups = CodeScanner(text: params).groups();
         let names is Cell<@string> = Cell([]);
@@ -518,7 +544,7 @@ object GeneratedTemplate {
                     }
                     case Piece.code(text, offset) {
                         let code = text.trim();
-                        if code.starts_with("template ")
+                        if code.starts_with("params ")
                             || code.starts_with("layout ")
                             || code.starts_with("import ") {
                             next;
@@ -579,16 +605,25 @@ object GeneratedTemplate {
                                 emitter.line("})();");
                             }
                             else {
-                                emitter.user(
-                                    "        " + self.output(
-                                        wrappers.value().size()
-                                    ) + ".text(",
-                                    call.slice(0, call.length() - 1),
-                                    self.content_separator(call) +
+                                if call.starts_with("template2_") {
+                                    emitter.line("        " + self.output(wrappers.value().size()) +
+                                        ".text(" + call.slice(0, call.length() - 1) +
+                                        self.content_separator(call) +
                                         "content: Html.trusted(template2_slot" + n.string() +
-                                        ".string())));",
-                                    o
-                                );
+                                        ".string())));");
+                                }
+                                else {
+                                    emitter.user(
+                                        "        " + self.output(
+                                            wrappers.value().size()
+                                        ) + ".text(",
+                                        call.slice(0, call.length() - 1),
+                                        self.content_separator(call) +
+                                            "content: Html.trusted(template2_slot" + n.string() +
+                                            ".string())));",
+                                        o
+                                    );
+                                }
                                 emitter.line("        }");
                             }
                         }
@@ -658,7 +693,11 @@ object GeneratedTemplate {
                             if quotes || !state.value().key().starts_with("text|") {
                                 self.fail(offset, "wrapper requires text context");
                             }
-                            let call = value.slice(0, value.length() - 6).trim();
+                            let call = self.resolve(
+                                value.slice(0, value.length() - 6).trim(),
+                                o,
+                                true
+                            );
                             if !call.ends_with(")") {
                                 self.fail(offset, "wrapper requires a call");
                             }
@@ -699,13 +738,19 @@ object GeneratedTemplate {
                                     }
                                 };
                             };
-                            emitter.user(
-                                "        " + self.output(wrappers.value().size()) + "." + place +
-                                    "(",
-                                expression,
-                                ");",
-                                expression_offset
-                            );
+                            if value.starts_with("include ") {
+                                emitter.line("        " + self.output(wrappers.value().size()) +
+                                    "." + place + "(" + self.resolve(value, o, false) + ");");
+                            }
+                            else {
+                                emitter.user(
+                                    "        " + self.output(wrappers.value().size()) + "." +
+                                        place + "(",
+                                    expression,
+                                    ");",
+                                    expression_offset
+                                );
+                            }
                         }
                     }
                 };
@@ -727,16 +772,13 @@ object GeneratedTemplate {
             self.fail(source.length(), reason);
         }
         if layout.value() != "" {
-            let call = layout.value();
+            let call = self.resolve(layout.value(), layout_offset.value(), true);
             if !call.ends_with(")") {
                 self.fail(layout_offset.value(), "layout requires a call");
             }
-            emitter.user(
-                "        ",
-                call.slice(0, call.length() - 1),
-                self.content_separator(call) +
-                    "content: Html.trusted(template2_body.string())).write(template2_destination);",
-                layout_offset.value()
+            emitter.line(
+                "        " + call.slice(0, call.length() - 1) + self.content_separator(call) +
+                    "content: Html.trusted(template2_body.string())).write(template2_destination);"
             );
         }
         emitter.line("    }");
@@ -747,6 +789,109 @@ object GeneratedTemplate {
         emitter.line("    }");
         emitter.line("}");
         emitter.string();
+    }
+
+    hidden alias(path is string) is string {
+        "template2_" + path.characters().map() -> c {
+            c.code().string();
+        }.join("_");
+    }
+
+    hidden resolve(value is string, offset is int, content is bool) is string {
+        if !value.starts_with("include ") && !value.starts_with("\"") {
+            return value;
+        }
+        let call = if value.starts_with("include ") {
+            value.slice(8, value.length()).trim();
+        }
+        else {
+            value;
+        };
+        if !call.starts_with("\"") {
+            self.fail(offset, "expected a literal template name");
+        }
+        let parts = call.slice(1, call.length()).split("\"");
+        let name = parts[0];
+        if !templates.has(name) {
+            self.fail(offset, "unknown template " + name);
+        }
+        let tail = call.slice(name.length() + 2, call.length()).trim();
+        if tail != "" && !tail.starts_with(",") {
+            self.fail(offset, "expected comma after template name");
+        }
+        let args = if tail == "" {
+            "";
+        }
+        else {
+            tail.slice(1, tail.length()).trim();
+        };
+        if parameter_lists.has(name) {
+            let expected is Cell<@string> = Cell([]);
+            let required is Cell<@string> = Cell([]);
+            for CodeScanner(text: parameter_lists[name]).groups() -> group {
+                let field = group.trim().split(" ")[0];
+                expected.replace(expected.value() + [field]);
+                if !group.contains("=") {
+                    required.replace(required.value() + [field]);
+                }
+            }
+            let given is Cell<@string> = Cell(if content {
+                ["content"];
+            }
+            else {
+                [];
+            });
+            for CodeScanner(text: args).groups(parameters: false) -> argument {
+                let trimmed = argument.trim();
+                let field = if trimmed.starts_with(":") {
+                    trimmed.slice(1, trimmed.length()).trim();
+                }
+                else {
+                    trimmed.split(":")[0].trim();
+                };
+                if given.value().contains(field) || !expected.value().contains(field) {
+                    self.fail(offset, "invalid parameter " + field + " for template " + name);
+                }
+                given.replace(given.value() + [field]);
+            }
+            for required.value() -> field {
+                if !given.value().contains(field) {
+                    self.fail(offset, "missing parameter " + field + " for template " + name);
+                }
+            }
+        }
+        self.alias(templates[name]) + ".Rendering(" + args + ")";
+    }
+
+    parameters() is string {
+        for self.pieces() -> piece {
+            match piece {
+                case Piece.code(text, _) {
+                    let code = Trailing(text.trim()).without(";");
+                    if code.starts_with("params ") {
+                        let header = code.slice(7, code.length()).trim();
+                        return header.slice(1, header.length() - 1);
+                    }
+                }
+                else {}
+            };
+        }
+        "";
+    }
+
+    imports() is @string {
+        let result is Cell<@string> = Cell([]);
+        for self.pieces() -> piece {
+            match piece {
+                case Piece.code(text, _) {
+                    if text.trim().starts_with("import ") {
+                        result.replace(result.value() + [text.trim()]);
+                    }
+                }
+                else {}
+            };
+        }
+        result.value();
     }
 
     hidden output(depth is int) is string {
@@ -1056,6 +1201,152 @@ hidden object CodeScanner {
     }
 }
 
+hidden object TemplateRegistry {
+    has templates is @GeneratedTemplate;
+    has names, modules is @string;
+
+    TemplateRegistry(:templates, :names, :modules);
+
+    string() is string {
+        let out = TextBuffer();
+        out.writeln("// Generated by std:template2/generate from template2. Do not edit.");
+        out.writeln("module template2;");
+        out.writeln("import \"template2/html\" take Html, HtmlRendering, UnknownTemplate;");
+        let imports is Cell<@string> = Cell([]);
+        for templates -> template {
+            for template.imports() -> line {
+                if !imports.value().contains(line) {
+                    imports.replace(imports.value() + [line]);
+                }
+            }
+        }
+        for imports.value() -> line {
+            out.writeln(line);
+        }
+        for (0..modules.size()) -> i {
+            out.writeln(
+                "import ",
+                SourceQuoted(text: modules[i]).string(),
+                " as template2_",
+                i.string(),
+                ";"
+            );
+        }
+        let signatures is Cell<@string> = Cell([]);
+        let labels is Cell<@string> = Cell([]);
+        let cases is Cell<@string> = Cell([]);
+        let owners is Cell<@string> = Cell([]);
+        for (0..templates.size()) -> i {
+            let parameters is Cell<@string> = Cell([]);
+            let fields is Cell<@string> = Cell([]);
+            let defaults is Cell<@bool> = Cell([]);
+            let pending is Cell<@string> = Cell([]);
+            for CodeScanner(text: templates[i].parameters()).groups() -> group {
+                let halves = group.trim().split(" is ");
+                pending.replace(pending.value() + [halves[0].trim()]);
+                if halves.size() > 1 {
+                    let typ = halves[1].split("=")[0].trim();
+                    for pending.value() -> field {
+                        parameters.replace(parameters.value() + [field + " is " + typ]);
+                        fields.replace(fields.value() + [field]);
+                        defaults.replace(
+                            defaults.value() + [
+                                field == pending.value()[pending.value().size() - 1]
+                                    && halves[1].contains("=")
+                            ]
+                        );
+                    }
+                    pending.replace([]);
+                }
+            }
+            let shapes is Cell<@@int> = Cell([[]]);
+            for (0..parameters.value().size()) -> n {
+                let next_shapes is Cell<@@int> = Cell([]);
+                for shapes.value() -> shape {
+                    next_shapes.replace(next_shapes.value() + [shape + [n]]);
+                    if defaults.value()[n] {
+                        next_shapes.replace(next_shapes.value() + [shape]);
+                    }
+                }
+                shapes.replace(next_shapes.value());
+            }
+            for shapes.value() -> shape {
+                let signature = shape.map() -> n {
+                    parameters.value()[n];
+                }.join(", ");
+                let label = shape.map() -> n {
+                    fields.value()[n];
+                }.join(", ");
+                let arguments = shape.map() -> n {
+                    fields.value()[n] + ": " + fields.value()[n];
+                }.join(", ");
+                let branch = "            case " + SourceQuoted(text: names[i]).string() +
+                    ": template2_" + i.string() + ".Rendering(" + arguments + ");\n";
+                let found = Cell(-1);
+                for (0..signatures.value().size()) -> j {
+                    if signatures.value()[j] == signature {
+                        found.replace(j);
+                    }
+                    else {
+                        if labels.value()[j] == label && label != "" {
+                            // Unknown user types may overlap through roles or caps.
+                            // Scalar overloads have disjoint compiler types.
+                            let left = signature.split(" is ");
+                            let right = signatures.value()[j].split(" is ");
+                            let scalars = ["string", "int", "float", "rat", "bool", "char", "byte"];
+                            if left.size() != 2
+                                || right.size() != 2
+                                || !scalars.contains(left[1])
+                                || !scalars.contains(right[1]) {
+                                throw GenerationError.at(1, 1, "ambiguous render shapes: " +
+                                    owners.value()[j] + " and " + names[i]);
+                            }
+                        }
+                    }
+                }
+                if found.value() < 0 {
+                    signatures.replace(signatures.value() + [signature]);
+                    labels.replace(labels.value() + [label]);
+                    cases.replace(cases.value() + [branch]);
+                    owners.replace(owners.value() + [names[i]]);
+                }
+                else {
+                    let updated is Cell<@string> = Cell([]);
+                    for (0..cases.value().size()) -> j {
+                        updated.replace(updated.value() + [if j == found.value() {
+                            cases.value()[j] + branch;
+                        }
+                        else {
+                            cases.value()[j];
+                        }]);
+                    }
+                    cases.replace(updated.value());
+                }
+            }
+        }
+        out.writeln("object Template2 {\n    Template2();");
+        for (0..signatures.value().size()) -> j {
+            out.writeln(
+                "    render(template2_name is string",
+                if signatures.value()[j] == "" {
+                    "";
+                }
+                else {
+                    ", " + signatures.value()[j];
+                },
+                ") is HtmlRendering {"
+            );
+            out.writeln("        match template2_name {");
+            out.write(cases.value()[j]);
+            out.writeln(
+                "            else { throw UnknownTemplate.named(template2_name); }\n        };\n    }"
+            );
+        }
+        out.writeln("}");
+        out.string();
+    }
+}
+
 main() is int {
     let args = ProcessArguments().strings();
     if args.size() < 3 || args.size() % 2 != 1 {
@@ -1063,34 +1354,94 @@ main() is int {
         return 2;
     }
     let root = args[0];
-    for (0..int((args.size() - 1) / 2)) -> pair {
-        let arg = 1 + pair * 2;
-        let input = args[arg];
-        let output = args[arg + 1];
+    let inputs = (0..int((args.size() - 1) / 2)).map() -> pair {
+        args[1 + pair * 2];
+    };
+    let directories = inputs.map() -> input {
+        input.split("/").slice(0, input.split("/").size() - 1);
+    };
+    let common = Cell(directories[0]);
+    for directories -> directory {
+        loop {
+            last if common.value().size() == 0
+                || (directory.size() >= common.value().size()
+                && directory.slice(0, common.value().size()) == common.value());
+            common.replace(common.value().slice(0, common.value().size() - 1));
+        }
+    }
+    let prefix = if Environment().membership("OKKAMA_TEMPLATE2_ROOT") {
+        let configured = Environment().text("OKKAMA_TEMPLATE2_ROOT");
+        if configured == "" {
+            0;
+        }
+        else {
+            configured.length() + 1;
+        };
+    }
+    else if common.value().size() == 0 {
+        0;
+    }
+    else {
+        common.value().join("/").length() + 1;
+    };
+    let names = inputs.map() -> input {
+        input.slice(prefix, input.length() - 4);
+    };
+    let modules = inputs.map() -> input {
+        input.slice(0, input.length() - 4);
+    };
+    let lookup is Cell<%string:string> = Cell([:]);
+    for (0..inputs.size()) -> i {
+        lookup.replace(lookup.value() + [names[i]: modules[i]]);
+    }
+    let parameter_lists is Cell<%string:string> = Cell([:]);
+    for (0..inputs.size()) -> i {
+        let source = File(path: Path(root, inputs[i])).text().content();
+        parameter_lists.replace(
+            parameter_lists.value() + [
+                names[i]: GeneratedTemplate(
+                    source: source,
+                    file: inputs[i],
+                    module_name: modules[i]
+                ).parameters()
+            ]
+        );
+    }
+    let templates is Cell<@GeneratedTemplate> = Cell([]);
+    for (0..inputs.size()) -> i {
+        let input = inputs[i];
         try {
             let source = File(path: Path(root, input)).text().content();
-            let generated = GeneratedTemplate(
+            let template = GeneratedTemplate(
                 source: source,
                 file: input,
-                module_name: input.slice(0, input.length() - 4)
-            ).string();
-            File(path: Path(root, output)).text().replace(generated);
+                module_name: modules[i],
+                templates: lookup.value(),
+                parameter_lists: parameter_lists.value()
+            );
+            templates.replace(templates.value() + [template]);
+            File(path: Path(root, args[2 + i * 2])).text().replace(template.string());
         }
         catch GenerationError.at(line, column, message) {
             Stderr().writeln(input, ":", line.string(), ":", column.string(), ": ", message);
             return 1;
         }
-        catch e is Error {
-            Stderr().writeln(input, ":1:1: ", e.text());
-            return 1;
-        }
+    }
+    try {
+        File(path: Path(root, "target/generated/template2.ok")).text().replace(
+            TemplateRegistry(templates: templates.value(), :names, :modules).string()
+        );
+    }
+    catch GenerationError.at(line, column, message) {
+        Stderr().writeln(inputs[0], ":", line.string(), ":", column.string(), ": ", message);
+        return 1;
     }
     0;
 }
 
 test "GeneratedTemplate emits typed expressions and a source map" {
     let generated = GeneratedTemplate(
-        source: "% template Page (name is string);\n<p><%= name %></p>",
+        source: "% params (name is string);\n<p><%= name %></p>",
         file: "page.tok",
         module_name: "page"
     ).string();
@@ -1124,7 +1475,7 @@ test "GenerationError refuses unsafe contexts and changing control flow" {
     ] -> body {
         test.throws(GenerationError) {
             GeneratedTemplate(
-                source: "% template Page ();\n" + body,
+                source: "% params ();\n" + body,
                 file: "page.tok",
                 module_name: "page"
             ).string();
@@ -1150,14 +1501,14 @@ hidden object Trailing {
 }
 
 test "comments, delimiters, nesting and positioned diagnostics" {
-    let source = "%# ignored\n% template Page ();\n<%# comment %><p><%= Panel() begin %><%= Inner() begin %>text<% end %><% end %></p><%%";
+    let source = "%# ignored\n% params ();\n<%# comment %><p><%= Panel() begin %><%= Inner() begin %>text<% end %><% end %></p><%%";
     test.ok(
         GeneratedTemplate(source: source, file: "p.tok", module_name: "p").string().contains(
             ".write(\"<%\");"
         )
     );
     let safe = GeneratedTemplate(
-        source: "% template Page ();\n<% let s = \"%>\"; %><p><%= Panel() begin %><%= Inner() begin %>text<% end %><% end %></p>",
+        source: "% params ();\n<% let s = \"%>\"; %><p><%= Panel() begin %><%= Inner() begin %>text<% end %><% end %></p>",
         file: "p.tok",
         module_name: "p"
     ).string();
@@ -1166,7 +1517,7 @@ test "comments, delimiters, nesting and positioned diagnostics" {
     test.is(
         try {
             GeneratedTemplate(
-                source: "% template P ();\n<script><%= x %></script>",
+                source: "% params ();\n<script><%= x %></script>",
                 file: "p.tok",
                 module_name: "p"
             ).string();
@@ -1280,7 +1631,7 @@ hidden object CodeRegex {
 
 test "Mojo line forms, raw context, trimming and continuation" {
     let pieces = GeneratedTemplate(
-        source: "% template P ();\n%= name\n%== name\n%% hello\n",
+        source: "% params ();\n%= name\n%== name\n%% hello\n",
         file: "p.tok",
         module_name: "p"
     ).string();
@@ -1289,7 +1640,7 @@ test "Mojo line forms, raw context, trimming and continuation" {
     test.ok(pieces.contains(".write(\"%\");"));
     test.ok(pieces.contains(" hello\\n"));
     let trimmed = GeneratedTemplate(
-        source: "% template P ();\na \n<%# ignored =%> \n b",
+        source: "% params ();\na \n<%# ignored =%> \n b",
         file: "p.tok",
         module_name: "p"
     ).string();
@@ -1302,15 +1653,57 @@ test "Mojo line forms, raw context, trimming and continuation" {
         "<textarea><%== x %></textarea>"
     ] -> body {
         test.throws(GenerationError) {
-            GeneratedTemplate(source: "% template P ();\n" + body, file: "p.tok", module_name: "p")
+            GeneratedTemplate(source: "% params ();\n" + body, file: "p.tok", module_name: "p")
                 .string();
         };
     }
     let continued = GeneratedTemplate(
-        source: "% template P ();\na\\\nb",
+        source: "% params ();\na\\\nb",
         file: "p.tok",
         module_name: "p"
     ).string();
     test.ok(continued.contains(".write(\"a\");"));
     test.ok(continued.contains(".write(\"b\");"));
+}
+
+test "params are optional and the removed declaration gives a migration hint" {
+    let page = GeneratedTemplate(source: "<p>hello</p>", file: "page.tok", module_name: "page")
+        .string();
+    test.ok(page.contains("Rendering()"));
+    let error = try {
+        GeneratedTemplate(source: "% template Page ();", file: "page.tok", module_name: "page")
+            .string();
+        "";
+    }
+    catch GenerationError.at(_, _, message) {
+        message;
+    };
+    test.ok(error.contains("use % params"));
+}
+
+test "named includes refuse unknown names and missing or extra parameters" {
+    for ["missing", "card", "card\", extra: 1, unused: \"ignored"] -> name {
+        let error = try {
+            GeneratedTemplate(
+                source: "<%= include \"" + name + "\" %>",
+                file: "page.tok",
+                module_name: "page",
+                templates: ["card": "views/card"],
+                parameter_lists: ["card": "post is string"]
+            ).string();
+            "";
+        }
+        catch GenerationError.at(_, _, message) {
+            message;
+        };
+        test.ok(error != "");
+    }
+    let included = GeneratedTemplate(
+        source: "<%= include \"card\", post: \"hello\" %>",
+        file: "page.tok",
+        module_name: "page",
+        templates: ["card": "views/card"],
+        parameter_lists: ["card": "post is string"]
+    ).string();
+    test.ok(included.contains(".Rendering(post: \"hello\")"));
 }

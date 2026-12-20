@@ -1,7 +1,7 @@
 //! Core library for the Blade command-line tool.
 
 pub mod install;
-mod generate;
+pub mod generate;
 pub mod lock;
 pub mod manifest;
 mod native;

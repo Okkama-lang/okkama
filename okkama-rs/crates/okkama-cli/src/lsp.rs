@@ -74,6 +74,7 @@ struct Server {
     headers: source_set::Headers,
     generation: std::sync::mpsc::Sender<template::Job>,
     generated: std::sync::mpsc::Receiver<template::Batch>,
+    generated_overlays: Vec<(PathBuf, String)>,
     revision: u64,
     generating: bool,
     pending: Vec<String>,
@@ -203,7 +204,7 @@ pub fn run() -> ExitCode {
         stdlib,
         import_dirs,
         headers: source_set::Headers::default(),
-        generation, generated, revision: 0, generating: false, pending: Vec::new(), deferred: Vec::new(),
+        generation, generated, generated_overlays: Vec::new(), revision: 0, generating: false, pending: Vec::new(), deferred: Vec::new(),
     };
     let code = server.serve();
     drop(server);
@@ -261,10 +262,17 @@ impl Server {
         self.pending.extend(self.documents.keys().cloned());
         self.pending.sort();
         self.pending.dedup();
-        let inputs: Vec<_> = self.documents.iter().filter_map(|(uri, d)| {
+        let mut inputs: Vec<_> = self.documents.iter().filter_map(|(uri, d)| {
             let t = d.template.as_ref()?;
             Some((uri.clone(), d.version, t.path.clone(), t.source.clone()))
         }).collect();
+        for document in self.documents.values().filter(|d| d.template.is_none()) {
+            for (_, path) in template::catalog(&document.path) {
+                if !inputs.iter().any(|(_,_,p,_)| *p == path) && let Ok(source) = std::fs::read_to_string(&path) {
+                    inputs.push((path.display().to_string(), None, path, source));
+                }
+            }
+        }
         if inputs.is_empty() {
             for uri in std::mem::take(&mut self.pending) { self.check(&uri); }
             self.answer_deferred();
@@ -277,12 +285,13 @@ impl Server {
     }
 
     fn finish_generation(&mut self) {
-        let Ok((revision, results)) = self.generated.try_recv() else { return; };
+        let Ok((revision, results, overlays)) = self.generated.try_recv() else { return; };
         self.generating = false;
         if revision != self.revision {
             self.start_generation();
             return;
         }
+        self.generated_overlays = overlays;
         let failed = results.iter().any(|(_, _, result)| result.is_err());
         // Install every overlay before inspecting any importer, regardless of URI order.
         for (uri, version, result) in results {
@@ -380,7 +389,7 @@ impl Server {
                 );
                 // Сразу: правки, пришедшие следом, не должны лишить файл
                 // проанализированного варианта (дополнение опирается на него).
-                if self.documents.get(uri).is_some_and(|d| d.template.is_some()) { dirty.push(uri.to_string()); } else { self.check(uri); }
+                if self.documents.get(uri).is_some_and(|d| d.template.is_some() || !template::catalog(&d.path).is_empty()) { dirty.push(uri.to_string()); } else { self.check(uri); }
                 dirty.extend(self.documents.keys().filter(|other| *other != uri).cloned());
             }
             DidChangeTextDocument::METHOD => {
@@ -453,6 +462,7 @@ impl Server {
         }
         loader.import_dirs.extend(self.import_dirs.iter().cloned());
         loader.test_mode = test_mode;
+        for (path, text) in &self.generated_overlays { loader.overlay.insert(source_set::canonical(path), Rc::from(text.as_str())); }
         for document in self.documents.values().filter(|d| d.template.is_none()).chain(self.documents.values().filter(|d| d.template.is_some() && !d.text.is_empty())) {
             let canonical =
                 std::fs::canonicalize(&document.path).unwrap_or_else(|_| document.path.clone());
@@ -547,6 +557,20 @@ impl Server {
                 .entry(found.path.clone())
                 .or_default()
                 .push(diagnostic);
+        }
+        if document.template.is_none() {
+            let catalog = template::catalog(&document.path);
+            for call in template::render_calls(&text) {
+                let message = if let Some((_, path)) = catalog.iter().find(|(name, _)| *name == call.name) {
+                    let source = self.documents.values().find_map(|d| d.template.as_ref().filter(|t| t.path == *path).map(|t| t.source.clone()))
+                        .or_else(|| std::fs::read_to_string(path).ok()).unwrap_or_default();
+                    let parameters = template::parameter_names(&source);
+                    let fits = call.arguments.iter().enumerate().all(|(i, name)| parameters.iter().any(|(p,_)| p == name) || (name.starts_with('#') && i < parameters.len())) &&
+                        parameters.iter().enumerate().all(|(i,(name,default))| *default || call.arguments.contains(name) || call.arguments.get(i).is_some_and(|a| a.starts_with('#')));
+                    (!fits).then(|| format!("Parameters do not match template {}", call.name))
+                } else { Some(format!("Unknown template {}", call.name)) };
+                if let Some(message) = message { by_path.entry(source.name().to_string()).or_default().push(lsp_diagnostic(LineIndex::new(&text).range(call.span), ide::Severity::Error, message)); }
+            }
         }
         if document.template.is_none() && text.starts_with("// Generated by ") && let Some((file, _)) = template::source_map(&text) {
             by_path.entry(source.name().to_string()).or_default().push(lsp_diagnostic(ide::Range::default(), ide::Severity::Note, format!("Generated from {file}; edit the template instead (generated file).")));
@@ -732,6 +756,7 @@ impl Server {
         let found = ide::std_completions(&document.text, offset, &ide::DiskStd::with_overlay(&loader.stdlib, &loader.overlay))?;
         let items = found
             .into_iter()
+            .filter(|found| !found.label.starts_with("template2_") && found.label != "Rendering")
             .map(|found| lsp_types::CompletionItem {
                 kind: Some(match found.kind {
                     ide::StdKind::Folder => lsp_types::CompletionItemKind::FOLDER,
@@ -820,6 +845,17 @@ impl Server {
     }
 
     fn completion(&self, params: &Value) -> Option<lsp_types::CompletionResponse> {
+        if let Some(document) = params.pointer("/textDocument/uri").and_then(Value::as_str).and_then(|uri| self.documents.get(uri)) {
+            let position = ide::Position { line: params.pointer("/position/line")?.as_u64()? as u32, character: params.pointer("/position/character")?.as_u64()? as u32 };
+            let offset = LineIndex::new(&document.text).offset(position);
+            if let Some(call) = template::render_calls(&document.text).into_iter().find(|call| call.span.start < offset && offset <= call.span.end) {
+                let end = call.span.end - u32::from(document.text.as_bytes().get(call.span.end.saturating_sub(1) as usize) == Some(&b'"'));
+                let range = lsp_range(LineIndex::new(&document.text).range(okkama_compiler::Span::new(call.span.start + 1, end)));
+                return Some(lsp_types::CompletionResponse::Array(template::catalog(&document.path).into_iter().map(|(name,_)| lsp_types::CompletionItem {
+                    text_edit: Some(lsp_types::CompletionTextEdit::Edit(lsp_types::TextEdit { range, new_text: name.clone() })),
+                    label: name, kind: Some(lsp_types::CompletionItemKind::FILE), ..Default::default() }).collect()));
+            }
+        }
         if let Some(found) = self.pkg_completion(params) {
             return Some(found);
         }
@@ -858,6 +894,7 @@ impl Server {
         };
         let items = found
             .into_iter()
+            .filter(|found| !found.label.starts_with("template2_") && found.label != "Rendering")
             .map(|found| lsp_types::CompletionItem {
                 // Имена аргументов — выше прочего.
                 sort_text: (found.kind == ide::CompletionKind::Argument)
@@ -1059,6 +1096,14 @@ impl Server {
     }
 
     fn definition(&self, params: &Value) -> Option<GotoDefinitionResponse> {
+        if let Some(document) = params.pointer("/textDocument/uri").and_then(Value::as_str).and_then(|uri| self.documents.get(uri)) {
+            let position = ide::Position { line: params.pointer("/position/line")?.as_u64()? as u32, character: params.pointer("/position/character")?.as_u64()? as u32 };
+            let offset = LineIndex::new(&document.text).offset(position);
+            if let Some(call) = template::render_calls(&document.text).into_iter().find(|call| call.span.start <= offset && offset <= call.span.end) {
+                let (_, path) = template::catalog(&document.path).into_iter().find(|(name,_)| *name == call.name)?;
+                return Some(GotoDefinitionResponse::Scalar(lsp_types::Location { uri: path_uri(path.to_str()?)?, range: lsp_types::Range::default() }));
+            }
+        }
         let location = self.symbol(params)?.definition?;
         let mut path = location.path.clone();
         let mut range = location.range;
@@ -1307,7 +1352,7 @@ mod tests {
         let library_uri = path_uri(path.to_str().unwrap()).unwrap().to_string();
         let (connection, _client) = Connection::memory();
         let (generation, generated) = template::worker();
-    let mut server = Server { connection, documents: HashMap::new(), stdlib: None, import_dirs: Vec::new(), headers: source_set::Headers::default(), generation, generated, revision: 0, generating: false, pending: Vec::new(), deferred: Vec::new() };
+    let mut server = Server { connection, documents: HashMap::new(), stdlib: None, import_dirs: Vec::new(), headers: source_set::Headers::default(), generation, generated, generated_overlays: Vec::new(), revision: 0, generating: false, pending: Vec::new(), deferred: Vec::new() };
         let mut dirty = Vec::new();
         for (uri, text) in [(&uri, text.to_string()), (&library_uri, library.replace("Integer amount", "Unsaved amount"))] {
             server.notification(Notification::new("textDocument/didOpen".into(), serde_json::json!({"textDocument": {"uri": uri, "text": text, "version": 1}})), &mut dirty);

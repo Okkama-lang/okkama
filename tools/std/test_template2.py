@@ -36,7 +36,8 @@ class Template2(unittest.TestCase):
         (folder / 'target/generated').mkdir(parents=True, exist_ok=True)
         (folder / 'page.tok').write_text(source)
         return command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--',
-                       folder, 'page.tok', 'target/generated/page.ok')
+                       folder, 'page.tok', 'target/generated/page.ok',
+                       *(['panel.tok', 'target/generated/panel.ok'] if (folder / 'panel.tok').exists() else []))
 
     def test_compile_and_render(self):
         cases = [
@@ -77,12 +78,12 @@ class Template2(unittest.TestCase):
         for body, typ, value, expected in cases:
             with self.subTest(body=body), tempfile.TemporaryDirectory() as temp:
                 folder = Path(temp)
-                source = f'% template Page (value is {typ});\n{body}'
+                source = f'% params (value is {typ});\n{body}'
                 result = self.generate(folder, source)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                (folder / 'main.ok').write_text('module main;\nimport "page" take Page;\n'
+                (folder / 'main.ok').write_text('module main;\nimport "template2" take Template2;\n'
                     'import "template2/html" take Html;\nimport "io/stdout" take Stdout;\n'
-                    f'main() is int {{ Page(value: {value}).write(Stdout()); 0; }}\n')
+                    f'main() is int {{ Template2().render("page", value: {value}).write(Stdout()); 0; }}\n')
                 run = command(OKKAMA, 'run', folder / 'main.ok')
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual(run.stdout, expected)
@@ -107,26 +108,26 @@ class Template2(unittest.TestCase):
 
     def test_review_compile_regressions(self):
         cases = [
-            ('% import "strings/buffer" take TextBuffer;\n% template Page ();\n'
+            ('% import "strings/buffer" take TextBuffer;\n% params ();\n'
              '% let destination = TextBuffer();\n% let out = "middle";\nbefore<%= out %>after',
-             'Page()', 'beforemiddleafter'),
-            ('% template Page (out, destination is string);\n<%= out %><%= destination %>',
-             'Page(out: "a", destination: "b")', 'ab'),
-            ('% template Page (a is bool = 1 < 2, b is string = "ok");\n<%= a %><%= b %>',
-             'Page()', 'trueok'),
-            ('% template Page (a is bool = 2 > 1, b is string = "ok");\n<%= a %><%= b %>',
-             'Page()', 'trueok'),
-            ('% template Page (a is string = ```a,b%>"```, b is string = "ok" /* , { %> */);\n'
+             'Template2().render("page")', 'beforemiddleafter'),
+            ('% params (out, destination is string);\n<%= out %><%= destination %>',
+             'Template2().render("page", out: "a", destination: "b")', 'ab'),
+            ('% params (a is bool = 1 < 2, b is string = "ok");\n<%= a %><%= b %>',
+             'Template2().render("page")', 'trueok'),
+            ('% params (a is bool = 2 > 1, b is string = "ok");\n<%= a %><%= b %>',
+             'Template2().render("page")', 'trueok'),
+            ('% params (a is string = ```a,b%>"```, b is string = "ok" /* , { %> */);\n'
              '% let s = "x"; /* { */\n% let c = \'{\';\n<%= a %><%= b %><%= s %>',
-             'Page()', 'a,b%&gt;"okx'),
-            ('% template Page ();\n<%= ```%>``` %><%= ```"``` %><%= "ok" /* %> { , */ %>',
-             'Page()', '%&gt;"ok'),
-            ('% template   Page (a is string);\n<%= a %>', 'Page(a: "ok")', 'ok'),
-            ('% template Page ();\n<a href="<%= "https://x" %>">x</a>',
-             'Page()', '<a href="https://x">x</a>'),
-            ('% template Page ();\n% if true {\n    % if true {\nyes\n% }\n% }',
-             'Page()', 'yes\n'),
-            ('% template Page ();\n<%= ```a\n  b\n c``` %>', 'Page()', 'a\n  b\n c'),
+             'Template2().render("page")', 'a,b%&gt;"okx'),
+            ('% params ();\n<%= ```%>``` %><%= ```"``` %><%= "ok" /* %> { , */ %>',
+             'Template2().render("page")', '%&gt;"ok'),
+            ('% params (a is string);\n<%= a %>', 'Template2().render("page", a: "ok")', 'ok'),
+            ('% params ();\n<a href="<%= "https://x" %>">x</a>',
+             'Template2().render("page")', '<a href="https://x">x</a>'),
+            ('% params ();\n% if true {\n    % if true {\nyes\n% }\n% }',
+             'Template2().render("page")', 'yes\n'),
+            ('% params ();\n<%= ```a\n  b\n c``` %>', 'Template2().render("page")', 'a\n  b\n c'),
         ]
         for source, call, expected in cases:
             with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
@@ -136,7 +137,7 @@ class Template2(unittest.TestCase):
                 generated = (folder / 'target/generated/page.ok').read_text()
                 self.assert_source_map(generated, source)
                 self.assertNotIn('.url_literal("", "")', generated)
-                (folder / 'main.ok').write_text('module main; import "page" take Page; '
+                (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
                     'import "io/stdout" take Stdout; '
                     f'main() is int {{ {call}.write(Stdout()); 0; }}')
                 result = command(OKKAMA, 'run', folder / 'main.ok')
@@ -147,19 +148,19 @@ class Template2(unittest.TestCase):
 
     def test_review_positioned_refusals(self):
         cases = [
-            ('% template Page ();\n<p>hello</p>\n% import "io/stdout" take Stdout;',
+            ('% params ();\n<p>hello</p>\n% import "io/stdout" take Stdout;',
              '3:2: imports must precede template'),
-            ('% template Page ();\n% layout ;\n% layout ;\nhello', '2:10: layout requires a call'),
-            ('% template Page ();\n% layout ', '2:2: layout requires a call'),
-            ('% template Page ();\n% layout Panel();\n% layout Panel();',
+            ('% params ();\n% layout ;\n% layout ;\nhello', '2:10: layout requires a call'),
+            ('% params ();\n% layout ', '2:2: layout requires a call'),
+            ('% params ();\n% layout Panel();\n% layout Panel();',
              '3:2: layout must follow template'),
-            ('% template Page (template2_slot0 is string);',
-             '1:18: identifier prefix template2_ is reserved'),
-            ('% template Page ();\n% let template2_out = "bad";',
+            ('% params (template2_slot0 is string);',
+             '1:11: identifier prefix template2_ is reserved'),
+            ('% params ();\n% let template2_out = "bad";',
              '2:7: identifier prefix template2_ is reserved'),
-            ('% template Page ();\n% if true {\n<%= Panel() begin %>\n% }\n% if false {\n<% end %>\n% }',
+            ('% params ();\n% if true {\n<%= Panel() begin %>\n% }\n% if false {\n<% end %>\n% }',
              '4:3: user brace cannot close wrapper'),
-            ('% template Page ();\n<%= Panel() begin %>\n% if true {\n<% end %>\n% }',
+            ('% params ();\n<%= Panel() begin %>\n% if true {\n<% end %>\n% }',
              '4:3: wrapper changes HTML or code context'),
         ]
         for source, error in cases:
@@ -172,11 +173,11 @@ class Template2(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / 'target/generated').mkdir(parents=True, exist_ok=True)
-            (folder / 'panel.tok').write_text('% template Panel (content is Html);\n<%= content %>')
+            (folder / 'panel.tok').write_text('% params (content is Html);\n<%= content %>')
             result = command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--',
                              folder, 'panel.tok', 'target/generated/panel.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
-            source = '% import "panel" take Panel;\n% template   Page ();\n% layout   Panel();\nhello'
+            source = '% params ();\n% layout "panel";\nhello'
             result = self.generate(folder, source)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assert_source_map((folder / 'target/generated/page.ok').read_text(), source)
@@ -189,7 +190,7 @@ class Template2(unittest.TestCase):
             with self.subTest(typ=typ), tempfile.TemporaryDirectory() as temp:
                 folder = Path(temp)
                 body = f'<p title="<%= {expression} %>"></p>'
-                result = self.generate(folder, f'% template Page (value is {typ});\n{body}')
+                result = self.generate(folder, f'% params (value is {typ});\n{body}')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 checked = command(OKKAMA, 'check', folder / 'target/generated/page.ok')
                 self.assertNotEqual(checked.returncode, 0)
@@ -199,7 +200,7 @@ class Template2(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / 'blog.ok').write_text('module blog; object Post { Post(); cap Card { title is string { "Title"; } } }')
-            result = self.generate(folder, '% import "blog" take Post;\n% template Page (post is Post::Card);\n<%= post::titel %>')
+            result = self.generate(folder, '% import "blog" take Post;\n% params (post is Post::Card);\n<%= post::titel %>')
             self.assertEqual(result.returncode, 0, result.stderr)
             result = command(OKKAMA, 'check', folder / 'target/generated/page.ok')
             self.assertNotEqual(result.returncode, 0)
@@ -216,17 +217,17 @@ class Template2(unittest.TestCase):
                      '% for [1] -> n {\n<b>\n% }\n</b>',
                      '% if true {\n<b>\n% } else {\n</b>\n% }']:
             with self.subTest(body=body), tempfile.TemporaryDirectory() as temp:
-                result = self.generate(Path(temp), '% template Page ();\n' + body)
+                result = self.generate(Path(temp), '% params ();\n' + body)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertRegex(result.stderr, r'page\.tok:\d+:\d+: ')
 
     def test_split_url_refused_at_render(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
-            result = self.generate(folder, '% template Page ();\n<a href="java<%= "script" %>:x">x</a>')
+            result = self.generate(folder, '% params ();\n<a href="java<%= "script" %>:x">x</a>')
             self.assertEqual(result.returncode, 0, result.stderr)
-            (folder / 'main.ok').write_text('module main; import "page" take Page; '
-                'main() is int { Page().html(); 0; }')
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
+                'main() is int { Template2().render("page").html(); 0; }')
             result = command(OKKAMA, 'run', folder / 'main.ok')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('unsafe_url', result.stderr)
@@ -235,16 +236,16 @@ class Template2(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             (folder / 'target/generated').mkdir(parents=True, exist_ok=True)
-            (folder / 'panel.tok').write_text('% template Panel (content is Html);\n<section><%= content %></section>')
+            (folder / 'panel.tok').write_text('% params (content is Html);\n<section><%= content %></section>')
             result = command(OKKAMA, 'run', ROOT / 'std/template2/generate.ok', '--', folder, 'panel.tok', 'target/generated/panel.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
-            result = self.generate(folder, '% import "panel" take Panel;\n% template Page ();\n'
-                '<%= Panel( /* , %> */ ) begin %>a<%= Panel() begin %>b<% end %><% end %>'
-                '<%= Panel() begin %><% if true { %>c<% } %><% end %>'
-                '\n%= Panel() begin\nd\n% end')
+            result = self.generate(folder, '% params ();\n'
+                '<%= include "panel" begin %>a<%= include "panel" begin %>b<% end %><% end %>'
+                '<%= include "panel" begin %><% if true { %>c<% } %><% end %>'
+                '\n%= include "panel" begin\nd\n% end')
             self.assertEqual(result.returncode, 0, result.stderr)
-            (folder / 'main.ok').write_text('module main; import "page" take Page; import "io/stdout" take Stdout; '
-                'main() is int { Page().write(Stdout()); 0; }')
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "io/stdout" take Stdout; '
+                'main() is int { Template2().render("page").write(Stdout()); 0; }')
             result = command(OKKAMA, 'run', folder / 'main.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, '<section>a<section>b</section></section><section>c</section>\n<section>d\n</section>')

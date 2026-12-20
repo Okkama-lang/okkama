@@ -810,3 +810,32 @@ fn real_module_conflicts_with_generated_template_overlay() {
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn named_render_names_complete_define_and_report_invalid_calls() {
+    let dir = project("named-render");
+    write(&dir, "blade.toml", "[module]\nname = \"sample\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n");
+    let tok = write(&dir, "views/admin/users.tok", "<p>users</p>");
+    let text = "module main; import \"template2\" take Template2; main() is int { Template2().render(\"admin/users\").html(); 0; }";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&tok, "<p>users</p>");
+    client.settle(&tok);
+    no_errors(&client, &tok);
+    client.open(&main, text);
+    client.settle(&main);
+    no_errors(&client, &main);
+    let column = text.find("admin/users").unwrap() as u32 + 3;
+    let found = client.at("textDocument/definition", &main, 0, column);
+    assert_eq!(found["uri"], tok, "{found}");
+    let found = client.at("textDocument/completion", &main, 0, column);
+    assert!(found.as_array().unwrap().iter().any(|item| item["label"] == "admin/users"), "{found}");
+    client.change(&main, 2, &text.replace("admin/users", "admin/missing"));
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().any(|(_,_,message)| message.contains("Unknown template admin/missing")));
+    client.change(&main, 3, &text.replace("\"admin/users\")", "\"admin/users\", extra: 1)"));
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().any(|(_,_,message)| message.contains("Parameters do not match template admin/users")));
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
