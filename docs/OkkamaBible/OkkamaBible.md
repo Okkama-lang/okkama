@@ -18902,8 +18902,13 @@ For each input, replace the extension with `.ok`: `data/value.txt` produces
 
 The generator writes that line. Blade checks it after success and refuses
 to overwrite an existing output without it, naming input and output. When
-an input disappears, Blade deletes its old output only if its header still
-matches. Committing generated files is the project's choice.
+an input or step disappears, Blade deletes its old output only if its header
+still matches and no current step claims it. This history is shared across
+apps and build output locations. Committing generated files is the project's choice.
+Blade refuses symlink outputs and symlink directories on their paths.
+Output paths must be distinct even when compared without case. Discovered
+input paths must follow the same portable path rules as the input globs;
+a file whose name has a backslash or a colon, or is not valid UTF-8, is never an input.
 
 Blade runs the toolchain's `okkama` in the package root:
 

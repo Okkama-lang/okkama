@@ -256,15 +256,15 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/workers.rs` 361 — `okkama run -t --workers N` (#938): every selected test in a process of its
 - `okkama-cli/src/lsp/source_set.rs` 109 — The files `okkama lsp` analyses with an open file as one module (#1399).
 
-## other — 96 files, 32064 lines
+## other — 96 files, 32155 lines
 
-- `blade/src/generate.rs` 257 — Trusted, incremental package code generators (#1621).
+- `blade/src/generate.rs` 350 — Trusted, incremental package code generators (#1621).
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
 - `blade/src/lib.rs` 429 — Core library for the Blade command-line tool.
 - `blade/src/lock.rs` 149 — `blade.lock` — the exact versions a project was installed with.
 - `blade/src/manifest.rs` 460 — `blade.toml` — the manifest of a Blade project or package, and the project
 - `blade/src/native.rs` 180 — Root consent and source builds for native packages. Installation never runs Cargo.
-- `blade/src/project.rs` 821 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
+- `blade/src/project.rs` 819 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
 - `blade/src/supervise.rs` 253 — `blade run --all` (#1406): one process per app, started together and watched until they end.
 - `blade/src/toolchain.rs` 568 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its
 - `blade/src/version.rs` 119 — Package versions and version requirements.

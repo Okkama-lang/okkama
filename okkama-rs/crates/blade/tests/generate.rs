@@ -291,7 +291,10 @@ fn generation_manifest_errors_name_the_key_for_packages_and_apps() {
 #[test]
 fn hidden_directories_build_output_and_packages_hold_no_inputs() {
     let p = Package::new("skipped");
-    p.write("blade.toml", &p.read("blade.toml").replace("data/**/*.txt", "**/*.txt"));
+    p.write(
+        "blade.toml",
+        &p.read("blade.toml").replace("data/**/*.txt", "**/*.txt"),
+    );
     for dir in [".git", "target", "pkg/dep"] {
         std::fs::create_dir_all(p.0.join(dir)).unwrap();
         p.write(&format!("{dir}/stray.txt"), "1");
@@ -299,6 +302,199 @@ fn hidden_directories_build_output_and_packages_hold_no_inputs() {
     p.ok(&["generate"]);
     assert!(p.0.join("data/value.ok").is_file());
     for dir in [".git", "target", "pkg/dep"] {
-        assert!(!p.0.join(format!("{dir}/stray.ok")).exists(), "{dir} was walked");
+        assert!(
+            !p.0.join(format!("{dir}/stray.ok")).exists(),
+            "{dir} was walked"
+        );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn unportable_names_are_never_inputs() {
+    use std::os::unix::ffi::OsStringExt;
+    for (name, filename) in [
+        (
+            "backslash",
+            std::ffi::OsString::from("..\\shared\\value.txt"),
+        ),
+        (
+            "non-utf8",
+            std::ffi::OsString::from_vec(b"bad\xff.txt".to_vec()),
+        ),
+    ] {
+        let p = Package::new(name);
+        p.write(
+            "blade.toml",
+            &p.read("blade.toml").replace("data/**/*.txt", "**/*.txt"),
+        );
+        match std::fs::write(p.0.join(&filename), "1") {
+            // macOS filesystems require UTF-8 names, so this fixture cannot exist there.
+            // (APFS answers EILSEQ or EPERM depending on the volume.)
+            Err(_) if cfg!(target_os = "macos") && filename.to_str().is_none() => {
+                continue;
+            }
+            result => result.unwrap(),
+        }
+        p.ok(&["generate"]);
+        assert!(p.0.join("data/value.ok").is_file());
+        assert!(!p.0.parent().unwrap().join("shared/value.ok").exists());
+        assert!(!p.0.join("bad\u{fffd}.ok").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_record_and_target_are_refused_without_touching_the_target() {
+    use std::os::unix::fs::symlink;
+    for kind in ["record", "directory"] {
+        let p = Package::new(&format!("symlink-{kind}"));
+        p.write("unrelated", "must survive");
+        if kind == "record" {
+            std::fs::create_dir_all(p.0.join("target")).unwrap();
+            symlink("../unrelated", p.0.join("target/blade-generate.json")).unwrap();
+        } else {
+            std::fs::create_dir_all(p.0.join("other-target")).unwrap();
+            symlink("other-target", p.0.join("target")).unwrap();
+        }
+        p.fails(&["generate"], "refusing symlink");
+        assert_eq!(p.read("unrelated"), "must survive");
+        assert!(!p.0.join("runs.txt").exists());
+        assert!(!p.0.join("other-target/blade-generate.json").exists());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn output_symlinks_cannot_be_overwritten_or_deleted() {
+    use std::os::unix::fs::symlink;
+    let p = Package::new("output-symlink");
+    p.ok(&["generate"]);
+    let original = p.read("data/value.ok");
+    std::fs::rename(p.0.join("data/value.ok"), p.0.join("outside.ok")).unwrap();
+    symlink("../outside.ok", p.0.join("data/value.ok")).unwrap();
+    p.write("data/value.txt", "73");
+    p.fails(&["generate"], "refusing symlink");
+    assert_eq!(p.read("outside.ok"), original);
+    std::fs::remove_file(p.0.join("data/value.txt")).unwrap();
+    p.fails(&["generate"], "refusing symlink");
+    assert_eq!(p.read("outside.ok"), original);
+}
+
+#[cfg(unix)]
+#[test]
+fn stale_cleanup_refuses_replaced_parent_directories() {
+    use std::os::unix::fs::symlink;
+    let p = Package::new("parent-symlink");
+    let outside = Package::new("parent-symlink-outside");
+    p.ok(&["generate"]);
+    let original = p.read("data/value.ok");
+    std::fs::rename(p.0.join("data"), outside.0.join("moved")).unwrap();
+    symlink(outside.0.join("moved"), p.0.join("data")).unwrap();
+    p.fails(&["generate"], "refusing symlink");
+    assert_eq!(outside.read("moved/value.ok"), original);
+    // Removing every hook still performs the same safe cleanup.
+    p.write(
+        "blade.toml",
+        "[module]\nname = \"demo\"\n[build]\nentry = \"main.ok\"\n",
+    );
+    p.fails(&["generate"], "refusing symlink");
+    assert_eq!(outside.read("moved/value.ok"), original);
+}
+
+#[test]
+fn transferring_inputs_between_steps_preserves_current_outputs() {
+    let p = Package::new("transfer");
+    let base = "[module]\nname = \"demo\"\n[build]\nentry = \"main.ok\"\n";
+    let hooks = |first: &str, second: &str| {
+        format!(
+            "{base}\n[[generate]]\ninputs = [\"{first}\"]\ngenerator = \"generate.ok\"\n[[generate]]\ninputs = [\"{second}\"]\ngenerator = \"generate.ok\"\n"
+        )
+    };
+    p.write("blade.toml", &hooks("empty/*.txt", "data/*.txt"));
+    p.ok(&["generate"]);
+    p.write("blade.toml", &hooks("data/*.txt", "empty/*.txt"));
+    p.ok(&["generate"]);
+    assert!(p.0.join("data/value.ok").is_file());
+    assert_eq!(p.read("runs.txt").lines().count(), 2);
+    p.ok(&["generate"]);
+    assert_eq!(p.read("runs.txt").lines().count(), 2);
+    let record: serde_json::Value =
+        serde_json::from_str(&p.read("target/blade-generate.json")).unwrap();
+    assert_eq!(record["steps"].as_array().unwrap().len(), 2);
+    assert_eq!(record["steps"][0]["outputs"][0], "data/value.ok");
+}
+
+#[test]
+fn history_survives_app_removal_and_build_output_changes() {
+    let p = Package::new("history-apps");
+    let manifest = p.read("blade.toml").replace(
+        "[build]\nentry = \"main.ok\"",
+        "[apps.a]\nentry = \"main.ok\"\n[apps.b]\nentry = \"main.ok\"",
+    );
+    p.write("blade.toml", &manifest);
+    p.ok(&["generate"]);
+    std::fs::remove_file(p.0.join("data/value.txt")).unwrap();
+    p.write(
+        "blade.toml",
+        &manifest.replace("[apps.a]\nentry = \"main.ok\"\n", ""),
+    );
+    p.ok(&["generate"]);
+    assert!(!p.0.join("data/value.ok").exists());
+    p.write("data/value.txt", "42");
+    p.ok(&["generate"]);
+    std::fs::remove_file(p.0.join("data/value.txt")).unwrap();
+    p.write(
+        "blade.toml",
+        &p.read("blade.toml").replace("[apps.b]", "[build]").replace(
+            "entry = \"main.ok\"",
+            "entry = \"main.ok\"\noutput = \"custom/program.spb\"",
+        ),
+    );
+    p.ok(&["generate"]);
+    assert!(!p.0.join("data/value.ok").exists());
+    assert!(p.0.join("target/blade-generate.json").is_file());
+}
+
+#[test]
+fn retired_steps_and_all_removed_hooks_clean_only_owned_outputs() {
+    let p = Package::new("retired");
+    let manifest = p.read("blade.toml");
+    let hook = "\n[[generate]]\ninputs = [\"extra/*.txt\"]\ngenerator = \"generate.ok\"\n";
+    std::fs::create_dir_all(p.0.join("extra")).unwrap();
+    p.write("extra/owned.txt", "1");
+    p.write("extra/edited.txt", "2");
+    p.write("blade.toml", &(manifest.clone() + hook));
+    p.ok(&["generate"]);
+    p.write("extra/edited.ok", "handwritten");
+    p.write("blade.toml", &manifest);
+    p.ok(&["generate"]);
+    assert!(!p.0.join("extra/owned.ok").exists());
+    assert_eq!(p.read("extra/edited.ok"), "handwritten");
+    assert!(p.0.join("data/value.ok").exists());
+    p.write(
+        "blade.toml",
+        "[module]\nname = \"demo\"\n[build]\nentry = \"main.ok\"\n",
+    );
+    p.ok(&["generate"]);
+    assert!(!p.0.join("data/value.ok").exists());
+    assert_eq!(p.read("extra/edited.ok"), "handwritten");
+    let record: serde_json::Value =
+        serde_json::from_str(&p.read("target/blade-generate.json")).unwrap();
+    assert_eq!(record["steps"], serde_json::json!([]));
+}
+
+#[test]
+fn case_insensitive_output_collisions_fail_before_invocation() {
+    let p = Package::new("case-collision");
+    p.write("data/Value.csv", "1");
+    p.write(
+        "blade.toml",
+        &p.read("blade.toml")
+            .replace("data/**/*.txt", "data/**/*.txt\", \"data/**/*.csv"),
+    );
+    p.fails(&["generate"], "both produce");
+    assert!(!p.0.join("runs.txt").exists());
+    assert!(!p.0.join("data/value.ok").exists());
+    assert!(!p.0.join("data/Value.ok").exists());
 }

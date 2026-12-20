@@ -516,10 +516,7 @@ fn build_natives_and_bytecode(project: &Project, force: bool, no_native: bool) -
 /// Run the project's generation steps, independently of app selection.
 pub fn generate(project: &Project) -> Result<(), String> {
     let steps = Manifest::read(&project.root)?.generate;
-    if steps.is_empty() { return Ok(()); }
-    // A shared project location even when a different app is selected next time.
-    let apps = Apps::read(&project.root)?;
-    crate::generate::run(&project.root, &apps.programs[0].stamp_path(), &apps.programs[0].cache_path(), &steps)
+    crate::generate::run(&project.root, &project.cache_path(), &steps)
 }
 
 /// Generate before checking or running tests of the selected entry modules.
