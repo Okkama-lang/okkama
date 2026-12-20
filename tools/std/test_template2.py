@@ -22,6 +22,14 @@ def command(*args, cwd=ROOT):
                           text=True, capture_output=True, timeout=60)
 
 
+# tools/test-python.sh runs every test_*.py without built binaries; the blade crate's template2_example test runs
+# this file with OKKAMA set and TEMPLATE2_REQUIRED=1, so there a missing binary fails instead of skipping.
+BUILT = Path(OKKAMA).is_file() and Path(OKKAMA).with_name('blade').is_file()
+if os.environ.get('TEMPLATE2_REQUIRED') and not BUILT:
+    raise SystemExit(f'template2 tests need built okkama and blade next to it: {OKKAMA}')
+
+
+@unittest.skipUnless(BUILT, 'needs built okkama and blade (set OKKAMA)')
 class Template2(unittest.TestCase):
     def generate(self, folder, source):
         (folder / 'page.tok').write_text(source)

@@ -21,6 +21,7 @@ fn template2_generator_and_blog_example() {
     let output = Command::new("python3")
         .arg(repo.join("tools/std/test_template2.py"))
         .env("OKKAMA", &okkama)
+        .env("TEMPLATE2_REQUIRED", "1")
         .current_dir(&repo)
         .output()
         .expect("python3");
