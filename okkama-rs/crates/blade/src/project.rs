@@ -500,6 +500,7 @@ pub fn build(project: &Project, force: bool) -> Result<bool, String> {
 /// bytecode first and then only the native packages its program reads (#1406), found in its map.
 fn build_natives_and_bytecode(project: &Project, force: bool, no_native: bool) -> Result<(bool, Vec<PathBuf>), String> {
     check_installed(project)?;
+    generate(project)?;
     if project.app.is_none() {
         let libraries = if no_native { Vec::new() } else { crate::native::build(&project.root)? };
         return Ok((build_bytecode(project, force)?, libraries));
@@ -510,6 +511,26 @@ fn build_natives_and_bytecode(project: &Project, force: bool, no_native: bool) -
     }
     let used = packages_read(project)?;
     Ok((built, crate::native::build_only(&project.root, Some(&used))?))
+}
+
+/// Run the project's generation steps, independently of app selection.
+pub fn generate(project: &Project) -> Result<(), String> {
+    let steps = Manifest::read(&project.root)?.generate;
+    if steps.is_empty() { return Ok(()); }
+    // A shared project location even when a different app is selected next time.
+    let apps = Apps::read(&project.root)?;
+    crate::generate::run(&project.root, &apps.programs[0].stamp_path(), &apps.programs[0].cache_path(), &steps)
+}
+
+/// Generate before checking or running tests of the selected entry modules.
+pub fn verify(project: &Project, tests: bool) -> Result<(), String> {
+    check_installed(project)?;
+    generate(project)?;
+    let mut command = Command::new(okkama());
+    command.current_dir(&project.root).arg(if tests { "run" } else { "check" });
+    if tests { command.arg("-t"); }
+    let status = command.args(&project.entry).status().map_err(|error| error.to_string())?;
+    if status.success() { Ok(()) } else { Err(format!("{} failed ({status})", if tests { "test" } else { "check" })) }
 }
 
 /// The packages the last build of `project` read: the `pkg/NAME/…` files its map lists.

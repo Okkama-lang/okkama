@@ -181,6 +181,13 @@ fn parse_env(text: &str) -> Option<Located> {
     Some(Located { version, binary: binary??, std: std?, imports, build })
 }
 
+/// Resolve std through the same executable that runs the generator.
+pub(crate) fn std_dir(okkama: &Path, root: &Path) -> Result<PathBuf, String> {
+    let output = Command::new(okkama).arg("env").current_dir(root).output().map_err(|error| error.to_string())?;
+    let path = located(okkama, output)?.std.ok_or("generate: toolchain std not found")?;
+    Ok(root.join(path))
+}
+
 /// What the file system says of a file: when all of it is the same, the
 /// contents are taken to be the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

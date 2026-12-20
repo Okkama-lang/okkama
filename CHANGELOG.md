@@ -6,6 +6,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Tools
+
+- Blade runs trusted `[[generate]]` code generators before build, run, test and check, with `blade generate`, content-based per-step stamps, and header-protected outputs beside inputs (#1621).
+
 ## [0.12.1] — 2026-12-19
 
 Replaces 0.12.0. The collection operators of 0.12.0 read like indexing: `xs[+]` sat next to `xs[0]`, `xs[..3]` and
