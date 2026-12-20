@@ -749,15 +749,15 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
-        if let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind
-            && let Some((id, explicit)) = self.variant_receiver(object) {
-                return self.variant_construct(id, explicit, name, args, expected, span);
-            }
         let named = args.iter().filter(|arg| arg.name.is_some()).count();
         if named != 0 && named != args.len() && !matches!(strip_grouping(callee).kind, ast::ExprKind::Get { .. }) {
             self.error(span, "A call cannot mix positional and named arguments");
             return Self::poisoned(span);
         }
+        if let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind
+            && let Some((id, explicit)) = self.variant_receiver(object) {
+                return self.variant_construct(id, explicit, name, args, expected, span);
+            }
         match &strip_grouping(callee).kind {
             // Примитивные приведения важнее одноимённых локальных привязок (§6.6.1).
             ast::ExprKind::Name(name)
@@ -814,7 +814,7 @@ impl Checker<'_, '_> {
                 }
                 // `ns.Object(...)` и `ns.native(...)`: имя пространства, не локальная.
                 if let ast::ExprKind::Name(space) = &strip_grouping(object).kind
-                    && self.local(&space.text).is_none()
+                    && !self.has_local(&space.text)
                         && self.reg.is_namespace(self.module, &space.text)
                     {
                         return self.qualified_call(&space.text, name, args, span, expected);
@@ -839,7 +839,7 @@ impl Checker<'_, '_> {
     ) -> Option<Expr> {
         match &strip_grouping(object).kind {
             ast::ExprKind::Name(role_name)
-                if name.text == "fake" && self.local(&role_name.text).is_none() =>
+                if name.text == "fake" && !self.has_local(&role_name.text) =>
             {
                 let Some(TypeRef::Role(role)) = self.reg.find_type(self.module, &role_name.text)
                 else {
@@ -869,6 +869,11 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
         match self.reg.find_qualified(self.module, space, &name.text) {
             Some(TypeRef::Object(object)) => {
                 return self.construct(object, None, args, span, expected);
@@ -1420,11 +1425,11 @@ impl Checker<'_, '_> {
             .copied()
             .zip(args.iter().cloned())
             .collect();
-        info.methods
+        info.methods_named(name)
             .iter()
-            .enumerate()
-            .filter(|(_, method)| method.name == name)
-            .map(|(index, method)| {
+            .copied()
+            .map(|index| {
+                let method = &info.methods[index];
                 (
                     index,
                     Shape {
@@ -1718,8 +1723,7 @@ impl Checker<'_, '_> {
         let object_name = self.type_name(&Ty::Object(object, type_args.clone()));
         let shapes = self.method_shapes(object, &type_args, &name.text);
         if shapes.is_empty() {
-            if self.reg.objects[object.0].decl.is_some_and(|decl| decl.members.iter().any(|member| matches!(member,
-                ast::ObjectMember::Action(action) if action.keyed.is_some() && action.name.text == name.text))) {
+            if self.reg.keyed_families.contains_key(&(object, name.text.clone())) {
                 let message = format!("Family {}.{} requires a static key: add `=>` before the key", object_name, name.text);
                 let insertion = self.reg.modules[self.module].source.and_then(|source| source.text().get(name.span.end as usize..span.end as usize))
                     .and_then(|tail| tail.find('(')).map(|offset| name.span.end + offset as u32 + 1);
@@ -1772,7 +1776,7 @@ impl Checker<'_, '_> {
                 }
             }
             for (index, (param, _)) in shape.params.iter().enumerate() {
-                let present = if call.named() { call.names().contains(param) } else { index < call.values.len() || call.spread.is_some() };
+                let present = if call.named() { call.names().contains(param) } else { index < call.values.len() };
                 if !present && !shape.has_default(index) && !(shape.variadic && index + 1 == shape.params.len()) {
                     self.error(name.span, format!("Missing required argument \"{param}\""));
                     invalid = true;
@@ -2067,7 +2071,7 @@ impl Checker<'_, '_> {
             };
         }
         if let ast::ExprKind::Name(space) = &strip_grouping(receiver).kind
-            && self.local(&space.text).is_none() {
+            && !self.has_local(&space.text) {
                 if let Some(id) = self.reg.find_qualified_const(self.module, &space.text, &name.text) {
                     return self.const_value(id, span);
                 }
@@ -2197,11 +2201,11 @@ impl Checker<'_, '_> {
         receiver: &ast::Expr,
     ) -> Option<crate::analysis::ty::EnumId> {
         match &strip_grouping(receiver).kind {
-            ast::ExprKind::Name(name) if self.local(&name.text).is_none() => {
+            ast::ExprKind::Name(name) if !self.has_local(&name.text) => {
                 self.enum_named(&name.text)
             }
             ast::ExprKind::Get { object, name } => match &strip_grouping(object).kind {
-                ast::ExprKind::Name(space) if self.local(&space.text).is_none() => {
+                ast::ExprKind::Name(space) if !self.has_local(&space.text) => {
                     match self
                         .reg
                         .find_qualified(self.module, &space.text, &name.text)
@@ -2237,11 +2241,11 @@ impl Checker<'_, '_> {
             .zip(type_args.iter().cloned())
             .collect();
         let candidates: Vec<(usize, ActionTy, bool)> = info
-            .methods
-            .iter()
-            .enumerate()
-            .filter(|(_, method)| method.name == name.text && !method.successor && !method.variadic)
-            .map(|(index, method)| {
+            .methods_named(&name.text)
+            .iter().copied()
+            .filter(|index| !info.methods[*index].successor && !info.methods[*index].variadic)
+            .map(|index| {
+                let method = &info.methods[index];
                 (
                     index,
                     ActionTy {

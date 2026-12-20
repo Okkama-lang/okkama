@@ -15,6 +15,26 @@ fn selector_text(text: &str) -> &str {
     text[..end].trim()
 }
 
+/// Locate the first significant token; comments before the arrow are legal.
+fn keyed_tail(text: &str) -> Option<&str> {
+    let lexed = crate::syntax::lexer::lex(text);
+    let token = lexed.tokens.first()?;
+    (text.get(token.span.start as usize..token.span.end as usize)? == "=>")
+        .then(|| &text[token.span.end as usize..])
+}
+
+fn canonical_selector(text: &str) -> String {
+    use crate::syntax::{lexer, token::{TokenKind, TokenValue}};
+    let text = selector_text(text);
+    lexer::lex(text).tokens.into_iter().filter(|token| token.kind != TokenKind::Eof)
+        .map(|token| match token.value {
+            Some(TokenValue::Int(value)) => value.value().map_or_else(|| value.digits.clone(), |value| value.to_string()),
+            Some(TokenValue::Str(value)) => format!("string:{:?}", value.value),
+            Some(value) => format!("{value:?}"),
+            None => format!("{:?}:{}", token.kind, &text[token.span.start as usize..token.span.end as usize]),
+        }).collect::<Vec<_>>().join(" ")
+}
+
 /// Что дополнять в позиции.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Context {
@@ -640,7 +660,7 @@ impl Inspection {
         let prefix = &text[..(offset as usize).min(text.len())];
         if let Some(open) = prefix.rfind('(') {
             let tail = prefix[open + 1..].trim_start();
-            if let Some(key_text) = tail.strip_prefix("=>")
+            if let Some(key_text) = keyed_tail(tail)
                 && !key_text.contains(',') {
                 let mut start = open;
                 while start > 0 && is_ident(text.as_bytes()[start - 1]) { start -= 1; }
@@ -649,7 +669,7 @@ impl Inspection {
                     let name = &text[start..open];
                     return self.members_for(&receiver).into_iter().filter(|member| member.label == name)
                         .filter_map(|member| {
-                            let detail = member.detail.strip_prefix("(=> ")?;
+                            let detail = member.detail.strip_prefix("async ").unwrap_or(&member.detail).strip_prefix("(=> ")?;
                             let quoted = selector_text(detail).to_string();
                             Some(Completion { label: quoted.clone(), insert: quoted, detail: member.detail,
                                 kind: CompletionKind::EnumMember, documentation: member.documentation, snippet: false })
@@ -852,16 +872,18 @@ impl Inspection {
                     .map(|global| format!("{name}{}", global.detail)),
             );
         }
-        if let Some(written) = text[open + 1..offset].trim_start().strip_prefix("=>") {
-            let key = selector_text(written);
+        if let Some(written) = keyed_tail(&text[open + 1..offset]) {
+            let written_key = selector_text(written);
+            let canonical = |key: &str| canonical_selector(self.selector_aliases.get(key).map_or(key, String::as_str));
+            let key = canonical(written_key);
             let unchanged = map_offset(analyzed, text, (open + 1) as u32)
                 .and_then(|at| analyzed.get(at as usize..))
                 .and_then(|tail| tail.trim_start().strip_prefix("=>"))
-                .is_some_and(|tail| selector_text(tail) == key);
+                .is_some_and(|tail| canonical(selector_text(tail)) == key);
             if unchanged && selected.as_ref().is_some_and(|signature| signature.contains("(=> ")) {
                 candidates.truncate(1);
             } else if !key.is_empty() {
-                candidates.retain(|candidate| candidate.split_once("(=> ").is_some_and(|(_, tail)| selector_text(tail) == key));
+                candidates.retain(|candidate| candidate.split_once("(=> ").is_some_and(|(_, tail)| canonical(selector_text(tail)) == key));
             } else { candidates.truncate(1); }
         } else { candidates.retain(|candidate| !candidate.contains("(=> ")); }
         let mut wanted: Vec<&str> = before.iter().flatten().map(String::as_str).collect();

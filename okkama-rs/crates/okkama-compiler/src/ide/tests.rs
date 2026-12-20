@@ -1775,3 +1775,48 @@ fn erroneous_keyed_signature_uses_canonical_enum_const_and_bool_keys() {
         assert!(label.contains("y is string") && !label.contains("x is int"), "{label}");
     }
 }
+
+#[test]
+fn async_key_variants_and_equivalent_incomplete_selectors() {
+    let text = "module app; const TWO = 1 + 1; object A { A(); async f(=> 1) is int { 1; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, \"x\"); 0; }";
+    let index = inspect(text);
+    let partial = text.replace("=> 2, \"x\"", "=> ");
+    let at = (partial.rfind("=> ").unwrap() + 3) as u32;
+    let keys = index.complete(text, &partial, at);
+    for key in ["1", "2"] { assert!(keys.iter().any(|item| item.label == key), "{keys:?}"); }
+    for key in ["2", "0x2", "TWO"] {
+        for prefix in ["", "/* hi */ "] {
+            let partial = text.replace("=> 2, \"x\"", &format!("{prefix}=> {key}, "));
+            let at = (partial.rfind(", ").unwrap() + 2) as u32;
+            let signature = index.signature(text, &partial, at).expect("equivalent key selects signature");
+            assert!(signature.0.contains("=> 2, y is string"), "{signature:?}");
+            let items = index.complete(text, &partial, at);
+            assert!(items.iter().any(|item| item.label == "y:"), "{key}: {items:?}");
+        }
+    }
+    let commented = text.replace("a.f(=>", "a.f(/* hi */ =>");
+    let checked = inspect(&commented);
+    assert!(checked.signature(&commented, &commented, (commented.rfind("\"x\"").unwrap() + 1) as u32).is_some());
+}
+
+#[test]
+fn inaccessible_enum_key_is_never_offered_as_an_edit() {
+    let library = "module lib; enum E = (a,b); const Ea = E.b; object A { A(); f(=> E.a) is int { 1; } }";
+    let text = "module app; import \"lib\" take A, Ea; main() is int { let a = A(); a.f(=> Ea); }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    assert!(index.diagnostics.iter().any(|error| error.message.contains("has no key")));
+    assert!(index.diagnostics.iter().all(|error| error.fix.as_ref().is_none_or(|fix| fix.text != "E.a")), "{:?}", index.diagnostics);
+    let partial = text.replace("=> Ea", "=> ");
+    let items = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+    assert!(!items.iter().any(|item| item.label == "E.a"), "{items:?}");
+}
+
+#[test]
+fn unused_hidden_keyed_action_uses_public_name() {
+    let index = inspect("module app; object A { A(); hidden f(=> \"secret\") is int { 1; } } main() is int { 0; }");
+    let warning = index.diagnostics.iter().find(|error| error.message.contains("hidden action")).unwrap();
+    assert!(warning.message.contains("`f`"), "{warning:?}");
+    assert!(!warning.message.contains("$key$"));
+}

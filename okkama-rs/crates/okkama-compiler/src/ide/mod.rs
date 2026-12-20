@@ -206,6 +206,7 @@ pub struct KeyAction {
 
 #[derive(Clone, Debug, Default)]
 pub struct Inspection {
+    pub selector_aliases: std::collections::HashMap<String, String>,
     pub key_actions: Vec<KeyAction>,
     pub diagnostics: Vec<Diagnostic>,
     pub symbols: Vec<Symbol>,

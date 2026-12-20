@@ -74,8 +74,7 @@ impl Checker<'_, '_> {
             Ty::Object(id, args) => {
                 let info = &self.reg.objects[id.0];
                 let env: Vec<_> = info.params.iter().copied().zip(args.iter().cloned()).collect();
-                info.methods.iter()
-                    .filter(|m| m.name == decl.name.text)
+                info.methods_named(&decl.name.text).iter().map(|index| &info.methods[*index])
                     .map(|m| (Signature {
                         params: m.params.iter().map(|(n, t)| (Some(n.clone()), t.subst(&env))).collect(),
                         result: Ty::subst_result(m.result.as_ref(), &env),

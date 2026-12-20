@@ -132,7 +132,7 @@ impl Linter<'_, '_> {
                         "unused-hidden",
                         format!(
                             "hidden action `{}` of `{}` is never called",
-                            method.name, object.name
+                            decl.name.text, object.name
                         ),
                         true,
                     );

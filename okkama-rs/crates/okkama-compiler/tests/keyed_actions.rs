@@ -497,3 +497,52 @@ fn selected_variadic_signature_and_nested_errors_remain_precise() {
     assert!(found.iter().all(|e| e.message.matches("; selected ").count() == 1 && e.message.contains("A.g(=> 2")), "{found:?}");
     error_at("object A { A(); f(=> 1) is int { 1; } } main() is int { A().f(=> 1, [1]...); }", "[1]...", "variadic");
 }
+
+#[test]
+fn ordinary_call_forms_reject_mixed_arguments() {
+    for call in ["A(1, y: 2)", "a.f(1, y: 2)", "fun(1, y: 2)"] {
+        let found = errors(&format!("object A {{ A(x, y is int) {{}} f(x, y is int) is int {{ x + y; }} }} main() is int {{ let a = A(1, 2); let fun = (x, y is int) is int {{ x + y; }}; {call}; 0; }}"));
+        assert!(found.iter().any(|error| error.message.contains("mix positional and named")), "{call}: {found:?}");
+    }
+    let lib = SourceFile::new("lib.ok", "module lib; object T { has y is int; T(:y); } native f(x, y is int) is int;").unwrap();
+    let library = syntax::parse(&lib, &ParseOptions::default()).unwrap();
+    for call in ["c.T(1, y: 2)", "c.f(1, y: 2)"] {
+        let file = SourceFile::new("app.ok", format!("module app; import \"lib\" as c; main() is int {{ {call}; 0; }}")).unwrap();
+        let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
+        let found = analysis::analyze(vec![
+            SourceModule { path: "lib".into(), program: &library, imports: vec![], source: Some(&lib) },
+            SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&file) },
+        ]).err().unwrap();
+        assert!(found.iter().any(|error| error.message.contains("mix positional and named")), "{call}: {found:?}");
+    }
+}
+
+#[test]
+fn constant_binding_method_in_nested_closures_lowers_without_capture() {
+    for body in ["k.abs();", "let inner = () is int { k.abs(); }; inner();"] {
+        let text = format!("module app; object A {{ A(); f(=> 1 as k) is int {{ let read = () is int {{ {body} }}; read(); }} }} main() is int {{ A().f(=> 1); }}");
+        let file = SourceFile::new("app.ok", text).unwrap();
+        let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
+        okkama_compiler::lowering::with_passes("none", || okkama_compiler::lowering::lower_program(&program)).unwrap();
+    }
+}
+
+#[test]
+fn keyed_spread_does_not_supply_required_fixed_parameters() {
+    let found = errors("object A { A(); f(=> 1, x is int, v is ...int) is int { x; } } main() is int { A().f(=> 1, [2,3]...); }");
+    assert!(found.iter().any(|error| error.message.contains("Missing required argument \"x\"")), "{found:?}");
+    assert!(errors("object A { A(); f(=> 1, x is int, v is ...int) is int { x; } } main() is int { A().f(=> 1, 2, [3]...); }").is_empty());
+}
+
+#[test]
+fn constant_binding_shadows_the_entire_qualified_enum_path() {
+    let lib = SourceFile::new("lib.ok", "module lib; enum Order = (less, greater);").unwrap();
+    let library = syntax::parse(&lib, &ParseOptions::default()).unwrap();
+    let file = SourceFile::new("app.ok", "module app; import \"lib\" as c; object A { A(); f(=> 1 as c) is int { self.g(=> c.Order.less); } g(=> c.Order.less) is int { 1; } }").unwrap();
+    let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
+    let found = analysis::analyze(vec![
+        SourceModule { path: "lib".into(), program: &library, imports: vec![], source: Some(&lib) },
+        SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&file) },
+    ]).err().unwrap();
+    assert!(found.iter().any(|error| error.message.contains("static action key")), "{found:?}");
+}

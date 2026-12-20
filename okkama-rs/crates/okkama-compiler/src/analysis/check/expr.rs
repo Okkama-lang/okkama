@@ -1963,7 +1963,7 @@ impl Checker<'_, '_> {
                     return Some(None);
                 }
             },
-            ast::ExprKind::Name(name) if self.local(&name.text).is_none() => match self.reg.find_type(self.module, &name.text) {
+            ast::ExprKind::Name(name) if !self.has_local(&name.text) => match self.reg.find_type(self.module, &name.text) {
                 Some(TypeRef::Enum(id)) => id,
                 Some(_) => {
                     let message = format!("{} is a type, and only the cases of an enum spread: [Color...]", name.text);
@@ -1973,7 +1973,7 @@ impl Checker<'_, '_> {
                 None => return None,
             },
             ast::ExprKind::Get { object, name } => match &strip_grouping(object).kind {
-                ast::ExprKind::Name(space) if self.local(&space.text).is_none() => {
+                ast::ExprKind::Name(space) if !self.has_local(&space.text) => {
                     match self.reg.find_qualified(self.module, &space.text, &name.text) {
                         Some(TypeRef::Enum(id)) => id,
                         Some(_) => {

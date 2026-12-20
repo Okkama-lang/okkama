@@ -852,6 +852,14 @@ impl<'r, 'a> Checker<'r, 'a> {
         self.outer.as_ref()?.constants.get(name).cloned()
     }
 
+    /// Probe visibility without allocating a closure capture.
+    pub fn has_local(&self, name: &str) -> bool {
+        self.scopes[self.barrier.unwrap_or(0)..].iter().rev().any(|scope| scope.contains_key(name))
+            || (self.barrier.is_none() && self.outer.as_ref().is_some_and(|outer|
+                outer.visible.contains_key(name) || outer.inherited.contains_key(name)
+                    || outer.constants.contains_key(name)))
+    }
+
     /// Локальная по имени; во внешнем теле анонимного действия — захват.
     pub fn local(&mut self, name: &str) -> Option<LocalId> {
         let visible = self.barrier.unwrap_or(0);

@@ -467,3 +467,67 @@ fn lsp_keyed_review_regressions_preserve_selection_names_and_visibility() {
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn lsp_second_review_async_keys_and_equivalent_partial_selectors() {
+    let dir = scratch("keyed-second-review");
+    let text = "module app;\nconst TWO = 1 + 1;\nobject A { A(); async f(=> 1) is int { 1; } f(=> 2, y is string) is int { 2; } hidden f(=> 3) is int { 3; } }\nmain() is int { let a = A(); a.f(=> 2, \"x\"); 0; }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().any(|(_, _, message)| message.contains("hidden action `f`")));
+    assert!(client.diagnostics(&main).unwrap().iter().all(|(_, _, message)| !message.contains("$key$")));
+    let mut version = 1;
+    for key in ["", "2, ", "0x2, ", "TWO, "] {
+        version += 1;
+        let partial = text.replace("=> 2, \"x\"", &format!("=> {key}"));
+        client.change(&main, version, &partial);
+        let line = partial.lines().nth(3).unwrap();
+        let at = (line.find("=> ").unwrap() + 3 + key.len()) as u32;
+        let items = client.at("textDocument/completion", &main, 3, at);
+        let items = items.as_array().unwrap();
+        if key.is_empty() {
+            for key in ["1", "2"] { assert!(items.iter().any(|item| item["label"] == key), "{items:?}"); }
+        } else {
+            assert!(items.iter().any(|item| item["label"] == "y:"), "{key}: {items:?}");
+            let signature = client.at("textDocument/signatureHelp", &main, 3, at);
+            assert!(signature["signatures"][0]["label"].as_str().unwrap().contains("=> 2, y is string"), "{signature}");
+        }
+        version += 1;
+        client.change(&main, version, text);
+        client.settle(&main);
+    }
+    let commented = text.replace("a.f(=>", "a.f(/* hi */ =>");
+    version += 1;
+    client.change(&main, version, &commented);
+    client.settle(&main);
+    let at = (commented.lines().nth(3).unwrap().find("\"x\"").unwrap() + 1) as u32;
+    assert!(!client.at("textDocument/signatureHelp", &main, 3, at).is_null());
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_inaccessible_enum_is_absent_from_key_fixes_and_completion() {
+    let dir = scratch("keyed-inaccessible-enum");
+    let library = "module lib; enum E = (a,b); const Ea = E.b; object A { A(); f(=> E.a) is int { 1; } }";
+    let lib = write(&dir, "lib.ok", library);
+    let text = "module app;\nimport \"lib\" take A, Ea;\nmain() is int { let a = A(); a.f(=> Ea); }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&lib, library);
+    client.open(&main, text);
+    client.settle(&main);
+    let at = text.lines().nth(2).unwrap().find("Ea").unwrap() as u32;
+    let range = json!({"start": {"line": 2, "character": at}, "end": {"line": 2, "character": at + 2}});
+    let actions = client.request("textDocument/codeAction", json!({"textDocument": {"uri": main}, "range": range, "context": {"diagnostics": []}}));
+    assert!(!actions.to_string().contains("E.a"), "{actions}");
+    let partial = text.replace("=> Ea", "=> ");
+    client.change(&main, 2, &partial);
+    let at = (partial.lines().nth(2).unwrap().find("=> ").unwrap() + 3) as u32;
+    let items = client.at("textDocument/completion", &main, 2, at);
+    assert!(!items.as_array().unwrap().iter().any(|item| item["label"] == "E.a"), "{items}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}

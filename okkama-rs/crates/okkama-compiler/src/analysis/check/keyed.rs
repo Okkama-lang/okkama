@@ -14,7 +14,13 @@ impl Key {
         self.source_in(reg, reg.current_module())
     }
     pub(crate) fn source_in(&self, reg: &Registry<'_>, module: usize) -> String {
-        match self {
+        self.accessible_source_in(reg, module).unwrap_or_else(|| match self {
+            Self::Enum(id, case) => format!("{}.{}", reg.enums[id.0].name, reg.enums[id.0].cases[*case]),
+            _ => unreachable!("scalar keys always have source"),
+        })
+    }
+    pub(crate) fn accessible_source_in(&self, reg: &Registry<'_>, module: usize) -> Option<String> {
+        Some(match self {
             Self::Scalar(Constant::Str(v)) => quoted(v, '"'),
             Self::Scalar(Constant::Char(v)) => quoted(&v.to_string(), '\''),
             Self::Scalar(Constant::Int(v)) => v.clone(),
@@ -23,15 +29,15 @@ impl Key {
                 let info = &reg.enums[id.0];
                 let scope = &reg.modules[module];
                 if let Some(name) = scope.scope.types.iter().filter(|(_, ty)| **ty == TypeRef::Enum(*id)).map(|(name, _)| name).min() {
-                    return format!("{name}.{}", info.cases[*case]);
+                    return Some(format!("{name}.{}", info.cases[*case]));
                 }
                 if let Some(alias) = scope.namespaces.iter().filter(|(_, namespace)| namespace.modules.contains(&info.module)
                     && namespace.only.as_ref().is_none_or(|only| only.contains(&info.name))
                     && !reg.modules[info.module].hidden.contains(&info.name)).map(|(alias, _)| alias).min() {
-                    return format!("{alias}.{}.{}", info.name, info.cases[*case]);
+                    return Some(format!("{alias}.{}.{}", info.name, info.cases[*case]));
                 }
                 if let Some(name) = scope.scope.consts.iter().filter(|(_, index)| matches!(reg.const_state.get(**index), Some(ConstState::Done(Some(ConstResult { value: ConstValue::Enum(found, variant), .. }))) if found == id && variant == case)).map(|(name, _)| name).min() {
-                    return name.clone();
+                    return Some(name.clone());
                 }
                 let mut const_names = Vec::new();
                 for (alias, namespace) in &scope.namespaces {
@@ -45,10 +51,10 @@ impl Key {
                         }
                     }
                 }
-                const_names.into_iter().min().unwrap_or_else(|| format!("{}.{}", info.name, info.cases[*case]))
+                return const_names.into_iter().min();
             },
             _ => unreachable!("validated key"),
-        }
+        })
     }
 }
 /// Source edits must use Okkama escapes, including NUL (Rust's `\0` is not one).
@@ -178,8 +184,8 @@ impl Checker<'_, '_> {
         }
         let root = root_name(key);
         if let Some(key_name) = root
-            && self.constant_binding(&key_name.text).is_none()
-            && (self.local(&key_name.text).is_some() || ((matches!(self.kind, Kind::Method | Kind::Successor | Kind::Destroy | Kind::CapField) || (self.kind == Kind::Closure && self.self_ty.is_some())) && self.own_field(&key_name.text).is_some())) {
+            && !(matches!(key.kind, ast::ExprKind::Name(_)) && self.constant_binding(&key_name.text).is_some())
+            && (self.has_local(&key_name.text) || ((matches!(self.kind, Kind::Method | Kind::Successor | Kind::Destroy | Kind::CapField) || (self.kind == Kind::Closure && self.self_ty.is_some())) && self.own_field(&key_name.text).is_some())) {
             self.error(key.span, "A static action key requires a literal, qualified enum variant or const reference");
             return Self::poisoned(span);
         }
@@ -216,7 +222,7 @@ impl Checker<'_, '_> {
             for error in &mut self.reg.errors[before..] { if !error.message.contains("; selected ") { error.message.push_str(&format!("; selected {signature}")); } }
             return result;
         }
-        let mut available: Vec<_> = family.variants.iter().filter(|(_, (index, _))| !self.reg.objects[object.0].methods[*index].hidden || (on_self && self.object == Some(object))).map(|(key, _)| key.source(self.reg)).collect(); available.sort();
+        let mut available: Vec<_> = family.variants.iter().filter(|(_, (index, _))| !self.reg.objects[object.0].methods[*index].hidden || (on_self && self.object == Some(object))).filter_map(|(key, _)| key.accessible_source_in(self.reg, self.module)).collect(); available.sort();
         let source = value.source(self.reg);
         if let Some(decl) = self.reg.objects[object.0].decl {
             let at = decl.span.end.saturating_sub(1);

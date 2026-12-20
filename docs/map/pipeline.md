@@ -28,10 +28,15 @@ parameter spans in the AST. Registry collection gives each variant a separate
 internal method name; `analysis/check/keyed.rs` evaluates literal/const keys,
 checks canonical typed duplicates and family result consistency, and indexes values per
 object/name to select one method before ordinary argument binding.
-The key binding is a constant initializer in THIR, omitted when unused. Lowering
+Object methods have a cached name index; ordinary overload identities use a hash of
+parameter types and the variadic flag, preserving declaration order and IR suffixes (#1631).
+Local visibility probes never allocate closure captures. The key binding is a constant
+initializer in THIR, omitted when unused. Lowering
 uses the existing direct method call and adds no ABI parameter or instruction.
 IDE indexing retains the chosen variant's signature and source definition;
-unknown keys supply typo fixes and editable source variant stubs. Documentation
+unknown keys supply typo fixes and editable source variant stubs. Source edits and key
+completion use only accessible enum spellings; incomplete signature help canonicalizes
+literals and visible constants, including comments before the selector. Documentation
 extracts every key and its parameter signature from each flat source declaration.
 
 Static equality (#1349/#1350) belongs to `analysis/check/comparable.rs`: registry-cached
