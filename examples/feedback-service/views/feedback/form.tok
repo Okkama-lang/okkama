@@ -1,0 +1,14 @@
+% import "feedback" take Feedback;
+% params (feedback is Feedback::Form);
+% layout "main", title: "Обратная связь";
+<h1>Напиши нам</h1>
+<form method="post" action="/feedback">
+%= include "feedback/field", label: "Имя", name: "name", value: feedback::name, error: feedback::name_error
+%= include "feedback/field", label: "Фамилия", name: "surname", value: feedback::surname, error: ""
+%= include "feedback/field", label: "Email", name: "email", value: feedback::email, error: feedback::email_error
+  <label>Текст <textarea name="message"><%= feedback::message %></textarea></label>
+% if feedback::message_error != "" {
+  <p class="error"><%= feedback::message_error %></p>
+% }
+  <button>Отправить</button>
+</form>

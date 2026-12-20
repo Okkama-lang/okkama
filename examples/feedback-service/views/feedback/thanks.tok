@@ -1,0 +1,3 @@
+% params (name is string);
+% layout "main", title: "Спасибо";
+<h1>Спасибо, <%= name %>! Ты красава.</h1>
