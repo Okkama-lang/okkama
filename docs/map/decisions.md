@@ -4973,3 +4973,12 @@ run: packages ship generated files.
 
 `template2` sources use `.tok`, not Mojolicious's `.ep`, so both can live on one machine and in one editor.
 
+## template2 generates ordinary objects; escaping is chosen by overload (#1622, 2026-12-20)
+
+A template becomes an object with `write(destination)` and `html()`; parameters are fields. The generator knows the
+HTML place of every `<%= %>` and emits `text`/`attribute`/`url`/`rcdata`; the compiler picks the overload by static
+type, so a type with no overload is a compile error and `Html`/templates go into text only. Places with no correct
+encoding (script, style, event and style attributes, comments, unquoted attributes, names) are generation errors.
+URL attributes are assembled and checked once. Branches must leave the HTML state unchanged. Blocks and layouts are
+rendered into buffers and passed as `content is Html`; no raw-output tag exists, only `Html.trusted`.
+

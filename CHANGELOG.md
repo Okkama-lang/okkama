@@ -8,8 +8,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
-- Typed `.tok` templates in `std/template2`: Blade generation, context-aware escaping, layouts, wrappers, partials and source maps (#1622).
-
+- `std/template2`: typed HTML templates in `.tok` files (Mojolicious-style `%` lines and `<%= %>` tags with Okkama code), turned by a Blade `[[generate]]` step into ordinary Okkama objects, so the compiler checks every expression. Values are escaped for where they land and by type; `% layout`, wrappers (`<%= Panel(…) begin %> … <% end %>`), partials and `% import` (#1622).
 - `std/template`: quoted URL attributes (`href`, `src`, `action`, …) accept http, https, mailto and relative references and refuse other schemes, including concealed ones; `title` and `textarea` take escaped text; common form attributes accept values. Names are also found in enclosing contexts. `HtmlTemplate` takes `TemplatePartials` for layouts (#1623).
 
 ### Tools

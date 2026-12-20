@@ -1,5 +1,14 @@
 # State (update at the end of every task)
 
+## #1622 — std template2: typed `.tok` templates (2026-12-20)
+
+`std:template2/generate` (Okkama) turns `.tok` into an object that does `HtmlRendering`; runtime `template2/html`
+(`Html`, `Html.trusted`, `HtmlOut` overloads by place and type). HTML state machine shared with `template` in
+`template/html_state`. `% template`, `% layout`, `begin … end` wrappers, `% import`; generated names use the
+reserved `template2_` prefix; a source map closes each module. Example `examples/blog-template2` (Blade project),
+checked in CI by blade's `template2_example` test (runs tools/std/test_template2.py). Render ~7 µs per blog page.
+Editor support #1624 on branch feat/1624-tok-editor (review fixes in progress).
+
 ## #1621 — Blade build hooks `[[generate]]` (2026-12-20)
 
 `[[generate]] inputs = [globs] generator = "std:MODULE" | "path.ok"`; outputs beside inputs (`.ok`), header
