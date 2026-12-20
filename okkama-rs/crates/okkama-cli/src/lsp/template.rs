@@ -432,6 +432,8 @@ pub struct RenderCall {
     pub name: String,
     pub span: Span,
     pub arguments: Vec<String>,
+    pub values: Vec<Span>,
+    pub receiver: Span,
 }
 
 /// Lexing avoids treating comments and quoted examples as calls.
@@ -440,20 +442,25 @@ pub fn render_calls(text: &str) -> Vec<RenderCall> {
     let tokens = lexer::lex(text).tokens;
     let word = |i: usize| &text[tokens[i].span.start as usize..tokens[i].span.end as usize];
     let mut calls = Vec::new();
-    for i in 0..tokens.len().saturating_sub(7) {
-        if word(i) != "Template2" || word(i+1) != "(" || word(i+2) != ")" || word(i+3) != "." || word(i+4) != "render" || word(i+5) != "(" { continue; }
-        let Some(TokenValue::Str(name)) = &tokens[i+6].value else { continue; };
+    for i in 2..tokens.len().saturating_sub(4) {
+        if word(i-1) != "." || word(i) != "render" || word(i+1) != "(" || word(i+2) != "=>" { continue; }
+        let Some(TokenValue::Str(name)) = &tokens[i+3].value else { continue; };
         let mut arguments = Vec::new();
+        let mut values = Vec::new();
         let mut depth = 0usize;
-        let mut start = i+7;
-        for j in i+7..tokens.len() {
+        let mut start = i+4;
+        for j in i+4..tokens.len() {
             let current = word(j);
             if depth == 0 && (current == "," || current == ")") {
                 if start < j {
                     let first = word(start);
+                    let value = if first == ":" && start+1 < j { start+1 }
+                        else if start+1 < j && word(start+1) == ":" { start+2 }
+                        else { start };
                     arguments.push(if first == ":" && start+1 < j { word(start+1).into() }
                         else if start+1 < j && word(start+1) == ":" { first.into() }
                         else { format!("#{}", arguments.len()) });
+                    values.push(Span::new(tokens[value].span.start, if value < j { tokens[j-1].span.end } else { tokens[value].span.start }));
                 }
                 start = j+1;
                 if current == ")" { break; }
@@ -461,29 +468,30 @@ pub fn render_calls(text: &str) -> Vec<RenderCall> {
             if matches!(current, "(" | "[" | "{") { depth += 1; }
             if matches!(current, ")" | "]" | "}") { depth = depth.saturating_sub(1); }
         }
-        calls.push(RenderCall { name: name.value.clone(), span: tokens[i+6].span, arguments });
+        calls.push(RenderCall { name: name.value.clone(), span: tokens[i+3].span, arguments, values, receiver: if word(i-2) == ")" && i >= 4 { tokens[i-4].span } else { tokens[i-2].span } });
     }
     calls
 }
 
-pub fn parameter_names(source: &str) -> Vec<(String, bool)> {
-    let Some(header) = source.lines().find_map(|line| line.trim().strip_prefix("% params ")) else { return Vec::new() };
-    let header = header.trim().trim_start_matches('(').trim_end_matches(';').trim_end_matches(')');
-    let tokens = okkama_compiler::syntax::lexer::lex(header).tokens;
-    let mut result = Vec::new();
-    let mut start = 0;
-    let mut depth = 0usize;
-    for token in tokens {
-        let text = &header[token.span.start as usize..token.span.end as usize];
-        if depth == 0 && (text == "," || text.is_empty()) {
-            let group = header[start..token.span.start as usize].trim();
-            if let Some(name) = group.split_whitespace().next() { result.push((name.into(), group.contains('='))); }
-            start = token.span.end as usize;
-        }
-        if matches!(text, "(" | "[" | "{" | "<") { depth += 1; }
-        if matches!(text, ")" | "]" | "}" | ">") { depth = depth.saturating_sub(1); }
+/// Resolve a new template using Blade's configured root, refusing traversal and symlinks.
+pub fn new_template(path: &Path, key: &str) -> Result<PathBuf, String> {
+    if key.is_empty() || key.split('/').any(|s| s.is_empty() || s == "." || s == ".." || !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')) {
+        return Err("invalid template key".into());
     }
-    result
+    let root = blade::manifest::package_root(path).ok_or("no Blade project")?;
+    let manifest = blade::manifest::Manifest::read(&root)?;
+    let step = manifest.generate.iter().find(|s| s.generator == "std:template2/generate").ok_or("no template2 generator")?;
+    let target = root.join(blade::generate::template_root(step)).join(format!("{key}.tok"));
+    let relative = target.strip_prefix(&root).map_err(|e| e.to_string())?;
+    let mut current = root.clone();
+    for component in relative.components() {
+        if !matches!(component, std::path::Component::Normal(_)) { return Err("template path escapes project".into()); }
+        current.push(component);
+        if let Ok(meta) = std::fs::symlink_metadata(&current)
+            && meta.file_type().is_symlink() { return Err("template path crosses a symlink".into()); }
+    }
+    if target.exists() { return Err("template already exists".into()); }
+    Ok(target)
 }
 
 #[cfg(test)]
@@ -493,7 +501,7 @@ mod tests {
     #[test]
     fn literal_render_calls_ignore_comments_and_keep_nested_arguments() {
         let text = r#"// Template2().render("ignored")
-let page = Template2().render("admin/users", users: [User(name: "x")], :title);
+let page = Template2().render(=> "admin/users", users: [User(name: "x")], :title);
 let quoted = "Template2().render(\"ignored\")";"#;
         let calls = render_calls(text);
         assert_eq!(calls.len(), 1);
@@ -503,10 +511,29 @@ let quoted = "Template2().render(\"ignored\")";"#;
     }
 
     #[test]
-    fn params_support_grouped_names_and_defaults() {
-        assert_eq!(parameter_names("% params (a, b is string, count is int = 1);"),
-            vec![("a".into(), false), ("b".into(), false), ("count".into(), true)]);
-        assert!(parameter_names("<p>no parameters</p>").is_empty());
+    fn incomplete_receivers_do_not_panic() {
+        for source in [".render(=> \"x\")", "render(=> \"x\")", "t.render(=>", "t.render(=>)", "t.render(=> \"x\", name:)", ".render(=>"] {
+            let _ = render_calls(source);
+        }
+    }
+
+    #[test]
+    fn new_keys_stay_inside_configured_root_and_never_replace_sources() {
+        let dir = std::env::temp_dir().join(format!("okkama-lsp-template-paths-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("views")).unwrap();
+        std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
+        let path = dir.join("main.ok");
+        for key in ["../escape", "/absolute", "a/../../escape", "a//b", "a\\b", "a:", "a/."] {
+            assert!(new_template(&path, key).is_err(), "{key}");
+        }
+        assert_eq!(new_template(&path, "auth/login").unwrap(), dir.join("views/auth/login.tok"));
+        std::fs::write(dir.join("views/existing.tok"), "keep").unwrap();
+        assert!(new_template(&path, "existing").is_err());
+        #[cfg(unix)] {
+            std::os::unix::fs::symlink(&dir, dir.join("views/link")).unwrap();
+            assert!(new_template(&path, "link/escape").is_err());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn position(line: u32, character: u32) -> ide::Position {

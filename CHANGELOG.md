@@ -15,19 +15,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   direct method before ordinary argument checking, without a hidden key argument.
   Formatting, documentation and editor tools show flat signatures (#1629).
 
-### Added
-
-- Template2 renders named templates with typed parameters through an explicit
-  `import "template2" take Template2;`. Templates declare `% params`, resolve
-  layouts and includes by name, and return `HtmlRendering` (#1629).
-
-
 ### Standard library
 
-- `template2` follows Mojo::Template syntax: raw `<%== … %>` in text, line expressions, `%%`, `=%>` trimming, backslash continuation and `begin`/`end` captures; layouts receive typed `content` (#1626).
-
-- `std/template2`: typed HTML templates in `.tok` files (Mojolicious-style `%` lines and `<%= %>` tags with Okkama code), turned by a Blade `[[generate]]` step into ordinary Okkama objects, so the compiler checks every expression. Values are escaped for where they land and by type; `% layout`, wrappers (`<%= Panel(…) begin %> … <% end %>`), partials and `% import` (#1622).
-- `std/web/reply`: `HtmlReply` takes a template2 page (`HtmlReply(Template2().render("feedback/form", …))`) or `Html` as well as a string, with status and headers (#1627).
+- `template2` compiles each `.tok` to one flat keyed action, called as
+  `Template2().render(=> "posts", :posts)` through `import "template2" take Template2;`.
+  `% params` retains types, imports and defaults; unknown keys and invalid arguments
+  are compile errors. Mojo-style escaping, URL checks, named includes/layouts,
+  captures, streaming `write`, `.html()` and source maps remain available.
+  Blade owns generation and regeneration; editor completion, signatures,
+  definitions, typo fixes and “Add key” work with source templates (#1622, #1626, #1629).
+- `std/web/reply`: `HtmlReply` takes a template2 page (`HtmlReply(Template2().render(=> "feedback/form", …))`) or `Html` as well as a string, with status and headers (#1627).
 - `std/template`: quoted URL attributes (`href`, `src`, `action`, …) accept http, https, mailto and relative references and refuse other schemes, including concealed ones; `title` and `textarea` take escaped text; common form attributes accept values. Names are also found in enclosing contexts. `HtmlTemplate` takes `TemplatePartials` for layouts (#1623).
 
 ### Tools

@@ -10,9 +10,6 @@ import "template/html_state" take TemplateUrl;
 import "strings/buffer" take TextBuffer;
 import "template/html_state" as shared_error;
 
-// A template name absent from the selected render shape.
-enum UnknownTemplate is Error = (named(name is string));
-
 // Markup from a generated template or an explicitly trusted source.
 enum Html = (trusted(text is string));
 
@@ -290,8 +287,4 @@ test "HtmlOut raw overloads preserve trusted text and scalar spelling" {
     out.raw(Html.trusted("<i>ok</i>"));
     out.raw(Sample());
     test.is(buffer.string(), "<&421.51/2true<<i>ok</i><b>partial</b>");
-}
-
-test "UnknownTemplate preserves the requested name" {
-    test.is(UnknownTemplate.named("missing").text(), "UnknownTemplate.named(\"missing\")");
 }

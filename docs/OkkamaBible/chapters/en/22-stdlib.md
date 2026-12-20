@@ -838,17 +838,18 @@ resolve by name during generation; unknown names and invalid parameters are erro
 ```okkama,ignore
 import "template2" take Template2;
 
-let page = Template2().render("posts", :posts);
+let page = Template2().render(=> "posts", :posts);
 page.write(destination);
-// In a web handler: HtmlReply(Template2().render("posts", :posts))
+// In a web handler: HtmlReply(Template2().render(=> "posts", :posts))
 ```
 
 The explicit project import is `"template2"`; standard modules such as
 `"template2/html"` remain available. `render` returns `HtmlRendering`, which
-provides `write(destination)` and `html()`. Parameter names and types select an
-overload; defaults may be omitted. Pages with the same parameter shape share
-an overload. An unknown name throws `template2/html.UnknownTemplate`; generation
-refuses ambiguous overload shapes and identifies both templates.
+provides `write(destination)` and `html()`. Each template becomes one flat keyed
+action: the literal key selects its signature before ordinary parameter checking.
+Different templates may have identical parameter types or different parameter
+names. Defaults retain their source-module scope and may be omitted. Unknown
+keys are compile errors; no template path is looked up at runtime.
 
 The syntax follows Mojo::Template: `<% code %>` and `% code` execute Okkama;
 `<%= expression %>` and `%= expression` insert escaped values; `<%== expression %>`
@@ -868,6 +869,10 @@ and loops must preserve HTML context. Unsupported insertion types are compile er
 
 Generation performs no runtime template parsing. Build artifacts live under
 `target/generated/`; ignore `target/` in version control. The language server
-maps template diagnostics to `.tok`, offers template names in literal render
-calls, checks names and parameters, and opens the template on definition.
+maps template diagnostics to `.tok`, completes keys in `render(=> "…")`, shows
+the selected signature and opens the `.tok` on definition. A near typo offers a
+spelling fix. “Add key” creates a new `.tok` in the configured template root and
+regenerates normally; it never edits `target/generated`, overwrites an existing
+file or escapes the template root. A `% params` declaration uses named arguments
+only when their types are known; otherwise complete the declaration yourself.
 See `examples/blog-template2` for a complete project.

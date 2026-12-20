@@ -520,7 +520,7 @@ fn template_registry_is_owned_recorded_regenerated_and_cleaned() {
     p.write("views/admin/users.tok", "<p>users</p>");
     p.ok(&["generate"]);
     let registry = p.read("target/generated/template2.ok");
-    assert!(registry.contains("case \"admin/users\""), "{registry}");
+    assert!(registry.contains("render(=> \"admin/users\""), "{registry}");
     let record = p.read("target/blade-generate.json");
     assert!(record.contains("target/generated/template2.ok"));
     std::fs::remove_file(p.0.join("target/generated/template2.ok")).unwrap();

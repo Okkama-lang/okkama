@@ -298,7 +298,8 @@ fn lsp_keeps_other_directories_modules_versions_programs_and_unlisted_files_apar
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// #1399: a client that can register file watchers is asked to report changed `.ok` files and `blade.toml`;
+/// #1399: a client that can register file watchers is asked to report changed `.ok` files, `.tok`
+/// templates (#1629) and `blade.toml`;
 /// one that cannot is not asked.
 #[test]
 fn lsp_asks_a_client_that_can_watch_files_to_report_module_files() {
@@ -308,7 +309,7 @@ fn lsp_asks_a_client_that_can_watch_files_to_report_module_files() {
     assert_eq!(registrations.len(), 1, "{:?}", client.asked);
     let registration = &registrations[0]["params"]["registrations"][0];
     assert_eq!(registration["method"], json!("workspace/didChangeWatchedFiles"));
-    assert_eq!(registration["registerOptions"]["watchers"], json!([{"globPattern": "**/*.ok"}, {"globPattern": "**/blade.toml"}]));
+    assert_eq!(registration["registerOptions"]["watchers"], json!([{"globPattern": "**/*.ok"}, {"globPattern": "**/*.tok"}, {"globPattern": "**/blade.toml"}]));
     let mut plain = Lsp::new();
     plain.request("shutdown", Value::Null);
     assert!(plain.asked.is_empty(), "{:?}", plain.asked);

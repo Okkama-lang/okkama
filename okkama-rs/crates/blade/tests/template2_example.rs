@@ -34,3 +34,24 @@ fn template2_generator_and_blog_example() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+// Network servers run in Linux CI/Docker, never implicitly on the owner's macOS host.
+#[cfg(target_os = "linux")]
+#[test]
+fn feedback_service_form_validation_database_redirect_and_assets() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").canonicalize().unwrap();
+    let binaries = bin_dir();
+    let output = Command::new("python3")
+        .arg(repo.join("examples/feedback-service/check.py"))
+        .env("OKKAMA", binaries.join("okkama"))
+        .env("BLADE", binaries.join("blade"))
+        .current_dir(&repo)
+        .output()
+        .expect("python3");
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

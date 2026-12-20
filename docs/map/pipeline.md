@@ -67,6 +67,11 @@ Template editor support (#1624) lives in CLI `lsp/template.rs`: the server compi
 The generated text overlays `target/generated/` with project-relative `.ok` paths (#1628) for normal import resolution; scalar source-map
 spans translate diagnostics and editor queries to `.tok` positions in the negotiated encoding. Generated
 modules with an ownership header and v1 map redirect definition targets to the template.
+Template2 registries contain one flat keyed `render` action per source template,
+in sorted key order; ordinary argument checking owns errors for the selected key.
+The editor offers key completion, signature help and typo fixes from that family.
+“Add key” creates a new `.tok` under Blade's configured root, refuses existing
+files and path escapes, then runs normal Blade generation and refreshes overlays.
 
 
 Documentation checks (#514) consume that same public model. `doc::examples`

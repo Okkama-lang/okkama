@@ -9,20 +9,9 @@ object Feedback {
 
     Feedback(:name, :surname, :email, :message);
 
-    hidden name_error() is string {
-        if name.trim() == "" { "Как тебя зовут?"; } else { ""; }
-    }
-
-    hidden email_error() is string {
-        if !email.contains("@") { "Нужен настоящий email"; } else { ""; }
-    }
-
-    hidden message_error() is string {
-        if message.trim().length() < 10 { "Напиши хотя бы пару слов"; } else { ""; }
-    }
-
     valid() is bool {
-        self.name_error() == "" && self.email_error() == "" && self.message_error() == "";
+        let form = self::Form;
+        form::name_error == "" && form::email_error == "" && form::message_error == "";
     }
 
     // Stores the feedback and returns its number.
@@ -40,8 +29,8 @@ object Feedback {
         surname is string { surname; }
         email is string { email; }
         message is string { message; }
-        name_error is string { self.name_error(); }
-        email_error is string { self.email_error(); }
-        message_error is string { self.message_error(); }
+        name_error is string { if name.trim() == "" { "Как тебя зовут?"; } else { ""; } }
+        email_error is string { if !email.contains("@") { "Нужен настоящий email"; } else { ""; } }
+        message_error is string { if message.trim().length() < 10 { "Напиши хотя бы пару слов"; } else { ""; } }
     }
 }

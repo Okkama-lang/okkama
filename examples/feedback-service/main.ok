@@ -23,7 +23,7 @@ object Site {
     // GET /feedback: an empty form.
     async form(request is WebRequest) is Responding {
         let empty = Feedback(name: "", surname: "", email: "", message: "");
-        HtmlReply(Template2().render("feedback/form", feedback: empty::Form));
+        HtmlReply(Template2().render(=> "feedback/form", feedback: empty::Form));
     }
 
     // POST /feedback: check, save, send to the thank-you page.
@@ -38,7 +38,7 @@ object Site {
         if !feedback.valid() {
             // The same form: what was typed stays, errors under the fields.
             return HtmlReply(
-                page: Template2().render("feedback/form", feedback: feedback::Form),
+                page: Template2().render(=> "feedback/form", feedback: feedback::Form),
                 status: Status.unprocessable_content
             );
         }
@@ -53,7 +53,7 @@ object Site {
         ).maybe();
         match found {
             case Maybe.some(row) {
-                HtmlReply(Template2().render("feedback/thanks", name: row.text("name")));
+                HtmlReply(Template2().render(=> "feedback/thanks", name: row.text("name")));
             }
             else {
                 TextReply(text: "Нет такого отзыва", status: Status.not_found);

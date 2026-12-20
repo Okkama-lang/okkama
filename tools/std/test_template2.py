@@ -83,7 +83,7 @@ class Template2(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 (folder / 'main.ok').write_text('module main;\nimport "template2" take Template2;\n'
                     'import "template2/html" take Html;\nimport "io/stdout" take Stdout;\n'
-                    f'main() is int {{ Template2().render("page", value: {value}).write(Stdout()); 0; }}\n')
+                    f'main() is int {{ Template2().render(=> "page", value: {value}).write(Stdout()); 0; }}\n')
                 run = command(OKKAMA, 'run', folder / 'main.ok')
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual(run.stdout, expected)
@@ -110,24 +110,24 @@ class Template2(unittest.TestCase):
         cases = [
             ('% import "strings/buffer" take TextBuffer;\n% params ();\n'
              '% let destination = TextBuffer();\n% let out = "middle";\nbefore<%= out %>after',
-             'Template2().render("page")', 'beforemiddleafter'),
+             'Template2().render(=> "page")', 'beforemiddleafter'),
             ('% params (out, destination is string);\n<%= out %><%= destination %>',
-             'Template2().render("page", out: "a", destination: "b")', 'ab'),
+             'Template2().render(=> "page", out: "a", destination: "b")', 'ab'),
             ('% params (a is bool = 1 < 2, b is string = "ok");\n<%= a %><%= b %>',
-             'Template2().render("page")', 'trueok'),
+             'Template2().render(=> "page")', 'trueok'),
             ('% params (a is bool = 2 > 1, b is string = "ok");\n<%= a %><%= b %>',
-             'Template2().render("page")', 'trueok'),
+             'Template2().render(=> "page")', 'trueok'),
             ('% params (a is string = ```a,b%>"```, b is string = "ok" /* , { %> */);\n'
              '% let s = "x"; /* { */\n% let c = \'{\';\n<%= a %><%= b %><%= s %>',
-             'Template2().render("page")', 'a,b%&gt;"okx'),
+             'Template2().render(=> "page")', 'a,b%&gt;"okx'),
             ('% params ();\n<%= ```%>``` %><%= ```"``` %><%= "ok" /* %> { , */ %>',
-             'Template2().render("page")', '%&gt;"ok'),
-            ('% params (a is string);\n<%= a %>', 'Template2().render("page", a: "ok")', 'ok'),
+             'Template2().render(=> "page")', '%&gt;"ok'),
+            ('% params (a is string);\n<%= a %>', 'Template2().render(=> "page", a: "ok")', 'ok'),
             ('% params ();\n<a href="<%= "https://x" %>">x</a>',
-             'Template2().render("page")', '<a href="https://x">x</a>'),
+             'Template2().render(=> "page")', '<a href="https://x">x</a>'),
             ('% params ();\n% if true {\n    % if true {\nyes\n% }\n% }',
-             'Template2().render("page")', 'yes\n'),
-            ('% params ();\n<%= ```a\n  b\n c``` %>', 'Template2().render("page")', 'a\n  b\n c'),
+             'Template2().render(=> "page")', 'yes\n'),
+            ('% params ();\n<%= ```a\n  b\n c``` %>', 'Template2().render(=> "page")', 'a\n  b\n c'),
         ]
         for source, call, expected in cases:
             with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
@@ -227,7 +227,7 @@ class Template2(unittest.TestCase):
             result = self.generate(folder, '% params ();\n<a href="java<%= "script" %>:x">x</a>')
             self.assertEqual(result.returncode, 0, result.stderr)
             (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
-                'main() is int { Template2().render("page").html(); 0; }')
+                'main() is int { Template2().render(=> "page").html(); 0; }')
             result = command(OKKAMA, 'run', folder / 'main.ok')
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('unsafe_url', result.stderr)
@@ -245,10 +245,109 @@ class Template2(unittest.TestCase):
                 '\n%= include "panel" begin\nd\n% end')
             self.assertEqual(result.returncode, 0, result.stderr)
             (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "io/stdout" take Stdout; '
-                'main() is int { Template2().render("page").write(Stdout()); 0; }')
+                'main() is int { Template2().render(=> "page").write(Stdout()); 0; }')
             result = command(OKKAMA, 'run', folder / 'main.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout, '<section>a<section>b</section></section><section>c</section>\n<section>d\n</section>')
+
+    def test_keyed_four_real_templates_and_reply(self):
+        import shutil
+        fixture = ROOT / 'okkama-rs/crates/blade/tests/fixtures/template2-keyed'
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / 'project'
+            shutil.copytree(fixture, folder)
+            blade = Path(OKKAMA).with_name('blade')
+            result = command(blade, 'generate', cwd=folder)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            registry = (folder / 'target/generated/template2.ok').read_text()
+            self.assertEqual(registry.count('render(=> '), 4)
+            self.assertNotIn('match ', registry)
+            self.assertNotIn('UnknownTemplate', registry)
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.encode(), (fixture / 'main.expected').read_bytes())
+            self.assertNotIn('example', result.stdout)
+            result = command(OKKAMA, 'run', '-t', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            # A rename must remove the old key and generated page; additions and
+            # deletions must update the registry even without editing existing files.
+            (folder / 'views/about.tok').rename(folder / 'views/company.tok')
+            (folder / 'views/new.tok').write_text('<p>new</p>')
+            result = command(blade, 'generate', cwd=folder)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            registry = (folder / 'target/generated/template2.ok').read_text()
+            self.assertNotIn('render(=> "about")', registry)
+            self.assertIn('render(=> "company")', registry)
+            self.assertIn('render(=> "new")', registry)
+            self.assertFalse((folder / 'target/generated/views/about.ok').exists())
+            (folder / 'views/new.tok').unlink()
+            result = command(blade, 'generate', cwd=folder)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('render(=> "new")', (folder / 'target/generated/template2.ok').read_text())
+
+    def test_default_evaluated_once_in_source_scope(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'defaults.ok').write_text('module defaults; import "io/stdout" take Stdout; object Defaults { Defaults(); value() is string { Stdout().write("default;"); "value"; } }')
+            result = self.generate(folder, '% import "defaults" take Defaults;\n% params (path is string = Defaults().value());\n<%= path %><%= path %>')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "io/stdout" take Stdout; main() is int { Template2().render(=> "page").write(Stdout()); 0; }')
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, 'default;valuevalue')
+
+    def test_ten_defaults_source_import_and_path_parameter(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'defaults.ok').write_text('module defaults; const DEFAULT = "source";')
+            params = ', '.join(f'p{i} is string = DEFAULT' for i in range(10))
+            source = '% import "defaults" take DEFAULT;\n% params (path is string, ' + params + ');\n<%= path %><%= p9 %>'
+            result = self.generate(folder, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            registry = (folder / 'target/generated/template2.ok').read_text()
+            self.assertEqual(registry.count('render(=> '), 1)
+            generated = (folder / 'target/generated/page.ok').read_text()
+            self.assertIn(params, generated)
+            for i in range(10):
+                self.assertIn(f'p{i} is string = template2_0.Template2Defaults().template2_default_{i+1}()', registry)
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; import "io/stdout" take Stdout; main() is int { Template2().render(=> "page", path: "ok").write(Stdout()); 0; }')
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, 'oksource')
+
+    def test_import_aliases_and_bare_names_keep_each_source_scope(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'views').mkdir()
+            (folder / 'blade.toml').write_text('[module]\nname = "test"\n'
+                '[[generate]]\ninputs = ["views/**/*.tok"]\ngenerator = "std:template2/generate"\n')
+            for module in ('one', 'two'):
+                (folder / f'{module}.ok').write_text(f'module {module}; const VALUE = "{module}"; '
+                    f'object Value {{ Value(); text() is string {{ "{module}"; }} }}')
+            sources = {
+                'a': '% import "one" as source;\n% params (value is source.Value = source.Value());\n<%= value.text() %>',
+                'b': '% import "two" as source;\n% params (value is source.Value = source.Value());\n<%= value.text() %>',
+                'c': '% import "one" take VALUE;\n% params (value is string = VALUE);\n<%= value %>',
+                'd': '% import "two" take VALUE;\n% params (value is string = VALUE);\n<%= value %>',
+                'typed': '% import "one" take Value;\n% params (value is Value = Value());\n<%= value.text() %>',
+                'member': '% import "one" as source;\n% import "two" take Value;\n% params (value is source . /* member */ Value = source.Value());\n<%= value.text() %>',
+                # The local lambda binding must not be rewritten to the import.
+                'e': '% import "one" as source;\n% params (value is string = ((source is string) is string { source; })("local"));\n<%= value %>',
+            }
+            for name, source in sources.items():
+                (folder / f'views/{name}.tok').write_text(source)
+            result = command(Path(OKKAMA).with_name('blade'), 'generate', cwd=folder)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            calls = ''.join(f'Template2().render(=> "{name}").write(Stdout());' for name in sources)
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
+                'import "io/stdout" take Stdout; main() is int { ' + calls + '0; }')
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, 'onetwoonetwooneonelocal')
+            registry = (folder / 'target/generated/template2.ok').read_text()
+            self.assertEqual(registry.count('render(=> '), len(sources))
+            for name, source in sources.items():
+                self.assert_source_map((folder / f'target/generated/views/{name}.ok').read_text(), source)
 
     def test_blade_example(self):
         import shutil
