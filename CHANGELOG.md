@@ -13,8 +13,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- Blade writes generated modules to `target/generated/`, mirroring input paths. Project imports and LSP overlays resolve these build artifacts without committing them; a source module beside its template conflicts with its generated module (#1628).
+
 - Editor support for `.tok` templates: HTML and Okkama highlighting in VS Code 0.15.0; source-mapped diagnostics, hover, completion, signature help, definitions and template symbols in `okkama lsp` (#1624).
-- Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module beside it, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
+- Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module under `target/generated/`, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
 
 ## [0.12.1] — 2026-12-19
 

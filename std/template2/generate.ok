@@ -941,7 +941,7 @@ main() is int {
             let generated = GeneratedTemplate(
                 source: source,
                 file: input,
-                module_name: output.slice(0, output.length() - 3)
+                module_name: input.slice(0, input.length() - 4)
             ).string();
             File(path: Path(root, output)).text().replace(generated);
         }

@@ -48,7 +48,7 @@ This path neither lowers bodies nor generates or executes code.
 
 Template editor support (#1624) lives in CLI `lsp/template.rs`: the server compiles the standard
 `template2/generate` once to session-local bytecode and generates buffers in a private temporary tree.
-The generated text overlays the adjacent `.ok` path for normal project import resolution; scalar source-map
+The generated text overlays `target/generated/` with project-relative `.ok` paths (#1628) for normal import resolution; scalar source-map
 spans translate diagnostics and editor queries to `.tok` positions in the negotiated encoding. Generated
 modules with an ownership header and v1 map redirect definition targets to the template.
 

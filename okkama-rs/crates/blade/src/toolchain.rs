@@ -622,6 +622,17 @@ mod tests {
         assert!(Digests::load(&cache).known.is_empty());
     }
 
+    #[test]
+    fn import_tree_digests_include_generated_modules() {
+        let temp = Temp::new("generated-import-tree");
+        temp.write("imports/target/generated/views/page.ok", "module page;\n");
+        let cache = temp.0.join("cache");
+        let digest = || Digests::load(&cache).tree(list(&temp.0.join("imports")).unwrap()).unwrap();
+        let before = digest();
+        temp.write("imports/target/generated/views/page.ok", "module changed;\n");
+        assert_ne!(digest(), before);
+    }
+
     /// The toolchain through a stand-in `okkama`: its version, its bytes and
     /// its std's files each change the fingerprint; nothing changed, nothing
     /// differs, and a std moved elsewhere is listed where `okkama env` says.
