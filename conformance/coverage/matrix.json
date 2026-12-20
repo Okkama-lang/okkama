@@ -29503,7 +29503,7 @@
     "std/template2/generate.ok"
    ],
    "status": "mandatory",
-   "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, main)"
+   "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, TemplateImport, TemplateParameter, main)"
   },
   {
    "aspects": {
@@ -37272,5 +37272,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "7037a0a1c7b58a93c97edddddaeea3a9639067a48b2a96a1a5917ca0bbc3c3f9"
+ "suite_tree_sha256": "3c4bc8114a3f6ffe31ccf725f1e37e0b71e4d210ff1e4f7f7538c0941b6f6450"
 }

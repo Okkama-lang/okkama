@@ -233,7 +233,7 @@ pub fn source_map(text: &str) -> Option<(String, &str)> {
 pub fn generated_path(path: &Path) -> PathBuf {
     let root = blade::manifest::package_root(path)
         .unwrap_or_else(|| path.parent().unwrap_or(Path::new(".")).to_path_buf());
-    root.join("target/generated").join(path.strip_prefix(&root).unwrap()).with_extension("ok")
+    root.join(blade::generate::template_output(&path.strip_prefix(&root).unwrap().to_string_lossy()))
 }
 
 /// One compiled generator and a private scratch tree per server session.
@@ -299,11 +299,11 @@ impl Generator {
             let text = if input_path == path { source.to_string() } else if let Some((_, text)) = buffers.iter().find(|(p, _)| p == &input_path) { text.clone() }
                 else { std::fs::read_to_string(&input_path).map_err(|e| e.to_string())? };
             std::fs::write(input, text).map_err(|e| e.to_string())?;
-            let generated = Path::new("target/generated").join(input_relative).with_extension("ok");
+            let generated = blade::generate::template_output(&input_relative.to_string_lossy());
             std::fs::create_dir_all(scratch.join(&generated).parent().unwrap()).map_err(|e| e.to_string())?;
             command.arg(input_relative).arg(generated);
         }
-        let output_path = Path::new("target/generated").join(relative).with_extension("ok");
+        let output_path = blade::generate::template_output(&relative.to_string_lossy());
         let output = output(&mut command, &self.directory)?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).into_owned());
@@ -402,7 +402,7 @@ pub fn worker() -> (
                         if let Ok(text) = std::fs::read_to_string(registry) { overlays.push((root.join("target/generated/template2.ok"), text)); }
                         for (_, input) in catalog(&path) {
                             if let Ok(relative) = input.strip_prefix(&root) {
-                                let generated = Path::new("target/generated").join(relative).with_extension("ok");
+                                let generated = blade::generate::template_output(&relative.to_string_lossy());
                                 let scratch = cached.as_ref().unwrap().1.directory.join("buffers").join(&generated);
                                 if let Ok(text) = std::fs::read_to_string(scratch) { overlays.push((root.join(generated), text)); }
                             }
@@ -475,8 +475,11 @@ pub fn render_calls(text: &str) -> Vec<RenderCall> {
 
 /// Resolve a new template using Blade's configured root, refusing traversal and symlinks.
 pub fn new_template(path: &Path, key: &str) -> Result<PathBuf, String> {
-    if key.is_empty() || key.split('/').any(|s| s.is_empty() || s == "." || s == ".." || s.chars().any(|c| c.is_control() || matches!(c, '\\' | ':'))) {
+    if key.is_empty() || key.split('/').any(|s| s.is_empty() || s == "." || s == ".." || s.chars().any(|c| c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '[' | ']' | '{' | '}'))) {
         return Err("invalid template key".into());
+    }
+    if key.split('/').any(|s| s.contains('.') && !s.ends_with(".tok")) {
+        return Err("extension-looking template key".into());
     }
     let root = blade::manifest::package_root(path).ok_or("no Blade project")?;
     let manifest = blade::manifest::Manifest::read(&root)?;
@@ -486,12 +489,19 @@ pub fn new_template(path: &Path, key: &str) -> Result<PathBuf, String> {
     if !blade::generate::accepts_input(step, &relative.to_string_lossy().replace('\\', "/")) {
         return Err("template is outside generator inputs".into());
     }
+    let source_module = blade::generate::template_output(&relative.to_string_lossy());
+    if root.join(source_module.strip_prefix("target/generated").unwrap()).exists() {
+        return Err("template collides with a source module".into());
+    }
     let mut current = root.clone();
     for component in relative.components() {
         if !matches!(component, std::path::Component::Normal(_)) { return Err("template path escapes project".into()); }
         current.push(component);
-        if let Ok(meta) = std::fs::symlink_metadata(&current)
-            && meta.file_type().is_symlink() { return Err("template path crosses a symlink".into()); }
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err("template path is not a directory".into()),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.to_string()),
+            _ => {}
+        }
     }
     if target.exists() { return Err("template already exists".into()); }
     Ok(target)
@@ -526,7 +536,7 @@ let quoted = "Template2().render(\"ignored\")";"#;
         std::fs::create_dir_all(dir.join("views")).unwrap();
         std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
         let path = dir.join("main.ok");
-        for key in ["../escape", "/absolute", "a/../../escape", "a//b", "a\\b", "a:", "a/."] {
+        for key in ["../escape", "/absolute", "a/../../escape", "a//b", "a\\b", "a:", "a/.", "a*b", "a?b", "a[b]", "foo.ok", "card.ok", "x.txt/y"] {
             assert!(new_template(&path, key).is_err(), "{key}");
         }
         assert_eq!(new_template(&path, "auth/login").unwrap(), dir.join("views/auth/login.tok"));
@@ -538,6 +548,10 @@ let quoted = "Template2().render(\"ignored\")";"#;
         std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
         std::fs::write(dir.join("views/existing.tok"), "keep").unwrap();
         assert!(new_template(&path, "existing").is_err());
+        assert!(new_template(&path, "existing.tok/item").is_err());
+        assert!(new_template(&path, "card.tok").is_ok());
+        std::fs::write(dir.join("views/source.ok"), "keep").unwrap();
+        assert!(new_template(&path, "source").is_err());
         #[cfg(unix)] {
             std::os::unix::fs::symlink(&dir, dir.join("views/link")).unwrap();
             assert!(new_template(&path, "link/escape").is_err());

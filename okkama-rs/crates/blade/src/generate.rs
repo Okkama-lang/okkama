@@ -141,16 +141,34 @@ pub fn template_inputs(root: &Path, step: &Generate) -> Result<Vec<(String, std:
     all.sort();
     Ok(all.into_iter().filter(|file| accepts_input(step, file))
         .map(|file| {
-            let name = file.strip_prefix(&format!("{prefix}/")).unwrap_or(&file).trim_end_matches(".tok").to_string();
+            let relative = file.strip_prefix(&format!("{prefix}/")).unwrap_or(&file);
+            let name = relative.strip_suffix(".tok").unwrap_or(relative).to_string();
             (name, root.join(file))
         }).collect())
 }
 
-fn output(input: &str) -> String {
-    Path::new("target/generated").join(input)
-        .with_extension("ok")
-        .to_string_lossy()
-        .into_owned()
+/// Generated template module path; unsafe components use an injective scalar encoding.
+pub fn template_output(input: &str) -> std::path::PathBuf {
+    let stem = input.strip_suffix(".tok").unwrap_or(input);
+    let module = stem.split('/').map(|part| {
+        if part.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            && part.as_bytes().first().is_some_and(|c| c.is_ascii_lowercase() || *c == b'_')
+            && part != "template2"
+            && !part.starts_with("template2_") {
+            part.to_string()
+        } else {
+            format!("template2_{}", part.chars().map(|c| (c as u32).to_string()).collect::<Vec<_>>().join("_"))
+        }
+    }).collect::<Vec<_>>().join("/");
+    Path::new("target/generated").join(format!("{module}.ok"))
+}
+
+fn output(generator: &str, input: &str) -> String {
+    if generator == "std:template2/generate" && input.ends_with(".tok") {
+        template_output(input).to_string_lossy().into_owned()
+    } else {
+        Path::new("target/generated").join(input).with_extension("ok").to_string_lossy().into_owned()
+    }
 }
 
 fn header(generator: &str, input: &str) -> String {
@@ -183,7 +201,7 @@ fn safe_path(root: &Path, relative: &str) -> Result<(), String> {
 }
 
 fn owns(root: &Path, generator: &str, input: &str) -> Result<bool, String> {
-    let out = output(input);
+    let out = output(generator, input);
     safe_path(root, &out)?;
     Ok(std::fs::read_to_string(root.join(out))
         .ok()
@@ -259,11 +277,11 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
             owned_inputs.insert("template2".to_string());
         }
         for input in &owned_inputs {
-            let out = output(input);
+            let out = output(&step.generator, input);
             if let Some(other) = outputs.insert(out.to_lowercase(), input.clone()) {
                 return Err(format!("generate: {other} and {input} both produce {out}"));
             }
-            let sibling = Path::new(input).with_extension("ok");
+            let sibling = std::path::PathBuf::from(&out).strip_prefix("target/generated").unwrap().to_path_buf();
             if root.join(&sibling).exists() {
                 return Err(format!("generate: both {} and its generated module {out}", sibling.display()));
             }
@@ -283,17 +301,18 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
             record["generator"].as_str(),
             record["outputs"].as_array(),
         ) {
-            for input in inputs.iter().filter_map(serde_json::Value::as_str) {
-                if !crate::manifest::generation_path(input) {
+            // Retire the recorded location as well when the module encoding changes.
+            for (input, out) in inputs.iter().zip(recorded_outputs) {
+                let (Some(input), Some(out)) = (input.as_str(), out.as_str()) else { continue };
+                if !crate::manifest::generation_path(input)
+                    || !crate::manifest::generation_path(out)
+                    || !Path::new(out).starts_with("target/generated") {
                     continue;
                 }
-                let out = output(input);
+                safe_path(&root, out)?;
                 if !outputs.contains_key(&out.to_lowercase())
-                    && recorded_outputs
-                        .iter()
-                        .any(|value| value.as_str() == Some(&out))
-                    && owns(&root, generator, input)?
-                {
+                    && std::fs::read_to_string(root.join(out)).ok()
+                        .is_some_and(|text| text.lines().next() == Some(header(generator, input).as_str())) {
                     std::fs::remove_file(root.join(out)).map_err(|e| e.to_string())?;
                 }
             }
@@ -323,7 +342,7 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
         }
         let mut record = serde_json::json!({
             "signature": signature, "generator": step.generator,
-            "outputs": owned_inputs.iter().map(|input| output(input)).collect::<Vec<_>>(), "inputs": owned_inputs,
+            "outputs": owned_inputs.iter().map(|input| output(&step.generator, input)).collect::<Vec<_>>(), "inputs": owned_inputs,
         });
         let owned = owned_inputs
             .iter()
@@ -358,10 +377,10 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
                 command.env("OKKAMA_TEMPLATE2_ROOT", template_root(step));
             }
             for input in &inputs {
-                safe_path(&root, &output(input))?;
-                std::fs::create_dir_all(root.join(output(input)).parent().unwrap())
+                safe_path(&root, &output(&step.generator, input))?;
+                std::fs::create_dir_all(root.join(output(&step.generator, input)).parent().unwrap())
                     .map_err(|e| e.to_string())?;
-                command.arg(input).arg(output(input));
+                command.arg(input).arg(output(&step.generator, input));
             }
             let status = command
                 .status()
@@ -373,7 +392,7 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
                 if !owns(&root, &step.generator, input)? {
                     return Err(format!(
                         "generate: {} from {input}: missing header {}",
-                        output(input),
+                        output(&step.generator, input),
                         header(&step.generator, input)
                     ));
                 }
@@ -401,6 +420,19 @@ mod tests {
             let step = Generate { inputs: vec![pattern.into()], generator: "std:template2/generate".into() };
             assert_eq!(accepts_input(&step, file), expected, "{file}");
         }
+    }
+
+    #[test]
+    fn repeated_suffix_and_encoded_module_paths() {
+        let root = std::env::temp_dir().join(format!("blade-template-encoded-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("views")).unwrap();
+        std::fs::write(root.join("views/card.tok.tok"), "OK").unwrap();
+        let step = Generate { inputs: vec!["views/**/*.tok".into()], generator: "std:template2/generate".into() };
+        assert_eq!(template_inputs(&root, &step).unwrap(), vec![("card.tok".into(), root.join("views/card.tok.tok"))]);
+        assert_eq!(template_output("views/card.ok.tok"), Path::new("target/generated/views/template2_99_97_114_100_46_111_107.ok"));
+        assert_ne!(template_output("views/a.b.tok"), template_output("views/a/b.tok"));
+        assert!(!accepts_input(&step, "views/line\nbreak.tok"));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

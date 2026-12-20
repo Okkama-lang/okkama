@@ -148,6 +148,7 @@ class Template2(unittest.TestCase):
 
     def test_review_positioned_refusals(self):
         cases = [
+            ('% params (a is string,, b is string);', '1:23: expected parameter name'),
             ('% params ();\n<p>hello</p>\n% import "io/stdout" take Stdout;',
              '3:2: imports must precede template'),
             ('% params ();\n% layout ;\n% layout ;\nhello', '2:10: layout requires a call'),
@@ -310,13 +311,28 @@ class Template2(unittest.TestCase):
             folder = Path(temp)
             (folder / 'views').mkdir()
             (folder / 'blade.toml').write_text('[module]\nname = "test"\n[[generate]]\ninputs = ["views/**/*.tok"]\ngenerator = "std:template2/generate"\n')
-            keys = ['new-post', '404', 'страница', 'a_b', 'a-b', 'Card', 'template2_97_45_98']
+            (folder / 'views/sibling.ok').write_text('module views/sibling; object Rendering { Rendering(value is int) {} }')
+            keys = ['new-post', '404', 'страница', 'a_b', 'a-b', 'Card', 'template2_97_45_98', 'card.tok', 'card.ok', 'a.b', 'a*b', 'a?b', 'a[b]', 'quote"name', 'sibling.ok', 'd.ok/child.tok', 'template2']
             for key in keys:
-                (folder / 'views' / (key + '.tok')).write_text('OK')
+                template = folder / 'views' / (key + '.tok')
+                template.parent.mkdir(parents=True, exist_ok=True)
+                template.write_text('<%= include "sibling.ok" %>' if key == 'a.b' else 'OK')
             blade = Path(OKKAMA).with_name('blade')
             result = command(blade, 'generate', cwd=folder)
             self.assertEqual(result.returncode, 0, result.stderr)
-            (folder / 'main.ok').write_text('module main; import "template2" take Template2; main() is int { let t = Template2(); ' + ''.join('t.render(=> "' + k + '").html();' for k in keys) + '0; }')
+            # A project generated before path encoding must retire its recorded outputs.
+            record_path = folder / 'target/blade-generate.json'
+            record = json.loads(record_path.read_text())
+            outputs = record['steps'][0]['outputs']
+            old = 'target/generated/views/404.ok'
+            encoded = 'target/generated/views/template2_52_48_52.ok'
+            (folder / encoded).rename(folder / old)
+            outputs[outputs.index(encoded)] = old
+            record_path.write_text(json.dumps(record))
+            result = command(blade, 'generate', cwd=folder)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((folder / old).exists())
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; main() is int { let t = Template2(); ' + ''.join('t.render(=> ' + json.dumps(k, ensure_ascii=False) + ').html();' for k in keys) + '0; }')
             result = command(OKKAMA, 'check', folder / 'main.ok')
             self.assertEqual(result.returncode, 0, result.stderr)
             for key in keys:

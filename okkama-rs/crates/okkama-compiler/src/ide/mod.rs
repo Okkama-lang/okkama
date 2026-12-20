@@ -200,6 +200,7 @@ pub struct OutlineItem {
 /// A source edit offered for an unknown static key; parameters remain editable.
 #[derive(Clone, Debug)]
 pub struct KeyAction {
+    pub generated: bool,
     pub range: Range,
     pub target: Location,
     pub text: String,
