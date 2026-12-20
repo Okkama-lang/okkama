@@ -1570,3 +1570,29 @@ fn array_patterns_binding_types_navigation_and_rename() {
     let tail = inspection.symbol_at(text.find("tail.size").unwrap() as u32).unwrap();
     assert!(tail.hover.contains("@string"), "{}", tail.hover);
 }
+
+
+#[test]
+fn cap_fields_have_hover_definition_and_completion() {
+    let library = "module blog;\nobject Post {\n has title is string;\n Post(:title);\n cap Card {\n title is string { title; }\n }\n}\n";
+    let text = "module page;\nimport \"blog\" take Post;\nobject Page {\n Page();\n render(post is Post::Card) is string { post::title; }\n}\n";
+    let file = SourceFile::new("/app/page.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("blog".into(), library.into())]));
+    let inspection = lowering::inspect(&file, &mut loader, false);
+    assert!(inspection.analysed, "{:?}", inspection.diagnostics);
+    let member = at(&inspection, text, "post::title", 0, 7);
+    assert!(member.hover.contains("title is string"), "{}", member.hover);
+    let location = member.definition.as_ref().unwrap();
+    assert_eq!(location.path, "/lib/blog.ok");
+    assert_eq!(location.range.start, Position { line: 5, character: 1 });
+    let edited = text.replace("post::title", "post::");
+    let offset = (edited.find("post::").unwrap() + "post::".len()) as u32;
+    let completion = inspection.complete(text, &edited, offset);
+    assert!(completion.iter().any(|item| item.label == "title" && item.detail == "string"), "{completion:?}");
+    assert!(!completion.iter().any(|item| item.label == "render"), "{completion:?}");
+    let wrong = text.replace("post::title", "post::missing");
+    let file = SourceFile::new("/app/page.ok", wrong).unwrap();
+    let mut loader = Memory(HashMap::from([("blog".into(), library.into())]));
+    let wrong = lowering::inspect(&file, &mut loader, false);
+    assert!(wrong.diagnostics.iter().any(|error| error.message.contains("missing")), "{:?}", wrong.diagnostics);
+}

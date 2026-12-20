@@ -194,10 +194,8 @@ impl Context {
         while dot > 0 && bytes[dot - 1] == b' ' {
             dot -= 1;
         }
-        if dot == 0 || bytes[dot - 1] != b'.' || (dot >= 2 && bytes[dot - 2] == b'.') {
-            return Context::Plain;
-        }
-        let mut end = dot - 1;
+        let separator = if text[..dot].ends_with("::") { 2 } else if dot > 0 && bytes[dot - 1] == b'.' && !(dot >= 2 && bytes[dot - 2] == b'.') { 1 } else { return Context::Plain; };
+        let mut end = dot - separator;
         while end > 0 && bytes[end - 1].is_ascii_whitespace() {
             end -= 1;
         }
@@ -644,7 +642,8 @@ impl Inspection {
                 while dot > 0 && bytes[dot - 1] == b' ' {
                     dot -= 1;
                 }
-                let receiver_end = dot.saturating_sub(1);
+                let separator = if text[..dot].ends_with("::") { 2 } else { 1 };
+                let receiver_end = dot.saturating_sub(separator);
                 if let Some(key) = self.infer(analyzed, text, receiver_end, 0) {
                     let found = self.members_for(&key);
                     if !found.is_empty() {

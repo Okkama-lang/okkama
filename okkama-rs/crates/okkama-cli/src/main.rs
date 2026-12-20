@@ -1154,6 +1154,8 @@ struct FileLoader {
     stdlib: PathBuf,
     /// Тестовый режим (§14): импорты разбираются с fakes и тестами.
     test_mode: bool,
+    /// Failed virtual templates shadow even a stale generated file on disk.
+    unavailable: std::collections::HashSet<PathBuf>,
     /// Несохранённые тексты открытых в редакторе файлов (`okkama lsp`), по
     /// каноническому пути.
     overlay: std::collections::HashMap<PathBuf, std::rc::Rc<str>>,
@@ -1181,6 +1183,7 @@ impl FileLoader {
             stdlib: stdlib_dir(),
             test_mode: false,
             overlay: std::collections::HashMap::new(),
+            unavailable: std::collections::HashSet::new(),
             base: current_dir(),
             files: None,
         }
@@ -1200,7 +1203,7 @@ impl ModuleLoader for FileLoader {
 
     fn resolve(&mut self, path: &str, importer: &str) -> Result<Option<String>, String> {
         let (file, dirs) = self.candidates(path, importer);
-        Ok(locate(&file, &dirs).map(|found| found.display().to_string()))
+        Ok(self.locate_overlay(&file, &dirs).map(|found| found.display().to_string()))
     }
 
     fn resolve_std(&mut self, path: &str, _importer: &str) -> Result<Option<String>, String> {
@@ -1208,7 +1211,8 @@ impl ModuleLoader for FileLoader {
     }
 
     fn folder(&mut self, folder: &str, importer: &str) -> Option<std::collections::BTreeMap<String, String>> {
-        let itself = std::fs::canonicalize(importer_path(importer)).ok();
+        let itself = importer_path(importer);
+        let itself = std::fs::canonicalize(&itself).unwrap_or(itself);
         let mut files: Option<std::collections::BTreeMap<String, String>> = None;
         for dir in self.search_dirs(&format!("{folder}/file"), importer) {
             let Ok(dir) = std::fs::canonicalize(dir.join(folder)) else { continue };
@@ -1229,7 +1233,7 @@ impl ModuleLoader for FileLoader {
                     },
                     _ => continue,
                 };
-                if itself.as_ref() != Some(&file) {
+                if itself != file {
                     files.insert(name.to_string(), file.display().to_string());
                 }
             }
@@ -1299,6 +1303,15 @@ fn importer_path(importer: &str) -> PathBuf {
         PathBuf::from(importer)
     };
     let absolute = std::path::absolute(&path).unwrap_or(path);
+    let mut normalized = PathBuf::new();
+    for component in absolute.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => { normalized.pop(); }
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    let absolute = normalized;
     match (absolute.parent(), absolute.file_name()) {
         (Some(dir), Some(name)) => std::fs::canonicalize(dir)
             .map(|dir| dir.join(name))
@@ -1323,11 +1336,15 @@ impl FileLoader {
         };
         // A module never imports itself: `"json"` from app/json.ok skips
         // app/json.ok and finds std/json.
-        let itself = std::fs::canonicalize(importer_path(importer)).ok();
+        let itself = importer_path(importer);
+        let itself = std::fs::canonicalize(&itself).unwrap_or(itself);
         let dirs = self
             .search_dirs(path, importer)
             .into_iter()
-            .filter(|dir| itself.is_none() || std::fs::canonicalize(dir.join(&file)).ok() != itself)
+            .filter(|dir| {
+                let candidate = importer_path(&dir.join(&file).to_string_lossy());
+                std::fs::canonicalize(&candidate).unwrap_or(candidate) != itself
+            })
             .collect();
         (file, dirs)
     }
@@ -1361,9 +1378,19 @@ impl FileLoader {
         dirs
     }
 
+    /// Virtual editor modules take their place in the ordinary import search order.
+    fn locate_overlay(&self, file: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+        dirs.iter().find_map(|dir| {
+            let candidate = dir.join(file);
+            let canonical = std::fs::canonicalize(&candidate).unwrap_or(candidate);
+            (self.unavailable.contains(&canonical) || self.overlay.contains_key(&canonical) || canonical.is_file()).then_some(canonical)
+        })
+    }
+
     /// Первый файл `file` из каталогов `dirs`, разобранный как модуль.
     fn load_from(&mut self, file: &str, dirs: &[PathBuf]) -> Result<Option<LoadedModule>, String> {
-        if let Some(canonical) = locate(file, dirs) {
+        if let Some(canonical) = self.locate_overlay(file, dirs) {
+            if self.unavailable.contains(&canonical) { return Err(format!("template module {} is unavailable", canonical.display())); }
             let id = canonical.display().to_string();
             let name = self.base.as_deref().map_or_else(|| id.clone(), |base| okkama_compiler::source::display_name(&id, base));
             let text = match self.overlay.get(&canonical) {

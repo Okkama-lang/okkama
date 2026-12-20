@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0
+
+- Highlight `.tok` templates with HTML and embedded Okkama, template headers, wrappers and comments (#1624).
+- Start the language server for `.tok` files, with diagnostics, hover, completion, signature help, definitions and symbols through the generated module.
+
 ## 0.14.1
 
 - Highlight collection metaoperators in prefix form (`@+ xs`, `@<= xs`).

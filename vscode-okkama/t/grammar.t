@@ -41,7 +41,7 @@ sub compile_patterns($value, $path = 'grammar') {
     if (ref $value eq 'HASH') {
         for my $key (sort keys $value->%*) {
             my $child = $value->{$key};
-            if (($key eq 'match' || $key eq 'begin' || $key eq 'end')
+            if (($key eq 'match' || $key eq 'begin' || $key eq 'end' || $key eq 'while')
                 && !ref $child) {
                 my $compiled = eval { qr/$child/ };
                 ok(defined $compiled, "$path.$key compiles as a regular expression")
@@ -60,6 +60,16 @@ sub compile_patterns($value, $path = 'grammar') {
 }
 
 compile_patterns($grammar);
+my $template = read_json("$root/syntaxes/okkama-template.tmLanguage.json");
+my $template_configuration = read_json("$root/template-language-configuration.json");
+is($template->{scopeName}, 'text.html.okkama-tok', 'template scope');
+is($package->{contributes}{languages}[1]{id}, 'okkama-template', 'template language registered');
+is_deeply($package->{contributes}{languages}[1]{extensions}, ['.tok'], 'template file association');
+ok(grep($_ eq 'onLanguage:okkama-template', $package->{activationEvents}->@*), 'templates activate the language client');
+is_deeply($template_configuration->{comments}{blockComment}, ['<%#', '%>'], 'template block comments');
+ok(grep($_->{open} eq '<%' && $_->{close} eq '%>', $template_configuration->{autoClosingPairs}->@*), 'template tag auto-closing');
+ok(grep(($_->{include} // '') eq 'text.html.basic', $template->{patterns}->@*), 'HTML grammar embedded');
+compile_patterns($template, 'template');
 
 sub section_matches($section, $source) {
     for my $pattern ($repository->{$section}{patterns}->@*) {

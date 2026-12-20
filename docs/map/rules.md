@@ -70,7 +70,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_OWNERSHIP_PROTOTYPE — lower: `lowering/mod.rs`
 - OKKAMA_OWNERSHIP_REPORT — lower: `lowering/mod.rs`
 - OKKAMA_SQLITE_COUNTER_CHILD — sparrow: `host/native_sqlite.rs`
-- OKKAMA_STDLIB_DIR — cli: `main.rs`
+- OKKAMA_STDLIB_DIR — cli: `lsp/template.rs`, `main.rs`
 - OKKAMA_STRINGS — sparrow: `ops.rs`
 - OKKAMA_TEST_CONTRACT_CELLS_CHILD — sparrow: `contracts.rs`
 - OKKAMA_TEST_CPU_CHILD — other: `native/host.rs`

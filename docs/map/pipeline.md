@@ -46,6 +46,12 @@ analysis spans; std path completion uses the same public inventory and editor
 overlays, resolving selected entries through LSP `completionItem/resolve`.
 This path neither lowers bodies nor generates or executes code.
 
+Template editor support (#1624) lives in CLI `lsp/template.rs`: the server compiles the standard
+`template2/generate` once to session-local bytecode and generates buffers in a private temporary tree.
+The generated text overlays the adjacent `.ok` path for normal project import resolution; scalar source-map
+spans translate diagnostics and editor queries to `.tok` positions in the negotiated encoding. Generated
+modules with an ownership header and v1 map redirect definition targets to the template.
+
 
 Documentation checks (#514) consume that same public model. `doc::examples`
 classifies CommonMark blocks with source-byte maps; CLI `doctest.rs` compiles
