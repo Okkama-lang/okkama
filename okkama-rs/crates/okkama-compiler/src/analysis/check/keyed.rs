@@ -7,6 +7,15 @@ use crate::{source::Span, syntax::ast};
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Key { Scalar(Constant), Enum(EnumId, usize) }
 impl Key {
+    pub(crate) fn from_value(value: &ConstValue, ty: &Ty, reg: &Registry<'_>) -> Option<Self> {
+        match (value, ty) {
+            (ConstValue::Scalar(value), ty) if matches!((value, ty),
+                (Constant::Str(_), Ty::Str) | (Constant::Int(_), Ty::Int) |
+                (Constant::Char(_), Ty::Char) | (Constant::Bool(_), Ty::Bool)) => Some(Self::Scalar(value.clone())),
+            (ConstValue::Enum(id, case), Ty::Enum(_)) if !reg.enums[id.0].variant => Some(Self::Enum(*id, *case)),
+            _ => None,
+        }
+    }
     pub(super) fn expression(&self) -> ExprKind {
         match self { Self::Scalar(value) => ExprKind::Constant(value.clone()), Self::Enum(ty, case) => ExprKind::EnumCase { ty: *ty, case: *case } }
     }
@@ -20,6 +29,9 @@ impl Key {
         })
     }
     pub(crate) fn accessible_source_in(&self, reg: &Registry<'_>, module: usize) -> Option<String> {
+        self.accessible_source_where(reg, module, &|_| true)
+    }
+    pub(crate) fn accessible_source_where(&self, reg: &Registry<'_>, module: usize, visible: &impl Fn(&str) -> bool) -> Option<String> {
         Some(match self {
             Self::Scalar(Constant::Str(v)) => quoted(v, '"'),
             Self::Scalar(Constant::Char(v)) => quoted(&v.to_string(), '\''),
@@ -28,19 +40,20 @@ impl Key {
             Self::Enum(id, case) => {
                 let info = &reg.enums[id.0];
                 let scope = &reg.modules[module];
-                if let Some(name) = scope.scope.types.iter().filter(|(_, ty)| **ty == TypeRef::Enum(*id)).map(|(name, _)| name).min() {
+                if let Some(name) = scope.scope.types.iter().filter(|(name, ty)| visible(name) && **ty == TypeRef::Enum(*id)).map(|(name, _)| name).min() {
                     return Some(format!("{name}.{}", info.cases[*case]));
                 }
-                if let Some(alias) = scope.namespaces.iter().filter(|(_, namespace)| namespace.modules.contains(&info.module)
+                if let Some(alias) = scope.namespaces.iter().filter(|(alias, namespace)| visible(alias) && namespace.modules.contains(&info.module)
                     && namespace.only.as_ref().is_none_or(|only| only.contains(&info.name))
                     && !reg.modules[info.module].hidden.contains(&info.name)).map(|(alias, _)| alias).min() {
                     return Some(format!("{alias}.{}.{}", info.name, info.cases[*case]));
                 }
-                if let Some(name) = scope.scope.consts.iter().filter(|(_, index)| matches!(reg.const_state.get(**index), Some(ConstState::Done(Some(ConstResult { value: ConstValue::Enum(found, variant), .. }))) if found == id && variant == case)).map(|(name, _)| name).min() {
+                if let Some(name) = scope.scope.consts.iter().filter(|(name, index)| visible(name) && matches!(reg.const_state.get(**index), Some(ConstState::Done(Some(ConstResult { value: ConstValue::Enum(found, variant), .. }))) if found == id && variant == case)).map(|(name, _)| name).min() {
                     return Some(name.clone());
                 }
                 let mut const_names = Vec::new();
                 for (alias, namespace) in &scope.namespaces {
+                    if !visible(alias) { continue; }
                     for owner in &namespace.modules {
                         for (name, index) in &reg.modules[*owner].own.consts {
                             if namespace.only.as_ref().is_none_or(|only| only.contains(name))
@@ -109,13 +122,7 @@ pub(super) fn key_value(reg: &mut Registry<'_>, module: usize, key: &ast::Expr) 
     let value = consts::action_selector(checker.reg, &expr);
     checker.reg.set_module(previous);
     if ty.is_error() { return None; }
-    let result = match (value, &ty) {
-        (Some(ConstValue::Scalar(value)), ty) if matches!((&value, ty),
-            (Constant::Str(_), Ty::Str) | (Constant::Int(_), Ty::Int) |
-            (Constant::Char(_), Ty::Char) | (Constant::Bool(_), Ty::Bool)) => Some(Key::Scalar(value)),
-        (Some(ConstValue::Enum(id, case)), Ty::Enum(_)) if !checker.reg.enums[id.0].variant => Some(Key::Enum(id, case)),
-        _ => None,
-    };
+    let result = value.as_ref().and_then(|value| Key::from_value(value, &ty, checker.reg));
     if let Some(value) = result {
         checker.reg.key_values.insert((module, key.span), (ty.clone(), value.clone()));
         Some((ty, value))
@@ -222,7 +229,7 @@ impl Checker<'_, '_> {
             for error in &mut self.reg.errors[before..] { if !error.message.contains("; selected ") { error.message.push_str(&format!("; selected {signature}")); } }
             return result;
         }
-        let mut available: Vec<_> = family.variants.iter().filter(|(_, (index, _))| !self.reg.objects[object.0].methods[*index].hidden || (on_self && self.object == Some(object))).filter_map(|(key, _)| key.accessible_source_in(self.reg, self.module)).collect(); available.sort();
+        let mut available: Vec<_> = family.variants.iter().filter(|(_, (index, _))| !self.reg.objects[object.0].methods[*index].hidden || (on_self && self.object == Some(object))).filter_map(|(key, _)| key.accessible_source_where(self.reg, self.module, &|name| !self.has_local(name) && !((matches!(self.kind, Kind::Method | Kind::Successor | Kind::Destroy | Kind::CapField) || (self.kind == Kind::Closure && self.self_ty.is_some())) && self.own_field(name).is_some()))).collect(); available.sort();
         let source = value.source(self.reg);
         if let Some(decl) = self.reg.objects[object.0].decl {
             let at = decl.span.end.saturating_sub(1);

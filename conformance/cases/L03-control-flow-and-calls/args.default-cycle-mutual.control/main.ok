@@ -1,0 +1,2 @@
+module main;
+object A { A(); f(x is int = A().g()) is int { x; } g(y is int = A().f(1)) is int { y; } }

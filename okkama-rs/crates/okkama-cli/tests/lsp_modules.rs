@@ -531,3 +531,78 @@ fn lsp_inaccessible_enum_is_absent_from_key_fixes_and_completion() {
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn lsp_third_review_scope_and_canonical_keys_in_unfinished_calls() {
+    let dir = scratch("keyed-third-selectors");
+    let library = "module lib; const TWO = 1 + 1;";
+    let lib = write(&dir, "lib.ok", library);
+    let text = "module app;\nimport \"lib\" as l;\nconst k = 1;\nobject A { A(); f(=> 0, z is string) is int { 0; } f(=> 1, x is int) is int { x; } f(=> 2, y is string) is int { 2; } g(=> 2 as k) is int { self.f(/* hi */ => k, \"ok\"); } }\nmain() is int { let a = A(); a.f(=> 2, \"ok\"); 0; }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&lib, library);
+    client.open(&main, text);
+    client.settle(&main);
+    assert!(errors(&client.diagnostics(&main).unwrap()).is_empty());
+    let line = text.lines().nth(3).unwrap();
+    let signature = client.at("textDocument/signatureHelp", &main, 3, line.find("\"ok\"").unwrap() as u32);
+    assert!(signature["signatures"][0]["label"].as_str().unwrap().contains("=> 2, y is string"), "{signature}");
+    let mut version = 1;
+    for (key, param, line_number) in [("k", "y", 3), ("/* a */ k /* b */", "y", 3), ("l.TWO", "y", 4), ("/* a */ l /* b */ . TWO /* c */", "y", 4), ("0", "z", 4), ("0x0", "z", 4), ("-0", "z", 4), ("-0x0", "z", 4)] {
+        let line = text.lines().nth(line_number).unwrap();
+        let start = line.find(if line_number == 3 { "=> k" } else { "=> 2" }).unwrap();
+        let mut partial = text.lines().take(line_number).collect::<Vec<_>>().join("\n");
+        partial.push('\n');
+        partial.push_str(&format!("{}=> {key}, ", &line[..start]));
+        version += 1;
+        client.change(&main, version, &partial);
+        let at = partial.lines().last().unwrap().len() as u32;
+        let signature = client.at("textDocument/signatureHelp", &main, line_number as u32, at);
+        assert!(signature["signatures"][0]["label"].as_str().unwrap_or("").contains(&format!("{param} is string")), "{key}: {signature}");
+        let items = client.at("textDocument/completion", &main, line_number as u32, at);
+        assert!(items.as_array().unwrap().iter().any(|item| item["label"] == format!("{param}:")), "{key}: {items}");
+        version += 1;
+        client.change(&main, version, text);
+        client.settle(&main);
+    }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_third_review_shadowed_edits_variadic_snippets_and_internal_names() {
+    let dir = scratch("keyed-third-edits");
+    let library = "module lib; enum E = (a,b); const Eb = E.b; object A { A(); f(=> E.a, x is int) is int { x; } }";
+    let lib = write(&dir, "lib.ok", library);
+    let text = "module app;\nimport \"lib\" as l;\nimport \"lib\" take Eb;\nmain() is int { let a = l.A(); let l = 1; a.f(=> Eb, 1); }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&lib, library);
+    client.open(&main, text);
+    client.settle(&main);
+    let at = text.lines().nth(3).unwrap().find("Eb").unwrap() as u32;
+    let range = json!({"start": {"line": 3, "character": at}, "end": {"line": 3, "character": at + 2}});
+    let actions = client.request("textDocument/codeAction", json!({"textDocument": {"uri": main}, "range": range, "context": {"diagnostics": []}}));
+    assert!(!actions.to_string().contains("l.E.a"), "{actions}");
+    let partial = text.replace("=> Eb", "=> ");
+    client.change(&main, 2, &partial);
+    let at = (partial.lines().nth(3).unwrap().find("=> ").unwrap() + 3) as u32;
+    let items = client.at("textDocument/completion", &main, 3, at);
+    assert!(!items.to_string().contains("l.E.a"), "{items}");
+    let variadic = "module app;\nobject B { B(); f(=> 1, x is int, v is ...int) is int { x; } }\nmain() is int { let b = B(); b.f(=> 1, 2, 3); }\n";
+    client.change(&main, 3, variadic);
+    client.settle(&main);
+    let partial = variadic.replace("f(=> 1, 2, 3)", "");
+    client.change(&main, 4, &partial);
+    let at = (partial.lines().nth(2).unwrap().find("b.;").unwrap() + 2) as u32;
+    let items = client.at("textDocument/completion", &main, 2, at);
+    assert!(items.as_array().unwrap().iter().any(|item| item["insertText"] == "f(=> 1, ${1:x}, ${2:v})"), "{items}");
+    let invalid = "module app; role R { fake {} } object B { B(); step(=> 1) is ^B { self; } } main() is int { R.fake(1, x: 2); let b = B(); b = B(); 0; }";
+    client.change(&main, 5, invalid);
+    client.settle(&main);
+    let diagnostics = client.diagnostics(&main).unwrap();
+    assert!(diagnostics.iter().any(|(_, _, message)| message == "A call cannot mix positional and named arguments"), "{diagnostics:?}");
+    assert!(diagnostics.iter().all(|(_, _, message)| !message.contains("$fake") && !message.contains("$key$")), "{diagnostics:?}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}

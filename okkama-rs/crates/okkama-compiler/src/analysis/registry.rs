@@ -437,6 +437,7 @@ pub struct Registry<'a> {
     /// Calls whose default value checks where it is declared but not at the
     /// call (#1294): reported after the bodies, when nothing else is.
     pub default_failures: Vec<SemanticError>,
+    pub active_defaults: Vec<(ObjectId, bool, usize, usize)>,
     /// Модуль, в чьём файле сейчас сообщаются ошибки.
     current: usize,
     /// Применённые типы с ограничениями — проверяются после `does`.
@@ -546,6 +547,7 @@ impl<'a> Registry<'a> {
             errors: Vec::new(),
             unimplemented: Vec::new(),
             default_failures: Vec::new(),
+            active_defaults: Vec::new(),
             warnings: Vec::new(),
             current: 0,
             pending_bounds: Vec::new(),
@@ -3962,6 +3964,9 @@ impl<'a> Registry<'a> {
 
     fn object_name(&self, id: ObjectId, context: Option<usize>) -> String {
         let info = &self.objects[id.0];
+        if context.is_some() && let Some(role) = info.name.strip_suffix("$fake") {
+            return format!("{role}.fake");
+        }
         self.nominal(&info.name, TypeRef::Object(id), info.module, context)
     }
 

@@ -3,7 +3,7 @@ use okkama_compiler::{SourceFile, analysis::{self, SourceModule}, syntax::{self,
 
 fn errors(text: &str) -> Vec<analysis::SemanticError> {
     let file = SourceFile::new("keyed.ok", format!("module keyed; {text}")).unwrap();
-    let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
+    let program = syntax::prune::strip_test_items(syntax::parse(&file, &ParseOptions::default()).unwrap());
     analysis::analyze(vec![SourceModule { path: "keyed".into(), program: &program, imports: vec![], source: Some(&file) }]).err().unwrap_or_default()
 }
 const FAMILY: &str = r#"
@@ -545,4 +545,58 @@ fn constant_binding_shadows_the_entire_qualified_enum_path() {
         SourceModule { path: "app".into(), program: &program, imports: program.imports.iter().map(|import| (0, import)).collect(), source: Some(&file) },
     ]).err().unwrap();
     assert!(found.iter().any(|error| error.message.contains("static action key")), "{found:?}");
+}
+
+#[test]
+fn cyclic_defaults_report_the_declaration_without_recursing_1638() {
+    for key in ["", "=> 1, "] {
+        let call_key = if key.is_empty() { "" } else { "=> 1" };
+        for default in [format!("A().f({call_key})"), format!("A().g({call_key})")] {
+            let text = format!("object A {{ A(); f({key}x is int = {default}) is int {{ x; }} g({key}y is int = A().f({call_key})) is int {{ y; }} }} main() is int {{ 0; }}");
+            let found = errors(&text);
+            assert!(found.iter().any(|e| e.message.contains("Cyclic parameter default")), "{found:?}");
+            for e in found.iter().filter(|e| e.message.contains("Cyclic parameter default")) {
+                let at = e.span.start as usize - "module keyed; ".len();
+                assert!(text[at..].starts_with("A()."), "{e:?}");
+            }
+        }
+    }
+    assert!(errors("object A { A(); f(x is int = A().f(1)) is int { x; } }").is_empty());
+}
+
+#[test]
+fn fake_mixed_arguments_keep_the_original_diagnostic() {
+    let found = errors("role R { fake {} } main() is int { R.fake(1, x: 2); 0; }");
+    assert!(found.iter().any(|e| e.message == "A call cannot mix positional and named arguments"), "{found:?}");
+}
+
+#[test]
+fn diagnostics_never_expose_internal_action_or_fake_names() {
+    for text in [
+        "role R { fake {} } main() is int { R.fake(1); 0; }",
+        "object A { A(); step(=> 1) is ^A { self; } } main() is int { let a = A(); a = A(); 0; }",
+        "object A { A(); f(=> 1, x is int) is int { x; } } main() is int { A().f(=> 1, false); }",
+    ] {
+        let found = errors(text);
+        assert!(!found.is_empty());
+        if text.contains("step(=> 1)") {
+            assert!(found.iter().any(|e| e.message.contains("a = a.step(=> 1)")), "{found:?}");
+        }
+        for e in found {
+            assert!(!e.message.contains("$fake") && !e.message.contains("$key$"), "{e:?}");
+            assert!(e.fix.as_ref().is_none_or(|f| !f.text.contains("$fake") && !f.text.contains("$key$")), "{e:?}");
+        }
+    }
+}
+
+#[test]
+fn missing_arrow_fix_uses_the_call_parenthesis_token() {
+    let text = "object A { A(); f(=> 1, x is int) is int { x; } } main() is int { A().f /* ( */ (1, x: 1); }";
+    let found = errors(text);
+    let fix = found.iter().find_map(|e| e.fix.as_ref()).unwrap();
+    let mut source = format!("module keyed; {text}");
+    source.replace_range(fix.span.start as usize..fix.span.end as usize, &fix.text);
+    let file = SourceFile::new("keyed.ok", source).unwrap();
+    let program = syntax::parse(&file, &ParseOptions::default()).unwrap();
+    analysis::analyze(vec![SourceModule { path: "keyed".into(), program: &program, imports: vec![], source: Some(&file) }]).unwrap();
 }

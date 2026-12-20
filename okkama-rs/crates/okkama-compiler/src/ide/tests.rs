@@ -1820,3 +1820,86 @@ fn unused_hidden_keyed_action_uses_public_name() {
     assert!(warning.message.contains("`f`"), "{warning:?}");
     assert!(!warning.message.contains("$key$"));
 }
+
+#[test]
+fn third_review_local_key_binding_overrides_module_const() {
+    let text = "module app; const k = 1; object A { A(); f(=> 1, x is int) is int { x; } f(=> 2, y is string) is int { 2; } g(=> 2 as k) is int { self.f(/* hi */ => k, \"ok\"); } }";
+    let index = inspect(text);
+    for key in ["k", "/* before */ k", "k /* after */"] {
+        let partial = text.replace("k, \"ok\"", &format!("{key}, "));
+        let at = (partial.rfind(", ").unwrap() + 2) as u32;
+        let signature = index.signature(text, &partial, at).unwrap();
+        assert!(signature.0.contains("=> 2, y is string"), "{signature:?}");
+        let items = index.complete(text, &partial, at);
+        assert!(items.iter().any(|item| item.label == "y:"), "{items:?}");
+        assert!(!items.iter().any(|item| item.label == "x:"));
+    }
+}
+
+#[test]
+fn third_review_imported_commented_and_signed_zero_partial_keys() {
+    let library = "module lib; const TWO = 1 + 1;";
+    let text = "module app; import \"lib\" as l; object A { A(); f(=> 0, z is string) is int { 0; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, \"ok\"); 0; }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    for (key, param) in [("l.TWO", "y"), ("/* a */ l /* b */ . TWO /* c */", "y"), ("0", "z"), ("0x0", "z"), ("-0", "z"), ("-0x0", "z")] {
+        let partial = text.replace("2, \"ok\"", &format!("{key}, "));
+        let at = (partial.rfind(", ").unwrap() + 2) as u32;
+        let signature = index.signature(text, &partial, at).unwrap_or_else(|| panic!("{key}"));
+        assert!(signature.0.contains(&format!("{param} is string")), "{key}: {signature:?}");
+        assert!(index.complete(text, &partial, at).iter().any(|item| item.label == format!("{param}:")), "{key}");
+    }
+}
+
+#[test]
+fn third_review_shadowed_namespace_is_absent_from_fixes_and_completions() {
+    let library = "module lib; enum E = (a,b); const Eb = E.b; object A { A(); f(=> E.a, x is int) is int { x; } }";
+    let text = "module app; import \"lib\" as l; import \"lib\" take Eb; main() is int { let a = l.A(); let l = 1; a.f(=> Eb, 1); }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    assert!(index.diagnostics.iter().all(|e| !e.message.contains("Did you mean l.") && e.fix.as_ref().is_none_or(|f| !f.text.contains("l.E.a"))), "{:?}", index.diagnostics);
+    for partial in [text.replace("=> Eb", "=> "), text.replace("f(=> Eb, 1)", "")] {
+        let at = if partial.contains("=> ") { partial.find("=> ").unwrap() + 3 } else { partial.find("a.;").unwrap() + 2 } as u32;
+        let items = index.complete(text, &partial, at);
+        assert!(items.iter().all(|item| !item.insert.contains("l.E.a")), "{items:?}");
+    }
+}
+
+#[test]
+fn third_review_variadic_keyed_completion_inserts_positional_arguments() {
+    let text = "module app; object A { A(); f(=> 1, x is int, v is ...int) is int { x; } } main() is int { let a = A(); a.f(=> 1, 2, 3); }";
+    let index = inspect(text);
+    let partial = text.replace("f(=> 1, 2, 3)", "");
+    let at = (partial.find("a.;").unwrap() + 2) as u32;
+    let items = index.complete(text, &partial, at);
+    let f = items.iter().find(|item| item.label == "f").unwrap();
+    assert_eq!(f.insert, "f(=> 1, ${1:x}, ${2:v})");
+    let completed = partial.replacen("a.;", &format!("a.{};", f.insert.replace("${1:x}", "2").replace("${2:v}", "3")), 1);
+    assert!(inspect(&completed).diagnostics.iter().all(|e| e.severity != super::Severity::Error));
+}
+
+#[test]
+fn third_review_editor_text_never_displays_generated_names() {
+    let text = "module app; role R { f() is int; fake { f() is int { 1; } } } object A { A(); step(=> 1) is ^A { self; } } main() is int { let r = R.fake(); r.f(); let a = A(); a = A(); 0; }";
+    let index = inspect(text);
+    let exposed = index.diagnostics.iter().map(|e| e.message.as_str())
+        .chain(index.symbols.iter().map(|s| s.hover.as_str()))
+        .chain(index.globals.iter().chain(index.members.values().flatten()).flat_map(|c| [c.label.as_str(), c.detail.as_str(), c.documentation.as_str(), c.insert.as_str()]));
+    for text in exposed {
+        assert!(!text.contains("$fake") && !text.contains("$key$"), "{text}");
+    }
+}
+
+#[test]
+fn third_review_comment_delimiters_do_not_change_key_completion() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } } main() is int { A().f(=> 1, 2); }";
+    let index = inspect(text);
+    let partial = text.replace("f(=> 1, 2)", "f /* ( */ (/* , */ => /* ( , */ ");
+    let at = (partial.rfind("*/ ").unwrap() + 3) as u32;
+    assert!(index.complete(text, &partial, at).iter().any(|item| item.label == "1"));
+    let partial = text.replace("f(=> 1, 2)", "f /* ( */ (/* , */ => /* ( , */ 1, ");
+    let at = (partial.rfind(", ").unwrap() + 2) as u32;
+    assert!(index.signature(text, &partial, at).unwrap().0.contains("=> 1, x is int"));
+}

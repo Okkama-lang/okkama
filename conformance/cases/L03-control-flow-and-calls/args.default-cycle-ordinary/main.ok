@@ -1,0 +1,2 @@
+module main;
+object A { A(); f(x is int = A().f()) is int { x; } }

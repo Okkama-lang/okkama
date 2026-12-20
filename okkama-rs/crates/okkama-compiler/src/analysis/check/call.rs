@@ -230,6 +230,12 @@ impl Checker<'_, '_> {
         let Some(expr) = expr else {
             return Self::poisoned(span);
         };
+        let identity = (default.object, default.ctor, default.member, default.param);
+        if self.reg.active_defaults.contains(&identity) {
+            self.reg.error(expr.span, "Cyclic parameter default value");
+            return Self::poisoned(span);
+        }
+        self.reg.active_defaults.push(identity);
         let reported = self.reg.errors.len();
         let saved_module = self.module;
         let saved_barrier = self.barrier.replace(self.scopes.len());
@@ -257,6 +263,7 @@ impl Checker<'_, '_> {
         self.barrier = saved_barrier;
         self.module = saved_module;
         self.reg.set_module(saved_module);
+        self.reg.active_defaults.pop();
         let failed = self.reg.errors.drain(reported..).next();
         // A default that checks where it is declared may still fail at a
         // call (its value needs what the caller lacks: an async action to own
@@ -265,6 +272,10 @@ impl Checker<'_, '_> {
         // and is said only if nothing else was, since the declaration or the
         // call's types report their own errors (#1294).
         if let Some(failed) = failed {
+            if failed.message == "Cyclic parameter default value" {
+                self.reg.errors.push(failed);
+                return Self::poisoned(span);
+            }
             let name = self.param_name(&default);
             self.reg.default_failures.push(SemanticError::invalid(
                 self.module,
@@ -1190,6 +1201,11 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
         if self.reg.is_system_object(object) {
             let message = format!(
                 "Source cannot construct \"{}\"",
@@ -1276,14 +1292,15 @@ impl Checker<'_, '_> {
             .find(|fields| fields.len() == args.len())
             .or(shorthands.first())?;
         let named: Vec<String> = fields.iter().map(|field| format!("{}: …", info.fields[*field].name)).collect();
-        let suggestion = format!("{}({})", info.name, named.join(", "));
+        let name = self.type_name(&Ty::Object(object, Vec::new()));
+        let suggestion = format!("{}({})", name, named.join(", "));
         // With a full constructor too, positional calls of other arities stay valid.
         Some(if shorthands.len() == info.ctors.len() {
-            format!("Constructor of \"{}\" takes named arguments only: write {suggestion}", info.name)
+            format!("Constructor of \"{}\" takes named arguments only: write {suggestion}", name)
         } else {
             format!(
                 "No constructor of \"{}\" takes {} positional argument(s); the shorthand takes named ones: write {suggestion}",
-                info.name,
+                name,
                 args.len()
             )
         })
@@ -1345,7 +1362,7 @@ impl Checker<'_, '_> {
                 return Self::poisoned_call(span, call.into_values());
             }
             Err(false) => {
-                let declared = &self.reg.objects[object.0].name;
+                let declared = &name;
                 let candidates: Vec<&Shape> = shapes.iter().map(|(shape, ..)| shape).collect();
                 let message = format!(
                     "No constructor of \"{name}\" accepts ({}){}",
@@ -1726,7 +1743,7 @@ impl Checker<'_, '_> {
             if self.reg.keyed_families.contains_key(&(object, name.text.clone())) {
                 let message = format!("Family {}.{} requires a static key: add `=>` before the key", object_name, name.text);
                 let insertion = self.reg.modules[self.module].source.and_then(|source| source.text().get(name.span.end as usize..span.end as usize))
-                    .and_then(|tail| tail.find('(')).map(|offset| name.span.end + offset as u32 + 1);
+                    .and_then(|tail| crate::syntax::lexer::lex(tail).tokens.into_iter().find(|token| token.kind == crate::syntax::token::TokenKind::LeftParen)).map(|token| name.span.end + token.span.end);
                 if let Some(at) = insertion {
                     self.reg.error_fixed(name.span, message, Span::new(at, at), "=> ".into());
                 } else { self.error(name.span, message); }

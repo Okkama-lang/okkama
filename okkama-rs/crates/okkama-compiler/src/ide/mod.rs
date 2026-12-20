@@ -164,6 +164,7 @@ pub struct Scope {
     pub span: Span,
     /// Имя, тип, смещение объявления.
     pub locals: Vec<(String, String, u32)>,
+    pub selectors: std::collections::HashMap<String, String>,
     /// Ключ членов `self` (`self:Name`), если тело принадлежит объекту.
     pub object: Option<String>,
 }

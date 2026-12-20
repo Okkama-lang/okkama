@@ -31,6 +31,22 @@ pub struct Index {
 
 /// Индекс модуля `root` (индекс в `registry.modules` и `files`).
 pub fn build(registry: &Registry<'_>, bodies: &[Body], files: &[SourceFile], root: usize, loader: &mut dyn crate::lowering::ModuleLoader) -> Index {
+    // Constant folding and selector validation share the checker's Key representation.
+    let module = &registry.modules[root];
+    let mut paths: Vec<_> = module.scope.consts.iter().map(|(name, id)| (name.clone(), *id)).collect();
+    for (alias, namespace) in &module.namespaces {
+        for owner in &namespace.modules {
+            paths.extend(registry.modules[*owner].own.consts.iter()
+                .filter(|(name, _)| namespace.only.as_ref().is_none_or(|only| only.contains(*name))
+                    && !registry.modules[*owner].hidden.contains(*name))
+                .map(|(name, id)| (format!("{alias}.{name}"), *id)));
+        }
+    }
+    let selector_aliases = paths.into_iter().filter_map(|(path, id)| {
+        let crate::analysis::registry::ConstState::Done(Some(value)) = registry.const_state.get(id)? else { return None; };
+        let key = crate::analysis::check::keyed::Key::from_value(&value.value, &value.ty, registry)?;
+        Some((path, key.source_in(registry, root)))
+    }).collect();
     let docs = crate::doc::Documentation::new(registry, files, loader);
     let mut diagnostics: Vec<_> = docs.modules[root].link_warnings.iter().map(|warning| super::Diagnostic {
         path: files[root].name().to_string(),
@@ -73,20 +89,6 @@ pub fn build(registry: &Registry<'_>, bodies: &[Body], files: &[SourceFile], roo
     builder.tokens();
     let globals = builder.globals();
     builder.folders(loader);
-    let mut selector_aliases = HashMap::new();
-    for (name, index) in &registry.modules[root].scope.consts {
-        if let Some(crate::analysis::registry::ConstState::Done(Some(value))) = registry.const_state.get(*index) {
-            use crate::analysis::{check::keyed::Key, thir::ConstValue};
-            let key = match &value.value {
-                ConstValue::Scalar(value @ (thir::Constant::Str(_) | thir::Constant::Char(_) | thir::Constant::Int(_) | thir::Constant::Bool(_))) => Some(Key::Scalar(value.clone())),
-                ConstValue::Enum(id, case) => Some(Key::Enum(*id, *case)),
-                _ => None,
-            };
-            if let Some(key) = key.and_then(|key| key.accessible_source_in(registry, root)) {
-                selector_aliases.insert(name.clone(), key);
-            }
-        }
-    }
     Index {
         selector_aliases,
         key_actions: registry.key_actions.iter().filter(|(module, ..)| *module == root).filter_map(|(_, span, target, insertion, text)| {
@@ -309,7 +311,7 @@ impl<'r, 'a> Builder<'r, 'a> {
         if let Some(key) = key {
             let tail = params.join(", ");
             completion.detail = format!("{}(=> {key}{}{}) is {result}", if found.is_async { "async " } else { "" }, if tail.is_empty() { "" } else { ", " }, tail);
-            completion.insert = format!("{public_name}(=> {key}{})", if names.is_empty() { String::new() } else { format!(", {}", names.iter().enumerate().map(|(i, name)| format!("{name}: ${{{}:{name}}}", i + 1)).collect::<Vec<_>>().join(", ")) });
+            completion.insert = format!("{public_name}(=> {key}{})", if names.is_empty() { String::new() } else { format!(", {}", names.iter().enumerate().map(|(i, name)| if found.variadic { format!("${{{}:{name}}}", i + 1) } else { format!("{name}: ${{{}:{name}}}", i + 1) }).collect::<Vec<_>>().join(", ")) });
         }
         completion
     }
@@ -331,7 +333,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                     label: field.name.clone(),
                     kind: CompletionKind::Field,
                     detail: self.ty(&field.ty),
-                    documentation: format!("field of `{}`", info.name),
+                    documentation: format!("field of `{}`", self.ty(&Ty::Object(object, Vec::new()))),
                     insert: field.name.clone(),
                     snippet: false,
                 });
@@ -469,7 +471,7 @@ impl<'r, 'a> Builder<'r, 'a> {
         let names = &self.registry.modules[module].own;
         let hidden = &self.registry.modules[module].hidden;
         let visible =
-            |name: &String| only.is_none_or(|only| only.contains(name)) && !hidden.contains(name);
+            |name: &String| only.is_none_or(|only| only.contains(name)) && !hidden.contains(name) && !crate::syntax::prune::is_fake_object_name(name);
         let mut out: Vec<Completion> = names
             .types
             .iter()
@@ -495,7 +497,7 @@ impl<'r, 'a> Builder<'r, 'a> {
             .scope
             .types
             .iter()
-            .filter(|(name, _)| !module.hidden.contains(*name))
+            .filter(|(name, _)| !module.hidden.contains(*name) && !crate::syntax::prune::is_fake_object_name(name))
             .map(|(name, found)| self.type_completion(name, *found))
             .collect();
         out.extend(
@@ -510,11 +512,11 @@ impl<'r, 'a> Builder<'r, 'a> {
                 .scope
                 .consts
                 .iter()
-                .filter(|(name, _)| !module.hidden.contains(*name))
+                .filter(|(name, _)| !module.hidden.contains(*name) && !crate::syntax::prune::is_fake_object_name(name))
                 .map(|(_, index)| self.const_completion(*index)),
         );
         for (name, found) in &module.scope.types {
-            if module.hidden.contains(name) { continue; }
+            if module.hidden.contains(name) || crate::syntax::prune::is_fake_object_name(name) { continue; }
             if let TypeRef::Object(id) = found {
                 let info = &self.registry.objects[id.0];
                 let ctors = (0..info.ctors.len())
@@ -655,6 +657,7 @@ impl<'r, 'a> Builder<'r, 'a> {
         let mut scope = Scope {
             span: body.span,
             locals: Vec::new(),
+            selectors: HashMap::new(),
             object: None,
         };
         if let Some(object) = object {
@@ -676,6 +679,14 @@ impl<'r, 'a> Builder<'r, 'a> {
             let hover = self.local_hover(body, index);
             let definition = self.location(self.root, local.span);
             self.push_local(local.span, hover, definition, &local.ty);
+        }
+        if let BodyOwner::Method { object, method, .. } = body.owner {
+            let info = &self.registry.objects[object.0];
+            if let Some(decl) = info.methods[method].decl
+                && let Some((Some(binding), key)) = decl.keyed.as_deref()
+                && let Some((_, value)) = self.registry.key_values.get(&(info.module, key.span)) {
+                scope.selectors.insert(binding.text.clone(), value.source_in(self.registry, self.root));
+            }
         }
         self.scopes.push(scope);
         self.block(&body.block, body, object);
@@ -1216,7 +1227,7 @@ impl<'r, 'a> Builder<'r, 'a> {
                 })
                 .collect(),
         };
-        self.hover(info.module, info.ctors[ctor].span, &format!("{}({})", info.name, params.join(", ")))
+        self.hover(info.module, info.ctors[ctor].span, &format!("{}({})", self.ty(&Ty::Object(object, Vec::new())), params.join(", ")))
     }
 
     fn field(&mut self, span: Span, object: ObjectId, field: usize) {
@@ -1225,7 +1236,7 @@ impl<'r, 'a> Builder<'r, 'a> {
             return;
         };
         let signature = format!("has {} is {}", found.name, self.ty(&found.ty));
-        let hover = hover_text(&signature, &format!("field of `{}`", info.name));
+        let hover = hover_text(&signature, &format!("field of `{}`", self.ty(&Ty::Object(object, Vec::new()))));
         let (module, decl, ty) = (info.module, found.span, found.ty.clone());
         let definition = if decl.is_empty() {
             None

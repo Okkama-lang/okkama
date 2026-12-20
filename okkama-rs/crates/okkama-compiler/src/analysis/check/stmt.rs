@@ -397,15 +397,20 @@ impl Checker<'_, '_> {
         let settled = diverges || Self::ty_of(&checked).is_error() || current.is_error();
         if !settled && !self.successor_of(&checked, local) {
             let example = match &current {
-                Ty::Object(object, _) => self.reg.objects[object.0]
-                    .methods
-                    .iter()
-                    .find(|method| method.successor)
-                    .map_or_else(|| "move".to_string(), |method| method.name.clone()),
-                _ => "move".to_string(),
+                Ty::Object(object, _) => {
+                    let info = &self.reg.objects[object.0];
+                    info.methods.iter().find(|method| method.successor).map_or_else(|| "move(…)".to_string(), |method| {
+                        let name = method.decl.map_or(method.name.as_str(), |decl| decl.name.text.as_str());
+                        if let Some(key) = method.decl.and_then(|decl| decl.keyed.as_deref())
+                            .and_then(|(_, key)| self.reg.action_key(info.module, key)) {
+                            format!("{name}(=> {key}{})", if method.params.is_empty() { "" } else { ", …" })
+                        } else { format!("{name}(…)") }
+                    })
+                }
+                _ => "move(…)".to_string(),
             };
             let message = format!(
-                "Cannot rebind variable \"{0}\" to a new value: a rebind takes a successor of the same object ({0} = {0}.{1}(…))",
+                "Cannot rebind variable \"{0}\" to a new value: a rebind takes a successor of the same object ({0} = {0}.{1})",
                 name.text, example
             );
             self.error(name.span, message);

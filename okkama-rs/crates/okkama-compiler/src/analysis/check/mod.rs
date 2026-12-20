@@ -624,7 +624,8 @@ impl<'r, 'a> Checker<'r, 'a> {
         let module = self.module;
         let place = match owner {
             BodyOwner::Method { object, method } => {
-                format!("action \"{}\"", self.reg.objects[object.0].methods[*method].name)
+                let method = &self.reg.objects[object.0].methods[*method];
+                format!("action \"{}\"", method.decl.map_or(method.name.as_str(), |decl| decl.name.text.as_str()))
             }
             BodyOwner::Ctor { .. } => "the constructor".to_string(),
             BodyOwner::Default { object, field } => {

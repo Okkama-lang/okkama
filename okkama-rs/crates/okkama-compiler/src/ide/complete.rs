@@ -23,16 +23,26 @@ fn keyed_tail(text: &str) -> Option<&str> {
         .then(|| &text[token.span.end as usize..])
 }
 
+fn selector_path(text: &str) -> String {
+    let text = selector_text(text);
+    crate::syntax::lexer::lex(text).tokens.into_iter()
+        .filter(|token| token.kind != crate::syntax::token::TokenKind::Eof)
+        .map(|token| &text[token.span.start as usize..token.span.end as usize]).collect()
+}
 fn canonical_selector(text: &str) -> String {
     use crate::syntax::{lexer, token::{TokenKind, TokenValue}};
     let text = selector_text(text);
-    lexer::lex(text).tokens.into_iter().filter(|token| token.kind != TokenKind::Eof)
-        .map(|token| match token.value {
-            Some(TokenValue::Int(value)) => value.value().map_or_else(|| value.digits.clone(), |value| value.to_string()),
-            Some(TokenValue::Str(value)) => format!("string:{:?}", value.value),
-            Some(value) => format!("{value:?}"),
-            None => format!("{:?}:{}", token.kind, &text[token.span.start as usize..token.span.end as usize]),
-        }).collect::<Vec<_>>().join(" ")
+    let tokens: Vec<_> = lexer::lex(text).tokens.into_iter().filter(|token| token.kind != TokenKind::Eof).collect();
+    let mut values: Vec<_> = tokens.iter().map(|token| match &token.value {
+        Some(TokenValue::Int(value)) => value.value().map_or_else(|| value.digits.clone(), |value| value.to_string()),
+        Some(TokenValue::Str(value)) => format!("string:{:?}", value.value),
+        Some(value) => format!("{value:?}"),
+        None => format!("{:?}:{}", token.kind, &text[token.span.start as usize..token.span.end as usize]),
+    }).collect();
+    if tokens.len() == 2 && text[tokens[0].span.start as usize..tokens[0].span.end as usize] == *"-" && values[1] == "0" {
+        values.remove(0);
+    }
+    values.join(" ")
 }
 
 /// Что дополнять в позиции.
@@ -398,6 +408,14 @@ fn result_type(detail: &str) -> Option<String> {
 }
 
 impl Inspection {
+    fn selector_shadowed(&self, analyzed: &str, text: &str, offset: u32, key: &str) -> bool {
+        let path = selector_path(key);
+        let root = path.split('.').next().unwrap_or("");
+        let at = scope_offset(analyzed, text, offset);
+        self.scopes.iter().filter(|scope| scope.span.start <= at && at <= scope.span.end)
+            .any(|scope| scope.locals.iter().any(|(name, _, declared)| name == root && *declared < at))
+    }
+
     /// Члены типа по ключу (кэш индекса или встроенные).
     fn members_for(&self, key: &str) -> Vec<Completion> {
         self.members
@@ -658,22 +676,27 @@ impl Inspection {
     /// Дополнения в `offset` текущего текста `text`; инспекция построена по `analyzed`.
     pub fn complete(&self, analyzed: &str, text: &str, offset: u32) -> Vec<Completion> {
         let prefix = &text[..(offset as usize).min(text.len())];
-        if let Some(open) = prefix.rfind('(') {
+        let tokens = crate::syntax::lexer::lex(prefix).tokens;
+        if let Some(open) = tokens.iter().rev().find(|token| token.kind == crate::syntax::token::TokenKind::LeftParen).map(|token| token.span.start as usize) {
             let tail = prefix[open + 1..].trim_start();
             if let Some(key_text) = keyed_tail(tail)
-                && !key_text.contains(',') {
-                let mut start = open;
-                while start > 0 && is_ident(text.as_bytes()[start - 1]) { start -= 1; }
-                if start > 0 && text.as_bytes()[start - 1] == b'.'
-                    && let Some(receiver) = self.infer(analyzed, text, start - 1, 0) {
-                    let name = &text[start..open];
+                && !crate::syntax::lexer::lex(key_text).tokens.iter().any(|token| token.kind == crate::syntax::token::TokenKind::Comma) {
+                let name_token = tokens.iter().rev().find(|token| token.span.end as usize <= open);
+                if let Some(name_token) = name_token
+                    && name_token.kind == crate::syntax::token::TokenKind::Identifier {
+                    let start = name_token.span.start as usize;
+                    if start > 0 && text.as_bytes()[start - 1] == b'.'
+                        && let Some(receiver) = self.infer(analyzed, text, start - 1, 0) {
+                    let name = &text[start..name_token.span.end as usize];
                     return self.members_for(&receiver).into_iter().filter(|member| member.label == name)
                         .filter_map(|member| {
                             let detail = member.detail.strip_prefix("async ").unwrap_or(&member.detail).strip_prefix("(=> ")?;
                             let quoted = selector_text(detail).to_string();
+                            if self.selector_shadowed(analyzed, text, offset, &quoted) { return None; }
                             Some(Completion { label: quoted.clone(), insert: quoted, detail: member.detail,
                                 kind: CompletionKind::EnumMember, documentation: member.documentation, snippet: false })
                         }).collect();
+                }
                 }
             }
         }
@@ -692,7 +715,9 @@ impl Inspection {
                 let separator = if text[..dot].ends_with("::") { 2 } else { 1 };
                 let receiver_end = dot.saturating_sub(separator);
                 if let Some(key) = self.infer(analyzed, text, receiver_end, 0) {
-                    let found = self.members_for(&key);
+                    let found: Vec<_> = self.members_for(&key).into_iter().filter(|member| {
+                        member.detail.split_once("(=> ").is_none_or(|(_, tail)| !self.selector_shadowed(analyzed, text, offset, selector_text(tail)))
+                    }).collect();
                     if !found.is_empty() {
                         return found;
                     }
@@ -818,14 +843,10 @@ impl Inspection {
             }
         }
         let open = open?;
-        let mut start = open;
-        while start > 0 && is_ident(bytes[start - 1]) {
-            start -= 1;
-        }
-        if start == open {
-            return None;
-        }
-        let name = &text[start..open];
+        let name_token = tokens.iter().rev().find(|token| token.span.end as usize <= open)?;
+        if name_token.kind != TokenKind::Identifier { return None; }
+        let start = name_token.span.start as usize;
+        let name = &text[start..name_token.span.end as usize];
         let mut bounds = vec![open + 1];
         bounds.extend(commas.iter().rev().map(|comma| comma + 1));
         let before: Vec<Option<String>> = bounds
@@ -874,11 +895,26 @@ impl Inspection {
         }
         if let Some(written) = keyed_tail(&text[open + 1..offset]) {
             let written_key = selector_text(written);
-            let canonical = |key: &str| canonical_selector(self.selector_aliases.get(key).map_or(key, String::as_str));
+            let canonical = |key: &str| {
+                let path = selector_path(key);
+                let at = scope_offset(analyzed, text, offset as u32);
+                let mut scopes: Vec<_> = self.scopes.iter().filter(|scope| scope.span.start <= at && at <= scope.span.end).collect();
+                scopes.sort_by_key(|scope| scope.span.len());
+                for scope in scopes {
+                    if let Some(binding) = scope.selectors.get(&path) {
+                        return canonical_selector(binding);
+                    }
+                    if scope.locals.iter().any(|(name, _, declared)| path.split('.').next() == Some(name.as_str()) && *declared < at) {
+                        return "invalid local selector".to_string();
+                    }
+                }
+                canonical_selector(self.selector_aliases.get(&path).map_or(key, String::as_str))
+            };
             let key = canonical(written_key);
+            if key == "invalid local selector" { return None; }
             let unchanged = map_offset(analyzed, text, (open + 1) as u32)
                 .and_then(|at| analyzed.get(at as usize..))
-                .and_then(|tail| tail.trim_start().strip_prefix("=>"))
+                .and_then(keyed_tail)
                 .is_some_and(|tail| canonical(selector_text(tail)) == key);
             if unchanged && selected.as_ref().is_some_and(|signature| signature.contains("(=> ")) {
                 candidates.truncate(1);
