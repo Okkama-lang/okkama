@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.calls.static-key-payload-enum",
+  "title": "calls.static-key-payload-enum",
+  "purpose": "Typed static selector payload-enum from the owner-approved v2 specification.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.STATIC-KEY",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 3
+      }
+    },
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Owner-approved keyed actions v2, phase A",
+    "expected_basis": "Static receiver, family name and canonical typed value select a unique variant; duplicate and missing keys are compile errors."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": []
+  },
+  "control_of": "L03.calls.static-key-payload-enum.control"
+}

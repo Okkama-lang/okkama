@@ -945,7 +945,16 @@ impl<'s> Printer<'s> {
             self.word("async ");
         }
         self.word(&action.name.text);
-        self.params(&action.params, action.body.span.start);
+        if let Some((binding, key)) = action.keyed.as_deref() {
+            let selector_span = binding.as_ref().map_or(key.span, |name| key.span.to(name.span));
+            let items: Vec<Option<Param>> = std::iter::once(None).chain(action.params.iter().cloned().map(Some)).collect();
+            self.list("(", ")", &items, action.body.span.start, |p, item| {
+                if let Some(param) = item { p.param(param); } else {
+                    p.word("=> "); p.header_comments(key.span.start); p.expr(key);
+                    if let Some(binding) = binding { p.word(" as "); p.header_comments(binding.span.start); p.word(&binding.text); }
+                }
+            }, |item| item.as_ref().map_or(selector_span, |param| param.span));
+        } else { self.params(&action.params, action.body.span.start); }
         self.header_comments(action.result.span().start);
         self.result(&action.result);
         self.header_comments(action.body.span.start);
@@ -1013,24 +1022,26 @@ impl<'s> Printer<'s> {
             ")",
             params,
             close,
-            |p, param| {
-                p.word(&param.name.text);
+            |p, param| p.param(param),
+            |param| param.span,
+        );
+    }
+
+    fn param(&mut self, param: &Param) {
+                self.word(&param.name.text);
                 // `a, b is T` keeps its single type (#232).
                 if param.shares_type {
                     return;
                 }
-                p.word(" is ");
+                self.word(" is ");
                 if param.variadic {
-                    p.word("...");
+                    self.word("...");
                 }
-                p.ty(&param.ty);
+                self.ty(&param.ty);
                 if let Some(default) = &param.default {
-                    p.word(" = ");
-                    p.expr(default);
+                    self.word(" = ");
+                    self.expr(default);
                 }
-            },
-            |param| param.span,
-        );
     }
 
     fn result(&mut self, result: &ResultSpec) {
@@ -1691,9 +1702,9 @@ impl<'s> Printer<'s> {
                 }
             }
             ExprKind::Call { callee, .. } if matches!(callee.kind, ExprKind::Get { .. }) => self.chain(expr),
-            ExprKind::Call { callee, args } => {
+            ExprKind::Call { callee, args, key } => {
                 self.expr(callee);
-                self.args(args, expr.span.end);
+                self.keyed_args(key.as_deref(), args, expr.span.end);
             }
             ExprKind::ArrayCast { target, args, .. } => {
                 self.word("@");
@@ -1872,6 +1883,23 @@ impl<'s> Printer<'s> {
         }
     }
 
+    fn keyed_args(&mut self, key: Option<&Expr>, args: &[Argument], end: u32) {
+        let Some(key) = key else { return self.args(args, end); };
+        let parts: Vec<_> = std::iter::once((key.clone(), None)).chain(args.iter().map(|arg| (arg.value.clone(), Some(arg.clone())))).collect();
+        self.list("(", ")", &parts, end, |p, (expr, arg)| {
+            if let Some(arg) = arg { p.argument(arg); }
+            else { p.word("=> "); p.expr(expr); }
+        }, |(expr, arg)| arg.as_ref().map_or(expr.span, |arg| arg.span));
+    }
+
+    fn argument(&mut self, arg: &Argument) {
+        if arg.shorthand && let Some(name) = &arg.name {
+            self.word(":"); self.word(&name.text); return;
+        }
+        if let Some(name) = &arg.name { self.word(&name.text); self.word(": "); }
+        self.expr(&arg.value);
+    }
+
     fn args(&mut self, args: &[Argument], end: u32) {
         self.list(
             "(",
@@ -1997,7 +2025,7 @@ impl<'s> Printer<'s> {
             self.word(".");
             self.word(&name.text);
             match &link.kind {
-                ExprKind::Call { args, .. } => self.args(args, link.span.end),
+                ExprKind::Call { args, key, .. } => self.keyed_args(key.as_deref(), args, link.span.end),
                 ExprKind::Functional { args, bindings, body, .. } => {
                     self.args(args, body.span.start);
                     self.word(" ->");
@@ -2069,7 +2097,7 @@ fn sole_expression(block: &Block) -> Option<&Expr> {
 /// `if test.case(name) { try { …; test.case#end(); } catch test.case#error is Error { … } } else {}`: the block
 /// without the `case#end` call the parser appended. None for any other `if`.
 fn test_case<'a>(condition: &'a Expr, then_block: &Block, else_block: &Block) -> Option<(&'a Expr, Block)> {
-    let ExprKind::Call { callee, args } = &condition.kind else {
+    let ExprKind::Call { callee, args, .. } = &condition.kind else {
         return None;
     };
     let ExprKind::Get { object, name } = &callee.kind else {

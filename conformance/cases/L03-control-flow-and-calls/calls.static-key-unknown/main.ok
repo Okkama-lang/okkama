@@ -1,0 +1,18 @@
+module keyed;
+const HELLO = "hel" + "lo";
+object Messages {
+    Messages();
+    text() is string { "ordinary"; }
+    text(=> "hello", name is string = "Ada") is string { name; }
+    text(=> "debug" as key, message is string) is string { key + message; }
+    text(=> "empty") is string { ""; }
+}
+main() is int {
+    let m = Messages();
+    confirm m.text(=> "missing") == "Ada";
+    confirm m.text(=> "hello", name: "Grace") == "Grace";
+    confirm m.text(=> "debug", "!") == "debug!";
+    confirm m.text(=> "empty") == "";
+    confirm m.text() == "ordinary";
+    0;
+}

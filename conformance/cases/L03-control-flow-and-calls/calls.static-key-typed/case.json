@@ -1,0 +1,43 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.calls.static-key-typed",
+  "title": "Typed static selectors and exact as bindings",
+  "purpose": "The v2 Examples object, with enum const, integer, character and boolean keys.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.STATIC-KEY",
+      "aspects": [
+        "normal",
+        "boundary",
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "Okkama\n# Okkama\n404\n30\nСкрыто\n"
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Owner-approved keyed actions v2, phase A",
+    "expected_basis": "Static receiver, family name and canonical typed value select a unique variant; duplicate and missing keys are compile errors."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": []
+  }
+}

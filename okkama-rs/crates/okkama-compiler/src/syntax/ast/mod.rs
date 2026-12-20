@@ -304,6 +304,7 @@ impl Visibility {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActionDecl {
+    pub keyed: Option<Box<(Option<Name>, Expr)>>,
     /// Written direct receiver of `uses field;` (#1586); body is synthesized during analysis.
     pub delegate: Option<Name>,
     pub is_async: bool,

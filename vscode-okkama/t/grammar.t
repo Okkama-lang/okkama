@@ -75,6 +75,11 @@ for my $literal ('%%', '<%%', "\\") {
         grep(($_->{name} // '') eq 'constant.character.escape.okkama-tok', @template_rules)),
         "template escape $literal is highlighted");
 }
+my $template_declaration = $template->{repository}{keywords}{patterns}[1]{match};
+for my $word (qw(params layout include)) {
+    like($word, qr/$template_declaration/, "$word is a template keyword");
+}
+unlike('template', qr/$template_declaration/, 'removed template declaration is not a keyword');
 compile_patterns($template, 'template');
 
 sub section_matches($section, $source) {
@@ -223,6 +228,16 @@ for my $expression ('value in items', 'value in (items)', 'value in[1, 2]', 'val
 }
 for my $identifier ('in', 'let in = 3;', 'has in is int;', 'f(in is int)', 'x.in', 'in + 1', 'in (1)', 'inside') {
     ok($identifier !~ $membership_regex, "ordinary identifier stays ordinary: $identifier (#1568)");
+}
+
+my $key_arrow = $repository->{operators}{patterns};
+ok((scalar grep { ($_->{match} // '') eq '=>|->' } @$key_arrow),
+    'static key arrow is highlighted as one operator');
+
+for my $declaration ('status(=> 404 as code) is int { code; }',
+    q{apply(=> '+' as sign, a, b is int) is int { a + b; }},
+    'render(=> Format.markdown as format, text is string) is string { text; }') {
+    ok(section_matches('declarations', $declaration), "flat keyed declaration binding: $declaration");
 }
 
 done_testing;

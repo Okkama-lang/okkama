@@ -1,7 +1,7 @@
 module benchmark;
 
 import "blog" take Post;
-import "views/posts" take PostsPage;
+import "template2" take Template2;
 import "time/clock" take SystemClock;
 import "io/stdout" take Stdout;
 import "template2/html" take Html;
@@ -9,7 +9,7 @@ import "template2/html" take Html;
 main() is int {
     let post = Post(title: "Types <3", url: "/posts/types?x=1&y=2");
     let posts = [post::Card];
-    let page = PostsPage(:posts);
+    let page = Template2().render(=> "posts", :posts);
     page.html();
     let clock = SystemClock();
     let before = clock.monotonic_instant();

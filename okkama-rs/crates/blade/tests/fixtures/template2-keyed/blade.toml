@@ -1,0 +1,5 @@
+[module]
+name = "keyed_regression"
+[[generate]]
+inputs = ["views/**/*.tok"]
+generator = "std:template2/generate"

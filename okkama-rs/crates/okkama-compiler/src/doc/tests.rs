@@ -669,3 +669,11 @@ fn completed_waves_are_enforced_by_the_loaders_file_identity() {
     let mut plain = NamedStd { aliases: Vec::new() };
     assert!(!enforced_file("io/stdout.ok", &mut plain), "without the loader's identity, names differ");
 }
+
+#[test]
+fn keyed_man_signature_preserves_async_and_nested_default_parentheses() {
+    let model = doc("module app; object A { A(); async f(=> 1, x is int = int(2)) is int { x; } }");
+    for rendered in [module_markdown(&model), module_text(&model, &Style::default())] {
+        assert!(rendered.contains("async f(=> 1, x is int = int(2)) is int"), "{rendered}");
+    }
+}

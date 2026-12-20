@@ -81,7 +81,7 @@ impl Template {
     pub fn parse(path: PathBuf, source: String, generated: &str) -> Self {
         let header_line = source
             .lines()
-            .position(|line| line.trim_start().starts_with("% template "))
+            .position(|line| line.trim_start().starts_with("% params "))
             .unwrap_or(0) as u32;
         let header_start = scalar_offset(&source, header_line + 1, 1);
         let header_length = source.lines().nth(header_line as usize).unwrap_or("").len() as u32;
@@ -233,7 +233,7 @@ pub fn source_map(text: &str) -> Option<(String, &str)> {
 pub fn generated_path(path: &Path) -> PathBuf {
     let root = blade::manifest::package_root(path)
         .unwrap_or_else(|| path.parent().unwrap_or(Path::new(".")).to_path_buf());
-    root.join("target/generated").join(path.strip_prefix(&root).unwrap()).with_extension("ok")
+    root.join(blade::generate::template_output(&path.strip_prefix(&root).unwrap().to_string_lossy()))
 }
 
 /// One compiled generator and a private scratch tree per server session.
@@ -275,26 +275,36 @@ impl Generator {
         }
         Ok(result)
     }
-    pub fn generate(&self, path: &Path, source: &str) -> Result<String, String> {
+    pub fn generate(&self, path: &Path, source: &str, buffers: &[(PathBuf, String)]) -> Result<String, String> {
         // Preserve the project-relative module name; all physical writes stay in scratch.
         let root = blade::manifest::package_root(path)
             .unwrap_or_else(|| path.parent().unwrap_or(Path::new(".")).to_path_buf());
-        let relative = path.strip_prefix(root).map_err(|e| e.to_string())?;
+        let relative = path.strip_prefix(&root).map_err(|e| e.to_string())?;
         let scratch = self.directory.join("buffers");
-        let input = scratch.join(relative);
-        std::fs::create_dir_all(input.parent().unwrap()).map_err(|e| e.to_string())?;
-        std::fs::write(&input, source).map_err(|e| e.to_string())?;
-        let output_path = Path::new("target/generated").join(relative).with_extension("ok");
-        std::fs::create_dir_all(scratch.join(&output_path).parent().unwrap()).map_err(|e| e.to_string())?;
-        let output = output(
-            Command::new(&self.executable)
-                .arg("exec")
-                .arg(self.directory.join("generator.spb"))
-                .arg(&scratch)
-                .arg(relative)
-                .arg(&output_path),
-            &self.directory,
-        )?;
+        let mut inputs = catalog(path);
+        for (buffer, _) in buffers {
+            if buffer.starts_with(&root) && !inputs.iter().any(|(_, p)| p == buffer) { inputs.push((String::new(), buffer.clone())); }
+        }
+        if !inputs.iter().any(|(_, p)| p == path) { inputs.push((String::new(), path.to_path_buf())); }
+        let mut command = Command::new(&self.executable);
+        command.arg("exec").arg(self.directory.join("generator.spb")).arg(&scratch);
+        if let Ok(manifest) = blade::manifest::Manifest::read(&root)
+            && let Some(step) = manifest.generate.iter().find(|s| s.generator == "std:template2/generate") {
+                command.env("OKKAMA_TEMPLATE2_ROOT", blade::generate::template_root(step));
+            }
+        for (_, input_path) in inputs {
+            let input_relative = input_path.strip_prefix(&root).map_err(|e| e.to_string())?;
+            let input = scratch.join(input_relative);
+            std::fs::create_dir_all(input.parent().unwrap()).map_err(|e| e.to_string())?;
+            let text = if input_path == path { source.to_string() } else if let Some((_, text)) = buffers.iter().find(|(p, _)| p == &input_path) { text.clone() }
+                else { std::fs::read_to_string(&input_path).map_err(|e| e.to_string())? };
+            std::fs::write(input, text).map_err(|e| e.to_string())?;
+            let generated = blade::generate::template_output(&input_relative.to_string_lossy());
+            std::fs::create_dir_all(scratch.join(&generated).parent().unwrap()).map_err(|e| e.to_string())?;
+            command.arg(input_relative).arg(generated);
+        }
+        let output_path = blade::generate::template_output(&relative.to_string_lossy());
+        let output = output(&mut command, &self.directory)?;
         if !output.status.success() {
             return Err(String::from_utf8_lossy(&output.stderr).into_owned());
         }
@@ -319,7 +329,7 @@ pub fn generation_error(message: &str, source: &str) -> (ide::Range, String) {
 }
 
 pub type Input = (String, Option<i32>, PathBuf, String);
-pub type Batch = (u64, Vec<(String, Option<i32>, Result<String, String>)>);
+pub type Batch = (u64, Vec<(String, Option<i32>, Result<String, String>)>, Vec<(PathBuf, String)>);
 pub type Job = (u64, PathBuf, Vec<(PathBuf, String)>, Vec<Input>);
 type Sources = Vec<(PathBuf, String)>;
 
@@ -378,17 +388,30 @@ pub fn worker() -> (
                 }
                 Ok(())
             });
+            let template_buffers: Vec<_> = inputs.iter().map(|(_,_,path,source)| (path.clone(), source.clone())).collect();
+            let mut overlays = Vec::new();
             let generated = inputs
                 .into_iter()
                 .map(|(uri, version, path, source)| {
                     let result = match &build {
-                        Ok(()) => cached.as_ref().unwrap().1.generate(&path, &source),
+                        Ok(()) => cached.as_ref().unwrap().1.generate(&path, &source, &template_buffers),
                         Err(error) => Err(error.clone()),
                     };
+                    if result.is_ok() && let Some(root) = blade::manifest::package_root(&path) {
+                        let registry = cached.as_ref().unwrap().1.directory.join("buffers/target/generated/template2.ok");
+                        if let Ok(text) = std::fs::read_to_string(registry) { overlays.push((root.join("target/generated/template2.ok"), text)); }
+                        for (_, input) in catalog(&path) {
+                            if let Ok(relative) = input.strip_prefix(&root) {
+                                let generated = blade::generate::template_output(&relative.to_string_lossy());
+                                let scratch = cached.as_ref().unwrap().1.directory.join("buffers").join(&generated);
+                                if let Ok(text) = std::fs::read_to_string(scratch) { overlays.push((root.join(generated), text)); }
+                            }
+                        }
+                    }
                     (uri, version, result)
                 })
                 .collect();
-            if results.send((revision, generated)).is_err() {
+            if results.send((revision, generated, overlays)).is_err() {
                 break;
             }
         }
@@ -396,9 +419,145 @@ pub fn worker() -> (
     (send, receive)
 }
 
+/// The project's declared template names. Disk contents are replaced by open buffers by callers.
+pub fn catalog(path: &Path) -> Vec<(String, PathBuf)> {
+    let Some(root) = blade::manifest::package_root(path) else { return Vec::new() };
+    let Ok(manifest) = blade::manifest::Manifest::read(&root) else { return Vec::new() };
+    manifest.generate.iter().filter(|s| s.generator == "std:template2/generate")
+        .flat_map(|step| blade::generate::template_inputs(&root, step).unwrap_or_default()).collect()
+}
+
+#[derive(Debug)]
+pub struct RenderCall {
+    pub name: String,
+    pub span: Span,
+    pub arguments: Vec<String>,
+    pub values: Vec<Span>,
+    pub receiver: Span,
+}
+
+/// Lexing avoids treating comments and quoted examples as calls.
+pub fn render_calls(text: &str) -> Vec<RenderCall> {
+    use okkama_compiler::syntax::{lexer, token::TokenValue};
+    let tokens = lexer::lex(text).tokens;
+    let word = |i: usize| &text[tokens[i].span.start as usize..tokens[i].span.end as usize];
+    let mut calls = Vec::new();
+    for i in 2..tokens.len().saturating_sub(4) {
+        if word(i-1) != "." || word(i) != "render" || word(i+1) != "(" || word(i+2) != "=>" { continue; }
+        let Some(TokenValue::Str(name)) = &tokens[i+3].value else { continue; };
+        let mut arguments = Vec::new();
+        let mut values = Vec::new();
+        let mut depth = 0usize;
+        let mut start = i+4;
+        for j in i+4..tokens.len() {
+            let current = word(j);
+            if depth == 0 && (current == "," || current == ")") {
+                if start < j {
+                    let first = word(start);
+                    let value = if first == ":" && start+1 < j { start+1 }
+                        else if start+1 < j && word(start+1) == ":" { start+2 }
+                        else { start };
+                    arguments.push(if first == ":" && start+1 < j { word(start+1).into() }
+                        else if start+1 < j && word(start+1) == ":" { first.into() }
+                        else { format!("#{}", arguments.len()) });
+                    values.push(Span::new(tokens[value].span.start, if value < j { tokens[j-1].span.end } else { tokens[value].span.start }));
+                }
+                start = j+1;
+                if current == ")" { break; }
+            }
+            if matches!(current, "(" | "[" | "{") { depth += 1; }
+            if matches!(current, ")" | "]" | "}") { depth = depth.saturating_sub(1); }
+        }
+        calls.push(RenderCall { name: name.value.clone(), span: tokens[i+3].span, arguments, values, receiver: if word(i-2) == ")" && i >= 4 { tokens[i-4].span } else { tokens[i-2].span } });
+    }
+    calls
+}
+
+/// Resolve a new template using Blade's configured root, refusing traversal and symlinks.
+pub fn new_template(path: &Path, key: &str) -> Result<PathBuf, String> {
+    if key.is_empty() || key.split('/').any(|s| s.is_empty() || s == "." || s == ".." || s.chars().any(|c| c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '[' | ']' | '{' | '}'))) {
+        return Err("invalid template key".into());
+    }
+    if key.split('/').any(|s| s.contains('.') && !s.ends_with(".tok")) {
+        return Err("extension-looking template key".into());
+    }
+    let root = blade::manifest::package_root(path).ok_or("no Blade project")?;
+    let manifest = blade::manifest::Manifest::read(&root)?;
+    let step = manifest.generate.iter().find(|s| s.generator == "std:template2/generate").ok_or("no template2 generator")?;
+    let target = root.join(blade::generate::template_root(step)).join(format!("{key}.tok"));
+    let relative = target.strip_prefix(&root).map_err(|e| e.to_string())?;
+    if !blade::generate::accepts_input(step, &relative.to_string_lossy().replace('\\', "/")) {
+        return Err("template is outside generator inputs".into());
+    }
+    let source_module = blade::generate::template_output(&relative.to_string_lossy());
+    if root.join(source_module.strip_prefix("target/generated").unwrap()).exists() {
+        return Err("template collides with a source module".into());
+    }
+    let mut current = root.clone();
+    for component in relative.components() {
+        if !matches!(component, std::path::Component::Normal(_)) { return Err("template path escapes project".into()); }
+        current.push(component);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => return Err("template path is not a directory".into()),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.to_string()),
+            _ => {}
+        }
+    }
+    if target.exists() { return Err("template already exists".into()); }
+    Ok(target)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literal_render_calls_ignore_comments_and_keep_nested_arguments() {
+        let text = r#"// Template2().render("ignored")
+let page = Template2().render(=> "admin/users", users: [User(name: "x")], :title);
+let quoted = "Template2().render(\"ignored\")";"#;
+        let calls = render_calls(text);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "admin/users");
+        assert_eq!(calls[0].arguments, ["users", "title"]);
+        assert_eq!(&text[calls[0].span.start as usize..calls[0].span.end as usize], "\"admin/users\"");
+    }
+
+    #[test]
+    fn incomplete_receivers_do_not_panic() {
+        for source in [".render(=> \"x\")", "render(=> \"x\")", "t.render(=>", "t.render(=>)", "t.render(=> \"x\", name:)", ".render(=>"] {
+            let _ = render_calls(source);
+        }
+    }
+
+    #[test]
+    fn new_keys_stay_inside_configured_root_and_never_replace_sources() {
+        let dir = std::env::temp_dir().join(format!("okkama-lsp-template-paths-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("views")).unwrap();
+        std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
+        let path = dir.join("main.ok");
+        for key in ["../escape", "/absolute", "a/../../escape", "a//b", "a\\b", "a:", "a/.", "a*b", "a?b", "a[b]", "foo.ok", "card.ok", "x.txt/y"] {
+            assert!(new_template(&path, key).is_err(), "{key}");
+        }
+        assert_eq!(new_template(&path, "auth/login").unwrap(), dir.join("views/auth/login.tok"));
+        for key in ["new-post", "404", "страница"] { assert!(new_template(&path, key).is_ok()); }
+        std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
+        assert!(new_template(&path, "auth/login").is_err());
+        std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"**/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
+        for key in ["target/generated/page", "pkg/page", "views/.hidden/page"] { assert!(new_template(&path, key).is_err()); }
+        std::fs::write(dir.join("blade.toml"), "[module]\nname = \"test\"\n[[generate]]\ninputs = [\"views/**/*.tok\"]\ngenerator = \"std:template2/generate\"\n").unwrap();
+        std::fs::write(dir.join("views/existing.tok"), "keep").unwrap();
+        assert!(new_template(&path, "existing").is_err());
+        assert!(new_template(&path, "existing.tok/item").is_err());
+        assert!(new_template(&path, "card.tok").is_ok());
+        std::fs::write(dir.join("views/source.ok"), "keep").unwrap();
+        assert!(new_template(&path, "source").is_err());
+        #[cfg(unix)] {
+            std::os::unix::fs::symlink(&dir, dir.join("views/link")).unwrap();
+            assert!(new_template(&path, "link/escape").is_err());
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn position(line: u32, character: u32) -> ide::Position {
         ide::Position { line, character }
@@ -406,7 +565,7 @@ mod tests {
 
     #[test]
     fn scalar_maps_round_trip_unicode_expressions_in_utf16() {
-        let source = "% template Page ();\n<p>🦀<%= 名😀 %></p>\n";
+        let source = "% params ();\n<p>🦀<%= 名😀 %></p>\n";
         let generated = "module page;\n  sink( 名😀 );\n// okkama-source-map v1 \"views/my page.tok\" 2:8:4:2:8\n";
         let template =
             Template::parse(PathBuf::from("views/my page.tok"), source.into(), generated);
@@ -440,7 +599,7 @@ mod tests {
     #[test]
     fn mojo_forms_map_only_copied_expressions() {
         for form in ["<%= 名😀 =%>", "<%== 名😀 %>", "%= 名😀", "%== 名😀"] {
-            let source = format!("% template Page ();\n{form}\n");
+            let source = format!("% params ();\n{form}\n");
             let byte = form.find('名').unwrap();
             let column = form[..byte].chars().count() + 1;
             let generated = format!(
@@ -462,7 +621,7 @@ mod tests {
 
     #[test]
     fn unmapped_generated_errors_fall_back_to_the_template_header() {
-        let source = "<!-- 🦀 -->\n% template Page (name is string); // 🦀\n<p>hello</p>\n";
+        let source = "<!-- 🦀 -->\n% params (name is string); // 🦀\n<p>hello</p>\n";
         let generated = "module page;\nobject Page {}\n";
         let template = Template::parse(PathBuf::from("page.tok"), source.into(), generated);
         let header = ide::Range {
@@ -562,7 +721,7 @@ mod tests {
 
     #[test]
     fn generation_errors_convert_scalar_columns_and_keep_the_message() {
-        let source = "% template Page ();\n🦀<script><%= name %></script>\n";
+        let source = "% params ();\n🦀<script><%= name %></script>\n";
         let (range, message) =
             generation_error("views/page.tok:2:10: unsafe HTML context\n", source);
         assert_eq!(

@@ -6,7 +6,7 @@
 //! аргументов (вывод generic-конструирования, тег `[]`); иначе аргументы
 //! проверяются сами по себе, а перегрузка выбирается по ним (§11.8).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::expected::Expected;
 use super::stmt::strip_grouping;
@@ -230,6 +230,12 @@ impl Checker<'_, '_> {
         let Some(expr) = expr else {
             return Self::poisoned(span);
         };
+        let identity = (default.object, default.ctor, default.member, default.param);
+        if self.reg.active_defaults.contains(&identity) {
+            self.reg.error(expr.span, "Cyclic parameter default value");
+            return Self::poisoned(span);
+        }
+        self.reg.active_defaults.push(identity);
         let reported = self.reg.errors.len();
         let saved_module = self.module;
         let saved_barrier = self.barrier.replace(self.scopes.len());
@@ -257,6 +263,7 @@ impl Checker<'_, '_> {
         self.barrier = saved_barrier;
         self.module = saved_module;
         self.reg.set_module(saved_module);
+        self.reg.active_defaults.pop();
         let failed = self.reg.errors.drain(reported..).next();
         // A default that checks where it is declared may still fail at a
         // call (its value needs what the caller lacks: an async action to own
@@ -265,6 +272,10 @@ impl Checker<'_, '_> {
         // and is said only if nothing else was, since the declaration or the
         // call's types report their own errors (#1294).
         if let Some(failed) = failed {
+            if failed.message == "Cyclic parameter default value" {
+                self.reg.errors.push(failed);
+                return Self::poisoned(span);
+            }
             let name = self.param_name(&default);
             self.reg.default_failures.push(SemanticError::invalid(
                 self.module,
@@ -749,15 +760,15 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() && !matches!(strip_grouping(callee).kind, ast::ExprKind::Get { .. }) {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
         if let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind
             && let Some((id, explicit)) = self.variant_receiver(object) {
                 return self.variant_construct(id, explicit, name, args, expected, span);
             }
-        let named = args.iter().filter(|arg| arg.name.is_some()).count();
-        if named != 0 && named != args.len() {
-            self.error(span, "A call cannot mix positional and named arguments");
-            return Self::poisoned(span);
-        }
         match &strip_grouping(callee).kind {
             // Примитивные приведения важнее одноимённых локальных привязок (§6.6.1).
             ast::ExprKind::Name(name)
@@ -814,7 +825,7 @@ impl Checker<'_, '_> {
                 }
                 // `ns.Object(...)` и `ns.native(...)`: имя пространства, не локальная.
                 if let ast::ExprKind::Name(space) = &strip_grouping(object).kind
-                    && self.local(&space.text).is_none()
+                    && !self.has_local(&space.text)
                         && self.reg.is_namespace(self.module, &space.text)
                     {
                         return self.qualified_call(&space.text, name, args, span, expected);
@@ -839,7 +850,7 @@ impl Checker<'_, '_> {
     ) -> Option<Expr> {
         match &strip_grouping(object).kind {
             ast::ExprKind::Name(role_name)
-                if name.text == "fake" && self.local(&role_name.text).is_none() =>
+                if name.text == "fake" && !self.has_local(&role_name.text) =>
             {
                 let Some(TypeRef::Role(role)) = self.reg.find_type(self.module, &role_name.text)
                 else {
@@ -869,6 +880,11 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
         match self.reg.find_qualified(self.module, space, &name.text) {
             Some(TypeRef::Object(object)) => {
                 return self.construct(object, None, args, span, expected);
@@ -1185,6 +1201,11 @@ impl Checker<'_, '_> {
         span: Span,
         expected: Expected<'_>,
     ) -> Expr {
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
         if self.reg.is_system_object(object) {
             let message = format!(
                 "Source cannot construct \"{}\"",
@@ -1271,14 +1292,15 @@ impl Checker<'_, '_> {
             .find(|fields| fields.len() == args.len())
             .or(shorthands.first())?;
         let named: Vec<String> = fields.iter().map(|field| format!("{}: …", info.fields[*field].name)).collect();
-        let suggestion = format!("{}({})", info.name, named.join(", "));
+        let name = self.type_name(&Ty::Object(object, Vec::new()));
+        let suggestion = format!("{}({})", name, named.join(", "));
         // With a full constructor too, positional calls of other arities stay valid.
         Some(if shorthands.len() == info.ctors.len() {
-            format!("Constructor of \"{}\" takes named arguments only: write {suggestion}", info.name)
+            format!("Constructor of \"{}\" takes named arguments only: write {suggestion}", name)
         } else {
             format!(
                 "No constructor of \"{}\" takes {} positional argument(s); the shorthand takes named ones: write {suggestion}",
-                info.name,
+                name,
                 args.len()
             )
         })
@@ -1340,7 +1362,7 @@ impl Checker<'_, '_> {
                 return Self::poisoned_call(span, call.into_values());
             }
             Err(false) => {
-                let declared = &self.reg.objects[object.0].name;
+                let declared = &name;
                 let candidates: Vec<&Shape> = shapes.iter().map(|(shape, ..)| shape).collect();
                 let message = format!(
                     "No constructor of \"{name}\" accepts ({}){}",
@@ -1420,11 +1442,11 @@ impl Checker<'_, '_> {
             .copied()
             .zip(args.iter().cloned())
             .collect();
-        info.methods
+        info.methods_named(name)
             .iter()
-            .enumerate()
-            .filter(|(_, method)| method.name == name)
-            .map(|(index, method)| {
+            .copied()
+            .map(|index| {
+                let method = &info.methods[index];
                 (
                     index,
                     Shape {
@@ -1592,6 +1614,11 @@ impl Checker<'_, '_> {
         // `Enum.case(...)`, `Type.action(...)` — не значения.
         let target = self.value(receiver, Expected::Free);
         let target_ty = Self::ty_of(&target).taken();
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() && !matches!(target_ty, Ty::Object(..)) {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
         // #1570: an existing action keeps ordinary argument binding and diagnostics.
         let user_method = element.is_some()
             && match &target_ty {
@@ -1713,6 +1740,15 @@ impl Checker<'_, '_> {
         let object_name = self.type_name(&Ty::Object(object, type_args.clone()));
         let shapes = self.method_shapes(object, &type_args, &name.text);
         if shapes.is_empty() {
+            if self.reg.keyed_families.contains_key(&(object, name.text.clone())) {
+                let message = format!("Family {}.{} requires a static key: add `=>` before the key", object_name, name.text);
+                let insertion = self.reg.modules[self.module].source.and_then(|source| source.text().get(name.span.end as usize..span.end as usize))
+                    .and_then(|tail| crate::syntax::lexer::lex(tail).tokens.into_iter().find(|token| token.kind == crate::syntax::token::TokenKind::LeftParen)).map(|token| name.span.end + token.span.end);
+                if let Some(at) = insertion {
+                    self.reg.error_fixed(name.span, message, Span::new(at, at), "=> ".into());
+                } else { self.error(name.span, message); }
+                return Self::poisoned(span);
+            }
             let message = format!("Object \"{object_name}\" has no action \"{}\"", name.text);
             if !self.other_regex_action(&Ty::Object(object, Vec::new()), name) {
                 self.error(name.span, message);
@@ -1722,10 +1758,50 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         }
-        let hint = self.unique_shape(&shapes, args);
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
+        let display = self.reg.objects[object.0].methods[shapes[0].0].decl
+            .and_then(|decl| decl.keyed.as_deref().map(|(_, key)| (decl.name.text.clone(), key)));
+        let display_name = display.as_ref().and_then(|(family, key)| {
+            let module = self.reg.objects[object.0].module;
+            self.reg.action_key(module, key).map(|key| format!("{family}(=> {key})"))
+        });
+        let name = &ast::Name { text: display_name.unwrap_or_else(|| name.text.clone()), span: name.span };
+        let hint = if display.is_some() { Some(shapes[0].1.clone()) } else { self.unique_shape(&shapes, args) };
         let call = self.call_arguments(args, hint.as_ref());
         let plain: Vec<Shape> = shapes.iter().map(|(_, shape)| shape.clone()).collect();
-        let chosen = match self.select_overload(&call, &plain) {
+        let keyed = display.is_some();
+        if keyed {
+            let shape = &plain[0];
+            let mut invalid = false;
+            if !shape.variadic && let Some((_, at)) = &call.spread {
+                self.error(*at, "Unpack requires a variadic parameter");
+                invalid = true;
+            }
+            for (index, arg) in args.iter().enumerate() {
+                if let Some(name) = &arg.name {
+                    if !shape.params.iter().any(|(param, _)| param == &name.text) {
+                        self.error(name.span, format!("Unknown argument \"{}\"", name.text));
+                        invalid = true;
+                    }
+                } else if !shape.variadic && index >= shape.params.len() {
+                    self.error(arg.value.span, "Extra positional argument");
+                    invalid = true;
+                }
+            }
+            for (index, (param, _)) in shape.params.iter().enumerate() {
+                let present = if call.named() { call.names().contains(param) } else { index < call.values.len() };
+                if !present && !shape.has_default(index) && !(shape.variadic && index + 1 == shape.params.len()) {
+                    self.error(name.span, format!("Missing required argument \"{param}\""));
+                    invalid = true;
+                }
+            }
+            if invalid { return Self::poisoned_call(span, call.into_values()); }
+        }
+        let chosen = match if keyed { Ok(0) } else { self.select_overload(&call, &plain) } {
             Ok(index) => index,
             Err(ambiguous) => {
                 let message = if ambiguous {
@@ -2012,7 +2088,7 @@ impl Checker<'_, '_> {
             };
         }
         if let ast::ExprKind::Name(space) = &strip_grouping(receiver).kind
-            && self.local(&space.text).is_none() {
+            && !self.has_local(&space.text) {
                 if let Some(id) = self.reg.find_qualified_const(self.module, &space.text, &name.text) {
                     return self.const_value(id, span);
                 }
@@ -2142,11 +2218,11 @@ impl Checker<'_, '_> {
         receiver: &ast::Expr,
     ) -> Option<crate::analysis::ty::EnumId> {
         match &strip_grouping(receiver).kind {
-            ast::ExprKind::Name(name) if self.local(&name.text).is_none() => {
+            ast::ExprKind::Name(name) if !self.has_local(&name.text) => {
                 self.enum_named(&name.text)
             }
             ast::ExprKind::Get { object, name } => match &strip_grouping(object).kind {
-                ast::ExprKind::Name(space) if self.local(&space.text).is_none() => {
+                ast::ExprKind::Name(space) if !self.has_local(&space.text) => {
                     match self
                         .reg
                         .find_qualified(self.module, &space.text, &name.text)
@@ -2182,11 +2258,11 @@ impl Checker<'_, '_> {
             .zip(type_args.iter().cloned())
             .collect();
         let candidates: Vec<(usize, ActionTy, bool)> = info
-            .methods
-            .iter()
-            .enumerate()
-            .filter(|(_, method)| method.name == name.text && !method.successor && !method.variadic)
-            .map(|(index, method)| {
+            .methods_named(&name.text)
+            .iter().copied()
+            .filter(|index| !info.methods[*index].successor && !info.methods[*index].variadic)
+            .map(|index| {
+                let method = &info.methods[index];
                 (
                     index,
                     ActionTy {
@@ -2280,7 +2356,12 @@ impl Checker<'_, '_> {
             visible.insert("$index_receiver".into(), (local, Self::ty_of(receiver)));
             inherited.remove("$index_receiver");
         }
+        let mut constants = HashMap::new();
+        for name in visible.keys().chain(inherited.keys()) {
+            if let Some(value) = self.constant_binding(name) { constants.insert(name.clone(), value); }
+        }
         let outer = Outer {
+            constants,
             visible,
             inherited,
             self_ty: if matches!(

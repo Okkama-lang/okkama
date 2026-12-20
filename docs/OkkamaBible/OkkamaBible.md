@@ -197,6 +197,7 @@
   - [13.15 A worked example: an order's life](#1315-a-worked-example-an-orders-life)
   - [13.16 Immutability elsewhere](#1316-immutability-elsewhere)
   - [13.17 What this design costs](#1317-what-this-design-costs)
+  - [13.18 Actions selected by a static key](#1318-actions-selected-by-a-static-key)
 - [Chapter 14. Roles: nominal contracts and composition](#chapter-14-roles-nominal-contracts-and-composition)
   - [14.1 Declaring a role](#141-declaring-a-role)
   - [14.2 Nominal, not structural](#142-nominal-not-structural)
@@ -12744,6 +12745,55 @@ In return:
 - a forgotten state change is a compile error;
 - every legal state change has a name the author chose.
 
+## 13.18 Actions selected by a static key
+
+An object family consists of all flat keyed actions with the same name,
+wherever they appear in the object. Each declaration gives its own parameters
+and explicit result. All keys in the family have one type and all results agree:
+
+```typescript
+text(=> "hello", name is string) is string { "Hello, " + name; }
+text(=> "debug" as key, message is string) is string { key + ": " + message; }
+text(=> "empty") is string { ""; }
+status(=> 404 as code) is int { code; }
+status(=> 200) is int { 200; }
+```
+
+Call `messages.text(=> "hello", name: "Ada")` or `messages.status(=> 0x194)`.
+The static receiver, name and canonical key select one action before ordinary
+argument checking. Parameter names and shapes do not select keys. Every body
+is checked, including unused actions, with ordinary access to fields and `self`.
+
+Keys are `string`, arbitrary precision `int` (including negatives and all
+integer bases), `char`, `bool`, or qualified cases of an enum without payloads.
+A visible `const`, including an imported one, may supply any of these values.
+Expressions belong in the const initializer, never directly at a key site.
+Variables, fields, calls, conversions, other types and entire enums with any
+payload are refused. Enum identity belongs to its declaration. There is no
+coercion between `1`, `"1"`, `'1'` and `true`, and no path normalization.
+`404`, `0x194` and a const equal to 404 denote the same key; declaring them
+twice reports both positions, even when the parameter lists differ.
+
+Only a declaration may give the optional `as name` binding. It is an immutable
+local constant of the exact key type, cannot clash with a parameter and is
+substituted in the body. Without `as` there is no implicit name. The binding
+adds no argument, arity or public API parameter.
+
+Arguments after the key remain all positional or all named. Shorthand `:name`,
+reordered names, trailing defaults and the ordinary evaluation order remain:
+receiver and explicit expressions once in source order, then omitted defaults
+in declaration order. An ordinary same-name action may coexist; the arrow
+selects the family and its absence selects the ordinary action. A missing
+arrow when only a family exists gets a fix-it hint. Families exist only on
+objects and cannot be passed as action values. Calls lower to direct methods,
+with no hidden key parameter, runtime lookup or new VM instruction.
+
+Short declarations and calls stay on one line; a split list keeps `=> key,`
+on its own line. Formatting preserves flat declaration order and comments.
+Editor completion distinguishes strings, characters and enum cases, signature
+help and navigation use the selected action, and unknown keys offer a spelling
+fix and an editable separate action stub. Documentation shows flat signatures.
+
 # Chapter 14. Roles: nominal contracts and composition
 
 Without inheritance, two things that other languages get from a base class
@@ -24124,85 +24174,68 @@ innermost first. For `{{blog.url}}`, only `blog` searches this stack: `url` must
 exist inside that value. A present null shadows enclosing values, and `{{.}}`
 continues to mean the current context.
 
-### Typed generated templates (`template2`)
+### Typed templates (`template2`)
 
-`template2/generate` compiles `.tok` files into ordinary Okkama modules before
-compilation. The compiler checks expressions, caps and parameter types in the
-generated source. There is no template parsing while rendering.
+Write `.tok` templates and pass typed parameters to `Template2().render`.
+A Blade `[[generate]]` step with `inputs = ["views/**/*.tok"]` and
+`generator = "std:template2/generate"` names templates relative to `views/`,
+without the extension: `views/admin/users.tok` is `"admin/users"`.
 
 ```html
 % import "blog" take Post;
-% template Card (post is Post::Card);
-<article><a href="<%= post::url %>"><%= post::title %></a></article>
+% params (posts is @Post::Card);
+% layout "layouts/main", title: "Posts";
+% for posts -> post {
+<%= include "card", post: post %>
+% }
 ```
 
-Declare a Blade step with `inputs = ["views/**/*.tok"]` and
-`generator = "std:template2/generate"` under `[[generate]]`. `views/card.tok`
-becomes `target/generated/views/card.ok`, module `views/card`. Import it with
-`import "views/card" take Card;` and call
-`Card(:post).write(destination)` or `.html()`. Outputs are build artifacts:
-ignore `target/` in git. The compiler and LSP resolve them from the project
-root, like packages in `pkg/`; a real `views/card.ok` conflicts with its
-generated module. The LSP overlays this generated path and maps definitions
-back to the `.tok`.
+The parameter declaration is optional for pages without parameters. Imports
+precede parameters; a layout follows them, before the body. Layouts declare
+`content is Html` and insert the page with `<%= content %>`. Includes and layouts
+resolve by name during generation; unknown names and invalid parameters are errors.
 
-The syntax reference is [Mojo::Template](https://docs.mojolicious.org/Mojo/Template)
-and [Mojolicious rendering](https://docs.mojolicious.org/Mojolicious/Guides/Rendering).
-Code and expressions use Okkama. The delimiters and rendering conventions are `.ep` conventions:
+```okkama,ignore
+import "template2" take Template2;
 
-| Tag | Line form | Meaning |
-|---|---|---|
-| `<% code %>` | `% code` | Execute code; the line form consumes its newline |
-| `<%= expression %>` | `%= expression` | Insert an escaped value |
-| `<%== expression %>` | `%== expression` | Insert raw output, in text only |
-| `<%# comment %>` | `%# comment` | Comment, without output |
-| `<%%` | `%%` | Emit literal `<%` or `%` |
+let page = Template2().render(=> "posts", :posts);
+page.write(destination);
+// In a web handler: HtmlReply(Template2().render(=> "posts", :posts))
+```
 
-Percent lines may be indented. `=%>` trims whitespace before and after the tag.
-A percent line behaves as `<% line =%>` with its own indentation and newline
-removed. A trailing `\` continues a text line without emitting the newline;
-`\\` emits one literal backslash and preserves the following newline.
+The explicit project import is `"template2"`; standard modules such as
+`"template2/html"` remain available. `render` returns `HtmlRendering`, which
+provides `write(destination)` and `html()`. Each template becomes one flat keyed
+action: the literal key selects its signature before ordinary parameter checking.
+Different templates may have identical parameter types or different parameter
+names. Defaults retain their source-module scope and may be omitted. Unknown
+keys are compile errors; no template path is looked up at runtime.
 
-Strings, numbers, bools and chars are escaped for text, RCDATA, quoted
-attributes or URLs. Complete URL values, including literal and adjacent dynamic
-pieces, allow relative references, http, https and mailto. Event/style
-attributes, script/style bodies, comments, unquoted attributes and interpolated
-names are refused with `FILE:LINE:COL`. Branches and loops preserve their starting
-HTML context, including the open element stack. Raw output in attributes, URLs
-or RCDATA is a generation error.
+The syntax follows Mojo::Template: `<% code %>` and `% code` execute Okkama;
+`<%= expression %>` and `%= expression` insert escaped values; `<%== expression %>`
+and `%== expression` insert raw values in text. `<%# comment %>` and `%# comment`
+emit nothing. `<%%` and `%%` emit literal delimiters, `=%>` trims surrounding
+whitespace, and a trailing backslash continues a text line. Code lines consume
+their newline. `% let fragment = begin` captures HTML until `% end`.
+`<%= include "panel", title: "Posts" begin %> … <% end %>` passes captured HTML
+as `content`; blocks nest.
 
-Every generated object does `template2/html.HtmlRendering`. Templates and `Html`
-values stream raw in text only; neither is accepted in attributes or RCDATA.
-`Html.trusted(text)` explicitly admits trusted markup. Unsupported value types
-are compile errors, including for raw output.
+Strings and scalars are escaped for text, RCDATA, quoted attributes and URLs.
+`Html.trusted(text)` admits trusted markup. `Html` and rendered pages can be
+inserted only in text. Complete URLs allow relative references, http, https
+and mailto; unsafe schemes are refused. Interpolation in scripts, styles,
+event attributes, comments, unquoted attributes or names is refused. Branches
+and loops must preserve HTML context. Unsupported insertion types are compile errors.
 
-Imports precede `% template Name (parameters);`. An optional
-`% layout Main(title: title);` follows it before the body. The page body is
-passed as the last `content` argument; the layout declares `content is Html`
-and inserts it with `<%= content %>`. Layout parameters are Okkama call arguments.
-Layouts may themselves use layouts. A partial is simply `<%= Card(:post) %>`.
-
-A block uses `begin` and `end`: `<%= Panel(title: "Posts") begin %> … <% end %>`
-passes captured `Html` as `content`. The line forms `%= Panel() begin` and
-`% end` work the same way. `% let fragment = begin` captures a block as `Html`
-for later `<%= fragment %>`. Blocks nest and preserve text context.
-
-Perl-specific facilities do not apply: Perl variables and package namespaces,
-`use`/`no` directives, `strict`/`warnings`, Perl escaping callbacks and the Perl
-runtime compilation/evaluation API (`namespace`, `vars`, Perl `prepend`/`append`
-and the `escape` callback). Mojo constructor options for custom tag,
-line, escape, capture and comment delimiters are not exposed: `.tok` uses the
-default syntax above. Mojolicious stash lookup, controller helpers, named
-content slots, layout lookup by name and request-driven template selection are
-application facilities; `.tok` uses typed parameters, imports and Okkama calls.
-
-Generated statements carry source-line comments. The last comment contains a
-compact v1 source map of unchanged user-code spans, documented in
-`template2/generate`. See `examples/blog-template2` for a complete Blade project.
-
-VS Code highlights HTML and embedded Okkama in `.tok` files. The language server
-uses the generated module and source map for diagnostics, hover, completion,
-signature help, definitions and template symbols directly in the template.
+Generation performs no runtime template parsing. Build artifacts live under
+`target/generated/`; ignore `target/` in version control. The language server
+maps template diagnostics to `.tok`, completes keys in `render(=> "…")`, shows
+the selected signature and opens the `.tok` on definition. A near typo offers a
+spelling fix. “Add key” creates a new `.tok` in the configured template root and
+regenerates normally; it never edits `target/generated`, overwrites an existing
+file or escapes the template root. A `% params` declaration uses named arguments
+only when their types are known; otherwise complete the declaration yourself.
+See `examples/blog-template2` for a complete project.
 
 # Chapter 23. Building a CLI tool
 

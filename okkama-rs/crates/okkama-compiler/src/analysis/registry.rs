@@ -210,11 +210,25 @@ pub struct ObjectInfo<'a> {
     /// is that error's echo and is not reported again (#1463).
     pub ctors_refused: bool,
     pub methods: Vec<MethodInfo<'a>>,
+    /// Built on first lookup after signature collection; indices retain declaration order.
+    method_names: std::sync::OnceLock<HashMap<String, Vec<usize>>>,
     /// Роли объекта с аргументами (в терминах параметров объекта).
     pub does: Vec<(RoleId, Vec<Ty>)>,
     pub destroy: Option<&'a ast::DestroyDecl>,
     pub caps: Vec<CapInfo<'a>>,
     pub decl: Option<&'a ast::ObjectDecl>,
+}
+
+impl ObjectInfo<'_> {
+    pub(crate) fn methods_named(&self, name: &str) -> &[usize] {
+        self.method_names.get_or_init(|| {
+            let mut names: HashMap<String, Vec<usize>> = HashMap::new();
+            for (index, method) in self.methods.iter().enumerate() {
+                names.entry(method.name.clone()).or_default().push(index);
+            }
+            names
+        }).get(name).map_or(&[], Vec::as_slice)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -386,6 +400,11 @@ pub struct Registry<'a> {
     /// Every use of a module constant in a body: module, span, constant (#1006).
     /// THIR folds the value in, so the IDE finds the declaration here.
     pub const_uses: Vec<(usize, Span, usize)>,
+    pub(crate) keyed_families: HashMap<(ObjectId, String), super::check::keyed::Family>,
+    pub keyed_objects: HashSet<ObjectId>,
+    pub(crate) key_values: HashMap<(usize, Span), (Ty, super::check::keyed::Key)>,
+    pub selected_key_calls: Vec<(usize, Span, Span, ObjectId, usize)>,
+    pub key_actions: Vec<(usize, Span, usize, Span, String)>,
     /// По одному на `consts`, заполняется при проверке тел.
     pub const_state: Vec<ConstState>,
     pub params: Vec<ParamInfo>,
@@ -418,6 +437,7 @@ pub struct Registry<'a> {
     /// Calls whose default value checks where it is declared but not at the
     /// call (#1294): reported after the bodies, when nothing else is.
     pub default_failures: Vec<SemanticError>,
+    pub active_defaults: Vec<(ObjectId, bool, usize, usize)>,
     /// Модуль, в чьём файле сейчас сообщаются ошибки.
     current: usize,
     /// Применённые типы с ограничениями — проверяются после `does`.
@@ -503,6 +523,11 @@ impl<'a> Registry<'a> {
             natives: Vec::new(),
             consts: Vec::new(),
             const_uses: Vec::new(),
+            keyed_families: HashMap::new(),
+            keyed_objects: HashSet::new(),
+            key_values: HashMap::new(),
+            selected_key_calls: Vec::new(),
+            key_actions: Vec::new(),
             const_state: Vec::new(),
             params: Vec::new(),
             system: System {
@@ -522,6 +547,7 @@ impl<'a> Registry<'a> {
             errors: Vec::new(),
             unimplemented: Vec::new(),
             default_failures: Vec::new(),
+            active_defaults: Vec::new(),
             warnings: Vec::new(),
             current: 0,
             pending_bounds: Vec::new(),
@@ -564,6 +590,7 @@ impl<'a> Registry<'a> {
             registry.collect_does(module);
         }
         registry.find_standard();
+        super::check::check_key_declarations(&mut registry);
         // Every signature is known: inferred field types (#967) come from
         // their initializers, before the checks that read field types.
         super::check::infer_field_types(&mut registry);
@@ -1090,6 +1117,7 @@ impl<'a> Registry<'a> {
             ("Cancelled", vec!["text"]),
         ] {
             self.objects.push(ObjectInfo {
+                method_names: Default::default(),
                 name: name.to_string(),
                 module,
                 params: Vec::new(),
@@ -1200,6 +1228,7 @@ impl<'a> Registry<'a> {
                     let params = self.new_params(&decl.generics);
                     let id = ObjectId(self.objects.len());
                     self.objects.push(ObjectInfo {
+                        method_names: Default::default(),
                         name: name.clone(),
                         module,
                         params,
@@ -1693,6 +1722,15 @@ impl<'a> Registry<'a> {
     }
 
     /// `NAME`: константа модуля или взятая импортом (#153).
+    /// Evaluated source key for editor and documentation consumers after analysis.
+    pub fn action_key(&self, module: usize, key: &ast::Expr) -> Option<String> {
+        self.action_key_in(module, key, module)
+    }
+
+    pub(crate) fn action_key_in(&self, module: usize, key: &ast::Expr, context: usize) -> Option<String> {
+        self.key_values.get(&(module, key.span)).and_then(|(_, value)| value.accessible_source_in(self, context))
+    }
+
     pub fn find_const(&self, module: usize, name: &str) -> Option<usize> {
         self.modules[module].scope.consts.get(name).copied()
     }
@@ -2849,7 +2887,12 @@ impl<'a> Registry<'a> {
                     }
                 }
                 ast::ObjectMember::Constructor(ctor) => ctor_decls.push(ctor),
-                ast::ObjectMember::Action(action) => actions.push(action),
+                ast::ObjectMember::Action(action) => {
+                    if action.keyed.is_some() && decl.name.text.ends_with("$fake") {
+                        self.error(action.name.span, "Keyed actions are allowed only on objects");
+                    }
+                    actions.push(action);
+                },
                 ast::ObjectMember::Destroy(block) => {
                     if destroy.is_some() {
                         self.error(
@@ -2992,6 +3035,8 @@ impl<'a> Registry<'a> {
         self.objects[id.0].ctors = ctors;
 
         let mut methods: Vec<MethodInfo<'a>> = Vec::new();
+        // Hash full overload identities; preserve declaration order and first conflict (#1631).
+        let mut identities: HashMap<(String, Vec<Ty>, bool), usize> = HashMap::new();
         for action in actions {
             let (params, variadic) = self.signature_params(&action.params, &scope, None);
             let mut result = self.resolve_result(&action.result, &scope);
@@ -3017,7 +3062,9 @@ impl<'a> Registry<'a> {
                     result = Some(Ty::Error);
                 }
             let candidate = MethodInfo {
-                name: action.name.text.clone(),
+                name: if action.keyed.is_some() {
+                    format!("{}$key${}", action.name.text, methods.len())
+                } else { action.name.text.clone() },
                 params,
                 result,
                 successor,
@@ -3026,8 +3073,10 @@ impl<'a> Registry<'a> {
                 is_async: action.is_async,
                 decl: Some(action),
             };
-            if let Some(first) = overload_twin(&methods, &candidate) {
-                let first = first.decl.map(|decl| decl.name.span);
+            let identity = (candidate.name.clone(), candidate.params.iter().map(|(_, ty)| ty.clone()).collect::<Vec<_>>(), candidate.variadic);
+            let valid = !identity.1.iter().any(Ty::is_error);
+            if let Some(first) = valid.then(|| identities.get(&identity)).flatten() {
+                let first = methods[*first].decl.map(|decl| decl.name.span);
                 let types: Vec<&Ty> = candidate.params.iter().map(|(_, ty)| ty).collect();
                 let signature = self.overload_signature(&candidate.name, &types, candidate.variadic);
                 let owner = match name.strip_suffix("$fake") {
@@ -3045,6 +3094,7 @@ impl<'a> Registry<'a> {
                 );
                 continue;
             }
+            if valid { identities.insert(identity, methods.len()); }
             methods.push(candidate);
         }
         self.objects[id.0].methods = methods;
@@ -3214,9 +3264,8 @@ impl<'a> Registry<'a> {
             let result = Ty::subst_result(method.result.as_ref(), &env);
             let message = {
                 let named: Vec<&MethodInfo<'_>> = self.objects[id.0]
-                    .methods
-                    .iter()
-                    .filter(|candidate| candidate.name == method.name)
+                    .methods_named(&method.name)
+                    .iter().map(|index| &self.objects[id.0].methods[*index])
                     .collect();
                 let same_params = |candidate: &MethodInfo<'_>| {
                     candidate.variadic == method.variadic
@@ -3469,6 +3518,7 @@ impl<'a> Registry<'a> {
                    methods: Vec<MethodInfo<'a>>,
                    does: Vec<(RoleId, Vec<Ty>)>| {
             registry.objects.push(ObjectInfo {
+                method_names: Default::default(),
                 name: format!("core::{name}"),
                 module,
                 params,
@@ -3914,6 +3964,9 @@ impl<'a> Registry<'a> {
 
     fn object_name(&self, id: ObjectId, context: Option<usize>) -> String {
         let info = &self.objects[id.0];
+        if context.is_some() && let Some(role) = info.name.strip_suffix("$fake") {
+            return format!("{role}.fake");
+        }
         self.nominal(&info.name, TypeRef::Object(id), info.module, context)
     }
 
@@ -3949,15 +4002,6 @@ fn same_overload(left: &[&Ty], left_variadic: bool, right: &[&Ty], right_variadi
         return None;
     }
     Some(left_variadic == right_variadic && left == right)
-}
-
-/// The earlier action of `methods` whose overload identity `method` repeats.
-fn overload_twin<'m, 'a>(methods: &'m [MethodInfo<'a>], method: &MethodInfo<'_>) -> Option<&'m MethodInfo<'a>> {
-    let types: Vec<&Ty> = method.params.iter().map(|(_, ty)| ty).collect();
-    methods.iter().filter(|other| other.name == method.name).find(|other| {
-        let others: Vec<&Ty> = other.params.iter().map(|(_, ty)| ty).collect();
-        same_overload(&types, method.variadic, &others, other.variadic) == Some(true)
-    })
 }
 
 /// Does a value of `ty` hold an action value anywhere: also under the type

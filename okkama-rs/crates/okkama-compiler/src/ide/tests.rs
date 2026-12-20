@@ -1596,3 +1596,310 @@ fn cap_fields_have_hover_definition_and_completion() {
     let wrong = lowering::inspect(&file, &mut loader, false);
     assert!(wrong.diagnostics.iter().any(|error| error.message.contains("missing")), "{:?}", wrong.diagnostics);
 }
+
+#[test]
+fn keyed_action_editor_selects_only_the_requested_variant() {
+    let text = r#"module app;
+object M { M(); text(=> "hello", name is string) is string { name; }
+    text(=> "debug" as key, message is string) is string { key + message; } }
+main() is int { let m = M(); m.text(=> "hello", name: "Ada"); 0; }
+"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let at = text.rfind("text(").unwrap() as u32;
+    let symbol = index.symbols.iter().find(|symbol| symbol.span.start == at).expect("method symbol");
+    assert!(symbol.hover.contains("hello") && symbol.hover.contains("name is string"), "{}", symbol.hover);
+    assert!(!symbol.hover.contains("debug"));
+    let target = symbol.definition.as_ref().expect("variant definition");
+    assert_eq!(target.range.start.line, 1);
+    let offset = text.rfind("name: \"Ada\"").unwrap() as u32;
+    let (signature, _, _) = index.signature(text, text, offset).expect("chosen signature");
+    assert!(signature.contains("hello") && !signature.contains("message"), "{signature}");
+    let partial = text.replace("=> \"hello\", name: \"Ada\"", "=> ");
+    let keys = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+    assert!(keys.iter().any(|key| key.label == "\"hello\""), "{keys:?}");
+    assert!(keys.iter().any(|key| key.label == "\"debug\""), "{keys:?}");
+}
+
+#[test]
+fn unknown_static_key_has_typo_fix_and_editable_source_stub() {
+    let text = r#"module app; object M { M(); text(=> "hello", name is string) is string { name; } } main() is int { M().text(=> "helo", name: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().any(|diagnostic| diagnostic.fix.as_ref().is_some_and(|edit| edit.text == "\"hello\"")), "{:?}", index.diagnostics);
+    let action = index.key_actions.first().expect("Add key source action");
+    assert!(action.text.contains("text(=> \"helo\")"));
+    assert!(action.text.contains("..."));
+    assert_eq!(action.target.path, "/app/main.ok");
+}
+
+#[test]
+fn typed_keys_complete_and_select_flat_signatures() {
+    let text = r#"module app; enum Format = (plain, markdown); object M { M();
+    text(=> "x", name is string) is int { 1; }
+    character(=> 'x', count is int) is int { count; }
+    render(=> Format.plain, value is int) is int { value; }
+    render(=> Format.markdown, title is string) is int { 2; }
+    status(=> 404 as code) is int { code; }
+} main() is int { let m = M(); m.render(=> Format.markdown, title: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    for (action, key) in [("text", "\"x\""), ("character", "'x'"), ("render", "Format.markdown"), ("status", "404")] {
+        let partial = text.replace("render(=> Format.markdown, title: \"Ada\")", &format!("{action}(=> "));
+        let keys = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+        assert!(keys.iter().any(|item| item.label == key), "{keys:?}");
+    }
+    let at = text.rfind("title:").unwrap() as u32;
+    let (signature, _, _) = index.signature(text, text, at).unwrap();
+    assert!(signature.contains("Format.markdown") && signature.contains("title is string") && !signature.contains("value is int"), "{signature}");
+}
+
+#[test]
+fn const_key_signature_uses_selected_variant_and_counts_ordinary_parameters() {
+    let text = r#"module app; const MD = 404; object M { M();
+    status(=> 200, other is int) is int { other; }
+    status(=> 404, value is string) is int { 1; }
+} main() is int { M().status(=> MD, value: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let at = text.rfind("value:").unwrap() as u32;
+    let (signature, params, active) = index.signature(text, text, at).unwrap();
+    assert!(signature.contains("404") && !signature.contains("other"), "{signature}");
+    assert_eq!(params, ["=> 404", "value is string"]);
+    assert_eq!(active, 1);
+}
+
+#[test]
+fn qualified_enum_and_negative_key_navigation_cover_the_entire_key() {
+    let text = "module app; enum Format = (markdown); object M { M(); render(=> Format.markdown) is int { 1; } status(=> -1) is int { 2; } } main() is int { M().render(=> Format.markdown); M().status(=> -0x1); 0; }";
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    for (key, declared) in [("Format.markdown", "Format.markdown"), ("-0x1", "-1")] {
+        let at = text.rfind(key).unwrap() as u32;
+        let symbol = index.symbols.iter().find(|symbol| symbol.span == Span::new(at, at + key.len() as u32) && symbol.hover.contains("(=> ")).expect("complete key symbol");
+        let target = symbol.definition.as_ref().expect("variant declaration");
+        assert_eq!(target.range.start.character, text.find(declared).unwrap() as u32);
+    }
+}
+
+#[test]
+fn quoted_key_delimiters_do_not_change_signature_parameter_positions() {
+    let text = r#"module app; object M { M(); text(=> "a,(b)", title is string) is int { 1; } } main() is int { M().text(=> "a,(b)", title: "Ada"); 0; }"#;
+    let index = inspect(text);
+    assert!(index.analysed, "{:?}", index.diagnostics);
+    let (signature, params, active) = index.signature(text, text, text.rfind("title:").unwrap() as u32).unwrap();
+    assert!(signature.contains("a,(b)"));
+    assert_eq!(params, ["=> \"a,(b)\"", "title is string"]);
+    assert_eq!(active, 1);
+}
+
+#[test]
+fn imported_enum_key_completions_use_visible_aliases_or_consts() {
+    let library = "module lib; enum Format = (markdown); const MD = Format.markdown; object Page { Page(); render(=> MD) is int { 1; } }";
+    for (imports, call, expected) in [
+        ("import \"lib\" as l;", "l.Page().render(=> l.Format.markdown)", "l.Format.markdown"),
+        ("import \"lib\" take Page, MD;", "Page().render(=> MD)", "MD"),
+        ("import \"lib\" as l take Page, MD;", "l.Page().render(=> l.MD)", "l.MD"),
+    ] {
+        let text = format!("module app; {imports} main() is int {{ {call}; }}");
+        let file = SourceFile::new("/app/main.ok", &text).unwrap();
+        let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+        let inspection = lowering::inspect(&file, &mut loader, false);
+        assert!(inspection.analysed, "{:?}", inspection.diagnostics);
+        let partial = text.replace(&format!("=> {expected})"), "=> ");
+        let keys = inspection.complete(&text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+        assert!(keys.iter().any(|key| key.label == expected), "{keys:?}");
+    }
+}
+
+#[test]
+fn keyed_signature_survives_wrong_and_unfinished_arguments() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, 1); }";
+    let index = inspect(text);
+    for edited in [text.to_string(), text.replace("=> 2, 1", "=> 2, ")] {
+        let at = (edited.rfind("=> 2, ").unwrap() + 6) as u32;
+        let (signature, _, _) = index.signature(text, &edited, at).unwrap();
+        assert!(signature.contains("=> 2, y is string"), "{signature}");
+    }
+}
+
+#[test]
+fn keyed_named_arguments_complete_and_highlight_by_name() {
+    let text = "module app; object A { A(); f(=> 1, x is int, y is string) is int { x; } } main() is int { let a = A(); a.f(=> 1, y: \"a\", x: 1); }";
+    let index = inspect(text);
+    for (fragment, active) in [("y: \"a\"", 2), ("x: 1", 1)] {
+        let (_, _, found) = index.signature(text, text, (text.rfind(fragment).unwrap() + 2) as u32).unwrap();
+        assert_eq!(found, active);
+    }
+    let edited = text.replace("=> 1, y: \"a\", x: 1", "=> 1, ");
+    let at = (edited.rfind("=> 1, ").unwrap() + 6) as u32;
+    let items = index.complete(text, &edited, at);
+    for name in ["x:", "y:"] { assert!(items.iter().any(|item| item.label == name), "{items:?}"); }
+}
+
+#[test]
+fn hidden_key_is_absent_from_fixes_and_completions() {
+    let text = "module app; object A { A(); hidden f(=> \"secret\") is int { 1; } } main() is int { A().f(=> \"secre\"); }";
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().all(|e| e.fix.is_none()), "{:?}", index.diagnostics);
+    let edited = text.replace("=> \"secre\"", "=> ");
+    let items = index.complete(text, &edited, (edited.rfind("=> ").unwrap() + 3) as u32);
+    assert!(!items.iter().any(|item| item.label.contains("secret")), "{items:?}");
+}
+
+#[test]
+fn missing_arrow_with_mixed_arguments_has_editor_fix() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } } main() is int { let x = 1; A().f(1, :x); }";
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().any(|e| e.fix.as_ref().is_some_and(|fix| fix.text == "=> ")), "{:?}", index.diagnostics);
+}
+
+#[test]
+fn async_keyed_documentation_preserves_nested_default_parentheses() {
+    let text = "module app; object A { A(); async f(=> 1, x is int = int(2)) is int { x; } } main() is int { let a = A(); 0; }";
+    let index = inspect(text);
+    let symbol = index.symbols.iter().find(|s| s.span.start == text.find("f(=>").unwrap() as u32).unwrap();
+    assert!(symbol.hover.contains("async A.f(=> 1, x is int = int(2)) is int"), "{}", symbol.hover);
+    let edited = text.replace("0;", "a.");
+    let items = index.complete(text, &edited, (edited.rfind("a.").unwrap() + 2) as u32);
+    let item = items.iter().find(|item| item.label == "f").unwrap();
+    assert!(item.detail.starts_with("async (=> 1,"), "{item:?}");
+}
+
+#[test]
+fn erroneous_keyed_signature_uses_canonical_enum_const_and_bool_keys() {
+    for (prefix, first, second, call) in [("enum E = (a, b); const B = E.b;", "E.a", "E.b", "B"), ("", "false", "true", "true")] {
+        let text = format!("module app; {prefix} object A {{ A(); f(=> {first}, x is int) is int {{ x; }} f(=> {second}, y is string) is int {{ 2; }} }} main() is int {{ let a = A(); a.f(=> {call}, 1); }}");
+        let index = inspect(&text);
+        let at = text.rfind(", 1").unwrap() as u32 + 2;
+        let (label, _, _) = index.signature(&text, &text, at).unwrap();
+        assert!(label.contains("y is string") && !label.contains("x is int"), "{label}");
+    }
+}
+
+#[test]
+fn async_key_variants_and_equivalent_incomplete_selectors() {
+    let text = "module app; const TWO = 1 + 1; object A { A(); async f(=> 1) is int { 1; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, \"x\"); 0; }";
+    let index = inspect(text);
+    let partial = text.replace("=> 2, \"x\"", "=> ");
+    let at = (partial.rfind("=> ").unwrap() + 3) as u32;
+    let keys = index.complete(text, &partial, at);
+    for key in ["1", "2"] { assert!(keys.iter().any(|item| item.label == key), "{keys:?}"); }
+    for key in ["2", "0x2", "TWO"] {
+        for prefix in ["", "/* hi */ "] {
+            let partial = text.replace("=> 2, \"x\"", &format!("{prefix}=> {key}, "));
+            let at = (partial.rfind(", ").unwrap() + 2) as u32;
+            let signature = index.signature(text, &partial, at).expect("equivalent key selects signature");
+            assert!(signature.0.contains("=> 2, y is string"), "{signature:?}");
+            let items = index.complete(text, &partial, at);
+            assert!(items.iter().any(|item| item.label == "y:"), "{key}: {items:?}");
+        }
+    }
+    let commented = text.replace("a.f(=>", "a.f(/* hi */ =>");
+    let checked = inspect(&commented);
+    assert!(checked.signature(&commented, &commented, (commented.rfind("\"x\"").unwrap() + 1) as u32).is_some());
+}
+
+#[test]
+fn inaccessible_enum_key_is_never_offered_as_an_edit() {
+    let library = "module lib; enum E = (a,b); const Ea = E.b; object A { A(); f(=> E.a) is int { 1; } }";
+    let text = "module app; import \"lib\" take A, Ea; main() is int { let a = A(); a.f(=> Ea); }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    assert!(index.diagnostics.iter().any(|error| error.message.contains("has no key")));
+    assert!(index.diagnostics.iter().all(|error| error.fix.as_ref().is_none_or(|fix| fix.text != "E.a")), "{:?}", index.diagnostics);
+    let partial = text.replace("=> Ea", "=> ");
+    let items = index.complete(text, &partial, (partial.rfind("=> ").unwrap() + 3) as u32);
+    assert!(!items.iter().any(|item| item.label == "E.a"), "{items:?}");
+}
+
+#[test]
+fn unused_hidden_keyed_action_uses_public_name() {
+    let index = inspect("module app; object A { A(); hidden f(=> \"secret\") is int { 1; } } main() is int { 0; }");
+    let warning = index.diagnostics.iter().find(|error| error.message.contains("hidden action")).unwrap();
+    assert!(warning.message.contains("`f`"), "{warning:?}");
+    assert!(!warning.message.contains("$key$"));
+}
+
+#[test]
+fn third_review_local_key_binding_overrides_module_const() {
+    let text = "module app; const k = 1; object A { A(); f(=> 1, x is int) is int { x; } f(=> 2, y is string) is int { 2; } g(=> 2 as k) is int { self.f(/* hi */ => k, \"ok\"); } }";
+    let index = inspect(text);
+    for key in ["k", "/* before */ k", "k /* after */"] {
+        let partial = text.replace("k, \"ok\"", &format!("{key}, "));
+        let at = (partial.rfind(", ").unwrap() + 2) as u32;
+        let signature = index.signature(text, &partial, at).unwrap();
+        assert!(signature.0.contains("=> 2, y is string"), "{signature:?}");
+        let items = index.complete(text, &partial, at);
+        assert!(items.iter().any(|item| item.label == "y:"), "{items:?}");
+        assert!(!items.iter().any(|item| item.label == "x:"));
+    }
+}
+
+#[test]
+fn third_review_imported_commented_and_signed_zero_partial_keys() {
+    let library = "module lib; const TWO = 1 + 1;";
+    let text = "module app; import \"lib\" as l; object A { A(); f(=> 0, z is string) is int { 0; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, \"ok\"); 0; }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    for (key, param) in [("l.TWO", "y"), ("/* a */ l /* b */ . TWO /* c */", "y"), ("0", "z"), ("0x0", "z"), ("-0", "z"), ("-0x0", "z")] {
+        let partial = text.replace("2, \"ok\"", &format!("{key}, "));
+        let at = (partial.rfind(", ").unwrap() + 2) as u32;
+        let signature = index.signature(text, &partial, at).unwrap_or_else(|| panic!("{key}"));
+        assert!(signature.0.contains(&format!("{param} is string")), "{key}: {signature:?}");
+        assert!(index.complete(text, &partial, at).iter().any(|item| item.label == format!("{param}:")), "{key}");
+    }
+}
+
+#[test]
+fn third_review_shadowed_namespace_is_absent_from_fixes_and_completions() {
+    let library = "module lib; enum E = (a,b); const Eb = E.b; object A { A(); f(=> E.a, x is int) is int { x; } }";
+    let text = "module app; import \"lib\" as l; import \"lib\" take Eb; main() is int { let a = l.A(); let l = 1; a.f(=> Eb, 1); }";
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".into(), library.into())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    assert!(index.diagnostics.iter().all(|e| !e.message.contains("Did you mean l.") && e.fix.as_ref().is_none_or(|f| !f.text.contains("l.E.a"))), "{:?}", index.diagnostics);
+    for partial in [text.replace("=> Eb", "=> "), text.replace("f(=> Eb, 1)", "")] {
+        let at = if partial.contains("=> ") { partial.find("=> ").unwrap() + 3 } else { partial.find("a.;").unwrap() + 2 } as u32;
+        let items = index.complete(text, &partial, at);
+        assert!(items.iter().all(|item| !item.insert.contains("l.E.a")), "{items:?}");
+    }
+}
+
+#[test]
+fn third_review_variadic_keyed_completion_inserts_positional_arguments() {
+    let text = "module app; object A { A(); f(=> 1, x is int, v is ...int) is int { x; } } main() is int { let a = A(); a.f(=> 1, 2, 3); }";
+    let index = inspect(text);
+    let partial = text.replace("f(=> 1, 2, 3)", "");
+    let at = (partial.find("a.;").unwrap() + 2) as u32;
+    let items = index.complete(text, &partial, at);
+    let f = items.iter().find(|item| item.label == "f").unwrap();
+    assert_eq!(f.insert, "f(=> 1, ${1:x}, ${2:v})");
+    let completed = partial.replacen("a.;", &format!("a.{};", f.insert.replace("${1:x}", "2").replace("${2:v}", "3")), 1);
+    assert!(inspect(&completed).diagnostics.iter().all(|e| e.severity != super::Severity::Error));
+}
+
+#[test]
+fn third_review_editor_text_never_displays_generated_names() {
+    let text = "module app; role R { f() is int; fake { f() is int { 1; } } } object A { A(); step(=> 1) is ^A { self; } } main() is int { let r = R.fake(); r.f(); let a = A(); a = A(); 0; }";
+    let index = inspect(text);
+    let exposed = index.diagnostics.iter().map(|e| e.message.as_str())
+        .chain(index.symbols.iter().map(|s| s.hover.as_str()))
+        .chain(index.globals.iter().chain(index.members.values().flatten()).flat_map(|c| [c.label.as_str(), c.detail.as_str(), c.documentation.as_str(), c.insert.as_str()]));
+    for text in exposed {
+        assert!(!text.contains("$fake") && !text.contains("$key$"), "{text}");
+    }
+}
+
+#[test]
+fn third_review_comment_delimiters_do_not_change_key_completion() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } } main() is int { A().f(=> 1, 2); }";
+    let index = inspect(text);
+    let partial = text.replace("f(=> 1, 2)", "f /* ( */ (/* , */ => /* ( , */ ");
+    let at = (partial.rfind("*/ ").unwrap() + 3) as u32;
+    assert!(index.complete(text, &partial, at).iter().any(|item| item.label == "1"));
+    let partial = text.replace("f(=> 1, 2)", "f /* ( */ (/* , */ => /* ( , */ 1, ");
+    let at = (partial.rfind(", ").unwrap() + 2) as u32;
+    assert!(index.signature(text, &partial, at).unwrap().0.contains("=> 1, x is int"));
+}

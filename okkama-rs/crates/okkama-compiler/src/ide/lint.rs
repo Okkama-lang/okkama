@@ -132,7 +132,7 @@ impl Linter<'_, '_> {
                         "unused-hidden",
                         format!(
                             "hidden action `{}` of `{}` is never called",
-                            method.name, object.name
+                            decl.name.text, object.name
                         ),
                         true,
                     );
@@ -532,6 +532,7 @@ impl Linter<'_, '_> {
                 ast::ObjectMember::Action(action) => {
                     self.name(&action.name, "action");
                     self.params(&action.params);
+                    if let Some((Some(binding), _)) = action.keyed.as_deref() { self.name(binding, "key"); }
                 }
                 ast::ObjectMember::Constructor(ctor) => {
                     if let ast::ConstructorForm::Full { params, .. } = &ctor.form {

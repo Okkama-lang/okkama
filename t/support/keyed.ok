@@ -1,0 +1,17 @@
+module keyed;
+
+enum Format = (plain, markdown);
+
+const MD = Format.markdown;
+
+const MISSING = 404;
+
+const HELLO = "hel" + "lo";
+
+object ImportedMessages {
+    ImportedMessages();
+
+    text(=> HELLO as key, name is string = "Ada") is string {
+        key + ": " + name;
+    }
+}

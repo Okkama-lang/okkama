@@ -94,7 +94,7 @@ pub struct Generate {
 
 /// Paths in generation declarations are portable and stay under the package root.
 pub(crate) fn generation_path(path: &str) -> bool {
-    !path.is_empty() && !path.starts_with('/') && !path.contains(['\\', ':'])
+    !path.is_empty() && !path.chars().any(char::is_control) && !path.starts_with('/') && !path.contains(['\\', ':'])
         && path.split('/').all(|part| !part.is_empty() && part != "..")
 }
 

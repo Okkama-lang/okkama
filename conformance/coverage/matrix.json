@@ -1237,14 +1237,36 @@
     "invalid": {
      "cases": [
       "L01.gram.call.mixed-args",
+      "L03.args.default-cycle-keyed",
+      "L03.args.default-cycle-mutual",
+      "L03.args.default-cycle-mutual-keyed",
+      "L03.args.default-cycle-ordinary",
       "L03.args.duplicate-named",
+      "L03.args.fake-mixed",
+      "L03.args.key-binding-shadows-namespace",
+      "L03.args.keyed-spread-required",
+      "L03.args.mixed-function",
+      "L03.args.mixed-method",
+      "L03.args.mixed-qualified-ctor",
+      "L03.args.mixed-qualified-native",
       "L03.args.too-few",
       "L03.args.too-many",
       "L03.args.unknown-action"
      ],
      "mandatory_cases": [
       "L01.gram.call.mixed-args",
+      "L03.args.default-cycle-keyed",
+      "L03.args.default-cycle-mutual",
+      "L03.args.default-cycle-mutual-keyed",
+      "L03.args.default-cycle-ordinary",
       "L03.args.duplicate-named",
+      "L03.args.fake-mixed",
+      "L03.args.key-binding-shadows-namespace",
+      "L03.args.keyed-spread-required",
+      "L03.args.mixed-function",
+      "L03.args.mixed-method",
+      "L03.args.mixed-qualified-ctor",
+      "L03.args.mixed-qualified-native",
       "L03.args.too-few",
       "L03.args.too-many",
       "L03.args.unknown-action"
@@ -1255,15 +1277,37 @@
      "cases": [
       "L01.gram.call.args",
       "L01.gram.call.mixed-args.control",
+      "L03.args.default-cycle-keyed.control",
+      "L03.args.default-cycle-mutual-keyed.control",
+      "L03.args.default-cycle-mutual.control",
+      "L03.args.default-cycle-ordinary.control",
       "L03.args.default-values",
       "L03.args.duplicate-named.control",
+      "L03.args.fake-mixed.control",
+      "L03.args.key-binding-shadows-namespace.control",
+      "L03.args.keyed-spread-required.control",
+      "L03.args.mixed-function.control",
+      "L03.args.mixed-method.control",
+      "L03.args.mixed-qualified-ctor.control",
+      "L03.args.mixed-qualified-native.control",
       "L03.args.too-few.control"
      ],
      "mandatory_cases": [
       "L01.gram.call.args",
       "L01.gram.call.mixed-args.control",
+      "L03.args.default-cycle-keyed.control",
+      "L03.args.default-cycle-mutual-keyed.control",
+      "L03.args.default-cycle-mutual.control",
+      "L03.args.default-cycle-ordinary.control",
       "L03.args.default-values",
       "L03.args.duplicate-named.control",
+      "L03.args.fake-mixed.control",
+      "L03.args.key-binding-shadows-namespace.control",
+      "L03.args.keyed-spread-required.control",
+      "L03.args.mixed-function.control",
+      "L03.args.mixed-method.control",
+      "L03.args.mixed-qualified-ctor.control",
+      "L03.args.mixed-qualified-native.control",
       "L03.args.too-few.control"
      ],
      "requirement": "required"
@@ -1612,6 +1656,125 @@
    ],
    "status": "mandatory",
    "title": "A shorthand named argument :name is name: name, with ordinary lookup and named-call rules"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "mandatory_cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-order",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "mandatory_cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-order",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "requirement": "required"
+    },
+    "invalid": {
+     "cases": [
+      "L03.calls.static-key-binding-map-duplicate",
+      "L03.calls.static-key-default-duplicate",
+      "L03.calls.static-key-duplicate",
+      "L03.calls.static-key-enum-identity",
+      "L03.calls.static-key-functional-arrow",
+      "L03.calls.static-key-grouped-self-ctor",
+      "L03.calls.static-key-hidden-key-type",
+      "L03.calls.static-key-int-duplicate",
+      "L03.calls.static-key-pattern-arrow",
+      "L03.calls.static-key-payload-enum",
+      "L03.calls.static-key-unknown"
+     ],
+     "mandatory_cases": [
+      "L03.calls.static-key-binding-map-duplicate",
+      "L03.calls.static-key-default-duplicate",
+      "L03.calls.static-key-duplicate",
+      "L03.calls.static-key-enum-identity",
+      "L03.calls.static-key-functional-arrow",
+      "L03.calls.static-key-grouped-self-ctor",
+      "L03.calls.static-key-hidden-key-type",
+      "L03.calls.static-key-int-duplicate",
+      "L03.calls.static-key-pattern-arrow",
+      "L03.calls.static-key-payload-enum",
+      "L03.calls.static-key-unknown"
+     ],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-binding-map-duplicate.control",
+      "L03.calls.static-key-default-duplicate.control",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-functional-arrow.control",
+      "L03.calls.static-key-grouped-self-ctor.control",
+      "L03.calls.static-key-hidden-key-type.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-pattern-arrow.control",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "mandatory_cases": [
+      "L03.calls.static-key",
+      "L03.calls.static-key-binding-map-duplicate.control",
+      "L03.calls.static-key-default-duplicate.control",
+      "L03.calls.static-key-duplicate.control",
+      "L03.calls.static-key-enum-identity.control",
+      "L03.calls.static-key-functional-arrow.control",
+      "L03.calls.static-key-grouped-self-ctor.control",
+      "L03.calls.static-key-hidden-key-type.control",
+      "L03.calls.static-key-int-duplicate.control",
+      "L03.calls.static-key-pattern-arrow.control",
+      "L03.calls.static-key-payload-enum.control",
+      "L03.calls.static-key-typed",
+      "L03.calls.static-key-unknown.control"
+     ],
+     "requirement": "required"
+    }
+   },
+   "contract": "CALL.STATIC-KEY",
+   "discrepancies": [],
+   "family": "Control flow and calls",
+   "scope": "language",
+   "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
+   ],
+   "status": "mandatory",
+   "title": "A typed static key selects exactly one flat object action before ordinary argument checking"
   },
   {
    "aspects": {
@@ -29340,7 +29503,7 @@
     "std/template2/generate.ok"
    ],
    "status": "mandatory",
-   "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, main)"
+   "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, TemplateImport, TemplateParameter, main)"
   },
   {
    "aspects": {
@@ -37109,5 +37272,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "4804b4462d6fa0f4b7f326b3622d5ec2f8df0df99077d5a174a8399b6dcb605c"
+ "suite_tree_sha256": "3c4bc8114a3f6ffe31ccf725f1e37e0b71e4d210ff1e4f7f7538c0941b6f6450"
 }

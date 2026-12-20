@@ -7318,7 +7318,7 @@
     },
     {
       "id": "STD.TEMPLATE2.GENERATE",
-      "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, main)",
+      "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, TemplateImport, TemplateParameter, main)",
       "family": "Standard library: template2",
       "spec_refs": [
         "std/template2/generate.ok"
