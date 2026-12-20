@@ -129,6 +129,11 @@ pub(super) fn check_keys(reg: &mut Registry<'_>, object: ObjectId) {
     let previous = reg.current_module(); reg.set_module(module);
     for (index, name, key, result, result_span) in declarations {
         let Some((ty, value)) = key_value(reg, module, key) else { continue; };
+        let method = &reg.objects[object.0].methods[index];
+        if !method.hidden && !reg.modules[module].hidden.contains(&reg.objects[object.0].name)
+            && let Some(hidden) = reg.hidden_in(&ty) {
+            reg.error(key.span, format!("Public action {name} exposes hidden type \"{hidden}\""));
+        }
         let family = reg.keyed_families.entry((object, name.clone())).or_insert_with(|| Family { ty: ty.clone(), result: result.clone(), variants: HashMap::new() });
         let wrong_type = family.ty != ty;
         let wrong_result = family.result != result;
@@ -150,7 +155,7 @@ impl Checker<'_, '_> {
             self.error(callee.span, "A keyed call requires an object receiver and action name");
             return Self::poisoned(span);
         };
-        let on_self = matches!(receiver.kind, ast::ExprKind::SelfValue);
+        let on_self = matches!(super::stmt::strip_grouping(receiver).kind, ast::ExprKind::SelfValue);
         if on_self && self.kind == Kind::Ctor {
             self.error(receiver.span, "Cannot call actions on self before construction completes");
             return Self::poisoned(span);
@@ -160,18 +165,25 @@ impl Checker<'_, '_> {
             self.error(receiver.span, "A keyed action requires a statically known object receiver");
             return Self::poisoned(span);
         };
-        let root = match &key.kind {
-            ast::ExprKind::Name(name) => Some(name),
-            ast::ExprKind::Get { object, .. } => match &object.kind { ast::ExprKind::Name(name) => Some(name), _ => None },
-            _ => None,
-        };
+        if let ast::ExprKind::Name(name) = &key.kind
+            && let Some((ty, value)) = self.constant_binding(&name.text) {
+            self.reg.key_values.insert((self.module, key.span), (ty, value));
+        }
+        fn root_name(expr: &ast::Expr) -> Option<&ast::Name> {
+            match &expr.kind {
+                ast::ExprKind::Name(name) => Some(name),
+                ast::ExprKind::Get { object, .. } => root_name(object),
+                _ => None,
+            }
+        }
+        let root = root_name(key);
         if let Some(key_name) = root
-            && (self.local(&key_name.text).is_some() || self.own_field(&key_name.text).is_some()) {
+            && self.constant_binding(&key_name.text).is_none()
+            && (self.local(&key_name.text).is_some() || ((matches!(self.kind, Kind::Method | Kind::Successor | Kind::Destroy | Kind::CapField) || (self.kind == Kind::Closure && self.self_ty.is_some())) && self.own_field(&key_name.text).is_some())) {
             self.error(key.span, "A static action key requires a literal, qualified enum variant or const reference");
             return Self::poisoned(span);
         }
-        let Some((ty, value)) = key_value(self.reg, self.module, key) else { return Self::poisoned(span); };
-        check_keys(self.reg, object);
+        let Some((ty, value)) = self.reg.key_values.get(&(self.module, key.span)).cloned().or_else(|| key_value(self.reg, self.module, key)) else { return Self::poisoned(span); };
         let owner = self.reg.objects[object.0].name.clone();
         let module = self.reg.objects[object.0].module;
         let Some(family) = self.reg.keyed_families.get(&(object, name.text.clone())) else {
@@ -183,22 +195,28 @@ impl Checker<'_, '_> {
             return Self::poisoned(span);
         }
         if let Some((index, _)) = family.variants.get(&value) {
+            self.reg.selected_key_calls.push((self.module, name.span, key.span, object, *index));
             let method = &self.reg.objects[object.0].methods[*index];
-            let parameters = method.params.iter().map(|(name, ty)| format!("{name} is {}", self.type_name(ty))).collect::<Vec<_>>().join(", ");
+            let parameters = method.params.iter().enumerate().map(|(i, (name, ty))| {
+                let ty = if method.variadic && i + 1 == method.params.len() { match ty { Ty::Array(inner) => format!("...{}", self.type_name(inner)), _ => self.type_name(ty) } } else { self.type_name(ty) };
+                format!("{name} is {ty}")
+            }).collect::<Vec<_>>().join(", ");
             let result = method.result.as_ref().map_or_else(|| "void".into(), |ty| self.type_name(ty));
             let signature = format!("{owner}.{}(=> {}{}{}) is {result}", name.text, value.source(self.reg), if parameters.is_empty() { "" } else { ", " }, parameters);
             let named = args.iter().filter(|arg| arg.name.is_some()).count();
             if named != 0 && named != args.len() {
-                self.error(span, format!("A call cannot mix positional and named arguments; selected {signature}"));
+                let arg = args.iter().find(|arg| arg.name.is_some() != args[0].name.is_some()).unwrap();
+                let at = arg.name.as_ref().map_or(arg.value.span, |name| name.span);
+                self.error(at, format!("A call cannot mix positional and named arguments; selected {signature}"));
                 return Self::poisoned(span);
             }
             let selected = ast::Name { text: method.name.clone(), span: name.span };
             let before = self.reg.errors.len();
             let result = self.object_method(target, object, types, &selected, args, on_self, span);
-            for error in &mut self.reg.errors[before..] { error.message.push_str(&format!("; selected {signature}")); }
+            for error in &mut self.reg.errors[before..] { if !error.message.contains("; selected ") { error.message.push_str(&format!("; selected {signature}")); } }
             return result;
         }
-        let mut available: Vec<_> = family.variants.keys().map(|key| key.source(self.reg)).collect(); available.sort();
+        let mut available: Vec<_> = family.variants.iter().filter(|(_, (index, _))| !self.reg.objects[object.0].methods[*index].hidden || (on_self && self.object == Some(object))).map(|(key, _)| key.source(self.reg)).collect(); available.sort();
         let source = value.source(self.reg);
         if let Some(decl) = self.reg.objects[object.0].decl {
             let at = decl.span.end.saturating_sub(1);

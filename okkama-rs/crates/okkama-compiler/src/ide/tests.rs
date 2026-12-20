@@ -1710,3 +1710,68 @@ fn imported_enum_key_completions_use_visible_aliases_or_consts() {
         assert!(keys.iter().any(|key| key.label == expected), "{keys:?}");
     }
 }
+
+#[test]
+fn keyed_signature_survives_wrong_and_unfinished_arguments() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } f(=> 2, y is string) is int { 2; } } main() is int { let a = A(); a.f(=> 2, 1); }";
+    let index = inspect(text);
+    for edited in [text.to_string(), text.replace("=> 2, 1", "=> 2, ")] {
+        let at = (edited.rfind("=> 2, ").unwrap() + 6) as u32;
+        let (signature, _, _) = index.signature(text, &edited, at).unwrap();
+        assert!(signature.contains("=> 2, y is string"), "{signature}");
+    }
+}
+
+#[test]
+fn keyed_named_arguments_complete_and_highlight_by_name() {
+    let text = "module app; object A { A(); f(=> 1, x is int, y is string) is int { x; } } main() is int { let a = A(); a.f(=> 1, y: \"a\", x: 1); }";
+    let index = inspect(text);
+    for (fragment, active) in [("y: \"a\"", 2), ("x: 1", 1)] {
+        let (_, _, found) = index.signature(text, text, (text.rfind(fragment).unwrap() + 2) as u32).unwrap();
+        assert_eq!(found, active);
+    }
+    let edited = text.replace("=> 1, y: \"a\", x: 1", "=> 1, ");
+    let at = (edited.rfind("=> 1, ").unwrap() + 6) as u32;
+    let items = index.complete(text, &edited, at);
+    for name in ["x:", "y:"] { assert!(items.iter().any(|item| item.label == name), "{items:?}"); }
+}
+
+#[test]
+fn hidden_key_is_absent_from_fixes_and_completions() {
+    let text = "module app; object A { A(); hidden f(=> \"secret\") is int { 1; } } main() is int { A().f(=> \"secre\"); }";
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().all(|e| e.fix.is_none()), "{:?}", index.diagnostics);
+    let edited = text.replace("=> \"secre\"", "=> ");
+    let items = index.complete(text, &edited, (edited.rfind("=> ").unwrap() + 3) as u32);
+    assert!(!items.iter().any(|item| item.label.contains("secret")), "{items:?}");
+}
+
+#[test]
+fn missing_arrow_with_mixed_arguments_has_editor_fix() {
+    let text = "module app; object A { A(); f(=> 1, x is int) is int { x; } } main() is int { let x = 1; A().f(1, :x); }";
+    let index = inspect(text);
+    assert!(index.diagnostics.iter().any(|e| e.fix.as_ref().is_some_and(|fix| fix.text == "=> ")), "{:?}", index.diagnostics);
+}
+
+#[test]
+fn async_keyed_documentation_preserves_nested_default_parentheses() {
+    let text = "module app; object A { A(); async f(=> 1, x is int = int(2)) is int { x; } } main() is int { let a = A(); 0; }";
+    let index = inspect(text);
+    let symbol = index.symbols.iter().find(|s| s.span.start == text.find("f(=>").unwrap() as u32).unwrap();
+    assert!(symbol.hover.contains("async A.f(=> 1, x is int = int(2)) is int"), "{}", symbol.hover);
+    let edited = text.replace("0;", "a.");
+    let items = index.complete(text, &edited, (edited.rfind("a.").unwrap() + 2) as u32);
+    let item = items.iter().find(|item| item.label == "f").unwrap();
+    assert!(item.detail.starts_with("async (=> 1,"), "{item:?}");
+}
+
+#[test]
+fn erroneous_keyed_signature_uses_canonical_enum_const_and_bool_keys() {
+    for (prefix, first, second, call) in [("enum E = (a, b); const B = E.b;", "E.a", "E.b", "B"), ("", "false", "true", "true")] {
+        let text = format!("module app; {prefix} object A {{ A(); f(=> {first}, x is int) is int {{ x; }} f(=> {second}, y is string) is int {{ 2; }} }} main() is int {{ let a = A(); a.f(=> {call}, 1); }}");
+        let index = inspect(&text);
+        let at = text.rfind(", 1").unwrap() as u32 + 2;
+        let (label, _, _) = index.signature(&text, &text, at).unwrap();
+        assert!(label.contains("y is string") && !label.contains("x is int"), "{label}");
+    }
+}

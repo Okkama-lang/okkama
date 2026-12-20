@@ -482,8 +482,8 @@ fn object_member(source: &SourceFile, lines: &CommentLines<'_>, member: &ast::Ob
                 kind: MemberKind::Action,
                 signature: if let Some((binding, key)) = action.keyed.as_deref() {
                     let params = params_text(source, &action.params);
-                    let tail = params.trim_start_matches('(').trim_end_matches(')');
-                    format!("{}(=> {}{}{}{}) is {}", action.name.text, source.slice(key.span),
+                    let tail = params.strip_prefix('(').unwrap().strip_suffix(')').unwrap();
+                    format!("{}{}(=> {}{}{}{}) is {}", if action.is_async { "async " } else { "" }, action.name.text, source.slice(key.span),
                         binding.as_ref().map_or(String::new(), |name| format!(" as {}", name.text)),
                         if tail.is_empty() { "" } else { ", " }, tail, result_text(&action.result))
                 } else { action_text(source, action.is_async, &action.name, &action.params, &action.result) },

@@ -56,6 +56,17 @@ pub fn build(registry: &Registry<'_>, bodies: &[Body], files: &[SourceFile], roo
     for body in bodies.iter().filter(|body| body.module == root) {
         builder.body(body, owner_object(&body.owner));
     }
+    let mut covered: HashSet<_> = builder.symbols.iter().map(|symbol| symbol.span).collect();
+    for &(module, name, key, object, method) in &registry.selected_key_calls {
+        if module == root {
+            let (hover, definition) = builder.method_info(object, method);
+            for at in [name, key] {
+                if covered.insert(at) {
+                    builder.push(at, hover.clone(), definition.clone());
+                }
+            }
+        }
+    }
     builder.const_uses();
     builder.declarations();
     builder.tokens();
@@ -281,7 +292,7 @@ impl<'r, 'a> Builder<'r, 'a> {
         );
         if let Some(key) = key {
             let tail = params.join(", ");
-            completion.detail = format!("(=> {key}{}{}) is {result}", if tail.is_empty() { "" } else { ", " }, tail);
+            completion.detail = format!("{}(=> {key}{}{}) is {result}", if found.is_async { "async " } else { "" }, if tail.is_empty() { "" } else { ", " }, tail);
             completion.insert = format!("{public_name}(=> {key}{})", if names.is_empty() { String::new() } else { format!(", {}", names.iter().enumerate().map(|(i, name)| format!("{name}: ${{{}:{name}}}", i + 1)).collect::<Vec<_>>().join(", ")) });
         }
         completion

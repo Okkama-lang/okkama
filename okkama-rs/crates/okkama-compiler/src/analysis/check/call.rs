@@ -6,7 +6,7 @@
 //! аргументов (вывод generic-конструирования, тег `[]`); иначе аргументы
 //! проверяются сами по себе, а перегрузка выбирается по ним (§11.8).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::expected::Expected;
 use super::stmt::strip_grouping;
@@ -754,7 +754,7 @@ impl Checker<'_, '_> {
                 return self.variant_construct(id, explicit, name, args, expected, span);
             }
         let named = args.iter().filter(|arg| arg.name.is_some()).count();
-        if named != 0 && named != args.len() {
+        if named != 0 && named != args.len() && !matches!(strip_grouping(callee).kind, ast::ExprKind::Get { .. }) {
             self.error(span, "A call cannot mix positional and named arguments");
             return Self::poisoned(span);
         }
@@ -1592,6 +1592,11 @@ impl Checker<'_, '_> {
         // `Enum.case(...)`, `Type.action(...)` — не значения.
         let target = self.value(receiver, Expected::Free);
         let target_ty = Self::ty_of(&target).taken();
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() && !matches!(target_ty, Ty::Object(..)) {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
         // #1570: an existing action keeps ordinary argument binding and diagnostics.
         let user_method = element.is_some()
             && match &target_ty {
@@ -1732,17 +1737,50 @@ impl Checker<'_, '_> {
             }
             return Self::poisoned(span);
         }
+        let named = args.iter().filter(|arg| arg.name.is_some()).count();
+        if named != 0 && named != args.len() {
+            self.error(span, "A call cannot mix positional and named arguments");
+            return Self::poisoned(span);
+        }
         let display = self.reg.objects[object.0].methods[shapes[0].0].decl
             .and_then(|decl| decl.keyed.as_deref().map(|(_, key)| (decl.name.text.clone(), key)));
-        let display_name = display.and_then(|(family, key)| {
+        let display_name = display.as_ref().and_then(|(family, key)| {
             let module = self.reg.objects[object.0].module;
             self.reg.action_key(module, key).map(|key| format!("{family}(=> {key})"))
         });
         let name = &ast::Name { text: display_name.unwrap_or_else(|| name.text.clone()), span: name.span };
-        let hint = self.unique_shape(&shapes, args);
+        let hint = if display.is_some() { Some(shapes[0].1.clone()) } else { self.unique_shape(&shapes, args) };
         let call = self.call_arguments(args, hint.as_ref());
         let plain: Vec<Shape> = shapes.iter().map(|(_, shape)| shape.clone()).collect();
-        let chosen = match self.select_overload(&call, &plain) {
+        let keyed = display.is_some();
+        if keyed {
+            let shape = &plain[0];
+            let mut invalid = false;
+            if !shape.variadic && let Some((_, at)) = &call.spread {
+                self.error(*at, "Unpack requires a variadic parameter");
+                invalid = true;
+            }
+            for (index, arg) in args.iter().enumerate() {
+                if let Some(name) = &arg.name {
+                    if !shape.params.iter().any(|(param, _)| param == &name.text) {
+                        self.error(name.span, format!("Unknown argument \"{}\"", name.text));
+                        invalid = true;
+                    }
+                } else if !shape.variadic && index >= shape.params.len() {
+                    self.error(arg.value.span, "Extra positional argument");
+                    invalid = true;
+                }
+            }
+            for (index, (param, _)) in shape.params.iter().enumerate() {
+                let present = if call.named() { call.names().contains(param) } else { index < call.values.len() || call.spread.is_some() };
+                if !present && !shape.has_default(index) && !(shape.variadic && index + 1 == shape.params.len()) {
+                    self.error(name.span, format!("Missing required argument \"{param}\""));
+                    invalid = true;
+                }
+            }
+            if invalid { return Self::poisoned_call(span, call.into_values()); }
+        }
+        let chosen = match if keyed { Ok(0) } else { self.select_overload(&call, &plain) } {
             Ok(index) => index,
             Err(ambiguous) => {
                 let message = if ambiguous {
@@ -2297,7 +2335,12 @@ impl Checker<'_, '_> {
             visible.insert("$index_receiver".into(), (local, Self::ty_of(receiver)));
             inherited.remove("$index_receiver");
         }
+        let mut constants = HashMap::new();
+        for name in visible.keys().chain(inherited.keys()) {
+            if let Some(value) = self.constant_binding(name) { constants.insert(name.clone(), value); }
+        }
         let outer = Outer {
+            constants,
             visible,
             inherited,
             self_ty: if matches!(

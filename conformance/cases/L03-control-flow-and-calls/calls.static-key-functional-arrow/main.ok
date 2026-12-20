@@ -1,0 +1,2 @@
+module keyed;
+main() is int { [42].map(=> bad()) -> x { x; }[0]; }

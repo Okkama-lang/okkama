@@ -385,6 +385,10 @@ impl Checker<'_, '_> {
             unreachable!("a variant match")
         };
         let (callee, args) = match &strip_grouping(pattern).kind {
+            ast::ExprKind::Call { key: Some(key), .. } => {
+                self.error(key.span, "A static key is not allowed in a pattern");
+                return None;
+            }
             ast::ExprKind::Call { callee, args, .. } => (&**callee, &args[..]),
             _ => (pattern, &[][..]),
         };
@@ -569,6 +573,10 @@ impl Checker<'_, '_> {
                     && (Variants { reg: self.reg, array_limit: None }).domain(ty).is_some() =>
             {
                 return self.literal_pattern(pattern, span, field, ty);
+            }
+            ast::ExprKind::Call { key: Some(key), .. } => {
+                self.error(key.span, "A static key is not allowed in a pattern");
+                return pat(PatKind::Error);
             }
             ast::ExprKind::Call { callee, args, .. } => (&**callee, &args[..]),
             ast::ExprKind::Get { .. } | ast::ExprKind::ImpliedCase(_) => (inner, &[][..]),

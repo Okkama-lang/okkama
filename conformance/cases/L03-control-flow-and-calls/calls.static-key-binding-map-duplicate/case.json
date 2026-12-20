@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.calls.static-key-binding-map-duplicate",
+  "title": "Static key regression: binding-map-duplicate",
+  "purpose": "Enforce the keyed actions v2 static selection and constant binding rules.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.STATIC-KEY",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 2
+      }
+    },
+    "stdout": {
+      "text": ""
+    }
+  },
+  "spec_refs": [
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.18"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "Keyed actions phase A review regressions #1629",
+    "expected_basis": "Static receiver, family name and canonical typed value select a unique variant; duplicate and missing keys are compile errors."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": []
+  },
+  "control_of": "L03.calls.static-key-binding-map-duplicate.control"
+}

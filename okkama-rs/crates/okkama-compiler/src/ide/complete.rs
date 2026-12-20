@@ -820,10 +820,8 @@ impl Inspection {
         );
         // Встроенные действия (строк, массивов, …) — только позиционные.
         let mut named = !declaration;
-        let mut candidates: Vec<String> = self
-            .signature_by_symbol(analyzed, text, start as u32)
-            .into_iter()
-            .collect();
+        let selected = self.signature_by_symbol(analyzed, text, start as u32);
+        let mut candidates: Vec<String> = selected.clone().into_iter().collect();
         if start > 0 && bytes[start - 1] == b'.' {
             if let Some(receiver) = self.infer(analyzed, text, start - 1, 0) {
                 named &= builtin_members(&receiver).is_empty();
@@ -860,7 +858,7 @@ impl Inspection {
                 .and_then(|at| analyzed.get(at as usize..))
                 .and_then(|tail| tail.trim_start().strip_prefix("=>"))
                 .is_some_and(|tail| selector_text(tail) == key);
-            if unchanged && candidates.first().is_some_and(|candidate| candidate.contains("(=> ")) {
+            if unchanged && selected.as_ref().is_some_and(|signature| signature.contains("(=> ")) {
                 candidates.truncate(1);
             } else if !key.is_empty() {
                 candidates.retain(|candidate| candidate.split_once("(=> ").is_some_and(|(_, tail)| selector_text(tail) == key));
@@ -951,6 +949,7 @@ impl CallSite {
         }
         self.params
             .iter()
+            .filter(|param| !param.starts_with("=>"))
             .map(|param| {
                 let (_, ty) = param.split_once(" is ")?;
                 if ty.starts_with("...") {
@@ -964,7 +963,15 @@ impl CallSite {
     /// Номер текущего параметра: по имени аргумента, а в именованном вызове
     /// без имени — первый ещё не названный (с набранным началом имени).
     fn active(&self) -> usize {
-        let position = self.before.len();
+        let key = usize::from(self.params.first().is_some_and(|param| param.starts_with("=>")));
+        if key != 0 && self.before.is_empty() { return 0; }
+        key + self.active_argument()
+    }
+
+    fn active_argument(&self) -> usize {
+        let key = usize::from(self.params.first().is_some_and(|param| param.starts_with("=>")));
+        let before = &self.before[key.min(self.before.len())..];
+        let position = before.len();
         let Some(names) = self.names() else {
             return position;
         };
@@ -974,11 +981,11 @@ impl CallSite {
                 .position(|param| *param == name)
                 .unwrap_or(position);
         }
-        if self.before.is_empty() || self.before.iter().any(Option::is_none) {
+        if before.is_empty() || before.iter().any(Option::is_none) {
             return position;
         }
         let typed = self.current.trim();
-        let free = |param: &&str| !self.before.iter().flatten().any(|name| name == param);
+        let free = |param: &&str| !before.iter().flatten().any(|name| name == param);
         names
             .iter()
             .position(|param| free(param) && param.starts_with(typed))
@@ -992,12 +999,13 @@ impl CallSite {
         let Some(names) = self.names() else {
             return Vec::new();
         };
-        if self.before.iter().any(Option::is_none) || !self.current.trim().bytes().all(is_ident) {
+        let key = usize::from(self.params.first().is_some_and(|param| param.starts_with("=>")));
+        if self.before[key.min(self.before.len())..].iter().any(Option::is_none) || !self.current.trim().bytes().all(is_ident) {
             return Vec::new();
         }
         names
             .iter()
-            .zip(&self.params)
+            .zip(self.params.iter().filter(|param| !param.starts_with("=>")))
             .filter(|(name, _)| !self.before.iter().flatten().any(|used| used == *name))
             .map(|(name, param)| Completion {
                 label: format!("{name}:"),

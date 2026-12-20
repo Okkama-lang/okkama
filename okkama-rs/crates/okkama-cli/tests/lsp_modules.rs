@@ -441,3 +441,29 @@ fn lsp_typed_key_navigation_and_signature_select_the_flat_action() {
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn lsp_keyed_review_regressions_preserve_selection_names_and_visibility() {
+    let dir = scratch("keyed-review");
+    let text = "module app;\nobject A { A(); f(=> 1, x is int) is int { x; } f(=> 2, y is string, z is int = 1) is int { z; } hidden f(=> 3) is int { 3; } }\nmain() is int { let a = A(); a.f(=> 2, y: 42); 0; }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    let line = text.lines().nth(2).unwrap();
+    let at = line.find("y:").unwrap() as u32 + 2;
+    let signature = client.at("textDocument/signatureHelp", &main, 2, at);
+    assert!(signature["signatures"][0]["label"].as_str().unwrap().contains("=> 2, y is string"), "{signature}");
+    assert_eq!(signature["activeParameter"], json!(1));
+    let diagnostics = client.diagnostics(&main).unwrap();
+    assert!(diagnostics.iter().any(|(_, _, message)| message.contains("argument \"y\" must be string, got int")), "{diagnostics:?}");
+    let partial = text.replace("y: 42", "");
+    client.change(&main, 2, &partial);
+    let line = partial.lines().nth(2).unwrap();
+    let at = line.find("=> 2, ").unwrap() as u32 + 6;
+    let items = client.at("textDocument/completion", &main, 2, at);
+    let items = items.as_array().unwrap();
+    for name in ["y:", "z:"] { assert!(items.iter().any(|item| item["label"] == name), "{items:?}"); }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -163,6 +163,12 @@ impl Parser<'_> {
             TokenKind::Arrow,
             "Expect \"->\" before functional bindings.",
         )?;
+        if let ExprKind::Call { key: Some(key), .. } = &call.kind {
+            return Err(crate::diagnostics::Diagnostic::syntax(
+                "A static key is not allowed in a functional block call", key.span,
+                crate::diagnostics::Found::Token("=>".into()),
+            ));
+        }
         let start = call.span;
         let ExprKind::Call { callee, args, .. } = call.into_kind() else {
             unreachable!("finish_functional is only called for member calls");

@@ -363,6 +363,9 @@ impl Checker<'_, '_> {
 
     /// Чтение имени: локальная привязка, затем поле `self` (в actions).
     fn read_name(&mut self, name: &ast::Name) -> Expr {
+        if let Some((ty, value)) = self.constant_binding(&name.text) {
+            return Self::typed(value.expression(), ty, name.span);
+        }
         if let Some(local) = self.local(&name.text) {
             if self.locals[local.0].variadic {
                 self.error(
@@ -1371,6 +1374,10 @@ impl Checker<'_, '_> {
         pattern: &ast::Expr,
     ) -> Option<(CatchAlt, Option<(EnumId, usize, Vec<ast::Argument>)>)> {
         let (callee, args) = match &strip_grouping(pattern).kind {
+            ast::ExprKind::Call { key: Some(key), .. } => {
+                self.error(key.span, "A static key is not allowed in a pattern");
+                return None;
+            }
             ast::ExprKind::Call { callee, args, .. } => (&**callee, Some(args)),
             _ => (pattern, None),
         };

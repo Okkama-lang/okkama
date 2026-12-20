@@ -340,6 +340,10 @@ impl Checker<'_, '_> {
     }
 
     fn rebind(&mut self, name: &ast::Name, value: &ast::Expr) -> (StmtKind, Flow) {
+        if self.constant_binding(&name.text).is_some() {
+            self.error(name.span, "The action key is a local constant and cannot be assigned");
+            return (StmtKind::Expr(Self::poisoned(name.span)), Flow::unit());
+        }
         let Some(local) = self.local(&name.text) else {
             let message = match (self.own_field(&name.text), self.object) {
                 // A field outside its constructor (#226): fields never change.
@@ -353,10 +357,6 @@ impl Checker<'_, '_> {
             let _ = self.value(value, Expected::Free);
             return (StmtKind::Expr(Self::poisoned(name.span)), Flow::unit());
         };
-        if self.constant_locals.contains(&local) {
-            self.error(name.span, "The action key is a local constant and cannot be assigned");
-            return (StmtKind::Expr(Self::poisoned(name.span)), Flow::unit());
-        }
         // A captured binding is the anonymous action's snapshot of an outer
         // value: rebinding it would only change this call's copy (#321).
         // Decided by binding identity, so shadowing locals and parameters

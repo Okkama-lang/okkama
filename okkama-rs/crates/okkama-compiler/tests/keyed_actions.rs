@@ -82,7 +82,7 @@ fn formatting_round_trip_preserves_comments_and_key_argument() {
 }
 
 macro_rules! rejected_call {
-    ($test:ident, $call:expr, $message:expr) => {
+    ($test:ident, $call:expr, $fragment:expr, $message:expr) => {
         #[test]
         fn $test() {
             let call = $call;
@@ -90,16 +90,15 @@ macro_rules! rejected_call {
             let found = errors(&text);
             assert!(found.iter().any(|error| error.message.contains($message)), "{found:?}");
             assert!(found.iter().all(|error| !error.message.contains("$key$")), "{found:?}");
-            let start = text.rfind(call).unwrap() as u32 + "module keyed; ".len() as u32;
-            assert!(found.iter().any(|error| error.span == okkama_compiler::source::Span::new(start, start + call.len() as u32)), "{found:?}");
+            error_at(&text, $fragment, $message);
         }
     }
 }
-rejected_call!(missing_required_argument, "Messages().text(=> \"hello\")", "name is string");
-rejected_call!(extra_argument_on_empty_variant, "Messages().text(=> \"empty\", :name)", "empty");
-rejected_call!(wrong_argument_name, "Messages().text(=> \"hello\", :message)", "name is string");
-rejected_call!(wrong_argument_type, "Messages().text(=> \"hello\", name: 42)", "name is string");
-rejected_call!(mixed_argument_forms, "Messages().text(=> \"hello\", name, :message)", "cannot mix");
+rejected_call!(missing_required_argument, "Messages().text(=> \"hello\")", "text", "Missing required argument \"name\"");
+rejected_call!(extra_argument_on_empty_variant, "Messages().text(=> \"empty\", :name)", "name", "Unknown argument \"name\"");
+rejected_call!(wrong_argument_name, "Messages().text(=> \"hello\", :message)", "message", "Unknown argument \"message\"");
+rejected_call!(wrong_argument_type, "Messages().text(=> \"hello\", name: 42)", "42", "argument \"name\" must be string, got int");
+rejected_call!(mixed_argument_forms, "Messages().text(=> \"hello\", name, :message)", "message", "cannot mix");
 
 #[test]
 fn duplicate_argument_marks_the_second_name() {
@@ -190,8 +189,8 @@ macro_rules! missing_login {
             let error = found.iter().find(|error| error.message.contains("auth/login")).unwrap();
             assert!(error.message.contains("email is string") && error.message.contains("password is string"), "{found:?}");
             for key in ["feedback/thanks", "about2", "about\""] { assert!(!error.message.contains(key)); }
-            let at = text.rfind(call).unwrap() as u32 + "module keyed; ".len() as u32;
-            assert_eq!(error.span, okkama_compiler::source::Span::new(at, at + call.len() as u32));
+            error_at(&text, "render", "Missing required argument \"password\"");
+            assert_eq!(found.iter().filter(|error| error.message.starts_with("Missing required argument")).count(), if call.contains(":email") { 1 } else { 2 });
         }
     }
 }
@@ -360,10 +359,10 @@ fn enum_as_binding_uses_the_original_declaration_and_no_key_abi_parameter() {
 }
 
 macro_rules! rejected_page {
-    ($test:ident, $call:expr, $message:expr) => { #[test] fn $test() {
+    ($test:ident, $call:expr, $fragment:expr, $message:expr) => { #[test] fn $test() {
         let call = $call;
         let text = format!(r#"{LOGIN} main() is int {{ let title = "T"; let email = "a"; let password = "p"; {call}; 0; }}"#);
-        error_at(&text, call, $message);
+        error_at(&text, $fragment, $message);
         let found = errors(&text);
         assert!(found.iter().all(|error| !error.message.contains("$key$")), "{found:?}");
         let chosen = call.split("=> ").nth(1).unwrap().split('"').nth(1).unwrap();
@@ -374,10 +373,10 @@ macro_rules! rejected_page {
         }
     }};
 }
-rejected_page!(about_refuses_title, "Pages().render(=> \"about\", :title)", "about");
-rejected_page!(thanks_refuses_title_without_falling_back_to_about2, "Pages().render(=> \"feedback/thanks\", :title)", "name is string");
-rejected_page!(thanks_requires_string_name, "Pages().render(=> \"feedback/thanks\", name: 42)", "name is string");
-rejected_page!(login_refuses_mixed_arguments, "Pages().render(=> \"auth/login\", email, :password)", "cannot mix");
+rejected_page!(about_refuses_title, "Pages().render(=> \"about\", :title)", "title", "Unknown argument \"title\"");
+rejected_page!(thanks_refuses_title_without_falling_back_to_about2, "Pages().render(=> \"feedback/thanks\", :title)", "title", "Unknown argument \"title\"");
+rejected_page!(thanks_requires_string_name, "Pages().render(=> \"feedback/thanks\", name: 42)", "42", "argument \"name\" must be string, got int");
+rejected_page!(login_refuses_mixed_arguments, "Pages().render(=> \"auth/login\", email, :password)", "password", "cannot mix");
 
 #[test]
 fn login_duplicate_argument_reports_only_selected_flat_signature_at_second_name() {
@@ -403,4 +402,98 @@ fn binding_header_comments_survive_without_parameters() {
     }
     let file = SourceFile::new("keyed.ok", first).unwrap();
     assert!(syntax::parse(&file, &ParseOptions::default()).is_ok());
+}
+
+#[test]
+fn deeply_qualified_key_respects_local_shadowing() {
+    let lib = SourceFile::new("lib.ok", "module lib; enum Order = (less);").unwrap();
+    let program = syntax::parse(&lib, &ParseOptions::default()).unwrap();
+    let app = SourceFile::new("app.ok", "module app; import \"lib\" as c; object A { A(); f(=> c.Order.less) is int { 1; } } main() is int { let c = 1; A().f(=> c.Order.less); }").unwrap();
+    let client = syntax::parse(&app, &ParseOptions::default()).unwrap();
+    let found = analysis::analyze(vec![SourceModule { path: "lib".into(), program: &program, imports: vec![], source: Some(&lib) }, SourceModule { path: "app".into(), program: &client, imports: client.imports.iter().map(|import| (0, import)).collect(), source: Some(&app) }]).err().unwrap();
+    assert!(found.iter().any(|e| e.message.contains("const reference") && app.slice(e.span) == "c.Order.less"), "{found:?}");
+}
+
+#[test]
+fn grouped_self_obeys_construction_and_hidden_access() {
+    error_at("object A { has n is int; A(x is int) { self.n = (self).f(=> 1); } f(=> 1) is int { n; } }", "(self)", "before construction");
+    let found = errors("object A { A(); hidden f(=> 1) is int { 1; } g() is int { (self).f(=> 1); } }");
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn arrow_is_rejected_in_functional_blocks_and_other_call_forms() {
+    let file = SourceFile::new("bad.ok", "module app; main() is int { [42].map(=> bad()) -> x { x; }[0]; }").unwrap();
+    let found = syntax::parse(&file, &ParseOptions::default()).unwrap_err();
+    assert!(found.iter().any(|e| e.message.contains("static key") && file.slice(e.span) == "bad()"), "{found:?}");
+    for call in ["A(=> 1)", "f(=> 1)", "E.v(=> 1)"] {
+        let found = errors(&format!("enum E = (v(x is int)); object A {{ A(); }} main() is int {{ let f = () is int {{ 1; }}; {call}; 0; }}"));
+        assert!(!found.is_empty(), "{call}");
+    }
+}
+
+#[test]
+fn match_and_catch_patterns_cannot_discard_a_key() {
+    error_at("enum E = (v(x is int)); main() is int { match E.v(4) { case E.v(=> bad(), x) { x; } }; }", "bad()", "not allowed in a pattern");
+    let found = errors("enum E is Error = (v(x is int)); main() is int { try { throw E.v(4); } catch E.v(=> bad(), x) { x; }; }");
+    assert!(found.iter().any(|e| e.message.contains("not allowed in a pattern")), "{found:?}");
+}
+
+#[test]
+fn binding_is_substituted_in_all_constant_contexts() {
+    for body in ["self.g(=> k);", "once let v = k + 1; v;", "match 2 { case k..=3 { 1; } else { 2; } };", "let m = [k: 2]; m[1];"] {
+        let found = errors(&format!("object A {{ A(); f(=> 1 as k) is int {{ {body} }} g(=> 1) is int {{ 2; }} }}"));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+    let found = errors("object A { A(); f(=> 1 as k) is int { let m = [k: 1, 1: 2]; m[1]; } }");
+    assert!(found.iter().any(|e| e.message.to_lowercase().contains("duplicate")), "{found:?}");
+}
+
+#[test]
+fn public_key_cannot_expose_hidden_enum() {
+    error_at("hidden enum E = (a); object A { A(); f(=> E.a) is int { 1; } }", "E.a", "hidden type");
+    assert!(errors("hidden enum E = (a); object A { A(); hidden f(=> E.a) is int { 1; } }").is_empty());
+    // A hidden scalar constant does not hide its public, expressible value.
+    assert!(errors("hidden const KEY = 1; object A { A(); f(=> KEY) is int { 1; } } main() is int { A().f(=> 1); }").is_empty());
+}
+
+#[test]
+fn family_errors_survive_speculative_defaults_in_every_declaration_order() {
+    let objects = ["object A { A(); g() is int { B().h(); } }", "object B { B(); h(x is int = C().f(=> 1)) is int { x; } }", "object C { C(); f(=> 1) is int { 1; } f(=> 1) is int { 2; } }"];
+    for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+        let found = errors(&order.map(|i| objects[i]).join(" "));
+        assert_eq!(found.iter().filter(|e| e.message.contains("duplicate key")).count(), 1, "{found:?}");
+        assert_eq!(found.iter().filter(|e| e.message.contains("first declared")).count(), 1, "{found:?}");
+        let invalid = objects[2].replace("=> 1", "=> MISSING");
+        let declarations = [objects[0], objects[1], &invalid];
+        let text = order.map(|i| declarations[i]).join(" ");
+        error_at(&text, "MISSING", "Undefined");
+    }
+}
+
+#[test]
+fn defaults_resolve_constants_without_implicit_fields() {
+    let found = errors("const k = 1; object A { A(); has k is int = 2; f(=> 1) is int { 1; } g(x is int = A().f(=> k)) is int { x; } }");
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn missing_arrow_precedes_mixed_arguments_diagnostic() {
+    let found = errors("object A { A(); f(=> 1, x is int) is int { x; } } main() is int { let x = 1; A().f(1, :x); }");
+    assert!(found.iter().any(|e| e.message.contains("add `=>`") && e.fix.is_some()), "{found:?}");
+}
+
+#[test]
+fn hidden_keys_are_not_typo_suggestions() {
+    let found = errors("object A { A(); hidden f(=> \"secret\") is int { 1; } } main() is int { A().f(=> \"secre\"); }");
+    assert!(found.iter().all(|e| e.fix.is_none() && !e.message.contains("Did you mean")), "{found:?}");
+}
+
+#[test]
+fn selected_variadic_signature_and_nested_errors_remain_precise() {
+    let found = errors("object A { A(); f(=> 1, v is ...int) is int { 1; } } main() is int { A().f(=> 1, true); }");
+    assert!(found.iter().any(|e| e.message.contains("v is ...int") && !e.message.contains("v is @int")), "{found:?}");
+    let found = errors("object A { A(); f(=> 1, x is int) is int { x; } g(=> 2, y is int) is int { y; } } main() is int { A().f(=> 1, A().g(=> 2, false)); }");
+    assert!(found.iter().all(|e| e.message.matches("; selected ").count() == 1 && e.message.contains("A.g(=> 2")), "{found:?}");
+    error_at("object A { A(); f(=> 1) is int { 1; } } main() is int { A().f(=> 1, [1]...); }", "[1]...", "variadic");
 }

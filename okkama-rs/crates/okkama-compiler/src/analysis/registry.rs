@@ -389,6 +389,7 @@ pub struct Registry<'a> {
     pub(crate) keyed_families: HashMap<(ObjectId, String), super::check::keyed::Family>,
     pub keyed_objects: HashSet<ObjectId>,
     pub(crate) key_values: HashMap<(usize, Span), (Ty, super::check::keyed::Key)>,
+    pub selected_key_calls: Vec<(usize, Span, Span, ObjectId, usize)>,
     pub key_actions: Vec<(usize, Span, usize, Span, String)>,
     /// По одному на `consts`, заполняется при проверке тел.
     pub const_state: Vec<ConstState>,
@@ -510,6 +511,7 @@ impl<'a> Registry<'a> {
             keyed_families: HashMap::new(),
             keyed_objects: HashSet::new(),
             key_values: HashMap::new(),
+            selected_key_calls: Vec::new(),
             key_actions: Vec::new(),
             const_state: Vec::new(),
             params: Vec::new(),
@@ -572,6 +574,7 @@ impl<'a> Registry<'a> {
             registry.collect_does(module);
         }
         registry.find_standard();
+        super::check::check_key_declarations(&mut registry);
         // Every signature is known: inferred field types (#967) come from
         // their initializers, before the checks that read field types.
         super::check::infer_field_types(&mut registry);
@@ -3014,6 +3017,8 @@ impl<'a> Registry<'a> {
         self.objects[id.0].ctors = ctors;
 
         let mut methods: Vec<MethodInfo<'a>> = Vec::new();
+        // Actions by name, so a large object costs O(n), not O(n²) (#1631).
+        let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
         for action in actions {
             let (params, variadic) = self.signature_params(&action.params, &scope, None);
             let mut result = self.resolve_result(&action.result, &scope);
@@ -3050,7 +3055,8 @@ impl<'a> Registry<'a> {
                 is_async: action.is_async,
                 decl: Some(action),
             };
-            if let Some(first) = overload_twin(&methods, &candidate) {
+            let namesakes = by_name.get(&candidate.name).map_or(&[][..], Vec::as_slice);
+            if let Some(first) = overload_twin(namesakes.iter().map(|index| &methods[*index]), &candidate) {
                 let first = first.decl.map(|decl| decl.name.span);
                 let types: Vec<&Ty> = candidate.params.iter().map(|(_, ty)| ty).collect();
                 let signature = self.overload_signature(&candidate.name, &types, candidate.variadic);
@@ -3069,6 +3075,7 @@ impl<'a> Registry<'a> {
                 );
                 continue;
             }
+            by_name.entry(candidate.name.clone()).or_default().push(methods.len());
             methods.push(candidate);
         }
         self.objects[id.0].methods = methods;
@@ -3976,9 +3983,15 @@ fn same_overload(left: &[&Ty], left_variadic: bool, right: &[&Ty], right_variadi
 }
 
 /// The earlier action of `methods` whose overload identity `method` repeats.
-fn overload_twin<'m, 'a>(methods: &'m [MethodInfo<'a>], method: &MethodInfo<'_>) -> Option<&'m MethodInfo<'a>> {
+fn overload_twin<'m, 'a>(
+    mut methods: impl Iterator<Item = &'m MethodInfo<'a>>,
+    method: &MethodInfo<'_>,
+) -> Option<&'m MethodInfo<'a>>
+where
+    'a: 'm,
+{
     let types: Vec<&Ty> = method.params.iter().map(|(_, ty)| ty).collect();
-    methods.iter().filter(|other| other.name == method.name).find(|other| {
+    methods.find(|other| other.name == method.name && {
         let others: Vec<&Ty> = other.params.iter().map(|(_, ty)| ty).collect();
         same_overload(&types, method.variadic, &others, other.variadic) == Some(true)
     })

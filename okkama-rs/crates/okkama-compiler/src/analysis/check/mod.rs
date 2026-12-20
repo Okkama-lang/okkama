@@ -86,6 +86,8 @@ pub(super) struct Outer {
     /// keep the order of first use.
     pub inherited: HashMap<String, Ty>,
     pub self_ty: Option<Ty>,
+    /// Constant bindings cross closures without runtime captures.
+    pub constants: HashMap<String, (Ty, keyed::Key)>,
 }
 
 /// A capture whose outer local does not exist yet: the enclosing body
@@ -155,9 +157,17 @@ pub(super) struct Checker<'r, 'a> {
     pub group_names: Vec<String>,
     /// The variables of groups: no source can rebind them, and the match does.
     pub group_locals: Vec<LocalId>,
-    pub constant_locals: Vec<LocalId>,
+    /// Resolved by binding identity so ordinary lexical shadowing still applies.
+    pub constant_values: HashMap<LocalId, (Ty, keyed::Key)>,
     /// The matches of the body so far, for the messages where one stands for its text.
     matches: Vec<regex::Found>,
+}
+
+/// Validate family declarations before any speculative default checking.
+pub(super) fn check_key_declarations(reg: &mut Registry<'_>) {
+    for object in 0..reg.objects.len() {
+        keyed::check_keys(reg, ObjectId(object));
+    }
 }
 
 /// Проверить все тела программы: зависимости раньше корня, в порядке исходника.
@@ -395,18 +405,14 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             let local = checker.declare_param(&param.name, ty.clone(), param.variadic);
             locals.push(local);
         }
-        let key_local = if let Some((Some(binding), key)) = decl.keyed.as_deref() {
+        if let Some((Some(binding), key)) = decl.keyed.as_deref() {
             if let Some(param) = decl.params.iter().find(|param| param.name.text == binding.text) {
                 checker.error(param.name.span, "Variant parameter conflicts with the constant key binding");
-                None
-            } else {
-                checker.reg.key_values.get(&(checker.module, key.span)).cloned().map(|(ty, value)| {
-                    let local = checker.declare_param(binding, ty.clone(), false);
-                    checker.constant_locals.push(local);
-                    (local, ty, value, key.span)
-                })
+            } else if let Some((ty, value)) = checker.reg.key_values.get(&(checker.module, key.span)).cloned() {
+                let local = checker.declare(binding, ty.clone(), false);
+                checker.constant_values.insert(local, (ty, value));
             }
-        } else { None };
+        };
         // #1586: delegation becomes an ordinary checked body before lowering.
         let errors_before = checker.reg.errors.len();
         let delegated = decl.delegate.as_ref().map(|_| checker.delegation(decl, &params, successor));
@@ -414,19 +420,13 @@ fn check_object(reg: &mut Registry<'_>, object: ObjectId, bodies: &mut Vec<Body>
             continue;
         }
         let body = delegated.as_ref().unwrap_or(&decl.body);
-        let mut block = if successor {
+        let block = if successor {
             let out = checker.block(body, false, Expected::Free);
             checker.replacement_tail(&out, body);
             checker.block_of(out)
         } else {
             checker.body(body, &decl.name.text)
         };
-        if let Some((local, ty, value, span)) = key_local
-            && super::thir::local_mentions(&block, local) > 0 {
-            block.stmts.insert(0, Stmt { span, kind: StmtKind::Let {
-                local, once: false, value: Checker::typed(value.expression(), ty, span),
-            }});
-        }
         bodies.push(checker.finish(
             BodyOwner::Method { object, method },
             locals,
@@ -562,7 +562,7 @@ impl<'r, 'a> Checker<'r, 'a> {
             before: Vec::new(),
             group_names: Vec::new(),
             group_locals: Vec::new(),
-            constant_locals: Vec::new(),
+            constant_values: HashMap::new(),
             matches: Vec::new(),
         }
     }
@@ -842,6 +842,14 @@ impl<'r, 'a> Checker<'r, 'a> {
             .expect("statements run inside a scope")
             .insert(name.text.clone(), local);
         local
+    }
+
+    pub fn constant_binding(&self, name: &str) -> Option<(Ty, keyed::Key)> {
+        for scope in self.scopes[self.barrier.unwrap_or(0)..].iter().rev() {
+            if let Some(local) = scope.get(name) { return self.constant_values.get(local).cloned(); }
+        }
+        if self.barrier.is_some() { return None; }
+        self.outer.as_ref()?.constants.get(name).cloned()
     }
 
     /// Локальная по имени; во внешнем теле анонимного действия — захват.

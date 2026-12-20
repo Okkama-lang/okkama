@@ -1,0 +1,3 @@
+module keyed;
+enum E = (v(x is int));
+main() is int { match E.v(4) { case E.v(x) { x; } }; 0; }
