@@ -10,7 +10,9 @@ module template/sections v1.0.0;
 // `{{#name}}…{{/name}}` repeats over an array, renders once for an object or a
 // true value, and not at all for false, null, "", [] or a missing member;
 // `{{^name}}` is the opposite; `{{.}}` is the current item; `{{>name}}`
-// includes a template from the partials library. Nothing is escaped.
+// includes a template from the partials library. Nothing is escaped. Names
+// search the current context then enclosing contexts, innermost first; only
+// the first part of a dotted name searches this stack.
 //
 // SectionTemplate is template/engine's Template in text mode (#178): the one
 // engine compiles and renders it, its library becomes TemplatePartials, and
@@ -420,4 +422,13 @@ test "a section output measures exact UTF-8 contributions and refuses one whole"
     test.throws(InvalidTemplateLimits) {
         TemplateSectionOutput(destination: TemplateSectionWrites(), maximum: -1);
     };
+}
+
+test "section templates search enclosing contexts for names" {
+    test.is(
+        SectionTemplate("{{#posts}}{{name}}:{{blog.url}}{{/posts}}").string(
+            ParsedJson("{\"blog\":{\"url\":\"/blog\"},\"posts\":[{\"name\":\"Ada\"}]}").root()
+        ),
+        "Ada:/blog"
+    );
 }

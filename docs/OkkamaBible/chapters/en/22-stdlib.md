@@ -785,3 +785,31 @@ name an organization registered: `example.co.uk` under `co.uk`, and the whole
 of `ada.github.io`, because `github.io` is a suffix under which anyone may
 register. A host name with letters outside ASCII keeps them for people
 (`unicode()`) and travels as IDNA (`ascii()`).
+
+## 22.18 HTML templates over JSON
+
+`template/html` provides `HtmlTemplate`, the HTML entry point for the Mustache
+engine in `template/engine`. Pass `TemplatePartials` to include layouts with
+`{{>name}}`; `Template(escaping: TemplateEscaping.html)` uses the same engine.
+Values in text, `<title>` and `<textarea>` are escaped as text. Approved quoted
+attributes include ordinary form attributes (`value`, `name`, `placeholder`,
+`type`, `for`, `rel`, `target`, `width`, `height`, `min`, `max`, `step`, `pattern`,
+`autocomplete`, `maxlength`, `minlength`, `size`, `rows`, `cols`, `label`, `form`,
+`list`, `accept`) alongside the existing ordinary, `aria-*` and `data-*` attributes.
+
+Quoted `href`, `src`, `action`, `formaction`, `poster` and `cite` values allow
+`http`, `https`, `mailto` and references without a scheme. Rendering rejects
+other schemes, including ones concealed with controls or HTML entities, with
+`TemplateError.unsafe_url(value)`. Allowed values receive HTML attribute escaping;
+percent encoding is unchanged. Unsettled URL prefixes are checked as the assembled
+literals and values, so `https{{suffix}}` and `{{a}}{{b}}` may form a safe scheme
+across boundaries. Static `/`, `?`, `#` or allowed scheme prefixes
+settle the scheme; subsequent values need only attribute escaping. Sections and
+partials before the scheme is settled are refused at compile time
+(`TemplateError.html`, wrapped by `HtmlTemplate` as `InvalidHtmlTemplate`). Scripts, styles, comments, event/style attributes
+and unquoted attribute interpolations remain refused.
+
+Inside a section, a name searches the current context then enclosing contexts,
+innermost first. For `{{blog.url}}`, only `blog` searches this stack: `url` must
+exist inside that value. A present null shadows enclosing values, and `{{.}}`
+continues to mean the current context.

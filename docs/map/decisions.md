@@ -4946,3 +4946,30 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
 - `qw/` and `qw{` always start a list, like `qr`: `qw//` is the empty list, not a name and a comment; `qw / 2`
   divides. An unfinished list names its closing delimiter and stops at its line.
 - Commas and quotes are word content; the lint warns only when every word looks like part of an enumeration.
+
+## Compile HTML URL boundaries; preserve context lookup semantics (#1623, 2026-12-20)
+
+Rendering keeps no per-character HTML lexer at runtime outside unsettled URL attributes (review: a runtime lexer
+made rendering 7x slower). The compile pass records URL
+collection and check boundaries; a static relative delimiter or allowed scheme prefix settles the scheme so later
+values only need HTML escaping. Unsettled URL sections/partials are rejected at compile time with a clear HTML
+error. Branches must preserve settlement as well as lexical HTML context, including when markup closes and
+reopens an attribute. Runtime checks retain adjacent-value, literal-tail and encoded-scheme protection.
+
+First-component Mustache lookup tests the current object before walking enclosing contexts; a present null
+shadows outer names, and a failed dotted tail never falls back. Use compiled paths, with no combined context
+array allocated per lookup. Keep paths for scalar resolution cached in the compiled step too.
+
+## Blade code generation: trusted generators, outputs beside inputs, one project record (#1621, 2026-12-20)
+
+Generators are trusted project code (no sandbox), run as `okkama run GENERATOR -- ROOT IN OUT…`. Outputs live beside
+their inputs so the compiler and LSP see ordinary modules; ownership is the first-line header, never overwritten
+without it. History is one project-level record (not per app, not per build output) so changing apps or removing a
+step still cleans up; a delete happens only when no current step claims the output and its header still matches.
+Hidden directories, `target/`, `pkg/` and files with unportable names are never inputs. Dependencies' hooks do not
+run: packages ship generated files.
+
+## Template files are `.tok` (owner 2026-12-20)
+
+`template2` sources use `.tok`, not Mojolicious's `.ep`, so both can live on one machine and in one editor.
+

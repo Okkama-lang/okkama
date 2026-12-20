@@ -6,9 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Standard library
+
+- `std/template`: quoted URL attributes (`href`, `src`, `action`, …) accept http, https, mailto and relative references and refuse other schemes, including concealed ones; `title` and `textarea` take escaped text; common form attributes accept values. Names are also found in enclosing contexts. `HtmlTemplate` takes `TemplatePartials` for layouts (#1623).
+
 ### Tools
 
-- Blade runs trusted `[[generate]]` code generators before build, run, test and check, with `blade generate`, content-based per-step stamps, and header-protected outputs beside inputs (#1621).
+- Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module beside it, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
 
 ## [0.12.1] — 2026-12-19
 
