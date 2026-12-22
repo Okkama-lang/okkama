@@ -1,0 +1,41 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "representation" take Field, Record, Scalar, Sequence;
+import "representation/json" take RepresentationJson, JsonRepresentation, RepresentationJsonError;
+import "json" take ParsedJson;
+import "math/decimal" take Decimal;
+
+main() is int {
+    let c = Checks();
+    c = c.same_text(
+        "record as JSON",
+        RepresentationJson(Record(Field("q\"", "a\nb"), Field("d", Decimal("0.10")), Field("l", Sequence()))).string(),
+        "{\"q\\\"\":\"a\\nb\",\"d\":0.1,\"l\":[]}"
+    );
+    let source = "{\"n\":12345678901234567890.5,\"a\":[true,null]}";
+    c = c.same_text("existing JSON round trip", RepresentationJson(JsonRepresentation(ParsedJson(source).root())).string(), source);
+    c = c.same_text("exact output bound", RepresentationJson(origin: Scalar("ab"), output_limit: 4).string(), "\"ab\"");
+    c = c.same_text(
+        "output bound",
+        try {
+            RepresentationJson(origin: Scalar("ab"), output_limit: 3).string();
+        }
+        catch failure is RepresentationJsonError {
+            failure.text();
+        },
+        "RepresentationJsonError.output_limit"
+    );
+    let raw is @byte = [1.byte()];
+    c = c.same_text(
+        "bytes",
+        try {
+            RepresentationJson(Scalar(raw)).string();
+        }
+        catch failure is RepresentationJsonError {
+            failure.text();
+        },
+        "RepresentationJsonError.bytes"
+    );
+    c.done();
+}

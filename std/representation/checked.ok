@@ -1,0 +1,654 @@
+module representation/checked v1.0.0;
+
+import "representation" take Representation, Receiver, Fields, FieldReceiver, Items, ItemReceiver,
+    InvalidRepresentation, Scalar, Sequence;
+import "async/atomic" take Atomic;
+import "math/decimal" take Decimal;
+
+// Checks that a representation keeps the protocol: exactly one delivery, unique
+// names, no reentry, closed receivers, depth and member bounds. Failures are
+// InvalidRepresentation cases from representation.
+//
+//     CheckedRepresentation(origin: page, depth: 16, members: 1000).describe(consumer);
+
+// An optional boundary decorator. These limits bound delivered events, not
+// arbitrary code inside a provider. This is a synchronous, single-task protocol.
+object CheckedRepresentation does Representation {
+    has origin is Representation;
+    has depth, members is int;
+    has busy is Atomic<bool>;
+
+    // Decorates origin; depth counts entered values and members bounds each container.
+    CheckedRepresentation(origin is Representation, depth is int = 64, members is int = 100000) {
+        self.origin = origin;
+        self.depth = depth;
+        self.members = members;
+        busy = Atomic(false);
+    }
+
+    // Validates this observation and every child the consumer chooses to enter.
+    // Repeated calls are separate observations; a call from inside one is refused.
+    describe(output is Receiver) is void {
+        confirm members >= 0 else throw InvalidRepresentation.invalid_limits;
+        confirm depth > 0 else throw InvalidRepresentation.depth_limit;
+        confirm !busy.value() else throw InvalidRepresentation.reentrant_delivery;
+        busy.replace(true);
+        defer busy.replace(false);
+        let delivery = ValueDelivery(output, depth - 1, members);
+        defer delivery.seal();
+        origin.describe(delivery);
+        delivery.finish();
+    }
+}
+
+// Counts completed deliveries, poisons swallowed/reentrant failures, seals on
+// every exit. Atomic is used because Okkama disallows Cell in object fields;
+// read/replace pairs here are NOT a concurrent synchronization protocol.
+hidden object Delivery {
+    has status, count is Atomic<int>;
+    has minimum, maximum is int;
+
+    Delivery(minimum is int, maximum is int) {
+        self.minimum = minimum;
+        self.maximum = maximum;
+        status = Atomic(0);
+        count = Atomic(0);
+    }
+
+    // States: 0 idle, 1 delivering, 2 failed, 3 closed. Closed and failed are final.
+    enter() is void {
+        let previous = status.value();
+        confirm previous != 3 else throw InvalidRepresentation.closed_receiver;
+        confirm previous != 2 else throw InvalidRepresentation.failed_delivery;
+        if previous == 1 {
+            status.replace(2);
+            throw InvalidRepresentation.reentrant_delivery;
+        }
+        if count.value() >= maximum {
+            status.replace(2);
+            throw InvalidRepresentation.event_limit;
+        }
+        status.replace(1);
+        count.replace(count.value() + 1);
+    }
+
+    // Runs one callback; a callback that throws leaves this delivery failed.
+    run(callback is () is void) is void {
+        self.enter();
+        defer self.abandon();
+        callback();
+        self.leave();
+    }
+
+    abandon() is void {
+        if status.value() == 1 {
+            status.replace(2);
+        }
+    }
+
+    leave() is void {
+        confirm status.value() == 1 else throw InvalidRepresentation.failed_delivery;
+        status.replace(0);
+    }
+
+    finish() is void {
+        confirm status.value() == 0 else throw InvalidRepresentation.failed_delivery;
+        confirm count.value() >= minimum else throw InvalidRepresentation.missing_delivery;
+    }
+
+    seal() is void {
+        if status.value() != 2 {
+            status.replace(3);
+        }
+    }
+}
+
+hidden object ValueDelivery does Receiver {
+    has output is Receiver;
+    has depth, members is int;
+    has delivery is Delivery;
+
+    ValueDelivery(output is Receiver, depth is int, members is int) {
+        self.output = output;
+        self.depth = depth;
+        self.members = members;
+        delivery = Delivery(1, 1);
+    }
+
+    finish() is void {
+        delivery.finish();
+    }
+
+    seal() is void {
+        delivery.seal();
+    }
+
+    null_value() is void {
+        delivery.run(() is void {
+            output.null_value();
+        });
+    }
+
+    boolean(value is bool) is void {
+        delivery.run(() is void {
+            output.boolean(value);
+        });
+    }
+
+    integer(value is int) is void {
+        delivery.run(() is void {
+            output.integer(value);
+        });
+    }
+
+    floating(value is float) is void {
+        delivery.run(() is void {
+            output.floating(value);
+        });
+    }
+
+    decimal(value is Decimal) is void {
+        delivery.run(() is void {
+            output.decimal(value);
+        });
+    }
+
+    text(value is string) is void {
+        delivery.run(() is void {
+            output.text(value);
+        });
+    }
+
+    bytes(value is @byte) is void {
+        delivery.run(() is void {
+            output.bytes(value);
+        });
+    }
+
+    record(fields is Fields) is void {
+        delivery.run(() is void {
+            output.record(CheckedFields(fields, depth, members));
+        });
+    }
+
+    sequence(items is Items) is void {
+        delivery.run(() is void {
+            output.sequence(CheckedItems(items, depth, members));
+        });
+    }
+}
+
+hidden object CheckedFields does Fields {
+    has origin is Fields;
+    has depth, members is int;
+    has busy is Atomic<bool>;
+
+    CheckedFields(origin is Fields, depth is int, members is int) {
+        self.origin = origin;
+        self.depth = depth;
+        self.members = members;
+        busy = Atomic(false);
+    }
+
+    fields(output is FieldReceiver) is void {
+        confirm !busy.value() else throw InvalidRepresentation.reentrant_delivery;
+        busy.replace(true);
+        defer busy.replace(false);
+        let delivery = FieldDelivery(output, depth, members);
+        defer delivery.seal();
+        origin.fields(delivery);
+        delivery.finish();
+    }
+}
+
+hidden object FieldDelivery does FieldReceiver {
+    has output is FieldReceiver;
+    has depth, members is int;
+    has delivery is Delivery;
+    has names is Atomic<%string:bool>;
+
+    FieldDelivery(output is FieldReceiver, depth is int, members is int) {
+        self.output = output;
+        self.depth = depth;
+        self.members = members;
+        delivery = Delivery(0, members);
+        let empty is %string:bool = [:];
+        names = Atomic(empty);
+    }
+
+    field(name is string, value is Representation) is void {
+        delivery.run(() is void {
+            confirm !names.value().has(name) else throw InvalidRepresentation.duplicate_field(name);
+            names.replace(names.value() + [name: true]);
+            output.field(name, CheckedRepresentation(value, depth, members));
+        });
+    }
+
+    finish() is void {
+        delivery.finish();
+    }
+
+    seal() is void {
+        delivery.seal();
+    }
+}
+
+hidden object CheckedItems does Items {
+    has origin is Items;
+    has depth, members is int;
+    has busy is Atomic<bool>;
+
+    CheckedItems(origin is Items, depth is int, members is int) {
+        self.origin = origin;
+        self.depth = depth;
+        self.members = members;
+        busy = Atomic(false);
+    }
+
+    items(output is ItemReceiver) is void {
+        confirm !busy.value() else throw InvalidRepresentation.reentrant_delivery;
+        busy.replace(true);
+        defer busy.replace(false);
+        let delivery = ItemDelivery(output, depth, members);
+        defer delivery.seal();
+        origin.items(delivery);
+        delivery.finish();
+    }
+}
+
+hidden object ItemDelivery does ItemReceiver {
+    has output is ItemReceiver;
+    has depth, members is int;
+    has delivery is Delivery;
+
+    ItemDelivery(output is ItemReceiver, depth is int, members is int) {
+        self.output = output;
+        self.depth = depth;
+        self.members = members;
+        delivery = Delivery(0, members);
+    }
+
+    item(value is Representation) is void {
+        delivery.run(() is void {
+            output.item(CheckedRepresentation(value, depth, members));
+        });
+    }
+
+    finish() is void {
+        delivery.finish();
+    }
+
+    seal() is void {
+        delivery.seal();
+    }
+}
+
+// Test providers and consumers; each test names the exact refusal.
+hidden object Probe {
+    Probe();
+
+    // The refusal's text, or "delivered".
+    refusal(action is () is void) is string {
+        try {
+            action();
+            "delivered";
+        }
+        catch failure is InvalidRepresentation {
+            failure.text();
+        };
+    }
+}
+
+// mode 0 delivers nothing, 1 delivers twice, 2 swallows the refused second
+// delivery, 3 offers a record with a repeated name, 4 delivers once and keeps
+// the receiver, 5 swallows the consumer's failure and delivers again.
+hidden object ContractSource does Representation, Fields {
+    has mode is int;
+    has saved is Atomic<@Receiver>;
+
+    ContractSource(mode is int, saved is Atomic<@Receiver>) {
+        self.mode = mode;
+        self.saved = saved;
+    }
+
+    describe(output is Receiver) is void {
+        saved.replace([output]);
+        if mode == 0 {
+            return;
+        }
+        if mode == 3 {
+            output.record(self);
+            return;
+        }
+        if mode == 5 {
+            try {
+                output.integer(-1);
+            }
+            catch failure is SinkFailure {}
+            output.integer(2);
+            return;
+        }
+        output.integer(1);
+        if mode == 1 {
+            output.integer(2);
+        }
+        if mode == 2 {
+            try {
+                output.integer(2);
+            }
+            catch failure is InvalidRepresentation {}
+        }
+    }
+
+    fields(output is FieldReceiver) is void {
+        output.field("same", self);
+        output.field("same", self);
+    }
+}
+
+hidden enum SinkFailure is Error = (negative);
+
+// count unique fields of one record; nested records go depth levels down.
+hidden object UniqueSource does Representation, Fields {
+    has count, depth is int;
+
+    UniqueSource(count is int, depth is int = 0) {
+        self.count = count;
+        self.depth = depth;
+    }
+
+    describe(output is Receiver) is void {
+        output.record(self);
+    }
+
+    fields(output is FieldReceiver) is void {
+        for 0..count -> index {
+            if depth > 0 {
+                output.field("f" + index.string(), UniqueSource(count, depth - 1));
+            }
+            else {
+                output.field("f" + index.string(), Scalar(index));
+            }
+        }
+    }
+}
+
+// A receiver that enters records, sequences and (unless told not to) their
+// children, refuses negative integers and, when asked, enters the same record
+// again from inside it.
+hidden object ContractSink does Receiver, FieldReceiver, ItemReceiver {
+    has nested, children is bool;
+    has entered is Atomic<@Fields>;
+
+    ContractSink(nested is bool = false, children is bool = true) {
+        self.nested = nested;
+        self.children = children;
+        let empty is @Fields = [];
+        entered = Atomic(empty);
+    }
+
+    null_value() is void {}
+
+    boolean(value is bool) is void {}
+
+    integer(value is int) is void {
+        confirm value >= 0 else throw SinkFailure.negative;
+    }
+
+    floating(value is float) is void {}
+
+    decimal(value is Decimal) is void {}
+
+    text(value is string) is void {}
+
+    bytes(value is @byte) is void {}
+
+    record(fields is Fields) is void {
+        entered.replace([fields]);
+        fields.fields(self);
+    }
+
+    sequence(items is Items) is void {
+        items.items(self);
+    }
+
+    field(name is string, value is Representation) is void {
+        if nested && entered.value().size() > 0 {
+            entered.value()[0].fields(self);
+        }
+        if children {
+            value.describe(self);
+        }
+    }
+
+    item(value is Representation) is void {
+        value.describe(self);
+    }
+}
+
+test "checked descriptions name missing, repeated and swallowed deliveries" {
+    let probe = Probe();
+    let empty is @Receiver = [];
+    let check = (mode is int) is string {
+        probe.refusal(() is void {
+            CheckedRepresentation(ContractSource(mode, Atomic(empty))).describe(ContractSink());
+        });
+    };
+    test.is(check(0), "InvalidRepresentation.missing_delivery");
+    test.is(check(1), "InvalidRepresentation.event_limit");
+    test.is(check(2), "InvalidRepresentation.failed_delivery");
+    test.is(check(4), "delivered");
+}
+
+test "a provider that swallows the consumer's failure cannot deliver again" {
+    let empty is @Receiver = [];
+    test.is(
+        Probe().refusal(() is void {
+            CheckedRepresentation(ContractSource(5, Atomic(empty))).describe(ContractSink());
+        }),
+        "InvalidRepresentation.failed_delivery"
+    );
+}
+
+test "duplicate names are refused even when children are ignored" {
+    let empty is @Receiver = [];
+    test.is(
+        Probe().refusal(() is void {
+            CheckedRepresentation(ContractSource(3, Atomic(empty))).describe(
+                ContractSink(children: false)
+            );
+        }),
+        "InvalidRepresentation.duplicate_field(\"same\")"
+    );
+}
+
+test "receivers stay closed after return and after an exceptional exit" {
+    let probe = Probe();
+    let empty is @Receiver = [];
+    let saved = Atomic(empty);
+    CheckedRepresentation(ContractSource(4, saved)).describe(ContractSink());
+    let late = () is void {
+        saved.value()[0].text("late");
+    };
+    test.is(probe.refusal(late), "InvalidRepresentation.closed_receiver");
+    test.is(probe.refusal(late), "InvalidRepresentation.closed_receiver");
+    test.is(
+        probe.refusal(() is void {
+            CheckedRepresentation(ContractSource(1, saved)).describe(ContractSink());
+        }),
+        "InvalidRepresentation.event_limit"
+    );
+    test.is(probe.refusal(late), "InvalidRepresentation.failed_delivery");
+}
+
+test "entering the same record from inside its enumeration is refused" {
+    test.is(
+        Probe().refusal(() is void {
+            CheckedRepresentation(UniqueSource(2)).describe(ContractSink(nested: true));
+        }),
+        "InvalidRepresentation.reentrant_delivery"
+    );
+    test.is(
+        Probe().refusal(() is void {
+            CheckedRepresentation(UniqueSource(2)).describe(ContractSink());
+        }),
+        "delivered"
+    );
+}
+
+test "member and depth bounds are exact, per container, and only on entered behavior" {
+    let probe = Probe();
+    let check = (source is Representation, depth is int, members is int) is string {
+        probe.refusal(() is void {
+            CheckedRepresentation(origin: source, depth: depth, members: members).describe(
+                ContractSink()
+            );
+        });
+    };
+    test.is(check(UniqueSource(0), 1, 0), "delivered");
+    test.is(check(UniqueSource(1), 1, 0), "InvalidRepresentation.event_limit");
+    test.is(check(UniqueSource(2), 2, 2), "delivered");
+    test.is(check(UniqueSource(3), 2, 2), "InvalidRepresentation.event_limit");
+    // three containers of two members each: the bound is per container
+    test.is(check(UniqueSource(2, 1), 3, 2), "delivered");
+    test.is(check(UniqueSource(1, 2), 4, 5), "delivered");
+    test.is(check(UniqueSource(1, 2), 3, 5), "InvalidRepresentation.depth_limit");
+    test.is(check(UniqueSource(1), 0, 5), "InvalidRepresentation.depth_limit");
+    test.is(check(UniqueSource(1), 2, -1), "InvalidRepresentation.invalid_limits");
+    // an ignored container is not counted
+    let ignoring = probe.refusal(() is void {
+        CheckedRepresentation(origin: UniqueSource(9), members: 1).describe(IgnoringSink());
+    });
+    test.is(ignoring, "delivered");
+}
+
+hidden object IgnoringSink does Receiver {
+    IgnoringSink();
+
+    null_value() is void {}
+
+    boolean(value is bool) is void {}
+
+    integer(value is int) is void {}
+
+    floating(value is float) is void {}
+
+    decimal(value is Decimal) is void {}
+
+    text(value is string) is void {}
+
+    bytes(value is @byte) is void {}
+
+    record(fields is Fields) is void {}
+
+    sequence(items is Items) is void {}
+}
+
+// Re-enters a checked value from inside its own callback, once, when asked.
+hidden object EchoSink does Receiver, ItemReceiver {
+    has target is Atomic<@Representation>;
+    has items is Atomic<@Items>;
+
+    EchoSink() {
+        let nothing is @Representation = [];
+        target = Atomic(nothing);
+        let unset is @Items = [];
+        items = Atomic(unset);
+    }
+
+    aim(value is Representation) is void {
+        target.replace([value]);
+    }
+
+    hidden again() is void {
+        let aimed = target.value();
+        let empty is @Representation = [];
+        target.replace(empty);
+        for aimed -> value {
+            value.describe(self);
+        }
+    }
+
+    null_value() is void {}
+
+    boolean(value is bool) is void {}
+
+    integer(value is int) is void {
+        self.again();
+    }
+
+    floating(value is float) is void {}
+
+    decimal(value is Decimal) is void {}
+
+    text(value is string) is void {}
+
+    bytes(value is @byte) is void {}
+
+    record(fields is Fields) is void {}
+
+    sequence(items is Items) is void {
+        if self.items.value().size() == 0 {
+            self.items.replace([items]);
+            items.items(self);
+        }
+    }
+
+    item(value is Representation) is void {
+        let seen = items.value();
+        if seen.size() == 1 {
+            let done is @Items = [];
+            items.replace(done);
+            seen[0].items(self);
+        }
+    }
+}
+
+test "one checked wrapper serves sequential calls before and after a refusal" {
+    let probe = Probe();
+    let empty is @Receiver = [];
+    let value = CheckedRepresentation(ContractSource(4, Atomic(empty)));
+    let once = () is void {
+        value.describe(ContractSink());
+    };
+    test.is(probe.refusal(once), "delivered");
+    test.is(probe.refusal(once), "delivered");
+    let echo = EchoSink();
+    echo.aim(value);
+    test.is(
+        probe.refusal(() is void {
+            value.describe(echo);
+        }),
+        "InvalidRepresentation.reentrant_delivery"
+    );
+    test.is(probe.refusal(once), "delivered");
+    let record = CheckedRepresentation(UniqueSource(2));
+    test.is(
+        probe.refusal(() is void {
+            record.describe(ContractSink(nested: true));
+        }),
+        "InvalidRepresentation.reentrant_delivery"
+    );
+    test.is(
+        probe.refusal(() is void {
+            record.describe(ContractSink());
+        }),
+        "delivered"
+    );
+}
+
+test "entering the same checked sequence from inside its enumeration is refused" {
+    let sequence = CheckedRepresentation(Sequence(Scalar(true), Scalar(false)));
+    test.is(
+        Probe().refusal(() is void {
+            sequence.describe(EchoSink());
+        }),
+        "InvalidRepresentation.reentrant_delivery"
+    );
+    test.is(
+        Probe().refusal(() is void {
+            sequence.describe(ContractSink());
+        }),
+        "delivered"
+    );
+}

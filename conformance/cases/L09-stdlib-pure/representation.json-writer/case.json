@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.representation.json-writer",
+  "title": "representation/json writes and reads JSON exactly and refuses bytes and overlong output",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.REPRESENTATION.JSON",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - record as JSON\nok 2 - existing JSON round trip\nok 3 - exact output bound\nok 4 - output bound\nok 5 - bytes\nchecks: 5, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/representation/json.ok",
+    "RFC 8259"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for OCS from the cited contract text",
+    "expected_basis": "JSON text escapes quotes, backslashes and control characters; numbers keep their exact value (a Decimal 0.10 is written 0.1, a parsed number as read); JSON has no byte strings; the output bound counts characters."
+  },
+  "status": "mandatory"
+}

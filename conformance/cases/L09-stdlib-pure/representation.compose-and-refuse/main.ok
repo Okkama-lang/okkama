@@ -1,0 +1,107 @@
+module app v1.0.0;
+
+import "conformance/check" take Checks;
+import "representation" take Representation, Receiver, Fields, FieldReceiver, Items, ItemReceiver, Field, Record,
+    Sequence, Rows, Scalar, Null, InvalidRepresentation;
+import "math/decimal" take Decimal;
+import "strings/buffer" take TextBuffer;
+import "async/atomic" take Atomic;
+
+main() is int {
+    let shown = Shown();
+    let c = Checks();
+    c = c.same_text(
+        "nested record",
+        shown.text(Record(Field("n", 1), Field("s", "a"), Field("l", Sequence(Scalar(true), Null())))),
+        "{n=1;s=a;l=[true;null;]}"
+    );
+    let empty is @int = [];
+    c = c.same_text("empty rows and record", shown.text(Sequence(Rows(empty, (n is int) is @Field {
+        [Field("n", n)];
+    }), Record())), "[[]{}]");
+    let calls = Atomic(0);
+    let rows = Rows([1, 2], (n is int) is @Field {
+        calls.replace(calls.value() + 1);
+        [Field("n", n)];
+    });
+    let walked = shown.text(rows);
+    c = c.same_text("rows project when entered", walked + " " + calls.value().string(), "[{n=1;}{n=2;}] 2");
+    c = c.same_text(
+        "repeated name",
+        shown.text(Record(Field("x", 1), Field("x", 2))),
+        "InvalidRepresentation.duplicate_field(\"x\")"
+    );
+    c.done();
+}
+
+object Trace does Receiver, FieldReceiver, ItemReceiver {
+    has output is TextBuffer;
+
+    Trace(output is TextBuffer) {
+        self.output = output;
+    }
+
+    null_value() is void {
+        output.write("null;");
+    }
+
+    boolean(value is bool) is void {
+        output.write(if value: "true;" else: "false;");
+    }
+
+    integer(value is int) is void {
+        output.write(value.string(), ";");
+    }
+
+    floating(value is float) is void {
+        output.write(value.string(), ";");
+    }
+
+    decimal(value is Decimal) is void {
+        output.write(value.string(), ";");
+    }
+
+    text(value is string) is void {
+        output.write(value, ";");
+    }
+
+    bytes(value is @byte) is void {
+        output.write("bytes:", value.size().string(), ";");
+    }
+
+    record(fields is Fields) is void {
+        output.write("{");
+        fields.fields(self);
+        output.write("}");
+    }
+
+    sequence(items is Items) is void {
+        output.write("[");
+        items.items(self);
+        output.write("]");
+    }
+
+    field(name is string, value is Representation) is void {
+        output.write(name, "=");
+        value.describe(self);
+    }
+
+    item(value is Representation) is void {
+        value.describe(self);
+    }
+}
+
+object Shown {
+    Shown();
+
+    text(value is Representation) is string {
+        let output = TextBuffer();
+        try {
+            value.describe(Trace(output));
+            output.string();
+        }
+        catch failure is InvalidRepresentation {
+            failure.text();
+        };
+    }
+}

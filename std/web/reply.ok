@@ -4,6 +4,9 @@ import "http/status" take Status, StatusCode;
 import "http/message" take Request, Response, Responding;
 import "http/header" take Headers, Header, HeaderName;
 import "json" take Json, JsonField;
+import "representation" take Representation, Record, Field;
+import "representation/json" take RepresentationJson;
+import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "http/body" take BodyOpening, ByteBody;
 import "http/sse" take ServerEvent, EventBody, EventStreamHeaders;
@@ -117,14 +120,26 @@ object HtmlReply does Responding {
 
 // application/json, 200 unless told.
 object JsonReply does Responding {
-    has value is Json;
+    has text is string;
     has code is Status;
     has given is Headers;
 
     // value as compact JSON with status and headers.
     JsonReply(value is Json, status is Status = Status.ok, headers is Headers = Headers()) {
-        self.value = value;
         code = BodyStatus(status).status();
+        text = value.string();
+        given = headers;
+    }
+
+    // A representation written as compact JSON now, with RepresentationJson's
+    // default bounds: the reply keeps the text, not the value.
+    JsonReply(
+        value is Representation,
+        status is Status = Status.ok,
+        headers is Headers = Headers()
+    ) {
+        code = BodyStatus(status).status();
+        text = RepresentationJson(value).string();
         given = headers;
     }
 
@@ -133,7 +148,7 @@ object JsonReply does Responding {
         ReplyResponse(
             status: code,
             media: "application/json",
-            content: Utf8Encoded(value.string()).bytes(),
+            content: Utf8Encoded(text).bytes(),
             headers: given
         ).response();
     }
@@ -540,4 +555,35 @@ test "a file reply dates its answer on the clock it is given" {
     test.is(answer::Head::headers.text("Date"), "Sun, 09 Sep 2001 01:46:40 GMT");
     root.close();
     scratch.close();
+}
+
+test "JsonReply writes a representation as JSON when it is made" {
+    let reply = JsonReply(
+        value: Record(Field("name", "Ada"), Field("admin", false)),
+        status: Status.created
+    );
+    let response = reply.response();
+    test.is(response::Head::status, Status.created);
+    test.is(response::Head::headers.first(HeaderName("Content-Type")), "application/json");
+    test.is(
+        Utf8Decoded(response.body().contained() else []).string(),
+        "{\"name\":\"Ada\",\"admin\":false}"
+    );
+}
+
+test "JsonReply describes its representation once, after checking the status" {
+    let calls = Atomic(0);
+    let counted = Record(() is @Field {
+        calls.replace(calls.value() + 1);
+        [Field("n", calls.value())];
+    });
+    test.throws(InvalidReply) {
+        JsonReply(value: counted, status: Status.no_content);
+    };
+    test.is(calls.value(), 0);
+    let reply = JsonReply(counted);
+    test.is(calls.value(), 1);
+    test.is(Utf8Decoded(reply.response().body().contained() else []).string(), "{\"n\":1}");
+    test.is(Utf8Decoded(reply.response().body().contained() else []).string(), "{\"n\":1}");
+    test.is(calls.value(), 1);
 }

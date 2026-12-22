@@ -18,6 +18,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- New `representation`: one way for application data to describe itself to any consumer. `Record(Field("name", "Ada"))`,
+  `Sequence(…)` and `Rows(orders, (o is Order) is @Field { … })` (a row is projected only when it is entered) compose
+  service results without a page class, builder, reflection or JSON tree. `representation/checked` enforces the
+  protocol (exactly one delivery, unique names, no reentry, depth and member bounds); `representation/json` writes
+  JSON straight from the description and reads an existing `Json`. `JsonReply(value: page)` in `web/reply` answers
+  with it. See `docs/representation.md` (#1644, #1646).
 - `template2` compiles each `.tok` to one flat keyed action, called as
   `Template2().render(=> "posts", :posts)` through `import "template2" take Template2;`.
   `% params` retains types, imports and defaults; unknown keys and invalid arguments

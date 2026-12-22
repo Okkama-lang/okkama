@@ -5040,3 +5040,24 @@ language server's "Add key" creates the `.tok`.
 Measured: render(=>) is equal to a direct page call within spread; Mustache is about 4.1x slower per render.
 Related: objects with many actions compile in linear time (#1631); index narrowing #1630; cyclic defaults
 are an error (#1638).
+
+## Behavioral representations (owner, 2026-12-22; #1644, #1646)
+
+- `Representation.describe(Receiver)` is the common std protocol; `Fields` and
+  `Items` recursively offer behavior, without a kind/member getter on domains.
+  `describe`/`Receiver` replace the experimental print/writer names because a
+  consumer need not produce output.
+- `Field`, `Record`, `Sequence`, `Rows<T>` keep the common controller path short.
+  Rows defer projection until the record is entered. No required page class,
+  builder, reflection, universal payload or normalized JSON document.
+- Receivers are synchronous loans. Retained references do not extend resource
+  lifetime; their owner must encompass use. CheckedRepresentation validates
+  callbacks and entered structural bounds, not arbitrary provider code.
+- JSON traversal lives in representation/json; the existing Json model is
+  adapted without changing its public API. HTML/template policy stays with
+  consumers. SQL parameter binding and multi-service consistency stay outside
+  this representation protocol.
+- Lands in develop (owner, 2026-12-22, #1646), not in a release cut from main: 0.14 comes from develop.
+- Two template lines (owner, 2026-12-22): `template2` in std (generated, compiler-checked) and the package
+  `Okkama-lang/okkama-templates` (Template Toolkit syntax, dynamic data through this protocol). The Mustache
+  `std/template` is expected to go (#1647, pending the owner's final yes).

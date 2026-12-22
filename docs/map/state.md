@@ -1,5 +1,16 @@
 # State (update at the end of every task)
 
+## Behavioral representation library (2026-12-22)
+
+PR #1644, retargeted to develop by the owner (#1646; the release/0140 branch from main and #1645 were dropped).
+New std `representation` roles/adapters, `representation/checked` and the direct JSON adapter
+`representation/json`; `JsonReply(value is Representation)` in `web/reply`. No parser, compiler or runtime
+changes. Review fixes: `Record`/`Rows` rows refuse repeated names; `checked` refuses entering a value, record or
+sequence from inside its own delivery, a callback that threw leaves the delivery failed, closed stays closed;
+`InvalidRepresentation` lives in `representation`; Json arrays are walked by index and text that cannot fit is
+refused before escaping. Tests pin the exact error case. The package `Okkama-lang/okkama-templates` consumes the
+protocol (its PR #3 still pins the pre-review std commit and imports `InvalidRepresentation` from `checked`).
+
 ## #1643 — keyed actions named as declared in traces and lowering diagnostics (2026-12-20)
 
 A keyed variant's internal name carries its key as written: `failure::keyed_symbol` gives `at$key$N$KEY` (bytes
