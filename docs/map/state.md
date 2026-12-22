@@ -1,5 +1,15 @@
 # State (update at the end of every task)
 
+## Behavioral representation library (2026-12-22)
+
+Owner requested main → release/0140 → feature/representation for this change.
+New std representation roles/adapters, checked delivery and direct JSON adapter;
+no parser, compiler or runtime changes. Inline tests exercise typed delivery,
+laziness, validation and serialization; examples/representation shows domain
+caps and inline page composition. The companion templates repository consumes
+the same protocol, with render-local shallow indexes and explicit owner lifetime
+requirements (docs/representation.md). The release remains a draft until review.
+
 ## 0.12.1: collection metaoperators in prefix form (2026-12-19; #1619)
 
 Owner 2026-12-19: `xs[+]` read like indexing next to `xs[0]`, `xs[..3]` and `xs[0, #]`; 0.12.1 replaces 0.12.0 with

@@ -1,0 +1,49 @@
+module representation_orders;
+
+import "representation" take Representation, Record, Field, Rows;
+import "representation/json" take RepresentationJson;
+import "io/stdout" take Stdout;
+
+hidden object Customer {
+    has name is string;
+
+    Customer(name is string) {
+        self.name = name;
+    }
+
+    cap Presentation {
+        value is Representation {
+            Record(Field("name", name));
+        }
+    }
+}
+
+hidden object Order {
+    has number is int;
+    has customer is Customer;
+
+    Order(number is int, customer is Customer) {
+        self.number = number;
+        self.customer = customer;
+    }
+
+    cap Presentation {
+        value is Representation {
+            Record(Field("number", number), Field("customer", customer::Presentation::value));
+        }
+    }
+}
+
+main() is int {
+    let order = Order(101, Customer("Ada"));
+    Stdout().writeln(RepresentationJson(order::Presentation::value).string());
+    let page = Record(
+        Field("orders", Rows([101, 102], (number is int) is @Field {
+            [Field("number", number)];
+        })),
+        Field("profile", Customer("Ada")::Presentation::value),
+        Field("campaign_id", "home-7")
+    );
+    Stdout().writeln(RepresentationJson(page).string());
+    0;
+}

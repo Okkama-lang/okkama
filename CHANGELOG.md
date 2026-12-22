@@ -6,6 +6,20 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Standard library
+
+- Add `representation`: recursive `Representation.describe(Receiver)` capabilities
+  with typed scalars, records and sequences, composed with `Field`, `Record`,
+  `Sequence` and deferred `Rows<T>`. Domain objects may expose an explicit cap;
+  they need no reflection, builder or general-purpose field getter.
+  Previously a consumer needing named data had to choose its own value model,
+  for example `Json(JsonField("name", "Ada"))`. It can now accept
+  `Record(Field("name", "Ada"))` and enter only the behaviors it needs.
+  `representation/checked` validates synchronous delivery; `representation/json`
+  adapts existing Json and writes JSON directly from the protocol. Consumers
+  retaining child references must keep their resource owners live. See
+  `docs/representation.md` and `examples/representation/orders.ok`.
+
 ## [0.12.1] — 2026-12-19
 
 Replaces 0.12.0. The collection operators of 0.12.0 read like indexing: `xs[+]` sat next to `xs[0]`, `xs[..3]` and

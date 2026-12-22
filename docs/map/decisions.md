@@ -4938,3 +4938,24 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
 - `qw/` and `qw{` always start a list, like `qr`: `qw//` is the empty list, not a name and a comment; `qw / 2`
   divides. An unfinished list names its closing delimiter and stops at its line.
 - Commas and quotes are word content; the lint warns only when every word looks like part of an enumeration.
+
+
+## Behavioral representations (owner, 2026-12-22)
+
+- `Representation.describe(Receiver)` is the common std protocol; `Fields` and
+  `Items` recursively offer behavior, without a kind/member getter on domains.
+  `describe`/`Receiver` replace the experimental print/writer names because a
+  consumer need not produce output.
+- `Field`, `Record`, `Sequence`, `Rows<T>` keep the common controller path short.
+  Rows defer projection until the record is entered. No required page class,
+  builder, reflection, universal payload or normalized JSON document.
+- Receivers are synchronous loans. Retained references do not extend resource
+  lifetime; their owner must encompass use. CheckedRepresentation validates
+  callbacks and entered structural bounds, not arbitrary provider code.
+- JSON traversal lives in representation/json; the existing Json model is
+  adapted without changing its public API. HTML/template policy stays with
+  consumers. SQL parameter binding and multi-service consistency stay outside
+  this representation protocol.
+- For this requested integration, branch from main into release/0140, then the
+  feature branch, with feature → release and draft release → main PRs. Do not
+  merge, tag or publish a release as part of preparing those PRs.

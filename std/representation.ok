@@ -1,0 +1,416 @@
+module representation v1.0.0;
+
+import "math/decimal" take Decimal;
+import "strings/buffer" take TextBuffer;
+import "async/atomic" take Atomic;
+
+// A recursive, synchronous description independent of its consumer.
+// Each describe call completes exactly one typed callback; containers can be
+// ignored by the consumer. Calls are sequential, not concurrent or reentrant.
+// Receivers are borrowed for the duration of the call and must not escape it.
+// Consumers retaining child references must keep their resource owners alive:
+// retention does not extend a resource's deterministic lifetime.
+//
+//     Record(Field("name", "Ada"), Field("active", true)).describe(receiver);
+//
+// A domain cap can implement Representation without exposing its other roles.
+// Repeated describe/fields/items calls may repeat work; no implicit snapshot,
+// memoization, transaction, or authorization is supplied by this protocol.
+// No kind(), downcast, reflection, JSON dependency or required materialization.
+
+// An explicit capability to describe one value.
+role Representation {
+    // Delivers this value through exactly one synchronous callback.
+    describe(output is Receiver) is void;
+}
+
+// A record/sequence supplies behavior; the consumer chooses whether to enter it.
+role Receiver {
+    // An explicit null, distinct from an absent field.
+    null_value() is void;
+    // A boolean, without truthiness conversions.
+    boolean(value is bool) is void;
+    // An exact arbitrary-precision integer.
+    integer(value is int) is void;
+    // A floating-point value; the consumer chooses its accepted range.
+    floating(value is float) is void;
+    // An exact decimal value.
+    decimal(value is Decimal) is void;
+    // Unicode text, not trusted markup or template source.
+    text(value is string) is void;
+    // Raw bytes; encoding belongs to the consumer or application.
+    bytes(value is @byte) is void;
+    // Offers record behavior; enumerating it is optional.
+    record(fields is Fields) is void;
+    // Offers sequence behavior; enumerating it is optional.
+    sequence(items is Items) is void;
+}
+
+// Ordered, uniquely named members of one record.
+role Fields {
+    // Delivers each named child in order; names must be unique.
+    fields(output is FieldReceiver) is void;
+}
+
+// Receives immediate record children without forcing their descriptions.
+role FieldReceiver {
+    // One name and borrowed child reference; no implicit describe call.
+    field(name is string, value is Representation) is void;
+}
+
+// Ordered elements of one sequence.
+role Items {
+    // Delivers each child in order.
+    items(output is ItemReceiver) is void;
+}
+
+// Receives immediate sequence children without forcing their descriptions.
+role ItemReceiver {
+    // One borrowed child reference; no implicit describe call.
+    item(value is Representation) is void;
+}
+
+// An explicit null value.
+object Null does Representation {
+    // Binds the null representation.
+    Null();
+
+    // Delivers this value through exactly one synchronous callback.
+    describe(output is Receiver) is void {
+        output.null_value();
+    }
+}
+
+// A typed scalar supplied to any representation consumer.
+object Scalar does Representation {
+    has delivery is (Receiver) is void;
+
+    // Keeps the bool value and its typed delivery.
+    Scalar(value is bool) {
+        delivery = (output is Receiver) is void {
+            output.boolean(value);
+        };
+    }
+
+    // Keeps the int value and its typed delivery.
+    Scalar(value is int) {
+        delivery = (output is Receiver) is void {
+            output.integer(value);
+        };
+    }
+
+    // Keeps the float value and its typed delivery.
+    Scalar(value is float) {
+        delivery = (output is Receiver) is void {
+            output.floating(value);
+        };
+    }
+
+    // Keeps the Decimal value and its typed delivery.
+    Scalar(value is Decimal) {
+        delivery = (output is Receiver) is void {
+            output.decimal(value);
+        };
+    }
+
+    // Keeps the string value and its typed delivery.
+    Scalar(value is string) {
+        delivery = (output is Receiver) is void {
+            output.text(value);
+        };
+    }
+
+    // Keeps the @byte value and its typed delivery.
+    Scalar(value is @byte) {
+        delivery = (output is Receiver) is void {
+            output.bytes(value);
+        };
+    }
+
+    // Delivers this value through exactly one synchronous callback.
+    describe(output is Receiver) is void {
+        delivery(output);
+    }
+}
+
+// A named child is a record member, not a value variant in its own right.
+object Field {
+    has name is string;
+    has value is Representation;
+
+    // Binds a name to its representation.
+    Field(name is string, value is Representation) {
+        self.name = name;
+        self.value = value;
+    }
+
+    // Binds a name to its typed scalar value.
+    Field(name is string, value is string) {
+        self.name = name;
+        self.value = Scalar(value);
+    }
+
+    // Binds a name to its typed scalar value.
+    Field(name is string, value is bool) {
+        self.name = name;
+        self.value = Scalar(value);
+    }
+
+    // Binds a name to its typed scalar value.
+    Field(name is string, value is int) {
+        self.name = name;
+        self.value = Scalar(value);
+    }
+
+    // Binds a name to its typed scalar value.
+    Field(name is string, value is float) {
+        self.name = name;
+        self.value = Scalar(value);
+    }
+
+    // Binds a name to its typed scalar value.
+    Field(name is string, value is Decimal) {
+        self.name = name;
+        self.value = Scalar(value);
+    }
+
+    // Binds a name to its typed scalar value.
+    Field(name is string, value is @byte) {
+        self.name = name;
+        self.value = Scalar(value);
+    }
+
+    // Delivers this value through exactly one synchronous callback.
+    describe(output is FieldReceiver) is void {
+        output.field(name, value);
+    }
+}
+
+// Immediate or deferred composition of one record level.
+object Record does Representation, Fields {
+    has source is () is @Field;
+
+    // Evaluates source only when fields are requested, on every enumeration.
+    Record(source is () is @Field) {
+        self.source = source;
+    }
+
+    // Keeps the supplied fields in order; does not describe their values.
+    Record(members is ...Field) {
+        let fixed is @Field = members...;
+        source = () is @Field {
+            fixed;
+        };
+    }
+
+    // Keeps the supplied fields in order; does not describe their values.
+    Record(members is @Field) {
+        source = () is @Field {
+            members;
+        };
+    }
+
+    // Delivers this value through exactly one synchronous callback.
+    describe(output is Receiver) is void {
+        output.record(self);
+    }
+
+    // Delivers each named child in order; names must be unique.
+    fields(output is FieldReceiver) is void {
+        for source() -> member {
+            member.describe(output);
+        }
+    }
+}
+
+// An ordered collection of already supplied representation references.
+object Sequence does Representation, Items {
+    has values is @Representation;
+
+    // Keeps the supplied children in order; does not describe them.
+    Sequence(values is ...Representation) {
+        self.values = values...;
+    }
+
+    // Keeps the supplied children in order; does not describe them.
+    Sequence(values is @Representation) {
+        self.values = values;
+    }
+
+    // Delivers this value through exactly one synchronous callback.
+    describe(output is Receiver) is void {
+        output.sequence(self);
+    }
+
+    // Delivers each child in order.
+    items(output is ItemReceiver) is void {
+        for values -> value {
+            output.item(value);
+        }
+    }
+}
+
+// Projects existing domain results only when a consumer enters a row.
+object Rows<T> does Representation, Items {
+    has source is @T;
+    has projection is (T) is @Field;
+
+    // Keeps the collection and projection, without projecting its elements.
+    Rows(source is @T, projection is (T) is @Field) {
+        self.source = source;
+        self.projection = projection;
+    }
+
+    // Offers the sequence without walking it.
+    describe(output is Receiver) is void {
+        output.sequence(self);
+    }
+
+    // Each row stays deferred until its fields are requested.
+    items(output is ItemReceiver) is void {
+        for source -> value {
+            output.item(Record(() is @Field {
+                projection(value);
+            }));
+        }
+    }
+}
+
+// Test consumer deliberately uses only the behavioral protocol.
+hidden object TraceReceiver does Receiver, FieldReceiver, ItemReceiver {
+    has output is TextBuffer;
+
+    TraceReceiver(output is TextBuffer) {
+        self.output = output;
+    }
+
+    null_value() is void {
+        output.write("null;");
+    }
+
+    boolean(value is bool) is void {
+        output.write(if value: "true;" else: "false;");
+    }
+
+    integer(value is int) is void {
+        output.write(value.string(), ";");
+    }
+
+    floating(value is float) is void {
+        output.write(value.string(), ";");
+    }
+
+    decimal(value is Decimal) is void {
+        output.write(value.string(), ";");
+    }
+
+    text(value is string) is void {
+        output.write(value, ";");
+    }
+
+    bytes(value is @byte) is void {
+        output.write("bytes:", value.size().string(), ";");
+    }
+
+    record(fields is Fields) is void {
+        output.write("{");
+        fields.fields(self);
+        output.write("}");
+    }
+
+    sequence(items is Items) is void {
+        output.write("[");
+        items.items(self);
+        output.write("]");
+    }
+
+    field(name is string, value is Representation) is void {
+        output.write(name, "=");
+        value.describe(self);
+    }
+
+    item(value is Representation) is void {
+        value.describe(self);
+    }
+}
+
+test "scalars retain their types and nested fields preserve order" {
+    let text = TextBuffer();
+    let receiver is Receiver = TraceReceiver(text);
+    let value is Representation = Record(
+        Field("null", Null()),
+        Field("bool", true),
+        Field("int", 9007199254740993),
+        Field("float", 1.5),
+        Field("decimal", Decimal("12.30")),
+        Field("text", "hi"),
+        Field("bytes", [1.byte(), 2.byte()]),
+        Field("list", Sequence(Scalar(7), Record(Field("inner", false))))
+    );
+    value.describe(receiver);
+    test.is(
+        text.string(),
+        "{null=null;bool=true;int=9007199254740993;float=1.5;decimal=1.23e1;text=hi;bytes=bytes:2;list=[7;{inner=false;}]}"
+    );
+}
+
+test "rows defer each projection until its record is entered" {
+    let calls = Atomic(0);
+    let rows = Rows([1, 2], (value is int) is @Field {
+        calls.replace(calls.value() + 1);
+        [Field("id", value)];
+    });
+    let ignored = IgnoreReceiver();
+    rows.describe(ignored);
+    rows.items(ignored);
+    test.is(calls.value(), 0);
+    let output = TextBuffer();
+    rows.describe(TraceReceiver(output));
+    test.is(calls.value(), 2);
+    test.is(output.string(), "[{id=1;}{id=2;}]");
+}
+
+hidden object IgnoreReceiver does Receiver, ItemReceiver {
+    IgnoreReceiver();
+
+    null_value() is void {}
+
+    boolean(value is bool) is void {}
+
+    integer(value is int) is void {}
+
+    floating(value is float) is void {}
+
+    decimal(value is Decimal) is void {}
+
+    text(value is string) is void {}
+
+    bytes(value is @byte) is void {}
+
+    record(fields is Fields) is void {}
+
+    sequence(items is Items) is void {}
+
+    item(value is Representation) is void {}
+}
+
+test "array and deferred records, sequences, and receiver roles compose" {
+    let output = TextBuffer();
+    let receiver = TraceReceiver(output);
+    let fields is Fields = Record([Field("a", "b")]);
+    let named is FieldReceiver = receiver;
+    fields.fields(named);
+    let children is @Representation = [Scalar(3)];
+    let items is Items = Sequence(children);
+    let indexed is ItemReceiver = receiver;
+    items.items(indexed);
+    let calls = Atomic(0);
+    let deferred = Record(() is @Field {
+        calls.replace(calls.value() + 1);
+        [Field("read", calls.value())];
+    });
+    test.is(calls.value(), 0);
+    deferred.describe(receiver);
+    deferred.describe(receiver);
+    test.is(output.string(), "a=b;3;{read=1;}{read=2;}");
+}
