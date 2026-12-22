@@ -1,0 +1,2 @@
+% params (title is string);
+<h1><%= title %></h1>

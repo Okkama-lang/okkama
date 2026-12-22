@@ -1,0 +1,8 @@
+% import "blog" take Post;
+% params (posts is @Post::Card);
+% layout "layouts/main", title: "Okkama & friends";
+<%= include "panel", title: "Posts" begin %>
+% for posts -> post {
+<%= include "card", post: post %>
+% }
+<% end %>

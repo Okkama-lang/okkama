@@ -1,0 +1,3 @@
+module keyed;
+object A { A(); f(=> 1 as k) is int { let m = [k: 1, 1: 2]; m[1]; } }
+main() is int { A().f(=> 1); }

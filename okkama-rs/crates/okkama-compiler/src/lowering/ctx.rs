@@ -40,6 +40,10 @@ pub(super) struct Instance {
     pub fields: Vec<(String, Type, Option<FuncId>)>,
     /// Функция action объявления (по индексу action), если оно используется.
     pub methods: Vec<Option<FuncId>>,
+    /// Для каждого action объявления: его номер среди одноимённых и их число
+    /// (суффикс `#k` перегрузок). Считается один раз на объект, при первом
+    /// запросе, чтобы объект с тысячами actions не давал O(n²).
+    pub method_ordinals: Vec<(usize, usize)>,
     pub destroy: Option<FuncId>,
     pub does: Vec<(RoleId, Vec<FuncId>)>,
     /// Номер скрытого поля `$pending`, если конструктор отдаёт `self`
@@ -482,20 +486,23 @@ impl<'r, 'a> Ctx<'r, 'a> {
             return Ok(func);
         }
         let info = &self.reg.objects[self.objects[object.0].decl.0];
+        if self.objects[object.0].method_ordinals.len() != info.methods.len() {
+            let mut seen: HashMap<&str, usize> = HashMap::new();
+            let mut ordinals: Vec<(usize, usize)> = Vec::with_capacity(info.methods.len());
+            for other in &info.methods {
+                let count = seen.entry(other.name.as_str()).or_insert(0);
+                ordinals.push((*count, 0));
+                *count += 1;
+            }
+            for (other, ordinal) in info.methods.iter().zip(ordinals.iter_mut()) {
+                ordinal.1 = seen[other.name.as_str()];
+            }
+            self.objects[object.0].method_ordinals = ordinals;
+        }
         let target = &info.methods[method];
         // Overloads получают суффикс `#k` только если имя действительно перегружено.
-        let same: Vec<usize> = info
-            .methods
-            .iter()
-            .enumerate()
-            .filter(|(_, other)| other.name == target.name)
-            .map(|(index, _)| index)
-            .collect();
-        let suffix = if same.len() > 1 {
-            let position = same
-                .iter()
-                .position(|index| *index == method)
-                .expect("listed");
+        let (position, count) = self.objects[object.0].method_ordinals[method];
+        let suffix = if count > 1 {
             format!(".{}#{position}", target.name)
         } else {
             format!(".{}", target.name)
@@ -841,10 +848,12 @@ impl<'r, 'a> Ctx<'r, 'a> {
     /// requests of the chain that led to `symbol`.
     fn chain(&self, symbol: &str, depth: u32) -> String {
         // Names of a growing chain grow too: keep their start and end.
+        // A keyed variant reads as declared (#1643).
         let short = |name: &str| {
+            let name = okkama_runtime_core::failure::frame_name(name);
             let chars: Vec<char> = name.chars().collect();
             if chars.len() <= 80 {
-                return name.to_string();
+                return name.into_owned();
             }
             let head: String = chars[..40].iter().collect();
             let tail: String = chars[chars.len() - 30..].iter().collect();
@@ -981,6 +990,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
                 module,
                 fields: Vec::new(),
                 methods: Vec::new(),
+                method_ordinals: Vec::new(),
                 pending: None,
                 once_slots: Vec::new(),
                 destroy: None,
@@ -1171,6 +1181,7 @@ impl<'r, 'a> Ctx<'r, 'a> {
             module,
             fields: Vec::new(),
             methods: vec![None; info.methods.len()],
+            method_ordinals: Vec::new(),
             destroy: None,
             does: Vec::new(),
             pending: None,

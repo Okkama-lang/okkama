@@ -8,6 +8,43 @@
 
 use super::{Completion, CompletionKind, Inspection};
 
+/// End a selector at a delimiter token, including quoted commas and parentheses.
+fn selector_text(text: &str) -> &str {
+    use crate::syntax::{lexer, token::TokenKind};
+    let end = lexer::lex(text).tokens.into_iter().find(|token| matches!(token.kind, TokenKind::Comma | TokenKind::RightParen | TokenKind::Eof)).map_or(text.len(), |token| token.span.start as usize);
+    text[..end].trim()
+}
+
+/// Locate the first significant token; comments before the arrow are legal.
+fn keyed_tail(text: &str) -> Option<&str> {
+    let lexed = crate::syntax::lexer::lex(text);
+    let token = lexed.tokens.first()?;
+    (text.get(token.span.start as usize..token.span.end as usize)? == "=>")
+        .then(|| &text[token.span.end as usize..])
+}
+
+fn selector_path(text: &str) -> String {
+    let text = selector_text(text);
+    crate::syntax::lexer::lex(text).tokens.into_iter()
+        .filter(|token| token.kind != crate::syntax::token::TokenKind::Eof)
+        .map(|token| &text[token.span.start as usize..token.span.end as usize]).collect()
+}
+fn canonical_selector(text: &str) -> String {
+    use crate::syntax::{lexer, token::{TokenKind, TokenValue}};
+    let text = selector_text(text);
+    let tokens: Vec<_> = lexer::lex(text).tokens.into_iter().filter(|token| token.kind != TokenKind::Eof).collect();
+    let mut values: Vec<_> = tokens.iter().map(|token| match &token.value {
+        Some(TokenValue::Int(value)) => value.value().map_or_else(|| value.digits.clone(), |value| value.to_string()),
+        Some(TokenValue::Str(value)) => format!("string:{:?}", value.value),
+        Some(value) => format!("{value:?}"),
+        None => format!("{:?}:{}", token.kind, &text[token.span.start as usize..token.span.end as usize]),
+    }).collect();
+    if tokens.len() == 2 && text[tokens[0].span.start as usize..tokens[0].span.end as usize] == *"-" && values[1] == "0" {
+        values.remove(0);
+    }
+    values.join(" ")
+}
+
 /// Что дополнять в позиции.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Context {
@@ -194,10 +231,8 @@ impl Context {
         while dot > 0 && bytes[dot - 1] == b' ' {
             dot -= 1;
         }
-        if dot == 0 || bytes[dot - 1] != b'.' || (dot >= 2 && bytes[dot - 2] == b'.') {
-            return Context::Plain;
-        }
-        let mut end = dot - 1;
+        let separator = if text[..dot].ends_with("::") { 2 } else if dot > 0 && bytes[dot - 1] == b'.' && !(dot >= 2 && bytes[dot - 2] == b'.') { 1 } else { return Context::Plain; };
+        let mut end = dot - separator;
         while end > 0 && bytes[end - 1].is_ascii_whitespace() {
             end -= 1;
         }
@@ -373,6 +408,14 @@ fn result_type(detail: &str) -> Option<String> {
 }
 
 impl Inspection {
+    fn selector_shadowed(&self, analyzed: &str, text: &str, offset: u32, key: &str) -> bool {
+        let path = selector_path(key);
+        let root = path.split('.').next().unwrap_or("");
+        let at = scope_offset(analyzed, text, offset);
+        self.scopes.iter().filter(|scope| scope.span.start <= at && at <= scope.span.end)
+            .any(|scope| scope.locals.iter().any(|(name, _, declared)| name == root && *declared < at))
+    }
+
     /// Члены типа по ключу (кэш индекса или встроенные).
     fn members_for(&self, key: &str) -> Vec<Completion> {
         self.members
@@ -632,6 +675,31 @@ impl Inspection {
 
     /// Дополнения в `offset` текущего текста `text`; инспекция построена по `analyzed`.
     pub fn complete(&self, analyzed: &str, text: &str, offset: u32) -> Vec<Completion> {
+        let prefix = &text[..(offset as usize).min(text.len())];
+        let tokens = crate::syntax::lexer::lex(prefix).tokens;
+        if let Some(open) = tokens.iter().rev().find(|token| token.kind == crate::syntax::token::TokenKind::LeftParen).map(|token| token.span.start as usize) {
+            let tail = prefix[open + 1..].trim_start();
+            if let Some(key_text) = keyed_tail(tail)
+                && !crate::syntax::lexer::lex(key_text).tokens.iter().any(|token| token.kind == crate::syntax::token::TokenKind::Comma) {
+                let name_token = tokens.iter().rev().find(|token| token.span.end as usize <= open);
+                if let Some(name_token) = name_token
+                    && name_token.kind == crate::syntax::token::TokenKind::Identifier {
+                    let start = name_token.span.start as usize;
+                    if start > 0 && text.as_bytes()[start - 1] == b'.'
+                        && let Some(receiver) = self.infer(analyzed, text, start - 1, 0) {
+                    let name = &text[start..name_token.span.end as usize];
+                    return self.members_for(&receiver).into_iter().filter(|member| member.label == name)
+                        .filter_map(|member| {
+                            let detail = member.detail.strip_prefix("async ").unwrap_or(&member.detail).strip_prefix("(=> ")?;
+                            let quoted = selector_text(detail).to_string();
+                            if self.selector_shadowed(analyzed, text, offset, &quoted) { return None; }
+                            Some(Completion { label: quoted.clone(), insert: quoted, detail: member.detail,
+                                kind: CompletionKind::EnumMember, documentation: member.documentation, snippet: false })
+                        }).collect();
+                }
+                }
+            }
+        }
         match Context::at(text, offset) {
             Context::Member { anchor, literal } => {
                 if literal {
@@ -644,9 +712,12 @@ impl Inspection {
                 while dot > 0 && bytes[dot - 1] == b' ' {
                     dot -= 1;
                 }
-                let receiver_end = dot.saturating_sub(1);
+                let separator = if text[..dot].ends_with("::") { 2 } else { 1 };
+                let receiver_end = dot.saturating_sub(separator);
                 if let Some(key) = self.infer(analyzed, text, receiver_end, 0) {
-                    let found = self.members_for(&key);
+                    let found: Vec<_> = self.members_for(&key).into_iter().filter(|member| {
+                        member.detail.split_once("(=> ").is_none_or(|(_, tail)| !self.selector_shadowed(analyzed, text, offset, selector_text(tail)))
+                    }).collect();
                     if !found.is_empty() {
                         return found;
                     }
@@ -758,29 +829,24 @@ impl Inspection {
         let offset = (offset as usize).min(bytes.len());
         let mut depth = 0usize;
         let mut commas = Vec::new();
-        let mut index = offset;
-        let open = loop {
-            if index == 0 {
-                return None;
-            }
-            index -= 1;
-            match bytes[index] {
-                b')' | b']' => depth += 1,
-                b'(' | b'[' if depth > 0 => depth -= 1,
-                b'(' => break index,
-                b'[' | b'{' | b'}' | b';' => return None,
-                b',' if depth == 0 => commas.push(index),
+        use crate::syntax::{lexer, token::TokenKind};
+        let tokens = lexer::lex(&text[..offset]).tokens;
+        let mut open = None;
+        for token in tokens.iter().rev() {
+            match token.kind {
+                TokenKind::RightParen | TokenKind::RightBracket => depth += 1,
+                TokenKind::LeftParen | TokenKind::LeftBracket if depth > 0 => depth -= 1,
+                TokenKind::LeftParen => { open = Some(token.span.start as usize); break; }
+                TokenKind::LeftBracket | TokenKind::LeftBrace | TokenKind::RightBrace | TokenKind::Semicolon => return None,
+                TokenKind::Comma if depth == 0 => commas.push(token.span.start as usize),
                 _ => {}
             }
-        };
-        let mut start = open;
-        while start > 0 && is_ident(bytes[start - 1]) {
-            start -= 1;
         }
-        if start == open {
-            return None;
-        }
-        let name = &text[start..open];
+        let open = open?;
+        let name_token = tokens.iter().rev().find(|token| token.span.end as usize <= open)?;
+        if name_token.kind != TokenKind::Identifier { return None; }
+        let start = name_token.span.start as usize;
+        let name = &text[start..name_token.span.end as usize];
         let mut bounds = vec![open + 1];
         bounds.extend(commas.iter().rev().map(|comma| comma + 1));
         let before: Vec<Option<String>> = bounds
@@ -795,10 +861,8 @@ impl Inspection {
         );
         // Встроенные действия (строк, массивов, …) — только позиционные.
         let mut named = !declaration;
-        let mut candidates: Vec<String> = self
-            .signature_by_symbol(analyzed, text, start as u32)
-            .into_iter()
-            .collect();
+        let selected = self.signature_by_symbol(analyzed, text, start as u32);
+        let mut candidates: Vec<String> = selected.clone().into_iter().collect();
         if start > 0 && bytes[start - 1] == b'.' {
             if let Some(receiver) = self.infer(analyzed, text, start - 1, 0) {
                 named &= builtin_members(&receiver).is_empty();
@@ -829,6 +893,35 @@ impl Inspection {
                     .map(|global| format!("{name}{}", global.detail)),
             );
         }
+        if let Some(written) = keyed_tail(&text[open + 1..offset]) {
+            let written_key = selector_text(written);
+            let canonical = |key: &str| {
+                let path = selector_path(key);
+                let at = scope_offset(analyzed, text, offset as u32);
+                let mut scopes: Vec<_> = self.scopes.iter().filter(|scope| scope.span.start <= at && at <= scope.span.end).collect();
+                scopes.sort_by_key(|scope| scope.span.len());
+                for scope in scopes {
+                    if let Some(binding) = scope.selectors.get(&path) {
+                        return canonical_selector(binding);
+                    }
+                    if scope.locals.iter().any(|(name, _, declared)| path.split('.').next() == Some(name.as_str()) && *declared < at) {
+                        return "invalid local selector".to_string();
+                    }
+                }
+                canonical_selector(self.selector_aliases.get(&path).map_or(key, String::as_str))
+            };
+            let key = canonical(written_key);
+            if key == "invalid local selector" { return None; }
+            let unchanged = map_offset(analyzed, text, (open + 1) as u32)
+                .and_then(|at| analyzed.get(at as usize..))
+                .and_then(keyed_tail)
+                .is_some_and(|tail| canonical(selector_text(tail)) == key);
+            if unchanged && selected.as_ref().is_some_and(|signature| signature.contains("(=> ")) {
+                candidates.truncate(1);
+            } else if !key.is_empty() {
+                candidates.retain(|candidate| candidate.split_once("(=> ").is_some_and(|(_, tail)| canonical(selector_text(tail)) == key));
+            } else { candidates.truncate(1); }
+        } else { candidates.retain(|candidate| !candidate.contains("(=> ")); }
         let mut wanted: Vec<&str> = before.iter().flatten().map(String::as_str).collect();
         wanted.extend(arg_name(&current));
         let label = candidates
@@ -869,29 +962,26 @@ fn parameters(label: &str) -> Vec<String> {
     let Some(open) = label.find('(') else {
         return Vec::new();
     };
-    let bytes = label.as_bytes();
-    let mut depth = 0;
-    let mut current = String::new();
+    use crate::syntax::{lexer, token::TokenKind};
+    let tail = &label[open + 1..];
+    let mut depth = 0usize;
+    let mut start = 0usize;
     let mut out = Vec::new();
-    for (index, ch) in label[open + 1..].char_indices() {
-        let byte = bytes[open + 1 + index];
-        match byte {
-            b'(' | b'<' => depth += 1,
-            b')' if depth == 0 => {
-                if !current.trim().is_empty() {
-                    out.push(current.trim().to_string());
-                }
-                return out;
+    for token in lexer::lex(tail).tokens {
+        match token.kind {
+            TokenKind::LeftParen | TokenKind::Less => depth += 1,
+            TokenKind::RightParen if depth == 0 => {
+                let last = tail[start..token.span.start as usize].trim();
+                if !last.is_empty() { out.push(last.to_string()); }
+                break;
             }
-            b')' | b'>' => depth -= 1,
-            b',' if depth == 0 => {
-                out.push(current.trim().to_string());
-                current.clear();
-                continue;
+            TokenKind::RightParen | TokenKind::Greater => depth = depth.saturating_sub(1),
+            TokenKind::Comma if depth == 0 => {
+                out.push(tail[start..token.span.start as usize].trim().to_string());
+                start = token.span.end as usize;
             }
             _ => {}
         }
-        current.push(ch);
     }
     out
 }
@@ -917,6 +1007,7 @@ impl CallSite {
         }
         self.params
             .iter()
+            .filter(|param| !param.starts_with("=>"))
             .map(|param| {
                 let (_, ty) = param.split_once(" is ")?;
                 if ty.starts_with("...") {
@@ -930,7 +1021,15 @@ impl CallSite {
     /// Номер текущего параметра: по имени аргумента, а в именованном вызове
     /// без имени — первый ещё не названный (с набранным началом имени).
     fn active(&self) -> usize {
-        let position = self.before.len();
+        let key = usize::from(self.params.first().is_some_and(|param| param.starts_with("=>")));
+        if key != 0 && self.before.is_empty() { return 0; }
+        key + self.active_argument()
+    }
+
+    fn active_argument(&self) -> usize {
+        let key = usize::from(self.params.first().is_some_and(|param| param.starts_with("=>")));
+        let before = &self.before[key.min(self.before.len())..];
+        let position = before.len();
         let Some(names) = self.names() else {
             return position;
         };
@@ -940,11 +1039,11 @@ impl CallSite {
                 .position(|param| *param == name)
                 .unwrap_or(position);
         }
-        if self.before.is_empty() || self.before.iter().any(Option::is_none) {
+        if before.is_empty() || before.iter().any(Option::is_none) {
             return position;
         }
         let typed = self.current.trim();
-        let free = |param: &&str| !self.before.iter().flatten().any(|name| name == param);
+        let free = |param: &&str| !before.iter().flatten().any(|name| name == param);
         names
             .iter()
             .position(|param| free(param) && param.starts_with(typed))
@@ -958,12 +1057,13 @@ impl CallSite {
         let Some(names) = self.names() else {
             return Vec::new();
         };
-        if self.before.iter().any(Option::is_none) || !self.current.trim().bytes().all(is_ident) {
+        let key = usize::from(self.params.first().is_some_and(|param| param.starts_with("=>")));
+        if self.before[key.min(self.before.len())..].iter().any(Option::is_none) || !self.current.trim().bytes().all(is_ident) {
             return Vec::new();
         }
         names
             .iter()
-            .zip(&self.params)
+            .zip(self.params.iter().filter(|param| !param.starts_with("=>")))
             .filter(|(name, _)| !self.before.iter().flatten().any(|used| used == *name))
             .map(|(name, param)| Completion {
                 label: format!("{name}:"),

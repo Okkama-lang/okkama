@@ -1,0 +1,2100 @@
+module template2/generate v1.0.0;
+
+// Compile .tok templates to ordinary typed Okkama modules, without runtime
+// parsing. Blade invokes: okkama run std:template2/generate -- ROOT IN OUT …
+// The first line is Blade's ownership header. Diagnostics use FILE:LINE:COL.
+//
+// The last line is // okkama-source-map v1 FILE followed by space-separated
+// G:C:N:L:K entries: generated line, column, scalar length, source line and
+// column. FILE is a JSON string; positions are one-based and lengths count
+// Unicode scalars. Each entry maps an
+// unchanged span of user code. Multiline spans have one entry per line.
+// Generated punctuation has no mapping. FILE is the relative .tok path.
+// Consumers can use these spans for virtual documents without reading files.
+//
+// % params (parameters); declares parameters; % import copies an
+// import. % layout "name", args; passes the body as the last content argument.
+// % lines and <% code %> contain Okkama; <%= value %> inserts a typed value.
+// %= and %== insert escaped and raw values; <%== value %> is raw in text only.
+// =%> trims surrounding whitespace; backslash continues a text line.
+// %# and <%# … %> are comments; <%% emits <% and %% emits %. Wrappers use
+// <%= Call(args) begin %> … <% end %>. Code-only lines emit no newline.
+// Identifiers beginning with template2_ (Template2_ for types) are reserved.
+// Every control-flow brace must preserve the complete HTML context. Quoted
+// Okkama strings and comments do not affect brace tracking or delimiters.
+
+import "html/entities" take UnescapedHtml;
+import "template/html_state" take HtmlTemplateState, HtmlContextError;
+import "strings/buffer" take TextBuffer;
+import "cell" take Cell;
+import "async/atomic" take Atomic;
+import "cli/arguments" take ProcessArguments;
+import "fs/file" take File;
+import "fs/path" take Path;
+import "io/stdout" take Stderr;
+import "os/environment" take Environment;
+import "collections/ordering" take SortedBy;
+
+// A generation error at a one-based source position.
+enum GenerationError is Error = (at(line is int, column is int, message is string));
+
+hidden enum Piece = (
+    literal(text is string, offset is int),
+    code(text is string, offset is int),
+    value(text is string, offset is int)
+);
+
+// A source template, compiled independently of filesystem I/O.
+// GeneratedTemplate(source: "% params ();", file: "page.tok",
+//     module_name: "page").string();
+object GeneratedTemplate {
+    has source, file, module_name is string;
+    has templates is %string:string;
+    has parameter_lists is %string:string;
+
+    GeneratedTemplate(
+        source is string,
+        file is string,
+        module_name is string,
+        templates is %string:string = [:],
+        parameter_lists is %string:string = [:]
+    ) {
+        self.source = source;
+        self.file = file;
+        self.module_name = module_name;
+        self.templates = templates;
+        self.parameter_lists = parameter_lists;
+    }
+
+    hidden fail(offset is int, message is string) is void {
+        let prefix = source.slice(0, offset).split("\n");
+        throw GenerationError.at(prefix.size(), prefix[prefix.size() - 1].length() + 1, message);
+    }
+
+    hidden check_identifiers(text is string, offset is int) is void {
+        for CodeScanner(text: text).positions() -> i {
+            if (text.slice(i, text.length()).starts_with("template2_")
+                || text.slice(i, text.length()).starts_with("Template2_"))
+                && (i == 0 || !CodeScanner(text: text).identifier(i - 1)) {
+                self.fail(
+                    offset + i,
+                    "identifier prefix template2_ is reserved for generated code"
+                );
+            }
+        }
+    }
+
+    hidden end_code(start is int) is int {
+        let scanner = CodeScanner(text: source);
+        let i = Cell(start);
+        loop {
+            last if i.value() >= source.length();
+            let end = scanner.skip(i.value());
+            if end > i.value() {
+                i.replace(end);
+                next;
+            }
+            if scanner.at(i.value(), "%>") {
+                return i.value();
+            }
+            i.replace(i.value() + 1);
+        }
+        self.fail(start, "unclosed template delimiter");
+        source.length();
+    }
+
+    hidden pieces() is @Piece {
+        let result is Cell<@Piece> = Cell([]);
+        let i = Cell(0);
+        let literal = Cell(0);
+        loop {
+            last if i.value() >= source.length();
+            // A leading-whitespace percent line consumes its entire newline.
+            if i.value() == 0 || source.slice(i.value() - 1, i.value()) == "\n" {
+                let j = Cell(i.value());
+                loop {
+                    last if j.value() >= source.length()
+                        || ![" ", "\t"].contains(source.slice(j.value(), j.value() + 1));
+                    j.replace(j.value() + 1);
+                }
+                if j.value() < source.length() && source.slice(j.value(), j.value() + 1) == "%" {
+                    if literal.value() < i.value() {
+                        result.replace(
+                            result.value() + [
+                                Piece.literal(
+                                    source.slice(literal.value(), i.value()),
+                                    literal.value()
+                                )
+                            ]
+                        );
+                    }
+                    let e = Cell(j.value());
+                    loop {
+                        last if e.value() >= source.length()
+                            || source.slice(e.value(), e.value() + 1) == "\n";
+                        e.replace(e.value() + 1);
+                    }
+                    let tail = source.slice(j.value() + 1, e.value());
+                    if tail.starts_with("%") {
+                        result.replace(result.value() + [Piece.literal(
+                            source.slice(i.value(), j.value()) + "%",
+                            i.value()
+                        )]);
+                        i.replace(j.value() + 2);
+                        literal.replace(i.value());
+                        next;
+                    }
+                    else {
+                        if !tail.starts_with("#") {
+                            if tail.starts_with("=") {
+                                result.replace(result.value() + [Piece.value(
+                                    tail.slice(1, tail.length()),
+                                    j.value() + 2
+                                )]);
+                            }
+                            else {
+                                result.replace(result.value() + [Piece.code(tail, j.value() + 1)]);
+                            }
+                        }
+                    }
+                    i.replace(if e.value() < source.length() {
+                        e.value() + 1;
+                    }
+                    else {
+                        e.value();
+                    });
+                    literal.replace(i.value());
+                    next;
+                }
+            }
+            if i.value() + 2 <= source.length() && source.slice(i.value(), i.value() + 2) == "<%" {
+                if literal.value() < i.value() {
+                    result.replace(
+                        result.value() + [
+                            Piece.literal(source.slice(literal.value(), i.value()), literal.value())
+                        ]
+                    );
+                }
+                if i.value() + 3 <= source.length()
+                    && source.slice(i.value(), i.value() + 3) == "<%%" {
+                    result.replace(result.value() + [Piece.literal("<%", i.value())]);
+                    i.replace(i.value() + 3);
+                    literal.replace(i.value());
+                    next;
+                }
+                let marker = if i.value() + 2 < source.length() {
+                    source.slice(i.value() + 2, i.value() + 3);
+                }
+                else {
+                    "";
+                };
+                let start = i.value() + 2 + if marker == "=" || marker == "#" {
+                    1;
+                }
+                else {
+                    0;
+                };
+                let end = if marker == "#" {
+                    let e = Cell(start);
+                    loop {
+                        last if e.value() + 2 > source.length()
+                            || source.slice(e.value(), e.value() + 2) == "%>";
+                        e.replace(e.value() + 1);
+                    }
+                    if e.value() + 2 > source.length() {
+                        self.fail(i.value(), "unclosed comment");
+                    }
+                    e.value();
+                }
+                else {
+                    self.end_code(start);
+                };
+                let trim = end > start && source.slice(end - 1, end) == "=";
+                let stop = if trim {
+                    end - 1;
+                }
+                else {
+                    end;
+                };
+                if trim && result.value().size() > 0 {
+                    let n = result.value().size() - 1;
+                    match result.value()[n] {
+                        case Piece.literal(text, offset) {
+                            result.replace(
+                                result.value().slice(0, n) + [
+                                    Piece.literal(text.trim_end(), offset)
+                                ]
+                            );
+                        }
+                        else {}
+                    };
+                }
+                if marker == "=" {
+                    result.replace(
+                        result.value() + [Piece.value(source.slice(start, stop), start)]
+                    );
+                }
+                else {
+                    if marker != "#" {
+                        result.replace(
+                            result.value() + [Piece.code(source.slice(start, stop), start)]
+                        );
+                    }
+                }
+                i.replace(end + 2);
+                if trim {
+                    loop {
+                        last if i.value() >= source.length()
+                            || source.slice(i.value(), i.value() + 1).trim() != "";
+                        i.replace(i.value() + 1);
+                    }
+                }
+                literal.replace(i.value());
+                next;
+            }
+            if source.slice(i.value(), i.value() + 1) == "\\" && i.value() + 1 < source.length() {
+                let following = source.slice(i.value() + 1, i.value() + 2);
+                let crlf = source.slice(i.value() + 1, source.length()).starts_with("\r\n");
+                if following == "\\" || following == "\n" || crlf {
+                    if literal.value() < i.value() {
+                        result.replace(
+                            result.value() + [
+                                Piece.literal(
+                                    source.slice(literal.value(), i.value()),
+                                    literal.value()
+                                )
+                            ]
+                        );
+                    }
+                    if following == "\\" {
+                        result.replace(result.value() + [Piece.literal("\\", i.value())]);
+                    }
+                    i.replace(i.value() + if crlf {
+                        3;
+                    }
+                    else {
+                        2;
+                    });
+                    literal.replace(i.value());
+                    next;
+                }
+            }
+            i.replace(i.value() + 1);
+        }
+        if literal.value() < source.length() {
+            result.replace(
+                result.value() + [
+                    Piece.literal(source.slice(literal.value(), source.length()), literal.value())
+                ]
+            );
+        }
+        result.value();
+    }
+
+    // Generate readable source and its final compact source-map comment.
+    string() is string {
+        let pieces = self.pieces();
+        for pieces -> piece {
+            match piece {
+                case Piece.code(text, offset) {
+                    self.check_identifiers(text, offset);
+                }
+                case Piece.value(text, offset) {
+                    self.check_identifiers(text, offset);
+                }
+                case Piece.literal(_, _) {
+                    next;
+                }
+            };
+        }
+        let emitter = SourceEmitter(source: source, file: file);
+        emitter.line("// Generated by std:template2/generate from " + file + ". Do not edit.");
+        emitter.line("module " + TemplateModule(module_name).string() + ";");
+        emitter.line("import \"template2/html\" take Html, HtmlRendering, HtmlOut;");
+        emitter.line("import \"io/stream\" take WritingText;");
+        emitter.line("import \"strings/buffer\" take TextBuffer;");
+        for templates.keys() -> template2_name {
+            if templates[template2_name] != TemplateModule(module_name).string()
+                && (source.contains("include " + SourceQuoted(text: template2_name).string())
+                || source.contains("layout " + SourceQuoted(text: template2_name).string())) {
+                emitter.line("import " + SourceQuoted(text: templates[template2_name]).string() +
+                    " as " + self.alias(templates[template2_name]) + ";");
+            }
+        }
+        let declaration = Atomic("");
+        let decl_offset = Atomic(0);
+        let layout = Atomic("");
+        let layout_offset = Atomic(0);
+        let layout_seen = Atomic(false);
+        let body_seen = Atomic(false);
+        for pieces -> piece {
+            match piece {
+                case Piece.code(text, offset) {
+                    let code = text.trim();
+                    if code.starts_with("import ") {
+                        if body_seen.value() || declaration.value() != "" {
+                            self.fail(offset, "imports must precede template");
+                        }
+                        emitter.user("", TemplateImport(text: text).string(), "", offset);
+                    }
+                    else {
+                        if code.starts_with("template ") {
+                            self.fail(
+                                offset,
+                                "use % params (parameters); instead of % template Name"
+                            );
+                        }
+                        if code.starts_with("params ") {
+                            if declaration.value() != "" || body_seen.value() {
+                                self.fail(offset, "template must precede body and occur once");
+                            }
+                            declaration.replace(code.slice(7, code.length()).trim());
+                            decl_offset.replace(
+                                offset + text.length() - text.trim_start().length() + 7 +
+                                    code.slice(7, code.length()).length() -
+                                    code.slice(7, code.length()).trim_start().length()
+                            );
+                        }
+                        else {
+                            if code == "layout" || code.starts_with("layout ") {
+                                if code == "layout" {
+                                    self.fail(offset, "layout requires a call");
+                                }
+                                if layout_seen.value()
+                                    || body_seen.value() {
+                                    self.fail(offset, "layout must follow template, before body");
+                                }
+                                layout_seen.replace(true);
+                                layout.replace(
+                                    Trailing(code.slice(7, code.length()).trim()).without(";")
+                                );
+                                layout_offset.replace(
+                                    offset + text.length() - text.trim_start().length() + 7 +
+                                        code.slice(7, code.length()).length() -
+                                        code.slice(7, code.length()).trim_start().length()
+                                );
+                                if layout.value().trim() == "" {
+                                    self.fail(layout_offset.value(), "layout requires a call");
+                                }
+                            }
+                            else {
+                                if code != "" {
+                                    body_seen.replace(true);
+                                }
+                            }
+                        }
+                    }
+                }
+                case Piece.literal(text, _) {
+                    if text.trim() != "" {
+                        body_seen.replace(true);
+                    }
+                }
+                case Piece.value(_, _): body_seen.replace(true);
+            };
+        }
+        let header = if declaration.value() == "" {
+            "()";
+        }
+        else {
+            Trailing(declaration.value()).without(";").trim();
+        };
+        let parts = header.split("(");
+        if parts.size() < 2 || !header.ends_with(")") {
+            self.fail(decl_offset.value(), "expected template name and parameters");
+        }
+        let name = "Rendering";
+        let param_start = header.split("(")[0].length() + 1;
+        let params = header.slice(param_start, header.length() - 1);
+        emitter.line("object " + name + " does HtmlRendering {");
+        // Split top-level parameter groups, preserving nested type arguments.
+        let groups = self.parameter_groups();
+        let names is Cell<@string> = Cell([]);
+        let pending is Cell<@string> = Cell([]);
+        let consumed = Cell(0);
+        for groups -> group {
+            let signature = group;
+            if CodeScanner(text: signature.source()).identifiers().size() == 0 {
+                self.fail(
+                    decl_offset.value() + param_start + consumed.value(),
+                    "expected parameter name"
+                );
+            }
+            let field = signature.name();
+            pending.replace(pending.value() + [field]);
+            names.replace(names.value() + [field]);
+            if signature.type() != "" {
+                emitter.statement(
+                    "    has " + pending.value().join(", ") + " is " + signature.type() + ";",
+                    decl_offset.value() + param_start + consumed.value()
+                );
+                pending.replace([]);
+            }
+            consumed.replace(consumed.value() + group.source().length() + 1);
+        }
+        emitter.user("    " + name + "(", params, ") {", decl_offset.value() + param_start);
+        for names.value() -> field {
+            if field != "" {
+                emitter.line("        self." + field + " = " + field + ";");
+            }
+        }
+        emitter.line("    }");
+        emitter.line("    write(template2_destination is WritingText) is void {");
+        if layout.value() != "" {
+            emitter.line("        let template2_body = TextBuffer();");
+            emitter.line("        let template2_out = HtmlOut(destination: template2_body);");
+        }
+        else {
+            emitter.line(
+                "        let template2_out = HtmlOut(destination: template2_destination);"
+            );
+        }
+        let url_buffered = Cell(false);
+        let state = Atomic(HtmlTemplateState());
+        let contexts is Cell<@string> = Cell([]);
+        let wrappers is Cell<@string> = Cell([]);
+        let wrapper_offsets is Cell<@int> = Cell([]);
+        let wrapper_contexts is Cell<@string> = Cell([]);
+        // Signed source offsets identify each open block: user braces are
+        // nonnegative; wrapper begins are -(offset + 1).
+        let blocks is Cell<@int> = Cell([]);
+        for pieces -> piece {
+            let position = match piece {
+                case Piece.literal(_, o): o;
+                case Piece.code(_, o): o;
+                case Piece.value(_, o): o;
+            };
+            try {
+                match piece {
+                    case Piece.literal(text, offset) {
+                        if text == "<%" && state.value().key().starts_with("text|") {
+                            emitter.statement(
+                                "        " + self.destination(
+                                    wrappers.value().size(),
+                                    layout.value() != ""
+                                ) + ".write(\"<%\");",
+                                offset
+                            );
+                            next;
+                        }
+                        let start = Cell(0);
+                        for (0..text.length()) -> i {
+                            let before = state.value();
+                            let after = before.following(text.slice(i, i + 1));
+                            state.replace(after);
+                            if !before.url()
+                                && after.url()
+                                && !text.slice(i + 1, text.length())
+                                .contains(text.slice(i, i + 1)) {
+                                url_buffered.replace(true);
+                                emitter.statement(
+                                    "        " + self.destination(
+                                        wrappers.value().size(),
+                                        layout.value() != ""
+                                    ) + ".write(" + SourceQuoted(
+                                        text: text.slice(start.value(), i + 1)
+                                    ).string() + ");",
+                                    offset + start.value()
+                                );
+                                emitter.statement(
+                                    "        " + self.output(wrappers.value().size()) +
+                                        ".begin_url();",
+                                    offset + i
+                                );
+                                start.replace(i + 1);
+                            }
+                            if before.url() && !after.url() && url_buffered.value() {
+                                url_buffered.replace(false);
+                                let literal = text.slice(start.value(), i);
+                                if literal != "" {
+                                    emitter.statement(
+                                        "        " + self.output(wrappers.value().size()) +
+                                            ".url_literal(" +
+                                            SourceQuoted(text: UnescapedHtml(literal).string())
+                                            .string() + ", " + SourceQuoted(text: literal)
+                                            .string() +
+                                            ");",
+                                        offset + start.value()
+                                    );
+                                }
+                                emitter.statement(
+                                    "        " + self.output(wrappers.value().size()) +
+                                        ".end_url();",
+                                    offset + i
+                                );
+                                start.replace(i);
+                            }
+                        }
+                        let literal = text.slice(start.value(), text.length());
+                        if state.value().url() && url_buffered.value() && literal != "" {
+                            emitter.statement(
+                                "        " + self.output(wrappers.value().size()) +
+                                    ".url_literal(" +
+                                    SourceQuoted(text: UnescapedHtml(literal).string()).string() +
+                                    ", " + SourceQuoted(text: literal).string() + ");",
+                                offset + start.value()
+                            );
+                        }
+                        else {
+                            if literal != "" {
+                                emitter.statement(
+                                    "        " + self.destination(
+                                        wrappers.value().size(),
+                                        layout.value() != ""
+                                    ) + ".write(" + SourceQuoted(text: literal).string() + ");",
+                                    offset + start.value()
+                                );
+                            }
+                        }
+                    }
+                    case Piece.code(text, offset) {
+                        let code = text.trim();
+                        if code.starts_with("params ")
+                            || code.starts_with("layout ")
+                            || code.starts_with("import ") {
+                            next;
+                        }
+                        if (code.ends_with(" begin") || code == "begin")
+                            && CodeScanner(text: code).positions().contains(code.length() - 1) {
+                            if !state.value().key().starts_with("text|") {
+                                self.fail(offset, "capture requires text context");
+                            }
+                            let binding = code.slice(0, code.length() - 5).trim_end();
+                            if !binding.ends_with("=") {
+                                self.fail(offset, "capture requires an Okkama binding ending in =");
+                            }
+                            let n = wrappers.value().size();
+                            emitter.user(
+                                "",
+                                text.slice(
+                                    0,
+                                    text.length() - text.trim_start().length() + code.length() - 5
+                                ),
+                                " (() is Html {",
+                                offset
+                            );
+                            emitter.line("let template2_slot" + n.string() + " = TextBuffer();");
+                            emitter.line("{");
+                            emitter.line("let template2_slot" + n.string() +
+                                "_out = HtmlOut(destination: template2_slot" + n.string() + ");");
+                            wrappers.replace(wrappers.value() + [binding]);
+                            wrapper_offsets.replace(wrapper_offsets.value() + [offset]);
+                            wrapper_contexts.replace(
+                                wrapper_contexts.value() + [state.value().key()]
+                            );
+                            blocks.replace(blocks.value() + [-offset - 1]);
+                            next;
+                        }
+                        if code == "end" {
+                            if wrappers.value().size() == 0 {
+                                self.fail(offset, "end without begin");
+                            }
+                            let n = wrappers.value().size() - 1;
+                            if state.value().key() != wrapper_contexts.value()[n]
+                                || blocks.value().size() == 0
+                                || blocks.value()[blocks.value().size() - 1] !=
+                                -wrapper_offsets.value()[n] - 1 {
+                                self.fail(offset, "wrapper changes HTML or code context");
+                            }
+                            emitter.line("        }");
+                            let call = wrappers.value()[n];
+                            let o = wrapper_offsets.value()[n];
+                            wrappers.replace(wrappers.value().slice(0, n));
+                            wrapper_offsets.replace(wrapper_offsets.value().slice(0, n));
+                            wrapper_contexts.replace(wrapper_contexts.value().slice(0, n));
+                            blocks.replace(blocks.value().slice(0, blocks.value().size() - 1));
+                            if call.ends_with("=") {
+                                emitter.line(
+                                    "Html.trusted(template2_slot" + n.string() + ".string());"
+                                );
+                                emitter.line("})();");
+                            }
+                            else {
+                                if call.starts_with("include ") || call.starts_with("\"") {
+                                    self.emit_call(
+                                        emitter,
+                                        "        " + self.output(
+                                            wrappers.value().size()
+                                        ) + ".text(",
+                                        call,
+                                        o,
+                                        true,
+                                        self.content_separator(self.resolve(call, o, true)) +
+                                            "content: Html.trusted(template2_slot" + n.string() + ".string())));",
+                                        true
+                                    );
+                                }
+                                else {
+                                    emitter.user(
+                                        "        " + self.output(
+                                            wrappers.value().size()
+                                        ) + ".text(",
+                                        call.slice(0, call.length() - 1),
+                                        self.content_separator(call) +
+                                            "content: Html.trusted(template2_slot" + n.string() +
+                                            ".string())));",
+                                        o
+                                    );
+                                }
+                                emitter.line("        }");
+                            }
+                        }
+                        else {
+                            if code.starts_with("case ")
+                                && contexts.value().size() > 0
+                                && state.value().key() !=
+                                contexts.value()[contexts.value().size() - 1] {
+                                self.fail(offset, "match branch changes HTML context");
+                            }
+                            for CodeScanner(text: text).positions() -> i {
+                                let brace = text.slice(i, i + 1);
+                                next if brace != "{" && brace != "}";
+                                if brace == "}" {
+                                    if blocks.value().size() == 0
+                                        || blocks.value()[blocks.value().size() - 1] < 0 {
+                                        self.fail(
+                                            offset + i,
+                                            "user brace cannot close wrapper or unmatched block"
+                                        );
+                                    }
+                                    blocks.replace(
+                                        blocks.value().slice(0, blocks.value().size() - 1)
+                                    );
+                                    if contexts.value().size() == 0 {
+                                        self.fail(offset, "unmatched code brace");
+                                    }
+                                    if state.value().key() !=
+                                        contexts.value()[contexts.value().size() - 1] {
+                                        self.fail(offset, "control flow changes HTML context");
+                                    }
+                                    contexts.replace(
+                                        contexts.value().slice(0, contexts.value().size() - 1)
+                                    );
+                                }
+                                else {
+                                    blocks.replace(blocks.value() + [offset + i]);
+                                    contexts.replace(contexts.value() + [state.value().key()]);
+                                }
+                            }
+                            emitter.user("        ", text, "", offset);
+                        }
+                    }
+                    case Piece.value(text, offset) {
+                        let raw = text.starts_with("=");
+                        let expression = if raw {
+                            text.slice(1, text.length());
+                        }
+                        else {
+                            text;
+                        };
+                        let expression_offset = offset + if raw {
+                            1;
+                        }
+                        else {
+                            0;
+                        };
+                        let value = expression.trim();
+                        let o = expression_offset + expression.length() -
+                            expression.trim_start().length();
+                        let quotes = state.value().quotes();
+                        if raw && (quotes || !state.value().key().starts_with("text|")) {
+                            self.fail(offset, "raw output requires text context");
+                        }
+                        if value.ends_with(" begin")
+                            && CodeScanner(text: value).positions().contains(value.length() - 1) {
+                            if quotes || !state.value().key().starts_with("text|") {
+                                self.fail(offset, "wrapper requires text context");
+                            }
+                            let call = self.resolve(
+                                value.slice(0, value.length() - 6).trim(),
+                                o,
+                                true
+                            );
+                            if !call.ends_with(")") {
+                                self.fail(offset, "wrapper requires a call");
+                            }
+                            let n = wrappers.value().size();
+                            emitter.line("        {");
+                            emitter.line(
+                                "        let template2_slot" + n.string() + " = TextBuffer();"
+                            );
+                            emitter.line("        {");
+                            emitter.line("        let template2_slot" + n.string() +
+                                "_out = HtmlOut(destination: template2_slot" + n.string() + ");");
+                            wrappers.replace(
+                                wrappers.value() + [value.slice(0, value.length() - 6).trim()]
+                            );
+                            wrapper_offsets.replace(wrapper_offsets.value() + [o]);
+                            wrapper_contexts.replace(
+                                wrapper_contexts.value() + [state.value().key()]
+                            );
+                            blocks.replace(blocks.value() + [-o - 1]);
+                        }
+                        else {
+                            let place = if raw {
+                                "raw";
+                            }
+                            else {
+                                if state.value().url() {
+                                    "url";
+                                }
+                                else {
+                                    if quotes {
+                                        "attribute";
+                                    }
+                                    else {
+                                        if state.value().key().starts_with("text|") {
+                                            "text";
+                                        }
+                                        else {
+                                            "rcdata";
+                                        }
+                                    }
+                                };
+                            };
+                            if value.starts_with("include ") {
+                                self.emit_call(
+                                    emitter,
+                                    "        " + self.output(wrappers.value().size()) +
+                                        "." + place + "(",
+                                    value,
+                                    o,
+                                    false,
+                                    ");"
+                                );
+                            }
+                            else {
+                                emitter.user(
+                                    "        " + self.output(wrappers.value().size()) + "." +
+                                        place + "(",
+                                    expression,
+                                    ");",
+                                    expression_offset
+                                );
+                            }
+                        }
+                    }
+                };
+            }
+            catch HtmlContextError.html(reason) {
+                self.fail(position, reason);
+            }
+        }
+        if wrappers.value().size() > 0 {
+            self.fail(source.length(), "unclosed wrapper begin");
+        }
+        if contexts.value().size() > 0 {
+            self.fail(source.length(), "unclosed code block");
+        }
+        try {
+            state.value().finish();
+        }
+        catch HtmlContextError.html(reason) {
+            self.fail(source.length(), reason);
+        }
+        if layout.value() != "" {
+            let call = self.resolve(layout.value(), layout_offset.value(), true);
+            if !call.ends_with(")") {
+                self.fail(layout_offset.value(), "layout requires a call");
+            }
+            self.emit_call(
+                emitter,
+                "        ",
+                layout.value(),
+                layout_offset.value(),
+                true,
+                self.content_separator(call) +
+                    "content: Html.trusted(template2_body.string())).write(template2_destination);",
+                true
+            );
+        }
+        emitter.line("    }");
+        emitter.line("    html() is Html {");
+        emitter.line("        let template2_buffer = TextBuffer();");
+        emitter.line("        self.write(template2_buffer);");
+        emitter.line("        Html.trusted(template2_buffer.string());");
+        emitter.line("    }");
+        emitter.line("}");
+        // Defaults run in this source module, where imports and lexical scopes
+        // belong. The registry calls these only for omitted arguments.
+        let defaults_started = Cell(false);
+        let default_offset = Cell(0);
+        for (0..groups.size()) -> i {
+            let group = groups[i];
+            let signature = group;
+            if signature.default_start() >= 0 {
+                if !defaults_started.value() {
+                    emitter.line("object Template2_defaults { Template2_defaults();");
+                    defaults_started.replace(true);
+                }
+                emitter.user(
+                    "    template2_default_" + i.string() + "() is " + signature.type() + " { ",
+                    group.source().slice(signature.default_start() + 1, group.source().length()),
+                    "; }",
+                    decl_offset.value() + param_start + default_offset.value() +
+                        signature.default_start() + 1
+                );
+            }
+            default_offset.replace(default_offset.value() + group.source().length() + 1);
+        }
+        if defaults_started.value() {
+            emitter.line("}");
+        }
+        emitter.string();
+    }
+
+    hidden emit_call(
+        emitter is SourceEmitter,
+        prefix,
+        value is string,
+        offset is int,
+        content is bool,
+        suffix is string,
+        layout is bool = false
+    ) is void {
+        let call = self.resolve(value, offset, content);
+        let open = call.split("(")[0].length() + 1;
+        let args = call.slice(open, call.length() - 1);
+        if args == "" {
+            emitter.line(prefix + call.slice(0, call.length() - if layout {
+                1;
+            }
+            else {
+                0;
+            }) + suffix);
+        }
+        else {
+            // resolve preserves the argument suffix byte for byte.
+            let start = value.trim_end().length() - args.length();
+            emitter.user(
+                prefix + call.slice(0, open),
+                args,
+                if layout {
+                    suffix;
+                }
+                else {
+                    ")" + suffix;
+                },
+                offset + start
+            );
+        }
+    }
+
+    hidden alias(path is string) is string {
+        "template2_" + path.characters().map() -> c {
+            c.code().string();
+        }.join("_");
+    }
+
+    hidden resolve(value is string, offset is int, content is bool) is string {
+        if !value.starts_with("include ") && !value.starts_with("\"") {
+            return value;
+        }
+        let call = if value.starts_with("include ") {
+            value.slice(8, value.length()).trim();
+        }
+        else {
+            value;
+        };
+        if !call.starts_with("\"") {
+            self.fail(offset, "expected a literal template name");
+        }
+        let parts = call.slice(1, call.length()).split("\"");
+        let name = parts[0];
+        if !templates.has(name) {
+            self.fail(offset, "unknown template " + name);
+        }
+        let tail = call.slice(name.length() + 2, call.length()).trim();
+        if tail != "" && !tail.starts_with(",") {
+            self.fail(offset, "expected comma after template name");
+        }
+        let args = if tail == "" {
+            "";
+        }
+        else {
+            tail.slice(1, tail.length()).trim();
+        };
+        if parameter_lists.has(name) {
+            let expected is Cell<@string> = Cell([]);
+            let required is Cell<@string> = Cell([]);
+            for CodeScanner(text: parameter_lists[name]).groups() -> group {
+                let field = TemplateParameter(text: group).name();
+                expected.replace(expected.value() + [field]);
+                if TemplateParameter(text: group).default_start() < 0 {
+                    required.replace(required.value() + [field]);
+                }
+            }
+            let given is Cell<@string> = Cell(if content {
+                ["content"];
+            }
+            else {
+                [];
+            });
+            for CodeScanner(text: args).groups(parameters: false) -> argument {
+                let trimmed = argument.trim();
+                let field = if trimmed.starts_with(":") {
+                    trimmed.slice(1, trimmed.length()).trim();
+                }
+                else {
+                    trimmed.split(":")[0].trim();
+                };
+                if given.value().contains(field) || !expected.value().contains(field) {
+                    self.fail(offset, "invalid parameter " + field + " for template " + name);
+                }
+                given.replace(given.value() + [field]);
+            }
+            for required.value() -> field {
+                if !given.value().contains(field) {
+                    self.fail(offset, "missing parameter " + field + " for template " + name);
+                }
+            }
+        }
+        self.alias(templates[name]) + ".Rendering(" + args + ")";
+    }
+
+    parameter_groups() is @TemplateParameter {
+        CodeScanner(text: self.parameters()).groups().map() -> group {
+            TemplateParameter(text: group);
+        };
+    }
+
+    parameters() is string {
+        for self.pieces() -> piece {
+            match piece {
+                case Piece.code(text, _) {
+                    let code = Trailing(text.trim()).without(";");
+                    if code.starts_with("params ") {
+                        let header = code.slice(7, code.length()).trim();
+                        return header.slice(1, header.length() - 1);
+                    }
+                }
+                else {}
+            };
+        }
+        "";
+    }
+
+    imports() is @TemplateImport {
+        let result is Cell<@TemplateImport> = Cell([]);
+        for self.pieces() -> piece {
+            match piece {
+                case Piece.code(text, _) {
+                    if text.trim().starts_with("import ") {
+                        result.replace(result.value() + [TemplateImport(text: text)]);
+                    }
+                }
+                else {}
+            };
+        }
+        result.value();
+    }
+
+    hidden output(depth is int) is string {
+        if depth == 0 {
+            "template2_out";
+        }
+        else {
+            "template2_slot" + (depth - 1).string() + "_out";
+        }
+    }
+
+    hidden destination(depth is int, layout is bool) is string {
+        if depth > 0 {
+            "template2_slot" + (depth - 1).string();
+        }
+        else {
+            if layout {
+                "template2_body";
+            }
+            else {
+                "template2_destination";
+            }
+        }
+    }
+
+    hidden content_separator(call is string) is string {
+        let start = call.split("(")[0].length() + 1;
+        let args = call.slice(start, call.length() - 1);
+        let last_token = Cell("");
+        for CodeScanner(text: args).positions() -> i {
+            let c = args.slice(i, i + 1);
+            if c.trim() != "" {
+                last_token.replace(c);
+            }
+        }
+        let groups = CodeScanner(text: args).groups(parameters: false);
+        if last_token.value() == ","
+            || groups.size() == 0
+            || CodeScanner(text: groups[groups.size() - 1]).empty()
+            || groups[groups.size() - 1].trim() == "" {
+            "";
+        }
+        else {
+            ", ";
+        }
+    }
+}
+
+hidden object SourceEmitter {
+    has source, file is string;
+    has buffer is TextBuffer;
+    has maps is TextBuffer;
+    has row, depth is Atomic<int>;
+
+    SourceEmitter(source is string, file is string) {
+        self.source = source;
+        self.file = file;
+        buffer = TextBuffer();
+        maps = TextBuffer();
+        row = Atomic(1);
+        depth = Atomic(0);
+    }
+
+    // Re-indent only lexical code: whitespace within raw strings is data.
+    hidden emit(text is string, map_start is int, map_end is int, offset is int) is void {
+        let visible = CodeScanner(text: text).positions();
+        let consumed = Cell(0);
+        for text.split("\n") -> part {
+            let cut = Cell(0);
+            loop {
+                last if cut.value() >= part.length()
+                    || ![" ", "\t"].contains(part.slice(cut.value(), cut.value() + 1))
+                    || !visible.contains(consumed.value() + cut.value());
+                cut.replace(cut.value() + 1);
+            }
+            let code_line = consumed.value() == 0
+                || cut.value() == part.length()
+                || visible.contains(consumed.value() + cut.value());
+            let closes = Cell(0);
+            let leading = Cell(true);
+            let delta = Cell(0);
+            for visible -> i {
+                next if i < consumed.value() || i >= consumed.value() + part.length();
+                let c = text.slice(i, i + 1);
+                if c == "}" {
+                    delta.replace(delta.value() - 1);
+                    if leading.value() {
+                        closes.replace(closes.value() + 1);
+                    }
+                }
+                else {
+                    if c.trim() != "" {
+                        leading.replace(false);
+                    }
+                    if c == "{" {
+                        delta.replace(delta.value() + 1);
+                    }
+                }
+            }
+            let padding = TextBuffer();
+            if code_line {
+                for (0..depth.value() - closes.value()) -> level {
+                    padding.write("    ");
+                }
+            }
+            let first = if map_start > consumed.value() + cut.value() {
+                map_start;
+            }
+            else {
+                consumed.value() + cut.value();
+            };
+            let span_end = if map_end < consumed.value() + part.length() {
+                map_end;
+            }
+            else {
+                consumed.value() + part.length();
+            };
+            if first < span_end {
+                let before = source.slice(0, offset + first - map_start).split("\n");
+                maps.write(
+                    " ",
+                    row.value().string(),
+                    ":",
+                    (padding.string().length() + first - consumed.value() - cut.value() + 1)
+                        .string(),
+                    ":",
+                    (span_end - first).string(),
+                    ":",
+                    before.size().string(),
+                    ":",
+                    (before[before.size() - 1].length() + 1).string()
+                );
+            }
+            buffer.writeln(padding.string() + part.slice(cut.value(), part.length()));
+            row.replace(row.value() + 1);
+            depth.replace(depth.value() + delta.value());
+            consumed.replace(consumed.value() + part.length() + 1);
+        }
+    }
+
+    line(text is string) is void {
+        self.emit(text, 0, 0, 0);
+    }
+
+    statement(text is string, offset is int) is void {
+        self.line(text + " // " + file + ":" + source.slice(0, offset).split("\n").size().string());
+    }
+
+    user(prefix is string, text is string, suffix is string, offset is int) is void {
+        self.emit(
+            prefix + text + suffix + " // " + file + ":" +
+                source.slice(0, offset).split("\n").size().string(),
+            prefix.length(),
+            prefix.length() + text.length(),
+            offset
+        );
+    }
+
+    string() is string {
+        buffer.string() + "// okkama-source-map v1 " + SourceQuoted(text: file).string() +
+            maps.string() + "\n";
+    }
+}
+
+hidden object SourceQuoted {
+    has text is string;
+
+    SourceQuoted(:text);
+
+    string() is string {
+        "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace(
+            "\r",
+            "\\r"
+        ).replace("\t", "\\t") + "\"";
+    }
+}
+
+// One lexical scanner for delimiters, block tracking and signature splitting.
+// Positions are scalar offsets outside strings, characters, comments and regexes.
+hidden object CodeScanner {
+    has text is string;
+
+    CodeScanner(:text);
+
+    at(i is int, token is string) is bool {
+        i + token.length() <= text.length()
+            && text.slice(i, i + token.length()) == token;
+    }
+
+    identifier(i is int) is bool {
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(
+            text.slice(i, i + 1)
+        );
+    }
+
+    skip(start is int) is int {
+        let raw = self.at(start, "```");
+        let block = self.at(start, "/*");
+        let line = self.at(start, "//");
+        let quote = text.slice(start, start + 1);
+        if !raw && !block && !line && quote != "\"" && quote != "'" {
+            return CodeRegex(text: text).end(start);
+        }
+        let i = Cell(start + if raw {
+            3;
+        }
+        else {
+            if block || line {
+                2;
+            }
+            else {
+                1;
+            }
+        });
+        loop {
+            last if i.value() >= text.length();
+            if raw && self.at(i.value(), "```") {
+                return i.value() + 3;
+            }
+            if block && self.at(i.value(), "*/") {
+                return i.value() + 2;
+            }
+            if line && self.at(i.value(), "\n") {
+                return i.value();
+            }
+            if !raw && !block && !line {
+                if self.at(i.value(), "\\") {
+                    i.replace(i.value() + 2);
+                    next;
+                }
+                if self.at(i.value(), quote) {
+                    return i.value() + 1;
+                }
+            }
+            i.replace(i.value() + 1);
+        }
+        text.length();
+    }
+
+    // Comments are trivia; a string literal is still an argument.
+    empty() is bool {
+        let i = Cell(0);
+        loop {
+            last if i.value() >= text.length();
+            if self.at(i.value(), "//") || self.at(i.value(), "/*") {
+                i.replace(self.skip(i.value()));
+            }
+            else {
+                if text.slice(i.value(), i.value() + 1).trim() != "" {
+                    return false;
+                }
+                i.replace(i.value() + 1);
+            }
+        }
+        true;
+    }
+
+    positions() is @int {
+        let result is Cell<@int> = Cell([]);
+        let i = Cell(0);
+        loop {
+            last if i.value() >= text.length();
+            let end = self.skip(i.value());
+            if end > i.value() {
+                i.replace(end);
+            }
+            else {
+                result.replace(result.value() + [i.value()]);
+                i.replace(i.value() + 1);
+            }
+        }
+        result.value();
+    }
+
+    identifiers() is @string {
+        let result is Cell<@string> = Cell([]);
+        let i = Cell(0);
+        loop {
+            last if i.value() >= text.length();
+            let skipped = self.skip(i.value());
+            if skipped > i.value() {
+                i.replace(skipped);
+                next;
+            }
+            if self.identifier(i.value()) {
+                let start = i.value();
+                loop {
+                    last if i.value() == text.length() || !self.identifier(i.value());
+                    i.replace(i.value() + 1);
+                }
+                result.replace(result.value() + [text.slice(start, i.value())]);
+            }
+            else {
+                i.replace(i.value() + 1);
+            }
+        }
+        result.value();
+    }
+
+    groups(parameters is bool = true) is @string {
+        if self.empty() {
+            return [];
+        }
+        let result is Cell<@string> = Cell([]);
+        let start = Cell(0);
+        let brackets is Cell<@string> = Cell([]);
+        let type_position = Cell(false);
+        let default_expression = Cell(false);
+        for self.positions() -> i {
+            let c = text.slice(i, i + 1);
+            if brackets.value().size() == 0 {
+                if parameters
+                    && !default_expression.value()
+                    && self.at(i, "is")
+                    && (i == 0 || !self.identifier(i - 1))
+                    && (i + 2 == text.length() || !self.identifier(i + 2)) {
+                    type_position.replace(true);
+                }
+                if c == "=" {
+                    default_expression.replace(true);
+                    type_position.replace(false);
+                }
+                if c == "," {
+                    result.replace(result.value() + [text.slice(start.value(), i)]);
+                    start.replace(i + 1);
+                    default_expression.replace(false);
+                    type_position.replace(false);
+                }
+            }
+            if ["(", "[", "{"].contains(c) || (c == "<" && type_position.value()) {
+                brackets.replace(brackets.value() + [c]);
+            }
+            if [")", "]", "}"].contains(c) || (c == ">" && type_position.value()) {
+                if brackets.value().size() > 0 {
+                    brackets.replace(brackets.value().slice(0, brackets.value().size() - 1));
+                }
+            }
+        }
+        if CodeScanner(text: text.slice(start.value(), text.length())).empty() {
+            result.value();
+        }
+        else {
+            result.value() + [text.slice(start.value(), text.length())];
+        }
+    }
+}
+
+// A signature's type is resolved through a private namespace per source import.
+// Defaults stay in the generated source module instead of being reinterpreted
+// in the registry (in particular, their lambdas retain their own bindings).
+object TemplateParameter {
+    has text is string;
+    has positions, references, reference_ends is @int;
+
+    TemplateParameter(text is string) {
+        self.text = text;
+        let scanner = CodeScanner(text: text);
+        let visible = scanner.positions();
+        positions = visible;
+        let starts is Cell<@int> = Cell([]);
+        let ends is Cell<@int> = Cell([]);
+        let type_start = Cell(-1);
+        for visible -> position {
+            if scanner.at(position, "is")
+                && (position == 0 || !scanner.identifier(position - 1))
+                && (position + 2 == text.length() || !scanner.identifier(position + 2)) {
+                type_start.replace(position + 2);
+                last;
+            }
+        }
+        let i = Cell(type_start.value());
+        let member = Cell(false);
+        if i.value() >= 0 {
+            loop {
+                last if i.value() >= text.length() || scanner.at(i.value(), "=");
+                let skipped = scanner.skip(i.value());
+                if skipped > i.value() {
+                    i.replace(skipped);
+                    next;
+                }
+                if scanner.identifier(i.value()) {
+                    let start = i.value();
+                    loop {
+                        last if i.value() == text.length() || !scanner.identifier(i.value());
+                        i.replace(i.value() + 1);
+                    }
+                    if !member.value() {
+                        starts.replace(starts.value() + [start]);
+                        ends.replace(ends.value() + [i.value()]);
+                    }
+                    member.replace(false);
+                }
+                else {
+                    let c = text.slice(i.value(), i.value() + 1);
+                    if c.trim() != "" {
+                        member.replace(c == "."
+                            || (c == ":"
+                            && (scanner.at(i.value(), "::")
+                            || (i.value() > 0 && scanner.at(i.value() - 1, "::")))));
+                    }
+                    i.replace(i.value() + 1);
+                }
+            }
+        }
+        references = starts.value();
+        reference_ends = ends.value();
+    }
+
+    default_start() is int {
+        for positions -> i {
+            if text.slice(i, i + 1) == "=" {
+                return i;
+            }
+        }
+        -1;
+    }
+
+    source() is string {
+        text;
+    }
+
+    name() is string {
+        CodeScanner(text: text).identifiers()[0];
+    }
+
+    type_start() is int {
+        let scanner = CodeScanner(text: text);
+        for positions -> i {
+            if scanner.at(i, "is")
+                && (i == 0 || !scanner.identifier(i - 1))
+                && (i + 2 == text.length() || !scanner.identifier(i + 2)) {
+                return i + 2;
+            }
+        }
+        -1;
+    }
+
+    type() is string {
+        let start = self.type_start();
+        let end = self.default_start();
+        if start < 0 {
+            return "";
+        }
+        text.slice(start, if end < 0 {
+            text.length();
+        }
+        else {
+            end;
+        }).trim();
+    }
+
+    registry(names is %string:string, source is string, index is int) is string {
+        let end = self.default_start();
+        let declaration = if end < 0 {
+            text;
+        }
+        else {
+            text.slice(0, end);
+        };
+        let out = TextBuffer();
+        let consumed = Cell(0);
+        for (0..references.size()) -> i {
+            let start = references[i];
+            let end = reference_ends[i];
+            let token = text.slice(start, end);
+            out.write(text.slice(consumed.value(), start));
+            out.write(if names.has(token) {
+                names[token];
+            }
+            else {
+                token;
+            });
+            consumed.replace(end);
+        }
+        out.write(declaration.slice(consumed.value(), declaration.length()));
+        out.string().trim() + if end < 0 {
+            "";
+        }
+        else {
+            " = " + source + ".Template2_defaults().template2_default_" + index.string() + "()";
+        };
+    }
+}
+
+object TemplateImport {
+    has text, import_path is string;
+    has import_tokens is @string;
+
+    TemplateImport(text is string) {
+        self.text = text;
+        let scanner = CodeScanner(text: text);
+        let i = Cell(0);
+        loop {
+            last if i.value() >= text.length() || scanner.at(i.value(), "\"");
+            let end = scanner.skip(i.value());
+            i.replace(if end > i.value() {
+                end;
+            }
+            else {
+                i.value() + 1;
+            });
+        }
+        let start = i.value();
+        let end = scanner.skip(start);
+        import_path = text.slice(start, end);
+        import_tokens = CodeScanner(text: text.slice(end, text.length())).identifiers();
+    }
+
+    path() is string {
+        import_path;
+    }
+
+    tokens() is @string {
+        import_tokens;
+    }
+
+    string() is string {
+        text;
+    }
+}
+
+hidden object TemplateRegistry {
+    has templates is @GeneratedTemplate;
+    has names, modules is @string;
+
+    TemplateRegistry(:templates, :names, :modules);
+
+    string() is string {
+        let out = TextBuffer();
+        out.writeln("// Generated by std:template2/generate from template2. Do not edit.");
+        out.writeln("module template2;");
+        out.writeln("import \"template2/html\" take Html, HtmlRendering;");
+        let order = SortedBy(
+            origin: (0..names.size()).map() -> i {
+                i;
+            },
+            key: (i is int) is string {
+                names[i];
+            }
+        );
+        let aliases is Cell<@%string:string> = Cell([]);
+        for (0..templates.size()) -> j {
+            let i = order.item(j);
+            let names is Cell<%string:string> = Cell([:]);
+            let imports = templates[i].imports();
+            for (0..imports.size()) -> k {
+                let declaration = imports[k];
+                let path = declaration.path();
+                let tokens = declaration.tokens();
+                let alias = "template2_import_" + j.string() + "_" + k.string();
+                let take_start = Cell(tokens.size());
+                for (0..tokens.size()) -> n {
+                    if tokens[n] == "take" {
+                        take_start.replace(n + 1);
+                    }
+                }
+                let takes = tokens.slice(take_start.value(), tokens.size()).join(", ");
+                if tokens.size() > 1 && tokens[0] == "as" {
+                    let old = tokens[1];
+                    names.replace(names.value() + [old: alias]);
+                }
+                else {
+                    if takes != "" {
+                        for takes.split(",") -> name {
+                            names.replace(names.value() + [name.trim(): alias + "." + name.trim()]);
+                        }
+                    }
+                    else {
+                        let plain = path.slice(1, path.length() - 1);
+                        let components = plain.split("/");
+                        let old = Trailing(components[components.size() - if plain.ends_with("/*") {
+                            2;
+                        }
+                        else {
+                            1;
+                        }]).without(".ok");
+                        names.replace(names.value() + [old: alias]);
+                    }
+                }
+                out.writeln("import " + path + " as " + alias +
+                    if takes == "" {
+                    "";
+                }
+                else {
+                    " take " + takes;
+                } + ";");
+            }
+            aliases.replace(aliases.value() + [names.value()]);
+        }
+        for (0..modules.size()) -> j {
+            let i = order.item(j);
+            out.writeln(
+                "import ",
+                SourceQuoted(text: modules[i]).string(),
+                " as template2_",
+                j.string(),
+                ";"
+            );
+        }
+        out.writeln("object Template2 {\n    Template2();");
+        for (0..templates.size()) -> j {
+            let i = order.item(j);
+            let parameters = templates[i].parameters();
+            let fields = templates[i].parameter_groups().map() -> group {
+                ":" + group.name();
+            }.join(", ");
+            let registry_parameters is Cell<@string> = Cell([]);
+            let groups = templates[i].parameter_groups();
+            for (0..groups.size()) -> k {
+                registry_parameters.replace(registry_parameters.value() + [
+                    groups[k].registry(
+                        names: aliases.value()[j],
+                        source: "template2_" + j.string(),
+                        index: k
+                    )
+                ]);
+            }
+            out.writeln(
+                "    render(=> ",
+                SourceQuoted(text: names[i]).string(),
+                if parameters.trim() == "" {
+                    "";
+                }
+                else {
+                    ", " + registry_parameters.value().join(", ");
+                },
+                ") is HtmlRendering {"
+            );
+            out.writeln("        template2_", j.string(), ".Rendering(", fields, ");");
+            out.writeln("    }");
+        }
+        out.writeln("}");
+        out.string();
+    }
+}
+
+main() is int {
+    let args = ProcessArguments().strings();
+    if args.size() < 3 || args.size() % 2 != 1 {
+        Stderr().writeln("usage: generate ROOT IN OUT …");
+        return 2;
+    }
+    let root = args[0];
+    let inputs = (0..int((args.size() - 1) / 2)).map() -> pair {
+        args[1 + pair * 2];
+    };
+    let directories = inputs.map() -> input {
+        input.split("/").slice(0, input.split("/").size() - 1);
+    };
+    let common = Cell(directories[0]);
+    for directories -> directory {
+        loop {
+            last if common.value().size() == 0
+                || (directory.size() >= common.value().size()
+                && directory.slice(0, common.value().size()) == common.value());
+            common.replace(common.value().slice(0, common.value().size() - 1));
+        }
+    }
+    let prefix = if Environment().membership("OKKAMA_TEMPLATE2_ROOT") {
+        let configured = Environment().text("OKKAMA_TEMPLATE2_ROOT");
+        if configured == "" {
+            0;
+        }
+        else {
+            configured.length() + 1;
+        };
+    }
+    else if common.value().size() == 0 {
+        0;
+    }
+    else {
+        common.value().join("/").length() + 1;
+    };
+    let names = inputs.map() -> input {
+        input.slice(prefix, input.length() - 4);
+    };
+    let modules = inputs.map() -> input {
+        TemplateModule(input.slice(0, input.length() - 4)).string();
+    };
+    let lookup is Cell<%string:string> = Cell([:]);
+    for (0..inputs.size()) -> i {
+        lookup.replace(lookup.value() + [names[i]: modules[i]]);
+    }
+    let parameter_lists is Cell<%string:string> = Cell([:]);
+    for (0..inputs.size()) -> i {
+        let source = File(path: Path(root, inputs[i])).text().content();
+        parameter_lists.replace(
+            parameter_lists.value() + [
+                names[i]: GeneratedTemplate(
+                    source: source,
+                    file: inputs[i],
+                    module_name: inputs[i].slice(0, inputs[i].length() - 4)
+                ).parameters()
+            ]
+        );
+    }
+    let templates is Cell<@GeneratedTemplate> = Cell([]);
+    for (0..inputs.size()) -> i {
+        let input = inputs[i];
+        try {
+            let source = File(path: Path(root, input)).text().content();
+            let template = GeneratedTemplate(
+                source: source,
+                file: input,
+                module_name: inputs[i].slice(0, inputs[i].length() - 4),
+                templates: lookup.value(),
+                parameter_lists: parameter_lists.value()
+            );
+            templates.replace(templates.value() + [template]);
+            File(path: Path(root, args[2 + i * 2])).text().replace(template.string());
+        }
+        catch GenerationError.at(line, column, message) {
+            Stderr().writeln(input, ":", line.string(), ":", column.string(), ": ", message);
+            return 1;
+        }
+    }
+    try {
+        File(path: Path(root, "target/generated/template2.ok")).text().replace(
+            TemplateRegistry(templates: templates.value(), :names, :modules).string()
+        );
+    }
+    catch GenerationError.at(line, column, message) {
+        Stderr().writeln(inputs[0], ":", line.string(), ":", column.string(), ": ", message);
+        return 1;
+    }
+    0;
+}
+
+test "GeneratedTemplate emits typed expressions and a source map" {
+    let generated = GeneratedTemplate(
+        source: "% params (name is string);\n<p><%= name %></p>",
+        file: "page.tok",
+        module_name: "page"
+    ).string();
+    test.ok(generated.contains("out.text( name );"));
+    test.ok(generated.contains("// okkama-source-map v1 \"page.tok\""));
+    test.ok(generated.contains("// page.tok:2"));
+}
+
+test "one scanner splits types and expressions without treating comparisons as generics" {
+    for [
+        "a is Map<string, @Cell<int>>, b is string",
+        "a is bool = 1 < 2, b is bool = 2 > 1",
+        "a is bool = x is int && 1 < 2, b is string",
+        "a is string = ```a,b```, b is string /* , */",
+        "a is int = f([1, 2], { x, y; }), b is string",
+        "a is string = \"a,\\\"b\", b is char = ','"
+    ] -> params {
+        test.is(CodeScanner(text: params).groups().size(), 2);
+    }
+    test.is(CodeScanner(text: "1 < 2, 2 > 1").groups(parameters: false).size(), 2);
+}
+
+test "GenerationError refuses unsafe contexts and changing control flow" {
+    for [
+        "<script><%= x %></script>",
+        "<p onclick='<%= x %>'></p>",
+        "<p a=<%= x %>></p>",
+        "% if true {\n<b>\n% }\n</b>",
+        "<%= Panel() begin %><b><% end %>",
+        "<%= Panel() begin %>"
+    ] -> body {
+        test.throws(GenerationError) {
+            GeneratedTemplate(
+                source: "% params ();\n" + body,
+                file: "page.tok",
+                module_name: "page"
+            ).string();
+        };
+    }
+}
+
+hidden object Trailing {
+    has text is string;
+
+    Trailing(text is string) {
+        self.text = text;
+    }
+
+    without(suffix is string) is string {
+        if text.ends_with(suffix) {
+            text.slice(0, text.length() - suffix.length());
+        }
+        else {
+            text;
+        }
+    }
+}
+
+test "comments, delimiters, nesting and positioned diagnostics" {
+    let source = "%# ignored\n% params ();\n<%# comment %><p><%= Panel() begin %><%= Inner() begin %>text<% end %><% end %></p><%%";
+    test.ok(
+        GeneratedTemplate(source: source, file: "p.tok", module_name: "p").string().contains(
+            ".write(\"<%\");"
+        )
+    );
+    let safe = GeneratedTemplate(
+        source: "% params ();\n<% let s = \"%>\"; %><p><%= Panel() begin %><%= Inner() begin %>text<% end %><% end %></p>",
+        file: "p.tok",
+        module_name: "p"
+    ).string();
+    test.ok(safe.contains("template2_slot1"));
+    test.ok(safe.contains("let s = \"%>\";"));
+    test.is(
+        try {
+            GeneratedTemplate(
+                source: "% params ();\n<script><%= x %></script>",
+                file: "p.tok",
+                module_name: "p"
+            ).string();
+            "none";
+        }
+        catch GenerationError.at(line, column, _) {
+            line.string() + ":" + column.string();
+        },
+        "2:12"
+    );
+}
+
+// Regex delimiters belong to Okkama code, including their braces and %> text.
+hidden object CodeRegex {
+    has text is string;
+
+    CodeRegex(:text);
+
+    end(start is int) is int {
+        let tail = text.slice(start, if start + 3 < text.length() {
+            start + 3;
+        }
+        else {
+            text.length();
+        });
+        let command = if tail.starts_with("qr/") || tail.starts_with("qr{") {
+            "qr";
+        }
+        else {
+            if tail.starts_with("m/") || tail.starts_with("m{") {
+                "m";
+            }
+            else {
+                if tail.starts_with("s/") || tail.starts_with("s{") {
+                    "s";
+                }
+                else {
+                    return start;
+                }
+            }
+        };
+        if start > 0
+            && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(
+                text.slice(start - 1, start)
+            ) {
+            return start;
+        }
+        if command != "qr" {
+            let prefix = text.slice(0, start).trim_end();
+            if !prefix.ends_with("=~") && !prefix.ends_with("!~") && !prefix.ends_with("case") {
+                return start;
+            }
+        }
+        let open = text.slice(start + command.length(), start + command.length() + 1);
+        let close = if open == "{" {
+            "}";
+        }
+        else {
+            "/";
+        };
+        let cursor = Cell(start + command.length() + 1);
+        for (0..if command == "s" {
+            2;
+        }
+        else {
+            1;
+        }) -> part {
+            let depth = Cell(1);
+            let escaped = Cell(false);
+            let character_class = Cell(false);
+            loop {
+                last if cursor.value() >= text.length() || depth.value() == 0;
+                let c = text.slice(cursor.value(), cursor.value() + 1);
+                cursor.replace(cursor.value() + 1);
+                if escaped.value() {
+                    escaped.replace(false);
+                    next;
+                }
+                if c == "\\" {
+                    escaped.replace(true);
+                    next;
+                }
+                if part == 0 && c == "[" {
+                    character_class.replace(true);
+                }
+                if part == 0 && c == "]" {
+                    character_class.replace(false);
+                    next;
+                }
+                if character_class.value() {
+                    next;
+                }
+                if open == "{" && c == "{" {
+                    depth.replace(depth.value() + 1);
+                }
+                if c == close {
+                    depth.replace(depth.value() - 1);
+                }
+            }
+            if part == 0
+                && command == "s"
+                && open == "{"
+                && cursor.value() < text.length()
+                && text.slice(cursor.value(), cursor.value() + 1) == "{" {
+                cursor.replace(cursor.value() + 1);
+            }
+        }
+        cursor.value();
+    }
+}
+
+test "Mojo line forms, raw context, trimming and continuation" {
+    let pieces = GeneratedTemplate(
+        source: "% params ();\n%= name\n%== name\n%% hello\n",
+        file: "p.tok",
+        module_name: "p"
+    ).string();
+    test.ok(pieces.contains(".text( name);"));
+    test.ok(pieces.contains(".raw( name);"));
+    test.ok(pieces.contains(".write(\"%\");"));
+    test.ok(pieces.contains(" hello\\n"));
+    let trimmed = GeneratedTemplate(
+        source: "% params ();\na \n<%# ignored =%> \n b",
+        file: "p.tok",
+        module_name: "p"
+    ).string();
+    test.ok(trimmed.contains(".write(\"a\");"));
+    test.ok(trimmed.contains(".write(\"b\");"));
+    for [
+        "<p title='<%== x %>'></p>",
+        "<a href='<%== x %>'>x</a>",
+        "<title><%== x %></title>",
+        "<textarea><%== x %></textarea>"
+    ] -> body {
+        test.throws(GenerationError) {
+            GeneratedTemplate(source: "% params ();\n" + body, file: "p.tok", module_name: "p")
+                .string();
+        };
+    }
+    let continued = GeneratedTemplate(
+        source: "% params ();\na\\\nb",
+        file: "p.tok",
+        module_name: "p"
+    ).string();
+    test.ok(continued.contains(".write(\"a\");"));
+    test.ok(continued.contains(".write(\"b\");"));
+}
+
+test "params are optional and the removed declaration gives a migration hint" {
+    let page = GeneratedTemplate(source: "<p>hello</p>", file: "page.tok", module_name: "page")
+        .string();
+    test.ok(page.contains("Rendering()"));
+    let error = try {
+        GeneratedTemplate(source: "% template Page ();", file: "page.tok", module_name: "page")
+            .string();
+        "";
+    }
+    catch GenerationError.at(_, _, message) {
+        message;
+    };
+    test.ok(error.contains("use % params"));
+}
+
+test "named includes refuse unknown names and missing or extra parameters" {
+    for ["missing", "card", "card\", extra: 1, unused: \"ignored"] -> name {
+        let error = try {
+            GeneratedTemplate(
+                source: "<%= include \"" + name + "\" %>",
+                file: "page.tok",
+                module_name: "page",
+                templates: ["card": "views/card"],
+                parameter_lists: ["card": "post is string"]
+            ).string();
+            "";
+        }
+        catch GenerationError.at(_, _, message) {
+            message;
+        };
+        test.ok(error != "");
+    }
+    let included = GeneratedTemplate(
+        source: "<%= include \"card\", post: \"hello\" %>",
+        file: "page.tok",
+        module_name: "page",
+        templates: ["card": "views/card"],
+        parameter_lists: ["card": "post is string"]
+    ).string();
+    test.ok(included.contains(".Rendering(post: \"hello\")"));
+}
+
+test "registry has one flat action per file in stable key order" {
+    let login = GeneratedTemplate(
+        source: "% params (email, password is string);\n<p><%= email %></p>",
+        file: "views/auth/login.tok",
+        module_name: "views/auth/login"
+    );
+    let about = GeneratedTemplate(
+        source: "<p>about</p>",
+        file: "views/about.tok",
+        module_name: "views/about"
+    );
+    let forward = TemplateRegistry(
+        templates: [login, about],
+        names: ["auth/login", "about"],
+        modules: ["views/auth/login", "views/about"]
+    ).string();
+    let reverse = TemplateRegistry(
+        templates: [about, login],
+        names: ["about", "auth/login"],
+        modules: ["views/about", "views/auth/login"]
+    ).string();
+    test.is(forward, reverse);
+    test.ok(
+        forward.contains("render(=> \"auth/login\", email, password is string) is HtmlRendering")
+    );
+    test.ok(forward.contains(".Rendering(:email, :password)"));
+    test.ok(!forward.contains("match "));
+    test.ok(!forward.contains("UnknownTemplate"));
+}
+
+test "signature parsing preserves comments containers and qualified imports" {
+    let page = GeneratedTemplate(
+        source: "% import \"blog.ok\";\n% import \"blog\" take Post;\n% params (vals is %string:Post, /* body */ post is blog.Post::Card,);\nOK",
+        file: "page.tok",
+        module_name: "page"
+    );
+    let registry = TemplateRegistry(templates: [page], names: ["page"], modules: ["page"]).string();
+    test.ok(registry.contains(".Rendering(:vals, :post)"));
+    test.ok(!registry.contains("%string:Post"));
+    test.ok(!registry.contains("is blog.Post"));
+    test.ok(page.string().contains("self.post = post;"));
+}
+
+test "named partial and layout arguments have source spans" {
+    for ["<%= include \"panel\", title: 42 %>", "% layout \"panel\", title: 42;\nbody"] -> source {
+        let text = GeneratedTemplate(
+            source: source,
+            file: "p.tok",
+            module_name: "p",
+            templates: ["panel": "panel"]
+        ).string();
+        test.ok(text.split("// okkama-source-map v1")[1].trim().split(" ").size() > 1);
+    }
+}
+
+// Keep in sync with Blade's template_output: import paths and declarations must agree.
+hidden object TemplateModule {
+    has path is string;
+
+    TemplateModule(path is string) {
+        self.path = path;
+    }
+
+    string() is string {
+        path.split("/").map() -> part {
+            if part != ""
+                && part.characters().all() -> c {
+                    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789".contains(
+                        c.string()
+                    );
+                }
+                && "abcdefghijklmnopqrstuvwxyz_".contains(part.slice(0, 1))
+                && part != "template2"
+                && !part.starts_with("template2_") {
+                part;
+            }
+            else {
+                "template2_" + part.characters().map() -> c {
+                    c.code().string();
+                }.join("_");
+            }
+        }.join("/");
+    }
+}
+
+test "empty parameter groups report their source position" {
+    try {
+        GeneratedTemplate(
+            source: "% params (a is string,, b is string);",
+            file: "page.tok",
+            module_name: "page"
+        ).string();
+        test.ok(false);
+    }
+    catch GenerationError.at(line, column, message) {
+        test.is(line, 1);
+        test.is(column, 23);
+        test.is(message, "expected parameter name");
+    }
+}
+
+test "TemplateParameter reads one parameter group and TemplateImport one import" {
+    let parameter = TemplateParameter(text: " items is @string = [\"a, b\"]");
+    test.is(parameter.name(), "items");
+    test.is(parameter.type().trim(), "@string");
+    test.ok(parameter.default_start() > parameter.type_start());
+    let bare = TemplateParameter(text: "count is int");
+    test.is(bare.default_start(), -1);
+    test.is(bare.source(), "count is int");
+    let taken = TemplateImport(text: "import \"blog\" take Post, Comment");
+    test.is(taken.path(), "\"blog\"");
+    test.ok(taken.tokens().contains("Post") && taken.tokens().contains("Comment"));
+    test.is(taken.string(), "import \"blog\" take Post, Comment");
+}

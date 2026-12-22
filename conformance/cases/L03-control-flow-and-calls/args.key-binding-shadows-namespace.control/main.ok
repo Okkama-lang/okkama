@@ -1,0 +1,4 @@
+module app;
+import "lib/mixed" as c;
+object A { A(); f(=> 1 as key) is int { self.g(=> c.E.a); } g(=> c.E.a) is int { 1; } }
+main() is int { A().f(=> 1); }

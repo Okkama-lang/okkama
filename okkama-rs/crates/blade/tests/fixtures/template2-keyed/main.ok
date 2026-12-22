@@ -1,0 +1,30 @@
+module main;
+import "template2" take Template2;
+import "web/reply" take HtmlReply;
+import "io/stdout" take Stdout;
+import "encoding/utf" take Utf8Decoded;
+
+main() is int {
+    let email = "a<&";
+    let password = "example";
+    let name = "Вася";
+    let title = "Заголовок";
+    let t = Template2();
+    let out = Stdout();
+    t.render(=> "auth/login", :password, :email).write(out);
+    t.render(=> "feedback/thanks", :name).write(out);
+    t.render(=> "about2", :title).write(out);
+    t.render(=> "about").write(out);
+    let reply = HtmlReply(t.render(=> "auth/login", :email, :password));
+    0;
+}
+
+async test "HtmlReply reads the generated page through the response body API" {
+    let email = "a<&";
+    let password = "example";
+    let t = Template2();
+    let response = HtmlReply(t.render(=> "auth/login", :email, :password)).response();
+    let input = response.body().reading();
+    defer input.close();
+    test.is(Utf8Decoded(await input.bytes(1024)).string(), "<p>a&lt;&amp;</p>\n");
+}

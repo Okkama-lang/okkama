@@ -1,10 +1,10 @@
 # Okkama for Visual Studio Code
 
-Syntax highlighting and language tooling for Okkama (`.ok` files).
+Syntax highlighting and language tooling for Okkama (`.ok` files) and typed HTML templates (`.tok` files).
 
 ## Getting started
 
-Install [Okkama](https://okkama-lang.github.io/) and open an `.ok` file. Highlighting
+Install [Okkama](https://okkama-lang.github.io/) and open an `.ok` or `.tok` file. Highlighting
 works out of the box. For diagnostics, completion, navigation, and formatting,
 the extension starts the language server included in the Okkama CLI
 (`okkama lsp`). The extension does not include Okkama itself, and the Okkama
@@ -71,6 +71,16 @@ first, set `okkama.serverPath` to that release's executable, for example
 - Go to Definition, Find References, local and parameter renaming, and Outline.
 - **Format Document** via the language server. To format on save, add
   `"[okkama]": { "editor.formatOnSave": true }` to VS Code settings.
+
+## Typed HTML templates
+
+`.tok` files combine HTML highlighting with Okkama in `%` lines, `<% … %>`
+and `<%= … %>`. Template comments, headers, layouts and wrapper keywords are
+highlighted too. With a CLI that supports template editor services (#1624),
+the server checks the generated module and maps diagnostics, hover, completion,
+signature help and definitions back to the template; Outline lists the template
+and its parameters. Generation uses the unsaved buffer and does not overwrite
+the generated `.ok` beside the template.
 
 ## Settings
 

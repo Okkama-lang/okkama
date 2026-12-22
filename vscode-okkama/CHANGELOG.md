@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.1
+
+- Highlight all Mojo::Template forms in `.tok`: raw and line expressions, escaped percent lines, whitespace trimming and backslash continuation (#1626).
+
+## 0.15.0
+
+- Highlight `.tok` templates with HTML and embedded Okkama, template headers, wrappers and comments (#1624).
+- Start the language server for `.tok` files, with diagnostics, hover, completion, signature help, definitions and symbols through the generated module.
+
 ## 0.14.1
 
 - Highlight collection metaoperators in prefix form (`@+ xs`, `@<= xs`).

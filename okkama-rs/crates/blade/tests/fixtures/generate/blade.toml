@@ -1,0 +1,9 @@
+[module]
+name = "generated_demo"
+
+[[generate]]
+inputs = ["data/**/*.txt"]
+generator = "generate.ok"
+
+[build]
+entry = "main.ok"

@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (158)
+## Tags in one layer (160)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -44,6 +44,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - GIT_TERMINAL_PROMPT — other: `install.rs`
 - GREATER_EQUAL — front: `syntax/token.rs`
 - HOST_TEST_UNSET_SWITCH_1116 — compiler: `host.rs`
+- KEY_ARROW — front: `syntax/token.rs`
 - LC_ALL — other: `native/host.rs`
 - LEFT_BRACE — front: `syntax/token.rs`
 - LEFT_BRACKET — front: `syntax/token.rs`
@@ -70,8 +71,9 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_OWNERSHIP_PROTOTYPE — lower: `lowering/mod.rs`
 - OKKAMA_OWNERSHIP_REPORT — lower: `lowering/mod.rs`
 - OKKAMA_SQLITE_COUNTER_CHILD — sparrow: `host/native_sqlite.rs`
-- OKKAMA_STDLIB_DIR — cli: `main.rs`
+- OKKAMA_STDLIB_DIR — cli: `lsp/template.rs`, `main.rs`
 - OKKAMA_STRINGS — sparrow: `ops.rs`
+- OKKAMA_TEMPLATE2_ROOT — other: `generate.rs`
 - OKKAMA_TEST_CONTRACT_CELLS_CHILD — sparrow: `contracts.rs`
 - OKKAMA_TEST_CPU_CHILD — other: `native/host.rs`
 - OKKAMA_TRACE — cli: `main.rs`, `stack_map.rs`

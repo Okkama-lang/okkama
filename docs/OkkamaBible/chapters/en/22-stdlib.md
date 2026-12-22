@@ -785,3 +785,94 @@ name an organization registered: `example.co.uk` under `co.uk`, and the whole
 of `ada.github.io`, because `github.io` is a suffix under which anyone may
 register. A host name with letters outside ASCII keeps them for people
 (`unicode()`) and travels as IDNA (`ascii()`).
+
+## 22.18 HTML templates over JSON
+
+`template/html` provides `HtmlTemplate`, the HTML entry point for the Mustache
+engine in `template/engine`. Pass `TemplatePartials` to include layouts with
+`{{>name}}`; `Template(escaping: TemplateEscaping.html)` uses the same engine.
+Values in text, `<title>` and `<textarea>` are escaped as text. Approved quoted
+attributes include ordinary form attributes (`value`, `name`, `placeholder`,
+`type`, `for`, `rel`, `target`, `width`, `height`, `min`, `max`, `step`, `pattern`,
+`autocomplete`, `maxlength`, `minlength`, `size`, `rows`, `cols`, `label`, `form`,
+`list`, `accept`) alongside the existing ordinary, `aria-*` and `data-*` attributes.
+
+Quoted `href`, `src`, `action`, `formaction`, `poster` and `cite` values allow
+`http`, `https`, `mailto` and references without a scheme. Rendering rejects
+other schemes, including ones concealed with controls or HTML entities, with
+`TemplateError.unsafe_url(value)`. Allowed values receive HTML attribute escaping;
+percent encoding is unchanged. Unsettled URL prefixes are checked as the assembled
+literals and values, so `https{{suffix}}` and `{{a}}{{b}}` may form a safe scheme
+across boundaries. Static `/`, `?`, `#` or allowed scheme prefixes
+settle the scheme; subsequent values need only attribute escaping. Sections and
+partials before the scheme is settled are refused at compile time
+(`TemplateError.html`, wrapped by `HtmlTemplate` as `InvalidHtmlTemplate`). Scripts, styles, comments, event/style attributes
+and unquoted attribute interpolations remain refused.
+
+Inside a section, a name searches the current context then enclosing contexts,
+innermost first. For `{{blog.url}}`, only `blog` searches this stack: `url` must
+exist inside that value. A present null shadows enclosing values, and `{{.}}`
+continues to mean the current context.
+
+### Typed templates (`template2`)
+
+Write `.tok` templates and pass typed parameters to `Template2().render`.
+A Blade `[[generate]]` step with `inputs = ["views/**/*.tok"]` and
+`generator = "std:template2/generate"` names templates relative to `views/`,
+without the extension: `views/admin/users.tok` is `"admin/users"`.
+
+```html
+% import "blog" take Post;
+% params (posts is @Post::Card);
+% layout "layouts/main", title: "Posts";
+% for posts -> post {
+<%= include "card", post: post %>
+% }
+```
+
+The parameter declaration is optional for pages without parameters. Imports
+precede parameters; a layout follows them, before the body. Layouts declare
+`content is Html` and insert the page with `<%= content %>`. Includes and layouts
+resolve by name during generation; unknown names and invalid parameters are errors.
+
+```okkama,ignore
+import "template2" take Template2;
+
+let page = Template2().render(=> "posts", :posts);
+page.write(destination);
+// In a web handler: HtmlReply(Template2().render(=> "posts", :posts))
+```
+
+The explicit project import is `"template2"`; standard modules such as
+`"template2/html"` remain available. `render` returns `HtmlRendering`, which
+provides `write(destination)` and `html()`. Each template becomes one flat keyed
+action: the literal key selects its signature before ordinary parameter checking.
+Different templates may have identical parameter types or different parameter
+names. Defaults retain their source-module scope and may be omitted. Unknown
+keys are compile errors; no template path is looked up at runtime.
+
+The syntax follows Mojo::Template: `<% code %>` and `% code` execute Okkama;
+`<%= expression %>` and `%= expression` insert escaped values; `<%== expression %>`
+and `%== expression` insert raw values in text. `<%# comment %>` and `%# comment`
+emit nothing. `<%%` and `%%` emit literal delimiters, `=%>` trims surrounding
+whitespace, and a trailing backslash continues a text line. Code lines consume
+their newline. `% let fragment = begin` captures HTML until `% end`.
+`<%= include "panel", title: "Posts" begin %> … <% end %>` passes captured HTML
+as `content`; blocks nest.
+
+Strings and scalars are escaped for text, RCDATA, quoted attributes and URLs.
+`Html.trusted(text)` admits trusted markup. `Html` and rendered pages can be
+inserted only in text. Complete URLs allow relative references, http, https
+and mailto; unsafe schemes are refused. Interpolation in scripts, styles,
+event attributes, comments, unquoted attributes or names is refused. Branches
+and loops must preserve HTML context. Unsupported insertion types are compile errors.
+
+Generation performs no runtime template parsing. Build artifacts live under
+`target/generated/`; ignore `target/` in version control. The language server
+maps template diagnostics to `.tok`, completes keys in `render(=> "…")`, shows
+the selected signature and opens the `.tok` on definition. A near typo offers a
+spelling fix. “Add key” creates a new `.tok` in the configured template root and
+regenerates normally; it never edits `target/generated`, overwrites an existing
+file or escapes the template root. A `% params` declaration uses named arguments
+only when their types are known; otherwise complete the declaration yourself.
+See `examples/blog-template2` for a complete project.

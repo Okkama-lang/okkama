@@ -117,6 +117,11 @@ fn push_item<'a>(item: &'a Item, stack: &mut Vec<(Node<'a>, usize)>) {
     if let Item::Object(decl) = item {
         push_defaults(&decl.members, stack);
     }
+    if let Item::Role(decl) = item {
+        for member in &decl.members {
+            if let RoleMember::Fake(fake) = member { push_key_defaults(&fake.members, stack); }
+        }
+    }
 }
 
 fn push_members<'a>(members: &'a [ObjectMember], block: &mut impl FnMut(&'a Block)) {
@@ -140,12 +145,24 @@ fn push_members<'a>(members: &'a [ObjectMember], block: &mut impl FnMut(&'a Bloc
             }
             // #1586: a delegation has no source expressions; its fixed receiver and
             // empty source body contribute one node, without walking the synthesized call.
-            ObjectMember::Action(action) => block(&action.body),
+            ObjectMember::Action(action) => {
+                block(&action.body);
+            },
+        }
+    }
+}
+
+fn push_key_defaults<'a>(members: &'a [ObjectMember], stack: &mut Vec<(Node<'a>, usize)>) {
+    for member in members {
+        if let ObjectMember::Action(action) = member
+            && let Some((_, key)) = action.keyed.as_deref() {
+            stack.push((Node::Expr(key), 1));
         }
     }
 }
 
 fn push_defaults<'a>(members: &'a [ObjectMember], stack: &mut Vec<(Node<'a>, usize)>) {
+    push_key_defaults(members, stack);
     for member in members {
         if let ObjectMember::Has(has) = member
             && let Some(default) = &has.default
@@ -219,7 +236,8 @@ fn expr_children<'a>(expr: &'a Expr, push: &mut impl FnMut(Node<'a>)) {
                 expr_node(fallback);
             }
         }
-        ExprKind::Call { callee, args } => {
+        ExprKind::Call { callee, args, key } => {
+            if let Some(key) = key { expr_node(key); }
             expr_node(callee);
             args.iter().for_each(|arg| expr_node(&arg.value));
         }

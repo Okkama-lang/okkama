@@ -1,0 +1,87 @@
+module main;
+
+import "web/app" take WebApplication;
+import "web/routing" take WebRoutes, Get, Post, Files;
+import "web/request" take WebRequest;
+import "web/reply" take HtmlReply, RedirectReply, TextReply;
+import "http/message" take Responding;
+import "http/status" take Status;
+import "db/sqlite" take SqliteDatabase, SqliteOptions, SqliteConnection;
+import "db/value" take DbInteger;
+import "fs/path" take Path;
+import "fs/root" take FileRoot;
+import "fs/directory" take Directory;
+import "os/environment" take Environment;
+import "template2" take Template2;
+import "feedback" take Feedback;
+
+object Site {
+    has db is SqliteConnection;
+
+    Site(:db);
+
+    // GET /feedback: an empty form.
+    async form(request is WebRequest) is Responding {
+        let empty = Feedback(name: "", surname: "", email: "", message: "");
+        HtmlReply(Template2().render(=> "feedback/form", feedback: empty::Form));
+    }
+
+    // POST /feedback: check, save, send to the thank-you page.
+    async send(request is WebRequest) is Responding {
+        let form = await request.form(16384);
+        let feedback = Feedback(
+            name: form.maybe("name").text() else "",
+            surname: form.maybe("surname").text() else "",
+            email: form.maybe("email").text() else "",
+            message: form.maybe("message").text() else "",
+        );
+        if !feedback.valid() {
+            // The same form: what was typed stays, errors under the fields.
+            return HtmlReply(
+                page: Template2().render(=> "feedback/form", feedback: feedback::Form),
+                status: Status.unprocessable_content
+            );
+        }
+        let id = await feedback.saved(db);
+        RedirectReply(location: "/feedback/thanks/" + id.string());
+    }
+
+    // GET /feedback/thanks/:id
+    async thanks(request is WebRequest) is Responding {
+        let found = await db.query(
+            "SELECT name FROM feedback WHERE id = ?", DbInteger(request.path().int("id"))
+        ).maybe();
+        match found {
+            case Maybe.some(row) {
+                HtmlReply(Template2().render(=> "feedback/thanks", name: row.text("name")));
+            }
+            else {
+                TextReply(text: "Нет такого отзыва", status: Status.not_found);
+            }
+        }
+    }
+}
+
+// Settings come from the environment, with defaults for `blade run`;
+// the Dockerfile sets HOST=0.0.0.0 and FEEDBACK_DB=/data/feedback.db.
+async main() is int {
+    let env = Environment();
+    let host = env.maybe("HOST").text() else "127.0.0.1";
+    let port = env.maybe("PORT").int() else 8080;
+    let db_path = env.maybe("FEEDBACK_DB").text() else "feedback.db";
+
+    let db = await SqliteDatabase(path: Path(db_path), options: SqliteOptions()).connection();
+    await db.execution(
+        "CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY, name TEXT, surname TEXT, email TEXT, message TEXT)"
+    );
+    let site = Site(:db);
+    let routes = WebRoutes(
+        Get(path: "/feedback", endpoint: site.form),
+        Post(path: "/feedback", endpoint: site.send),
+        Get(path: "/feedback/thanks/:id", endpoint: site.thanks),
+        // CSS, scripts and pictures: assets/<name> at /assets/<name>.
+        Files(path: "/assets", root: FileRoot(directory: Directory(path: Path("assets"))), cache: "max-age=3600"),
+    );
+    await WebApplication(routes).listen(address: host, port: port);
+    0;
+}

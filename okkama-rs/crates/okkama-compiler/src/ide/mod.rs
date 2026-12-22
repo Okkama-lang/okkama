@@ -25,7 +25,7 @@ pub use std_disk::{DiskStd, Overlay};
 
 pub use complete::{Context, builtin_members, keywords, renamable_to};
 pub use index::build;
-pub use lint::lint;
+pub use lint::{RuleDoc, is_generated, lint, rule_doc};
 pub use module_files::{FileHeader, file_header, needed_siblings};
 pub use outline::outline;
 
@@ -164,6 +164,7 @@ pub struct Scope {
     pub span: Span,
     /// Имя, тип, смещение объявления.
     pub locals: Vec<(String, String, u32)>,
+    pub selectors: std::collections::HashMap<String, String>,
     /// Ключ членов `self` (`self:Name`), если тело принадлежит объекту.
     pub object: Option<String>,
 }
@@ -196,8 +197,19 @@ pub struct OutlineItem {
     pub children: Vec<OutlineItem>,
 }
 
+/// A source edit offered for an unknown static key; parameters remain editable.
+#[derive(Clone, Debug)]
+pub struct KeyAction {
+    pub generated: bool,
+    pub range: Range,
+    pub target: Location,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Inspection {
+    pub selector_aliases: std::collections::HashMap<String, String>,
+    pub key_actions: Vec<KeyAction>,
     pub diagnostics: Vec<Diagnostic>,
     pub symbols: Vec<Symbol>,
     pub outline: Vec<OutlineItem>,

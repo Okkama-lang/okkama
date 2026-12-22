@@ -1,0 +1,51 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.args.mixed-qualified-ctor",
+  "title": "mixed arguments rejected: qualified-ctor",
+  "purpose": "All ordinary call forms preserve the positional/named exclusion (#1629 second review).",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.ARGUMENTS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "support": [
+    "lib/mixed.ok"
+  ],
+  "expect": {
+    "outcome": "reject",
+    "rejection": {
+      "stages": [
+        "check"
+      ],
+      "categories": [
+        "semantic"
+      ],
+      "line": {
+        "file": "main.ok",
+        "line": 5
+      }
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1629 second review finding 1",
+    "expected_basis": "Arguments in one call are either all positional or all named."
+  },
+  "status": "mandatory",
+  "control_of": "L03.args.mixed-qualified-ctor.control"
+}

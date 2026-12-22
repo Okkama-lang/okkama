@@ -251,7 +251,10 @@ impl Checker<'_, '_> {
                 let message = self.panic_message(value);
                 Self::diverged(ExprKind::Panic(Box::new(message)), span)
             }
-            ast::ExprKind::Call { callee, args } => self.call(callee, args, span, expected),
+            ast::ExprKind::Call { callee, args, key } => {
+                if let Some(key) = key { self.keyed_call(callee, key, args, span) }
+                else { self.call(callee, args, span, expected) }
+            },
             ast::ExprKind::Get { object, name } => self.get(object, name, span, expected),
             ast::ExprKind::Try(body) => self.try_body(body, want, expected, span),
             ast::ExprKind::TryMark { force, value } => {
@@ -360,6 +363,9 @@ impl Checker<'_, '_> {
 
     /// Чтение имени: локальная привязка, затем поле `self` (в actions).
     fn read_name(&mut self, name: &ast::Name) -> Expr {
+        if let Some((ty, value)) = self.constant_binding(&name.text) {
+            return Self::typed(value.expression(), ty, name.span);
+        }
         if let Some(local) = self.local(&name.text) {
             if self.locals[local.0].variadic {
                 self.error(
@@ -1368,7 +1374,11 @@ impl Checker<'_, '_> {
         pattern: &ast::Expr,
     ) -> Option<(CatchAlt, Option<(EnumId, usize, Vec<ast::Argument>)>)> {
         let (callee, args) = match &strip_grouping(pattern).kind {
-            ast::ExprKind::Call { callee, args } => (&**callee, Some(args)),
+            ast::ExprKind::Call { key: Some(key), .. } => {
+                self.error(key.span, "A static key is not allowed in a pattern");
+                return None;
+            }
+            ast::ExprKind::Call { callee, args, .. } => (&**callee, Some(args)),
             _ => (pattern, None),
         };
         if let ast::ExprKind::Get { object, name } = &strip_grouping(callee).kind
@@ -1533,7 +1543,7 @@ impl Checker<'_, '_> {
             // panic "Unexpected error: " + $try.text()
             let text = ast::Expr {
                 kind: ast::ExprKind::Call {
-                    callee: Box::new(ast::Expr {
+                    key: None, callee: Box::new(ast::Expr {
                         kind: ast::ExprKind::Get {
                             object: Box::new(ast::Expr {
                                 kind: ast::ExprKind::Name(name.clone()),
@@ -1953,7 +1963,7 @@ impl Checker<'_, '_> {
                     return Some(None);
                 }
             },
-            ast::ExprKind::Name(name) if self.local(&name.text).is_none() => match self.reg.find_type(self.module, &name.text) {
+            ast::ExprKind::Name(name) if !self.has_local(&name.text) => match self.reg.find_type(self.module, &name.text) {
                 Some(TypeRef::Enum(id)) => id,
                 Some(_) => {
                     let message = format!("{} is a type, and only the cases of an enum spread: [Color...]", name.text);
@@ -1963,7 +1973,7 @@ impl Checker<'_, '_> {
                 None => return None,
             },
             ast::ExprKind::Get { object, name } => match &strip_grouping(object).kind {
-                ast::ExprKind::Name(space) if self.local(&space.text).is_none() => {
+                ast::ExprKind::Name(space) if !self.has_local(&space.text) => {
                     match self.reg.find_qualified(self.module, &space.text, &name.text) {
                         Some(TypeRef::Enum(id)) => id,
                         Some(_) => {

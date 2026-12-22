@@ -1,0 +1,107 @@
+{
+  "name": "Okkama Template",
+  "scopeName": "text.html.okkama-tok",
+  "patterns": [
+    {
+      "include": "#template"
+    },
+    {
+      "include": "text.html.basic"
+    }
+  ],
+  "repository": {
+    "template": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.okkama-tok",
+          "match": "^[ \\t]*%%|\\\\(?:\\\\|$)"
+        },
+        {
+          "name": "comment.line.percentage.okkama-tok",
+          "match": "^[ \\t]*%#.*$"
+        },
+        {
+          "name": "comment.block.okkama-tok",
+          "begin": "<%#",
+          "end": "=?%>"
+        },
+        {
+          "name": "constant.character.escape.okkama-tok",
+          "match": "<%%"
+        },
+        {
+          "name": "meta.embedded.block.okkama-tok",
+          "contentName": "source.okkama",
+          "begin": "<%={0,2}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.begin.okkama-tok"
+            }
+          },
+          "end": "=?%>",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.embedded.end.okkama-tok"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#keywords"
+            },
+            {
+              "name": "punctuation.section.block.okkama",
+              "match": "[{}]"
+            },
+            {
+              "include": "source.okkama"
+            }
+          ]
+        },
+        {
+          "name": "meta.embedded.line.okkama-tok",
+          "contentName": "source.okkama",
+          "begin": "^[ \\t]*(%={0,2})(?![#%])",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.section.embedded.begin.okkama-tok"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#keywords"
+            },
+            {
+              "name": "punctuation.section.block.okkama",
+              "match": "[{}]"
+            },
+            {
+              "include": "source.okkama"
+            }
+          ],
+          "while": "(?!)"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.template.okkama-tok",
+          "match": "\\b(?:begin|end)\\b"
+        },
+        {
+          "name": "keyword.declaration.template.okkama-tok",
+          "match": "\\b(?:params|layout|include)\\b"
+        }
+      ]
+    }
+  },
+  "injections": {
+    "L:text.html.okkama-tok -source.okkama -comment.block.okkama-tok -comment.line.percentage.okkama-tok -constant.character.escape.okkama-tok": {
+      "patterns": [
+        {
+          "include": "#template"
+        }
+      ]
+    }
+  }
+}

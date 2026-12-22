@@ -1,0 +1,49 @@
+module t v1.0.0;
+
+import "tap" take Tap;
+import "template2/html" take Html, HtmlOut, HtmlRendering;
+import "template2/generate" take GeneratedTemplate, GenerationError;
+import "template/html_state" take HtmlContextError;
+import "strings/buffer" take TextBuffer;
+
+main() is int {
+    let tap = Tap(3);
+    let buffer = TextBuffer();
+    let out = HtmlOut(destination: buffer);
+    out.text("<b>&");
+    out.attribute("\"'");
+    out.text(Html.trusted("<b>trusted</b>"));
+    tap = tap.is(
+        buffer.string(),
+        "&lt;b&gt;&amp;&quot;&#39;<b>trusted</b>",
+        "typed escaping and trusted markup"
+    );
+    out.begin_url();
+    out.url_literal("java", "java");
+    out.url("script:x");
+    tap = tap.ok(
+        try {
+            out.end_url();
+            false;
+        }
+        catch e is HtmlContextError {
+            true;
+        },
+        "complete URL checked"
+    );
+    tap = tap.ok(
+        try {
+            GeneratedTemplate(
+                source: "% template P ();\n<script><%= x %></script>",
+                file: "p.tok",
+                module_name: "p"
+            ).string();
+            false;
+        }
+        catch e is GenerationError {
+            true;
+        },
+        "unsafe place refused before compilation"
+    );
+    tap.done();
+}

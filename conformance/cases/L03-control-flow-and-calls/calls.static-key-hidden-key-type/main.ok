@@ -1,0 +1,4 @@
+module keyed;
+hidden enum E = (a);
+object A { A(); f(=> E.a) is int { 1; } }
+main() is int { 0; }

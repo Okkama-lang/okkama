@@ -341,12 +341,12 @@ impl Checker<'_, '_> {
         });
         let variant = |text| member(expr(ast::ExprKind::Name(name("Maybe"))), text);
         let call = expr(ast::ExprKind::Call {
-            callee: Box::new(member(expr(ast::ExprKind::Name(temporary.clone())), "next")),
+            key: None, callee: Box::new(member(expr(ast::ExprKind::Name(temporary.clone())), "next")),
             args: vec![],
         });
         let subject = expr(ast::ExprKind::Await { value: Box::new(call) });
         let some = expr(ast::ExprKind::Call {
-            callee: Box::new(variant("some")),
+            key: None, callee: Box::new(variant("some")),
             args: vec![ast::Argument {
                 name: None,
                 value: expr(ast::ExprKind::Name(binding.name.clone())),

@@ -298,7 +298,8 @@ fn lsp_keeps_other_directories_modules_versions_programs_and_unlisted_files_apar
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// #1399: a client that can register file watchers is asked to report changed `.ok` files and `blade.toml`;
+/// #1399: a client that can register file watchers is asked to report changed `.ok` files, `.tok`
+/// templates (#1629) and `blade.toml`;
 /// one that cannot is not asked.
 #[test]
 fn lsp_asks_a_client_that_can_watch_files_to_report_module_files() {
@@ -308,7 +309,7 @@ fn lsp_asks_a_client_that_can_watch_files_to_report_module_files() {
     assert_eq!(registrations.len(), 1, "{:?}", client.asked);
     let registration = &registrations[0]["params"]["registrations"][0];
     assert_eq!(registration["method"], json!("workspace/didChangeWatchedFiles"));
-    assert_eq!(registration["registerOptions"]["watchers"], json!([{"globPattern": "**/*.ok"}, {"globPattern": "**/blade.toml"}]));
+    assert_eq!(registration["registerOptions"]["watchers"], json!([{"globPattern": "**/*.ok"}, {"globPattern": "**/*.tok"}, {"globPattern": "**/blade.toml"}]));
     let mut plain = Lsp::new();
     plain.request("shutdown", Value::Null);
     assert!(plain.asked.is_empty(), "{:?}", plain.asked);
@@ -389,6 +390,220 @@ fn lsp_a_regex_mistake_has_a_quick_fix_and_a_group_is_renamed_in_its_pattern() {
     let edits = client.request("textDocument/rename", params);
     let places: Vec<u64> = edits["changes"][&main].as_array().unwrap().iter().map(|edit| edit["range"]["start"]["character"].as_u64().unwrap()).collect();
     assert_eq!(places, [20, 31, 44], "{edits}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_keyed_family_rechecks_imports_and_offers_source_actions() {
+    let dir = scratch("keyed-actions");
+    let library = "module messages;\nobject Messages { Messages();\n    text(=> \"hello\", name is string) is string { name; }\n} \n";
+    let lib = write(&dir, "messages.ok", library);
+    let wrong = "module app;\nimport \"messages\" take Messages;\nmain() is int { Messages().text(=> \"helo\", name: \"Ada\"); 0; }\n";
+    let main = write(&dir, "main.ok", wrong);
+    let mut client = Lsp::new();
+    client.open(&lib, library);
+    client.open(&main, wrong);
+    let range = json!({"start": {"line": 2, "character": 36}, "end": {"line": 2, "character": 36}});
+    let actions = client.request("textDocument/codeAction", json!({"textDocument": {"uri": main}, "range": range, "context": {"diagnostics": []}}));
+    let actions = actions.as_array().expect("actions");
+    assert!(actions.iter().any(|action| action["title"] == "Write \"hello\""), "{actions:?}");
+    let add = actions.iter().find(|action| action["title"] == "Add key").expect("Add key action");
+    assert!(add["edit"]["changes"][&lib][0]["newText"].as_str().unwrap().contains("text(=> \"helo\")"));
+    let right = wrong.replace("helo", "hello");
+    client.change(&main, 2, &right);
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().all(|(_, severity, _)| *severity != 1));
+    client.change(&lib, 2, &library.replace("hello", "renamed"));
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().any(|(_, _, message)| message.contains("has no key")));
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_typed_key_navigation_and_signature_select_the_flat_action() {
+    let dir = scratch("typed-keys");
+    let text = "module app;\nobject Status {\n    Status();\n    code(=> 200, value is int) is int { value; }\n    code(=> 404 as code, message is string) is int { code; }\n}\nconst MISSING = 404;\nmain() is int { Status().code(=> MISSING, message: \"Ada\"); 0; }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    assert!(errors(&client.diagnostics(&main).unwrap()).is_empty());
+    let line = text.lines().nth(7).unwrap();
+    let at = line.find("message:").unwrap() as u32;
+    let signature = client.at("textDocument/signatureHelp", &main, 7, at);
+    let label = signature["signatures"][0]["label"].as_str().unwrap();
+    assert!(label.contains("=> 404") && label.contains("message is string") && !label.contains("value is int"), "{signature}");
+    assert_eq!(signature["activeParameter"], json!(1));
+    let at = line.find(".code").unwrap() as u32 + 2;
+    let definition = client.at("textDocument/definition", &main, 7, at);
+    assert_eq!(definition["range"]["start"]["line"], json!(4), "{definition}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_keyed_review_regressions_preserve_selection_names_and_visibility() {
+    let dir = scratch("keyed-review");
+    let text = "module app;\nobject A { A(); f(=> 1, x is int) is int { x; } f(=> 2, y is string, z is int = 1) is int { z; } hidden f(=> 3) is int { 3; } }\nmain() is int { let a = A(); a.f(=> 2, y: 42); 0; }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    let line = text.lines().nth(2).unwrap();
+    let at = line.find("y:").unwrap() as u32 + 2;
+    let signature = client.at("textDocument/signatureHelp", &main, 2, at);
+    assert!(signature["signatures"][0]["label"].as_str().unwrap().contains("=> 2, y is string"), "{signature}");
+    assert_eq!(signature["activeParameter"], json!(1));
+    let diagnostics = client.diagnostics(&main).unwrap();
+    assert!(diagnostics.iter().any(|(_, _, message)| message.contains("argument \"y\" must be string, got int")), "{diagnostics:?}");
+    let partial = text.replace("y: 42", "");
+    client.change(&main, 2, &partial);
+    let line = partial.lines().nth(2).unwrap();
+    let at = line.find("=> 2, ").unwrap() as u32 + 6;
+    let items = client.at("textDocument/completion", &main, 2, at);
+    let items = items.as_array().unwrap();
+    for name in ["y:", "z:"] { assert!(items.iter().any(|item| item["label"] == name), "{items:?}"); }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_second_review_async_keys_and_equivalent_partial_selectors() {
+    let dir = scratch("keyed-second-review");
+    let text = "module app;\nconst TWO = 1 + 1;\nobject A { A(); async f(=> 1) is int { 1; } f(=> 2, y is string) is int { 2; } hidden f(=> 3) is int { 3; } }\nmain() is int { let a = A(); a.f(=> 2, \"x\"); 0; }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&main, text);
+    client.settle(&main);
+    assert!(client.diagnostics(&main).unwrap().iter().any(|(_, _, message)| message.contains("hidden action `f(=> 3)`")));
+    assert!(client.diagnostics(&main).unwrap().iter().all(|(_, _, message)| !message.contains("$key$")));
+    let mut version = 1;
+    for key in ["", "2, ", "0x2, ", "TWO, "] {
+        version += 1;
+        let partial = text.replace("=> 2, \"x\"", &format!("=> {key}"));
+        client.change(&main, version, &partial);
+        let line = partial.lines().nth(3).unwrap();
+        let at = (line.find("=> ").unwrap() + 3 + key.len()) as u32;
+        let items = client.at("textDocument/completion", &main, 3, at);
+        let items = items.as_array().unwrap();
+        if key.is_empty() {
+            for key in ["1", "2"] { assert!(items.iter().any(|item| item["label"] == key), "{items:?}"); }
+        } else {
+            assert!(items.iter().any(|item| item["label"] == "y:"), "{key}: {items:?}");
+            let signature = client.at("textDocument/signatureHelp", &main, 3, at);
+            assert!(signature["signatures"][0]["label"].as_str().unwrap().contains("=> 2, y is string"), "{signature}");
+        }
+        version += 1;
+        client.change(&main, version, text);
+        client.settle(&main);
+    }
+    let commented = text.replace("a.f(=>", "a.f(/* hi */ =>");
+    version += 1;
+    client.change(&main, version, &commented);
+    client.settle(&main);
+    let at = (commented.lines().nth(3).unwrap().find("\"x\"").unwrap() + 1) as u32;
+    assert!(!client.at("textDocument/signatureHelp", &main, 3, at).is_null());
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_inaccessible_enum_is_absent_from_key_fixes_and_completion() {
+    let dir = scratch("keyed-inaccessible-enum");
+    let library = "module lib; enum E = (a,b); const Ea = E.b; object A { A(); f(=> E.a) is int { 1; } }";
+    let lib = write(&dir, "lib.ok", library);
+    let text = "module app;\nimport \"lib\" take A, Ea;\nmain() is int { let a = A(); a.f(=> Ea); }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&lib, library);
+    client.open(&main, text);
+    client.settle(&main);
+    let at = text.lines().nth(2).unwrap().find("Ea").unwrap() as u32;
+    let range = json!({"start": {"line": 2, "character": at}, "end": {"line": 2, "character": at + 2}});
+    let actions = client.request("textDocument/codeAction", json!({"textDocument": {"uri": main}, "range": range, "context": {"diagnostics": []}}));
+    assert!(!actions.to_string().contains("E.a"), "{actions}");
+    let partial = text.replace("=> Ea", "=> ");
+    client.change(&main, 2, &partial);
+    let at = (partial.lines().nth(2).unwrap().find("=> ").unwrap() + 3) as u32;
+    let items = client.at("textDocument/completion", &main, 2, at);
+    assert!(!items.as_array().unwrap().iter().any(|item| item["label"] == "E.a"), "{items}");
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_third_review_scope_and_canonical_keys_in_unfinished_calls() {
+    let dir = scratch("keyed-third-selectors");
+    let library = "module lib; const TWO = 1 + 1;";
+    let lib = write(&dir, "lib.ok", library);
+    let text = "module app;\nimport \"lib\" as l;\nconst k = 1;\nobject A { A(); f(=> 0, z is string) is int { 0; } f(=> 1, x is int) is int { x; } f(=> 2, y is string) is int { 2; } g(=> 2 as k) is int { self.f(/* hi */ => k, \"ok\"); } }\nmain() is int { let a = A(); a.f(=> 2, \"ok\"); 0; }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&lib, library);
+    client.open(&main, text);
+    client.settle(&main);
+    assert!(errors(&client.diagnostics(&main).unwrap()).is_empty());
+    let line = text.lines().nth(3).unwrap();
+    let signature = client.at("textDocument/signatureHelp", &main, 3, line.find("\"ok\"").unwrap() as u32);
+    assert!(signature["signatures"][0]["label"].as_str().unwrap().contains("=> 2, y is string"), "{signature}");
+    let mut version = 1;
+    for (key, param, line_number) in [("k", "y", 3), ("/* a */ k /* b */", "y", 3), ("l.TWO", "y", 4), ("/* a */ l /* b */ . TWO /* c */", "y", 4), ("0", "z", 4), ("0x0", "z", 4), ("-0", "z", 4), ("-0x0", "z", 4)] {
+        let line = text.lines().nth(line_number).unwrap();
+        let start = line.find(if line_number == 3 { "=> k" } else { "=> 2" }).unwrap();
+        let mut partial = text.lines().take(line_number).collect::<Vec<_>>().join("\n");
+        partial.push('\n');
+        partial.push_str(&format!("{}=> {key}, ", &line[..start]));
+        version += 1;
+        client.change(&main, version, &partial);
+        let at = partial.lines().last().unwrap().len() as u32;
+        let signature = client.at("textDocument/signatureHelp", &main, line_number as u32, at);
+        assert!(signature["signatures"][0]["label"].as_str().unwrap_or("").contains(&format!("{param} is string")), "{key}: {signature}");
+        let items = client.at("textDocument/completion", &main, line_number as u32, at);
+        assert!(items.as_array().unwrap().iter().any(|item| item["label"] == format!("{param}:")), "{key}: {items}");
+        version += 1;
+        client.change(&main, version, text);
+        client.settle(&main);
+    }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn lsp_third_review_shadowed_edits_variadic_snippets_and_internal_names() {
+    let dir = scratch("keyed-third-edits");
+    let library = "module lib; enum E = (a,b); const Eb = E.b; object A { A(); f(=> E.a, x is int) is int { x; } }";
+    let lib = write(&dir, "lib.ok", library);
+    let text = "module app;\nimport \"lib\" as l;\nimport \"lib\" take Eb;\nmain() is int { let a = l.A(); let l = 1; a.f(=> Eb, 1); }\n";
+    let main = write(&dir, "main.ok", text);
+    let mut client = Lsp::new();
+    client.open(&lib, library);
+    client.open(&main, text);
+    client.settle(&main);
+    let at = text.lines().nth(3).unwrap().find("Eb").unwrap() as u32;
+    let range = json!({"start": {"line": 3, "character": at}, "end": {"line": 3, "character": at + 2}});
+    let actions = client.request("textDocument/codeAction", json!({"textDocument": {"uri": main}, "range": range, "context": {"diagnostics": []}}));
+    assert!(!actions.to_string().contains("l.E.a"), "{actions}");
+    let partial = text.replace("=> Eb", "=> ");
+    client.change(&main, 2, &partial);
+    let at = (partial.lines().nth(3).unwrap().find("=> ").unwrap() + 3) as u32;
+    let items = client.at("textDocument/completion", &main, 3, at);
+    assert!(!items.to_string().contains("l.E.a"), "{items}");
+    let variadic = "module app;\nobject B { B(); f(=> 1, x is int, v is ...int) is int { x; } }\nmain() is int { let b = B(); b.f(=> 1, 2, 3); }\n";
+    client.change(&main, 3, variadic);
+    client.settle(&main);
+    let partial = variadic.replace("f(=> 1, 2, 3)", "");
+    client.change(&main, 4, &partial);
+    let at = (partial.lines().nth(2).unwrap().find("b.;").unwrap() + 2) as u32;
+    let items = client.at("textDocument/completion", &main, 2, at);
+    assert!(items.as_array().unwrap().iter().any(|item| item["insertText"] == "f(=> 1, ${1:x}, ${2:v})"), "{items}");
+    let invalid = "module app; role R { fake {} } object B { B(); step(=> 1) is ^B { self; } } main() is int { R.fake(1, x: 2); let b = B(); b = B(); 0; }";
+    client.change(&main, 5, invalid);
+    client.settle(&main);
+    let diagnostics = client.diagnostics(&main).unwrap();
+    assert!(diagnostics.iter().any(|(_, _, message)| message == "A call cannot mix positional and named arguments"), "{diagnostics:?}");
+    assert!(diagnostics.iter().all(|(_, _, message)| !message.contains("$fake") && !message.contains("$key$")), "{diagnostics:?}");
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }

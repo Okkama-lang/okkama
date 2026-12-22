@@ -2188,6 +2188,135 @@ fn lsp_shows_an_accessor_note_as_information() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// #1634: the language server names keyed actions as declared, with the same ranges as `okkama lint`: the
+/// accessor `get(=> "email")` as Information and the unused hidden `probe(=> "email")` as a Warning.
+#[test]
+fn lsp_names_keyed_actions_as_declared() {
+    let dir = std::env::temp_dir().join(format!("okkama-lsp-keyed-lint-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let text = "module users;\n\n// A user.\nobject User {\n    has email is string;\n\n    // A user with an address.\n    User(:email);\n\n    // The address.\n    get(=> \"email\") is string {\n        email;\n    }\n\n    // Never asked.\n    hidden probe(=> \"email\") is int {\n        1;\n    }\n}\n";
+    std::fs::write(dir.join("users.ok"), text).unwrap();
+    let uri = format!("file://{}", dir.join("users.ok").display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri, "version": 1, "text": text}}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri}}));
+    let published = seen
+        .iter()
+        .find(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri.as_str())
+        .expect("the file's diagnostics");
+    let found: Vec<(u64, u64, u64, String, u64, String)> = published["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            let range = &d["range"];
+            (
+                range["start"]["line"].as_u64().unwrap(),
+                range["start"]["character"].as_u64().unwrap(),
+                range["end"]["character"].as_u64().unwrap(),
+                d["code"].as_str().unwrap_or("").to_string(),
+                d["severity"].as_u64().unwrap(),
+                d["message"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(found.len(), 2, "{published}");
+    let (line, start, end, code, severity, message) = &found[0];
+    assert_eq!((*line, *start, *end, code.as_str(), *severity), (10, 4, 7, "accessor", 3), "{published}");
+    assert!(message.starts_with("action `get(=> \"email\")` of `User` only returns its field `email`"), "{message}");
+    let (line, start, end, code, severity, message) = &found[1];
+    assert_eq!((*line, *start, *end, code.as_str(), *severity), (15, 11, 16, "unused-hidden", 2), "{published}");
+    assert_eq!(message, "hidden action `probe(=> \"email\")` of `User` is never called");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// #1633: `okkama lint` and the language server report an idiom finding alike: the same rule, place (CLI 1-based,
+/// LSP 0-based), stable code, Note severity (LSP Information), message, and the idiom's page (a line under the
+/// CLI finding, the LSP `codeDescription`). An imported module's finding is its own file's, once: linting or
+/// opening the importer does not repeat it. A file with tests (two passes) reports it once; an unrelated error
+/// stays an error and the note stays; a generated file gets no lint finding while its errors still show.
+#[test]
+fn lint_and_editor_share_idiom_findings() {
+    let dir = std::env::temp_dir().join(format!("okkama-idiom-parity-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let wallet = "module wallet;\n\n// A sum of money.\nobject Wallet {\n    has cents is int;\n\n    // A wallet of cents.\n    Wallet(:cents);\n\n    // The cents.\n    cents() is int {\n        cents;\n    }\n}\n";
+    let app = "module app;\nimport \"wallet\" take Wallet;\n\n// A purse.\nobject Purse {\n    has wallet is Wallet;\n\n    // A purse around a wallet.\n    Purse(:wallet);\n\n    // The wallet.\n    wallet() is Wallet {\n        wallet;\n    }\n}\n\nmain() is int {\n    Purse(wallet: Wallet(cents: 1)).wallet().cents();\n}\n\ntest \"a purse keeps its wallet\" {\n    test.is(Purse(wallet: Wallet(cents: 2)).wallet().cents(), 2);\n}\n";
+    std::fs::write(dir.join("wallet.ok"), wallet).unwrap();
+    std::fs::write(dir.join("app.ok"), app).unwrap();
+    let url = "https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md";
+    let accessor = |what: &str, object: &str| {
+        format!("action `{what}` of `{object}` only returns its field `{what}`; give `{object}` the action its callers need instead (tell, don't ask: style guide 1.2)")
+    };
+    let lint = |name: &str| {
+        let path = dir.join(name).display().to_string();
+        let output = run(&["lint", &path]);
+        (output.status.code(), stdout(&output).replace(&format!("{path}:"), ""))
+    };
+    let idiom = format!("    = idiom OI-002 (Behavioral Autonomy): {url}\n");
+    assert_eq!(lint("wallet.ok"), (Some(0), format!("11:5: note[accessor]: {}\n{idiom}", accessor("cents", "Wallet"))));
+    // The importer, with tests: its own accessor once, the wallet's not at all.
+    assert_eq!(lint("app.ok"), (Some(0), format!("12:5: note[accessor]: {}\n{idiom}", accessor("wallet", "Purse"))));
+    let partial = app.replace(".wallet().cents();\n}", ".wallet().cents() + \"x\";\n}");
+    std::fs::write(dir.join("partial.ok"), &partial).unwrap();
+    let (code, text) = lint("partial.ok");
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.starts_with("18:5: error: Operator + cannot be applied to int and string\n"), "{text}");
+    assert!(text.ends_with(&format!("12:5: note[accessor]: {}\n{idiom}", accessor("wallet", "Purse"))), "{text}");
+    let generated = format!("// Generated by gen.ok from wallet.txt. Do not edit.\n{wallet}");
+    std::fs::write(dir.join("generated.ok"), &generated).unwrap();
+    assert_eq!(lint("generated.ok"), (Some(0), String::new()));
+    std::fs::write(dir.join("generated.ok"), generated.replace("        cents;", "        cents + \"x\";")).unwrap();
+    let (code, text) = lint("generated.ok");
+    assert_eq!((code, text.lines().count()), (Some(1), 1), "{text}");
+    assert!(text.starts_with("13:9: error: "), "{text}");
+
+    // The editor, with both files open: each file's finding once, in its own file, as lint reported it.
+    let uri = |name: &str| format!("file://{}", dir.join(name).display());
+    let mut client = DocLsp::with_stdlib(&std_dir());
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri("wallet.ok"), "version": 1, "text": wallet}}));
+    client.notify("textDocument/didOpen", serde_json::json!({"textDocument": {"uri": uri("app.ok"), "version": 1, "text": app}}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri("app.ok")}}));
+    let last = |name: &str| {
+        seen.iter()
+            .rfind(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri(name).as_str())
+            .unwrap_or_else(|| panic!("{name}'s diagnostics: {seen:?}"))["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    for (name, line, what, object) in [("wallet.ok", 10, "cents", "Wallet"), ("app.ok", 11, "wallet", "Purse")] {
+        let found = last(name);
+        assert_eq!(found.len(), 1, "{name}: {found:?}");
+        let d = &found[0];
+        assert_eq!(d["range"]["start"], serde_json::json!({"line": line, "character": 4}), "{d}");
+        assert_eq!(d["code"], "accessor", "{d}");
+        assert_eq!(d["severity"], 3, "{d}");
+        assert_eq!(d["message"], accessor(what, object).as_str(), "{d}");
+        assert_eq!(d["codeDescription"]["href"], url, "{d}");
+    }
+    // A rule without an idiom has no page.
+    let unused = wallet.replace("        cents;", "        let spare = 1;\n        cents;");
+    client.notify("textDocument/didChange", serde_json::json!({"textDocument": {"uri": uri("wallet.ok"), "version": 2}, "contentChanges": [{"text": unused}]}));
+    let seen = client.request_seeing("textDocument/documentSymbol", serde_json::json!({"textDocument": {"uri": uri("wallet.ok")}}));
+    let found = seen
+        .iter()
+        .rfind(|message| message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri("wallet.ok").as_str())
+        .expect("wallet's diagnostics")["params"]["diagnostics"]
+        .clone();
+    assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found[0]["code"], "unused-let", "{found}");
+    assert!(found[0].get("codeDescription").is_none(), "{found}");
+    client.request("shutdown", serde_json::Value::Null);
+    client.notify("exit", serde_json::Value::Null);
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1017: checking a file that imports an open one does not replace the open
 /// file's own diagnostics (its `unresolved-doc-link` warning; #1382: no
 /// longer `missing-docs`, which the editor leaves out) with what the
@@ -2545,6 +2674,108 @@ fn lint_counts_an_import_a_builtin_needs_as_used() {
     }
 }
 
+/// #1634: a keyed action is named as its declaration spells it, `get(=> "email")`, never the internal
+/// `get$key$0`, at its name. An accessor alone leaves lint's status 0; an unused hidden keyed action is a warning
+/// that names its key too, and makes it 1.
+#[test]
+fn lint_names_a_keyed_action_as_declared() {
+    let source = "module users;\n\n// A user.\nobject User {\n    has email is string;\n\n    // A user with an address.\n    User(:email);\n\n    // The address.\n    get(=> \"email\") is string {\n        email;\n    }\n}\n";
+    let file = TempFile::new("keyed-accessor.ok", source.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}:11:5: note[accessor]: action `get(=> \"email\")` of `User` only returns its field `email`; give \
+             `User` the action its callers need instead (tell, don't ask: style guide 1.2)\n    = idiom OI-002 \
+             (Behavioral Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md\n",
+            file.path()
+        )
+    );
+    let hidden = source.replace("\n}\n", "\n\n    // Never asked.\n    hidden probe(=> \"email\") is int {\n        1;\n    }\n}\n");
+    let file = TempFile::new("keyed-hidden.ok", hidden.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(
+        text.contains(&format!("{}:16:12: warning[unused-hidden]: hidden action `probe(=> \"email\")` of `User` is never called", file.path())),
+        "{text}"
+    );
+    assert!(text.contains("note[accessor]: action `get(=> \"email\")`") && !text.contains("$key$"), "{text}");
+}
+
+/// #1635: `keyed-forwarding` is a note with its idiom's page (OI-060): lint prints it and its status stays 0.
+#[test]
+fn lint_notes_a_forwarding_keyed_family() {
+    let source = "module app;\n\n// Removes users.\nobject Users {\n    // Users.\n    Users();\n\n    // Removes one.\n    delete(id is int) is int {\n        id;\n    }\n}\n\n// Refunds.\nobject Payments {\n    // Payments.\n    Payments();\n\n    // Refunds one.\n    refund(id is int) is int {\n        id + 1;\n    }\n}\n\n// Reports.\nobject Reports {\n    // Reports.\n    Reports();\n\n    // This month's.\n    monthly() is int {\n        3;\n    }\n}\n\n// Runs commands by name.\nobject Application {\n    // An application.\n    Application();\n\n    // Removes a user.\n    execute(=> \"users/delete\", id is int) is int {\n        Users().delete(:id);\n    }\n\n    // Refunds a payment.\n    execute(=> \"payments/refund\", id is int) is int {\n        Payments().refund(:id);\n    }\n\n    // Reports the month.\n    execute(=> \"reports/monthly\") is int {\n        Reports().monthly();\n    }\n}\n\nmain() is int {\n    let app = Application();\n    app.execute(=> \"users/delete\", 1) + app.execute(=> \"payments/refund\", 2) + app.execute(=> \"reports/monthly\");\n}\n";
+    let file = TempFile::new("keyed-forwarding.ok", source.as_bytes());
+    let output = run(&["lint", file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}:42:5: note[keyed-forwarding]: every one of the 3 keyed variants of `Application.execute` only forwards \
+             its parameters to another object's action (`Users.delete`, `Payments.refund`, `Reports.monthly`); do \
+             these keys name one behavior, or should callers ask those objects directly?\n    = idiom OI-060 (No \
+             Redundant Intermediaries): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-060.md\n",
+            file.path()
+        )
+    );
+}
+
+/// #1643: a keyed action is named as declared, never by its internal symbol, wherever a name reaches the user: the
+/// infinite-recursion and endless-specialization diagnostics, the trap of an action called before its object is
+/// built, and every stack trace (`okkama run`, `okkama exec` with and without the map, `OKKAMA_TRACE=vm`). The key
+/// reads as written, whatever its characters.
+#[test]
+fn keyed_actions_are_named_as_declared_in_diagnostics_and_traces() {
+    // Whatever trace mode the caller's environment asks for: source frames unless `vm` is asked here.
+    let run = |args: &[&str]| okkama().env_remove("OKKAMA_TRACE").args(args).output().unwrap();
+    let check = |name: &str, source: &str| {
+        let file = TempFile::new(name, source.as_bytes());
+        let output = run(&["check", file.path()]);
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        stderr(&output)
+    };
+    let text = check("keyed-recursion.ok", "module app;\nobject L { L(); spin(=> 1) is int { self.spin(=> 1); } }\nmain() is int { 0; }\n");
+    assert!(text.contains("Infinite recursion: \"L.spin(=> 1)\" cannot complete without calling itself"), "{text}");
+    let text = check(
+        "keyed-specialization.ok",
+        "module app;\nobject Box<T> { has value is T; Box(value is T) { self.value = value; } }\nobject Grow<T> {\n    has value is T;\n    Grow(value is T) { self.value = value; }\n    deep(=> \"a.b\", n is int) is int { if n == 0 { 0; } else { Grow(value: Box(value: value)).deep(=> \"a.b\", n - 1) + 1; } }\n}\nmain() is int { Grow(value: 1).deep(=> \"a.b\", 3); }\n",
+    );
+    assert!(text.contains("generic specializations") && text.contains(".deep(=> \"a.b\")") && !text.contains("$key$"), "{text}");
+    let node = TempFile::new(
+        "keyed-pending.ok",
+        b"module app;\nobject Node { has child is Child; Node() { child = Child(self); } read(=> - /* a note */ 1) is int { 1; } }\nobject Child { Child(n is Node) { n.read(=> -1); } }\nmain() is int { Node(); 0; }\n",
+    );
+    let output = run(&["run", node.path()]);
+    // The key as written, without the comment inside it.
+    assert!(stderr(&output).contains("Action \"read(=> -1)\" on object \"Node\" was called before its construction completed"), "{}", stderr(&output));
+    let source = "module app;\nconst K = \"a.b\";\nobject Box { Box(); at(=> K, i is int) is int { [1, 2][i]; } at(=> \"x y\", i is int) is int { i; } }\nmain() is int { Box().at(=> \"a.b\", 5) + Box().at(=> \"x y\", 1); }\n";
+    let file = TempFile::new("keyed-trace.ok", source.as_bytes());
+    let output = run(&["run", file.path()]);
+    assert!(stderr(&output).contains("  at Box.at(=> K) ("), "{}", stderr(&output));
+    let dir = std::env::temp_dir().join(format!("okkama-keyed-trace-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let spb = dir.join("trace.spb");
+    let output = run(&["build", "-o", spb.to_str().unwrap(), file.path()]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let exec = |vm: bool| {
+        let mut command = okkama();
+        command.env_remove("OKKAMA_TRACE");
+        if vm {
+            command.env("OKKAMA_TRACE", "vm");
+        }
+        stderr(&command.args(["exec", spb.to_str().unwrap()]).output().unwrap())
+    };
+    assert!(exec(false).contains("  at Box.at(=> K) ("), "{}", exec(false));
+    assert!(exec(true).contains("  at Box.at(=> K) [f"), "{}", exec(true));
+    std::fs::remove_file(dir.join("trace.spb.map")).unwrap();
+    let text = exec(false);
+    assert!(text.contains("  at Box.at(=> K)\n") && !text.contains("$key$"), "{text}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #1195: an action that only returns a field is an `accessor` note on its name. A note alone leaves lint's status
 /// 0 (owner's ruling on M1); a warning or an error next to it still makes it 1. The same object with the action its
 /// callers need instead is lint-clean.
@@ -2558,7 +2789,8 @@ fn lint_reports_an_accessor_on_its_name() {
         stdout(&output),
         format!(
             "{}:11:5: note[accessor]: action `cents` of `Wallet` only returns its field `cents`; give `Wallet` the \
-             action its callers need instead (tell, don't ask: style guide 1.2)\n",
+             action its callers need instead (tell, don't ask: style guide 1.2)\n    = idiom OI-002 (Behavioral \
+             Autonomy): https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/OI-002.md\n",
             file.path()
         )
     );

@@ -218,7 +218,7 @@ impl Checker<'_, '_> {
             if args.is_empty() {
                 callee
             } else {
-                ast::Expr { kind: ast::ExprKind::Call { callee: Box::new(callee), args }, span: at }
+                ast::Expr { kind: ast::ExprKind::Call { key: None, callee: Box::new(callee), args }, span: at }
             }
         };
         let otherwise = match &stmt.else_branch {
@@ -385,7 +385,11 @@ impl Checker<'_, '_> {
             unreachable!("a variant match")
         };
         let (callee, args) = match &strip_grouping(pattern).kind {
-            ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
+            ast::ExprKind::Call { key: Some(key), .. } => {
+                self.error(key.span, "A static key is not allowed in a pattern");
+                return None;
+            }
+            ast::ExprKind::Call { callee, args, .. } => (&**callee, &args[..]),
             _ => (pattern, &[][..]),
         };
         let case = match &strip_grouping(callee).kind {
@@ -570,7 +574,11 @@ impl Checker<'_, '_> {
             {
                 return self.literal_pattern(pattern, span, field, ty);
             }
-            ast::ExprKind::Call { callee, args } => (&**callee, &args[..]),
+            ast::ExprKind::Call { key: Some(key), .. } => {
+                self.error(key.span, "A static key is not allowed in a pattern");
+                return pat(PatKind::Error);
+            }
+            ast::ExprKind::Call { callee, args, .. } => (&**callee, &args[..]),
             ast::ExprKind::Get { .. } | ast::ExprKind::ImpliedCase(_) => (inner, &[][..]),
             _ => {
                 self.error(span, "Expected a binding or _ in variant pattern");
@@ -679,7 +687,7 @@ impl Checker<'_, '_> {
             ast::ExprKind::Name(name) => name.text != "_",
             ast::ExprKind::Array { elements } => elements.iter().any(Self::array_pattern_binds),
             ast::ExprKind::Unpack { operand } | ast::ExprKind::Grouping(operand) => Self::array_pattern_binds(operand),
-            ast::ExprKind::Call { callee, args } if matches!(strip_grouping(callee).kind, ast::ExprKind::Get { .. } | ast::ExprKind::ImpliedCase(_)) => args.iter().any(|arg| Self::array_pattern_binds(&arg.value)),
+            ast::ExprKind::Call { callee, args, .. } if matches!(strip_grouping(callee).kind, ast::ExprKind::Get { .. } | ast::ExprKind::ImpliedCase(_)) => args.iter().any(|arg| Self::array_pattern_binds(&arg.value)),
             _ => false,
         }
     }
@@ -1011,7 +1019,7 @@ impl Checker<'_, '_> {
             ast::ExprKind::Name(name) => name.text.clone(),
             ast::ExprKind::ImpliedCase(name) => format!(".{}", name.text),
             ast::ExprKind::Get { object, name } => format!("{}.{}", self.pattern_text(object), name.text),
-            ast::ExprKind::Call { callee, args } => {
+            ast::ExprKind::Call { callee, args, .. } => {
                 let args: Vec<String> = args.iter().map(|arg| self.pattern_text(&arg.value)).collect();
                 format!("{}({})", self.pattern_text(callee), args.join(", "))
             }

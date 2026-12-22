@@ -524,6 +524,33 @@ impl Parser<'_> {
             false
         };
         let name = self.consume_action_name("Expect action name.")?;
+        if self.check(TokenKind::LeftParen) && self.check_next(TokenKind::KeyArrow) {
+            if !in_object {
+                return Err(self.error_here("Keyed actions are allowed only on objects."));
+            }
+            self.advance();
+            self.advance();
+            let key = self.expression()?;
+            if self.check(TokenKind::Is) {
+                return Err(self.error_here("Use a flat keyed action: name(=> KEY [as binding], params) is Result { body }."));
+            }
+            let binding = if self.eat(TokenKind::As) {
+                Some(self.consume_binding_name("Expect constant key binding after as.")?)
+            } else { None };
+            let params = if self.eat(TokenKind::Comma) {
+                self.parameter_tail(ParamContext::Action)?
+            } else {
+                self.consume(TokenKind::RightParen, "Expect comma or closing parenthesis after key.")?;
+                Vec::new()
+            };
+            self.consume(TokenKind::Is, "A keyed action requires an explicit result type.")?;
+            let result = self.result_spec()?;
+            let body = self.block()?;
+            return Ok(ActionDecl {
+                keyed: Some(Box::new((binding, key))), delegate: None, is_async, visibility,
+                name, params, result, span: start.to(body.span), body,
+            });
+        }
         let params = self.parameter_list(ParamContext::Action)?;
         self.consume(
             TokenKind::Is,
@@ -543,6 +570,7 @@ impl Parser<'_> {
             (None, self.block()?)
         };
         Ok(ActionDecl {
+            keyed: None,
             delegate,
             is_async,
             visibility,
@@ -588,6 +616,11 @@ impl Parser<'_> {
             TokenKind::LeftParen,
             &format!("Expect \"(\" before {description}."),
         )?;
+        self.parameter_tail(context)
+    }
+
+    fn parameter_tail(&mut self, context: ParamContext) -> PResult<Vec<Param>> {
+        let description = context.description();
         let mut params = Vec::new();
         if !self.check(TokenKind::RightParen) {
             loop {

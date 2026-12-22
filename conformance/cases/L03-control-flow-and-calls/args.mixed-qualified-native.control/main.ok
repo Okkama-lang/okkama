@@ -1,0 +1,6 @@
+module app;
+import "lib/mixed" as c;
+object A { A(); f(x, y is int) is int { x+y; } }
+main() is int { let a = A(); let fun = (x, y is int) is int { x+y; };
+    c.f(1, 2); 0;
+}

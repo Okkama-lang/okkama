@@ -1,0 +1,20 @@
+module keyed_review_3;
+import "tap" take Tap;
+const k = 1;
+object A {
+    A();
+    f(=> 0, x is int) is int { x; }
+    f(=> 1, x is int, v is ...int) is int { x; }
+    f(=> 2, y is string) is int { 2; }
+    g(=> 2 as k) is int { self.f(/* hi */ => k, "ok"); }
+    default(x is int = A().f(=> 0, 7)) is int { x; }
+}
+main() is int {
+    let t = Tap(5);
+    t = t.is(A().g(=> 2), 2, "local key binding shadows module const");
+    t = t.is(A().f(=> -0, 3), 3, "negative zero is canonical zero");
+    t = t.is(A().f(=> -0x0, 4), 4, "negative hex zero is canonical zero");
+    t = t.is(A().f(=> 1, 5, 6, 7), 5, "variadic keyed arguments are positional");
+    t = t.is(A().default(), 7, "explicit arguments terminate same-action default references");
+    t.done();
+}

@@ -1,0 +1,36 @@
+module feedback;
+
+import "db/sqlite" take SqliteConnection;
+import "db/value" take DbText;
+
+// What a person sent through the form: it checks itself and saves itself.
+object Feedback {
+    has name, surname, email, message is string;
+
+    Feedback(:name, :surname, :email, :message);
+
+    valid() is bool {
+        let form = self::Form;
+        form::name_error == "" && form::email_error == "" && form::message_error == "";
+    }
+
+    // Stores the feedback and returns its number.
+    async saved(db is SqliteConnection) is int {
+        let row = await db.query(
+            "INSERT INTO feedback(name, surname, email, message) VALUES (?, ?, ?, ?) RETURNING id",
+            DbText(name), DbText(surname), DbText(email), DbText(message)
+        ).one();
+        row.int("id");
+    }
+
+    // What the form shows.
+    cap Form {
+        name is string { name; }
+        surname is string { surname; }
+        email is string { email; }
+        message is string { message; }
+        name_error is string { if name.trim() == "" { "Как тебя зовут?"; } else { ""; } }
+        email_error is string { if !email.contains("@") { "Нужен настоящий email"; } else { ""; } }
+        message_error is string { if message.trim().length() < 10 { "Напиши хотя бы пару слов"; } else { ""; } }
+    }
+}

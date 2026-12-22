@@ -7189,6 +7189,22 @@
       }
     },
     {
+      "id": "STD.TEMPLATE.HTML_STATE",
+      "title": "std template/html_state public contract (HtmlContextError, HtmlTemplateCharacter, HtmlTemplateState, TemplateUrl)",
+      "family": "Standard library: template",
+      "spec_refs": [
+        "std/template/html_state.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.TEMPLATE.JSON",
       "title": "std template/json public contract (InvalidTemplateJsonLimits, JsonTemplateStrings, NonScalarTemplateValue, TemplateJsonLimitExceeded)",
       "family": "Standard library: template",
@@ -7290,6 +7306,38 @@
       "family": "Standard library: template",
       "spec_refs": [
         "std/template/tree.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.TEMPLATE2.GENERATE",
+      "title": "std template2/generate public contract (GeneratedTemplate, GenerationError, TemplateImport, TemplateParameter, main)",
+      "family": "Standard library: template2",
+      "spec_refs": [
+        "std/template2/generate.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.TEMPLATE2.HTML",
+      "title": "std template2/html public contract (Html, HtmlOut, HtmlRendering)",
+      "family": "Standard library: template2",
+      "spec_refs": [
+        "std/template2/html.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

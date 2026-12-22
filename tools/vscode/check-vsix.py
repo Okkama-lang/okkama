@@ -28,6 +28,8 @@ COPIED = {
     "extension.js": "extension.js",
     "syntaxes/okkama.tmLanguage.json": "syntaxes/okkama.tmLanguage.json",
     "language-configuration.json": "language-configuration.json",
+    "syntaxes/okkama-template.tmLanguage.json": "syntaxes/okkama-template.tmLanguage.json",
+    "template-language-configuration.json": "template-language-configuration.json",
     "icon.png": "icon.png",
     "README.md": "readme.md",
     "CHANGELOG.md": "changelog.md",
@@ -96,6 +98,11 @@ def check(vsix, source, previous_package=None, previous_changed=None):
         if not any(g.get("scopeName") == "source.okkama" and g.get("path") == "./syntaxes/okkama.tmLanguage.json"
                    for g in grammars):
             fail("the grammar source.okkama is not contributed")
+        if not any(lang.get("id") == "okkama-template" and ".tok" in lang.get("extensions", []) for lang in languages):
+            fail("the language okkama-template with .tok files is not contributed")
+        if not any(g.get("scopeName") == "text.html.okkama-tok"
+                   and g.get("path") == "./syntaxes/okkama-template.tmLanguage.json" for g in grammars):
+            fail("the grammar text.html.okkama-tok is not contributed")
         for src, dst in COPIED.items():
             data = read(f"extension/{dst}")
             if data is None:

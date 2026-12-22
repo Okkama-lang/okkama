@@ -1,0 +1,35 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L03.args.keyed-spread-required.control",
+  "title": "args.keyed-spread-required.control",
+  "purpose": "Second-review keyed-action regression: fixed parameters and lexical shadowing obey ordinary call rules.",
+  "level": "L03",
+  "contracts": [
+    {
+      "contract": "CALL.ARGUMENTS",
+      "aspects": [
+        "normal"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/13-actions.md#13.2"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1629 second review findings 3 and 5",
+    "expected_basis": "A spread supplies only the variadic tail; a local constant shadows the namespace throughout a dotted path."
+  },
+  "status": "mandatory"
+}

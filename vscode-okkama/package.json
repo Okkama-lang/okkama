@@ -2,7 +2,7 @@
   "name": "okkama-vscode",
   "displayName": "Okkama",
   "description": "Okkama: syntax highlighting and language server (diagnostics, lint, hover, completion, signature help, go to definition, references, rename, outline, formatting)",
-  "version": "0.14.1",
+  "version": "0.15.1",
   "publisher": "Okkama-lang",
   "license": "GPL-3.0-only",
   "repository": {
@@ -32,6 +32,16 @@
           ".ok"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "okkama-template",
+        "aliases": [
+          "Okkama Template"
+        ],
+        "extensions": [
+          ".tok"
+        ],
+        "configuration": "./template-language-configuration.json"
       }
     ],
     "grammars": [
@@ -39,6 +49,15 @@
         "language": "okkama",
         "scopeName": "source.okkama",
         "path": "./syntaxes/okkama.tmLanguage.json"
+      },
+      {
+        "language": "okkama-template",
+        "scopeName": "text.html.okkama-tok",
+        "path": "./syntaxes/okkama-template.tmLanguage.json",
+        "embeddedLanguages": {
+          "source.okkama": "okkama",
+          "text.html.basic": "html"
+        }
       }
     ],
     "commands": [
@@ -73,7 +92,8 @@
   },
   "main": "./extension.js",
   "activationEvents": [
-    "onLanguage:okkama"
+    "onLanguage:okkama",
+    "onLanguage:okkama-template"
   ],
   "dependencies": {
     "vscode-languageclient": "^11.0.0"

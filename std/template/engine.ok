@@ -1,6 +1,13 @@
 module template/engine v1.0.0;
 
 // Templates over JSON: one small language, compiled once, rendered as text.
+// Use template/html's HtmlTemplate for HTML, including layouts with
+// TemplatePartials. Template(escaping: TemplateEscaping.html) uses the same
+// checks: quoted URL attributes allow http, https, mailto or relative URLs;
+// title and textarea accept escaped text. Unsafe URLs are refused at render
+// with TemplateError.unsafe_url(value).
+// Sections and partials in an unsettled URL scheme position are refused
+// at compile time; place them after a static /, ?, # or allowed scheme prefix.
 //
 //     let greeting = Template("Hello, {{user.name}}! You have {{user.unread}} new messages.");
 //     greeting.string(ParsedJson(text).root());
@@ -10,7 +17,8 @@ module template/engine v1.0.0;
 //
 // The language (Mustache's core, nothing more):
 // - `{{path}}` is a value: a dotted path of members (`user.name`) read from the
-//   current context, or `{{.}}`, the context itself;
+//   current context then enclosing contexts (innermost first), or `{{.}}`,
+//   the context itself;
 // - `{{#path}}…{{/path}}` is a section and `{{^path}}…{{/path}}` an inverted one;
 // - `{{! comment }}` is dropped; `{{{{` and `}}}}` write `{{` and `}}`;
 // - a tag alone on its line takes its indentation and line end with it.
@@ -19,8 +27,9 @@ module template/engine v1.0.0;
 // Values. A string is written as it is, a number in its canonical form
 // (`12.5`), a boolean as `true` or `false`, null as nothing. An object or an
 // array as a value is NonScalarTemplateValue; a member that is not there is
-// MissingTemplateValue. Names are read from the current context only, not from
-// the contexts around it.
+// MissingTemplateValue. The first part of a name is searched in the current
+// context then enclosing contexts, innermost first. Remaining dotted parts
+// are read only inside the value found; null counts as found.
 //
 // Sections. A section on an array renders once per item, the item as the
 // context; on an object, once with the object as the context; on true, a
@@ -39,17 +48,18 @@ module template/engine v1.0.0;
 // sections nest, how many section bodies render, the output's UTF-8 bytes and
 // the members of an object read on a path. Going past one is its own error.
 
+import "template/html_state" as shared;
 import "template/tree" take TemplateTree, TemplateTreeNode, TemplateTreeKind;
 import "template/compile" take TemplateFailure, InvalidTemplateLimits, TemplateOutputLimitExceeded;
 import "template/json" take JsonTemplateStrings, TemplateJsonLimitExceeded, NonScalarTemplateValue;
 import "template/model" take MissingTemplateValue;
-import "template/path" take TemplatePathFromString;
+import "template/path" take TemplatePathFromString, TemplatePath;
 import "json" take Json, JsonKind, JsonField, ParsedJson;
 import "io/stream" take WritingText;
 import "async/atomic" take Atomic;
 import "collections/list" take List, EmptyList;
 import "runtime/template" take template_output_size;
-import "html/entities" take EscapedHtml;
+import "html/entities" take EscapedHtml, UnescapedHtml;
 import "encoding/utf" take Utf8Decoded;
 import "error" take InvalidArgument;
 
@@ -163,11 +173,15 @@ object Template {
         let plan = self.plan();
         TemplateRun(
             plan: plan,
-            sink: TemplateSink(destination: destination, maximum: limits::Limits::output),
+            sink: TemplateSink(
+                destination: destination,
+                maximum: limits::Limits::output
+            ),
             iterations: TemplateCounter(limits::Limits::iterations),
             limits: limits,
             depth: 0,
-            nesting: 0
+            nesting: 0,
+            parents: []
         ).write(plan.root(), data);
     }
 
@@ -233,7 +247,8 @@ enum TemplateError is Error = (
     depth(limit is int),
     partial(name is string),
     partial_depth(limit is int),
-    html(reason is string)
+    html(reason is string),
+    unsafe_url(value is string)
 );
 
 // A template's steps and those of the partials it reaches, each compiled once.
@@ -366,6 +381,9 @@ hidden object TemplateHtmlPlan {
 // after them and the partials analysed so far, by entry.
 hidden object TemplateHtmlResult {
     has reversed is List<TemplateStep>;
+    has prefix is string = "";
+    has analysis is TemplateUrlAnalysis = TemplateUrlAnalysis();
+    has settled, dynamic is bool = false;
     has state is HtmlTemplateState;
     has done is %string:@TemplateStep;
 
@@ -379,8 +397,16 @@ hidden object TemplateHtmlResult {
     TemplateHtmlResult(
         reversed is List<TemplateStep>,
         state is HtmlTemplateState,
-        done is %string:@TemplateStep
+        done is %string:@TemplateStep,
+        prefix is string = "",
+        settled is bool = false,
+        dynamic is bool = false,
+        analysis is TemplateUrlAnalysis = TemplateUrlAnalysis()
     ) {
+        self.analysis = analysis;
+        self.prefix = prefix;
+        self.settled = settled;
+        self.dynamic = dynamic;
         self.reversed = reversed;
         self.state = state;
         self.done = done;
@@ -410,7 +436,49 @@ hidden object TemplateHtmlResult {
         state is HtmlTemplateState,
         done is %string:@TemplateStep
     ) is TemplateHtmlResult {
-        TemplateHtmlResult(reversed: reversed.prefix(step), state: state, done: done);
+        TemplateHtmlResult(
+            reversed: reversed.prefix(step),
+            state: state,
+            done: done,
+            prefix: prefix,
+            settled: settled,
+            dynamic: dynamic,
+            analysis: analysis
+        );
+    }
+
+    analysis() is TemplateUrlAnalysis {
+        analysis;
+    }
+
+    prefix() is string {
+        prefix;
+    }
+
+    settled() is bool {
+        settled;
+    }
+
+    dynamic() is bool {
+        dynamic;
+    }
+
+    // Carry the URL analysis to the next step, without runtime lexer state.
+    url(
+        prefix is string,
+        settled is bool,
+        dynamic is bool,
+        analysis is TemplateUrlAnalysis = TemplateUrlAnalysis()
+    ) is TemplateHtmlResult {
+        TemplateHtmlResult(
+            reversed: reversed,
+            state: state,
+            done: done,
+            prefix: prefix,
+            settled: settled,
+            dynamic: dynamic,
+            analysis: analysis
+        );
     }
 }
 
@@ -425,15 +493,19 @@ hidden object TemplateHtmlPass {
         state is HtmlTemplateState,
         nesting is int,
         done is %string:@TemplateStep,
-        open is @string
+        open is @string,
+        prefix is string = "",
+        settled is bool = false
     ) is TemplateHtmlResult {
-        steps.reduce(TemplateHtmlResult(state: state, done: done)) -> result, step {
+        steps.reduce(
+            TemplateHtmlResult(state: state, done: done).url(prefix, settled, false)
+        ) -> result, step {
             let here = result.state();
             match step.kind() {
                 case TemplateTreeKind.literal {
                     confirm !step.text().contains(Utf8Decoded([byte(0)]).string())
                         else throw TemplateError.html("NUL in source");
-                    result.following(step, here.after(step.text()), result.done());
+                    self.literal(result, step.text());
                 }
                 case TemplateTreeKind.variable {
                     let quotes = here.quotes();
@@ -441,14 +513,24 @@ hidden object TemplateHtmlPass {
                         TemplateStep(
                             origin: step,
                             quotes: quotes,
+                            url: here.url() && !result.settled(),
+                            url_begin: here.url() && !result.settled() && !result.dynamic(),
+                            url_prefix: result.prefix(),
                             steps: step.steps(),
                             entry: step.entry()
                         ),
                         here,
                         result.done()
+                    ).url(
+                        result.prefix(),
+                        result.settled(),
+                        result.dynamic() || (here.url() && !result.settled()),
+                        result.analysis()
                     );
                 }
                 case TemplateTreeKind.partial {
+                    confirm !here.url() || result.settled()
+                        else throw TemplateError.html("partial in an unsettled URL scheme");
                     let entry = step.text() + Utf8Decoded([byte(0)]).string() + here.key();
                     let marked = TemplateStep(
                         origin: step,
@@ -471,9 +553,12 @@ hidden object TemplateHtmlPass {
                             state: here,
                             nesting: nesting + 1,
                             done: result.done(),
-                            open: open + [entry]
+                            open: open + [entry],
+                            prefix: result.prefix(),
+                            settled: result.settled()
                         );
                         confirm inner.state().key() == here.key()
+                            && (!here.url() || inner.settled())
                             else throw TemplateError.html(
                                 "partial " + step.text() +
                                     " does not leave the HTML context it is included in"
@@ -482,14 +567,19 @@ hidden object TemplateHtmlPass {
                     }
                 }
                 else {
+                    confirm !here.url() || result.settled()
+                        else throw TemplateError.html("section in an unsettled URL scheme");
                     let inner = self.steps(
                         steps: step.steps(),
                         state: here,
                         nesting: nesting,
                         done: result.done(),
-                        open: open
+                        open: open,
+                        prefix: result.prefix(),
+                        settled: result.settled()
                     );
                     confirm inner.state().key() == here.key()
+                        && (!here.url() || inner.settled())
                         else throw TemplateError.html(
                             "section " + step.text() +
                                 " does not leave the HTML context it opens in"
@@ -507,6 +597,168 @@ hidden object TemplateHtmlPass {
                 }
             }
         };
+    }
+
+    hidden literal(initial is TemplateHtmlResult, text is string) is TemplateHtmlResult {
+        TemplateHtmlLiteral(initial, text).result();
+    }
+}
+
+// Incremental literal scheme analysis. Entity uncertainty and controls prevent
+// settlement; the runtime checks the assembled prefix instead. A delimiter
+// freezes the scheme buffer, which never exceeds seven characters.
+hidden object TemplateUrlAnalysis {
+    has scheme is string = "";
+    has delimiter, control, entity, relative is bool = false;
+
+    TemplateUrlAnalysis();
+
+    following(char is string) is ^TemplateUrlAnalysis {
+        if char == "&" {
+            ^entity = true;
+        }
+        if char.characters()[0].code() < 32 || char.characters()[0].code() == 127 {
+            ^control = true;
+        }
+        if !delimiter {
+            if ["/", "?", "#", ":"].contains(char) {
+                ^delimiter = true;
+                ^relative = char != ":";
+            }
+            else if scheme.length() < 7 {
+                ^scheme = scheme + HtmlTemplateCharacter(char).lower();
+            }
+        }
+    }
+
+    settled(dynamic is bool) is bool {
+        delimiter
+            && !control
+            && !entity
+            && (relative || (!dynamic && ["http", "https", "mailto"].contains(scheme)));
+    }
+}
+
+// Compile literal boundaries once. Only an unsettled dynamic URL prefix gets
+// collection steps; all other text retains the ordinary output path.
+hidden object TemplateHtmlLiteral {
+    has result is TemplateHtmlResult;
+    has text, prefix is string;
+    has state is HtmlTemplateState;
+    has settled, dynamic is bool;
+    has start, index, prefix_start is int;
+    has analysis is TemplateUrlAnalysis;
+
+    TemplateHtmlLiteral(initial is TemplateHtmlResult, text is string) {
+        result = initial;
+        state = initial.state();
+        prefix = initial.prefix();
+        settled = initial.settled();
+        dynamic = initial.dynamic();
+        self.text = text;
+        start = 0;
+        index = 0;
+        prefix_start = 0;
+        analysis = initial.analysis();
+    }
+
+    result() is TemplateHtmlResult {
+        let cursor = self;
+        for text.characters() -> scalar {
+            cursor = cursor.following(scalar.string());
+        }
+        cursor.finished();
+    }
+
+    following(char is string) is ^TemplateHtmlLiteral {
+        let after = state.following(char);
+        ^state = after;
+        ^index = index + 1;
+        if !state.url() && after.url() {
+            ^prefix = "";
+            ^prefix_start = index + 1;
+            ^analysis = TemplateUrlAnalysis();
+            ^settled = false;
+            ^dynamic = false;
+        }
+        if state.url() && !settled {
+            if !after.url() {
+                if dynamic {
+                    ^result = self.piece(
+                        self.piece(
+                            result,
+                            text.slice(start, index),
+                            state,
+                            true,
+                            false
+                        ),
+                        "",
+                        state,
+                        false,
+                        true
+                    );
+                    ^start = index;
+                }
+                ^prefix = "";
+                ^prefix_start = index + 1;
+                ^dynamic = false;
+            }
+            else {
+                let updated = analysis.following(char);
+                ^analysis = updated;
+                if updated.settled(dynamic) {
+                    if dynamic {
+                        ^result = self.piece(
+                            result,
+                            text.slice(start, index + 1),
+                            state,
+                            true,
+                            true
+                        );
+                        ^start = index + 1;
+                        ^dynamic = false;
+                    }
+                    ^settled = true;
+                }
+            }
+        }
+    }
+
+    finished() is TemplateHtmlResult {
+        self.piece(result, text.slice(start, index), state, dynamic, false)
+            .url(
+                if !settled && !dynamic && state.url() {
+                    prefix + text.slice(prefix_start, index);
+                }
+                else {
+                    prefix;
+                },
+                settled,
+                dynamic,
+                analysis
+            );
+    }
+
+    hidden piece(
+        result is TemplateHtmlResult,
+        text is string,
+        state is HtmlTemplateState,
+        collect is bool,
+        finish is bool
+    ) is TemplateHtmlResult {
+        let step = TemplateStep(kind: TemplateTreeKind.literal, text: text, steps: []);
+        result.following(
+            TemplateStep(
+                origin: step,
+                quotes: false,
+                steps: [],
+                entry: "",
+                url: collect,
+                url_end: finish
+            ),
+            state,
+            result.done()
+        );
     }
 }
 
@@ -537,9 +789,13 @@ hidden object TemplateStep {
     has kind is TemplateTreeKind;
     has text is string;
     has path is @string;
+    has scalar_path is TemplatePath;
     has steps is @TemplateStep;
     // HTML: a value in a quoted attribute, where quotes are escaped too.
     has quotes is bool = false;
+    has url is bool = false;
+    has url_begin, url_end is bool = false;
+    has url_prefix is string = "";
     // The plan's key of a partial's steps: its name, and in HTML the state it
     // is included in.
     has entry is string;
@@ -548,7 +804,9 @@ hidden object TemplateStep {
         self.kind = kind;
         self.text = text;
         entry = text;
-        path = if (kind == TemplateTreeKind.section || kind == TemplateTreeKind.inverted)
+        let parsed = if (kind == TemplateTreeKind.variable
+            || kind == TemplateTreeKind.section
+            || kind == TemplateTreeKind.inverted)
             && text != "." {
             TemplatePathFromString(text).path().segments().map() -> part {
                 part;
@@ -558,16 +816,37 @@ hidden object TemplateStep {
             let none_here is @string = [];
             none_here;
         };
+        scalar_path = if kind == TemplateTreeKind.variable && text != "." {
+            TemplatePath(parsed);
+        }
+        else {
+            TemplatePath(".");
+        };
+        path = parsed;
         self.steps = steps;
     }
 
     // The same step as HTML sees it: quotes for a value, steps for a section,
     // entry for a partial.
-    TemplateStep(origin is TemplateStep, quotes is bool, steps is @TemplateStep, entry is string) {
+    TemplateStep(
+        origin is TemplateStep,
+        quotes is bool,
+        steps is @TemplateStep,
+        entry is string,
+        url is bool = false,
+        url_begin is bool = false,
+        url_end is bool = false,
+        url_prefix is string = ""
+    ) {
         kind = origin.kind();
         text = origin.text();
         path = origin.path();
+        scalar_path = origin.scalar_path();
         self.quotes = quotes;
+        self.url = url;
+        self.url_begin = url_begin;
+        self.url_end = url_end;
+        self.url_prefix = url_prefix;
         self.steps = steps;
         self.entry = entry;
     }
@@ -584,8 +863,28 @@ hidden object TemplateStep {
         path;
     }
 
+    scalar_path() is TemplatePath {
+        scalar_path;
+    }
+
     quotes() is bool {
         quotes;
+    }
+
+    url() is bool {
+        url;
+    }
+
+    url_begin() is bool {
+        url_begin;
+    }
+
+    url_end() is bool {
+        url_end;
+    }
+
+    url_prefix() is string {
+        url_prefix;
     }
 
     entry() is string {
@@ -624,27 +923,47 @@ hidden object TemplateRun {
     has iterations is TemplateCounter;
     has limits is TemplateLimits;
     has depth, nesting is int;
+    has parents is @Json;
 
-    TemplateRun(:plan, :sink, :iterations, :limits, :depth, :nesting);
+    TemplateRun(:plan, :sink, :iterations, :limits, :depth, :nesting, :parents);
 
     write(steps is @TemplateStep, data is Json) is void {
         for steps -> step {
             match step.kind() {
                 case TemplateTreeKind.literal {
+                    if step.url() {
+                        sink.collect(step.text());
+                    }
+                    if step.url_end() {
+                        sink.finish_url();
+                    }
                     sink.append(step.text());
                 }
                 case TemplateTreeKind.variable {
-                    let value = JsonTemplateStrings(
-                        origin: data,
+                    let strings = JsonTemplateStrings(
+                        origin: self.context(step.path(), data),
                         maximum_members: limits::Limits::members,
                         maximum_output: sink.remaining()
-                    ).string(step.text());
-                    sink.append(if plan.html() {
+                    );
+                    let value = if step.path().size() == 0 {
+                        strings.string(".");
+                    }
+                    else {
+                        strings.string(step.scalar_path());
+                    };
+                    let escaped = if plan.html() {
                         EscapedHtml(origin: value, quotes: step.quotes()).string();
                     }
                     else {
                         value;
-                    });
+                    };
+                    if step.url() {
+                        if step.url_begin() {
+                            sink.begin_url(step.url_prefix());
+                        }
+                        sink.collect(escaped);
+                    }
+                    sink.append(escaped);
                 }
                 case TemplateTreeKind.partial {
                     self.partial(step.entry(), data);
@@ -656,9 +975,35 @@ hidden object TemplateRun {
         }
     }
 
+    // Find only the first component here; a failed dotted tail never falls back.
+    hidden context(path is @string, current is Json) is Json {
+        if path.size() == 0 {
+            return current;
+        }
+        let first = path[0];
+        if self.contains(current, first) {
+            return current;
+        }
+        for parents -> candidate {
+            if self.contains(candidate, first) {
+                return candidate;
+            }
+        }
+        current;
+    }
+
+    hidden contains(candidate is Json, first is string) is bool {
+        if candidate.kind() != JsonKind.object_value {
+            return false;
+        }
+        confirm candidate.size() <= limits::Limits::members
+            else throw TemplateJsonLimitExceeded.exceeded;
+        candidate.has(first);
+    }
+
     hidden section(step is TemplateStep, data is Json) is void {
         let found = TemplateLookup(
-            origin: data,
+            origin: self.context(step.path(), data),
             path: step.path(),
             maximum_members: limits::Limits::members
         ).json();
@@ -668,14 +1013,14 @@ hidden object TemplateRun {
                 let items = found.items();
                 if inverted {
                     if items.size() == 0 {
-                        self.body(step, data);
+                        self.body(step, data, data);
                     }
                 }
                 else {
                     confirm items.size() <= iterations.remaining()
                         else throw TemplateError.iterations(limits::Limits::iterations);
                     for items -> item {
-                        self.body(step, item);
+                        self.body(step, item, data);
                     }
                 }
             }
@@ -683,22 +1028,22 @@ hidden object TemplateRun {
                 if !inverted {
                     confirm found.size() <= limits::Limits::members
                         else throw TemplateJsonLimitExceeded.exceeded;
-                    self.body(step, found);
+                    self.body(step, found, data);
                 }
             }
             else {
                 let truth = TemplateTruth(found).truth();
                 if inverted && !truth {
-                    self.body(step, data);
+                    self.body(step, data, data);
                 }
                 if !inverted && truth {
-                    self.body(step, found);
+                    self.body(step, found, data);
                 }
             }
         }
     }
 
-    hidden body(step is TemplateStep, context is Json) is void {
+    hidden body(step is TemplateStep, context is Json, enclosing is Json) is void {
         iterations.claim(limits::Limits::iterations);
         confirm depth < limits::Limits::depth else throw TemplateError.depth(limits::Limits::depth);
         TemplateRun(
@@ -707,7 +1052,8 @@ hidden object TemplateRun {
             iterations: iterations,
             limits: limits,
             depth: depth + 1,
-            nesting: nesting
+            nesting: nesting,
+            parents: [enclosing] + parents
         ).write(step.steps(), context);
     }
 
@@ -723,7 +1069,8 @@ hidden object TemplateRun {
             iterations: iterations,
             limits: limits,
             depth: depth,
-            nesting: nesting + 1
+            nesting: nesting + 1,
+            parents: parents
         ).write(plan.partial(name), context);
     }
 }
@@ -799,20 +1146,49 @@ hidden object TemplateSink {
     has maximum is int;
     has used is Atomic<int>;
 
+    has pending_url is Atomic<string>;
+
     TemplateSink(destination is WritingText, maximum is int) {
         self.destination = destination;
         self.maximum = maximum;
         used = Atomic(0);
+        pending_url = Atomic("");
     }
 
     remaining() is int {
         maximum - used.value();
     }
 
+    begin_url(prefix is string) is void {
+        pending_url.replace(prefix);
+    }
+
+    collect(value is string) is void {
+        pending_url.replace(pending_url.value() + value);
+    }
+
+    finish_url() is void {
+        let escaped = pending_url.value();
+        // Remove output escaping before the URL policy decodes references.
+        // This also retains conservative refusal of entity-encoded values.
+        let value = if escaped.contains("&") {
+            UnescapedHtml(escaped).string();
+        }
+        else {
+            escaped;
+        };
+        TemplateUrl(value).check();
+        pending_url.replace("");
+    }
+
     append(value is string) is void {
         let size = template_output_size(value, maximum - used.value());
         confirm size >= 0 else throw TemplateOutputLimitExceeded.exceeded;
         used.replace(used.value() + size);
+        self.emit(value);
+    }
+
+    hidden emit(value is string) is void {
         let count = value.length();
         if count <= 1024 {
             if count > 0 {
@@ -829,6 +1205,25 @@ hidden object TemplateSink {
                 count;
             };
             destination.write(value.slice(start, end));
+        }
+    }
+}
+
+// A conservative URL policy, checked on the assembled escaped
+// attribute prefix. Decode references so an encoded scheme cannot conceal its kind.
+hidden object TemplateUrl {
+    has value is string;
+
+    TemplateUrl(value is string) {
+        self.value = value;
+    }
+
+    check() is void {
+        try {
+            shared.TemplateUrl(value).check();
+        }
+        catch shared.HtmlContextError.unsafe_url(text) {
+            throw TemplateError.unsafe_url(text);
         }
     }
 }
@@ -870,553 +1265,61 @@ hidden object TemplateCollected does WritingText {
 // the stack at 64. following() returns the next context without mutating this
 // one. The full constructor is infrastructure, not an application data schema.
 hidden object HtmlTemplateState {
-    has mode, tag, attribute, quote, pending is string;
-    has stack is List<string>;
+    has origin is shared.HtmlTemplateState;
 
     HtmlTemplateState() {
-        mode = "text";
-        tag = "";
-        attribute = "";
-        quote = "";
-        pending = "";
-        let empty is List<string> = EmptyList();
-        stack = empty;
+        origin = shared.HtmlTemplateState();
     }
 
-    HtmlTemplateState(:mode, :tag, :attribute, :quote, :pending, :stack);
+    HtmlTemplateState(origin is shared.HtmlTemplateState) {
+        self.origin = origin;
+    }
 
-    // The whole state as one text, to compare two states: a section or a
-    // partial must leave the state it found.
     key() is string {
-        let open is @string = stack.map() -> name {
-            name;
-        };
-        // In text the lexer looks at nothing but the open elements.
-        if mode == "text" {
-            return "text|||||" + open.join(",");
-        }
-        mode + "|" + tag + "|" + attribute + "|" + quote + "|" + pending + "|" + open.join(",");
+        origin.key();
     }
 
-    // The state after text, character by character.
     after(text is string) is HtmlTemplateState {
-        text.characters().reduce(self) -> state, char {
-            state.following(char.string());
-        };
+        try {
+            HtmlTemplateState(origin.after(text));
+        }
+        catch shared.HtmlContextError.html(reason) {
+            throw TemplateError.html(reason);
+        }
+    }
+
+    following(text is string) is HtmlTemplateState {
+        try {
+            HtmlTemplateState(origin.following(text));
+        }
+        catch shared.HtmlContextError.html(reason) {
+            throw TemplateError.html(reason);
+        }
     }
 
     quotes() is bool {
-        if mode == "text" {
-            return false;
+        try {
+            origin.quotes();
         }
-        confirm mode == "quoted"
-            else throw TemplateError.html("interpolation outside text or quoted attribute");
-        let allowed = attribute == "id"
-            || attribute == "class"
-            || attribute == "title"
-            || attribute == "alt"
-            || attribute == "role"
-            || attribute == "lang"
-            || attribute == "dir"
-            || (attribute.length() > 5 && attribute.starts_with("aria-"))
-            || (attribute.length() > 5 && attribute.starts_with("data-"));
-        confirm allowed
-            else throw TemplateError.html(
-                "interpolation in restricted attribute: " + attribute
-            );
-        true;
+        catch shared.HtmlContextError.html(reason) {
+            throw TemplateError.html(reason);
+        }
     }
 
     finish() is void {
-        confirm mode == "text" && stack.size() == 0
-            else throw TemplateError.html("unfinished HTML context");
+        try {
+            origin.finish();
+        }
+        catch shared.HtmlContextError.html(reason) {
+            throw TemplateError.html(reason);
+        }
     }
 
-    following(value is string) is HtmlTemplateState {
-        let char = HtmlTemplateCharacter(value);
-        if mode == "text" {
-            if value == "<" {
-                return HtmlTemplateState(
-                    mode: "open",
-                    tag: "",
-                    attribute: "",
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            return self;
-        }
-        if mode == "open" {
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "close_start",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == "!" {
-                return HtmlTemplateState(
-                    mode: "bang",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            confirm char.letter() else throw TemplateError.html("invalid tag start");
-            return HtmlTemplateState(
-                mode: "tag",
-                tag: char.lower(),
-                attribute: attribute,
-                quote: quote,
-                pending: pending,
-                stack: stack
-            );
-        }
-        if mode == "tag" {
-            if char.name() {
-                confirm tag.length() < 128
-                    else throw TemplateError.html("tag name limit exceeded");
-                return HtmlTemplateState(
-                    mode: mode,
-                    tag: tag + char.lower(),
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "space",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "slash",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            throw TemplateError.html("invalid tag name");
-        }
-        if mode == "space" || mode == "after_attr" {
-            if char.space() {
-                return self;
-            }
-            if mode == "after_attr" && value == "=" {
-                return HtmlTemplateState(
-                    mode: "value",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "slash",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            confirm char.letter() else throw TemplateError.html("invalid attribute name");
-            return HtmlTemplateState(
-                mode: "attr",
-                tag: tag,
-                attribute: char.lower(),
-                quote: quote,
-                pending: pending,
-                stack: stack
-            );
-        }
-        if mode == "attr" {
-            if char.name() {
-                confirm attribute.length() < 128
-                    else throw TemplateError.html("attribute name limit exceeded");
-                return HtmlTemplateState(
-                    mode: mode,
-                    tag: tag,
-                    attribute: attribute + char.lower(),
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "after_attr",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == "=" {
-                return HtmlTemplateState(
-                    mode: "value",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "slash",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            throw TemplateError.html("invalid attribute name");
-        }
-        if mode == "value" {
-            if char.space() {
-                return self;
-            }
-            if value == "\"" || value == "'" {
-                return HtmlTemplateState(
-                    mode: "quoted",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: value,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            confirm value != ">" && value != "<" && value != "=" && value != "`"
-                else throw TemplateError.html("invalid unquoted attribute");
-            return HtmlTemplateState(
-                mode: "unquoted",
-                tag: tag,
-                attribute: attribute,
-                quote: quote,
-                pending: pending,
-                stack: stack
-            );
-        }
-        if mode == "quoted" {
-            if value == quote {
-                return HtmlTemplateState(
-                    mode: "after_quote",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            return self;
-        }
-        if mode == "unquoted" {
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "space",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            confirm value != "<" && value != "=" && value != "`" && value != "\"" && value != "'"
-                else throw TemplateError.html("invalid unquoted attribute");
-            return self;
-        }
-        if mode == "after_quote" {
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "space",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                return self.opened(false);
-            }
-            if value == "/" {
-                return HtmlTemplateState(
-                    mode: "slash",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            throw TemplateError.html("attributes require whitespace separation");
-        }
-        if mode == "slash" {
-            confirm value == ">" else throw TemplateError.html("invalid self-closing tag");
-            return self.opened(true);
-        }
-        if mode == "close_start" {
-            confirm char.letter() else throw TemplateError.html("invalid closing tag");
-            return HtmlTemplateState(
-                mode: "close",
-                tag: char.lower(),
-                attribute: attribute,
-                quote: quote,
-                pending: pending,
-                stack: stack
-            );
-        }
-        if mode == "close" {
-            if char.name() {
-                confirm tag.length() < 128
-                    else throw TemplateError.html("tag name limit exceeded");
-                return HtmlTemplateState(
-                    mode: mode,
-                    tag: tag + char.lower(),
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            if char.space() {
-                return HtmlTemplateState(
-                    mode: "close_space",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending,
-                    stack: stack
-                );
-            }
-            confirm value == ">" else throw TemplateError.html("invalid closing tag");
-            return self.closed();
-        }
-        if mode == "close_space" {
-            if char.space() {
-                return self;
-            }
-            confirm value == ">" else throw TemplateError.html("invalid closing tag");
-            return self.closed();
-        }
-        if mode == "bang" {
-            if value == ">" {
-                confirm pending == "doctype html" && stack.size() == 0
-                    else throw TemplateError.html("unsupported declaration");
-                return HtmlTemplateState(
-                    mode: "text",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            let following_text = pending + char.lower();
-            if following_text == "--" {
-                return HtmlTemplateState(
-                    mode: "comment",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            confirm following_text == "-"
-                || (following_text.length() <= 12
-                && following_text == "doctype html".slice(0, following_text.length()))
-                else throw TemplateError.html("unsupported declaration");
-            return HtmlTemplateState(
-                mode: mode,
-                tag: tag,
-                attribute: attribute,
-                quote: quote,
-                pending: following_text,
-                stack: stack
-            );
-        }
-        if mode == "comment" {
-            if value == "-" {
-                confirm pending.length() < 2
-                    else throw TemplateError.html("invalid comment");
-                return HtmlTemplateState(
-                    mode: mode,
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: pending + value,
-                    stack: stack
-                );
-            }
-            if value == ">" {
-                confirm pending == "--"
-                    else throw TemplateError.html("ambiguous comment ending");
-                return HtmlTemplateState(
-                    mode: "text",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            confirm value != "<" && pending != "--"
-                else throw TemplateError.html("ambiguous comment content");
-            return HtmlTemplateState(
-                mode: mode,
-                tag: tag,
-                attribute: attribute,
-                quote: quote,
-                pending: "",
-                stack: stack
-            );
-        }
-        if mode == "raw" {
-            if value == "<" {
-                return HtmlTemplateState(
-                    mode: "raw_close",
-                    tag: tag,
-                    attribute: attribute,
-                    quote: quote,
-                    pending: "",
-                    stack: stack
-                );
-            }
-            return self;
-        }
-        if mode == "raw_close" {
-            let ending = "/" + tag;
-            if value == ">" {
-                confirm pending == ending
-                    else throw TemplateError.html("invalid raw-element close");
-                return self.closed();
-            }
-            if pending == ending && char.space() {
-                return self;
-            }
-            let following_text = pending + char.lower();
-            confirm following_text.length() <= ending.length()
-                && following_text == ending.slice(0, following_text.length())
-                else throw TemplateError.html("ambiguous raw-element content");
-            return HtmlTemplateState(
-                mode: mode,
-                tag: tag,
-                attribute: attribute,
-                quote: quote,
-                pending: following_text,
-                stack: stack
-            );
-        }
-        throw TemplateError.html("unknown internal HTML context");
-    }
-
-    hidden opened(slash is bool) is HtmlTemplateState {
-        confirm tag != "svg" && tag != "math" && tag != "plaintext"
-            else throw TemplateError.html("unsupported foreign or plaintext element");
-        let empty = [
-            "area",
-            "base",
-            "br",
-            "col",
-            "embed",
-            "hr",
-            "img",
-            "input",
-            "link",
-            "meta",
-            "param",
-            "source",
-            "track",
-            "wbr"
-        ].contains(tag);
-        confirm !slash || empty
-            else throw TemplateError.html("self-closing non-void element");
-        if empty {
-            return HtmlTemplateState(
-                mode: "text",
-                tag: "",
-                attribute: "",
-                quote: "",
-                pending: "",
-                stack: stack
-            );
-        }
-        confirm stack.size() < 64
-            else throw TemplateError.html("HTML nesting limit exceeded");
-        let raw = [
-            "script",
-            "style",
-            "title",
-            "textarea",
-            "xmp",
-            "iframe",
-            "noembed",
-            "noframes",
-            "noscript"
-        ].contains(tag);
-        return HtmlTemplateState(
-            mode: if raw {
-                "raw";
-            }
-            else {
-                "text";
-            },
-            tag: tag,
-            attribute: "",
-            quote: "",
-            pending: "",
-            stack: stack.prefix(tag)
-        );
-    }
-
-    hidden closed() is HtmlTemplateState {
-        confirm stack.size() > 0 && stack.first() == tag
-            else throw TemplateError.html("mismatched closing HTML tag");
-        return HtmlTemplateState(
-            mode: "text",
-            tag: "",
-            attribute: "",
-            quote: "",
-            pending: "",
-            stack: stack.tail()
-        );
+    url() is bool {
+        origin.url();
     }
 }
 
-// Internal ASCII lexical observations, deliberately not Unicode case folding.
 hidden object HtmlTemplateCharacter {
     has origin is string;
 
@@ -1424,30 +1327,12 @@ hidden object HtmlTemplateCharacter {
         self.origin = origin;
     }
 
-    letter() is bool {
-        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ".contains(origin);
-    }
-
-    name() is bool {
-        self.letter() || "0123456789-".contains(origin);
-    }
-
     space() is bool {
-        origin == " "
-            || origin == "\t"
-            || origin == "\r"
-            || origin == "\n"
-            || origin == Utf8Decoded([byte(12)]).string();
+        shared.HtmlTemplateCharacter(origin).space();
     }
 
     lower() is string {
-        let parts = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(origin);
-        if parts.size() == 2 {
-            "abcdefghijklmnopqrstuvwxyz".slice(parts[0].length(), parts[0].length() + 1);
-        }
-        else {
-            origin;
-        }
+        shared.HtmlTemplateCharacter(origin).lower();
     }
 }
 
@@ -1843,17 +1728,14 @@ test "HTML: text escapes markup, a quoted ordinary attribute escapes quotes too"
 test "HTML: every other place for a value fails closed, before anything is written" {
     for [
         "<p title={{x}}>x</p>",
+        "<a href={{x}}>x</a>",
         "<p {{x}}=\"1\">x</p>",
         "<{{x}}>",
         "<p onclick=\"{{x}}\">x</p>",
-        "<a href=\"{{x}}\">x</a>",
-        "<img src='{{x}}'>",
         "<p style=\"{{x}}\">x</p>",
         "<script>var a = \"{{x}}\";</script>",
         "<style>p { color: {{x}} }</style>",
         "<!-- {{x}} -->",
-        "<textarea>{{x}}</textarea>",
-        "<title>{{x}}</title>",
         "<p title=\"{{x}}\"",
         "<b>{{x}}</i>",
         "<svg><text>{{x}}</text></svg>",
@@ -1876,7 +1758,7 @@ test "HTML: a section or an inverted one must leave the context it opens in" {
             source: "<ul>{{#items}}<li class=\"{{#vip}}gold{{/vip}}\">{{name}}</li>{{/items}}{{^none}}<li>none</li>{{/none}}</ul>",
             escaping: TemplateEscaping.html
         ).string(data),
-        "<ul><li class=\"\">a</li><li class=\"\">b</li><li>none</li></ul>"
+        "<ul><li class=\"gold\">a</li><li class=\"gold\">b</li><li>none</li></ul>"
     );
     for [
         "{{#t}}<b>{{/t}}</b>",
@@ -1963,4 +1845,299 @@ test "the HTML lexer: text, quoted ordinary attributes, raw text and unfinished 
         HtmlTemplateState().after("<").finish();
     };
     test.is(TemplateError.html("test").text(), "TemplateError.html(\"test\")");
+}
+
+test "HTML: every ordinary form and common attribute escapes values" {
+    for [
+        "value",
+        "name",
+        "placeholder",
+        "type",
+        "for",
+        "rel",
+        "target",
+        "width",
+        "height",
+        "min",
+        "max",
+        "step",
+        "pattern",
+        "autocomplete",
+        "maxlength",
+        "minlength",
+        "size",
+        "rows",
+        "cols",
+        "label",
+        "form",
+        "list",
+        "accept"
+    ] -> attribute {
+        test.is(
+            Template(source: "<input " + attribute + "='{{.}}'>", escaping: TemplateEscaping.html)
+                .string(Json("<&\"'")),
+            "<input " + attribute + "='&lt;&amp;&quot;&#39;'>"
+        );
+    }
+}
+
+test "HTML: title and textarea are RCDATA with escaped values" {
+    for ["title", "textarea"] -> tag {
+        test.is(
+            Template(
+                source: "<" + tag + ">a &amp; {{.}}</" + tag + ">",
+                escaping: TemplateEscaping.html
+            )
+                .string(Json("</" + tag + "><script>&\"")),
+            "<" + tag + ">a &amp; &lt;/" + tag + "&gt;&lt;script&gt;&amp;\"</" + tag + ">"
+        );
+        // A partial is analysed in RCDATA too, without opening real elements.
+        test.is(
+            Template(
+                source: "<" + tag + ">{{>text}}</" + tag + ">",
+                escaping: TemplateEscaping.html,
+                partials: TemplatePartials(["text": "{{.}}"])
+            ).string(Json("<b>")),
+            "<" + tag + ">&lt;b&gt;</" + tag + ">"
+        );
+    }
+}
+
+test "HTML: URL attributes allow only safe schemes and relative references" {
+    for ["href", "src", "action", "formaction", "poster", "cite"] -> attribute {
+        let template = Template(
+            source: "<a " + attribute + "='{{.}}'>x</a>",
+            escaping: TemplateEscaping.html
+        );
+        for [
+            "http://example.test",
+            "HTTPS://example.test/%20?a=1&b=2",
+            "MaIlTo:a@example.test",
+            "relative/path",
+            "/path",
+            "//example.test",
+            "?q=a&b=2",
+            "#frag",
+            "",
+            " \t/path\r\n",
+            " \thttps://example.test\r\n",
+            "plain text",
+            "./a:b"
+        ] -> value {
+            test.is(template.string(Json(value)), "<a " + attribute + "='" +
+                EscapedHtml(origin: value, quotes: true).string() + "'>x</a>");
+        }
+        for [
+            "javascript:alert(1)",
+            " JAVASCRIPT:alert(1) ",
+            "data:text/html,x",
+            "vbscript:x",
+            "ftp://example.test",
+            "java\nscript:x",
+            "java\tscript:x",
+            "java\rscript:x",
+            "java&#115;cript:x",
+            "javascript&colon;x",
+            "&#106;avascript:x",
+            "&#x6a;avascript:x",
+            "java&Tab;script:x",
+            "https" + Utf8Decoded([byte(0)]).string() + "://example.test"
+        ] -> value {
+            test.is(
+                try {
+                    template.string(Json(value));
+                    "accepted";
+                }
+                catch TemplateError.unsafe_url(refused) {
+                    refused;
+                },
+                value
+            );
+        }
+    }
+    test.is(TemplateError.unsafe_url("x").text(), "TemplateError.unsafe_url(\"x\")");
+}
+
+test "HTML: URL checks cover adjacent values, literals, sections and partials" {
+    let partials = TemplatePartials(["tail": "{{tail}}"]);
+    let data = ParsedJson("{\"head\":\"java\",\"tail\":\"script:x\",\"yes\":true}").root();
+    for [
+        "<a href='{{head}}{{tail}}'>x</a>",
+        "<a href='{{head}}script:x'>x</a>",
+        "<a href='java{{>tail}}'>x</a>",
+        "<a href='java{{#yes}}{{tail}}{{/yes}}'>x</a>",
+        "<a href='java&#115;cript:{{head}}'>x</a>"
+    ] -> source {
+        test.throws(TemplateError) {
+            Template(source: source, escaping: TemplateEscaping.html, partials: partials).string(
+                data
+            );
+        };
+    }
+    test.is(
+        Template(
+            source: "<a href='/posts/{{.}}?q=1&amp;x=2'>x</a>",
+            escaping: TemplateEscaping.html
+        ).string(Json("a b")),
+        "<a href='/posts/a b?q=1&amp;x=2'>x</a>"
+    );
+}
+
+test "names search enclosing contexts, but dotted tails never fall back" {
+    let data = ParsedJson(
+        "{\"name\":\"root\",\"blog\":{\"url\":\"/blog\"},\"posts\":[{\"name\":\"post\",\"items\":[{},7,false,null]}]}"
+    ).root();
+    test.is(
+        Template("{{#posts}}{{#items}}{{name}}:{{blog.url}};{{/items}}{{/posts}}").string(data),
+        "post:/blog;post:/blog;post:/blog;post:/blog;"
+    );
+    test.is(
+        Template(
+            source: "{{#posts}}{{>item}}{{/posts}}",
+            partials: TemplatePartials(["item": "{{blog.url}}:{{name}}"])
+        )
+            .string(data),
+        "/blog:post"
+    );
+    let shadow = ParsedJson(
+        "{\"name\":\"root\",\"blog\":{\"url\":\"/root\"},\"posts\":[{\"name\":null,\"blog\":{}}]}"
+    ).root();
+    test.is(
+        Template(
+            "{{#posts}}[{{name}}]{{^name}}empty{{/name}}{{#blog.url}}bad{{/blog.url}}{{/posts}}"
+        ).string(shadow),
+        "[]empty"
+    );
+    test.throws(MissingTemplateValue) {
+        Template("{{#posts}}{{blog.url}}{{/posts}}").string(shadow);
+    };
+    test.throws(MissingTemplateValue) {
+        Template("{{#posts}}{{absent}}{{/posts}}").string(data);
+    };
+    test.is(
+        Template("{{#posts}}{{#name}}{{.}}:{{blog.url}}{{/name}}{{/posts}}").string(data),
+        "post:/blog"
+    );
+}
+
+test "HTML: settled URL prefixes need no value checks; unsettled branches fail before writing" {
+    let attack = "javascript:x";
+    for ["/posts/", "?q=", "#", "https://example.test/", "HTTP:", "mailto:"] -> prefix {
+        let source = "<a href='" + prefix + "{{.}}'>x</a>";
+        test.is(
+            Template(source: source, escaping: TemplateEscaping.html).string(Json(attack)),
+            "<a href='" + prefix + attack + "'>x</a>"
+        );
+    }
+    for ["{{#t}}x{{/t}}", "{{^t}}x{{/t}}", "{{>tail}}"] -> branch {
+        test.ok(TemplateHtmlRefusal(
+            "<a href='java" + branch + "'>x</a>",
+            TemplatePartials(["tail": "script:x"])
+        ).reason().contains("unsettled URL scheme"));
+    }
+    let partials = TemplatePartials(["tail": "{{.}}"]);
+    test.is(
+        Template(
+            source: "<a href='/{{#yes}}{{>tail}}{{/yes}}'>x</a>",
+            escaping: TemplateEscaping.html,
+            partials: partials
+        ).string(Json(JsonField("yes", attack))),
+        "<a href='/javascript:x'>x</a>"
+    );
+    test.is(
+        Template(source: "<a href='{{head}}/{{tail}}'>x</a>", escaping: TemplateEscaping.html)
+            .string(Json(JsonField("head", "posts"), JsonField("tail", attack))),
+        "<a href='posts/javascript:x'>x</a>"
+    );
+    for ["javascript:x/", "java&#115;cript:x/", "java\nscript:x/"] -> prefix {
+        test.throws(TemplateError) {
+            Template(
+                source: "<a href='" + prefix + "{{.}}'>x</a>",
+                escaping: TemplateEscaping.html
+            ).string(Json("tail"));
+        };
+    }
+}
+
+test "HTML: branches cannot replace a settled URL with an unsettled attribute" {
+    let reopened = "x' href='java";
+    test.ok(TemplateHtmlRefusal("<a href='/{{#t}}" + reopened + "{{/t}}{{x}}'>x</a>")
+        .reason().contains("does not leave"));
+    test.ok(TemplateHtmlRefusal(
+        "<a href='/{{>reopen}}{{x}}'>x</a>",
+        TemplatePartials(["reopen": reopened])
+    ).reason().contains("does not leave"));
+}
+
+test "HTML: safe schemes may span literals and adjacent values" {
+    for ["http", "https", "mailto"] -> scheme {
+        let tail = if scheme == "mailto" {
+            ":a@example.test";
+        }
+        else {
+            "://example.test";
+        };
+        let data = Json(JsonField("a", scheme), JsonField("b", tail));
+        for [scheme + "{{b}}", "{{a}}{{b}}", "{{a}}" + tail] -> source {
+            test.is(
+                Template(source: "<a href='" + source + "'>x</a>", escaping: TemplateEscaping.html)
+                    .string(data),
+                "<a href='" + scheme + tail + "'>x</a>"
+            );
+        }
+    }
+    for [
+        ["java", "script:x"],
+        ["da", "ta:text/html,x"],
+        ["java", "\nscript:x"],
+        ["java&#11", "5;cript:x"],
+        ["javascript&col", "on;x"]
+    ] -> parts {
+        let data = Json(JsonField("a", parts[0]), JsonField("b", parts[1]));
+        for [parts[0] + "{{b}}", "{{a}}{{b}}", "{{a}}" + parts[1]] -> source {
+            test.throws(TemplateError) {
+                Template(source: "<a href='" + source + "'>x</a>", escaping: TemplateEscaping.html)
+                    .string(data);
+            };
+        }
+    }
+    // A numeric entity begins in the literal and finishes after the value.
+    test.throws(TemplateError) {
+        Template(source: "<a href='java&#11{{x}};cript:'>x</a>", escaping: TemplateEscaping.html)
+            .string(Json(JsonField("x", "5")));
+    };
+}
+
+test "HTML: repeated partials retain each settled URL prefix" {
+    let source = "<a href='/{{>tail}}'>x</a><a href='https:{{>tail}}'>y</a>";
+    test.is(
+        Template(
+            source: source,
+            escaping: TemplateEscaping.html,
+            partials: TemplatePartials(["tail": "{{.}}"])
+        ).string(Json("javascript:x&")),
+        "<a href='/javascript:x&amp;'>x</a><a href='https:javascript:x&amp;'>y</a>"
+    );
+}
+
+test "HTML: inverted branches may reopen only settled attributes in either outcome" {
+    for [true, false] -> flag {
+        let data = Json(JsonField("t", flag), JsonField("x", "javascript:x"));
+        let source = "<a href='/{{^t}}x' href='https:{{/t}}{{x}}'>x</a>";
+        test.is(
+            Template(source: source, escaping: TemplateEscaping.html).string(data),
+            if flag {
+                "<a href='/javascript:x'>x</a>";
+            }
+            else {
+                "<a href='/x' href='https:javascript:x'>x</a>";
+            }
+        );
+        test.throws(TemplateError) {
+            Template(
+                source: "<a href='/{{^t}}x' href='java{{/t}}{{x}}'>x</a>",
+                escaping: TemplateEscaping.html
+            ).string(data);
+        };
+    }
 }

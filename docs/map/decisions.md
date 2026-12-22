@@ -4,6 +4,40 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A keyed variant's key lives in its internal name (#1643, 2026-12-20, Claude)
+
+Stack traces and lowering diagnostics show only function symbols, also from a built `.spb` without its map.
+The key as written is encoded into the symbol (`at$key$N$KEY`, restricted to `[A-Za-z0-9_$]`) and decoded by
+`failure::frame_name`, instead of a display-name field in the bytecode: no format change, and every renderer
+already goes through `frame_name`. The index stays in the name, so variants are distinct whatever their keys read.
+A key longer than 60 characters is shortened in the name (the index keeps it unique). Developer dumps
+(`SPARROW_CORE_STATS`, compile and register profiles, `okkama ir`) keep the raw symbol: they are
+machine-read, tab- or `key=value`-separated, and must match the IR.
+
+## Idiom lint: notes only, idiom pages from one table, generated files skipped (#1632, 2026-12-20, Claude)
+
+Heuristic idiom rules are notes (exit status 0) until held-out evidence and the owner say otherwise; their
+thresholds are sampling choices, not language rules. A rule's idiom page comes from `ide::rule_doc`, shared by
+CLI and LSP. Generated files are recognised by Blade's whole first-line mark only (no knowledge of template2)
+and get no lint finding; their errors still show. keyed-forwarding targets only ordinary public actions of
+public objects, through a field or an argument-less construction, with transparent coercions only.
+
+## Generated-module lookup stays outside std (#1628 review, 2026-12-20)
+
+FileLoader skips generated-module lookup for std importers and candidates. Each compilation or LSP snapshot
+caches package roots by directory (including misses), generated-directory existence by package, and canonical
+paths. Only packages with `target/generated` participate; virtual editor modules also make that directory
+available for their snapshot. The LSP constructs a fresh loader after collecting overlays, so filesystem
+lookup caches do not survive editor updates. Canonicalize std once when configuring the loader.
+
+## Two template engines in std: `template` (Mustache) and `template2` (generated) (owner 2026-12-20)
+
+Templates must not take Json built by hand in a controller. `template2` is a generator, run by Blade build hooks
+(#1621), that turns templates in the syntax of Mojolicious (`%` lines and `<%= %>`) with Okkama code and expressions
+into ordinary Okkama modules, so the compiler checks them; the compiler knows nothing about templates (#1622). No raw
+output syntax: a value of type `Html` is written as it is, a string is always escaped by context. `template` keeps its
+Mustache syntax and is fixed for ordinary pages (#1623). Both stay for now; one may be removed later.
+
 ## Recursive checker frames stay small (2026-12-19, Claude)
 
 - A chain as deep as the tree budget (128 links) must pass every phase on a 2 MiB stack in a debug build
@@ -4939,6 +4973,73 @@ default. The snippet rule is `okkama run`'s (the nearest frame of a root file), 
   divides. An unfinished list names its closing delimiter and stops at its line.
 - Commas and quotes are word content; the lint warns only when every word looks like part of an enumeration.
 
+## Compile HTML URL boundaries; preserve context lookup semantics (#1623, 2026-12-20)
+
+Rendering keeps no per-character HTML lexer at runtime outside unsettled URL attributes (review: a runtime lexer
+made rendering 7x slower). The compile pass records URL
+collection and check boundaries; a static relative delimiter or allowed scheme prefix settles the scheme so later
+values only need HTML escaping. Unsettled URL sections/partials are rejected at compile time with a clear HTML
+error. Branches must preserve settlement as well as lexical HTML context, including when markup closes and
+reopens an attribute. Runtime checks retain adjacent-value, literal-tail and encoded-scheme protection.
+
+First-component Mustache lookup tests the current object before walking enclosing contexts; a present null
+shadows outer names, and a failed dotted tail never falls back. Use compiled paths, with no combined context
+array allocated per lookup. Keep paths for scalar resolution cached in the compiled step too.
+
+## Blade code generation: trusted generators, outputs beside inputs, one project record (#1621, 2026-12-20)
+
+Generators are trusted project code (no sandbox), run as `okkama run GENERATOR -- ROOT IN OUT…`. Outputs live beside
+their inputs so the compiler and LSP see ordinary modules; ownership is the first-line header, never overwritten
+without it. History is one project-level record (not per app, not per build output) so changing apps or removing a
+step still cleans up; a delete happens only when no current step claims the output and its header still matches.
+Hidden directories, `target/`, `pkg/` and files with unportable names are never inputs. Dependencies' hooks do not
+run: packages ship generated files.
+
+## Template files are `.tok` (owner 2026-12-20)
+
+`template2` sources use `.tok`, not Mojolicious's `.ep`, so both can live on one machine and in one editor.
+
+## template2 generates ordinary objects; escaping is chosen by overload (#1622, 2026-12-20)
+
+A template becomes an object with `write(destination)` and `html()`; parameters are fields. The generator knows the
+HTML place of every `<%= %>` and emits `text`/`attribute`/`url`/`rcdata`; the compiler picks the overload by static
+type, so a type with no overload is a compile error and `Html`/templates go into text only. Places with no correct
+encoding (script, style, event and style attributes, comments, unquoted attributes, names) are generation errors.
+URL attributes are assembled and checked once. Branches must leave the HTML state unchanged. Blocks and layouts are
+rendered into buffers and passed as `content is Html`; no raw-output tag exists, only `Html.trusted`.
+
+
+## template2 = Mojolicious `.ep` conventions; generated modules in target/generated (owner 2026-12-20)
+
+- Syntax follows Mojo::Template / Mojolicious rendering exactly (`begin`/`end`, `%=` lines, `<%==` raw in text only,
+  `=%>` trimming, `%%`, line continuation, `% layout` + `<%= content %>`); Okkama replaces Perl. The Mojo::Template
+  documentation is the reference; no mix with Rails or Mustache conventions (#1626).
+- `HtmlReply(page is HtmlRendering)` and `HtmlReply(html is Html)` in `web/reply` (#1627).
+- Blade writes generated modules to `target/generated/` (mirrored paths), found by imports like `pkg/`; never beside
+  templates, not committed (#1628). Importing modules as bytecode is not available; not pursued now.
+
+## Keyed actions `name(=> KEY, …)`; template2 renders by path (owner's spec v2, 2026-12-20, #1629)
+
+A keyed action is a flat declaration `name(=> KEY [as binding], params) is R { … }`, called as
+`recv.name(=> KEY, args)`. KEY is a literal or const of string, int, char, bool, or a payload-free enum.
+One family per object and name, with one key type and one result type. Each key has exactly one signature.
+The front end picks the variant; the call lowers to the ordinary direct call: no hidden argument and no
+runtime lookup. An `as` binding is a local constant.
+
+The call rules are unchanged: arguments are never mixed, and overloads never differ by names (owner). Rejected:
+- `render("path", …)` overloads by shape: names conflict, `render(string, string)`;
+- per-template actions;
+- `params:` objects and dynamic maps;
+- the nested family block of spec v1.
+
+template2 generates one `render(=> "path", …) is HtmlRendering` per `.tok` in `target/generated/template2.ok`
+(module `template2`, imported explicitly). Keys are file paths under the glob root. Unsafe segments are encoded
+in the internal module names only. `% params`, `% layout "name"` and `include "name"` resolve by path. The
+language server's "Add key" creates the `.tok`.
+
+Measured: render(=>) is equal to a direct page call within spread; Mustache is about 4.1x slower per render.
+Related: objects with many actions compile in linear time (#1631); index narrowing #1630; cyclic defaults
+are an error (#1638).
 
 ## Behavioral representations (owner, 2026-12-22)
 

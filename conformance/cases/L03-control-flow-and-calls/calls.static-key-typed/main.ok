@@ -1,0 +1,55 @@
+module typed_keys;
+
+import "io/stdout" take Stdout;
+
+enum Format = (plain, markdown);
+
+const MD = Format.markdown;
+
+const MISSING = 404;
+
+object Examples {
+    Examples();
+
+    render(=> Format.plain, text is string) is string {
+        text;
+    }
+
+    render(=> MD, text, prefix is string) is string {
+        prefix + " " + text;
+    }
+
+    status(=> 404 as code) is int {
+        code;
+    }
+
+    status(=> 200) is int {
+        200;
+    }
+
+    apply(=> '+', a, b is int) is int {
+        a + b;
+    }
+
+    apply(=> '-', a, b is int) is int {
+        a - b;
+    }
+
+    label(=> true, name is string) is string {
+        name;
+    }
+
+    label(=> false) is string {
+        "Скрыто";
+    }
+}
+
+main() is int {
+    let e = Examples();
+    Stdout().writeln(e.render(=> Format.plain, text: "Okkama"));
+    Stdout().writeln(e.render(=> Format.markdown, text: "Okkama", prefix: "#"));
+    Stdout().writeln(e.status(=> MISSING).string());
+    Stdout().writeln(e.apply(=> '+', 10, 20).string());
+    Stdout().writeln(e.label(=> false));
+    0;
+}

@@ -1,0 +1,137 @@
+module keyed_actions;
+
+import "tap" take Tap;
+import "keyed" take ImportedMessages, HELLO, Format, MD, MISSING;
+
+object Messages {
+    has prefix is string;
+
+    Messages(:prefix);
+
+    text() is string {
+        "ordinary";
+    }
+
+    text(=> "hello", name is string) is string {
+        prefix + name;
+    }
+
+    text(=> "debug" as key, message is string) is string {
+        key + ": " + message;
+    }
+
+    text(=> "same", name is string) is string {
+        self.text(=> "hello", :name);
+    }
+
+    text(=> "empty") is string {
+        prefix;
+    }
+
+    text(=> "pair", left is string, right is string = "R") is string {
+        left + right;
+    }
+
+    text(=> "a/b") is string {
+        "/";
+    }
+
+    text(=> "a_b") is string {
+        "_";
+    }
+
+    text(=> "a-b") is string {
+        "-";
+    }
+}
+
+object Examples {
+    Examples();
+
+    render(=> Format.plain, text is string) is string {
+        text;
+    }
+
+    render(=> MD, text, prefix is string) is string {
+        prefix + " " + text;
+    }
+
+    status(=> 404 as code) is int {
+        code;
+    }
+
+    status(=> 200) is int {
+        200;
+    }
+
+    apply(=> '+', a, b is int) is int {
+        a + b;
+    }
+
+    apply(=> '-', a, b is int) is int {
+        a - b;
+    }
+
+    label(=> true, name is string) is string {
+        name;
+    }
+
+    label(=> false) is string {
+        "Скрыто";
+    }
+
+    number(=> -0x1 as value) is int {
+        value;
+    }
+
+    number(=> 99999999999999999999999999999999999999 as value) is int {
+        value;
+    }
+}
+
+main() is int {
+    let t = Tap(22);
+    let m = Messages(prefix: "Hi ");
+    let name = "Ada";
+    let key = "caller";
+    t = t.is(m.text(=> HELLO, :name), "Hi Ada", "imported const and shorthand");
+    t = t.is(m.text(=> "debug", message: key), "debug: caller", "key binding is lexical");
+    t = t.is(m.text(), "ordinary", "ordinary beside family");
+    t = t.is(m.text(=> "same", :name), "Hi Ada", "call via self");
+    t = t.is(m.text(=> "empty"), "Hi ", "zero arguments");
+    t = t.is(m.text(=> "pair", right: "b", left: "a"), "ab", "named reorder");
+    t = t.is(m.text(=> "pair", left: "a"), "aR", "default");
+    t = t.is(m.text(=> "pair", "x", "y"), "xy", "positional arguments");
+    t = t.is(
+        m.text(=> "a/b") + m.text(=> "a_b") + m.text(=> "a-b"),
+        "/_-",
+        "internal identities do not collide"
+    );
+    t = t.is(ImportedMessages().text(=> HELLO), "hello: Ada", "imported object family");
+    t = t.is(
+        ImportedMessages().text(=> "hello", name: "Grace"),
+        "hello: Grace",
+        "same key on another object"
+    );
+    t = t.is(m.text(=> "hello", name: "x"), "Hi x", "same types and different parameter names");
+    let e = Examples();
+    t = t.is(e.render(=> Format.plain, text: "Okkama"), "Okkama", "enum key");
+    t = t.is(
+        e.render(=> Format.markdown, text: "Okkama", prefix: "#"),
+        "# Okkama",
+        "imported enum const canonical identity"
+    );
+    t = t.is(e.status(=> MISSING), 404, "imported int const and binding");
+    t = t.is(e.status(=> 0xC8), 200, "integer base");
+    t = t.is(e.apply(=> '+', 10, 20), 30, "char addition");
+    t = t.is(e.apply(=> '-', 10, 20), -10, "char subtraction");
+    t = t.is(e.label(=> true, name: "Visible"), "Visible", "bool true");
+    t = t.is(e.label(=> false), "Скрыто", "bool false");
+    t = t.is(e.number(=> -1), -1, "negative integer canonical key");
+    t = t.is(
+        e.number(=> 99999999999999999999999999999999999999),
+        99999999999999999999999999999999999999,
+        "unbounded integer binding"
+    );
+    t.done();
+}

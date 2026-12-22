@@ -27,6 +27,8 @@ import "fs/temp" take TemporaryDirectory;
 import "fs/directory" take Directory;
 import "fs/file" take File, FileMode;
 import "fs/path" take Path;
+import "template2/html" take Html, HtmlRendering;
+import "io/stream" take WritingText;
 import "web/internal/reply" take ReplyResponse, EmptyReplyResponse, OpenedReplyResponse,
     OpenedReplyFields, ReplyMediaType, BodyStatus, InvalidReply;
 
@@ -66,7 +68,8 @@ object TextReply does Responding {
     }
 }
 
-// text/html in UTF-8, 200 unless told.
+// text/html in UTF-8, 200 unless told: from a string, from Html, or from a
+// template2 page (Template2().render(...)).
 object HtmlReply does Responding {
     has html is string;
     has code is Status;
@@ -75,6 +78,28 @@ object HtmlReply does Responding {
     // html as UTF-8 with status and headers.
     HtmlReply(html is string, status is Status = Status.ok, headers is Headers = Headers()) {
         self.html = html;
+        code = BodyStatus(status).status();
+        given = headers;
+    }
+
+    // A template2 page, rendered once, with status and headers.
+    HtmlReply(page is HtmlRendering, status is Status = Status.ok, headers is Headers = Headers()) {
+        match page.html() {
+            case Html.trusted(text) {
+                html = text;
+            }
+        }
+        code = BodyStatus(status).status();
+        given = headers;
+    }
+
+    // Markup already admitted as Html, with status and headers.
+    HtmlReply(markup is Html, status is Status = Status.ok, headers is Headers = Headers()) {
+        match markup {
+            case Html.trusted(text) {
+                html = text;
+            }
+        }
         code = BodyStatus(status).status();
         given = headers;
     }
@@ -384,6 +409,32 @@ test "redirects and created replies carry their location" {
         HtmlReply("<p>hi</p>").response()::Head::headers.first(HeaderName("Content-Type")),
         "text/html; charset=utf-8"
     );
+}
+
+hidden object SamplePage does HtmlRendering {
+    SamplePage();
+
+    write(destination is WritingText) is void {
+        destination.write("<p>Привет</p>");
+    }
+
+    html() is Html {
+        Html.trusted("<p>Привет</p>");
+    }
+}
+
+test "HtmlReply takes a template2 page and Html" {
+    let page = HtmlReply(SamplePage()).response();
+    test.is(page::Head::status, Status.ok);
+    test.is(page::Head::headers.first(HeaderName("Content-Type")), "text/html; charset=utf-8");
+    test.is(page::Head::headers.first(HeaderName("Content-Length")), "19");
+    let failed = HtmlReply(page: SamplePage(), status: Status.unprocessable_content).response();
+    test.is(failed::Head::status, Status.unprocessable_content);
+    let markup = HtmlReply(Html.trusted("<b>x</b>")).response();
+    test.is(markup::Head::headers.first(HeaderName("Content-Length")), "8");
+    test.throws(InvalidReply) {
+        HtmlReply(page: SamplePage(), status: Status.no_content);
+    };
 }
 
 test "bytes and streams declare their media type" {

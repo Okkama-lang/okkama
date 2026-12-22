@@ -197,6 +197,7 @@
   - [13.15 A worked example: an order's life](#1315-a-worked-example-an-orders-life)
   - [13.16 Immutability elsewhere](#1316-immutability-elsewhere)
   - [13.17 What this design costs](#1317-what-this-design-costs)
+  - [13.18 Actions selected by a static key](#1318-actions-selected-by-a-static-key)
 - [Chapter 14. Roles: nominal contracts and composition](#chapter-14-roles-nominal-contracts-and-composition)
   - [14.1 Declaring a role](#141-declaring-a-role)
   - [14.2 Nominal, not structural](#142-nominal-not-structural)
@@ -319,6 +320,7 @@
   - [22.15 Codecs: one object per direction](#2215-codecs-one-object-per-direction)
   - [22.16 A worked example: time zones without the host](#2216-a-worked-example-time-zones-without-the-host)
   - [22.17 The families on tasks](#2217-the-families-on-tasks)
+  - [22.18 HTML templates over JSON](#2218-html-templates-over-json)
 - [Chapter 23. Building a CLI tool](#chapter-23-building-a-cli-tool)
   - [23.1 What a tool owes its user](#231-what-a-tool-owes-its-user)
   - [23.2 The command line as data](#232-the-command-line-as-data)
@@ -12743,6 +12745,55 @@ In return:
 - a forgotten state change is a compile error;
 - every legal state change has a name the author chose.
 
+## 13.18 Actions selected by a static key
+
+An object family consists of all flat keyed actions with the same name,
+wherever they appear in the object. Each declaration gives its own parameters
+and explicit result. All keys in the family have one type and all results agree:
+
+```typescript
+text(=> "hello", name is string) is string { "Hello, " + name; }
+text(=> "debug" as key, message is string) is string { key + ": " + message; }
+text(=> "empty") is string { ""; }
+status(=> 404 as code) is int { code; }
+status(=> 200) is int { 200; }
+```
+
+Call `messages.text(=> "hello", name: "Ada")` or `messages.status(=> 0x194)`.
+The static receiver, name and canonical key select one action before ordinary
+argument checking. Parameter names and shapes do not select keys. Every body
+is checked, including unused actions, with ordinary access to fields and `self`.
+
+Keys are `string`, arbitrary precision `int` (including negatives and all
+integer bases), `char`, `bool`, or qualified cases of an enum without payloads.
+A visible `const`, including an imported one, may supply any of these values.
+Expressions belong in the const initializer, never directly at a key site.
+Variables, fields, calls, conversions, other types and entire enums with any
+payload are refused. Enum identity belongs to its declaration. There is no
+coercion between `1`, `"1"`, `'1'` and `true`, and no path normalization.
+`404`, `0x194` and a const equal to 404 denote the same key; declaring them
+twice reports both positions, even when the parameter lists differ.
+
+Only a declaration may give the optional `as name` binding. It is an immutable
+local constant of the exact key type, cannot clash with a parameter and is
+substituted in the body. Without `as` there is no implicit name. The binding
+adds no argument, arity or public API parameter.
+
+Arguments after the key remain all positional or all named. Shorthand `:name`,
+reordered names, trailing defaults and the ordinary evaluation order remain:
+receiver and explicit expressions once in source order, then omitted defaults
+in declaration order. An ordinary same-name action may coexist; the arrow
+selects the family and its absence selects the ordinary action. A missing
+arrow when only a family exists gets a fix-it hint. Families exist only on
+objects and cannot be passed as action values. Calls lower to direct methods,
+with no hidden key parameter, runtime lookup or new VM instruction.
+
+Short declarations and calls stay on one line; a split list keeps `=> key,`
+on its own line. Formatting preserves flat declaration order and comments.
+Editor completion distinguishes strings, characters and enum cases, signature
+help and navigation use the selected action, and unknown keys offer a spelling
+fix and an editable separate action stub. Documentation shows flat signatures.
+
 # Chapter 14. Roles: nominal contracts and composition
 
 Without inheritance, two things that other languages get from a base class
@@ -18870,6 +18921,67 @@ does a new `okkama`, an edited std or import directory or another
 not, so
 `blade run` never runs a program that `blade build` would no longer make.
 
+### Code generation before compilation
+
+Declare trusted Okkama generators at project level, including in a project
+with `[apps]`:
+
+```toml
+[[generate]]
+inputs = ["data/**/*.txt"]
+generator = "generate.ok"        # or "std:MODULE" (MODULE.ok in toolchain std)
+```
+
+`inputs` is an array of package-relative globs: `*`, `?`, character classes
+and `**` as a whole directory segment. Absolute paths and `..` are errors;
+unknown keys are refused. A local generator is a relative `.ok` path and
+may live under `pkg/`. Steps run in declaration order. They are trusted
+build code, with no sandbox.
+
+`blade generate` runs only generation; `blade build`, `blade run`,
+`blade test` and `blade check` generate first. Test and check accept an app
+name or `--all`, like build; test runs `okkama run -t` on the entry files.
+The compiler and LSP see the outputs as ordinary source modules.
+Dependencies' hooks are not run: published packages ship generated files.
+
+For each input, replace the extension with `.ok`: `data/value.txt` produces
+`target/generated/data/value.ok`. Import it as `"data/value"`: the compiler
+and LSP search the project's generated tree, like project packages in `pkg/`.
+A real `data/value.ok` conflicts with its generated module. These are build
+artifacts; ignore `target/` in git. Blade creates the output directories.
+Its first line must be exactly:
+
+```text
+// Generated by generate.ok from data/value.txt. Do not edit.
+```
+
+The generator writes that line. Blade checks it after success and refuses
+to overwrite an existing output without it, naming input and output. When
+an input or step disappears, Blade deletes its old output only if its header
+still matches and no current step claims it. This history is shared across
+apps and build output locations. The generation record stays in `target/blade-generate.json`.
+Blade refuses symlink outputs and symlink directories on their paths.
+Output paths must be distinct even when compared without case. Discovered
+input paths must follow the same portable path rules as the input globs;
+a file whose name has a backslash or a colon, or is not valid UTF-8, is never an input.
+
+Blade runs the toolchain's `okkama` in the package root:
+
+```sh
+okkama run GENERATOR -- PACKAGE_ROOT INPUT1 OUTPUT1 INPUT2 OUTPUT2
+```
+
+For `std:MODULE`, GENERATOR here is the resolved module file. PACKAGE_ROOT
+is absolute; input/output pairs are relative, sorted and deduplicated.
+Generators write diagnostics such as `FILE:LINE:COL: message` to stderr;
+Blade passes stderr through and stops on nonzero status with
+`generate: GENERATOR failed`. No matching inputs means no invocation.
+
+Blade remembers what each step was generated from: the contents of its
+inputs, the generator's source and the toolchain, as a build does. A step
+where none of them changed is skipped; a missing output is generated again.
+Hidden directories, `target/` and `pkg/` are never searched for inputs.
+
 ### Several programs in one project
 
 A project can hold several programs that share its modules, such as a web
@@ -24033,6 +24145,97 @@ name an organization registered: `example.co.uk` under `co.uk`, and the whole
 of `ada.github.io`, because `github.io` is a suffix under which anyone may
 register. A host name with letters outside ASCII keeps them for people
 (`unicode()`) and travels as IDNA (`ascii()`).
+
+## 22.18 HTML templates over JSON
+
+`template/html` provides `HtmlTemplate`, the HTML entry point for the Mustache
+engine in `template/engine`. Pass `TemplatePartials` to include layouts with
+`{{>name}}`; `Template(escaping: TemplateEscaping.html)` uses the same engine.
+Values in text, `<title>` and `<textarea>` are escaped as text. Approved quoted
+attributes include ordinary form attributes (`value`, `name`, `placeholder`,
+`type`, `for`, `rel`, `target`, `width`, `height`, `min`, `max`, `step`, `pattern`,
+`autocomplete`, `maxlength`, `minlength`, `size`, `rows`, `cols`, `label`, `form`,
+`list`, `accept`) alongside the existing ordinary, `aria-*` and `data-*` attributes.
+
+Quoted `href`, `src`, `action`, `formaction`, `poster` and `cite` values allow
+`http`, `https`, `mailto` and references without a scheme. Rendering rejects
+other schemes, including ones concealed with controls or HTML entities, with
+`TemplateError.unsafe_url(value)`. Allowed values receive HTML attribute escaping;
+percent encoding is unchanged. Unsettled URL prefixes are checked as the assembled
+literals and values, so `https{{suffix}}` and `{{a}}{{b}}` may form a safe scheme
+across boundaries. Static `/`, `?`, `#` or allowed scheme prefixes
+settle the scheme; subsequent values need only attribute escaping. Sections and
+partials before the scheme is settled are refused at compile time
+(`TemplateError.html`, wrapped by `HtmlTemplate` as `InvalidHtmlTemplate`). Scripts, styles, comments, event/style attributes
+and unquoted attribute interpolations remain refused.
+
+Inside a section, a name searches the current context then enclosing contexts,
+innermost first. For `{{blog.url}}`, only `blog` searches this stack: `url` must
+exist inside that value. A present null shadows enclosing values, and `{{.}}`
+continues to mean the current context.
+
+### Typed templates (`template2`)
+
+Write `.tok` templates and pass typed parameters to `Template2().render`.
+A Blade `[[generate]]` step with `inputs = ["views/**/*.tok"]` and
+`generator = "std:template2/generate"` names templates relative to `views/`,
+without the extension: `views/admin/users.tok` is `"admin/users"`.
+
+```html
+% import "blog" take Post;
+% params (posts is @Post::Card);
+% layout "layouts/main", title: "Posts";
+% for posts -> post {
+<%= include "card", post: post %>
+% }
+```
+
+The parameter declaration is optional for pages without parameters. Imports
+precede parameters; a layout follows them, before the body. Layouts declare
+`content is Html` and insert the page with `<%= content %>`. Includes and layouts
+resolve by name during generation; unknown names and invalid parameters are errors.
+
+```okkama,ignore
+import "template2" take Template2;
+
+let page = Template2().render(=> "posts", :posts);
+page.write(destination);
+// In a web handler: HtmlReply(Template2().render(=> "posts", :posts))
+```
+
+The explicit project import is `"template2"`; standard modules such as
+`"template2/html"` remain available. `render` returns `HtmlRendering`, which
+provides `write(destination)` and `html()`. Each template becomes one flat keyed
+action: the literal key selects its signature before ordinary parameter checking.
+Different templates may have identical parameter types or different parameter
+names. Defaults retain their source-module scope and may be omitted. Unknown
+keys are compile errors; no template path is looked up at runtime.
+
+The syntax follows Mojo::Template: `<% code %>` and `% code` execute Okkama;
+`<%= expression %>` and `%= expression` insert escaped values; `<%== expression %>`
+and `%== expression` insert raw values in text. `<%# comment %>` and `%# comment`
+emit nothing. `<%%` and `%%` emit literal delimiters, `=%>` trims surrounding
+whitespace, and a trailing backslash continues a text line. Code lines consume
+their newline. `% let fragment = begin` captures HTML until `% end`.
+`<%= include "panel", title: "Posts" begin %> … <% end %>` passes captured HTML
+as `content`; blocks nest.
+
+Strings and scalars are escaped for text, RCDATA, quoted attributes and URLs.
+`Html.trusted(text)` admits trusted markup. `Html` and rendered pages can be
+inserted only in text. Complete URLs allow relative references, http, https
+and mailto; unsafe schemes are refused. Interpolation in scripts, styles,
+event attributes, comments, unquoted attributes or names is refused. Branches
+and loops must preserve HTML context. Unsupported insertion types are compile errors.
+
+Generation performs no runtime template parsing. Build artifacts live under
+`target/generated/`; ignore `target/` in version control. The language server
+maps template diagnostics to `.tok`, completes keys in `render(=> "…")`, shows
+the selected signature and opens the `.tok` on definition. A near typo offers a
+spelling fix. “Add key” creates a new `.tok` in the configured template root and
+regenerates normally; it never edits `target/generated`, overwrites an existing
+file or escapes the template root. A `% params` declaration uses named arguments
+only when their types are known; otherwise complete the declaration yourself.
+See `examples/blog-template2` for a complete project.
 
 # Chapter 23. Building a CLI tool
 
