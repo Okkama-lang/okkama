@@ -5041,7 +5041,7 @@ Measured: render(=>) is equal to a direct page call within spread; Mustache is a
 Related: objects with many actions compile in linear time (#1631); index narrowing #1630; cyclic defaults
 are an error (#1638).
 
-## Behavioral representations (owner, 2026-12-22)
+## Behavioral representations (owner, 2026-12-22; #1644, #1646)
 
 - `Representation.describe(Receiver)` is the common std protocol; `Fields` and
   `Items` recursively offer behavior, without a kind/member getter on domains.
@@ -5057,6 +5057,7 @@ are an error (#1638).
   adapted without changing its public API. HTML/template policy stays with
   consumers. SQL parameter binding and multi-service consistency stay outside
   this representation protocol.
-- For this requested integration, branch from main into release/0140, then the
-  feature branch, with feature → release and draft release → main PRs. Do not
-  merge, tag or publish a release as part of preparing those PRs.
+- Lands in develop (owner, 2026-12-22, #1646), not in a release cut from main: 0.14 comes from develop.
+- Two template lines (owner, 2026-12-22): `template2` in std (generated, compiler-checked) and the package
+  `Okkama-lang/okkama-templates` (Template Toolkit syntax, dynamic data through this protocol). The Mustache
+  `std/template` is expected to go (#1647, pending the owner's final yes).

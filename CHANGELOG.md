@@ -18,17 +18,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
-- Add `representation`: recursive `Representation.describe(Receiver)` capabilities
-  with typed scalars, records and sequences, composed with `Field`, `Record`,
-  `Sequence` and deferred `Rows<T>`. Domain objects may expose an explicit cap;
-  they need no reflection, builder or general-purpose field getter.
-  Previously a consumer needing named data had to choose its own value model,
-  for example `Json(JsonField("name", "Ada"))`. It can now accept
-  `Record(Field("name", "Ada"))` and enter only the behaviors it needs.
-  `representation/checked` validates synchronous delivery; `representation/json`
-  adapts existing Json and writes JSON directly from the protocol. Consumers
-  retaining child references must keep their resource owners live. See
-  `docs/representation.md` and `examples/representation/orders.ok`.
+- New `representation`: one way for application data to describe itself to any consumer. `Record(Field("name", "Ada"))`,
+  `Sequence(…)` and `Rows(orders, (o is Order) is @Field { … })` (a row is projected only when it is entered) compose
+  service results without a page class, builder, reflection or JSON tree. `representation/checked` enforces the
+  protocol (exactly one delivery, unique names, no reentry, depth and member bounds); `representation/json` writes
+  JSON straight from the description and reads an existing `Json`. `JsonReply(value: page)` in `web/reply` answers
+  with it. See `docs/representation.md` (#1644, #1646).
 - `template2` compiles each `.tok` to one flat keyed action, called as
   `Template2().render(=> "posts", :posts)` through `import "template2" take Template2;`.
   `% params` retains types, imports and defaults; unknown keys and invalid arguments

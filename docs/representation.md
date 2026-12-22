@@ -37,7 +37,9 @@ without exposing the rest of an object's capabilities.
 
 Calls are synchronous, sequential and non-reentrant. A successful `describe`
 completes exactly one receiver callback. A record emits unique names in its
-chosen order; a sequence emits elements in its chosen order. Containers may be
+chosen order (`Record` and `Rows` rows throw
+`InvalidRepresentation.duplicate_field` before delivering a repeated name); a
+sequence emits elements in its chosen order. Containers may be
 empty. A consumer may ignore a container or child without entering it. There
 is no required kind getter, member lookup or collection size operation on a
 domain object. Null is explicit; an absent field is not null.
@@ -56,8 +58,12 @@ No projection is memoized by these adapters.
 optional boundary decorator used by the JSON writer and the companion
 templates library. Defaults are 64 entered levels and 100,000 members per
 container. It refuses missing/multiple deliveries, duplicate field names,
-reentrant and escaped receiver callbacks, and swallowed callback failures.
-Errors are typed `InvalidRepresentation` cases. Ignored descendants are not
+reentrant and escaped receiver callbacks, swallowed callback failures, and
+entering the same checked value, record or sequence again from inside its own
+delivery. A provider that offers itself as its own child makes a new checked
+child each time; such recursion ends at the depth bound. A
+closed or failed receiver stays so. Errors are `InvalidRepresentation` cases,
+declared in `representation`. Ignored descendants are not
 validated. Limits count delivered events, not arbitrary work in provider code;
 this is not a sandbox or a concurrent synchronization protocol.
 
@@ -85,9 +91,13 @@ Decimal values. Containers are enumerated only when the consumer enters them.
 is WritingText)` traverses callbacks directly and may leave an output prefix
 if a later callback fails; it never closes the destination. Scalar quoting and
 number spelling reuse the existing Json encoder, one scalar at a time. It does
-not construct an intermediate document. Raw bytes require an explicit encoding;
-non-finite floats are refused by Json. Structural limits and the default
-4,194,304-character output bound are configurable.
+not construct an intermediate document. Raw bytes require an explicit encoding.
+Structural limits and the default 4,194,304-character output bound are
+configurable; an array of an existing Json is walked one element at a time, and
+text that could not fit even unescaped is refused before it is escaped.
+
+In a web handler, `JsonReply(value: page)` from `web/reply` writes the
+representation as JSON when the reply is made, so the reply keeps only text.
 
 The separate `Okkama-lang/okkama-templates` package uses this same protocol for
 Template Toolkit-style `[% ... %]` templates. It can index only the immediate

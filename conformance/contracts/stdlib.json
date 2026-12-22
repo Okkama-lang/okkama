@@ -165,6 +165,22 @@
       }
     },
     {
+      "id": "STD.REPRESENTATION",
+      "title": "std representation public contract (Field, FieldReceiver, Fields, InvalidRepresentation, ItemReceiver, Items, Null, Receiver, Record, Representation, Rows, Scalar, Sequence)",
+      "family": "Standard library: representation",
+      "spec_refs": [
+        "std/representation.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.SIZE",
       "title": "std size public contract (Sizing)",
       "family": "Standard library: size",
@@ -5946,6 +5962,38 @@
       "family": "Standard library: regex",
       "spec_refs": [
         "std/regex/split.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.REPRESENTATION.CHECKED",
+      "title": "std representation/checked public contract (CheckedRepresentation)",
+      "family": "Standard library: representation",
+      "spec_refs": [
+        "std/representation/checked.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
+      "id": "STD.REPRESENTATION.JSON",
+      "title": "std representation/json public contract (JsonRepresentation, RepresentationJson, RepresentationJsonError)",
+      "family": "Standard library: representation",
+      "spec_refs": [
+        "std/representation/json.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

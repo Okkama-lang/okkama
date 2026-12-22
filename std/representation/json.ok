@@ -1,6 +1,7 @@
 module representation/json v1.0.0;
 
-import "representation" take Representation, Receiver, Fields, FieldReceiver, Items, ItemReceiver;
+import "representation" take Representation, Receiver, Fields, FieldReceiver, Items, ItemReceiver,
+    InvalidRepresentation, Record, Field, Scalar;
 import "representation/checked" take CheckedRepresentation;
 import "json" take Json, JsonKind, ParsedJson;
 import "math/decimal" take Decimal;
@@ -48,10 +49,11 @@ object JsonRepresentation does Representation, Fields, Items {
         }
     }
 
-    // Elements in document order; only called after sequence().
+    // Elements in document order, each made when it is delivered; only
+    // called after sequence().
     items(output is ItemReceiver) is void {
-        for origin.items() -> value {
-            output.item(JsonRepresentation(value));
+        for 0..origin.size() -> index {
+            output.item(JsonRepresentation(origin.at(index)));
         }
     }
 }
@@ -73,7 +75,7 @@ object RepresentationJson {
     has depth, members, output_limit is int;
 
     // Structural limits apply to entered levels and members per container;
-    // output counts Unicode characters. Non-finite floats raise JsonError.
+    // output counts Unicode characters.
     RepresentationJson(
         origin is Representation,
         depth is int = 64,
@@ -117,6 +119,13 @@ hidden object JsonOutput {
         remaining.replace(remaining.value() - text.length());
         output.write(text);
     }
+
+    // A JSON string; text that cannot fit even unescaped is refused before encoding.
+    quoted(text is string) is void {
+        confirm text.length() + 2 <= remaining.value()
+            else throw RepresentationJsonError.output_limit;
+        self.write(Json(text).string());
+    }
 }
 
 hidden object JsonDelivery does Receiver {
@@ -147,7 +156,7 @@ hidden object JsonDelivery does Receiver {
     }
 
     text(value is string) is void {
-        output.write(Json(value).string());
+        output.quoted(value);
     }
 
     bytes(value is @byte) is void {
@@ -185,7 +194,7 @@ hidden object JsonMembers does FieldReceiver, ItemReceiver {
 
     field(name is string, value is Representation) is void {
         self.separator();
-        output.write(Json(name).string());
+        output.quoted(name);
         output.write(":");
         value.describe(JsonDelivery(output));
     }
@@ -275,4 +284,77 @@ test "JSON output bounds include structure and escapes and permit exact fits" {
             .write(output);
     };
     test.is(output.string(), "[1,2");
+}
+
+test "names and text are escaped, numbers keep their spelling" {
+    let value = Record(
+        Field("a\"b\\c", "line\nnul\u{0}é😀"),
+        Field("dec", Decimal("-0.125")),
+        Field("big", Decimal("1e400")),
+        Field("float", 0.1),
+        Field("int", -12345678901234567890)
+    );
+    test.is(
+        RepresentationJson(value).string(),
+        "{\"a\\\"b\\\\c\":\"line\\nnul\\u0000é😀\",\"dec\":-0.125,\"big\":1e400,\"float\":0.1,\"int\":-12345678901234567890}"
+    );
+}
+
+test "the output bound counts characters and refuses long text before encoding it" {
+    test.is(RepresentationJson(origin: Scalar("é😀"), output_limit: 4).string(), "\"é😀\"");
+    let output = TextBuffer();
+    let refused = try {
+        RepresentationJson(origin: Scalar("é😀"), output_limit: 3).write(output);
+        "written";
+    }
+    catch failure is RepresentationJsonError {
+        failure.text();
+    };
+    test.is(refused, "RepresentationJsonError.output_limit");
+    test.is(output.string(), "");
+}
+
+test "an array is refused at the member bound and a failing writer keeps its prefix" {
+    let refused = try {
+        RepresentationJson(origin: JsonRepresentation(ParsedJson("[1,2,3]").root()), members: 2)
+            .string();
+    }
+    catch failure is InvalidRepresentation {
+        failure.text();
+    };
+    test.is(refused, "InvalidRepresentation.event_limit");
+    let written = TextBuffer();
+    let failed = try {
+        RepresentationJson(Record(Field("a", 1), Field("b", 2))).write(FailingText(written, 4));
+        "written";
+    }
+    catch failure is FailingTextError {
+        failure.text();
+    };
+    test.is(failed, "FailingTextError.full");
+    test.is(written.string(), "{\"a\":1");
+}
+
+hidden enum FailingTextError is Error = (full);
+
+// Accepts writes until a count of them, then throws.
+hidden object FailingText does WritingText {
+    has output is TextBuffer;
+    has left is Atomic<int>;
+
+    FailingText(output is TextBuffer, writes is int) {
+        self.output = output;
+        left = Atomic(writes);
+    }
+
+    write(values is ...string) is void {
+        confirm left.value() > 0 else throw FailingTextError.full;
+        left.replace(left.value() - 1);
+        output.write(values...);
+    }
+
+    writeln(values is ...string) is void {
+        self.write(values...);
+        self.write("\n");
+    }
 }

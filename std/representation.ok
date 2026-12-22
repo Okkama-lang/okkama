@@ -13,10 +13,31 @@ import "async/atomic" take Atomic;
 //
 //     Record(Field("name", "Ada"), Field("active", true)).describe(receiver);
 //
-// A domain cap can implement Representation without exposing its other roles.
+// A domain object can offer a Representation from an action or a cap, without
+// exposing its other roles.
 // Repeated describe/fields/items calls may repeat work; no implicit snapshot,
 // memoization, transaction, or authorization is supplied by this protocol.
 // No kind(), downcast, reflection, JSON dependency or required materialization.
+
+// A violated synchronous delivery contract, or a configured structural bound.
+enum InvalidRepresentation is Error = (
+    // A member bound is negative.
+    invalid_limits,
+    // An entered value exceeds the allowed nesting depth.
+    depth_limit,
+    // Too many callbacks for this value or container.
+    event_limit,
+    // A callback was attempted after its synchronous call returned.
+    closed_receiver,
+    // A callback or enumeration reentered one that is still delivering.
+    reentrant_delivery,
+    // A callback failed, even if its provider swallowed the failure.
+    failed_delivery,
+    // No completed callback was delivered.
+    missing_delivery,
+    // Two fields in one enumeration have the same name.
+    duplicate_field(name is string)
+);
 
 // An explicit capability to describe one value.
 role Representation {
@@ -215,11 +236,31 @@ object Record does Representation, Fields {
         output.record(self);
     }
 
-    // Delivers each named child in order; names must be unique.
+    // Delivers each named child in order; a repeated name throws
+    // InvalidRepresentation.duplicate_field before that child is delivered.
     fields(output is FieldReceiver) is void {
+        let unique = UniqueNames(output);
         for source() -> member {
-            member.describe(output);
+            member.describe(unique);
         }
+    }
+}
+
+// Passes fields on while their names are new in this enumeration.
+hidden object UniqueNames does FieldReceiver {
+    has output is FieldReceiver;
+    has names is Atomic<%string:bool>;
+
+    UniqueNames(output is FieldReceiver) {
+        self.output = output;
+        let empty is %string:bool = [:];
+        names = Atomic(empty);
+    }
+
+    field(name is string, value is Representation) is void {
+        confirm !names.value().has(name) else throw InvalidRepresentation.duplicate_field(name);
+        names.replace(names.value() + [name: true]);
+        output.field(name, value);
     }
 }
 
@@ -266,7 +307,8 @@ object Rows<T> does Representation, Items {
         output.sequence(self);
     }
 
-    // Each row stays deferred until its fields are requested.
+    // Each row stays deferred until its fields are requested; a row's names
+    // are unique as in Record.
     items(output is ItemReceiver) is void {
         for source -> value {
             output.item(Record(() is @Field {
@@ -413,4 +455,70 @@ test "array and deferred records, sequences, and receiver roles compose" {
     deferred.describe(receiver);
     deferred.describe(receiver);
     test.is(output.string(), "a=b;3;{read=1;}{read=2;}");
+}
+
+test "a record refuses a repeated name before delivering it, fixed, deferred or a row" {
+    let refusal = (value is Representation) is string {
+        let output = TextBuffer();
+        try {
+            value.describe(TraceReceiver(output));
+            "delivered " + output.string();
+        }
+        catch failure is InvalidRepresentation {
+            failure.text() + " after " + output.string();
+        };
+    };
+    test.is(
+        refusal(Record(Field("x", 1), Field("y", 2), Field("x", 3))),
+        "InvalidRepresentation.duplicate_field(\"x\") after {x=1;y=2;"
+    );
+    test.is(
+        refusal(Record(() is @Field {
+            [Field("a", true), Field("a", false)];
+        })),
+        "InvalidRepresentation.duplicate_field(\"a\") after {a=true;"
+    );
+    test.is(
+        refusal(Rows([1], (value is int) is @Field {
+            [Field("id", value), Field("id", value)];
+        })),
+        "InvalidRepresentation.duplicate_field(\"id\") after [{id=1;"
+    );
+    test.is(refusal(Record(Field("x", 1), Field("X", 2))), "delivered {x=1;X=2;}");
+}
+
+test "rows keep their element after the source is walked and are not memoized" {
+    let calls = Atomic(0);
+    let rows = Rows(["a", "b"], (value is string) is @Field {
+        calls.replace(calls.value() + 1);
+        [Field("v", value)];
+    });
+    let kept = KeptItems();
+    rows.items(kept);
+    test.is(calls.value(), 0);
+    let output = TextBuffer();
+    let receiver = TraceReceiver(output);
+    for kept.values().reversed() -> row {
+        row.describe(receiver);
+    }
+    kept.values()[0].describe(receiver);
+    test.is(output.string(), "{v=b;}{v=a;}{v=a;}");
+    test.is(calls.value(), 3);
+}
+
+hidden object KeptItems does ItemReceiver {
+    has kept is Atomic<@Representation>;
+
+    KeptItems() {
+        let empty is @Representation = [];
+        kept = Atomic(empty);
+    }
+
+    values() is @Representation {
+        kept.value();
+    }
+
+    item(value is Representation) is void {
+        kept.replace(kept.value() + [value]);
+    }
 }

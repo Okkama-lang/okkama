@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.representation.compose-and-refuse",
+  "title": "representation composes records, sequences and deferred rows; a repeated name is refused",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.REPRESENTATION",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - nested record\nok 2 - empty rows and record\nok 3 - rows project when entered\nok 4 - repeated name\nchecks: 4, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/representation.ok",
+    "docs/representation.md"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for OCS from the cited contract text",
+    "expected_basis": "A record delivers its fields in order and each value through one typed callback; Rows projects a row only when it is entered; names in one record are unique."
+  },
+  "status": "mandatory"
+}

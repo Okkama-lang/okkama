@@ -2,13 +2,15 @@
 
 ## Behavioral representation library (2026-12-22)
 
-Owner requested main → release/0140 → feature/representation for this change.
-New std representation roles/adapters, checked delivery and direct JSON adapter;
-no parser, compiler or runtime changes. Inline tests exercise typed delivery,
-laziness, validation and serialization; examples/representation shows domain
-caps and inline page composition. The companion templates repository consumes
-the same protocol, with render-local shallow indexes and explicit owner lifetime
-requirements (docs/representation.md). The release remains a draft until review.
+PR #1644, retargeted to develop by the owner (#1646; the release/0140 branch from main and #1645 were dropped).
+New std `representation` roles/adapters, `representation/checked` and the direct JSON adapter
+`representation/json`; `JsonReply(value is Representation)` in `web/reply`. No parser, compiler or runtime
+changes. Review fixes: `Record`/`Rows` rows refuse repeated names; `checked` refuses entering a value, record or
+sequence from inside its own delivery, a callback that threw leaves the delivery failed, closed stays closed;
+`InvalidRepresentation` lives in `representation`; Json arrays are walked by index and text that cannot fit is
+refused before escaping. Tests pin the exact error case. The package `Okkama-lang/okkama-templates` consumes the
+protocol (its PR #3 still pins the pre-review std commit and imports `InvalidRepresentation` from `checked`).
+
 ## #1643 — keyed actions named as declared in traces and lowering diagnostics (2026-12-20)
 
 A keyed variant's internal name carries its key as written: `failure::keyed_symbol` gives `at$key$N$KEY` (bytes
