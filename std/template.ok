@@ -1,0 +1,1304 @@
+module template v1.0.0;
+
+import "strings/buffer" take TextBuffer;
+import "strings/parse" take Number;
+import "template/filter" take TemplateFilter, HtmlFilter, UrlFilter, JsonFilter, JsFilter,
+    SafeUrlFilter;
+import "template/internal/syntax" take SourcePosition, SyntaxPosition, TemplateIdentifier,
+    FilterChain, FilterInvocation, FilterSyntaxFailure, QuotedTemplateString;
+import "io/stream" take WritingText;
+import "template2/html" take Html, HtmlRendering;
+import "runtime/template" take template_output_size;
+import "async/atomic" take Atomic;
+
+// Runtime EPL templates over flat string bindings.
+
+test "text and HTML render escaped and raw values after filters" {
+    let source = "<%= x %>|<%== x %>|<%= x | html %>|<%== x | html %>";
+    let values = ["x": "<&\"'"];
+    test.is(
+        TextTemplate(source: source).string(values),
+        "<&\"'|<&\"'|&lt;&amp;&quot;&#39;|&lt;&amp;&quot;&#39;"
+    );
+    test.is(
+        HtmlTemplate(source: source).string(values),
+        "&lt;&amp;&quot;&#39;|<&\"'|&amp;lt;&amp;amp;&amp;quot;&amp;#39;|&lt;&amp;&quot;&#39;"
+    );
+    test.is(TextTemplate(source: "<%= include %>").string(["include": ""]), "");
+}
+
+test "include traversal yields ordered unique keys and repeated output" {
+    let page = HtmlTemplate(
+        source: "<%= a %><%= include \"part\" %><%= c %><%= include \"part\" %>",
+        includes: [
+            "part": "<%= b %><%= a %><%= include \"end\" %>",
+            "end": "<%= d %>",
+            "unused": "<% bad %>"
+        ]
+    );
+    test.is(page.keys(), ["a", "b", "d", "c"]);
+    test.is(page.string(["a": "A", "b": "B", "c": "C", "d": "D"]), "ABADCBAD");
+    test.is(page.string(["a": "1", "b": "2", "c": "3", "d": "4"]), "12143214");
+}
+
+test "missing bindings fail before the first write" {
+    let output = TextBuffer();
+    let page = TextTemplate(
+        source: "prefix<%= a %><%= include \"p\" %>",
+        includes: ["p": "<%= b %>"]
+    );
+    test.is(
+        try {
+            page.write(["a": ""], output);
+            "ok";
+        }
+        catch MissingTemplateValue.key(name) {
+            name;
+        },
+        "b"
+    );
+    test.is(output.string(), "");
+    test.is(page.string(["a": "", "b": "", "extra": "ignored"]), "prefix");
+}
+
+hidden object BracketFilter does TemplateFilter {
+    BracketFilter();
+
+    name() is string {
+        "bracket";
+    }
+
+    validate(arguments is @string) is void {
+        confirm arguments.size() == 1 else throw TestFilterFailure.invalid;
+    }
+
+    apply(value is string, arguments is @string) is string {
+        arguments[0] + value + arguments[0];
+    }
+}
+
+hidden enum TestFilterFailure is Error = (invalid);
+
+test "custom filters compose and duplicate names and validation fail" {
+    test.is(
+        TextTemplate(source: "<%= x | bracket(\"!\") | url %>", filters: [BracketFilter()]).string(
+            ["x": "a b"]
+        ),
+        "%21a%20b%21"
+    );
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "", filters: [BracketFilter(), BracketFilter()]).keys();
+    };
+    let message = try {
+        TextTemplate(source: "😀\n<%= x | bracket %>", filters: [BracketFilter()]).keys();
+        "ok";
+    }
+    catch TemplateFailure.invalid_filter(position, name, reason) {
+        TestPosition(position).line().string() + ":" +
+            TestPosition(position).column().string() + ":" + name + ":" + reason;
+    };
+    test.is(message, "2:9:bracket:TestFilterFailure.invalid");
+}
+
+test "syntax diagnostics use scalar positions and include traces" {
+    let result = try {
+        TextTemplate(source: "😀\n<%= x.y %>").keys();
+        "ok";
+    }
+    catch TemplateFailure.syntax(position, _reason) {
+        TestPosition(position).line().string() + ":" +
+            TestPosition(position).column().string() + ":" +
+            TestPosition(position).offset().string();
+    };
+    test.is(result, "2:6:7");
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "<%= include \"absent\" %>").keys();
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(
+            source: "<%= include \"a\" %>",
+            includes: ["a": "<%= include \"b\" %>", "b": "<%= include \"a\" %>"]
+        ).keys();
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "<%== include \"p\" %>", includes: ["p": "x"]).keys();
+    };
+}
+
+test "EPL literals trimming comments and continuation match template2" {
+    test.is(
+        TextTemplate(source: "a  <%= x =%> \n\t b<%% <%= x %><%# \" %>c\\\\d\\\ne\\\r\nf").string(
+            ["x": "X"]
+        ),
+        "aXb<% Xc\\def"
+    );
+    test.is(TextTemplate(source: "  %% hello\n").string([:]), "  % hello\n");
+    for ["<% code %>", "% code\n", "<%= x", "<%# comment", "<%= x | html(\"bad\") %>"] -> source {
+        test.throws(TemplateFailure) {
+            TextTemplate(source: source).keys();
+        };
+    }
+}
+
+// Where a TemplateFailure happened. source is the include name (or the root's
+// name), line and column are one-based, offset counts Unicode scalars from zero,
+// and trace names the includes from the root to source, joined by " > " (empty
+// at the root), for people to read:
+//
+//     catch TemplateFailure.syntax(position, reason) {
+//         match position {
+//             case TemplatePosition.at(source, line, column, _, trace) { … }
+//         }
+//     }
+enum TemplatePosition = (
+    // The failing source, its coordinates and the include trace.
+    at(source is string, line is int, column is int, offset is int, trace is string)
+);
+
+// Test reader of a position.
+hidden object TestPosition {
+    has position is TemplatePosition;
+
+    TestPosition(position is TemplatePosition) {
+        self.position = position;
+    }
+
+    hidden part(index is int) is string {
+        match position {
+            case TemplatePosition.at(source, line, column, offset, trace) {
+                [source, line.string(), column.string(), offset.string(), trace][index];
+            }
+        }
+    }
+
+    source() is string {
+        self.part(0);
+    }
+
+    line() is int {
+        Number(self.part(1)).int();
+    }
+
+    column() is int {
+        Number(self.part(2)).int();
+    }
+
+    offset() is int {
+        Number(self.part(3)).int();
+    }
+
+    trace() is string {
+        self.part(4);
+    }
+}
+
+// Converts internal parser coordinates into this module's public failure type.
+hidden object TemplateSourcePosition {
+    has location is SyntaxPosition;
+
+    TemplateSourcePosition(
+        source is string,
+        offset is int,
+        source_name is string = "<template>",
+        include_chain is @string = []
+    ) {
+        location = SourcePosition(
+            source: source,
+            offset: offset,
+            source_name: source_name,
+            include_chain: include_chain
+        ).position();
+    }
+
+    TemplateSourcePosition(position is SyntaxPosition) {
+        location = position;
+    }
+
+    position() is TemplatePosition {
+        match location {
+            case SyntaxPosition.at(source, line, column, offset, trace) {
+                TemplatePosition.at(source, line, column, offset, trace.join(" > "));
+            }
+        };
+    }
+}
+
+// Source-aware parse, registration, include and resource failures. Position's
+// trace records include names in traversal order; offsets count Unicode scalars.
+enum TemplateFailure is Error = (
+    // Malformed EPL syntax.
+    syntax(position is TemplatePosition, reason is string),
+    // An unknown filter or arguments refused by validate.
+    invalid_filter(position is TemplatePosition, name is string, reason is string),
+    // A name was registered more than once, including built-in names.
+    duplicate_filter(position is TemplatePosition, name is string),
+    // An include source was not supplied.
+    unknown_include(position is TemplatePosition, name is string),
+    // An include refers to a source already on this path.
+    include_cycle(position is TemplatePosition, name is string),
+    // A structural or rendering resource budget was exhausted.
+    limit(position is TemplatePosition, resource is string)
+);
+
+// A required binding is absent; an empty string is a present value.
+enum MissingTemplateValue is Error = (
+    // The first required identifier that is absent from the values map.
+    key(name is string)
+);
+
+// Invalid negative resource bounds.
+enum InvalidTemplateLimits is Error = (
+    // At least one resource bound is negative.
+    negative
+);
+
+// Bounds for all reachable sources and each individual rendering.
+object TemplateLimits {
+    has characters, tokens, includes, depth, filter_work, output is int;
+
+    // Defaults: 1 Mi scalar source, 20000 tokens, 10000 include insertions,
+    // depth 64, 1 Mi units of filter work and 1 MiB UTF-8 output. All accept zero.
+    TemplateLimits(
+        characters is int = 1048576,
+        tokens is int = 20000,
+        includes is int = 10000,
+        depth is int = 64,
+        filter_work is int = 1048576,
+        output is int = 1048576
+    ) {
+        confirm characters >= 0
+            && tokens >= 0
+            && includes >= 0
+            && depth >= 0
+            && filter_work >= 0
+            && output >= 0
+            else throw InvalidTemplateLimits.negative;
+        self.characters = characters;
+        self.tokens = tokens;
+        self.includes = includes;
+        self.depth = depth;
+        self.filter_work = filter_work;
+        self.output = output;
+    }
+
+    // Structural and per-render budgets.
+    cap Bounds {
+        // Aggregate reachable source scalars, each source counted once.
+        characters is int {
+            characters;
+        }
+
+        // Literal, value, comment and include tokens, plus filter calls/arguments.
+        tokens is int {
+            tokens;
+        }
+
+        // Include insertions per render, including repeated insertions.
+        includes is int {
+            includes;
+        }
+
+        // Include nesting depth, also bounding compilation recursion.
+        depth is int {
+            depth;
+        }
+
+        // One unit per filter call, plus its UTF-8 input, output and arguments.
+        filter_work is int {
+            filter_work;
+        }
+
+        // UTF-8 bytes written per render.
+        output is int {
+            output;
+        }
+    }
+}
+
+// A lazy text template: TextTemplate(source: "Hello <%= name %>").string(values).
+// Values and filter results remain text; no automatic escaping is performed.
+object TextTemplate {
+    has document is TemplateDocument;
+
+    // Keeps source and explicit include/filter capabilities. Parsing starts at
+    // the first keys(), string() or write(), and is cached thereafter.
+    TextTemplate(
+        source is string,
+        includes is %string:string = [:],
+        filters is @TemplateFilter = [],
+        limits is TemplateLimits = TemplateLimits()
+    ) {
+        document = TemplateDocument(
+            source: source,
+            includes: includes,
+            filters: filters,
+            limits: limits,
+            html: false
+        );
+    }
+
+    // Required identifiers, depth first through includes, in first-use order.
+    keys() is @string {
+        document.keys();
+    }
+
+    // Buffers a complete rendering; failures return no partial result.
+    string(values is %string:string) is string {
+        document.string(values);
+    }
+
+    // Checks all required keys before writing. Later filter, limit or receiver
+    // failures may leave a prefix. Does not flush or close destination.
+    write(values is %string:string, destination is WritingText) is void {
+        document.write(values, destination);
+    }
+}
+
+// A lazy HTML template. <%= x %> applies filters then escapes both quotes;
+// <%== x %> applies filters and emits their result as raw markup.
+// Example: HtmlReply(page: page.rendering(values)). No contextual restrictions.
+object HtmlTemplate {
+    has document is TemplateDocument;
+
+    // Keeps source and explicit include/filter capabilities until first use.
+    HtmlTemplate(
+        source is string,
+        includes is %string:string = [:],
+        filters is @TemplateFilter = [],
+        limits is TemplateLimits = TemplateLimits()
+    ) {
+        document = TemplateDocument(
+            source: source,
+            includes: includes,
+            filters: filters,
+            limits: limits,
+            html: true
+        );
+    }
+
+    // Required identifiers, depth first through includes, in first-use order.
+    keys() is @string {
+        document.keys();
+    }
+
+    // Buffers a complete HTML rendering.
+    string(values is %string:string) is string {
+        document.string(values);
+    }
+
+    // Checks keys before the first write; later failures may leave a prefix.
+    write(values is %string:string, destination is WritingText) is void {
+        document.write(values, destination);
+    }
+
+    // Binds an already buffered rendering to the HtmlRendering protocol.
+    rendering(values is %string:string) is HtmlRendering {
+        TemplateRendering(document.string(values));
+    }
+}
+
+hidden object TemplateRendering does HtmlRendering {
+    has text is string;
+
+    TemplateRendering(text is string) {
+        self.text = text;
+    }
+
+    write(destination is WritingText) is void {
+        destination.write(text);
+    }
+
+    html() is Html {
+        Html.trusted(text);
+    }
+}
+
+hidden enum TemplateNode = (
+    literal(text is string, position is TemplatePosition),
+    value(key is string, raw is bool, filters is @FilterInvocation, position is TemplatePosition),
+    included(name is string, position is TemplatePosition),
+    comment(position is TemplatePosition)
+);
+
+hidden object TemplateDocument {
+    has cached_plan is Atomic<@TemplateCompilation>;
+    has source is string;
+    has includes is %string:string;
+    has filters is @TemplateFilter;
+    has limits is TemplateLimits;
+    has html is bool;
+
+    TemplateDocument(
+        source is string,
+        includes is %string:string,
+        filters is @TemplateFilter,
+        limits is TemplateLimits,
+        html is bool
+    ) {
+        self.source = source;
+        self.includes = includes;
+        self.filters = filters;
+        self.limits = limits;
+        self.html = html;
+        let empty is @TemplateCompilation = [];
+        cached_plan = Atomic(empty);
+    }
+
+    hidden plan() is TemplateCompilation {
+        if cached_plan.value().size() == 0 {
+            cached_plan.replace([self.compiled()]);
+        }
+        cached_plan.value()[0];
+    }
+
+    hidden compiled() is TemplateCompilation {
+        let plan = TemplateCompilation(
+            includes: includes,
+            registry: self.registry(),
+            limits: limits
+        );
+        plan = plan.following(source: source, name: "<template>", cache_key: "root", trace: []);
+        plan;
+    }
+
+    hidden registry() is %string:TemplateFilter {
+        let builtins is @TemplateFilter = [
+            HtmlFilter(),
+            UrlFilter(),
+            JsonFilter(),
+            JsFilter(),
+            SafeUrlFilter()
+        ];
+        let empty is %string:TemplateFilter = [:];
+        (builtins + filters).reduce(empty) -> registry, filter {
+            let name = filter.name();
+            let position = TemplateSourcePosition(source: source, offset: 0).position();
+            confirm TemplateIdentifier(name).valid()
+                else throw TemplateFailure.invalid_filter(
+                    position,
+                    name,
+                    "filter name must be an identifier"
+                );
+            confirm !registry.has(name) else throw TemplateFailure.duplicate_filter(position, name);
+            registry + [name: filter];
+        };
+    }
+
+    keys() is @string {
+        self.plan().keys();
+    }
+
+    string(values is %string:string) is string {
+        let output = TextBuffer();
+        self.write(values, output);
+        output.string();
+    }
+
+    write(values is %string:string, destination is WritingText) is void {
+        let plan = self.plan();
+        for plan.keys() -> key {
+            confirm values.has(key) else throw MissingTemplateValue.key(key);
+        }
+        TemplateOutput(
+            plan: plan,
+            values: values,
+            destination: destination,
+            limits: limits,
+            html: html
+        ).write("root");
+    }
+}
+
+// Persistent compilation state keeps each reachable source once, independently
+// of how often includes expand when rendering.
+hidden object TemplateCompilation {
+    has includes is %string:string;
+    has registry is %string:TemplateFilter;
+    has limits is TemplateLimits;
+    has sources is %string:@TemplateNode = [:];
+    has names is @string = [];
+    has characters, tokens is int = 0;
+
+    TemplateCompilation(
+        includes is %string:string,
+        registry is %string:TemplateFilter,
+        limits is TemplateLimits
+    ) {
+        self.includes = includes;
+        self.registry = registry;
+        self.limits = limits;
+    }
+
+    following(
+        source is string,
+        name is string,
+        cache_key is string,
+        trace is @string
+    ) is ^TemplateCompilation {
+        let position = TemplateSourcePosition(
+            source: source,
+            offset: 0,
+            source_name: name,
+            include_chain: trace
+        ).position();
+        confirm trace.size() <= limits::Bounds::depth
+            else throw TemplateFailure.limit(position, "depth");
+        if sources.has(cache_key) {
+            return;
+        }
+        confirm characters + source.length() <= limits::Bounds::characters
+            else throw TemplateFailure.limit(position, "characters");
+        let nodes = try {
+            TemplateScanner(source: source, name: name, trace: trace, registry: registry).nodes();
+        }
+        catch FilterSyntaxFailure.at(offset, reason) {
+            throw TemplateFailure.syntax(
+                TemplateSourcePosition(
+                    source: source,
+                    offset: offset,
+                    source_name: name,
+                    include_chain: trace
+                ).position(),
+                reason
+            );
+        };
+        let count = nodes.reduce(0) -> total, node {
+            total + match node {
+                case TemplateNode.value(_key, _raw, calls, _at): 1 + calls.reduce(0) -> n, call {
+                    n + 1 + call::Call::arguments.size();
+                };
+                else {
+                    1;
+                }
+            };
+        };
+        confirm tokens + count <= limits::Bounds::tokens
+            else throw TemplateFailure.limit(position, "tokens");
+        let compiled = self.recorded(cache_key, nodes, source.length(), count);
+        for nodes -> node {
+            match node {
+                case TemplateNode.value(key, _raw, _calls, _at) {
+                    compiled = compiled.named(key);
+                }
+                case TemplateNode.included(child, at) {
+                    confirm includes.has(child)
+                        else throw TemplateFailure.unknown_include(at, child);
+                    confirm !trace.contains(child)
+                        else throw TemplateFailure.include_cycle(at, child);
+                    compiled = compiled.following(
+                        source: includes[child],
+                        name: child,
+                        cache_key: "include:" + child,
+                        trace: trace + [child]
+                    );
+                }
+                else {}
+            };
+        }
+        ^sources = compiled::State::sources;
+        ^names = compiled::State::names;
+        ^characters = compiled::State::characters;
+        ^tokens = compiled::State::tokens;
+    }
+
+    recorded(
+        key is string,
+        nodes is @TemplateNode,
+        characters is int,
+        tokens is int
+    ) is ^TemplateCompilation {
+        ^sources = sources + [key: nodes];
+        ^characters = self.characters + characters;
+        ^tokens = self.tokens + tokens;
+    }
+
+    named(key is string) is ^TemplateCompilation {
+        ^names = if names.contains(key): names else: names + [key];
+    }
+
+    cap State {
+        sources is %string:@TemplateNode {
+            sources;
+        }
+
+        names is @string {
+            names;
+        }
+
+        characters is int {
+            characters;
+        }
+
+        tokens is int {
+            tokens;
+        }
+    }
+
+    keys() is @string {
+        names;
+    }
+
+    nodes(key is string) is @TemplateNode {
+        sources[key];
+    }
+
+    filter(name is string) is TemplateFilter {
+        registry[name];
+    }
+}
+
+hidden object TemplateScanner {
+    has source, name is string;
+    has trace is @string;
+    has registry is %string:TemplateFilter;
+
+    TemplateScanner(
+        source is string,
+        name is string,
+        trace is @string,
+        registry is %string:TemplateFilter
+    ) {
+        self.source = source;
+        self.name = name;
+        self.trace = trace;
+        self.registry = registry;
+    }
+
+    hidden position(at is int) is TemplatePosition {
+        TemplateSourcePosition(source: source, offset: at, source_name: name, include_chain: trace)
+            .position();
+    }
+
+    hidden failure(at is int, reason is string) is TemplateFailure {
+        TemplateFailure.syntax(self.position(at), reason);
+    }
+
+    hidden at(offset is int, text is string) is bool {
+        offset + text.length() <= source.length()
+            && source.slice(offset, offset + text.length()) == text;
+    }
+
+    hidden whitespace(start is int) is int {
+        let i = Atomic(start);
+        loop {
+            last if i.value() >= source.length()
+                || source.slice(i.value(), i.value() + 1).trim() != "";
+            i.replace(i.value() + 1);
+        }
+        i.value();
+    }
+
+    hidden delimiter(start is int, comment is bool) is int {
+        let i = Atomic(start);
+        loop {
+            last if i.value() >= source.length();
+            if self.at(i.value(), "%>") {
+                return i.value();
+            }
+            if !comment && (self.at(i.value(), "\"") || self.at(i.value(), "```")) {
+                let literal = QuotedTemplateString(
+                    source: source,
+                    offset: i.value(),
+                    source_name: name,
+                    include_chain: trace
+                );
+                i.replace(literal.end());
+                next;
+            }
+            i.replace(i.value() + 1);
+        }
+        throw self.failure(start, "unclosed template delimiter");
+    }
+
+    hidden value(start is int, end is int, raw is bool) is TemplateNode {
+        let begin = self.whitespace(start);
+        if begin + 7 <= end
+            && source.slice(begin, begin + 7) == "include"
+            && begin + 7 < end
+            && source.slice(begin + 7, begin + 8).trim() == "" {
+            let quote = self.whitespace(begin + 7);
+            if quote < end && self.at(quote, "\"") {
+                confirm !raw else throw self.failure(begin, "raw include is not supported");
+                let literal = QuotedTemplateString(
+                    source: source,
+                    offset: quote,
+                    source_name: name,
+                    include_chain: trace
+                );
+                confirm literal.end() <= end && source.slice(literal.end(), end).trim() == ""
+                    else throw self.failure(literal.end(), "include takes only a quoted name");
+                return TemplateNode.included(literal.string(), self.position(begin));
+            }
+        }
+        let chain = FilterChain(
+            source: source,
+            offset: start,
+            end: end,
+            source_name: name,
+            include_chain: trace
+        );
+        let key = chain.expression();
+        if !TemplateIdentifier(key).valid() {
+            let prefix = Atomic(0);
+            for key.characters() -> character {
+                last if !TemplateIdentifier(
+                    if prefix.value() == 0: character.string() else: "a" + character.string()
+                ).valid();
+                prefix.replace(prefix.value() + 1);
+            }
+            throw self.failure(
+                chain.expression_offset() + prefix.value(),
+                "expected an identifier; logic belongs in template2"
+            );
+        }
+        let calls = chain.filters();
+        for calls -> call {
+            let at = TemplateSourcePosition(call.position()).position();
+            confirm registry.has(call::Call::name)
+                else throw TemplateFailure.invalid_filter(at, call::Call::name, "unknown filter");
+            try {
+                registry[call::Call::name].validate(call::Call::arguments);
+            }
+            catch failure is Error {
+                throw TemplateFailure.invalid_filter(at, call::Call::name, failure.text());
+            };
+        }
+        TemplateNode.value(key, raw, calls, self.position(chain.expression_offset()));
+    }
+
+    hidden trimmed(nodes is @TemplateNode) is @TemplateNode {
+        let index = Atomic(nodes.size() - 1);
+        for nodes.reversed() -> node {
+            match node {
+                case TemplateNode.comment(_at) {
+                    index.replace(index.value() - 1);
+                }
+                case TemplateNode.literal(text, at) {
+                    return nodes.slice(0, index.value()) + [
+                        TemplateNode.literal(text.trim_end(), at)
+                    ] + nodes.slice(index.value() + 1, nodes.size());
+                }
+                else {
+                    return nodes;
+                }
+            };
+        }
+        nodes;
+    }
+
+    nodes() is @TemplateNode {
+        let result is Atomic<@TemplateNode> = Atomic([]);
+        let literal = Atomic(@string());
+        let literal_start = Atomic(0);
+        let literal_offset = Atomic(0);
+        let i = Atomic(0);
+        loop {
+            last if i.value() >= source.length();
+            if i.value() == 0 || self.at(i.value() - 1, "\n") {
+                let line = Atomic(i.value());
+                loop {
+                    last if line.value() >= source.length()
+                        || !self.at(line.value(), " ") && !self.at(line.value(), "\t");
+                    line.replace(line.value() + 1);
+                }
+                if self.at(line.value(), "%") {
+                    confirm self.at(line.value(), "%%")
+                        else throw self.failure(
+                            line.value(),
+                            "line directives belong in template2"
+                        );
+                    literal.replace(
+                        literal.value() + [source.slice(literal_start.value(), line.value()) + "%"]
+                    );
+                    i.replace(line.value() + 2);
+                    literal_start.replace(i.value());
+                    next;
+                }
+            }
+            if self.at(i.value(), "<%%") {
+                literal.replace(
+                    literal.value() + [source.slice(literal_start.value(), i.value()), "<%"]
+                );
+                i.replace(i.value() + 3);
+                literal_start.replace(i.value());
+                next;
+            }
+            if self.at(i.value(), "<%") {
+                let tag = i.value();
+                literal.replace(
+                    literal.value() + [source.slice(literal_start.value(), tag)]
+                );
+                let comment = self.at(tag + 2, "#");
+                confirm comment || self.at(tag + 2, "=")
+                    else throw self.failure(tag + 2, "logic belongs in template2");
+                let raw = !comment && self.at(tag + 3, "=");
+                let start = tag + if raw: 4 else: 3;
+                let end = self.delimiter(start, comment);
+                let trim = end > start && self.at(end - 1, "=");
+                let pending = literal.value().join("");
+                let text = if trim: pending.trim_end() else: pending;
+                if trim && pending == "" {
+                    result.replace(self.trimmed(result.value()));
+                }
+                if text != "" {
+                    result.replace(
+                        result.value() + [
+                            TemplateNode.literal(text, self.position(literal_offset.value()))
+                        ]
+                    );
+                }
+                literal.replace([]);
+                let node = if comment: TemplateNode.comment(self.position(tag)) else: self.value(
+                    start,
+                    end - if trim: 1 else: 0,
+                    raw
+                );
+                result.replace(result.value() + [node]);
+                i.replace(if trim: self.whitespace(end + 2) else: end + 2);
+                literal_offset.replace(i.value());
+                literal_start.replace(i.value());
+                next;
+            }
+            if self.at(i.value(), "\\") {
+                let following = if self.at(i.value() + 1, "\\"): 2 else: if self.at(
+                    i.value() + 1,
+                    "\r\n"
+                ): 3 else: if self.at(i.value() + 1, "\n"): 2 else: 0;
+                if following > 0 {
+                    literal.replace(
+                        literal.value() + [
+                            source.slice(literal_start.value(), i.value()),
+                            if self.at(i.value() + 1, "\\"): "\\" else: ""
+                        ]
+                    );
+                    i.replace(i.value() + following);
+                    literal_start.replace(i.value());
+                    next;
+                }
+            }
+            i.replace(i.value() + 1);
+        }
+        let text = (literal.value() + [source.slice(literal_start.value(), source.length())]).join(
+            ""
+        );
+        if text != "" {
+            result.replace(
+                result.value() + [TemplateNode.literal(text, self.position(literal_offset.value()))]
+            );
+        }
+        result.value();
+    }
+}
+
+hidden object TemplateOutput {
+    has plan is TemplateCompilation;
+    has values is %string:string;
+    has destination is WritingText;
+    has limits is TemplateLimits;
+    has html is bool;
+    has insertions, work, bytes is Atomic<int>;
+
+    TemplateOutput(
+        plan is TemplateCompilation,
+        values is %string:string,
+        destination is WritingText,
+        limits is TemplateLimits,
+        html is bool
+    ) {
+        self.plan = plan;
+        self.values = values;
+        self.destination = destination;
+        self.limits = limits;
+        self.html = html;
+        insertions = Atomic(0);
+        work = Atomic(0);
+        bytes = Atomic(0);
+    }
+
+    hidden charge(value is string, at is TemplatePosition) is void {
+        let size = template_output_size(value, limits::Bounds::filter_work - work.value());
+        confirm size >= 0 else throw TemplateFailure.limit(at, "filter_work");
+        work.replace(work.value() + size);
+    }
+
+    hidden emit(value is string, at is TemplatePosition) is void {
+        let size = template_output_size(value, limits::Bounds::output - bytes.value());
+        confirm size >= 0 else throw TemplateFailure.limit(at, "output");
+        bytes.replace(bytes.value() + size);
+        if value != "" {
+            destination.write(value);
+        }
+    }
+
+    hidden location(position is TemplatePosition, path is string) is TemplatePosition {
+        match position {
+            case TemplatePosition.at(source, line, column, offset, _previous) {
+                TemplatePosition.at(source, line, column, offset, path);
+            }
+        };
+    }
+
+    write(key is string, trace is @string = []) is void {
+        let path = trace.join(" > ");
+        for plan.nodes(key) -> node {
+            match node {
+                case TemplateNode.literal(text, at) {
+                    self.emit(text, self.location(at, path));
+                }
+                case TemplateNode.comment(_at) {}
+                case TemplateNode.included(name, at) {
+                    confirm insertions.value() < limits::Bounds::includes
+                        else throw TemplateFailure.limit(self.location(at, path), "includes");
+                    insertions.replace(insertions.value() + 1);
+                    confirm trace.size() < limits::Bounds::depth
+                        else throw TemplateFailure.limit(self.location(at, path), "depth");
+                    self.write("include:" + name, trace + [name]);
+                }
+                case TemplateNode.value(name, raw, calls, at) {
+                    let filtered = calls.reduce(values[name]) -> text, call {
+                        let position = self.location(
+                            TemplateSourcePosition(call.position()).position(),
+                            path
+                        );
+                        confirm work.value() < limits::Bounds::filter_work
+                            else throw TemplateFailure.limit(position, "filter_work");
+                        work.replace(work.value() + 1);
+                        self.charge(text, position);
+                        for call::Call::arguments -> argument {
+                            self.charge(argument, position);
+                        }
+                        let transformed = plan.filter(call::Call::name).apply(
+                            text,
+                            call::Call::arguments
+                        );
+                        self.charge(transformed, position);
+                        transformed;
+                    };
+                    self.emit(
+                        if html && !raw: HtmlFilter().apply(filtered, []) else: filtered,
+                        self.location(at, path)
+                    );
+                }
+            };
+        }
+    }
+}
+
+test "resource limits bound compilation and repeated include expansions" {
+    test.throws(InvalidTemplateLimits) {
+        TemplateLimits(output: -1);
+    };
+    test.is(
+        TextTemplate(
+            source: "",
+            limits: TemplateLimits(
+                characters: 0,
+                tokens: 0,
+                includes: 0,
+                depth: 0,
+                filter_work: 0,
+                output: 0
+            )
+        ).string([:]),
+        ""
+    );
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "é", limits: TemplateLimits(characters: 0)).keys();
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "x", limits: TemplateLimits(tokens: 0)).keys();
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "<%# comment %>", limits: TemplateLimits(tokens: 0)).keys();
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "<%= x | html %>", limits: TemplateLimits(tokens: 1)).keys();
+    };
+    let source = "<%= include \"p\" %><%= include \"p\" %>";
+    let includes = ["p": "é", "unreachable": "this does not count"];
+    test.is(
+        TextTemplate(
+            source: source,
+            includes: includes,
+            limits: TemplateLimits(
+                characters: source.length() + 1,
+                tokens: 3,
+                includes: 2,
+                output: 4
+            )
+        ).string([:]),
+        "éé"
+    );
+    test.throws(TemplateFailure) {
+        TextTemplate(
+            source: source,
+            includes: includes,
+            limits: TemplateLimits(characters: source.length())
+        ).keys();
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(source: source, includes: includes, limits: TemplateLimits(depth: 0)).keys();
+    };
+    let output = TextBuffer();
+    let failure = try {
+        TextTemplate(source: source, includes: includes, limits: TemplateLimits(includes: 1)).write(
+            [:],
+            output
+        );
+        "ok";
+    }
+    catch TemplateFailure.limit(_position, resource) {
+        resource;
+    };
+    test.is(failure, "includes");
+    test.is(output.string(), "é");
+    let exponential = TextTemplate(
+        source: "<%= include \"a\" %>",
+        includes: [
+            "a": "<%= include \"b\" %><%= include \"b\" %>",
+            "b": "<%= include \"c\" %><%= include \"c\" %>",
+            "c": ""
+        ],
+        limits: TemplateLimits(includes: 6)
+    );
+    test.is(
+        try {
+            exponential.string([:]);
+            "ok";
+        }
+        catch TemplateFailure.limit(_position, resource) {
+            resource;
+        },
+        "includes"
+    );
+}
+
+test "UTF-8 filter and output budgets reset for every rendering" {
+    let page = HtmlTemplate(source: "<%= x %>", limits: TemplateLimits(output: 6));
+    test.is(page.string(["x": "é😀"]), "é😀");
+    test.is(page.string(["x": "é😀"]), "é😀");
+    test.throws(TemplateFailure) {
+        page.string(["x": "&&"]);
+    };
+    let filtered = TextTemplate(source: "<%= x | html %>", limits: TemplateLimits(filter_work: 7));
+    test.is(filtered.string(["x": "é"]), "é");
+    test.is(filtered.string(["x": "&"]), "&amp;");
+    test.throws(TemplateFailure) {
+        filtered.string(["x": "&&"]);
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(
+            source: "<%= x | bracket(\"!\") %>",
+            filters: [BracketFilter()],
+            limits: TemplateLimits(filter_work: 3)
+        ).string(["x": "a"]);
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "<%= x | html %>", limits: TemplateLimits(filter_work: 0)).string(
+            ["x": "a"]
+        );
+    };
+}
+
+hidden object RefusingTemplateFilter does TemplateFilter {
+    RefusingTemplateFilter();
+
+    name() is string {
+        "refusing";
+    }
+
+    validate(arguments is @string) is void {}
+
+    apply(value is string, arguments is @string) is string {
+        throw TestFilterFailure.invalid;
+    }
+}
+
+hidden object RefusingTemplateDestination does WritingText {
+    RefusingTemplateDestination();
+
+    write(values is ...string) is void {
+        throw TestFilterFailure.invalid;
+    }
+
+    writeln(values is ...string) is void {
+        throw TestFilterFailure.invalid;
+    }
+}
+
+test "filter and receiver failures propagate with their successful prefixes" {
+    let output = TextBuffer();
+    test.throws(TestFilterFailure) {
+        TextTemplate(source: "prefix<%= x | refusing %>", filters: [RefusingTemplateFilter()])
+            .write(["x": ""], output);
+    };
+    test.is(output.string(), "prefix");
+    test.throws(TestFilterFailure) {
+        HtmlTemplate(source: "x").write([:], RefusingTemplateDestination());
+    };
+    test.throws(TestFilterFailure) {
+        HtmlTemplate(source: "<%= x | refusing %>", filters: [RefusingTemplateFilter()]).rendering(
+            ["x": ""]
+        );
+    };
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "", filters: [HtmlFilter()]).keys();
+    };
+}
+
+test "include diagnostics retain names and the full chain" {
+    let found = try {
+        TextTemplate(
+            source: "<%= include \"a\" %>",
+            includes: ["a": "<%= include \"b\" %>", "b": "😀\n<%= x | unknown %>"]
+        ).keys();
+        "ok";
+    }
+    catch TemplateFailure.invalid_filter(position, _name, _reason) {
+        let at = TestPosition(position);
+        at.source() + ":" + at.line().string() + ":" + at.column().string() + ":" + at.trace();
+    };
+    test.is(found, "b:2:9:a > b");
+    let cycle = try {
+        TextTemplate(
+            source: "<%= include \"a\" %>",
+            includes: ["a": "<%= include \"b\" %>", "b": "<%= include \"a\" %>"]
+        ).keys();
+        "ok";
+    }
+    catch TemplateFailure.include_cycle(position, name) {
+        TestPosition(position).trace() + " -> " + name;
+    };
+    test.is(cycle, "a > b -> a");
+}
+
+test "filter strings may contain pipes and tag delimiters; include uses the parent mode" {
+    let page = HtmlTemplate(
+        source: "<%= include \"p\" %>",
+        includes: ["p": "<%= x | bracket(\"|%>\") %><%== x %>"],
+        filters: [BracketFilter()]
+    );
+    test.is(page.string(["x": "<&"]), "|%&gt;&lt;&amp;|%&gt;<&");
+    test.is(
+        TextTemplate(source: "<%= include \"p\" %>", includes: ["p": "<%= x %>"]).string(
+            ["x": "<&"]
+        ),
+        "<&"
+    );
+}
+
+hidden object CountedTemplateFilter does TemplateFilter {
+    has validations is Atomic<int>;
+
+    CountedTemplateFilter(validations is Atomic<int>) {
+        self.validations = validations;
+    }
+
+    name() is string {
+        "counted";
+    }
+
+    validate(arguments is @string) is void {
+        validations.replace(validations.value() + 1);
+    }
+
+    apply(value is string, arguments is @string) is string {
+        value;
+    }
+}
+
+test "compilation is lazy and reachable includes validate once across renders" {
+    let validations = Atomic(0);
+    let page = TextTemplate(
+        source: "<%= x | counted %><%= include \"p\" %><%= include \"p\" %>",
+        includes: ["p": "<%= x | counted %>", "unused": "<%= y | counted %>"],
+        filters: [CountedTemplateFilter(validations)]
+    );
+    test.is(validations.value(), 0);
+    test.is(page.keys(), ["x"]);
+    test.is(validations.value(), 2);
+    test.is(page.string(["x": "a"]), "aaa");
+    test.is(page.string(["x": "b"]), "bbb");
+    test.is(validations.value(), 2);
+    let invalid = TextTemplate(source: "<% code %>");
+    test.throws(TemplateFailure) {
+        invalid.keys();
+    };
+}
+
+test "even empty filter operations consume work" {
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "<%= x | html %>", limits: TemplateLimits(filter_work: 0)).string(
+            ["x": ""]
+        );
+    };
+    test.is(
+        TextTemplate(source: "<%= x | html | url %>", limits: TemplateLimits(filter_work: 2))
+            .string(["x": ""]),
+        ""
+    );
+    test.throws(TemplateFailure) {
+        TextTemplate(source: "<%= x | html | url %>", limits: TemplateLimits(filter_work: 1))
+            .string(["x": ""]);
+    };
+}
+
+test "render diagnostics follow the actual path through a shared include" {
+    let page = TextTemplate(
+        source: "<%= include \"shared\" %><%= include \"parent\" %>",
+        includes: ["shared": "<%= x | html %>", "parent": "<%= include \"shared\" %>"],
+        limits: TemplateLimits(filter_work: 1)
+    );
+    let found = try {
+        page.string(["x": ""]);
+        "ok";
+    }
+    catch TemplateFailure.limit(position, resource) {
+        TestPosition(position).trace() + ":" + resource;
+    };
+    test.is(found, "parent > shared:filter_work");
+}
+
+test "HTML has no context refusals or implicit URL checks" {
+    let page = HtmlTemplate(
+        source: "<a href=\"<%= link %>\" onclick=<%= code %>><script><%== data | json %></script></a>"
+    );
+    test.is(
+        page.string(["link": "JaVaScRiPt:go()", "code": "go()", "data": "<>&"]),
+        "<a href=\"JaVaScRiPt:go()\" onclick=go()><script>\"\\u003c\\u003e\\u0026\"</script></a>"
+    );
+    test.is(
+        HtmlTemplate(source: "<%= x | safe_url %>|<%= y | json %>").string(
+            ["x": "https://host/?a=1&b=2", "y": "<"]
+        ),
+        "https://host/?a=1&amp;b=2|&quot;\\u003c&quot;"
+    );
+}
+
+test "invalid key diagnostics point at the first forbidden scalar" {
+    for ["3bad", "é", "x.y"] -> key {
+        let found = try {
+            TextTemplate(source: "😀<%= " + key + " %>").keys();
+            -1;
+        }
+        catch TemplateFailure.syntax(position, _reason) {
+            TestPosition(position).column();
+        };
+        test.is(found, if key == "x.y": 7 else: 6);
+    }
+}
+
+test "trimming reaches the preceding literal across discarded comments" {
+    test.is(TextTemplate(source: "a  <%# ignored %><%= x =%>  b").string(["x": "X"]), "aXb");
+    test.is(TextTemplate(source: "a  <%# first %><%# second =%>  b").string([:]), "ab");
+    test.is(TextTemplate(source: "a  <%# first %>  <%= x =%>b").string(["x": "X"]), "a  Xb");
+    test.is(TextTemplate(source: "a  <%= x %><%# ignored =%> b").string(["x": "X"]), "a  Xb");
+}
+
+test "fenced filter arguments keep delimiters newlines and backslashes as data" {
+    test.is(
+        TextTemplate(source: "<%= x | bracket(```a\n\n\\q%>```) %>", filters: [BracketFilter()])
+            .string(["x": "X"]),
+        "a\n\n\\q%>Xa\n\n\\q%>"
+    );
+}

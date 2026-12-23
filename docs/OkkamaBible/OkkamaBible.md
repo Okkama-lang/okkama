@@ -320,7 +320,7 @@
   - [22.15 Codecs: one object per direction](#2215-codecs-one-object-per-direction)
   - [22.16 A worked example: time zones without the host](#2216-a-worked-example-time-zones-without-the-host)
   - [22.17 The families on tasks](#2217-the-families-on-tasks)
-  - [22.18 HTML templates over JSON](#2218-html-templates-over-json)
+  - [22.18 Templates](#2218-templates)
 - [Chapter 23. Building a CLI tool](#chapter-23-building-a-cli-tool)
   - [23.1 What a tool owes its user](#231-what-a-tool-owes-its-user)
   - [23.2 The command line as data](#232-the-command-line-as-data)
@@ -24146,33 +24146,104 @@ of `ada.github.io`, because `github.io` is a suffix under which anyone may
 register. A host name with letters outside ASCII keeps them for people
 (`unicode()`) and travels as IDNA (`ascii()`).
 
-## 22.18 HTML templates over JSON
+## 22.18 Templates
 
-`template/html` provides `HtmlTemplate`, the HTML entry point for the Mustache
-engine in `template/engine`. Pass `TemplatePartials` to include layouts with
-`{{>name}}`; `Template(escaping: TemplateEscaping.html)` uses the same engine.
-Values in text, `<title>` and `<textarea>` are escaped as text. Approved quoted
-attributes include ordinary form attributes (`value`, `name`, `placeholder`,
-`type`, `for`, `rel`, `target`, `width`, `height`, `min`, `max`, `step`, `pattern`,
-`autocomplete`, `maxlength`, `minlength`, `size`, `rows`, `cols`, `label`, `form`,
-`list`, `accept`) alongside the existing ordinary, `aria-*` and `data-*` attributes.
+```typescript okkama
+module bible/template v1.0.0;
 
-Quoted `href`, `src`, `action`, `formaction`, `poster` and `cite` values allow
-`http`, `https`, `mailto` and references without a scheme. Rendering rejects
-other schemes, including ones concealed with controls or HTML entities, with
-`TemplateError.unsafe_url(value)`. Allowed values receive HTML attribute escaping;
-percent encoding is unchanged. Unsettled URL prefixes are checked as the assembled
-literals and values, so `https{{suffix}}` and `{{a}}{{b}}` may form a safe scheme
-across boundaries. Static `/`, `?`, `#` or allowed scheme prefixes
-settle the scheme; subsequent values need only attribute escaping. Sections and
-partials before the scheme is settled are refused at compile time
-(`TemplateError.html`, wrapped by `HtmlTemplate` as `InvalidHtmlTemplate`). Scripts, styles, comments, event/style attributes
-and unquoted attribute interpolations remain refused.
+// A runtime template in the Mojolicious style: values in, text out, filters
+// applied explicitly from left to right.
+import "template" take HtmlTemplate, TextTemplate;
+import "template/filter" take TemplateFilter;
+import "error" take InvalidArgument;
+import "io/stdout" take Stdout;
 
-Inside a section, a name searches the current context then enclosing contexts,
-innermost first. For `{{blog.url}}`, only `blog` searches this stack: `url` must
-exist inside that value. A present null shadows enclosing values, and `{{.}}`
-continues to mean the current context.
+// A custom filter is an object; the template names it after the pipe.
+object Shout does TemplateFilter {
+    Shout();
+
+    name() is string {
+        "shout";
+    }
+
+    validate(arguments is @string) is void {
+        confirm arguments.size() == 0
+            else throw InvalidArgument.because("shout takes no arguments");
+    }
+
+    apply(value is string, arguments is @string) is string {
+        value.upper() + "!";
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let pager = HtmlTemplate(
+        "<a href=\"/posts?q=<%= query | url %>&page=<%= next %>\">next: <%= title %></a>"
+    );
+    out.writeln(pager.string(["query": "rock & roll", "next": "3", "title": "<Tom & Jerry>"]));
+
+    let link = HtmlTemplate("<a href=\"<%= site | safe_url %>\">site</a> <%== badge %>");
+    out.writeln(link.string(["site": "javascript:alert(1)", "badge": "<b>new</b>"]));
+
+    let mail = TextTemplate(
+        source: "Hello, <%= name | shout %>\n<%= include \"footer\" %>",
+        includes: ["footer": "-- <%= team %>"],
+        filters: [Shout()]
+    );
+    out.writeln(mail.string(["name": "Ada", "team": "Okkama"]));
+    out.writeln(mail.keys().join(", "));
+    0;
+}
+```
+
+Output:
+
+```text
+<a href="/posts?q=rock%20%26%20roll&page=3">next: &lt;Tom &amp; Jerry&gt;</a>
+<a href="about:invalid#unsafe">site</a> <b>new</b>
+Hello, ADA!
+-- Okkama
+name, team
+```
+
+`template` renders text at run time in the style of Mojolicious templates.
+`TextTemplate` and `HtmlTemplate` take the source, named `includes` (name to
+source) and custom `filters`, and fill the template from a `%string:string`
+map: a template takes text in and gives text out, with no expressions and no
+access to objects. `<%= key %>` inserts a value, `<%== key %>` inserts it raw,
+`<%= include "footer" %>` inserts another source with the same values, and
+`<%# … %>`, `<%%` and `=%>` mean what they mean in `template2`. Keys are
+identifiers; `keys()` lists the ones a template needs, through its includes, and
+a missing one fails with `MissingTemplateValue.key(name)`.
+
+The only difference between the two objects is the default for `<%= %>`:
+`HtmlTemplate` escapes the value for HTML (`& < > " '`), `TextTemplate` leaves
+it as it is. `<%== %>` is raw in both. There are no rules about where a value
+may go: a value in `href`, `src`, an event attribute or a script is written
+there like any other, escaped by `<%= %>` and nothing more.
+
+Everything else is a filter, written after the value and applied from left to
+right before the tag's own escaping: `<%= query | url %>`, `<%= name | f("a", 3) %>`.
+`template/filter` ships five: `html` (entities, for HTML assembled in a
+`TextTemplate` or a raw tag), `url` (percent-encodes a query or path
+component), `json` (a JSON string literal), `js` (the content of a quoted
+JavaScript string) and `safe_url` (keeps relative references other than
+`//host` and `http`, `https`, `mailto`, `tel` URLs, and replaces anything else
+with `about:invalid#unsafe`). A custom filter is an object that does
+`TemplateFilter`: a `name()`, a `validate(arguments)` that refuses bad arguments
+when the template is parsed, and a pure `apply(value, arguments)`.
+
+Errors carry the place: `TemplateFailure` (`syntax`, `invalid_filter`,
+`duplicate_filter`, `unknown_include`, `include_cycle`, `limit`) holds a
+`TemplatePosition` with the source name, line, column and the chain of
+includes. `TemplateLimits` bounds source size, tokens, includes, depth,
+filter work and output. `HtmlTemplate.rendering(values)` returns an
+`HtmlRendering`, which `HtmlReply` sends.
+
+Loops, sections and typed values are `template2`'s job: `template` is for text
+whose shape is fixed and whose values arrive as strings, such as mail, messages
+kept in a database and pages edited by users.
 
 ### Typed templates (`template2`)
 
@@ -24220,12 +24291,18 @@ their newline. `% let fragment = begin` captures HTML until `% end`.
 `<%= include "panel", title: "Posts" begin %> … <% end %>` passes captured HTML
 as `content`; blocks nest.
 
-Strings and scalars are escaped for text, RCDATA, quoted attributes and URLs.
-`Html.trusted(text)` admits trusted markup. `Html` and rendered pages can be
-inserted only in text. Complete URLs allow relative references, http, https
-and mailto; unsafe schemes are refused. Interpolation in scripts, styles,
-event attributes, comments, unquoted attributes or names is refused. Branches
-and loops must preserve HTML context. Unsupported insertion types are compile errors.
+`<%= %>` escapes strings and scalars for HTML, quotes included, wherever they
+land; `<%== %>` inserts them raw. `Html.trusted(text)` admits trusted markup,
+and `Html` and rendered pages are inserted as they are. The generator does not
+refuse values by place: `href`, `src`, event attributes, scripts and unquoted
+attributes take values like text does. Filters are the same as in `template`
+and run left to right before escaping: `<%= link | safe_url %>`,
+`%= title | url`. A project filter is declared once in the template, after its
+import: `% filter slug = filters.Slug();`. A `|` at the top level of a tag
+starts a filter, so bitwise OR goes in parentheses, `<%= (a | b) %>`. Built-in
+filter arguments are checked during generation and custom ones on the first
+rendering; a filter takes strings and scalars, and anything else is a compile
+error at the expression.
 
 Generation performs no runtime template parsing. Build artifacts live under
 `target/generated/`; ignore `target/` in version control. The language server

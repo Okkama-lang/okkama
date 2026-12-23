@@ -31,6 +31,7 @@ import "fs/directory" take Directory;
 import "fs/file" take File, FileMode;
 import "fs/path" take Path;
 import "template2/html" take Html, HtmlRendering;
+import "template" take HtmlTemplate;
 import "io/stream" take WritingText;
 import "web/internal/reply" take ReplyResponse, EmptyReplyResponse, OpenedReplyResponse,
     OpenedReplyFields, ReplyMediaType, BodyStatus, InvalidReply;
@@ -450,6 +451,12 @@ test "HtmlReply takes a template2 page and Html" {
     test.throws(InvalidReply) {
         HtmlReply(page: SamplePage(), status: Status.no_content);
     };
+}
+
+test "HtmlReply accepts a buffered runtime rendering" {
+    let page = HtmlTemplate(source: "<b><%= x %></b>");
+    let reply = HtmlReply(page: page.rendering(["x": "<&"])).response();
+    test.is(Utf8Decoded(reply.body().contained() else []).string(), "<b>&lt;&amp;</b>");
 }
 
 test "bytes and streams declare their media type" {

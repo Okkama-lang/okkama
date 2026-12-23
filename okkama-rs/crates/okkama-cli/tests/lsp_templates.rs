@@ -365,29 +365,45 @@ fn template_compile_and_generation_errors_are_published_at_template_positions() 
     );
     assert_eq!(client.version(&template), json!(2));
 
-    let unsafe_context = TEMPLATE.replace(
+    let explicit_context = TEMPLATE.replace(
         "<p><%= post::title %></p>",
         "<script><%= post::title %></script>",
     );
-    client.change(&template, 3, &unsafe_context);
+    client.change(&template, 3, &explicit_context);
+    client.settle(&template);
+    no_errors(&client, &template);
+    let filtered_typo = explicit_context.replace("post::title %>", "post::titel | html %>");
+    client.change(&template, 4, &filtered_typo);
+    client.settle(&template);
+    let diagnostics = &client.published[&template].1;
+    let error = diagnostics
+        .iter()
+        .find(|d| d["severity"] == 1 && d["message"].as_str().unwrap_or_default().contains("titel"))
+        .expect("filtered expression diagnostic");
+    assert_eq!(error["range"]["start"]["line"], json!(2), "{diagnostics:?}");
+    let column = error["range"]["start"]["character"].as_u64().unwrap();
+    assert!((12..23).contains(&column), "{error}");
+
+    let unknown_filter = explicit_context.replace("post::title %>", "post::title | missing %>");
+    client.change(&template, 5, &unknown_filter);
     client.settle(&template);
     let diagnostics = &client.published[&template].1;
     let error = diagnostics
         .iter()
         .find(|d| d["severity"] == 1)
-        .expect("HTML context generation error");
+        .expect("unknown filter generation error");
     assert_eq!(error["range"]["start"]["line"], json!(2), "{diagnostics:?}");
     assert!(
         error["range"]["start"]["character"].as_u64().unwrap() >= 8,
         "{error}"
     );
-    assert_eq!(client.version(&template), json!(3));
+    assert_eq!(client.version(&template), json!(5));
     assert!(!dir.join("target/generated/views/card.ok").exists());
 
-    client.change(&template, 4, TEMPLATE);
+    client.change(&template, 6, TEMPLATE);
     client.settle(&template);
     no_errors(&client, &template);
-    assert_eq!(client.version(&template), json!(4));
+    assert_eq!(client.version(&template), json!(6));
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1021,6 +1037,67 @@ fn add_key_refuses_uncreatable_paths_and_preserves_repeated_suffix() {
             assert!(completion.as_array().unwrap().iter().any(|item| item["label"] == "card.tok"), "{completion}");
         }
     }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+
+#[test]
+fn filter_input_type_errors_map_to_the_expression_and_typos_keep_their_position() {
+    let dir = project("filter-inputs");
+    let tok = write(&dir, "views/page.tok", "");
+    let mut client = Lsp::new();
+    let mut version = 0;
+    for typ in ["Html", "HtmlRendering", "@int", "%string:int", "Post"] {
+        version += 1;
+        let source = format!("% import \"blog\" take Post;\n% params (value is {typ});\n<p>😀<%= value | html %>");
+        if version == 1 { client.open(&tok, &source); } else { client.change(&tok, version, &source); }
+        client.settle(&tok);
+        let errors: Vec<_> = client.published[&tok].1.iter().filter(|d| d["severity"] == 1).collect();
+        assert_eq!(errors.len(), 1, "{typ}: {errors:?}");
+        assert!(errors[0]["message"].as_str().unwrap().contains("on object \"FilterInput\" accepts"), "{errors:?}");
+        assert_eq!(errors[0]["range"], json!({"start":{"line":2,"character":9},"end":{"line":2,"character":14}}), "{typ}: {errors:?}");
+    }
+    version += 1;
+    let source = "% params (value is string);\n<p>😀<%= valu | html %>";
+    client.change(&tok, version, source);
+    client.settle(&tok);
+    let errors: Vec<_> = client.published[&tok].1.iter().filter(|d| d["severity"] == 1).collect();
+    assert!(errors.iter().any(|d| d["message"].as_str().unwrap().contains("Undefined variable \"valu\"")), "{errors:?}");
+    // The compiler can still report the poisoned overload. It must never point
+    // to the header, and the typed result prevents another output-call cascade.
+    assert!(errors.len() <= 2, "{errors:?}");
+    for error in errors {
+        assert_eq!(error["range"], json!({"start":{"line":1,"character":9},"end":{"line":1,"character":13}}), "{error}");
+    }
+    drop(client);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn malformed_template_headers_and_braces_publish_exact_positions() {
+    let dir = project("generator-ranges");
+    let tok = write(&dir, "views/page.tok", "");
+    let mut client = Lsp::new();
+    for (i, (source, column)) in [
+        ("% params x;", 9), ("% params (;", 9),
+        ("<%= 1 } %>", 6), ("% filter f = 1; }", 16), ("% filter f = };", 13),
+    ].into_iter().enumerate() {
+        let source = format!("\n{source}");
+        if i == 0 { client.open(&tok, &source); } else { client.change(&tok, i as i32 + 1, &source); }
+        client.settle(&tok);
+        let errors: Vec<_> = client.published[&tok].1.iter().filter(|d| d["severity"] == 1).collect();
+        assert_eq!(errors.len(), 1, "{source}: {errors:?}");
+        assert_eq!(errors[0]["range"], json!({"start":{"line":1,"character":column},"end":{"line":1,"character":column}}), "{source}: {errors:?}");
+        assert!(!errors[0]["message"].as_str().unwrap().contains("RuntimeError"), "{errors:?}");
+    }
+    // A multiline token must not shift a subsequent expression's source map.
+    let source = "% let x = ```a\n\nb```;\n<%= missing %>";
+    client.change(&tok, 10, source);
+    client.settle(&tok);
+    let errors: Vec<_> = client.published[&tok].1.iter().filter(|d| d["severity"] == 1).collect();
+    let error = errors.iter().find(|d| d["message"].as_str().unwrap().contains("Undefined variable")).unwrap();
+    assert_eq!(error["range"], json!({"start":{"line":3,"character":4},"end":{"line":3,"character":11}}), "{errors:?}");
     drop(client);
     std::fs::remove_dir_all(dir).unwrap();
 }

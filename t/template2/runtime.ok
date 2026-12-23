@@ -1,49 +1,36 @@
 module t v1.0.0;
 
 import "tap" take Tap;
-import "template2/html" take Html, HtmlOut, HtmlRendering;
-import "template2/generate" take GeneratedTemplate, GenerationError;
-import "template/html_state" take HtmlContextError;
+import "template2/html" take Html, HtmlOut;
+import "template2/generate" take GeneratedTemplate;
+import "template/filter" take SafeUrlFilter;
 import "strings/buffer" take TextBuffer;
 
 main() is int {
-    let tap = Tap(3);
+    let tap = Tap(4);
     let buffer = TextBuffer();
     let out = HtmlOut(destination: buffer);
-    out.text("<b>&");
-    out.attribute("\"'");
-    out.text(Html.trusted("<b>trusted</b>"));
+    out.text("<b>&\"'");
+    out.attribute(Html.trusted("<b>trusted</b>"));
     tap = tap.is(
         buffer.string(),
         "&lt;b&gt;&amp;&quot;&#39;<b>trusted</b>",
-        "typed escaping and trusted markup"
+        "uniform escaping and trusted attribute markup"
     );
-    out.begin_url();
-    out.url_literal("java", "java");
-    out.url("script:x");
-    tap = tap.ok(
-        try {
-            out.end_url();
-            false;
-        }
-        catch e is HtmlContextError {
-            true;
-        },
-        "complete URL checked"
+    out.text("javascript:x");
+    tap = tap.ok(buffer.string().ends_with("javascript:x"), "URLs have no implicit checks");
+    tap = tap.is(
+        SafeUrlFilter().apply("javascript:x", []),
+        "about:invalid#unsafe",
+        "safe_url explicitly checks a complete URL"
     );
     tap = tap.ok(
-        try {
-            GeneratedTemplate(
-                source: "% template P ();\n<script><%= x %></script>",
-                file: "p.tok",
-                module_name: "p"
-            ).string();
-            false;
-        }
-        catch e is GenerationError {
-            true;
-        },
-        "unsafe place refused before compilation"
+        GeneratedTemplate(
+            source: "% params (x is string);\n<script><%= x %></script><p onclick=<%== x %>>",
+            file: "p.tok",
+            module_name: "p"
+        ).string().contains(".text( x );"),
+        "all HTML contexts generate with current params syntax"
     );
     tap.done();
 }

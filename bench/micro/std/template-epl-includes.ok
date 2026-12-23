@@ -1,0 +1,50 @@
+// Deterministic composite iteration; independent checksums are in oracles.py.
+module bench/micro v1.0.0;
+
+import "../support/harness" take Measurement;
+import "template" take HtmlTemplate;
+import "strings/buffer" take TextBuffer;
+
+hidden object Bench {
+    has page is HtmlTemplate;
+
+    Bench() {
+        page = HtmlTemplate(
+            source: "<main><%= include \"card\" %><%= include \"card\" %></main>",
+            includes: [
+                "card": "<b><%= name %></b><%= include \"tail\" %>",
+                "tail": "<i><%= item %></i>"
+            ]
+        );
+    }
+
+    rendered(i is int) is string {
+        let output = TextBuffer();
+        page.write(["name": "Ada & " + i.string(), "item": i.string()], output);
+        output.string();
+    }
+
+    run(i is int, n is int, acc is int) is int {
+        if i == n {
+            return acc;
+        }
+        self.run(i + 1, n, acc + self.rendered(i).length() % 7);
+    }
+}
+
+main() is int {
+    let measure = Measurement();
+    let bench = Bench();
+    let warm = bench.run(0, measure.warmup(), 0);
+    let before = measure.start();
+    let check = bench.run(0, measure.n(), 0);
+    measure.finish(before, check, warm);
+    0;
+}
+
+test "small deterministic render matches the independent content oracle" {
+    test.is(
+        Bench().rendered(0),
+        "<main><b>Ada &amp; 0</b><i>0</i><b>Ada &amp; 0</b><i>0</i></main>"
+    );
+}

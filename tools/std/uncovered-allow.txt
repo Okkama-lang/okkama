@@ -485,8 +485,6 @@ random/distribution/UniformFloats
 random/distribution/UniformIntegers
 random/distribution/WeibullDistribution
 size/Sizing
-template/compile/TemplateInstruction
-template/tree/TemplateTreeNode
 testing/check/AsyncChecking
 testing/check/AsyncEventually
 testing/check/CheckContext

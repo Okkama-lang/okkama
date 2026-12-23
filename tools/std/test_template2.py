@@ -63,7 +63,7 @@ class Template2(unittest.TestCase):
             ('<% let captured = begin %><b><%= value %></b><% end %><%= captured %>',
              'string', '"<&"', '<b>&lt;&amp;</b>'),
             ('<p title="<%= value %>"><%= value %></p>', 'string', '"<&\\\""',
-             '<p title="&lt;&amp;&quot;">&lt;&amp;"</p>'),
+             '<p title="&lt;&amp;&quot;">&lt;&amp;&quot;</p>'),
             ('<title><%= value %></title>', 'string', '"</title>"', '<title>&lt;/title&gt;</title>'),
             ('<p><%= value %></p>', 'int', '42', '<p>42</p>'),
             ('<p><%= value %></p>', 'Html', 'Html.trusted("<b>ok</b>")', '<p><b>ok</b></p>'),
@@ -74,6 +74,44 @@ class Template2(unittest.TestCase):
             ('% if "{" =~ m/[{]/ {\n<b>regex</b>\n% }', 'bool', 'true', '<b>regex</b>\n'),
             ('<p><%= "x" =~ s{x}{%>} %></p>', 'string', '"unused"', '<p>%&gt;</p>'),
             ('<p><%%</p>', 'string', '"unused"', '<p><%</p>'),
+        ]
+
+        cases += [
+            ('<p onclick="<%= value %>" style="<%= value %>" a=<%= value %>><script><%= value %></script></p>',
+             'string', '"<&\\\""', '<p onclick="&lt;&amp;&quot;" style="&lt;&amp;&quot;" a=&lt;&amp;&quot;><script>&lt;&amp;&quot;</script></p>'),
+            ('<p title="<%== value %>"><title><%== value %></title><textarea><%== value %></textarea></p>',
+             'string', '"<&"', '<p title="<&"><title><&</title><textarea><&</textarea></p>'),
+            ('<a href="<%= value %>">x</a>', 'string', '"javascript:x"', '<a href="javascript:x">x</a>'),
+            ('<a href="<%= value | safe_url %>">x</a>', 'string', '"javascript:x"', '<a href="about:invalid#unsafe">x</a>'),
+            ('<%== value | html %>', 'string', '"<&\\\"\'"', '&lt;&amp;&quot;&#39;'),
+            ('<%= value | html %>', 'string', '"<"', '&amp;lt;'),
+            ('<%= value | url %>', 'string', '"a&é /"', 'a%26%C3%A9%20%2F'),
+            ('<%== value | json %>', 'string', '"<>&\'"', '"\\u003c\\u003e\\u0026\\u0027"'),
+            ('<%= value | json %>', 'string', '"x"', '&quot;x&quot;'),
+            ('<%= value | js %>', 'string', '"a <é"', 'a\\x20\\x3c\\xe9'),
+            ('<%== value | html | url %>', 'string', '"<"', '%26lt%3B'),
+            ('%= value | url\n%== value | html\n', 'string', '"<"', '%3C&lt;'),
+            ('<%= value | json %>', 'int', '42', '&quot;42&quot;'),
+            ('<%= value | json %>', 'float', '1.5', '&quot;1.5&quot;'),
+            ('<%= value | json %>', 'rat', '1 / 2', '&quot;1/2&quot;'),
+            ('<%= value | json %>', 'bool', 'true', '&quot;true&quot;'),
+            ('<%= value | json %>', 'char', "'<'", '&quot;\\u003c&quot;'),
+            ('<%= (value | 2) %>', 'int', '1', '3'),
+            ('<%= (value | 2) | json %>', 'int', '1', '&quot;3&quot;'),
+            ('<%= value || false | json %>', 'bool', 'true', '&quot;true&quot;'),
+            ('<%= "a|b" | url %><%= \'|\' | url %><%= ```a|%>``` | url %>',
+             'string', '"unused"', 'a%7Cb%7Ca%7C%25%3E'),
+            ('<p a="<%= value %>">', 'Html', 'Html.trusted("trusted")', '<p a="trusted">'),
+            ('% let captured = begin\nx\n% end\n<p a="<%= captured %>">',
+             'string', '"unused"', '<p a="x\n">'),
+            ('% if value {\n<b>\n% } else {\n<i>\n% }', 'bool', 'true', '<b>\n'),
+            ('<%= value /* | comment */ | json %>', 'string', '"x"', '&quot;x&quot;'),
+            ('% for [1, 2] -> n {\n<%= n | json %>\n% }', 'string', '"unused"', '&quot;1&quot;\n&quot;2&quot;\n'),
+            ('% let captured = begin\n<%= value | json %>\n% end\n<%= captured %>',
+             'string', '"x"', '&quot;x&quot;\n'),
+            ('% if false {\n<%= value | html %>\n% }\n<%= value | url %>', 'string', '"<"', '%3C'),
+            ('<%= value // | comment\n | json %>', 'string', '"x"', '&quot;x&quot;'),
+            ('<%= value =~ s{a|b}{c|d} | url %>', 'string', '"a"', 'c%7Cd'),
         ]
         for body, typ, value, expected in cases:
             with self.subTest(body=body), tempfile.TemporaryDirectory() as temp:
@@ -119,9 +157,9 @@ class Template2(unittest.TestCase):
              'Template2().render(=> "page")', 'trueok'),
             ('% params (a is string = ```a,b%>"```, b is string = "ok" /* , { %> */);\n'
              '% let s = "x"; /* { */\n% let c = \'{\';\n<%= a %><%= b %><%= s %>',
-             'Template2().render(=> "page")', 'a,b%&gt;"okx'),
+             'Template2().render(=> "page")', 'a,b%&gt;&quot;okx'),
             ('% params ();\n<%= ```%>``` %><%= ```"``` %><%= "ok" /* %> { , */ %>',
-             'Template2().render(=> "page")', '%&gt;"ok'),
+             'Template2().render(=> "page")', '%&gt;&quot;ok'),
             ('% params (a is string);\n<%= a %>', 'Template2().render(=> "page", a: "ok")', 'ok'),
             ('% params ();\n<a href="<%= "https://x" %>">x</a>',
              'Template2().render(=> "page")', '<a href="https://x">x</a>'),
@@ -136,7 +174,6 @@ class Template2(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 generated = (folder / 'target/generated/page.ok').read_text()
                 self.assert_source_map(generated, source)
-                self.assertNotIn('.url_literal("", "")', generated)
                 (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
                     'import "io/stdout" take Stdout; '
                     f'main() is int {{ {call}.write(Stdout()); 0; }}')
@@ -148,6 +185,11 @@ class Template2(unittest.TestCase):
 
     def test_review_positioned_refusals(self):
         cases = [
+            ('% params x;', '1:10: expected parenthesized parameters'),
+            ('% params (;', '1:10: expected parenthesized parameters'),
+            ('<%= 1 } %>', '1:7: unmatched closing brace'),
+            ('% filter f = 1; }', '1:17: unmatched closing brace'),
+            ('% filter f = };', '1:14: unmatched closing brace'),
             ('% params (a is string,, b is string);', '1:23: expected parameter name'),
             ('% params ();\n<p>hello</p>\n% import "io/stdout" take Stdout;',
              '3:2: imports must precede template'),
@@ -162,7 +204,7 @@ class Template2(unittest.TestCase):
             ('% params ();\n% if true {\n<%= Panel() begin %>\n% }\n% if false {\n<% end %>\n% }',
              '4:3: user brace cannot close wrapper'),
             ('% params ();\n<%= Panel() begin %>\n% if true {\n<% end %>\n% }',
-             '4:3: wrapper changes HTML or code context'),
+             '4:3: wrapper changes code context'),
         ]
         for source, error in cases:
             with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
@@ -187,7 +229,7 @@ class Template2(unittest.TestCase):
 
     def test_compiler_refuses_unsupported_types_and_typo(self):
         for typ, expression in [('string', 'value::typo'), ('@int', 'value'),
-                                ('Html', 'value'), ('HtmlRendering', 'value')]:
+                                ('Html', 'value | html'), ('HtmlRendering', 'value | html')]:
             with self.subTest(typ=typ), tempfile.TemporaryDirectory() as temp:
                 folder = Path(temp)
                 body = f'<p title="<%= {expression} %>"></p>'
@@ -196,6 +238,64 @@ class Template2(unittest.TestCase):
                 checked = command(OKKAMA, 'check', folder / 'target/generated/page.ok')
                 self.assertNotEqual(checked.returncode, 0)
                 self.assertIn('page.ok:', checked.stderr)
+
+    def test_custom_filters_validate_once_and_map_each_argument(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            (folder / 'filters.ok').write_text('''module filters;
+import "template/filter" take TemplateFilter;
+import "io/stdout" take Stdout;
+import "error" take InvalidArgument;
+object Slug does TemplateFilter {
+    Slug();
+    name() is string { "unrelated_runtime_name"; }
+    validate(arguments is @string) is void {
+        Stdout().write("validate;");
+        confirm arguments == ["a|%>😀", "003"] else throw InvalidArgument.because("bad arguments");
+    }
+    apply(value is string, arguments is @string) is string { value + arguments.join(":"); }
+}
+''')
+            source = '% import "filters" as filters;\n% filter slug = filters.Slug();\n% params (value is string);\n<%= value | slug("a|%>😀", 003) | url %>'
+            result = self.generate(folder, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            generated = (folder / 'target/generated/page.ok').read_text()
+            self.assert_source_map(generated, source)
+            mapping = generated.split('// okkama-source-map v1 ', 1)[1]
+            _, end = json.JSONDecoder().raw_decode(mapping)
+            spans = [tuple(map(int, span.split(':'))) for span in mapping[end:].split()]
+            for code in ['value | slug', '"a|%>😀"', '003) | url']:
+                col = source.splitlines()[3].index(code) + 1
+                self.assertTrue(any(line == 4 and column == col for _, _, _, line, column in spans), (code, spans))
+            (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
+                'import "io/stdout" take Stdout; main() is int { '
+                'let page = Template2().render(=> "page", value: "X"); '
+                'page.write(Stdout()); page.write(Stdout()); 0; }')
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, 'validate;Xa%7C%25%3E%F0%9F%98%80%3A003Xa%7C%25%3E%F0%9F%98%80%3A003')
+            source = source.replace('"a|%>😀", 003', '"bad"')
+            result = self.generate(folder, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('bad arguments', result.stderr)
+
+            # Custom arguments are checked on the first render even in an unused branch.
+            source = source.replace('<%= value | slug("bad") | url %>',
+                                    '% if false {\n<%= value | slug("bad") %>\n% }')
+            result = self.generate(folder, source)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = command(OKKAMA, 'run', folder / 'main.ok')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('bad arguments', result.stderr)
+
+    def test_unknown_filter_suggests_parenthesized_or(self):
+        with tempfile.TemporaryDirectory() as temp:
+            result = self.generate(Path(temp), '% params (a, mask is int);\n<%= a | mask %>')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('page.tok:2:9:', result.stderr)
+            self.assertIn('parenthesize bitwise OR: (a | b)', result.stderr)
 
     def test_cap_field_typo(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -209,29 +309,24 @@ class Template2(unittest.TestCase):
             self.assertIn('titel', result.stderr)
 
     def test_generation_positions(self):
-        for body in ['<p title="<%== x %>"></p>', '<a href="<%== x %>">x</a>',
-                     '<title><%== x %></title>', '<textarea><%== x %></textarea>',
-                     '% let captured = begin\n<b>\n% end',
-                     '<script><%= x %></script>', '<p onclick="<%= x %>"></p>',
-                     '<p title=<%= x %>></p>', '<!-- <%= x %> -->', '<style><%= x %></style>',
-                     '<%= W() begin %><b><% end %>', '<% end %>', '<%= W() begin %>',
-                     '% for [1] -> n {\n<b>\n% }\n</b>',
-                     '% if true {\n<b>\n% } else {\n</b>\n% }']:
+        for body in ['<% end %>', '<%= W() begin %>', '% if true {', '% }',
+                     '<%= W() begin %><% } %>', '<%= W() begin %><% if true { %><% end %>',
+                     '<%= x', '<%# unclosed', '<%= x | missing %>', '<%= x | html(1) %>']:
             with self.subTest(body=body), tempfile.TemporaryDirectory() as temp:
                 result = self.generate(Path(temp), '% params ();\n' + body)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertRegex(result.stderr, r'page\.tok:\d+:\d+: ')
 
-    def test_split_url_refused_at_render(self):
+    def test_split_url_is_unchecked_at_render(self):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             result = self.generate(folder, '% params ();\n<a href="java<%= "script" %>:x">x</a>')
             self.assertEqual(result.returncode, 0, result.stderr)
             (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
-                'main() is int { Template2().render(=> "page").html(); 0; }')
+                'import "io/stdout" take Stdout; main() is int { Template2().render(=> "page").write(Stdout()); 0; }')
             result = command(OKKAMA, 'run', folder / 'main.ok')
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('unsafe_url', result.stderr)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout, '<a href="javascript:x">x</a>')
 
     def test_nested_and_sequential_wrappers(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -438,6 +533,104 @@ class Template2(unittest.TestCase):
             result = command(OKKAMA, 'check', 'main.ok', cwd=folder)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('and its generated module', result.stderr)
+
+    def test_lexer_islands_and_multiline_tokens(self):
+        cases = [
+            ('<%= "x" /* | %> } literal /* */ | url %>', 'x'),
+            ('% let x = "x" /* | %> } literal /* */;\n<%= x | url %>', 'x'),
+            ('<%= "a" =~ /* literal /* */ s/a|b/c/ | url %>', 'c'),
+            ('<%= "a" =~ // | %> }\n s/a|b/c/ | url %>', 'c'),
+            ('<%= "a" =~ m/a|%>/ | html %>', 'true'),
+            ('<%= "a" =~ s/a|%>/b|c/ | url %>', 'b%7Cc'),
+            ('<%= "a" =~ s{a} {b|%>} | url %>', 'b%7C%25%3E'),
+            ('<p a="<%= "a" =~ /* | %> */ s{a} {b|%>} | url %>">', '<p a="b%7C%25%3E">'),
+            ('literal \"\n%= "a" =~ s{a} {b|%>} | url\n', 'literal \"\nb%7C%25%3E'),
+            ('<%= "a" =~ s{a}\n {b|%>}x | url %>', 'b%7C%25%3E'),
+            ('<%= "a" =~ /* | %> } */ s{a} {b|c} | url %>', 'b%7Cc'),
+            ('<%= qw/a|b c/.join(",") | url %>', 'a%7Cb%2Cc'),
+            ('<%= qw{a %> b}.join(",") | url %>', 'a%2C%25%3E%2Cb'),
+            ('<%= qw/} a/.join(",") %>', '},a'),
+            ('% let xs = qw/} a|b/;\n<%= xs.join(",") %>', '},a|b'),
+            ('<% let xs = qw{a %> b}; %><%= xs.join(",") %>', 'a,%&gt;,b'),
+            ("<%= '|' | url %>", '%7C'),
+            ('<%= qr{a|%>}.found("a") | url %>', 'true'),
+        ]
+        for literal in ['"a\n\n  b\n\tc"', '```a\n\n  b\n\tc```']:
+            for source in [
+                f'<%= {literal} %>', f'<%== {literal} %>',
+                f'<% let value = {literal}; %><%= value %>',
+                f'% let value = {literal};\n<%= value %>',
+                f'%= {literal}\n', f'%== {literal}\n',
+                f'<%= {literal} | url %>',
+            ]:
+                cases.append((source, 'a%0A%0A%20%20b%0A%09c' if '| url' in source else 'a\n\n  b\n\tc'))
+        for source, expected in cases:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                result = self.generate(folder, source)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_source_map((folder / 'target/generated/page.ok').read_text(), source)
+                (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
+                    'import "io/stdout" take Stdout; '
+                    'main() is int { Template2().render(=> "page").write(Stdout()); 0; }')
+                result = command(OKKAMA, 'run', folder / 'main.ok')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
+
+    def test_multiline_filter_arguments_and_empty_wrappers(self):
+        support = '''module filters;
+import "template/filter" take TemplateFilter;
+import "template2/html" take Html;
+object Append does TemplateFilter {
+    Append();
+    name() is string { "append"; }
+    validate(arguments is @string) is void {}
+    apply(value is string, arguments is @string) is string { value + arguments.join(""); }
+}
+object Wrap {
+    Wrap();
+    render(content is Html) is Html { content; }
+}
+object WrapText {
+    WrapText();
+    render(content is Html) is string { "<b>"; }
+}
+'''
+        head = '% import "filters" as filters;\n% filter append = filters.Append();\n% let w = filters.Wrap();\n'
+        cases = [
+            ('<%= "a" | append("b\n\nc") %>', 'ab\n\nc'),
+            ('%= "a" | append("b\n\nc")\n', 'ab\n\nc'),
+            ('<%= "a" | append(```b\n\nc```) %>', 'ab\n\nc'),
+            ('%= "a" | append(```b\n\nc```)\n', 'ab\n\nc'),
+            ('<%= "a" | append(```b\n\n\\q|%>}```) | url %>', 'ab%0A%0A%5Cq%7C%25%3E%7D'),
+            ('<%= w.render() begin %>abc<% end %>', 'abc'),
+            ('<%== w.render() begin %>abc<% end %>', 'abc'),
+            ('%== w.render() begin\nabc\n% end', 'abc\n'),
+            ('<p a="<%= w.render() begin %>abc<% end %>">', '<p a="abc">'),
+            ('<p a="<%== w.render() begin %>abc<% end %>">', '<p a="abc">'),
+            ('<%= filters.Wrap().render() begin %>abc<% end %>', 'abc'),
+            ('<%= w.render( /* empty */ ) begin %>abc<% end %>', 'abc'),
+            ('<%= filters.WrapText().render() begin %>abc<% end %>', '&lt;b&gt;'),
+            ('<%== filters.WrapText().render() begin %>abc<% end %>', '<b>'),
+            ('%== filters.WrapText().render() begin\nabc\n% end', '<b>'),
+            ('<p a="<%== filters.WrapText().render() begin %>abc<% end %>">', '<p a="<b>">'),
+        ]
+        for body, expected in cases:
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                (folder / 'filters.ok').write_text(support)
+                source = head + body
+                result = self.generate(folder, source)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                generated = (folder / 'target/generated/page.ok').read_text()
+                self.assert_source_map(generated, source)
+                self.assertNotIn('render(,', generated)
+                (folder / 'main.ok').write_text('module main; import "template2" take Template2; '
+                    'import "io/stdout" take Stdout; '
+                    'main() is int { Template2().render(=> "page").write(Stdout()); 0; }')
+                result = command(OKKAMA, 'run', folder / 'main.ok')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, expected)
 
 
 if __name__ == '__main__':

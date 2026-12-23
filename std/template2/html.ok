@@ -1,202 +1,267 @@
 module template2/html v1.0.0;
 
-// Typed HTML output. Strings and scalars are escaped for their destination.
-// Html.trusted(text) explicitly admits trusted markup. HtmlRendering values
-// stream directly into text; neither kind has an attribute or URL overload.
+// Typed output for generated templates. Scalars escape HTML, including quotes,
+// in every context. URL checks and other encodings require explicit filters.
 import "io/stream" take WritingText;
 import "html/entities" take EscapedHtml;
-import "async/atomic" take Atomic;
-import "template/html_state" take TemplateUrl;
 import "strings/buffer" take TextBuffer;
-import "template/html_state" as shared_error;
+import "template/filter" take TemplateFilter;
+import "async/atomic" take Atomic;
+import "error" take InvalidArgument;
 
 // Markup from a generated template or an explicitly trusted source.
-enum Html = (trusted(text is string));
+enum Html = (
+    // Markup explicitly admitted by the caller, without additional escaping.
+    trusted(text is string)
+);
 
-// The contract implemented by generated templates.
+// The synchronous contract implemented by generated templates.
 role HtmlRendering {
+    // Streams the rendered markup.
     write(destination is WritingText) is void;
+    // Buffers the rendered markup as trusted HTML.
     html() is Html;
 }
 
+// Filters accept only string, int, float, rat, bool and char. Their spelling
+// is shared with scalar output. Html, HtmlRendering and containers have no
+// overload: passing them through a filter is a compiler error.
+object FilterInput {
+    // Stateless scalar conversion.
+    FilterInput();
+
+    // Strings keep their original contents.
+    string(value is string) is string {
+        value;
+    }
+
+    // The ordinary textual spelling of int.
+    string(value is int) is string {
+        value.string();
+    }
+
+    // The ordinary textual spelling of float.
+    string(value is float) is string {
+        value.string();
+    }
+
+    // The ordinary textual spelling of rat.
+    string(value is rat) is string {
+        value.string();
+    }
+
+    // The ordinary textual spelling of bool.
+    string(value is bool) is string {
+        value.string();
+    }
+
+    // The ordinary textual spelling of char.
+    string(value is char) is string {
+        value.string();
+    }
+}
+
+// A role-checked invocation used by generated code. Built-ins are validated
+// during generation; custom arguments are checked on first rendering of this
+// invocation, before apply. Cached validation is reused by subsequent renders.
+object FilterCall {
+    has filter is TemplateFilter;
+    has arguments is @string;
+
+    // Keeps the filter and its statically parsed literal arguments.
+    FilterCall(:filter, :arguments);
+
+    hidden validated() is bool {
+        once let valid = self.check_arguments();
+        valid;
+    }
+
+    hidden check_arguments() is bool {
+        filter.validate(arguments);
+        true;
+    }
+
+    // Validates once; generated templates call this on their first rendering,
+    // before the body, even for an invocation in a branch that is not selected.
+    validate() is void {
+        self.validated();
+    }
+
+    // Applies the pure transformation after the cached argument validation.
+    apply(value is string) is string {
+        self.validated();
+        filter.apply(value, arguments);
+    }
+}
+
 // A destination with overloads selected by the compiler at every insertion.
-// HtmlOut(destination: buffer).text("<&"); writes &lt;&amp; to buffer.
+// Html and HtmlRendering explicitly admit markup, including in attributes.
 object HtmlOut {
     has destination is WritingText;
-    has url_raw is Atomic<@TextBuffer>;
-    has url_escaped is Atomic<@TextBuffer>;
 
-    HtmlOut(destination is WritingText) {
-        self.destination = destination;
-        let empty is @TextBuffer = [];
-        url_raw = Atomic(empty);
-        url_escaped = Atomic(empty);
-    }
+    // Binds the synchronous destination.
+    HtmlOut(:destination);
 
-    // Begin a complete quoted URL, including its literal and dynamic pieces.
-    begin_url() is void {
-        url_raw.replace([TextBuffer()]);
-        url_escaped.replace([TextBuffer()]);
-    }
-
-    // Constant pieces, decoded at generation time for the scheme check.
-    url_literal(raw is string, escaped is string) is void {
-        url_raw.value()[0].write(raw);
-        url_escaped.value()[0].write(escaped);
-    }
-
-    // Validate the assembled URL before writing its attribute contents.
-    end_url() is void {
-        TemplateUrl(url_raw.value()[0].string()).check();
-        destination.write(url_escaped.value()[0].string());
-        url_raw.replace([]);
-        url_escaped.replace([]);
-    }
-
-    // Explicit raw interpolation, admitted by the generator only in text.
-    raw(value is string) is void {
-        destination.write(value);
-    }
-
-    raw(value is Html) is void {
-        self.text(value);
-    }
-
-    raw(value is HtmlRendering) is void {
-        self.text(value);
-    }
-
-    raw(value is int) is void {
-        self.raw(value.string());
-    }
-
-    raw(value is float) is void {
-        self.raw(value.string());
-    }
-
-    raw(value is rat) is void {
-        self.raw(value.string());
-    }
-
-    raw(value is bool) is void {
-        self.raw(value.string());
-    }
-
-    raw(value is char) is void {
-        self.raw(value.string());
-    }
-
-    rcdata(value is string) is void {
-        self.text(value);
-    }
-
+    // Escapes every HTML-sensitive scalar, including both quotes.
     text(value is string) is void {
-        destination.write(EscapedHtml(value).string());
-    }
-
-    attribute(value is string) is void {
         destination.write(EscapedHtml(origin: value, quotes: true).string());
     }
 
-    url(value is string) is void {
-        if url_raw.value().size() > 0 {
-            url_raw.value()[0].write(value);
-            url_escaped.value()[0].write(EscapedHtml(origin: value, quotes: true).string());
-        }
-        else {
-            TemplateUrl(value).check();
-            self.attribute(value);
-        }
-    }
-
+    // Writes explicitly trusted markup.
     text(value is Html) is void {
         match value {
             case Html.trusted(text): destination.write(text);
         };
     }
 
+    // Streams explicitly trusted markup.
     text(value is HtmlRendering) is void {
         value.write(destination);
     }
 
-    rcdata(value is int) is void {
-        self.text(value.string());
+    // Writes an explicitly raw string.
+    raw(value is string) is void {
+        destination.write(value);
     }
 
+    // Uniform HTML output for int.
     text(value is int) is void {
-        self.text(value.string());
+        self.text(FilterInput().string(value));
     }
 
-    rcdata(value is float) is void {
-        self.text(value.string());
-    }
-
+    // Uniform HTML output for float.
     text(value is float) is void {
-        self.text(value.string());
+        self.text(FilterInput().string(value));
     }
 
-    rcdata(value is rat) is void {
-        self.text(value.string());
-    }
-
+    // Uniform HTML output for rat.
     text(value is rat) is void {
-        self.text(value.string());
+        self.text(FilterInput().string(value));
     }
 
-    rcdata(value is bool) is void {
-        self.text(value.string());
-    }
-
+    // Uniform HTML output for bool.
     text(value is bool) is void {
-        self.text(value.string());
+        self.text(FilterInput().string(value));
     }
 
-    rcdata(value is char) is void {
-        self.text(value.string());
-    }
-
+    // Uniform HTML output for char.
     text(value is char) is void {
-        self.text(value.string());
+        self.text(FilterInput().string(value));
     }
 
+    // Raw output for Html.
+    raw(value is Html) is void {
+        self.text(value);
+    }
+
+    // Raw output for HtmlRendering.
+    raw(value is HtmlRendering) is void {
+        self.text(value);
+    }
+
+    // Raw output for int.
+    raw(value is int) is void {
+        self.raw(FilterInput().string(value));
+    }
+
+    // Raw output for float.
+    raw(value is float) is void {
+        self.raw(FilterInput().string(value));
+    }
+
+    // Raw output for rat.
+    raw(value is rat) is void {
+        self.raw(FilterInput().string(value));
+    }
+
+    // Raw output for bool.
+    raw(value is bool) is void {
+        self.raw(FilterInput().string(value));
+    }
+
+    // Raw output for char.
+    raw(value is char) is void {
+        self.raw(FilterInput().string(value));
+    }
+
+    // Uniform HTML output for string.
+    attribute(value is string) is void {
+        self.text(value);
+    }
+
+    // Uniform HTML output for Html.
+    attribute(value is Html) is void {
+        self.text(value);
+    }
+
+    // Uniform HTML output for HtmlRendering.
+    attribute(value is HtmlRendering) is void {
+        self.text(value);
+    }
+
+    // Uniform HTML output for int.
     attribute(value is int) is void {
-        self.attribute(value.string());
+        self.text(FilterInput().string(value));
     }
 
+    // Uniform HTML output for float.
     attribute(value is float) is void {
-        self.attribute(value.string());
+        self.text(FilterInput().string(value));
     }
 
+    // Uniform HTML output for rat.
     attribute(value is rat) is void {
-        self.attribute(value.string());
+        self.text(FilterInput().string(value));
     }
 
+    // Uniform HTML output for bool.
     attribute(value is bool) is void {
-        self.attribute(value.string());
+        self.text(FilterInput().string(value));
     }
 
+    // Uniform HTML output for char.
     attribute(value is char) is void {
-        self.attribute(value.string());
+        self.text(FilterInput().string(value));
     }
 
-    url(value is int) is void {
-        self.url(value.string());
+    // Uniform HTML output for string.
+    rcdata(value is string) is void {
+        self.text(value);
     }
 
-    url(value is float) is void {
-        self.url(value.string());
+    // Uniform HTML output for Html.
+    rcdata(value is Html) is void {
+        self.text(value);
     }
 
-    url(value is rat) is void {
-        self.url(value.string());
+    // Uniform HTML output for HtmlRendering.
+    rcdata(value is HtmlRendering) is void {
+        self.text(value);
     }
 
-    url(value is bool) is void {
-        self.url(value.string());
+    // Uniform HTML output for int.
+    rcdata(value is int) is void {
+        self.text(FilterInput().string(value));
     }
 
-    url(value is char) is void {
-        self.url(value.string());
+    // Uniform HTML output for float.
+    rcdata(value is float) is void {
+        self.text(FilterInput().string(value));
+    }
+
+    // Uniform HTML output for rat.
+    rcdata(value is rat) is void {
+        self.text(FilterInput().string(value));
+    }
+
+    // Uniform HTML output for bool.
+    rcdata(value is bool) is void {
+        self.text(FilterInput().string(value));
+    }
+
+    // Uniform HTML output for char.
+    rcdata(value is char) is void {
+        self.text(FilterInput().string(value));
     }
 }
 
@@ -212,49 +277,30 @@ hidden object Sample does HtmlRendering {
     }
 }
 
-test "HtmlOut escapes scalars by place and streams HtmlRendering and Html" {
+test "uniform escaping and trusted overloads work in every place" {
     let buffer = TextBuffer();
     let out = HtmlOut(destination: buffer);
-    let rendering is HtmlRendering = Sample();
-    test.is(rendering.html(), Html.trusted("<b>partial</b>"));
-    out.text("<&\"");
-    out.attribute("'\"");
-    out.url("/a?x=1&y=2");
+    out.text("<&\"'");
+    out.attribute("<&\"'");
+    out.rcdata("<&\"'");
     out.text(42);
     out.text(true);
     out.text('x');
     out.text(1.5);
     out.text(1 / 2);
-    out.text(Html.trusted("<i>trusted</i>"));
-    out.text(Sample());
+    out.attribute(Html.trusted("<i>trusted</i>"));
+    out.attribute(Sample());
+    out.rcdata(Html.trusted("ok"));
+    out.rcdata(Sample());
     test.is(
         buffer.string(),
-        "&lt;&amp;\"&#39;&quot;/a?x=1&amp;y=242truex1.51/2<i>trusted</i><b>partial</b>"
+        "&lt;&amp;&quot;&#39;&lt;&amp;&quot;&#39;&lt;&amp;&quot;&#39;42truex1.51/2<i>trusted</i><b>partial</b>ok<b>partial</b>"
     );
-    test.throws(shared_error.HtmlContextError) {
-        out.url("javascript:x");
-    };
+    let rendering is HtmlRendering = Sample();
+    test.is(rendering.html(), Html.trusted("<b>partial</b>"));
 }
 
-test "assembled URL schemes cannot hide across adjacent values and literals" {
-    let out = HtmlOut(destination: TextBuffer());
-    out.begin_url();
-    out.url_literal("java", "java");
-    out.url("script");
-    out.url_literal(":x", ":x");
-    test.throws(shared_error.HtmlContextError) {
-        out.end_url();
-    };
-    let buffer = TextBuffer();
-    let safe = HtmlOut(destination: buffer);
-    safe.begin_url();
-    safe.url_literal("https://x/?a=", "https://x/?a=");
-    safe.url("javascript:x&y");
-    safe.end_url();
-    test.is(buffer.string(), "https://x/?a=javascript:x&amp;y");
-}
-
-test "every scalar overload is escaped in attributes, URLs and RCDATA" {
+test "every scalar spelling is shared by filters and output" {
     let buffer = TextBuffer();
     let out = HtmlOut(destination: buffer);
     out.attribute(1);
@@ -262,20 +308,16 @@ test "every scalar overload is escaped in attributes, URLs and RCDATA" {
     out.attribute(1 / 2);
     out.attribute(false);
     out.attribute('"');
-    out.url(2);
-    out.url(2.5);
-    out.url(2 / 3);
-    out.url(true);
-    out.url('&');
     out.rcdata(3);
     out.rcdata(3.5);
     out.rcdata(3 / 4);
     out.rcdata(true);
     out.rcdata('<');
-    test.is(buffer.string(), "11.51/2false&quot;22.52/3true&amp;33.53/4true&lt;");
+    test.is(buffer.string(), "11.51/2false&quot;33.53/4true&lt;");
+    test.is(FilterInput().string("x"), "x");
 }
 
-test "HtmlOut raw overloads preserve trusted text and scalar spelling" {
+test "raw overloads preserve markup scalars and unchecked URLs" {
     let buffer = TextBuffer();
     let out = HtmlOut(destination: buffer);
     out.raw("<&");
@@ -286,5 +328,45 @@ test "HtmlOut raw overloads preserve trusted text and scalar spelling" {
     out.raw('<');
     out.raw(Html.trusted("<i>ok</i>"));
     out.raw(Sample());
-    test.is(buffer.string(), "<&421.51/2true<<i>ok</i><b>partial</b>");
+    out.text("javascript:x");
+    test.is(buffer.string(), "<&421.51/2true<<i>ok</i><b>partial</b>javascript:x");
+}
+
+hidden object CountingFilter does TemplateFilter {
+    has validations, applications is Atomic<int>;
+
+    CountingFilter(:validations, :applications);
+
+    name() is string {
+        "counting";
+    }
+
+    validate(arguments is @string) is void {
+        validations.replace(validations.value() + 1);
+        confirm arguments == ["ok"] else throw InvalidArgument.because("expected ok");
+    }
+
+    apply(value is string, arguments is @string) is string {
+        applications.replace(applications.value() + 1);
+        value + arguments[0];
+    }
+}
+
+test "FilterCall validates once before applying and refuses invalid custom arguments" {
+    let validations = Atomic(0);
+    let applications = Atomic(0);
+    let filter = CountingFilter(:validations, :applications);
+    let call = FilterCall(filter: filter, arguments: ["ok"]);
+    test.is(validations.value(), 0);
+    call.validate();
+    call.validate();
+    test.is(validations.value(), 1);
+    test.is(call.apply("a"), "aok");
+    test.is(call.apply("b"), "bok");
+    test.is(validations.value(), 1);
+    test.is(applications.value(), 2);
+    test.throws(InvalidArgument) {
+        FilterCall(filter: filter, arguments: []).apply("x");
+    };
+    test.is(applications.value(), 2);
 }

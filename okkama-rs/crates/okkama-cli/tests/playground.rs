@@ -60,8 +60,8 @@ fn sample() -> Vec<Case> {
     bible.retain(|file| file.file_name().unwrap().to_string_lossy().contains("-rejected"));
     assert!(bible.len() >= 60, "the Bible's rejected examples: {}", bible.len());
     cases.extend(bible.into_iter().map(|file| Case { file: relative(&file), import_dirs: Vec::new() }));
-    // template/model imports "json": std's, not template/json beside it.
-    for module in ["io/stdout", "json", "fs/file", "collections/sequence", "compare", "template/model"] {
+    // template imports "template/filter" from the std root.
+    for module in ["io/stdout", "json", "fs/file", "collections/sequence", "compare", "template"] {
         cases.push(Case { file: PathBuf::from(format!("std/{module}.ok")), import_dirs: Vec::new() });
     }
     let synthetic = relative(&synthetic());

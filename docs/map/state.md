@@ -1,5 +1,19 @@
 # State (update at the end of every task)
 
+## #1647, #1653 — template becomes EPL-lite; template2 filters, no context refusals (2026-12-23)
+
+`std/template.ok` (TextTemplate, HtmlTemplate; `%string:string` values; includes; TemplatePosition with a
+readable include trace) replaces the 11 Mustache modules. Shared syntax in `std/template/internal/syntax.ok`
+(FilterChain, FilterCode scanning Okkama lexical islands like the lexer: non-nesting block comments, qw,
+regexes with spaces between parts). Filters in `std/template/filter.ok` (role TemplateFilter; html, url, json,
+js, safe_url). template2: pipe filters, `% filter`, FilterInput/FilterCall in template2/html, uniform
+`EscapedHtml quotes:true`; context refusals and the runtime URL check are gone with `template/html_state`.
+LSP maps diagnostics on generated calls to the expression (`Template::diagnostic_range`). #1653 generator
+fixes (multi-line literals, positioned errors for malformed params and stray braces, wrapper calls without
+arguments). Tag-level errors point after the opening delimiter, include errors at the directive. OCS
+L09.template.{epl-runtime,shipped-filters,filter-syntax}; t/template/epl.ok; Bible 22.18 and the Book
+rewritten; VS Code 0.15.2 highlights `% filter`. Open: okkama-templates#4 (package still refuses href values).
+
 ## Behavioral representation library (2026-12-22)
 
 PR #1644, retargeted to develop by the owner (#1646; the release/0140 branch from main and #1645 were dropped).

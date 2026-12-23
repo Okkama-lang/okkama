@@ -197,8 +197,10 @@ def contribution(name, i):
     if name=='date-shift':return (datetime.date(2026,8,11)+datetime.timedelta(days=i%400)).day%7
     if name=='locale-case':return len('İSTANBUL'+str(i))%7
     if name=='normalize-nfc':return len('é'+str(i))%7
+    if name=='template-epl-values':return len('<h1>Ada &amp; co</h1><p>é'+str(i)+'</p><b>&quot;ready&quot;</b>')%7
+    if name=='template-epl-filters':return len('q=a%26b%20'+str(i)+';x="\\u003c\\u0026'+str(i)+'"')%7
+    if name=='template-epl-includes':return len('<main><b>Ada &amp; '+str(i)+'</b><i>'+str(i)+'</i><b>Ada &amp; '+str(i)+'</b><i>'+str(i)+'</i></main>')%7
     if name=='json-render':return len(json.dumps({'id':i,'ok':True},separators=(',',':')))%7
-    if name=='template-render':return len('Hello, Ada #'+str(i)+'!')%7
     if name=='base32-encode':return base64.b32encode(data8)[0]%7
     if name=='ip-parse':return len(str(ipaddress.ip_address('192.168.1.'+str(i%256))))%7
     if name=='hex-number-parse':return i%7
@@ -277,16 +279,6 @@ def contribution(name, i):
     if name == 'regex-range': return (i % 13) % 7
     if name == 'regex-parts': return (1+len(str(i))) % 7
     if name == 'sizing-role': return (i % 16) % 7
-    if name == 'text-template': return (len('Hi '+str(i)+'!')) % 7
-    if name == 'html-template': return (len('<p>&lt;&amp;'+str(i)+'</p>')) % 7
-    if name == 'html-template-library': return (len('<p>{{.}}</p>')+len('card'+str(i))) % 7
-    if name == 'template-json-value': return (len(str(i))) % 7
-    if name == 'text-template-library': return (len('Hi {{n}}!')+len('item'+str(i))) % 7
-    if name == 'template-binding': return (len(str(i))) % 7
-    if name == 'template-path': return (len('user.item'+str(i))) % 7
-    if name == 'template-stream': return (len(('Hi '+str(i)+'!').encode())) % 7
-    if name == 'template-sections': return (len(('value=' if i % 2 == 0 else '')+str(i))) % 7
-    if name == 'template-tree': return (len('item'+str(i))+2) % 7
     if name == 'terminal-size': return (i % 200) % 7
     if name == 'terminal-failure': return (len('invalid')+len('input '+str(i))) % 7
     if name == 'terminal-color': return (len('38;5;'+str(i % 256))) % 7
@@ -2911,10 +2903,6 @@ TAIL244_ORACLES = {
     'cli-invocation-values': lambda i, v, x: len(x)+v+7,
     'cli-command-help': lambda i, v, x: len("Usage: tool"+x+"\nA tool\n")+len("complete -c 'tool"+x+"' -f\n"),
     'csv-stream-row': lambda i, v, x: len(x)+3,
-    'template-write-work': lambda i, v, x: sum(("A"+x+"B"+x+"<p>"+x+"</p>").encode()),
-    'template-sections-work': lambda i, v, x: sum((("yes" if v%2==0 else "")+x+"é"+x).encode())+30-len(x),
-    'template-program-parts': lambda i, v, x: 5+2*len(x),
-    'template-library-names': lambda i, v, x: 2*len(x)+2,
     'i18n-catalog-entries': lambda i, v, x: len(x)+2,
     'i18n-fallback-plural': lambda i, v, x: (3 if v==1 else 4)+1,
     'i18n-plural-operands': lambda i, v, x: v+58+int(2<=v%10<=4),

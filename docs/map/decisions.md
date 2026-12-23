@@ -5068,3 +5068,9 @@ are an error (#1638).
 - Two template lines (owner, 2026-12-22): `template2` in std (generated, compiler-checked) and the package
   `Okkama-lang/okkama-templates` (Template Toolkit syntax, dynamic data through this protocol). The Mustache
   `std/template` is expected to go (#1647, pending the owner's final yes).
+- #1647 (owner, 2026-12-23): `std/template` is EPL-lite — Mojolicious defaults (`<%= %>` escapes in
+  HtmlTemplate, `<%== %>` raw), keys are identifiers, values `%string:string`, includes from v1. Shipped filters
+  html, url, json, js, safe_url plus custom TemplateFilter objects, left to right before the tag's escaping.
+  No rules by HTML context and no implicit checks, in template and template2 alike: values may go into href,
+  src, event attributes and scripts; checking is an explicit filter. template2 shares the filter syntax;
+  bitwise OR inside a tag needs parentheses.

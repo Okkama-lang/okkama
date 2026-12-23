@@ -213,6 +213,22 @@
       }
     },
     {
+      "id": "STD.TEMPLATE",
+      "title": "std template public contract (HtmlTemplate, InvalidTemplateLimits, MissingTemplateValue, TemplateFailure, TemplateLimits, TemplatePosition, TextTemplate)",
+      "family": "Standard library: template",
+      "spec_refs": [
+        "std/template.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.ARCHIVE.ENTRY",
       "title": "std archive/entry public contract (ArchiveDevice, ArchiveDirectory, ArchiveEntry, ArchiveEntryKind, ArchiveEntryVisitor, ArchiveFifo, ArchiveFile, ArchiveHardLink, ArchiveSymbolicLink, InvalidArchiveDevice)",
       "family": "Standard library: archive",
@@ -7173,11 +7189,11 @@
       }
     },
     {
-      "id": "STD.TEMPLATE.COMPILE",
-      "title": "std template/compile public contract (InvalidTemplateLimits, TemplateFailure, TemplateInstruction, TemplateOutputLimitExceeded, TemplateProgram, TextTemplate)",
+      "id": "STD.TEMPLATE.FILTER",
+      "title": "std template/filter public contract (HtmlFilter, JsFilter, JsonFilter, SafeUrlFilter, TemplateFilter, UrlFilter)",
       "family": "Standard library: template",
       "spec_refs": [
-        "std/template/compile.ok"
+        "std/template/filter.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -7189,171 +7205,11 @@
       }
     },
     {
-      "id": "STD.TEMPLATE.ENGINE",
-      "title": "std template/engine public contract (Template, TemplateError, TemplateEscaping, TemplateLimits, TemplatePartials)",
+      "id": "STD.TEMPLATE.INTERNAL.SYNTAX",
+      "title": "std template/internal/syntax public contract (FilterChain, FilterCode, FilterInvocation, FilterSyntaxFailure, QuotedTemplateString, SourcePosition, SyntaxPosition, TemplateIdentifier)",
       "family": "Standard library: template",
       "spec_refs": [
-        "std/template/engine.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.HTML",
-      "title": "std template/html public contract (HtmlTemplate, InvalidHtmlTemplate)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/html.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.HTML_LIBRARY",
-      "title": "std template/html_library public contract (DuplicateHtmlTemplate, HtmlTemplateLibrary, HtmlTemplateLibraryLimitExceeded, InvalidHtmlTemplateLibraryLimit, InvalidHtmlTemplateLibrarySize, InvalidHtmlTemplateName, MissingHtmlTemplate, NamedHtmlTemplate)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/html_library.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.HTML_STATE",
-      "title": "std template/html_state public contract (HtmlContextError, HtmlTemplateCharacter, HtmlTemplateState, TemplateUrl)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/html_state.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.JSON",
-      "title": "std template/json public contract (InvalidTemplateJsonLimits, JsonTemplateStrings, NonScalarTemplateValue, TemplateJsonLimitExceeded)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/json.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.LIBRARY",
-      "title": "std template/library public contract (DuplicateTemplate, InvalidTemplateLibraryLimit, InvalidTemplateLibrarySize, InvalidTemplateName, MissingTemplate, NamedTemplate, TemplateLibrary, TemplateLibraryLimitExceeded)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/library.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.MODEL",
-      "title": "std template/model public contract (DuplicateTemplateValue, InvalidTemplateBindingLimit, InvalidTemplateBindingSize, MissingTemplateValue, TemplateBinding, TemplateBindingLimitExceeded, TemplateBindings, TemplateStrings)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/model.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.PATH",
-      "title": "std template/path public contract (InvalidTemplatePath, InvalidTemplatePathLimit, InvalidTemplatePathSize, TemplatePath, TemplatePathFromString, TemplatePathLimitExceeded)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/path.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.RENDER",
-      "title": "std template/render public contract (TemplateOutput)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/render.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.SECTIONS",
-      "title": "std template/sections public contract (InvalidTemplateSectionSize, SectionTemplate, TemplateIterationLimitExceeded, TemplatePartialDepthExceeded, TemplateSectionDepthExceeded, TemplateSectionOutput, UnsupportedTemplatePartial)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/sections.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.TEMPLATE.TREE",
-      "title": "std template/tree public contract (InvalidTemplateTreeNode, TemplateTree, TemplateTreeKind, TemplateTreeNode)",
-      "family": "Standard library: template",
-      "spec_refs": [
-        "std/template/tree.ok"
+        "std/template/internal/syntax.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -7382,7 +7238,7 @@
     },
     {
       "id": "STD.TEMPLATE2.HTML",
-      "title": "std template2/html public contract (Html, HtmlOut, HtmlRendering)",
+      "title": "std template2/html public contract (FilterCall, FilterInput, Html, HtmlOut, HtmlRendering)",
       "family": "Standard library: template2",
       "spec_refs": [
         "std/template2/html.ok"

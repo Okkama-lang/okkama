@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Template2 keyed/direct/Mustache comparison; internal micro-v2 timing in Docker."""
+"""Template2 keyed/direct/runtime EPL comparison; internal micro-v2 timing in Docker."""
 import argparse
 import hashlib
 import html
@@ -14,10 +14,10 @@ MICRO = Path(__file__).resolve().parents[1] / 'micro'
 sys.path.insert(0, str(MICRO))
 from run import Docker, bounded, digest  # noqa: E402
 
-KINDS = ('keyed', 'direct', 'mustache')
+KINDS = ('keyed', 'direct', 'runtime')
 INPUTS = (('Ada<&', 'Hello & bye'), ('Bob', 'Welcome'))
 TOK = '% params (title, body is string);\n<h1><%= title %></h1>\n<p><%= body %></p>\n'
-MUSTACHE = '<h1>{{title}}</h1>\n<p>{{body}}</p>\n'
+RUNTIME = '<h1><%= title %></h1>\n<p><%= body %></p>\n'
 EXPECTED = tuple(f'<h1>{html.escape(t)}</h1>\n<p>{html.escape(b)}</p>\n' for t, b in INPUTS)
 
 
@@ -29,27 +29,26 @@ def source(kind):
     expression = {
         'keyed': 'let out = TextBuffer();\n        templates.render(=> "page0000", title: titles[j], body: bodies[j]).write(out);\n        out.string();',
         'direct': 'let out = TextBuffer();\n        page.Rendering(title: titles[j], body: bodies[j]).write(out);\n        out.string();',
-        'mustache': 'mustache.string(data[j]);',
+        'runtime': 'runtime.string(data[j]);',
     }[kind]
     return '''module bench/template2;
 import "support/harness" take Measurement;
 import "template2" take Template2;
 import "views/page0000" as page;
-import "template/html" take HtmlTemplate;
-import "json" take Json, JsonField;
+import "template" take HtmlTemplate;
 import "strings/buffer" take TextBuffer;
 
 object Bench {
     has templates is Template2;
-    has mustache is HtmlTemplate;
+    has runtime is HtmlTemplate;
     has titles, bodies is @string;
-    has data is @Json;
+    has data is @%string:string;
     Bench() {
         templates = Template2();
-        mustache = HtmlTemplate(''' + literal(MUSTACHE) + ''');
+        runtime = HtmlTemplate(source: ''' + literal(RUNTIME) + ''');
         titles = [''' + ', '.join(literal(t) for t, _ in INPUTS) + '''];
         bodies = [''' + ', '.join(literal(b) for _, b in INPUTS) + '''];
-        data = [''' + ', '.join(f'Json(JsonField("title", {literal(t)}), JsonField("body", {literal(b)}))' for t, b in INPUTS) + '''];
+        data = [''' + ', '.join(f'["title": {literal(t)}, "body": {literal(b)}]' for t, b in INPUTS) + '''];
     }
     rendered(j is int) is string {
         ''' + expression + '''
