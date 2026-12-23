@@ -30381,6 +30381,13 @@ is a role`, раздел 4.7).
 | `regex/search` | The language has the everyday forms: `text =~ m/…/` and, for every match, `for text =~ m/…/g -> found { … }`. |
 | `regex/split` | RegexParts is the collection itself. |
 
+### `representation`
+
+| Модуль | Для чего |
+|---|---|
+| `representation/checked` | Checks that a representation keeps the protocol: exactly one delivery, unique names, no reentry, closed receivers, depth and member bounds. |
+| `representation/json` | JSON and representations, both ways: RepresentationJson writes a description straight as JSON text, and JsonRepresentation describes an existing Json. |
+
 ### `runtime`
 
 | Модуль | Для чего |
@@ -30439,7 +30446,7 @@ is a role`, раздел 4.7).
 | `runtime/statistics` | The native layer under statistics: the calls those modules make into the host runtime. |
 | `runtime/stdio` | The native layer under io/stdin, io/stdout: the calls those modules make into the host runtime. |
 | `runtime/system` | The native layer under fs/path, locale/system, os/platform, os/storage: the calls those modules make into the host runtime. |
-| `runtime/template` | The native layer under the template modules: the calls they make into the host runtime. |
+| `runtime/template` | The native layer under the template module: the calls it makes into the host runtime. |
 | `runtime/testing` | The native layer under testing/context, testing/double: the calls those modules make into the host runtime. |
 | `runtime/time` | The native layer under testing/time, time/clock: the calls those modules make into the host runtime. |
 | `runtime/time_zone` | The native layer under time/zone, time/rfc3339: the calls those modules make into the host runtime. |
@@ -30464,17 +30471,14 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `template/compile` | Text templates: `{{name}}` filled from strings. |
-| `template/engine` | Templates over JSON: one small language, compiled once, rendered as text. |
-| `template/html` | HTML templates that escape each value for where it lands. |
-| `template/html_library` | Named HTML templates, for partials. |
-| `template/json` | A Json as the strings of a text template: `{{user.name}}` reads member name of member user. |
-| `template/library` | Named text templates, for partials of section templates. |
-| `template/model` | The strings a text template is filled with. |
-| `template/path` | Template paths: `user.name` as its parts. |
-| `template/render` | Writing a filled text template piece by piece to a destination, without building the whole text. |
-| `template/sections` | Section templates over JSON, in the Mustache style. |
-| `template/tree` | The syntax tree of a section template: literals, variables, sections, inverted sections and partials. |
+| `template/filter` | EPL filter protocol and independent built-in string transformations. |
+
+### `template2`
+
+| Модуль | Для чего |
+|---|---|
+| `template2/generate` | Compile .tok templates to ordinary typed Okkama modules, without runtime parsing. |
+| `template2/html` | Typed output for generated templates. |
 
 ### `terminal`
 
@@ -30592,8 +30596,10 @@ is a role`, раздел 4.7).
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |
 | `logging` | Application logging. |
 | `operators` | Operator roles (#215). |
+| `representation` | A recursive, synchronous description independent of its consumer. |
 | `size` | A role for things that know how many elements they hold. |
 | `statistics` | Descriptive statistics over finite builtin floats. |
+| `template` | Runtime EPL templates over flat string bindings. |
 
 # Приложение D. Глоссарий
 

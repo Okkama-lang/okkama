@@ -1,5 +1,5 @@
 {
- "version": "okkama 0.12.1",
+ "version": "okkama 0.13.0-dev",
  "areas": {
   "archive": [
    [
@@ -115,12 +115,20 @@
     "Operator roles (#215)."
    ],
    [
+    "representation",
+    "A recursive, synchronous description independent of its consumer."
+   ],
+   [
     "size",
     "A role for things that know how many elements they hold."
    ],
    [
     "statistics",
     "Descriptive statistics over finite builtin floats."
+   ],
+   [
+    "template",
+    "Runtime EPL templates over flat string bindings."
    ]
   ],
   "checksum": [
@@ -1397,6 +1405,16 @@
     "RegexParts is the collection itself."
    ]
   ],
+  "representation": [
+   [
+    "representation/checked",
+    "Checks that a representation keeps the protocol: exactly one delivery, unique names, no reentry, closed receivers, depth and member bounds."
+   ],
+   [
+    "representation/json",
+    "JSON and representations, both ways: RepresentationJson writes a description straight as JSON text, and JsonRepresentation describes an existing Json."
+   ]
+  ],
   "runtime": [
    [
     "runtime/account",
@@ -1616,7 +1634,7 @@
    ],
    [
     "runtime/template",
-    "The native layer under the template modules: the calls they make into the host runtime."
+    "The native layer under the template module: the calls it makes into the host runtime."
    ],
    [
     "runtime/testing",
@@ -1679,48 +1697,18 @@
   ],
   "template": [
    [
-    "template/compile",
-    "Text templates: `{{name}}` filled from strings."
+    "template/filter",
+    "EPL filter protocol and independent built-in string transformations."
+   ]
+  ],
+  "template2": [
+   [
+    "template2/generate",
+    "Compile .tok templates to ordinary typed Okkama modules, without runtime parsing."
    ],
    [
-    "template/engine",
-    "Templates over JSON: one small language, compiled once, rendered as text."
-   ],
-   [
-    "template/html",
-    "HTML templates that escape each value for where it lands."
-   ],
-   [
-    "template/html_library",
-    "Named HTML templates, for partials."
-   ],
-   [
-    "template/json",
-    "A Json as the strings of a text template: `{{user.name}}` reads member name of member user."
-   ],
-   [
-    "template/library",
-    "Named text templates, for partials of section templates."
-   ],
-   [
-    "template/model",
-    "The strings a text template is filled with."
-   ],
-   [
-    "template/path",
-    "Template paths: `user.name` as its parts."
-   ],
-   [
-    "template/render",
-    "Writing a filled text template piece by piece to a destination, without building the whole text."
-   ],
-   [
-    "template/sections",
-    "Section templates over JSON, in the Mustache style."
-   ],
-   [
-    "template/tree",
-    "The syntax tree of a section template: literals, variables, sections, inverted sections and partials."
+    "template2/html",
+    "Typed output for generated templates."
    ]
   ],
   "terminal": [

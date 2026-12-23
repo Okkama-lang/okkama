@@ -9,6 +9,9 @@ import "async/atomic" take Atomic;
 import "io/stream" take WritingText;
 import "strings/buffer" take TextBuffer;
 
+// JSON and representations, both ways: RepresentationJson writes a description
+// straight as JSON text, and JsonRepresentation describes an existing Json.
+
 // Describes an existing Json without stringifying, parsing or copying its tree.
 object JsonRepresentation does Representation, Fields, Items {
     has origin is Json;

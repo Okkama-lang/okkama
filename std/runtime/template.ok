@@ -1,9 +1,8 @@
 module runtime/template v1.0.0;
 
-// The native layer under the template modules: the calls they make into the
-// host runtime. Programs use those modules instead; these declarations may
-// change with the runtime. The template compiler natives were removed in #13:
-// the scanner is Okkama (template/compile).
+// The native layer under the template module: the calls it makes into the
+// host runtime. Programs use template instead; these declarations may change
+// with the runtime. Parsing is Okkama (template, template/internal/syntax).
 
 // UTF-8 byte count without allocating an encoded byte array. Returns -1 when
 // text cannot fit maximum_bytes; negative budgets and non-scalars fail natively.
