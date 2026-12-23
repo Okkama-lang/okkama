@@ -29198,15 +29198,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.TEMPLATE.COMPILE",
+   "contract": "STD.TEMPLATE",
    "discrepancies": [],
    "family": "Standard library: template",
    "scope": "stdlib",
    "spec_refs": [
-    "std/template/compile.ok"
+    "std/template.ok"
    ],
    "status": "mandatory",
-   "title": "std template/compile public contract (InvalidTemplateLimits, TemplateFailure, TemplateInstruction, TemplateOutputLimitExceeded, TemplateProgram, TextTemplate)"
+   "title": "std template public contract (HtmlTemplate, InvalidTemplateLimits, MissingTemplateValue, TemplateFailure, TemplateLimits, TemplatePosition, TextTemplate)"
   },
   {
    "aspects": {
@@ -29234,15 +29234,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.TEMPLATE.ENGINE",
+   "contract": "STD.TEMPLATE.FILTER",
    "discrepancies": [],
    "family": "Standard library: template",
    "scope": "stdlib",
    "spec_refs": [
-    "std/template/engine.ok"
+    "std/template/filter.ok"
    ],
    "status": "mandatory",
-   "title": "std template/engine public contract (Template, TemplateError, TemplateEscaping, TemplateLimits, TemplatePartials)"
+   "title": "std template/filter public contract (HtmlFilter, JsFilter, JsonFilter, SafeUrlFilter, TemplateFilter, UrlFilter)"
   },
   {
    "aspects": {
@@ -29270,339 +29270,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.TEMPLATE.HTML",
+   "contract": "STD.TEMPLATE.INTERNAL.SYNTAX",
    "discrepancies": [],
    "family": "Standard library: template",
    "scope": "stdlib",
    "spec_refs": [
-    "std/template/html.ok"
+    "std/template/internal/syntax.ok"
    ],
    "status": "mandatory",
-   "title": "std template/html public contract (HtmlTemplate, InvalidHtmlTemplate)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.HTML_LIBRARY",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/html_library.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/html_library public contract (DuplicateHtmlTemplate, HtmlTemplateLibrary, HtmlTemplateLibraryLimitExceeded, InvalidHtmlTemplateLibraryLimit, InvalidHtmlTemplateLibrarySize, InvalidHtmlTemplateName, MissingHtmlTemplate, NamedHtmlTemplate)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.HTML_STATE",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/html_state.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/html_state public contract (HtmlContextError, HtmlTemplateCharacter, HtmlTemplateState, TemplateUrl)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.JSON",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/json.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/json public contract (InvalidTemplateJsonLimits, JsonTemplateStrings, NonScalarTemplateValue, TemplateJsonLimitExceeded)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.LIBRARY",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/library.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/library public contract (DuplicateTemplate, InvalidTemplateLibraryLimit, InvalidTemplateLibrarySize, InvalidTemplateName, MissingTemplate, NamedTemplate, TemplateLibrary, TemplateLibraryLimitExceeded)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.MODEL",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/model.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/model public contract (DuplicateTemplateValue, InvalidTemplateBindingLimit, InvalidTemplateBindingSize, MissingTemplateValue, TemplateBinding, TemplateBindingLimitExceeded, TemplateBindings, TemplateStrings)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.PATH",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/path.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/path public contract (InvalidTemplatePath, InvalidTemplatePathLimit, InvalidTemplatePathSize, TemplatePath, TemplatePathFromString, TemplatePathLimitExceeded)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.RENDER",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/render.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/render public contract (TemplateOutput)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.SECTIONS",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/sections.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/sections public contract (InvalidTemplateSectionSize, SectionTemplate, TemplateIterationLimitExceeded, TemplatePartialDepthExceeded, TemplateSectionDepthExceeded, TemplateSectionOutput, UnsupportedTemplatePartial)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.TEMPLATE.TREE",
-   "discrepancies": [],
-   "family": "Standard library: template",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/template/tree.ok"
-   ],
-   "status": "mandatory",
-   "title": "std template/tree public contract (InvalidTemplateTreeNode, TemplateTree, TemplateTreeKind, TemplateTreeNode)"
+   "title": "std template/internal/syntax public contract (FilterChain, FilterCode, FilterInvocation, FilterSyntaxFailure, QuotedTemplateString, SourcePosition, SyntaxPosition, TemplateIdentifier)"
   },
   {
    "aspects": {
@@ -29674,7 +29350,7 @@
     "std/template2/html.ok"
    ],
    "status": "mandatory",
-   "title": "std template2/html public contract (Html, HtmlOut, HtmlRendering)"
+   "title": "std template2/html public contract (FilterCall, FilterInput, Html, HtmlOut, HtmlRendering)"
   },
   {
    "aspects": {
@@ -36864,42 +36540,15 @@
    "STD.STRINGS.JOIN [normal]",
    "STD.STRINGS.JOIN [boundary]",
    "STD.STRINGS.JOIN [invalid]",
-   "STD.TEMPLATE.COMPILE [normal]",
-   "STD.TEMPLATE.COMPILE [boundary]",
-   "STD.TEMPLATE.COMPILE [invalid]",
-   "STD.TEMPLATE.ENGINE [normal]",
-   "STD.TEMPLATE.ENGINE [boundary]",
-   "STD.TEMPLATE.ENGINE [invalid]",
-   "STD.TEMPLATE.HTML [normal]",
-   "STD.TEMPLATE.HTML [boundary]",
-   "STD.TEMPLATE.HTML [invalid]",
-   "STD.TEMPLATE.HTML_LIBRARY [normal]",
-   "STD.TEMPLATE.HTML_LIBRARY [boundary]",
-   "STD.TEMPLATE.HTML_LIBRARY [invalid]",
-   "STD.TEMPLATE.HTML_STATE [normal]",
-   "STD.TEMPLATE.HTML_STATE [boundary]",
-   "STD.TEMPLATE.HTML_STATE [invalid]",
-   "STD.TEMPLATE.JSON [normal]",
-   "STD.TEMPLATE.JSON [boundary]",
-   "STD.TEMPLATE.JSON [invalid]",
-   "STD.TEMPLATE.LIBRARY [normal]",
-   "STD.TEMPLATE.LIBRARY [boundary]",
-   "STD.TEMPLATE.LIBRARY [invalid]",
-   "STD.TEMPLATE.MODEL [normal]",
-   "STD.TEMPLATE.MODEL [boundary]",
-   "STD.TEMPLATE.MODEL [invalid]",
-   "STD.TEMPLATE.PATH [normal]",
-   "STD.TEMPLATE.PATH [boundary]",
-   "STD.TEMPLATE.PATH [invalid]",
-   "STD.TEMPLATE.RENDER [normal]",
-   "STD.TEMPLATE.RENDER [boundary]",
-   "STD.TEMPLATE.RENDER [invalid]",
-   "STD.TEMPLATE.SECTIONS [normal]",
-   "STD.TEMPLATE.SECTIONS [boundary]",
-   "STD.TEMPLATE.SECTIONS [invalid]",
-   "STD.TEMPLATE.TREE [normal]",
-   "STD.TEMPLATE.TREE [boundary]",
-   "STD.TEMPLATE.TREE [invalid]",
+   "STD.TEMPLATE [normal]",
+   "STD.TEMPLATE [boundary]",
+   "STD.TEMPLATE [invalid]",
+   "STD.TEMPLATE.FILTER [normal]",
+   "STD.TEMPLATE.FILTER [boundary]",
+   "STD.TEMPLATE.FILTER [invalid]",
+   "STD.TEMPLATE.INTERNAL.SYNTAX [normal]",
+   "STD.TEMPLATE.INTERNAL.SYNTAX [boundary]",
+   "STD.TEMPLATE.INTERNAL.SYNTAX [invalid]",
    "STD.TEMPLATE2.GENERATE [normal]",
    "STD.TEMPLATE2.GENERATE [boundary]",
    "STD.TEMPLATE2.GENERATE [invalid]",
@@ -37346,18 +36995,9 @@
    "STD.SIZE",
    "STD.STRINGS.BUFFER",
    "STD.STRINGS.JOIN",
-   "STD.TEMPLATE.COMPILE",
-   "STD.TEMPLATE.ENGINE",
-   "STD.TEMPLATE.HTML",
-   "STD.TEMPLATE.HTML_LIBRARY",
-   "STD.TEMPLATE.HTML_STATE",
-   "STD.TEMPLATE.JSON",
-   "STD.TEMPLATE.LIBRARY",
-   "STD.TEMPLATE.MODEL",
-   "STD.TEMPLATE.PATH",
-   "STD.TEMPLATE.RENDER",
-   "STD.TEMPLATE.SECTIONS",
-   "STD.TEMPLATE.TREE",
+   "STD.TEMPLATE",
+   "STD.TEMPLATE.FILTER",
+   "STD.TEMPLATE.INTERNAL.SYNTAX",
    "STD.TEMPLATE2.GENERATE",
    "STD.TEMPLATE2.HTML",
    "STD.TERMINAL.CAPABILITY",
@@ -37407,5 +37047,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "76e0fee9e0b389e31ebac3f0916b7b857b35d81bde5f24b1655c5de1d6fa684a"
+ "suite_tree_sha256": "2784af51e19a3b82d1b7104fb7a90b040190e945b7ed899a5a297059fafbe26c"
 }

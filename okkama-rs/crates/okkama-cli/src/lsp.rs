@@ -584,7 +584,7 @@ impl Server {
             let own = template.path.display().to_string();
             if let Some(diagnostics) = by_path.remove(source.name()) {
                 by_path.insert(own.clone(), diagnostics.into_iter().map(|mut d| {
-                    d.range = lsp_range(template.range(&document.text, ide::Range {
+                    d.range = lsp_range(template.diagnostic_range(&document.text, ide::Range {
                         start: ide::Position { line: d.range.start.line, character: d.range.start.character },
                         end: ide::Position { line: d.range.end.line, character: d.range.end.character },
                     }));

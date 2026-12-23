@@ -147,7 +147,7 @@ object TemplateIdentifier {
     }
 }
 
-// A double-quoted Okkama string literal, shared by includes and filter args.
+// An Okkama double-quoted or fenced string literal, shared by template parsers.
 object QuotedTemplateString {
     has cached_text is Atomic<@string>;
     has source, source_name is string;
@@ -195,6 +195,17 @@ object QuotedTemplateString {
     }
 
     hidden parse() is @string {
+        if offset + 3 <= source.length() && source.slice(offset, offset + 3) == "```" {
+            let i = Atomic(offset + 3);
+            loop {
+                last if i.value() + 3 > source.length();
+                if source.slice(i.value(), i.value() + 3) == "```" {
+                    return [source.slice(offset + 3, i.value()), (i.value() + 3).string()];
+                }
+                i.replace(i.value() + 1);
+            }
+            throw self.failure(offset, "unclosed fenced string literal");
+        }
         confirm offset < source.length() && source.slice(offset, offset + 1) == "\""
             else throw self.failure(offset, "expected a double-quoted string");
         let empty is List<string> = EmptyList();
@@ -409,7 +420,7 @@ object FilterChain {
         }
         let i = Atomic(start.value());
         let depth = Atomic(0);
-        let scanner = FilterCode(text: source.slice(0, self.stop()));
+        let scanner = FilterCode(text: source.slice(0, self.stop()), offset: start.value());
         loop {
             last if i.value() >= self.stop();
             let character = source.slice(i.value(), i.value() + 1);
@@ -489,7 +500,8 @@ object FilterChain {
                         );
                         confirm at < self.stop()
                             else throw self.failure(at, "expected a filter argument");
-                        if source.slice(at, at + 1) == "\"" {
+                        if source.slice(at, at + 1) == "\""
+                            || source.slice(at, self.stop()).starts_with("```") {
                             let literal = QuotedTemplateString(
                                 source: source,
                                 offset: at,
@@ -620,44 +632,90 @@ test "quoted strings and chain errors carry exact Unicode coordinates" {
     test.ok(!TemplateIdentifier("é").valid());
 }
 
-// Okkama lexical islands used only to find a top-level standalone pipe. The
-// compiler remains responsible for expression syntax and type checking.
-hidden object FilterCode {
+// Okkama lexical islands shared by pipeline and template2 code scanning.
+// The compiler remains responsible for expression syntax and type checking.
+object FilterCode {
     has text is string;
+    has offset is int;
 
-    FilterCode(:text);
+    // Binds code and its lexical context start, excluding preceding HTML.
+    FilterCode(text is string, offset is int = 0) {
+        self.text = text;
+        self.offset = offset;
+    }
 
+    // Tests a token at a scalar offset.
     at(i is int, token is string) is bool {
         i + token.length() <= text.length() && text.slice(i, i + token.length()) == token;
     }
 
+    // Returns the end of a lexical island, or start for ordinary code.
     skip(start is int) is int {
+        let contextual = self.at(start, "m/")
+            || self.at(start, "m{")
+            || self.at(start, "s/")
+            || self.at(start, "s{");
+        self.island(start, if contextual: self.regex_context(start) else: 0);
+    }
+
+    // Track the preceding token, ignoring trivia exactly as the compiler does.
+    hidden regex_context(stop is int) is int {
+        let i = Atomic(offset);
+        let operand = Atomic(0);
+        loop {
+            last if i.value() >= stop;
+            let c = text.slice(i.value(), i.value() + 1);
+            if c.trim() == "" {
+                i.replace(i.value() + 1);
+                next;
+            }
+            let end = self.island(i.value(), operand.value());
+            if end > i.value() {
+                if !self.at(i.value(), "/*") && !self.at(i.value(), "//") {
+                    operand.replace(0);
+                }
+                i.replace(end);
+                next;
+            }
+            if self.at(i.value(), "=~") || self.at(i.value(), "!~") {
+                operand.replace(1);
+                i.replace(i.value() + 2);
+                next;
+            }
+            let begin = i.value();
+            if TemplateIdentifier("a" + c).valid() {
+                loop {
+                    last if i.value() >= stop
+                        || !TemplateIdentifier("a" + text.slice(i.value(), i.value() + 1)).valid();
+                    i.replace(i.value() + 1);
+                }
+                operand.replace(if text.slice(begin, i.value()) == "case": 2 else: 0);
+            }
+            else {
+                operand.replace(0);
+                i.replace(i.value() + 1);
+            }
+        }
+        operand.value();
+    }
+
+    hidden island(start is int, operand is int) is int {
         let raw = self.at(start, "```");
         let block = self.at(start, "/*");
         let line = self.at(start, "//");
         let quote = text.slice(start, start + 1);
         if !raw && !block && !line && quote != "\"" && quote != "'" {
-            return FilterRegex(text: text).end(start);
+            return FilterRegex(text: text).end(start, operand);
         }
         let i = Atomic(start + if raw: 3 else: if block || line: 2 else: 1);
-        let depth = Atomic(1);
         loop {
             last if i.value() >= text.length();
             if raw && self.at(i.value(), "```") {
                 return i.value() + 3;
             }
-            if block && self.at(i.value(), "/*") {
-                depth.replace(depth.value() + 1);
-                i.replace(i.value() + 2);
-                next;
-            }
+            // Okkama block comments end at the first closer; they never nest.
             if block && self.at(i.value(), "*/") {
-                depth.replace(depth.value() - 1);
-                if depth.value() == 0 {
-                    return i.value() + 2;
-                }
-                i.replace(i.value() + 2);
-                next;
+                return i.value() + 2;
             }
             if line && self.at(i.value(), "\n") {
                 return i.value();
@@ -682,78 +740,51 @@ hidden object FilterRegex {
 
     FilterRegex(:text);
 
-    end(start is int) is int {
-        let tail = text.slice(start, if start + 3 < text.length() {
-            start + 3;
-        }
-        else {
-            text.length();
-        });
-        let command = if tail.starts_with("qr/") || tail.starts_with("qr{") {
+    end(start is int, operand is int) is int {
+        let code = FilterCode(text: text);
+        let command = if code.at(start, "qr/") || code.at(start, "qr{") {
             "qr";
         }
         else {
-            if tail.starts_with("m/") || tail.starts_with("m{") {
-                "m";
+            if code.at(start, "qw/") || code.at(start, "qw{") {
+                "qw";
             }
             else {
-                if tail.starts_with("s/") || tail.starts_with("s{") {
-                    "s";
+                if operand > 0 && (code.at(start, "m/") || code.at(start, "m{")) {
+                    "m";
                 }
                 else {
-                    return start;
+                    if operand == 1 && (code.at(start, "s/") || code.at(start, "s{")) {
+                        "s";
+                    }
+                    else {
+                        return start;
+                    }
                 }
             }
         };
-        if start > 0
-            && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(
-                text.slice(start - 1, start)
-            ) {
+        if start > 0 && TemplateIdentifier("a" + text.slice(start - 1, start)).valid() {
             return start;
         }
-        if command != "qr" {
-            let prefix = text.slice(0, start).trim_end();
-            if !prefix.ends_with("=~") && !prefix.ends_with("!~") && !prefix.ends_with("case") {
-                return start;
-            }
-        }
         let open = text.slice(start + command.length(), start + command.length() + 1);
-        let close = if open == "{" {
-            "}";
-        }
-        else {
-            "/";
-        };
+        let close = if open == "{": "}" else: "/";
         let cursor = Atomic(start + command.length() + 1);
-        for (0..if command == "s" {
-            2;
-        }
-        else {
-            1;
-        }) -> part {
+        for (0..if command == "s": 2 else: 1) -> part {
             let depth = Atomic(1);
-            let escaped = Atomic(false);
-            let character_class = Atomic(false);
             loop {
                 last if cursor.value() >= text.length() || depth.value() == 0;
                 let c = text.slice(cursor.value(), cursor.value() + 1);
                 cursor.replace(cursor.value() + 1);
-                if escaped.value() {
-                    escaped.replace(false);
-                    next;
-                }
                 if c == "\\" {
-                    escaped.replace(true);
-                    next;
-                }
-                if part == 0 && c == "[" {
-                    character_class.replace(true);
-                }
-                if part == 0 && c == "]" {
-                    character_class.replace(false);
-                    next;
-                }
-                if character_class.value() {
+                    // qw only escapes its delimiters and backslash. Regexes
+                    // escape any following scalar, including inside classes.
+                    if cursor.value() < text.length()
+                        && (command != "qw"
+                        || [open, close, "\\"].contains(
+                            text.slice(cursor.value(), cursor.value() + 1)
+                        )) {
+                        cursor.replace(cursor.value() + 1);
+                    }
                     next;
                 }
                 if open == "{" && c == "{" {
@@ -763,11 +794,18 @@ hidden object FilterRegex {
                     depth.replace(depth.value() - 1);
                 }
             }
-            if part == 0
-                && command == "s"
-                && open == "{"
-                && cursor.value() < text.length()
-                && text.slice(cursor.value(), cursor.value() + 1) == "{" {
+            if part == 0 && command == "s" && open == "{" {
+                // syntax/regex.rs permits whitespace between the two braced
+                // parts. Comments are trivia before the command, not here.
+                let pattern_end = cursor.value();
+                loop {
+                    last if cursor.value() >= text.length()
+                        || text.slice(cursor.value(), cursor.value() + 1).trim() != "";
+                    cursor.replace(cursor.value() + 1);
+                }
+                if cursor.value() >= text.length() || !code.at(cursor.value(), "{") {
+                    return pattern_end;
+                }
                 cursor.replace(cursor.value() + 1);
             }
         }
@@ -796,4 +834,63 @@ test "source positions preserve arbitrary include names and span bounds" {
     test.throws(InvalidArgument) {
         FilterChain(source: "x", end: 2);
     };
+}
+
+test "compiler lexical islands hide template punctuation and retain exact pipeline spans" {
+    for [
+        "\"x\" /* literal /* */",
+        "\"a\\\"|%>}\"",
+        "'|'",
+        "'\\''",
+        "```a|%>}\n\nb```",
+        "qw/a|b c/.join(\",\")",
+        "qw{a %> b}.join(\",\")",
+        "qw/} a/.join(\",\")",
+        "qw{a{b|c} \\} %>}.join(\",\")",
+        "qr/a|%>}/",
+        "qr{a|%>}",
+        "\"a\" =~ m/a|%>}/",
+        "\"a\" !~ /* literal /* */ m{a|%>}",
+        "\"a\" =~ // | %> }\n m/a|b/",
+        "\"a\" =~ s/a|%>}/b|%>}/",
+        "\"a\" =~ /* | %> } */ s{a} {b|%>}",
+        "\"a\" =~ s{a}\n {b|%>}",
+        "match x { case /* | %> */ m{a|%>} { true; } else { false; } }"
+    ] -> expression {
+        let source = "😀\n " + expression + " | html";
+        let chain = FilterChain(source: source, offset: 3);
+        test.is(chain.expression(), expression);
+        test.is(chain.expression_offset(), 3);
+        test.is(chain.filters().size(), 1);
+        test.is(chain.filters()[0]::Call::name, "html");
+        test.is(
+            SourcePosition(chain.filters()[0].position())::Location::offset,
+            3 + expression.length() + 3
+        );
+    }
+    // A slash in a regex class still closes the slash literal in Okkama.
+    test.is(FilterCode(text: "qr/[/]| x").skip(0), 5);
+    test.is(FilterCode(text: "/* literal /* */ tail").skip(0), 16);
+    test.is(FilterCode(text: "x =~ s{a} /* trivia */ {b}").skip(5), 9);
+}
+
+test "fenced filter arguments preserve raw contents and original spans" {
+    let source = "x | f(```a\n\n\\q|%>}😀``` , ``` ```)";
+    let calls = FilterChain(source: source).filters();
+    test.is(calls[0]::Call::arguments, ["a\n\n\\q|%>}😀", " "]);
+    test.is(calls[0]::Call::argument_offsets, [6, 25]);
+    test.is(calls[0]::Call::end, source.length());
+    test.throws(FilterSyntaxFailure) {
+        FilterChain(source: "x | f(```unfinished)").filters();
+    };
+}
+
+test "regex context starts at the expression rather than preceding HTML" {
+    let expression = "\"a\" =~ /* | %> */ s{a} {b|%>}";
+    let prefix = "<p a=\"<%= ";
+    let source = prefix + expression + " | url %>\">";
+    let chain = FilterChain(source: source, offset: prefix.length(), end: source.length() - 4);
+    test.is(chain.expression(), expression);
+    test.is(chain.filters().size(), 1);
+    test.is(chain.filters()[0]::Call::name, "url");
 }

@@ -695,7 +695,7 @@ hidden object TemplateScanner {
             if self.at(i.value(), "%>") {
                 return i.value();
             }
-            if !comment && self.at(i.value(), "\"") {
+            if !comment && (self.at(i.value(), "\"") || self.at(i.value(), "```")) {
                 let literal = QuotedTemplateString(
                     source: source,
                     offset: i.value(),
@@ -1293,4 +1293,12 @@ test "trimming reaches the preceding literal across discarded comments" {
     test.is(TextTemplate(source: "a  <%# first %><%# second =%>  b").string([:]), "ab");
     test.is(TextTemplate(source: "a  <%# first %>  <%= x =%>b").string(["x": "X"]), "a  Xb");
     test.is(TextTemplate(source: "a  <%= x %><%# ignored =%> b").string(["x": "X"]), "a  Xb");
+}
+
+test "fenced filter arguments keep delimiters newlines and backslashes as data" {
+    test.is(
+        TextTemplate(source: "<%= x | bracket(```a\n\n\\q%>```) %>", filters: [BracketFilter()])
+            .string(["x": "X"]),
+        "a\n\n\\q%>Xa\n\n\\q%>"
+    );
 }

@@ -75,8 +75,9 @@ test "safe_url checks complete URLs and retains their data" {
     test.is(SafeUrlFilter().apply(" java&#x09;script:x ", []), "about:invalid#unsafe");
 }
 
-// A pure string transformation. validate runs during parsing; apply must have
-// no effects and must depend only on value and arguments.
+// A pure string transformation. template validates during parsing; template2
+// validates built-ins during generation and custom calls on first rendering.
+// apply must have no effects and depend only on value and arguments.
 role TemplateFilter {
     // The identifier registered in a template.
     name() is string;

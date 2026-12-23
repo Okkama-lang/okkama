@@ -216,6 +216,20 @@ impl Template {
             _ => self.header,
         }
     }
+
+    /// Diagnostics on generated calls cover the copied expression or arguments.
+    /// Navigation still requires both endpoints to have an original spelling.
+    pub fn diagnostic_range(&self, generated: &str, range: ide::Range) -> ide::Range {
+        let lines = LineIndex::new(generated);
+        let start = lines.offset(range.start);
+        let end = lines.offset(range.end);
+        let mut covered = self.map.iter().filter(|(g, _)| g.start < end && start < g.end);
+        let Some((first, _)) = covered.next() else {
+            return self.range(generated, range);
+        };
+        let last = covered.next_back().map_or(first, |(g, _)| g);
+        self.range(generated, lines.range(Span::new(start.max(first.start), end.min(last.end))))
+    }
 }
 
 /// Parse the JSON filename without assuming ASCII or absence of spaces.

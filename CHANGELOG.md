@@ -26,6 +26,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `TemplateFilter`. No context refusals or implicit checks. `HtmlTemplate.rendering(values)` goes into `HtmlReply`.
   Breaking: the Mustache modules (`template/compile`, `engine`, `html`, `html_library`, `json`, `library`, `model`,
   `path`, `render`, `sections`, `tree`) are gone; sections and loops move to `template2`.
+- `template2` takes the same filters (#1647): `<%= expr | url %>`, `%= expr | f("a", 3)`, custom ones declared with
+  `% filter slug = filters.Slug();`; bitwise OR inside a tag needs parentheses, `<%= (a | b) %>`. The generator no
+  longer refuses values by HTML context (event and `style` attributes, `<script>`, unquoted and raw attributes) and
+  no longer checks URLs implicitly: `href="<%= link %>"` is escaped and written as is, `| safe_url` checks it on
+  request. `<%= %>` also escapes quotes everywhere. `template/html_state` is gone.
+- `template2` generator fixes (#1653): multi-line strings inside tags keep their exact text; malformed `% params`
+  and stray `}` are generation errors at the template position instead of crashes; `qw` words, regexes with spaces
+  between parts and non-nesting block comments are scanned like the Okkama lexer; a wrapper call without arguments
+  generates valid code.
 
 - New `representation`: one way for application data to describe itself to any consumer. `Record(Field("name", "Ada"))`,
   `Sequence(…)` and `Rows(orders, (o is Order) is @Field { … })` (a row is projected only when it is entered) compose
@@ -36,7 +45,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - `template2` compiles each `.tok` to one flat keyed action, called as
   `Template2().render(=> "posts", :posts)` through `import "template2" take Template2;`.
   `% params` retains types, imports and defaults; unknown keys and invalid arguments
-  are compile errors. Mojo-style escaping, URL checks, named includes/layouts,
+  are compile errors. Mojo-style escaping, named includes/layouts,
   captures, streaming `write`, `.html()` and source maps remain available.
   Blade owns generation and regeneration; editor completion, signatures,
   definitions, typo fixes and “Add key” work with source templates (#1622, #1626, #1629).
