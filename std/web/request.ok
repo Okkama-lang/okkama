@@ -19,6 +19,7 @@ module web/request v1.0.0;
 
 import "http/method" take Method;
 import "http/message" take Request, BodyLimitExceeded;
+import "http/body" take ByteBody;
 import "http/request_context" take HttpRequestContext;
 import "http/header" take Headers, Header, HeaderName;
 import "http/cookie" take RequestCookies;
@@ -213,15 +214,23 @@ object WebRequest {
         RequestJson(document);
     }
 
-    // Requires application/x-www-form-urlencoded.
+    // Requires application/x-www-form-urlencoded. A body over limit bytes is a
+    // 413, and a form of more than 10000 fields a 400 (#1651).
     async form(limit is int) is QueryParameters {
         self.media("form");
         let content = await self.bytes(limit);
         try {
-            ParsedForm(content).parameters();
+            ParsedForm(origin: content, maximum_parameters: 10000, maximum_bytes: limit)
+                .parameters();
         }
         catch failure is InvalidFormEncoding {
             throw Exception.status(400, failure.text());
+        }
+        catch QueryLimitExceeded.kind(kind) {
+            if kind == "bytes" {
+                throw Exception.status(413, "form body exceeds " + limit.string() + " bytes");
+            }
+            throw Exception.status(400, "form has more than 10000 fields");
         }
     }
 
@@ -1026,6 +1035,68 @@ test "the query is decoded once and read many times" {
             "400"
         );
     }
+}
+
+async test "a form over its field or byte limit is a client error, not a failure (#1651)" {
+    let ends is ConnectionEndpoints<IpEndpoint> = ConnectionEndpoints(
+        local: IpEndpoint(address: IpAddress("127.0.0.1"), port: 80),
+        remote: IpEndpoint(address: IpAddress("127.0.0.1"), port: 50000)
+    );
+    let context = HttpRequestContext(
+        details: ExchangeDetails(endpoints: ends, version: HttpVersion.http_1_1),
+        cancellation: Cancellation().cancelling()
+    );
+    let type = Headers(Header(name: "Content-Type", value: "application/x-www-form-urlencoded"));
+    let fields = (0..10001).map() -> i {
+        "f" + i.string() + "=1";
+    }.join("&");
+    let crowded = WebRequest(
+        request: Request(
+            target: OriginTarget(path: "/", query: Maybe<string>.none),
+            method: Method.post,
+            headers: type,
+            body: ByteBody(Utf8Encoded(fields).bytes())
+        ),
+        context: context
+    );
+    let answer = try {
+        await crowded.form(limit: 4194304);
+        "no";
+    }
+    catch Exception.status(code, detail) {
+        code.string() + " " + detail;
+    };
+    test.is(answer, "400 form has more than 10000 fields");
+    let allowed = (0..10000).map() -> i {
+        "f" + i.string() + "=1";
+    }.join("&");
+    let full = WebRequest(
+        request: Request(
+            target: OriginTarget(path: "/", query: Maybe<string>.none),
+            method: Method.post,
+            headers: type,
+            body: ByteBody(Utf8Encoded(allowed).bytes())
+        ),
+        context: context
+    );
+    test.is((await full.form(limit: 4194304)).text("f9999"), "1");
+    let large = WebRequest(
+        request: Request(
+            target: OriginTarget(path: "/", query: Maybe<string>.none),
+            method: Method.post,
+            headers: type,
+            body: ByteBody(Utf8Encoded("a=" + "x".repeat(16)).bytes())
+        ),
+        context: context
+    );
+    let over = try {
+        await large.form(limit: 8);
+        "no";
+    }
+    catch Exception.status(code, _) {
+        code.string();
+    };
+    test.is(over, "413");
 }
 
 test "values a client sent are read by name, and a bad one is 400" {

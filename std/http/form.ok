@@ -13,8 +13,8 @@ module http/form v1.0.0;
 //
 // Parts come one at a time: read or close the current part before asking for
 // the next. Everything is bounded by FormLimits; by default 1000 fields, 100
-// files, 1 MiB per field, 64 MiB per file and 128 MiB in all. web/form reads
-// forms of a request more simply.
+// files, 1 MiB per field, 64 MiB per file and 128 MiB in all. In a web/routing
+// endpoint, WebRequest.form(limit) reads an urlencoded form more simply.
 
 import "http/body" take BodyReading, BodyClosed, ByteBody;
 import "http/header" take Headers, Header, HeaderName, HeaderLimits, HttpAsciiLowercase;

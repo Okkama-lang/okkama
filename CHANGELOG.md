@@ -10,6 +10,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.
 
+### Standard library
+
+- `WebRequest.form(limit)` answers a form of more than 10000 fields with a 400 and a body over `limit` with a 413.
+  The first used to leave the route as `QueryLimitExceeded`, a 500 (#1651).
+- `WebTestClient` keeps its cookies for the site `https://127.0.0.1`, so the Secure cookie that `web/session` sets
+  comes back with later requests and a login can be tested end to end. It used to be dropped (#1652).
+- The overview of `http/form` names `WebRequest.form` instead of a `web/form` module that does not exist (#1650).
+
 ### Tools
 
 - The compiler reports a regex match or substitution it cannot compile because the standard library module

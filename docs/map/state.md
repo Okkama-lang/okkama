@@ -1,11 +1,15 @@
 # State (update at the end of every task)
 
-## 0.12.2: fix release, regex without runtime/regex is a diagnostic (2026-12-23; #1648)
+## 0.12.2: fix release, regex diagnostic and three std fixes (2026-12-23; #1648, #1650–#1652)
 
 Owner 2026-12-23: the scheduled Fuzz on main failed three days running (`analyze`, `ir_verify`): a regex match or
 substitution lowered without std panicked at `check/regex.rs` (`expect` on the runtime/regex native). Hotfix from main
 (`release/0122`): `regex_match` reports a diagnostic and poisons the expression when the native module is absent.
 Regression `fuzz/regressions/analyze/1648-regex-without-runtime.ok` in `tests/fuzz_lowering.rs`.
+Owner 2026-12-23: every found bug that changes neither the language nor the std API is a 0.12.x hotfix from main.
+Added to 0.12.2 from the web framework plan review: `WebRequest.form` maps `QueryLimitExceeded` to 400/413 (#1651),
+`WebTestClient`'s cookie site is `https://127.0.0.1` so Secure session cookies flow (#1652), stale `web/form` comment in
+`http/form` (#1650). Tests in `std/web/request.ok` and `std/web/testing.ok`, both mutation-checked.
 
 ## 0.12.1: collection metaoperators in prefix form (2026-12-19; #1619)
 

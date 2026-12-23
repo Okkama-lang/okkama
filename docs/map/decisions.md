@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Found bugs are 0.12.x hotfixes from main (owner 2026-12-23)
+
+Every found bug whose fix changes neither the language nor the public std API goes from main into the current 0.12.x
+patch (an unreleased patch branch takes it; otherwise the next patch), then main merges into develop. A fix that needs
+a new parameter, type or language rule is not a hotfix: it goes to the minor line, and to the owner when a contract
+changes. First applied to #1650–#1652 in 0.12.2.
+
 ## Recursive checker frames stay small (2026-12-19, Claude)
 
 - A chain as deep as the tree budget (128 links) must pass every phase on a 2 MiB stack in a debug build
