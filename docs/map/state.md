@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## 0.12.2: fix release, regex without runtime/regex is a diagnostic (2026-12-23; #1648)
+
+Owner 2026-12-23: the scheduled Fuzz on main failed three days running (`analyze`, `ir_verify`): a regex match or
+substitution lowered without std panicked at `check/regex.rs` (`expect` on the runtime/regex native). Hotfix from main
+(`release/0122`): `regex_match` reports a diagnostic and poisons the expression when the native module is absent.
+Regression `fuzz/regressions/analyze/1648-regex-without-runtime.ok` in `tests/fuzz_lowering.rs`.
+
 ## 0.12.1: collection metaoperators in prefix form (2026-12-19; #1619)
 
 Owner 2026-12-19: `xs[+]` read like indexing next to `xs[0]`, `xs[..3]` and `xs[0, #]`; 0.12.1 replaces 0.12.0 with

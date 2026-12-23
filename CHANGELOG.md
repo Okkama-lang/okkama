@@ -6,6 +6,16 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+## [0.12.2] — 2026-12-23
+
+A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.
+
+### Tools
+
+- The compiler reports a regex match or substitution it cannot compile because the standard library module
+  `runtime/regex` is not loaded (a program lowered on its own, or a std root without the module) as a diagnostic at
+  the regex instead of panicking. Found by the scheduled fuzzing of `analyze` and `ir_verify` (#1648).
+
 ## [0.12.1] — 2026-12-19
 
 Replaces 0.12.0. The collection operators of 0.12.0 read like indexing: `xs[+]` sat next to `xs[0]`, `xs[..3]` and
@@ -11587,7 +11597,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/Okkama-lang/okkama/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/Okkama-lang/okkama/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Okkama-lang/okkama/compare/v0.10.0...v0.12.0
 [0.10.0]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...v0.10.0
