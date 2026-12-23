@@ -1,0 +1,47 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L09.template.epl-runtime",
+  "title": "Mojolicious-style runtime templates: escaping, includes, keys, failures and limits",
+  "purpose": "Verify the public library contract with exact, independently derived values.",
+  "level": "L09",
+  "contracts": [
+    {
+      "contract": "STD.TEMPLATE",
+      "aspects": [
+        "normal",
+        "boundary",
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "harness": true,
+  "expect": {
+    "outcome": "success",
+    "exit_status": 0,
+    "stdout": {
+      "text": "ok 1 - html escapes values, url filter, raw tag\nok 2 - text template leaves values as they are\nok 3 - value in an event attribute is written, escaped\nok 4 - include, comment and literal delimiter\nok 5 - keys in first-use order through includes\nok 6 - trim marker\nok 7 - empty string is a present value\nok 8 - empty template\nok 9 - output limit is exact\nok 10 - missing value\nok 11 - unclosed tag\nok 12 - unknown filter\nok 13 - unknown include\nok 14 - include cycle\nok 15 - output over the limit\nok 16 - negative limit\nchecks: 16, failed: 0\n"
+    }
+  },
+  "spec_refs": [
+    "std/template.ok",
+    "docs/OkkamaBible chapter 22.18"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1647 from the cited contract text",
+    "expected_basis": "HTML escaping maps & < > \" ' to &amp; &lt; &gt; &quot; &#39; (HTML Living Standard character references); url percent-encodes every byte outside RFC 3986 unreserved (space %20, & %26); TextTemplate never escapes; include, comment, <%% and =%> follow Mojo::Template; failure kinds are the declared TemplateFailure cases."
+  },
+  "status": "mandatory"
+}

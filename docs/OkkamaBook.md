@@ -4932,17 +4932,17 @@ null. Objects are walked by name, `for doc.names() -> name { doc.get(name) }`, a
 that goes wrong is one `JsonError`, whose reading cases carry the RFC 6901
 pointer of the value: `catch JsonError.missing(pointer)`.
 
-`template/engine` is the Mustache template engine, over `Json`:
-`Template(source:, escaping:, partials:, limits:)` compiles once and answers
-`string(data)` or `write(data, destination)`. The language is small:
-`{{path}}`, `{{.}}`, sections `{{#list}}…{{/list}}` and inverted ones,
-`{{>partial}}` from `TemplatePartials(["name": source])`, comments; no
-expressions. `TemplateEscaping.html` escapes each value for where it lands —
-HTML text, or a quoted ordinary attribute — and refuses every other place
-before anything is written, also across sections and partials, which must leave
-the HTML context as they found it. `TemplateLimits` bounds the source, nesting,
-iterations, partials and output. `TextTemplate`, `SectionTemplate` and
-`HtmlTemplate` remain as adapters; `examples/template/` renders an escaped list.
+`template` renders text at run time in the Mojolicious style.
+`TextTemplate(source:, includes:, filters:, limits:)` and `HtmlTemplate(…)` fill
+a template from a `%string:string` map and answer `string(values)` or
+`write(values, destination)`; `keys()` lists what a template needs. `<%= key %>`
+inserts a value (HTML-escaped in `HtmlTemplate`), `<%== key %>` inserts it raw,
+`<%= include "name" %>` inserts a source from `includes`. Filters run left to right
+before that escaping: `<%= q | url %>`. `template/filter` ships `html`, `url`,
+`json`, `js` and `safe_url`; a custom filter does `TemplateFilter`. There are no
+rules about where a value may go and no implicit checks. `TemplateFailure`
+carries the template position; `TemplateLimits` bounds source, includes, filter
+work and output. `examples/template/` renders a page and a mail.
 
 `fs/file` makes a file a resource read through two symmetric views; the first
 one used picks the mode. `File(path: Path("notes.txt"))` opens for reading;
@@ -5162,11 +5162,8 @@ layer win key by key. Values are read by their dotted name:
 from. A value that is there but malformed throws `MalformedSetting` naming the
 key.
 
-`template` fills text. `TextTemplate("Hello, {{user.name}}").string(["user.name":
-"Ada"])` takes texts by dotted path. `TemplateLibrary(["item": TextTemplate(…)])`
-names templates. `SectionTemplate(source:, partials:)` walks JSON with `{{#list}}`, `{{^list}}`
-and `{{>partial}}`. `HtmlTemplate` escapes each value for where it lands and
-refuses event attributes.
+`template` fills text: `TextTemplate("Hello, <%= name %>").string(["name": "Ada"])`;
+`HtmlTemplate` escapes values for HTML, and filters (`<%= q | url %>`) do the rest.
 
 `terminal` decides how many colors a terminal shows, from what it reports,
 `NO_COLOR`, `TERM`, `COLORTERM` and a `ColorPolicy`. It shows the answer as
@@ -5470,12 +5467,14 @@ their newline. `% let fragment = begin` captures HTML until `% end`.
 `<%= include "panel", title: "Posts" begin %> … <% end %>` passes captured HTML
 as `content`; blocks nest.
 
-Strings and scalars are escaped for text, RCDATA, quoted attributes and URLs.
-`Html.trusted(text)` admits trusted markup. `Html` and rendered pages can be
-inserted only in text. Complete URLs allow relative references, http, https
-and mailto; unsafe schemes are refused. Interpolation in scripts, styles,
-event attributes, comments, unquoted attributes or names is refused. Branches
-and loops must preserve HTML context. Unsupported insertion types are compile errors.
+`<%= %>` escapes strings and scalars for HTML, quotes included, wherever they
+land; `<%== %>` inserts them raw. `Html.trusted(text)` admits trusted markup.
+Nothing is refused by place: `href`, `src`, event attributes, scripts and
+unquoted attributes take values like text. Filters are those of `template`:
+`<%= link | safe_url %>`; a project filter is declared after its import with
+`% filter slug = filters.Slug();`. A top-level `|` in a tag starts a filter, so
+bitwise OR goes in parentheses, `<%= (a | b) %>`. A filter takes strings and
+scalars; anything else is a compile error at the expression.
 
 Generation performs no runtime template parsing. Build artifacts live under
 `target/generated/`; ignore `target/` in version control. The language server

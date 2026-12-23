@@ -1,0 +1,46 @@
+module bible/template v1.0.0;
+
+// A runtime template in the Mojolicious style: values in, text out, filters
+// applied explicitly from left to right.
+import "template" take HtmlTemplate, TextTemplate;
+import "template/filter" take TemplateFilter;
+import "error" take InvalidArgument;
+import "io/stdout" take Stdout;
+
+// A custom filter is an object; the template names it after the pipe.
+object Shout does TemplateFilter {
+    Shout();
+
+    name() is string {
+        "shout";
+    }
+
+    validate(arguments is @string) is void {
+        confirm arguments.size() == 0
+            else throw InvalidArgument.because("shout takes no arguments");
+    }
+
+    apply(value is string, arguments is @string) is string {
+        value.upper() + "!";
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let pager = HtmlTemplate(
+        "<a href=\"/posts?q=<%= query | url %>&page=<%= next %>\">next: <%= title %></a>"
+    );
+    out.writeln(pager.string(["query": "rock & roll", "next": "3", "title": "<Tom & Jerry>"]));
+
+    let link = HtmlTemplate("<a href=\"<%= site | safe_url %>\">site</a> <%== badge %>");
+    out.writeln(link.string(["site": "javascript:alert(1)", "badge": "<b>new</b>"]));
+
+    let mail = TextTemplate(
+        source: "Hello, <%= name | shout %>\n<%= include \"footer\" %>",
+        includes: ["footer": "-- <%= team %>"],
+        filters: [Shout()]
+    );
+    out.writeln(mail.string(["name": "Ada", "team": "Okkama"]));
+    out.writeln(mail.keys().join(", "));
+    0;
+}

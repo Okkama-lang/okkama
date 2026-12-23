@@ -29175,9 +29175,12 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.epl-runtime"
+     ],
+     "mandatory_cases": [
+      "L09.template.epl-runtime"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -29186,15 +29189,21 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.epl-runtime"
+     ],
+     "mandatory_cases": [
+      "L09.template.epl-runtime"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.epl-runtime"
+     ],
+     "mandatory_cases": [
+      "L09.template.epl-runtime"
+     ],
      "requirement": "required"
     }
    },
@@ -29211,9 +29220,12 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.shipped-filters"
+     ],
+     "mandatory_cases": [
+      "L09.template.shipped-filters"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -29222,15 +29234,21 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.shipped-filters"
+     ],
+     "mandatory_cases": [
+      "L09.template.shipped-filters"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.shipped-filters"
+     ],
+     "mandatory_cases": [
+      "L09.template.shipped-filters"
+     ],
      "requirement": "required"
     }
    },
@@ -29247,9 +29265,12 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.filter-syntax"
+     ],
+     "mandatory_cases": [
+      "L09.template.filter-syntax"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -29258,15 +29279,21 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.filter-syntax"
+     ],
+     "mandatory_cases": [
+      "L09.template.filter-syntax"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.filter-syntax"
+     ],
+     "mandatory_cases": [
+      "L09.template.filter-syntax"
+     ],
      "requirement": "required"
     }
    },
@@ -29319,9 +29346,12 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.filter-syntax"
+     ],
+     "mandatory_cases": [
+      "L09.template.filter-syntax"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -29330,15 +29360,21 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.filter-syntax"
+     ],
+     "mandatory_cases": [
+      "L09.template.filter-syntax"
+     ],
      "requirement": "required"
     },
     "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L09.template.filter-syntax"
+     ],
+     "mandatory_cases": [
+      "L09.template.filter-syntax"
+     ],
      "requirement": "required"
     }
    },
@@ -36540,21 +36576,9 @@
    "STD.STRINGS.JOIN [normal]",
    "STD.STRINGS.JOIN [boundary]",
    "STD.STRINGS.JOIN [invalid]",
-   "STD.TEMPLATE [normal]",
-   "STD.TEMPLATE [boundary]",
-   "STD.TEMPLATE [invalid]",
-   "STD.TEMPLATE.FILTER [normal]",
-   "STD.TEMPLATE.FILTER [boundary]",
-   "STD.TEMPLATE.FILTER [invalid]",
-   "STD.TEMPLATE.INTERNAL.SYNTAX [normal]",
-   "STD.TEMPLATE.INTERNAL.SYNTAX [boundary]",
-   "STD.TEMPLATE.INTERNAL.SYNTAX [invalid]",
    "STD.TEMPLATE2.GENERATE [normal]",
    "STD.TEMPLATE2.GENERATE [boundary]",
    "STD.TEMPLATE2.GENERATE [invalid]",
-   "STD.TEMPLATE2.HTML [normal]",
-   "STD.TEMPLATE2.HTML [boundary]",
-   "STD.TEMPLATE2.HTML [invalid]",
    "STD.TERMINAL.CAPABILITY [normal]",
    "STD.TERMINAL.CAPABILITY [boundary]",
    "STD.TERMINAL.CAPABILITY [invalid]",
@@ -36995,11 +37019,7 @@
    "STD.SIZE",
    "STD.STRINGS.BUFFER",
    "STD.STRINGS.JOIN",
-   "STD.TEMPLATE",
-   "STD.TEMPLATE.FILTER",
-   "STD.TEMPLATE.INTERNAL.SYNTAX",
    "STD.TEMPLATE2.GENERATE",
-   "STD.TEMPLATE2.HTML",
    "STD.TERMINAL.CAPABILITY",
    "STD.TERMINAL.ERROR",
    "STD.TERMINAL.MODE",
@@ -37047,5 +37067,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "2784af51e19a3b82d1b7104fb7a90b040190e945b7ed899a5a297059fafbe26c"
+ "suite_tree_sha256": "58b4cd3be49f5eaa94fcb96b0b54d8b211bc1e6ea690bc0550566f41c4617936"
 }

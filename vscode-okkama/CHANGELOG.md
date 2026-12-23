@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.2
+
+- Highlight `% filter name = …` declarations in `.tok` templates (#1647).
+
 ## 0.15.1
 
 - Highlight all Mojo::Template forms in `.tok`: raw and line expressions, escaped percent lines, whitespace trimming and backslash continuation (#1626).

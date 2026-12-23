@@ -80,6 +80,10 @@ for my $word (qw(params layout include)) {
     like($word, qr/$template_declaration/, "$word is a template keyword");
 }
 unlike('template', qr/$template_declaration/, 'removed template declaration is not a keyword');
+my $filter_declaration = $template->{repository}{keywords}{patterns}[2]{match};
+like('filter slug = filters.Slug();', qr/$filter_declaration/, 'filter declaration is a template keyword');
+unlike('xs.filter() -> x { x; }', qr/$filter_declaration/, 'the filter action is not a template keyword');
+unlike('filter == other', qr/$filter_declaration/, 'a comparison with filter is not a declaration');
 compile_patterns($template, 'template');
 
 sub section_matches($section, $source) {
