@@ -17,7 +17,7 @@ enum SyntaxPosition = (
 test "pipeline retains positions and decodes literal arguments" {
     let chain = FilterChain(source: "😀\n value | f(\"a|%>\\n\\u{1f600}\", -3) | g()", offset: 3);
     test.is(chain.expression(), "value");
-    let calls = chain.filters();
+    let calls is @FilterInvocation = chain.filters();
     test.is(calls.size(), 2);
     test.is(calls[0]::Call::name, "f");
     test.is(calls[0]::Call::arguments, ["a|%>\n😀", "-3"]);

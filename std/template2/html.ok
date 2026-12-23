@@ -296,7 +296,8 @@ test "uniform escaping and trusted overloads work in every place" {
         buffer.string(),
         "&lt;&amp;&quot;&#39;&lt;&amp;&quot;&#39;&lt;&amp;&quot;&#39;42truex1.51/2<i>trusted</i><b>partial</b>ok<b>partial</b>"
     );
-    test.is(Sample().html(), Html.trusted("<b>partial</b>"));
+    let rendering is HtmlRendering = Sample();
+    test.is(rendering.html(), Html.trusted("<b>partial</b>"));
 }
 
 test "every scalar spelling is shared by filters and output" {
