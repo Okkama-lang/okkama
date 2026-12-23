@@ -45,6 +45,13 @@ into ordinary Okkama modules, so the compiler checks them; the compiler knows no
 output syntax: a value of type `Html` is written as it is, a string is always escaped by context. `template` keeps its
 Mustache syntax and is fixed for ordinary pages (#1623). Both stay for now; one may be removed later.
 
+## Found bugs are 0.12.x hotfixes from main (owner 2026-12-23)
+
+Every found bug whose fix changes neither the language nor the public std API goes from main into the current 0.12.x
+patch (an unreleased patch branch takes it; otherwise the next patch), then main merges into develop. A fix that needs
+a new parameter, type or language rule is not a hotfix: it goes to the minor line, and to the owner when a contract
+changes. First applied to #1650–#1652 in 0.12.2.
+
 ## Recursive checker frames stay small (2026-12-19, Claude)
 
 - A chain as deep as the tree budget (128 links) must pass every phase on a 2 MiB stack in a debug build

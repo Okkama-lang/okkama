@@ -77,6 +77,28 @@ fn a_missing_intrinsic_error_enum_is_a_diagnostic() {
     assert!(analyze(fixed.as_bytes()).is_ok());
 }
 
+/// #1648 (fuzz analyze, ir_verify): a substitution lowered without the standard library. There is no
+/// runtime/regex to call, so the match is a diagnostic at the regex, not a panic in the checker.
+#[test]
+fn a_regex_without_its_runtime_module_is_a_diagnostic() {
+    let data = include_bytes!("../../../fuzz/regressions/analyze/1648-regex-without-runtime.ok");
+    // The input as found: its first error is the unused result; the point is that analysis ends in one.
+    let error = analyze(data).unwrap_err();
+    assert!(matches!(error, LoweringError::Invalid { .. }), "{error:?}");
+    let text = std::str::from_utf8(data).unwrap();
+    for matching in ["let changed = text =~ s/a/b/;", "if text =~ m/a/ { 1; }", "let n = text =~ m/(a)/;",
+                     "if text !~ m/a/ { 1; }"] {
+        let source = text.replace("text =~ s/a/b/;", matching);
+        let error = analyze(source.as_bytes()).unwrap_err();
+        assert!(matches!(error, LoweringError::Invalid { .. }), "{matching}: {error:?}");
+        assert!(error.message().contains("runtime/regex"), "{matching}: {}", error.message());
+        assert!(source[error.span().start as usize..].starts_with("text "), "{matching}: {:?}", error.span());
+    }
+    // `m/…/g` needs std/regex/search instead, which a program on its own does not have either: a language error.
+    let every = text.replace("text =~ s/a/b/;", "let all = text =~ m/a/g;");
+    assert!(matches!(analyze(every.as_bytes()).unwrap_err(), LoweringError::Invalid { .. }));
+}
+
 /// #1089 (fuzz exec): an import nothing uses. Unlinked OIR keeps it, so the exec
 /// target links first: the import is refused by the loader, and the same module
 /// without it compiles to SPB.

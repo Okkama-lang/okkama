@@ -22,8 +22,10 @@ module web/testing v1.0.0;
 //     await client.post("/login", FormBody(...));
 //     test.is((await client.get("/me"))::Head::code, 200);
 //
-// The site of those cookies is http://127.0.0.1; a Cookie field the caller
-// sets is sent as it is, instead of the jar's.
+// The site of those cookies is https://127.0.0.1, so a Secure cookie, such as
+// the one web/session sets, comes back as it does to a browser over TLS
+// (#1652); a Cookie field the caller sets is sent as it is, instead of the
+// jar's.
 //
 // # Errors
 //
@@ -69,7 +71,9 @@ import "web/routing" take WebRoutes, Get, Post, Delete, Resource, Around, Surrou
 import "web/exception" take Exception;
 import "web/around" take BearerAuth;
 import "web/request" take WebRequest;
-import "web/reply" take TextReply, JsonReply, CreatedReply;
+import "web/reply" take TextReply, JsonReply, CreatedReply, RedirectReply;
+import "web/session" take Sessions, SessionValue;
+import "crypto/secret" take SecretBytes;
 import "json" take Json, JsonField;
 import "http/cookie_jar" take CookieStoring, MemoryCookieJar;
 import "http/cookie_policy" take CookieContext;
@@ -103,10 +107,11 @@ object WebTestClient {
 
     // The table's response to request.
     async response(request is Request) is ClientResponse {
-        // Cookies follow requests for paths (origin-form targets) on the site http://127.0.0.1.
+        // Cookies follow requests for paths (origin-form targets) on the site
+        // https://127.0.0.1: Secure cookies are kept and sent back (#1652).
         let pathed = request::Head::target.kind() == RequestTargetKind.origin;
         let site = ParsedUrl(
-            "http://127.0.0.1" + (if pathed: request::Head::target.string() else: "/")
+            "https://127.0.0.1" + (if pathed: request::Head::target.string() else: "/")
         ).parts();
         let cookie_context = CookieContext(
             site: site,
@@ -318,6 +323,34 @@ hidden object TestCookiePairs {
     }
 }
 
+hidden object TestSessionSite {
+    has sessions is Sessions;
+
+    TestSessionSite(sessions is Sessions) {
+        self.sessions = sessions;
+    }
+
+    async login(request is WebRequest) is Responding {
+        let started = await sessions.started(SessionValue(name: "user", value: "ada"));
+        RedirectReply(location: "/me", headers: Headers(started.cookie()));
+    }
+
+    async me(request is WebRequest) is Responding {
+        match await sessions.found(request) {
+            case Maybe.some(session) {
+                TextReply("hi " + session.text("user"));
+            }
+            else {
+                TextReply(text: "anonymous", status: Status.unauthorized);
+            }
+        }
+    }
+
+    async logout(request is WebRequest) is Responding {
+        RedirectReply(location: "/me", headers: Headers(await sessions.ended(request)));
+    }
+}
+
 hidden object TestNotes {
     TestNotes() {}
 
@@ -489,6 +522,21 @@ async test "every method sends headers (#650)" {
     );
     // No route serves OPTIONS: the table answers 405, headers or not.
     test.is((await guarded.options(target: "/notes", headers: bearer))::Head::code, 405);
+}
+
+async test "a client with a jar carries the Secure session cookie of web/session (#1652)" {
+    let site = TestSessionSite(Sessions(key: SecretBytes("0123456789abcdef0123456789abcdef")));
+    let routes = WebRoutes(
+        Post(path: "/login", endpoint: site.login),
+        Get(path: "/me", endpoint: site.me),
+        Post(path: "/logout", endpoint: site.logout),
+    );
+    let browser = WebTestClient(routes: routes, cookies: MemoryCookieJar());
+    let login = await browser.post("/login", TextBody(""));
+    test.ok(login::Head::headers.text("Set-Cookie").contains("; Secure"));
+    test.is(await (await browser.get("/me")).text(), "hi ada");
+    await browser.post("/logout", TextBody(""));
+    test.is((await browser.get("/me"))::Head::code, 401);
 }
 
 async test "a client with a jar carries the cookies replies set (#650)" {

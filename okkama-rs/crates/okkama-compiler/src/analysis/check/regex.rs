@@ -165,6 +165,14 @@ impl Checker<'_, '_> {
     pub(super) fn regex_match(&mut self, expr: &ast::Expr) -> (Expr, Vec<Bound>) {
         let found = written(expr).expect("a match");
         let (literal, span) = (found.literal, found.span);
+        // Every form but `m/…/g` (which goes through RegexMatches) calls runtime/regex. Without it (a program lowered
+        // on its own, or a std root without the module) there is nothing to call: a diagnostic, not a panic in
+        // `regex_native` (#1648).
+        let every = literal.command != RegexCommand::Substitute && literal.flags.global();
+        if !every && self.reg.find_qualified_native(self.module, NATIVES, "regex_literal_test").is_none() {
+            self.error(span, "A regex needs the standard library module runtime/regex, which is not loaded.");
+            return (Self::poisoned(span), Vec::new());
+        }
         let subject = self.regex_subject(&found);
         let diverges = subject.diverges;
         let pattern = text(&literal.pattern, literal.span);

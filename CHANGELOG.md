@@ -65,6 +65,24 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Editor support for `.tok` templates: HTML and Okkama highlighting in VS Code 0.15.0; source-mapped diagnostics, hover, completion, signature help, definitions and template symbols in `okkama lsp` (#1624).
 - Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module under `target/generated/`, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
 
+## [0.12.2] — 2026-12-23
+
+A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.
+
+### Standard library
+
+- `WebRequest.form(limit)` answers a form of more than 10000 fields with a 400 and a body over `limit` with a 413.
+  The first used to leave the route as `QueryLimitExceeded`, a 500 (#1651).
+- `WebTestClient` keeps its cookies for the site `https://127.0.0.1`, so the Secure cookie that `web/session` sets
+  comes back with later requests and a login can be tested end to end. It used to be dropped (#1652).
+- The overview of `http/form` names `WebRequest.form` instead of a `web/form` module that does not exist (#1650).
+
+### Tools
+
+- The compiler reports a regex match or substitution it cannot compile because the standard library module
+  `runtime/regex` is not loaded (a program lowered on its own, or a std root without the module) as a diagnostic at
+  the regex instead of panicking. Found by the scheduled fuzzing of `analyze` and `ir_verify` (#1648).
+
 ## [0.12.1] — 2026-12-19
 
 Replaces 0.12.0. The collection operators of 0.12.0 read like indexing: `xs[+]` sat next to `xs[0]`, `xs[..3]` and
@@ -11646,7 +11664,8 @@ First release of the Rust implementation: the compiler (lexer, parser, analysis,
 IR, Sparrow (VM with JIT) and JVM engines, the standard library, LSP, `fmt`, `lint`, the
 `blade` project manager, and packages for macOS and Linux.
 
-[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/Okkama-lang/okkama/compare/v0.12.2...HEAD
+[0.12.2]: https://github.com/Okkama-lang/okkama/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/Okkama-lang/okkama/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/Okkama-lang/okkama/compare/v0.10.0...v0.12.0
 [0.10.0]: https://github.com/Okkama-lang/okkama/compare/v0.8.3...v0.10.0
