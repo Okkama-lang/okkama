@@ -1468,8 +1468,8 @@ impl FileLoader {
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
-        // Std imports name modules from the std root (`"template/model"`), so
-        // the root comes first: `"json"` from std/template/json.ok is std/json.
+        // Std imports name modules from the std root (`"template"`), so
+        // the root comes first: `"json"` from std/template/filter.ok is std/json.
         if self.in_std(&importer) {
             return vec![self.stdlib.clone(), base];
         }

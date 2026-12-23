@@ -830,22 +830,6 @@
       "json:JsonField.new"
     ]
   },
-  "template-render": {
-    "path": "std/template-render.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "json",
-      "template/engine"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "json:Json.new",
-      "json:JsonField.new",
-      "template/engine:Template.string"
-    ]
-  },
   "base32-encode": {
     "path": "std/base32-encode.ok",
     "unit": "iteration",
@@ -1912,167 +1896,6 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "size:Sizing.size"
-    ]
-  },
-  "text-template": {
-    "path": "std/text-template.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "template/compile"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/compile:TextTemplate.new",
-      "template/compile:TextTemplate.string"
-    ]
-  },
-  "html-template": {
-    "path": "std/html-template.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "json",
-      "template/html"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/html:HtmlTemplate.string",
-      "json:Json.new"
-    ]
-  },
-  "html-template-library": {
-    "path": "std/html-template-library.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "template/html",
-      "template/html_library"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/html_library:HtmlTemplateLibrary.new",
-      "template/html_library:NamedHtmlTemplate.new",
-      "template/html_library:HtmlTemplateLibrary.template",
-      "template/html:HtmlTemplate.source"
-    ]
-  },
-  "template-json-value": {
-    "path": "std/template-json-value.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "json",
-      "template/json"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/json:JsonTemplateStrings.new",
-      "template/json:JsonTemplateStrings.string",
-      "json:Json.new"
-    ]
-  },
-  "text-template-library": {
-    "path": "std/text-template-library.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "template/compile",
-      "template/library"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/library:TemplateLibrary.new",
-      "template/library:NamedTemplate.new",
-      "template/library:TemplateLibrary.template",
-      "template/compile:TextTemplate.source"
-    ]
-  },
-  "template-binding": {
-    "path": "std/template-binding.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "template/model"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/model:TemplateBindings.new",
-      "template/model:TemplateBindings.string"
-    ]
-  },
-  "template-path": {
-    "path": "std/template-path.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "template/path"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/path:TemplatePath.new",
-      "template/path:TemplatePath.string"
-    ]
-  },
-  "template-stream": {
-    "path": "std/template-stream.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "io/buffer",
-      "io/text",
-      "template/model",
-      "template/render"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/render:TemplateOutput.new",
-      "template/render:TemplateOutput.write",
-      "template/model:TemplateBindings.new",
-      "io/buffer:ByteBuffer.new",
-      "io/buffer:ByteBuffer.writing",
-      "io/buffer:ByteBuffer.content",
-      "io/text:Utf8Output.new",
-      "io/buffer:BufferContent.size"
-    ]
-  },
-  "template-sections": {
-    "path": "std/template-sections.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "json",
-      "template/sections"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/sections:SectionTemplate.string",
-      "json:Json.new",
-      "json:JsonField.new"
-    ]
-  },
-  "template-tree": {
-    "path": "std/template-tree.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "template/tree"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "template/tree:TemplateTree.new",
-      "template/tree:TemplateTree.nodes",
-      "template/tree:TemplateTreeNode.text"
     ]
   },
   "terminal-size": {
@@ -12699,84 +12522,6 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
-  "template-write-work": {
-    "path": "std/template-write-work.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "io/buffer",
-      "io/text",
-      "json",
-      "template/compile",
-      "template/engine",
-      "template/html",
-      "template/model"
-    ],
-    "actions": [
-      "template/engine:Template.write",
-      "template/compile:TextTemplate.write",
-      "template/html:HtmlTemplate.write"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "template-sections-work": {
-    "path": "std/template-sections-work.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "io/buffer",
-      "io/text",
-      "json",
-      "template/sections"
-    ],
-    "actions": [
-      "template/sections:SectionTemplate.new",
-      "template/sections:SectionTemplate.write",
-      "template/sections:TemplateSectionOutput.new",
-      "template/sections:TemplateSectionOutput.append"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "template-program-parts": {
-    "path": "std/template-program-parts.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "template/compile",
-      "template/engine",
-      "template/path",
-      "template/tree"
-    ],
-    "actions": [
-      "template/engine:TemplatePartials.new",
-      "template/engine:TemplatePartials.source",
-      "template/compile:TemplateProgram.instructions",
-      "template/tree:TemplateTreeNode.new",
-      "template/path:TemplatePathFromString.path",
-      "template/path:TemplatePath.order"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "template-library-names": {
-    "path": "std/template-library-names.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "template/html_library",
-      "template/library"
-    ],
-    "actions": [
-      "template/library:TemplateLibrary.names",
-      "template/library:TemplateLibrary.membership",
-      "template/html_library:HtmlTemplateLibrary.names",
-      "template/html_library:HtmlTemplateLibrary.membership"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
   "i18n-catalog-entries": {
     "path": "std/i18n-catalog-entries.ok",
     "unit": "iteration",
@@ -13177,5 +12922,49 @@
     "targets": [],
     "extension": true,
     "interpretation": "A blocking-pool round trip with an i64; includes loop and checksum, not isolated callback latency."
+  },
+  "template-epl-values": {
+    "path": "std/template-epl-values.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "template",
+      "template/filter"
+    ],
+    "actions": [
+      "template:HtmlTemplate.string"
+    ],
+    "interpretation": "Cached HTML rendering with several string keys, including UTF-8 and quotes. Includes checksum, binding construction and loop overhead."
+  },
+  "template-epl-filters": {
+    "path": "std/template-epl-filters.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "template",
+      "template/filter"
+    ],
+    "actions": [
+      "template:TextTemplate.string",
+      "template/filter:UrlFilter.apply",
+      "template/filter:JsonFilter.apply"
+    ],
+    "interpretation": "Cached text rendering with URL and script-safe JSON filters. Includes checksum, binding construction and loop overhead."
+  },
+  "template-epl-includes": {
+    "path": "std/template-epl-includes.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": true,
+    "targets": [
+      "template",
+      "template/filter"
+    ],
+    "actions": [
+      "template:HtmlTemplate.write"
+    ],
+    "interpretation": "Cached HTML rendering with repeated nested includes and shared keys. Includes checksum, binding construction and loop overhead."
   }
 }

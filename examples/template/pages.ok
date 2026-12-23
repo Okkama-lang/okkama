@@ -1,49 +1,49 @@
 module examples/template/pages v1.0.0;
 
-import "template/engine" take Template, TemplateEscaping, TemplatePartials, TemplateError;
-import "json" take ParsedJson, Json;
+import "template" take TextTemplate, HtmlTemplate;
 import "io/stdout" take Stdout;
+import "io/stream" take WritingText;
+import "strings/buffer" take TextBuffer;
+import "fs/file" take File;
+import "fs/path" take Path;
 
-// One template engine over JSON. {{name}} is a value, {{#list}}…{{/list}}
-// repeats over an array, {{^list}}…{{/list}} shows when it is empty, and
-// {{>name}} includes a partial. With TemplateEscaping.html every value is
-// escaped for the place it lands, and a place where escaping is not enough,
-// such as an event attribute, is refused before anything is written.
+// Flat string bindings, explicit includes, and the same filter syntax in text
+// and HTML. HTML tags escape by default; raw tags are chosen explicitly.
+hidden object ExamplePages {
+    ExamplePages();
 
-main() is int {
-    let out = Stdout();
-
-    let greeting = Template("Hello, {{user.name}}! You have {{user.unread}} new messages.");
-    out.writeln(greeting.string(ParsedJson("{\"user\":{\"name\":\"Ada\",\"unread\":3}}").root()));
-
-    let partials = TemplatePartials(["item": "  - {{title}} ({{price}})\n"]);
-    let order = Template(
-        source: "Order {{id}}:\n{{#items}}{{>item}}{{/items}}{{^items}}  (empty)\n{{/items}}",
-        partials: partials
-    );
-    out.write(
-        order.string(
-            ParsedJson(
-                "{\"id\":17,\"items\":[{\"title\":\"Tea\",\"price\":\"4.50\"},{\"title\":\"Cake\",\"price\":\"3.00\"}]}"
-            ).root()
-        )
-    );
-    out.write(order.string(ParsedJson("{\"id\":18,\"items\":[]}").root()));
-
-    let page = Template(
-        source: "<ul title=\"{{owner}}\">\n{{#users}}  <li>{{name}}</li>\n{{/users}}</ul>\n",
-        escaping: TemplateEscaping.html
-    );
-    out.write(page.string(ParsedJson(
-        "{\"owner\":\"Ada \\\"admin\\\"\",\"users\":[{\"name\":\"Grace & co\"},{\"name\":\"<script>alert(1)</script>\"}]}"
-    ).root()));
-    try {
-        Template(source: "<p onclick=\"{{.}}\">x</p>", escaping: TemplateEscaping.html).string(
-            Json("alert(1)")
+    write(out is WritingText) is void {
+        let letter = TextTemplate(
+            source: "Hello, <%= name %>!\nYour order <%= order %> is ready.\n<%= include \"signature\" %>",
+            includes: ["signature": "Regards,\n<%= shop %>\n"]
+        );
+        out.write(letter.string(["name": "Ada", "order": "17", "shop": "Tea & Cake"]));
+        let page = HtmlTemplate(
+            source: "<h1><%= title %></h1>\n<a href=\"<%= link | safe_url %>\">Order</a>\n<a href=\"/find?q=<%= query | url %>\">Search</a>\n<script>const title = <%== title | json %>;</script>\n<%= include \"footer\" %>",
+            includes: ["footer": "<footer><%= shop %></footer>\n"]
+        );
+        out.write(
+            page.string(
+                [
+                    "title": "Tea <&> Cake",
+                    "link": "/orders/17?from=mail",
+                    "query": "tea & cake",
+                    "shop": "Tea & Cake"
+                ]
+            )
         );
     }
-    catch error is TemplateError {
-        out.writeln("refused: " + error.text());
-    }
+}
+
+main() is int {
+    ExamplePages().write(Stdout());
     0;
+}
+
+test "letter and page match the published example output" {
+    let output = TextBuffer();
+    ExamplePages().write(output);
+    let expected = File(path: Path("examples/template/pages.expected"));
+    defer expected.close();
+    test.is(output.string(), expected.text().content());
 }

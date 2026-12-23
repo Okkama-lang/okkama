@@ -18,6 +18,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- `template` is now a Mojolicious-style runtime template engine instead of the Mustache one (#1647). `TextTemplate`
+  and `HtmlTemplate` take a source, `includes` (name → source) and custom `filters`, and render `%string:string`
+  values: `<%= key %>` (HTML-escaped in `HtmlTemplate`), `<%== key %>` (raw), filters left to right
+  (`<%= q | url %>`), `<%= include "footer" %>`, `<%# … %>`, `<%%` and `=%>`, the tag syntax of `template2`.
+  Shipped filters in `template/filter`: `html`, `url`, `json`, `js`, `safe_url`; custom ones implement
+  `TemplateFilter`. No context refusals or implicit checks. `HtmlTemplate.rendering(values)` goes into `HtmlReply`.
+  Breaking: the Mustache modules (`template/compile`, `engine`, `html`, `html_library`, `json`, `library`, `model`,
+  `path`, `render`, `sections`, `tree`) are gone; sections and loops move to `template2`.
+
 - New `representation`: one way for application data to describe itself to any consumer. `Record(Field("name", "Ada"))`,
   `Sequence(…)` and `Rows(orders, (o is Order) is @Field { … })` (a row is projected only when it is entered) compose
   service results without a page class, builder, reflection or JSON tree. `representation/checked` enforces the

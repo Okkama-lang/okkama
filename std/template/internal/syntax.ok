@@ -1,0 +1,799 @@
+module template/internal/syntax v1.0.0;
+
+import "error" take InvalidArgument;
+import "strings/parse" take Number;
+import "collections/list" take List, EmptyList;
+import "async/atomic" take Atomic;
+
+// Shared EPL syntax for template and the template2 generator.
+// Internal to std; programs use template and template/filter.
+
+// Original coordinates carried between parsers, without retaining source text.
+enum SyntaxPosition = (
+    // One-based line/column, zero-based Unicode scalar offset and include names.
+    at(source is string, line is int, column is int, offset is int, includes is @string)
+);
+
+test "pipeline retains positions and decodes literal arguments" {
+    let chain = FilterChain(source: "😀\n value | f(\"a|%>\\n\\u{1f600}\", -3) | g()", offset: 3);
+    test.is(chain.expression(), "value");
+    let calls = chain.filters();
+    test.is(calls.size(), 2);
+    test.is(calls[0]::Call::name, "f");
+    test.is(calls[0]::Call::arguments, ["a|%>\n😀", "-3"]);
+    test.is(calls[0]::Call::argument_offsets, [13, 32]);
+    test.is(SourcePosition(calls[0].position())::Location::line, 2);
+    test.is(SourcePosition(calls[0].position())::Location::column, 10);
+    test.is(calls[1]::Call::arguments, @string());
+    for ["x |", "x | f(,)", "x | f(\"\\q\")", "x | f(3.2)", "x | f(\"x)"] -> source {
+        test.throws(FilterSyntaxFailure) {
+            FilterChain(source: source).filters();
+        };
+    }
+}
+
+// Original scalar coordinates, independent of parsing or runtime rendering.
+object SourcePosition {
+    has source, source_name is string;
+    has offset is int;
+    has include_chain is @string;
+    has known_line, known_column is int = 0;
+
+    // Binds an original source offset (zero-based Unicode scalars).
+    SourcePosition(
+        source is string,
+        offset is int,
+        source_name is string = "<template>",
+        include_chain is @string = []
+    ) {
+        confirm offset >= 0 && offset <= source.length()
+            else throw InvalidArgument.because("source offset is outside the source");
+        self.source = source;
+        self.offset = offset;
+        self.source_name = source_name;
+        self.include_chain = include_chain;
+        let lines = source.slice(0, offset).split("\n");
+        known_line = lines.size();
+        known_column = lines[lines.size() - 1].length() + 1;
+    }
+
+    // Opens coordinates already computed by another parser.
+    SourcePosition(position is SyntaxPosition) {
+        source = "";
+        match position {
+            case SyntaxPosition.at(name, line, column, at, trace) {
+                source_name = name;
+                known_line = line;
+                known_column = column;
+                offset = at;
+                include_chain = trace;
+            }
+        };
+    }
+
+    // Typed coordinates, without retaining the source text.
+    position() is SyntaxPosition {
+        SyntaxPosition.at(
+            source_name,
+            known_line,
+            known_column,
+            offset,
+            include_chain
+        );
+    }
+
+    // One-based line/column, zero-based offset, source name and include trace.
+    cap Location {
+        // The original source's diagnostic name.
+        source is string {
+            source_name;
+        }
+
+        // Offset in Unicode scalars.
+        offset is int {
+            offset;
+        }
+
+        // One-based line number.
+        line is int {
+            known_line;
+        }
+
+        // One-based Unicode scalar column.
+        column is int {
+            known_column;
+        }
+
+        // Include names from the root to this source.
+        includes is @string {
+            include_chain;
+        }
+    }
+}
+
+// A malformed shared filter chain or quoted literal at its original offset.
+// The caller supplies the source and include path when wrapping this error.
+enum FilterSyntaxFailure is Error = (
+    // Invalid syntax at the original scalar location.
+    at(offset is int, reason is string)
+);
+
+// An identifier in the common EPL syntax (ASCII, as in Okkama).
+object TemplateIdentifier {
+    has text is string;
+
+    // Keeps the spelling to check.
+    TemplateIdentifier(text is string) {
+        self.text = text;
+    }
+
+    // True for a nonempty identifier; keywords are accepted as template keys.
+    valid() is bool {
+        if text == "" {
+            return false;
+        }
+        let first = Atomic(true);
+        for text.characters() -> character {
+            let code = character.code();
+            if !((code >= 65 && code <= 90)
+                || (code >= 97 && code <= 122)
+                || code == 95
+                || (!first.value() && code >= 48 && code <= 57)) {
+                return false;
+            }
+            first.replace(false);
+        }
+        true;
+    }
+}
+
+// A double-quoted Okkama string literal, shared by includes and filter args.
+object QuotedTemplateString {
+    has cached_text is Atomic<@string>;
+    has source, source_name is string;
+    has offset is int;
+    has include_chain is @string;
+
+    // Reads from the opening quote; positions always refer to source.
+    QuotedTemplateString(
+        source is string,
+        offset is int,
+        source_name is string = "<template>",
+        include_chain is @string = []
+    ) {
+        confirm offset >= 0 && offset <= source.length()
+            else throw InvalidArgument.because("source offset is outside the source");
+        self.source = source;
+        self.offset = offset;
+        self.source_name = source_name;
+        self.include_chain = include_chain;
+        cached_text = Atomic(@string());
+    }
+
+    // Decoded string content, read and cached on the first question.
+    string() is string {
+        self.parsed()[0];
+    }
+
+    // Original source offset after the closing quote.
+    end() is int {
+        Number(self.parsed()[1]).int();
+    }
+
+    hidden failure(at is int, reason is string) is FilterSyntaxFailure {
+        FilterSyntaxFailure.at(
+            at,
+            reason
+        );
+    }
+
+    hidden parsed() is @string {
+        if cached_text.value().size() == 0 {
+            cached_text.replace(self.parse());
+        }
+        cached_text.value();
+    }
+
+    hidden parse() is @string {
+        confirm offset < source.length() && source.slice(offset, offset + 1) == "\""
+            else throw self.failure(offset, "expected a double-quoted string");
+        let empty is List<string> = EmptyList();
+        let output = Atomic(empty);
+        let literal_start = Atomic(offset + 1);
+        let i = Atomic(offset + 1);
+        loop {
+            last if i.value() >= source.length();
+            let character = source.slice(i.value(), i.value() + 1);
+            if character == "\"" {
+                let reversed is @string = output.value().prefix(
+                    source.slice(literal_start.value(), i.value())
+                ).map() -> piece {
+                    piece;
+                };
+                return [reversed.reversed().join(""), (i.value() + 1).string()];
+            }
+            if character != "\\" {
+                i.replace(i.value() + 1);
+                next;
+            }
+            output.replace(
+                output.value().prefix(source.slice(literal_start.value(), i.value()))
+            );
+            let escape = i.value();
+            i.replace(i.value() + 1);
+            confirm i.value() < source.length()
+                else throw self.failure(escape, "unfinished escape");
+            let escaped = source.slice(i.value(), i.value() + 1);
+            i.replace(i.value() + 1);
+            if escaped == "u" {
+                confirm i.value() < source.length() && source.slice(i.value(), i.value() + 1) == "{"
+                    else throw self.failure(escape, "expected Unicode scalar escape");
+                i.replace(i.value() + 1);
+                let begin = i.value();
+                loop {
+                    last if i.value() >= source.length()
+                        || source.slice(i.value(), i.value() + 1) == "}";
+                    confirm "0123456789abcdefABCDEF".contains(
+                        source.slice(i.value(), i.value() + 1)
+                    )
+                        else throw self.failure(i.value(), "invalid Unicode escape digit");
+                    i.replace(i.value() + 1);
+                }
+                confirm i.value() < source.length() && i.value() > begin && i.value() - begin <= 6
+                    else throw self.failure(escape, "invalid Unicode escape");
+                let code = Number(source.slice(begin, i.value())).int(16);
+                confirm code <= 1114111 && !(code >= 55296 && code <= 57343)
+                    else throw self.failure(escape, "invalid Unicode scalar");
+                output.replace(output.value().prefix(code.char().string()));
+                i.replace(i.value() + 1);
+            }
+            else {
+                match escaped {
+                    case "n" {
+                        output.replace(output.value().prefix("\n"));
+                    }
+                    case "r" {
+                        output.replace(output.value().prefix("\r"));
+                    }
+                    case "t" {
+                        output.replace(output.value().prefix("\t"));
+                    }
+                    case "\\" {
+                        output.replace(output.value().prefix("\\"));
+                    }
+                    case "\"" {
+                        output.replace(output.value().prefix("\""));
+                    }
+                    else {
+                        throw self.failure(escape, "unknown string escape");
+                    }
+                };
+            }
+            literal_start.replace(i.value());
+        }
+        throw self.failure(offset, "unclosed string literal");
+    }
+}
+
+// One parsed filter invocation. Arguments are decoded strings or integer spellings.
+object FilterInvocation {
+    has name is string;
+    has arguments is @string;
+    has location is SourcePosition;
+    has argument_offsets is @int;
+    has end is int;
+
+    // A parsed invocation with its original filter-name position.
+    FilterInvocation(
+        name is string,
+        arguments is @string,
+        position is SourcePosition,
+        argument_offsets is @int = [],
+        end is int = -1
+    ) {
+        self.name = name;
+        self.arguments = arguments;
+        location = position;
+        self.argument_offsets = argument_offsets;
+        self.end = end;
+    }
+
+    // The statically parsed call, independent of any filter registry.
+    cap Call {
+        // Registered name.
+        name is string {
+            name;
+        }
+
+        // Strings and decimal integer spellings, in order.
+        arguments is @string {
+            arguments;
+        }
+
+        // Original argument starts (opening quote or integer sign/digit).
+        argument_offsets is @int {
+            argument_offsets;
+        }
+
+        // Source offset after the invocation, before trailing whitespace.
+        end is int {
+            end;
+        }
+    }
+
+    // The filter name's source position.
+    position() is SyntaxPosition {
+        location.position();
+    }
+}
+
+// Shared source-aware `expression | f("arg", 3) | g` parser. The expression
+// remains source text for template2; runtime templates separately require a key.
+// Top-level single pipes divide filters; nested code and lexical literals do not.
+object FilterChain {
+    has cached_parts is Atomic<@string>;
+    has cached_calls is Atomic<Maybe<@FilterInvocation>>;
+    has source, source_name is string;
+    has offset, end is int;
+    has include_chain is @string;
+
+    // Parses a source span lazily; end=-1 means the end of source.
+    FilterChain(
+        source is string,
+        offset is int = 0,
+        end is int = -1,
+        source_name is string = "<template>",
+        include_chain is @string = []
+    ) {
+        confirm offset >= 0 && offset <= source.length()
+            else throw InvalidArgument.because("source offset is outside the source");
+        confirm end == -1 || (end >= offset && end <= source.length())
+            else throw InvalidArgument.because("filter span end is outside the source");
+        self.source = source;
+        self.offset = offset;
+        self.end = end;
+        self.source_name = source_name;
+        self.include_chain = include_chain;
+        cached_parts = Atomic(@string());
+        cached_calls = Atomic(Maybe<@FilterInvocation>.none);
+    }
+
+    // The original expression without surrounding whitespace.
+    expression() is string {
+        self.parts()[0];
+    }
+
+    // The expression's first original scalar offset.
+    expression_offset() is int {
+        Number(self.parts()[1]).int();
+    }
+
+    // Filter calls in application order; does not bind or validate a registry.
+    filters() is @FilterInvocation {
+        if cached_calls.value() == Maybe<@FilterInvocation>.none {
+            cached_calls.replace(Maybe<@FilterInvocation>.some(self.calls()));
+        }
+        cached_calls.value() else [];
+    }
+
+    hidden position(at is int) is SourcePosition {
+        SourcePosition(
+            source: source,
+            offset: at,
+            source_name: source_name,
+            include_chain: include_chain
+        );
+    }
+
+    hidden failure(at is int, reason is string) is FilterSyntaxFailure {
+        FilterSyntaxFailure.at(at, reason);
+    }
+
+    hidden stop() is int {
+        if end < 0: source.length() else: end;
+    }
+
+    hidden parts() is @string {
+        if cached_parts.value().size() == 0 {
+            cached_parts.replace(self.expression_parts());
+        }
+        cached_parts.value();
+    }
+
+    hidden expression_parts() is @string {
+        let start = Atomic(offset);
+        loop {
+            last if start.value() >= self.stop()
+                || source.slice(start.value(), start.value() + 1).trim() != "";
+            start.replace(start.value() + 1);
+        }
+        let i = Atomic(start.value());
+        let depth = Atomic(0);
+        let scanner = FilterCode(text: source.slice(0, self.stop()));
+        loop {
+            last if i.value() >= self.stop();
+            let character = source.slice(i.value(), i.value() + 1);
+            let skipped = scanner.skip(i.value());
+            if skipped > i.value() {
+                i.replace(skipped);
+                next;
+            }
+            if ["(", "[", "{"].contains(character) {
+                depth.replace(depth.value() + 1);
+            }
+            if [")", "]", "}"].contains(character) {
+                depth.replace(depth.value() - 1);
+            }
+            if character == "|" && depth.value() == 0 {
+                if i.value() + 1 < self.stop()
+                    && source.slice(i.value() + 1, i.value() + 2) == "|" {
+                    i.replace(i.value() + 2);
+                    next;
+                }
+                last;
+            }
+            i.replace(i.value() + 1);
+        }
+        let text = source.slice(start.value(), i.value()).trim_end();
+        confirm text != "" else throw self.failure(start.value(), "expected a value");
+        [text, start.value().string(), i.value().string()];
+    }
+
+    hidden calls() is @FilterInvocation {
+        let i = Atomic(Number(self.parts()[2]).int());
+        let result is Atomic<@FilterInvocation> = Atomic([]);
+        loop {
+            last if i.value() >= self.stop();
+            confirm source.slice(i.value(), i.value() + 1) == "|"
+                else throw self.failure(i.value(), "expected a filter separator");
+            i.replace(i.value() + 1);
+            loop {
+                last if i.value() >= self.stop()
+                    || source.slice(i.value(), i.value() + 1).trim() != "";
+                i.replace(i.value() + 1);
+            }
+            let start = i.value();
+            loop {
+                last if i.value() >= self.stop()
+                    || !TemplateIdentifier("a" + source.slice(i.value(), i.value() + 1)).valid();
+                i.replace(i.value() + 1);
+            }
+            let name = source.slice(start, i.value());
+            let name_end = i.value();
+            confirm TemplateIdentifier(name).valid()
+                else throw self.failure(start, "expected a filter identifier");
+            loop {
+                last if i.value() >= self.stop()
+                    || source.slice(i.value(), i.value() + 1).trim() != "";
+                i.replace(i.value() + 1);
+            }
+            let arguments = Atomic(@string());
+            let argument_offsets = Atomic(@int());
+            let has_arguments = i.value() < self.stop()
+                && source.slice(i.value(), i.value() + 1) == "(";
+            if has_arguments {
+                i.replace(i.value() + 1);
+                loop {
+                    last if i.value() >= self.stop()
+                        || source.slice(i.value(), i.value() + 1).trim() != "";
+                    i.replace(i.value() + 1);
+                }
+                if i.value() < self.stop() && source.slice(i.value(), i.value() + 1) == ")" {
+                    i.replace(i.value() + 1);
+                }
+                else {
+                    loop {
+                        let at = i.value();
+                        argument_offsets.replace(
+                            argument_offsets.value() + [at]
+                        );
+                        confirm at < self.stop()
+                            else throw self.failure(at, "expected a filter argument");
+                        if source.slice(at, at + 1) == "\"" {
+                            let literal = QuotedTemplateString(
+                                source: source,
+                                offset: at,
+                                source_name: source_name,
+                                include_chain: include_chain
+                            );
+                            arguments.replace(arguments.value() + [literal.string()]);
+                            i.replace(literal.end());
+                            confirm i.value() <= self.stop()
+                                else throw self.failure(at, "string exceeds filter span");
+                        }
+                        else {
+                            if source.slice(i.value(), i.value() + 1) == "-" {
+                                i.replace(i.value() + 1);
+                            }
+                            let digits = i.value();
+                            loop {
+                                last if i.value() >= self.stop()
+                                    || !"0123456789".contains(
+                                        source.slice(i.value(), i.value() + 1)
+                                    );
+                                i.replace(i.value() + 1);
+                            }
+                            confirm i.value() > digits
+                                else throw self.failure(at, "expected a string or decimal integer");
+                            arguments.replace(
+                                arguments.value() + [source.slice(at, i.value())]
+                            );
+                        }
+                        loop {
+                            last if i.value() >= self.stop()
+                                || source.slice(i.value(), i.value() + 1).trim() != "";
+                            i.replace(i.value() + 1);
+                        }
+                        confirm i.value() < self.stop()
+                            else throw self.failure(i.value(), "unclosed filter arguments");
+                        let separator = source.slice(i.value(), i.value() + 1);
+                        i.replace(i.value() + 1);
+                        last if separator == ")";
+                        confirm separator == ","
+                            else throw self.failure(
+                                i.value() - 1,
+                                "expected comma or closing parenthesis"
+                            );
+                        loop {
+                            last if i.value() >= self.stop()
+                                || source.slice(i.value(), i.value() + 1).trim() != "";
+                            i.replace(i.value() + 1);
+                        }
+                    }
+                }
+            }
+            result.replace(
+                result.value() + [
+                    FilterInvocation(
+                        name: name,
+                        arguments: arguments.value(),
+                        position: self.position(start),
+                        argument_offsets: argument_offsets.value(),
+                        end: if has_arguments: i.value() else: name_end
+                    )
+                ]
+            );
+            loop {
+                last if i.value() >= self.stop()
+                    || source.slice(i.value(), i.value() + 1).trim() != "";
+                i.replace(i.value() + 1);
+            }
+        }
+        result.value();
+    }
+}
+
+test "shared chain preserves Okkama lexical islands and nesting" {
+    for [
+        "(flags | mask)",
+        "a || b",
+        "call([1 | 2], { x | y })",
+        "\"a|b\"",
+        "'|'",
+        "```a|b```",
+        "qr/a|b/",
+        "qr{a|b}",
+        "x =~ m/a|b/",
+        "x =~ s{a|b}{c|d}",
+        "x /* | hidden /* | nested */ */",
+        "x // | hidden\n"
+    ] -> expression {
+        let chain = FilterChain(source: expression + " | html");
+        test.is(chain.expression(), expression.trim_end());
+        test.is(chain.filters().size(), 1);
+        test.is(chain.filters()[0]::Call::name, "html");
+    }
+}
+
+test "quoted strings and chain errors carry exact Unicode coordinates" {
+    let literal = QuotedTemplateString(
+        source: "\"\\n\\r\\t\\\\\\\"\\u{0}\\u{10ffff}\"tail",
+        offset: 0
+    );
+    test.is(literal.string(), "\n\r\t\\\"\u{0}\u{10ffff}");
+    test.is(literal.end(), 27);
+    for [
+        "x | f(\"\\u{}\")",
+        "x | f(\"\\u{d800}\")",
+        "x | f(\"\\u{110000}\")",
+        "x | f(\"\\'\")",
+        "x | f(1,)",
+        "x | f(+1)",
+        "x | f(\"x\") junk",
+        "x || y | 2bad"
+    ] -> source {
+        test.throws(FilterSyntaxFailure) {
+            FilterChain(source: source).filters();
+        };
+    }
+    let found = try {
+        FilterChain(source: "😀\n x | f(\"\\q\")", offset: 3).filters();
+        "ok";
+    }
+    catch FilterSyntaxFailure.at(offset, _reason) {
+        let at = SourcePosition(source: "😀\n x | f(\"\\q\")", offset: offset);
+        at::Location::line.string() + ":" + at::Location::column.string() + ":" +
+            at::Location::offset.string();
+    };
+    test.is(found, "2:9:10");
+    test.ok(TemplateIdentifier("include").valid());
+    test.ok(!TemplateIdentifier("é").valid());
+}
+
+// Okkama lexical islands used only to find a top-level standalone pipe. The
+// compiler remains responsible for expression syntax and type checking.
+hidden object FilterCode {
+    has text is string;
+
+    FilterCode(:text);
+
+    at(i is int, token is string) is bool {
+        i + token.length() <= text.length() && text.slice(i, i + token.length()) == token;
+    }
+
+    skip(start is int) is int {
+        let raw = self.at(start, "```");
+        let block = self.at(start, "/*");
+        let line = self.at(start, "//");
+        let quote = text.slice(start, start + 1);
+        if !raw && !block && !line && quote != "\"" && quote != "'" {
+            return FilterRegex(text: text).end(start);
+        }
+        let i = Atomic(start + if raw: 3 else: if block || line: 2 else: 1);
+        let depth = Atomic(1);
+        loop {
+            last if i.value() >= text.length();
+            if raw && self.at(i.value(), "```") {
+                return i.value() + 3;
+            }
+            if block && self.at(i.value(), "/*") {
+                depth.replace(depth.value() + 1);
+                i.replace(i.value() + 2);
+                next;
+            }
+            if block && self.at(i.value(), "*/") {
+                depth.replace(depth.value() - 1);
+                if depth.value() == 0 {
+                    return i.value() + 2;
+                }
+                i.replace(i.value() + 2);
+                next;
+            }
+            if line && self.at(i.value(), "\n") {
+                return i.value();
+            }
+            if !raw && !block && !line {
+                if self.at(i.value(), "\\") {
+                    i.replace(i.value() + 2);
+                    next;
+                }
+                if self.at(i.value(), quote) {
+                    return i.value() + 1;
+                }
+            }
+            i.replace(i.value() + 1);
+        }
+        text.length();
+    }
+}
+
+hidden object FilterRegex {
+    has text is string;
+
+    FilterRegex(:text);
+
+    end(start is int) is int {
+        let tail = text.slice(start, if start + 3 < text.length() {
+            start + 3;
+        }
+        else {
+            text.length();
+        });
+        let command = if tail.starts_with("qr/") || tail.starts_with("qr{") {
+            "qr";
+        }
+        else {
+            if tail.starts_with("m/") || tail.starts_with("m{") {
+                "m";
+            }
+            else {
+                if tail.starts_with("s/") || tail.starts_with("s{") {
+                    "s";
+                }
+                else {
+                    return start;
+                }
+            }
+        };
+        if start > 0
+            && "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_".contains(
+                text.slice(start - 1, start)
+            ) {
+            return start;
+        }
+        if command != "qr" {
+            let prefix = text.slice(0, start).trim_end();
+            if !prefix.ends_with("=~") && !prefix.ends_with("!~") && !prefix.ends_with("case") {
+                return start;
+            }
+        }
+        let open = text.slice(start + command.length(), start + command.length() + 1);
+        let close = if open == "{" {
+            "}";
+        }
+        else {
+            "/";
+        };
+        let cursor = Atomic(start + command.length() + 1);
+        for (0..if command == "s" {
+            2;
+        }
+        else {
+            1;
+        }) -> part {
+            let depth = Atomic(1);
+            let escaped = Atomic(false);
+            let character_class = Atomic(false);
+            loop {
+                last if cursor.value() >= text.length() || depth.value() == 0;
+                let c = text.slice(cursor.value(), cursor.value() + 1);
+                cursor.replace(cursor.value() + 1);
+                if escaped.value() {
+                    escaped.replace(false);
+                    next;
+                }
+                if c == "\\" {
+                    escaped.replace(true);
+                    next;
+                }
+                if part == 0 && c == "[" {
+                    character_class.replace(true);
+                }
+                if part == 0 && c == "]" {
+                    character_class.replace(false);
+                    next;
+                }
+                if character_class.value() {
+                    next;
+                }
+                if open == "{" && c == "{" {
+                    depth.replace(depth.value() + 1);
+                }
+                if c == close {
+                    depth.replace(depth.value() - 1);
+                }
+            }
+            if part == 0
+                && command == "s"
+                && open == "{"
+                && cursor.value() < text.length()
+                && text.slice(cursor.value(), cursor.value() + 1) == "{" {
+                cursor.replace(cursor.value() + 1);
+            }
+        }
+        cursor.value();
+    }
+}
+
+test "source positions preserve arbitrary include names and span bounds" {
+    let original = SourcePosition(
+        source: "😀\nx",
+        offset: 2,
+        source_name: "part",
+        include_chain: ["a -> b", "quote\"\n"]
+    );
+    let restored = SourcePosition(original.position());
+    test.is(restored::Location::source, "part");
+    test.is(restored::Location::includes, ["a -> b", "quote\"\n"]);
+    test.is(restored::Location::line, 2);
+    test.is(restored::Location::column, 1);
+    test.throws(InvalidArgument) {
+        FilterChain(source: "x", offset: -1);
+    };
+    test.throws(InvalidArgument) {
+        FilterChain(source: "x", offset: 2);
+    };
+    test.throws(InvalidArgument) {
+        FilterChain(source: "x", end: 2);
+    };
+}

@@ -24,7 +24,7 @@ The runner compiles three programs before sampling:
 
 - `Template2().render(=> "page0000", title: ..., body: ...).write(buffer)`;
 - direct `page0000.Rendering(title: ..., body: ...).write(buffer)`;
-- Mustache `template/html.HtmlTemplate(...).string(data)`.
+- runtime EPL `template.HtmlTemplate(source: ...).string(values)`.
 
 All produce the same complete string. Inputs alternate between two prebuilt
 fixtures, including `<` and `&`. Each process verifies both byte-exact outputs
@@ -32,7 +32,7 @@ before warming/timing. The independent Python checksum checks every warmup and
 measured batch; N=17/31 probes precede timed series. Input parsing, fixture setup,
 source generation, compilation, startup, verification and printing are outside
 the internal micro-v2 timer. Loop/checksum work, rendering, allocation, GC and any
-remaining tier transitions are inside. Input JSON and the Mustache template are
+remaining tier transitions are inside. Input string maps and the runtime EPL template are
 constructed once outside timing; this measures repeated rendering, not parsing
 or per-request data conversion.
 
@@ -41,9 +41,8 @@ report preserves order, raw samples, N, warmup, tool versions, binary/std/source
 hashes, Docker image/host, declared revision and build flags, median, range, MAD
 and full-range spread. Batches under 10 ms or spread above 10% are INCONCLUSIVE.
 Repeat with W/2W/4W and N/2N/4N before interpreting short/noisy campaigns. The
-keyed/direct difference should be assessed against their spread; a historical
-2.5x Mustache ratio is a target to reproduce, not an expected result or automatic
-pass. No old-generator baseline is included because the removed dynamic API
+keyed/direct difference should be assessed against their spread. The runtime EPL
+comparison has no preset performance threshold. No old-generator baseline is included because the removed dynamic API
 cannot compile these keyed call sites; measure an explicitly compatible old
 workload separately. Do not commit result files or generated projects.
 
