@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A full-stack web framework is a separate package, never std (owner 2026-12-23)
+
+A framework of Laravel's class (models, validation, auth, queues, scheduler, CLI generator) lives in its own
+package repository. std keeps the foundation (`web/*`, `http/*`, `db/*`, `template2`, `representation`) and gains
+only missing primitives, each by ticket. The model to follow (Elegant Objects/DDD lineage versus Laravel) is
+still open; the 2026-12-23 survey is in the session report, not here.
+
 ## A keyed variant's key lives in its internal name (#1643, 2026-12-20, Claude)
 
 Stack traces and lowering diagnostics show only function symbols, also from a built `.spb` without its map.
