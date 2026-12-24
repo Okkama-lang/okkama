@@ -89,6 +89,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Busy tasks no longer keep sockets, child processes and timers waiting. Sparrow looked at them only when no task was
   ready to run, so tasks that kept each other ready delayed a timeout or a connection for as long as they went on. It
   now looks about every millisecond, between two tasks' turns; one long computation still delays them (#1667).
+- `Instant.string()` takes about a fourteenth of the time it took: it went through `LocalDateTime` arithmetic in big
+  rationals, and now asks the runtime for the text, as `Rfc3339` has done since #1180. The text and the errors are the
+  same (#1668).
 
 ## [0.12.2] — 2026-12-23
 
