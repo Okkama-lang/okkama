@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1667 — ready tasks no longer starve sockets and timers (2026-12-24)
+
+`sparrow-core/src/io.rs` `Looks` and `Runtime::look`, called by `tasks.rs` `schedule_until` (decisions.md). Statistics:
+`scheduler look while busy`. Tests: `okkama-cli/tests/scheduler_turns.rs` (a timer and a child process while two tasks
+keep each other ready), `io::woken_tests`.
+
 ## #1665, #1666 — a pool owns its connections; no spin with one CPU (2026-12-24)
 
 `std/db/pool.ok`: a `DbKeeper` task per connection replaces `DbRetirement` and the `Atomic` lists that owned nothing

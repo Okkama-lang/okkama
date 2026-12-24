@@ -1142,6 +1142,7 @@ impl Runtime {
     #[inline(always)]
     fn schedule_until<const CLEANUP: bool>(&mut self, ctx: *mut Ctx, root: Word, end: &End) {
         let mut skipped: Vec<Word> = Vec::new();
+        let mut looks = crate::io::Looks::new();
         while get(root, STATE) == RUNNING || get(root, STATE) == COLD {
             if (self.limits.interrupt.is_some() || self.limits.memory.is_some())
                 && let Some(what) = self.over_budget() {
@@ -1156,7 +1157,12 @@ impl Runtime {
                     return;
                 }
             }
+            // #1667: sockets and timers get their turn while frames are ready.
+            if looks.due() {
+                self.look(&mut looks);
+            }
             let Some(frame) = self.ready.pop_front() else {
+                looks.waited();
                 if CLEANUP && !skipped.is_empty() && self.requeue_skipped(&mut skipped, end) {
                     continue;
                 }

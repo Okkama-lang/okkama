@@ -4,6 +4,17 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A busy scheduler gives sockets and timers their turn (#1667, 2026-12-24)
+
+- `schedule_until` calls `Runtime::look` between frames: when the reactor has not been turned for `REACTOR_AT_LEAST`
+  (1 ms), turn it once without blocking and fire the due timers. Before, only `wait_external` did, when nothing was ready.
+- `io::Looks` decides how many frames pass between two looks at the clock: up to 64 while frames are short, one while
+  they are long. A frame is never interrupted, so the bound is 1 ms and a frame, or up to 64 frames once when they
+  turn long.
+- Frames woken by a look go to the back of `ready`: the order of ready frames is unchanged. The end of the program
+  keeps its rule (#1391, #1411): a given-up task's frame that a timer wakes is skipped as before.
+- All builds. Without the host there is only the timers' part; on wasm32 a look never skips time.
+
 ## A pool's connection belongs to a task of the pool (#1665, 2026-12-24)
 
 - Each connection of `DbPoolState` has a `DbKeeper`: a task in the pool's `DiscardingFutureGroup` that receives the
