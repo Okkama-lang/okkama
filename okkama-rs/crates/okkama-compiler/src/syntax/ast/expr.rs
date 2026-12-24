@@ -125,7 +125,7 @@ pub enum ExprKind {
         owner: Name,
         name: Name,
     },
-    /// Postfix operator reduction or adjacent comparison (#1571).
+    /// `[+] xs`, a reduction, or `[<] xs`, adjacent comparisons (#1571, #1661).
     Reduce { collection: Box<Expr>, op: BinaryOp, op_span: Span },
     /// `object[index]` with an optional `else fallback`.
     Index {

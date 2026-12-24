@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L05.collections.metaop-map-rejected.control",
   "title": "collections.metaop-map-rejected.control",
-  "purpose": "A map needs explicit keys() or values() selection; the offending expression is repaired to (@+ values.values()).",
+  "purpose": "A map needs explicit keys() or values() selection; the offending expression is repaired to ([+] values.values()).",
   "level": "L05",
   "contracts": [
     {
@@ -30,7 +30,7 @@
   },
   "provenance": {
     "origin": "Authored for prefix collection metaoperators (#1571, approved design)",
-    "expected_basis": "A map needs explicit keys() or values() selection; the offending expression is repaired to (@+ values.values())."
+    "expected_basis": "A map needs explicit keys() or values() selection; the offending expression is repaired to ([+] values.values())."
   },
   "status": "mandatory"
 }

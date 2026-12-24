@@ -8,6 +8,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Language
 
+- **Collection metaoperators are written in brackets: `[+] xs` replaces `@+ xs` (#1661).** `[+] [-] [*] [/] [%] [&]
+  [|] [^]` fold a flat array or an integer range into `Maybe<T>`; `[<] [<=] [>] [>=]` compare adjacent elements into
+  a `bool`: `[+] prices else 0`, `if [<=] versions { … }`. Only the spelling changes: meaning, precedence, the lazy
+  `else` and speed are those of 0.12. Breaking: `@+ xs` (0.12.1) and `xs[+]` (0.12.0) are errors; the message and its
+  quick fix give the new form. `[ + ] xs`, an unsupported operator (`[==] xs`) and a missing collection have messages
+  of their own. Arrays such as `[-1]`, indexing, selections, patterns and `@int` types are unaffected.
 - Flat keyed object actions: `text(=> "hello", name is string) is string { ... }`.
   A family has one key type (`string`, `int`, `char`, `bool` or payload-free enum)
   and one result type. Visible consts select the same canonical values as literals;
@@ -54,6 +60,7 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- VS Code extension 0.15.3 highlights `[+] xs` and the other bracketed metaoperators (#1661).
 - VS Code extension 0.15.2 highlights `% filter name = …` in `.tok` templates (#1647).
 - Stack traces and compiler diagnostics name a keyed action as declared, `Box.at(=> K)`: `okkama run`, `okkama exec` (with or without the map), `OKKAMA_TRACE=vm`, infinite recursion, endless specialization and an action called before its object is built (#1643).
 - New lint note `keyed-forwarding` (OI-060): every public variant of a keyed family, three or more, only hands its parameters unchanged to an ordinary public action of another public object, over at least three objects and three actions. It asks whether the keys name one behavior; adapted arguments, shared verbs, catalogues, queries and executors with their own steps stay quiet. A note never changes lint's exit status (#1635).

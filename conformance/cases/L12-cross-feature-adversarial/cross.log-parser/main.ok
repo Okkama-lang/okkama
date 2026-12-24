@@ -50,7 +50,7 @@ main() is int {
     out.writeln(sessions.opened(["in:ada"])[0]);
     let selected = active[0,#];
     out.writeln(selected.join("/"));
-    out.writeln(@+ active.map($.length()) else 0);
+    out.writeln([+] active.map($.length()) else 0);
     out.writeln(sessions.classify("xin:ada"));
     out.writeln(sessions.opened(["in:a", "out:a", "in:a"]).join(","));
     // Duplicate arrivals have no effect; a logout removes only its user.

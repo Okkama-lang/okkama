@@ -407,7 +407,7 @@ expression = binary [ "else" fallback ] ;                              (* fallba
 fallback   = "throw" expression | expression ;
 binary     = matched { binary_op matched } ;                           (* by the table below *)
 matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
-unary      = "@" collection_op unary          (* @ and operator are adjacent *)
+unary      = "[" collection_op "]" unary      (* one unit: nothing else inside *)
            | ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)

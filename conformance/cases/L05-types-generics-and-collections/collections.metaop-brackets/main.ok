@@ -1,0 +1,30 @@
+module app;
+
+import "io/stdout" take Stdout;
+
+main() is int {
+    let out = Stdout();
+    let numbers is @int = [1, 2, 3];
+    let matrix is @@int = [[1, 2], [3, 4]];
+    let value = 7;
+    out.writeln([-1, -2].size(), " ", [-1][0], " ", [-value][0], " ", [[-1], [1]].size());
+    let empty is @int = [];
+    let names is %string:int = [:];
+    out.writeln(empty.size(), " ", names.size(), " ", ["a": -1]["a"]);
+    out.writeln(numbers[-1] else 9, " ", numbers[value - 5], " ", numbers[#], " ", numbers[1..].size());
+    out.writeln([+] matrix[1] else 0, " ", [+] numbers[1..] else 0, " ", matrix[[+] [0, 1] else 0][0]);
+    let sums = [[+] matrix[0] else 0, [*] matrix[1] else 1, [-1][0]];
+    out.writeln([+] sums else 0);
+    out.writeln([-] [20, 5, 3] else 0, " ", [/] [100.rat(), 10.rat(), 2.rat()] else 0.rat());
+    out.writeln(![<] [2, 1] && [>] [2, 1], " ", "a+b" =~ m/[+]/);
+    let shape = match numbers {
+        case [-1, _...]: "minus one";
+        case [first, rest...]: "starts with " + first.string();
+        case []: "empty";
+    };
+    out.writeln(shape);
+    if value > 0 {
+        out.writeln("block");
+    }
+    [+] numbers else 0;
+}

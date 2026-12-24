@@ -1,0 +1,104 @@
+module t;
+import "tap" take Tap;
+import "async/atomic" take Atomic;
+
+object Trace {
+    has calls is Atomic<int>;
+    Trace(:calls);
+
+    values() is @int {
+        calls.replace(calls.value() + 1);
+        [1, 2, 3];
+    }
+
+    fallback() is int {
+        calls.replace(calls.value() + 100);
+        -1;
+    }
+}
+
+object Slashed {
+    Slashed();
+
+    // `[/]` begins neither a comment nor a regex, also beside both.
+    ratio(xs is @rat) is rat { [/] xs /* over */ else 0.rat(); }
+}
+
+main() is int {
+    let t = Tap(36);
+    let numbers is @int = [1, 2, 3];
+    let matrix is @@int = [[1, 2], [3, 4], [5, 6]];
+    let value = 7;
+
+    // Arrays that start with an operator stay arrays.
+    t = t.is([-1, -2].size(), 2, "negative literals");
+    t = t.is([-1][0], -1, "one negative literal");
+    t = t.is([-value][0], -7, "one unary expression");
+    t = t.is([~0][0], -1, "one complement");
+    t = t.ok(![!true][0], "one negated bool");
+    t = t.is([[-1], [1]].size(), 2, "nested arrays");
+    let nothing is @int = [];
+    t = t.is(nothing.size(), 0, "an empty array");
+    let empty_map is %string:int = [:];
+    t = t.is(empty_map.size(), 0, "an empty map");
+    t = t.is(["a": -1]["a"], -1, "a map literal");
+
+    // Indexing and selections stay what they are, on both sides of a metaoperator.
+    t = t.is(numbers[-1] else 9, 9, "a negative index and its fallback");
+    t = t.is(numbers[value - 6], 2, "a computed index");
+    t = t.is([+] matrix[1] else 0, 7, "[+] matrix[1] is [+] (matrix[1])");
+    t = t.is([+] (matrix[1]) else 0, 7, "the same, grouped");
+    t = t.is([+] matrix[#] else 0, 11, "the last row");
+    t = t.is([+] numbers[1..3] else 0, 5, "a slice");
+    t = t.is([+] numbers[1..] else 0, 5, "an open slice");
+    t = t.is(numbers[([+] [1, 1] else 0)], 3, "a reduction as an index");
+    t = t.is(matrix[[+] [0, 1] else 0][0], 3, "a reduction right inside the index brackets");
+
+    // Elements, arguments, map values and nesting.
+    let sums = [[+] matrix[0] else 0, [*] matrix[1] else 1, [-1][0]];
+    t = t.is([+] sums else 0, 14, "metaoperators inside an array literal");
+    t = t.is([+] matrix.map() -> row { [+] row else 0; } else 0, 21, "a reduction of reductions");
+    let ordered = ["up": [<] numbers, "down": [>] numbers];
+    t = t.ok(ordered["up"] && !ordered["down"], "comparisons as map values");
+
+    // Unary and binary neighbours.
+    t = t.is(-([+] numbers else 0), -6, "negation of a reduction");
+    t = t.is(~([|] [1, 2] else 0), -4, "complement of a reduction");
+    t = t.ok(![<] [2, 1] && [>] [2, 1], "negated and joined comparisons");
+    t = t.is(10 - ([-] [5, 2] else 0), 7, "a binary minus before [-]");
+    t = t.is([-] [20, 5, 3] else 0, 12, "left to right subtraction");
+    t = t.is([/] [100.rat(), 10.rat(), 2.rat()] else 0.rat(), 5.rat(), "left to right division");
+    t = t.is(Slashed().ratio([8.rat(), 2.rat()]), 4.rat(), "a slash beside a comment");
+    t = t.ok("a+b" =~ m/[+]/ && [<] numbers, "a regex class beside a metaoperator");
+
+    // A statement that ends in a block does not take the brackets after it for an index.
+    let last_value = match value {
+        case 7 {
+            if value > 0 {
+                t = t.ok(true, "a block statement before a metaoperator");
+            }
+            [+] numbers else 0;
+        }
+        case _: 0;
+    };
+    t = t.is(last_value, 6, "a metaoperator begins a statement after a block");
+
+    // The operand may start on the next line.
+    let long = [+]
+        // the numbers above one
+        numbers
+        .filter($ > 1)
+        .map($ * 10)
+        else 0;
+    t = t.is(long, 50, "an operand over several lines");
+
+    // One evaluation of the collection, a lazy fallback.
+    let calls = Atomic(0);
+    let trace = Trace(:calls);
+    t = t.is([*] trace.values() else trace.fallback(), 6, "the fallback is not used");
+    t = t.is(calls.value(), 1, "the collection is evaluated once");
+    let zero = [%] nothing else 5;
+    t = t.is(zero, 5, "an empty collection takes the fallback");
+    t = t.is([+] (1..=1000) else 0, 500500, "a range is folded without an array");
+    t.done();
+}

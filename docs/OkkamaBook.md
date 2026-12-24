@@ -1492,28 +1492,40 @@ only the chosen branch runs.
 `match` may also be used in expression position with the same syntax as the
 match statement (Chapter 12).
 
-### 11.7 Prefix metaoperator reductions and collection comparisons
+### 11.7 Bracketed metaoperators: reductions and collection comparisons
 
-A prefix metaoperator processes a flat array or integer range:
+A binary operator in square brackets before a flat array or an integer range
+applies to its elements, as the plain operator applies to operands written out:
+
+```typescript
+a + b + c + d        [+] [a, b, c, d] else 0
+a * b * c * d        [*] [a, b, c, d] else 1
+a < b < c < d        [<] [a, b, c, d]
+a <= b <= c <= d     [<=] [a, b, c, d]
+```
+
+The first two are reductions and return `Maybe<T>`; the last two are chained
+comparisons and return `bool`. The notation is Raku's; its further reduction
+rules are not part of Okkama.
 
 <!-- check: body -->
 ```typescript okkama
 let values = [1, 2, 3];
-let total = @+ values else 0;
-let product = @* (1..6) else 1;
-let difference = @- [10, 3, 2] else 0;
-let text = @+ ["Hello", ", ", "world!"] else "";
+let total = [+] values else 0;
+let product = [*] (1..6) else 1;
+let difference = [-] [10, 3, 2] else 0;
+let text = [+] ["Hello", ", ", "world!"] else "";
 let empty is @int = [];
-let missing is Maybe<int> = @+ empty;
-let singleton is Maybe<int> = @+ [42];
-let ordered is bool = @< values;
-let repeated = @<= [1, 2, 2];
-let vacuous = @>= empty;
+let missing is Maybe<int> = [+] empty;
+let singleton is Maybe<int> = [+] [42];
+let ordered is bool = [<] values;
+let repeated = [<=] [1, 2, 2];
+let vacuous = [>=] empty;
 let prices = ["apple": 100, "banana": 200];
-let selected = @+ prices.values() else 0;
+let selected = [+] prices.values() else 0;
 ```
 
-`@+`, `@-`, `@*`, `@/`, `@%`, `@&`, `@|` and `@^` fold left,
+`[+]`, `[-]`, `[*]`, `[/]`, `[%]`, `[&]`, `[|]` and `[^]` fold left,
 starting with the first element. `difference` is `(10 - 3) - 2`, or 5;
 `product` is 120. A reduction returns `Maybe<T>`: none for empty input,
 some(element) for a singleton without calling the operator, some(result)
@@ -1523,23 +1535,23 @@ errors propagate and never select the fallback.
 
 Each ordinary operation must satisfy `T op T → T`, without promotion,
 including object operator roles such as `Adding<T, T>`. Thus `@string` may
-use `@+`, but `@int` may not use `@/`, because integer division gives `rat`:
+use `[+]`, but `@int` may not use `[/]`, because integer division gives `rat`:
 
 <!-- check: error "Cannot reduce @int with `/`" wrap=body -->
 ```typescript okkama
 let values = [10, 2, 5];
-let result = @/ values;
+let result = [/] values;
 ```
 
 The element type must be statically known and different from `any`; checks
 apply even to empty and singleton inputs. Maps and nested collections are
 rejected: select `.keys()` or `.values()`, or process individual flat rows
-with `matrix.map() -> row { @+ row else 0; }`. A string itself and arbitrary
+with `matrix.map() -> row { [+] row else 0; }`. A string itself and arbitrary
 iteration sources are not supported.
 
-`@<`, `@<=`, `@>` and `@>=` return strict `bool` by comparing adjacent
+`[<]`, `[<=]`, `[>]` and `[>=]` return strict `bool` by comparing adjacent
 pairs, as in `a < b < c`. Empty and singleton inputs give true for all four.
-`@< [1, 2, 2]` is false, `@<= [1, 2, 2]` true. Ordinary ordering rules,
+`[<] [1, 2, 2]` is false, `[<=] [1, 2, 2]` true. Ordinary ordering rules,
 including `Comparing<T>`, apply, and the first failed pair ends traversal.
 
 The source is evaluated once. Traversal keeps iteration order, makes one
@@ -1548,9 +1560,11 @@ collection, including for ranges. A non-empty reduction calls the operator
 exactly `n - 1` times, a comparison at most `n - 1`; no reassociation or
 reordering may change observable behavior.
 
-The notation has unary prefix precedence: `@+ order.prices() else 0` and
-`!@< timestamps` compose normally. `xs[0]`, `xs[i + 1]` and `xs[-1]` remain
-indexing, with their own index fallback. Equality, logical operators and
+The notation has unary prefix precedence: `[+] order.prices() else 0` and
+`![<] timestamps` compose normally, and `[+] matrix[0]` is `[+] (matrix[0])`.
+The brackets and the operator are one unit, so `[ + ] xs` is an error. `[-1]`
+and `[-x]` remain arrays; `xs[0]`, `xs[i + 1]` and `xs[-1]` remain indexing,
+with their own index fallback. Equality, logical operators and
 shifts are not collection metaoperators. A seed still
 uses `values.reduce(100) -> sum, value { sum + value; }` (Chapter 13);
 `values.reduce(0, +)` and seeds inside the metaoperator are not forms

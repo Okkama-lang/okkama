@@ -22,7 +22,7 @@
 //! | term           | `+` `-`                         |
 //! | factor         | `*` `/` `%`                     |
 //! | regex          | `=~` `!~` (#1546)               |
-//! | unary          | `!` `-` `~` `await` `spawn` `panic` |
+//! | unary          | `[+]` … `[>=]` `!` `-` `~` `await` `spawn` `panic` |
 //! | postfix        | functional `->`, call, `.name`, `::name`, `[i] else f`, `...` |
 
 use super::{PResult, Parser};
@@ -480,8 +480,11 @@ impl Parser<'_> {
         if self.case_patterns && matches!(self.peek_kind(), TokenKind::DotDot | TokenKind::DotDotEqual) {
             return self.open_below();
         }
-        if self.check(TokenKind::At) && binary_operator(self.nth(1).kind).is_some() {
+        if self.metaoperator_follows() {
             return self.metaoperator();
+        }
+        if self.check(TokenKind::At) && is_metaoperator_token(self.nth(1).kind) {
+            return self.obsolete_prefix_metaoperator();
         }
         let op = match self.peek_kind() {
             TokenKind::Bang => Some(UnaryOp::Not),
@@ -545,48 +548,158 @@ impl Parser<'_> {
         self.postfix()
     }
 
+    /// `[op]` before a collection (#1661), where a prefix expression may begin. An operator alone between brackets
+    /// is never an array literal, so three tokens decide; `[< =]` is four, seen only to be refused.
+    fn metaoperator_follows(&self) -> bool {
+        self.check(TokenKind::LeftBracket)
+            && (is_metaoperator_token(self.nth(1).kind) && self.nth(2).kind == TokenKind::RightBracket
+                || self.split_comparison(1))
+    }
+
+    /// `< =` or `> =` at token `offset`, closed by `]`: a comparison metaoperator written apart.
+    fn split_comparison(&self, offset: usize) -> bool {
+        matches!(self.nth(offset).kind, TokenKind::Less | TokenKind::Greater)
+            && self.nth(offset + 1).kind == TokenKind::Equal
+            && self.nth(offset + 2).kind == TokenKind::RightBracket
+    }
+
     // Keep the collection operand and diagnostic construction off the recursive unary frame.
     #[cfg_attr(debug_assertions, inline(never))]
     fn metaoperator(&mut self) -> PResult<Expr> {
-        let start = self.advance().span;
-        let token = self.advance().clone();
-        if start.end != token.span.start {
-            return Err(self.error_at_span(start.to(token.span),
-                "The @ and collection operator must be adjacent: write `@+ numbers`, not `@ + numbers`."));
+        let open = self.advance().span;
+        let (token, close) = (self.advance(), self.advance());
+        if close.kind != TokenKind::RightBracket {
+            let written = open.to(self.advance().span);
+            return Err(self.loose_metaoperator(written, &format!("{}=", self.text_of(token.span))));
         }
-        let Some((_, Operator::Binary(op))) = binary_operator(token.kind) else {
-            return Err(self.error_at_span(token.span,
-                &format!("Unsupported collection metaoperator `@{}`.", self.text_of(token.span))));
+        let written = open.to(close.span);
+        let Some(op) = collection_operator(token.kind) else {
+            let message = format!("Unsupported collection metaoperator `[{}]`.", self.text_of(token.span));
+            return Err(self.error_at_span(written, &message));
         };
-        if !matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply
-            | BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::BitAnd
-            | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Less
-            | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual)
-        {
-            return Err(self.error_at_span(token.span,
-                &format!("Unsupported collection metaoperator `@{}`.", op.symbol())));
+        if open.end != token.span.start || token.span.end != close.span.start {
+            return Err(self.loose_metaoperator(written, op.symbol()));
         }
-        // At this unary level `else` belongs to the reduction. Nested expressions
-        // clear this flag, so an explicitly grouped index fallback still works.
-        let enclosing = std::mem::replace(&mut self.confirm_condition, true);
-        let collection = self.operand();
-        self.confirm_condition = enclosing;
-        let collection = collection?;
+        if self.operand_is_missing() {
+            let message = format!("Expected a collection expression after `[{}]`.", op.symbol());
+            return Err(self.error_at_span(written, &message));
+        }
+        let collection = self.metaoperator_operand()?;
         Ok(Expr {
-            span: start.to(collection.span),
+            span: open.to(collection.span),
             kind: ExprKind::Reduce { collection: Box::new(collection), op, op_span: token.span },
         })
     }
 
+    /// The collection after a metaoperator. At this unary level `else` belongs to the reduction. Nested
+    /// expressions clear the flag, so an explicitly grouped index fallback still works.
+    fn metaoperator_operand(&mut self) -> PResult<Expr> {
+        let enclosing = std::mem::replace(&mut self.confirm_condition, true);
+        let collection = self.operand();
+        self.confirm_condition = enclosing;
+        collection
+    }
+
+    /// Does the expression end here, right after a metaoperator?
+    fn operand_is_missing(&self) -> bool {
+        matches!(
+            self.peek_kind(),
+            TokenKind::Semicolon | TokenKind::Comma | TokenKind::Colon | TokenKind::RightParen | TokenKind::RightBracket
+                | TokenKind::LeftBrace | TokenKind::RightBrace | TokenKind::Else | TokenKind::Eof
+        )
+    }
+
+    /// `[ + ]` or `[< =]`: the brackets and the operator are one unit.
+    fn loose_metaoperator(&self, written: Span, op: &str) -> Diagnostic {
+        let message = format!("A collection metaoperator is one unit, with nothing inside the brackets but the operator. Write `[{op}]`.");
+        let fix = self.without_comment(written).then(|| Fix { span: written, text: format!("[{op}]") });
+        self.error_at_span(written, &message).fixed_by(fix)
+    }
+
+    /// Would replacing the tokens of `span` lose no comment? Tokens carry none, so compare what they cover.
+    fn without_comment(&self, span: Span) -> bool {
+        let text = self.text_of(span);
+        !text.contains("//") && !text.contains("/*")
+    }
+
+    /// `@+ xs`, the syntax of #1619: refused, with the bracket form as the fix. Only the operator is replaced, so
+    /// the operand keeps its grouping and comments.
     #[cfg_attr(debug_assertions, inline(never))]
-    fn postfix_metaoperator_error(&self, collection: &Expr, op: BinaryOp, close: Span) -> Diagnostic {
+    fn obsolete_prefix_metaoperator(&mut self) -> PResult<Expr> {
+        let at = self.advance().span;
+        let token = self.advance();
+        let written = at.to(token.span);
+        let Some(op) = collection_operator(token.kind) else {
+            let message = format!("Unsupported collection metaoperator `@{}`.", self.text_of(token.span));
+            return Err(self.error_at_span(written, &message));
+        };
+        let op = op.symbol();
+        let operand = if self.operand_is_missing() {
+            String::new()
+        } else {
+            let collection = self.metaoperator_operand()?;
+            format!(" {}", self.operand_shown(collection.span))
+        };
+        let message = format!(
+            "Collection metaoperators use bracketed prefix notation. Write `[{op}]{operand}` instead of `@{op}{operand}`."
+        );
+        let spaced = self.text[written.end as usize..].starts_with(char::is_whitespace);
+        let text = format!("[{op}]{}", if spaced { "" } else { " " });
+        let fix = self.without_comment(written).then_some(Fix { span: written, text });
+        Err(self.error_at_span(written, &message).fixed_by(fix))
+    }
+
+    /// `xs[+]`, the syntax of #1571, after its `[`: refused, with the prefix form as the fix.
+    #[cfg_attr(debug_assertions, inline(never))]
+    fn obsolete_postfix_metaoperator(&mut self, collection: &Expr) -> Diagnostic {
+        let open = self.previous().span;
+        let (token, close) = (self.advance(), self.advance().span);
+        let written = open.to(close);
+        let Some(op) = collection_operator(token.kind) else {
+            let message = format!(
+                "Unsupported collection metaoperator `[{}]`. Collection metaoperators stand before the collection: `[+] numbers`.",
+                self.text_of(token.span)
+            );
+            return self.error_at_span(written, &message);
+        };
+        let op = op.symbol();
+        // `a [+] b`: the operator has an operand of its own, so what is missing is before it.
+        if self.operand_follows() {
+            let message = format!(
+                "A collection metaoperator begins an expression: put an operator or \";\" before `[{op}]`."
+            );
+            return self.error_at_span(written, &message);
+        }
+        let shown = self.operand_shown(collection.span);
+        let message = format!(
+            "Collection metaoperators use bracketed prefix notation. Write `[{op}] {shown}` instead of `{shown}[{op}]`."
+        );
+        // What stands between the collection and the bracket is a comment or space.
+        let between = self.text_of(Span::new(collection.span.end, open.start));
+        let between = if between.trim().is_empty() { "" } else { between };
+        let mended = format!("[{op}] {}{between}", self.text_of(collection.span));
+        // A postfix form took the reduction and would now take the collection.
+        let chained = matches!(self.peek_kind(), TokenKind::Dot | TokenKind::DoubleColon | TokenKind::Ellipsis);
         let span = collection.span.to(close);
-        let operand = self.text_of(collection.span);
-        let replacement = format!("(@{} {operand})", op.symbol());
-        self.error_at_span(span, &format!(
-            "Collection operators now use prefix notation: use `@{} {operand}` instead of `{}`.",
-            op.symbol(), self.text_of(span)
-        )).fixed_by(Some(Fix { span, text: replacement }))
+        let text = if chained { format!("({mended})") } else { mended };
+        let fix = self.without_comment(written).then_some(Fix { span, text });
+        self.error_at_span(span, &message).fixed_by(fix)
+    }
+
+    /// Does an operand of its own follow `[+]`? A reduction is neither called nor indexed, so `(` and `[` start one.
+    fn operand_follows(&self) -> bool {
+        match self.peek_kind() {
+            TokenKind::Identifier => self.text_of(self.peek().span) != "in",
+            TokenKind::Int | TokenKind::Float | TokenKind::String | TokenKind::Char | TokenKind::SelfKw
+            | TokenKind::Dollar | TokenKind::At | TokenKind::WordList | TokenKind::LeftParen | TokenKind::LeftBracket => true,
+            _ => false,
+        }
+    }
+
+    /// The operand as a message quotes it: its text, or `…` when that takes more than a short line.
+    fn operand_shown(&self, span: Span) -> &str {
+        let text = self.text_of(span);
+        if text.contains('\n') || text.chars().count() > 60 { "…" } else { text }
     }
 
     // #1614: this less common prefix carries a token and an expression;
@@ -740,26 +853,9 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat(TokenKind::LeftBracket) {
-                // #1571: only a standalone operator changes indexing syntax.
-                if self.check_next(TokenKind::RightBracket)
-                    && matches!(self.peek().kind, TokenKind::Bang | TokenKind::Tilde)
-                {
-                    let op = if self.check(TokenKind::Bang) { "!" } else { "~" };
-                    return Err(self.error_here(format!("`{op}` is not a collection metaoperator. Collection metaoperators are written before the collection: `@+ numbers`.")));
-                }
-                if self.check_next(TokenKind::RightBracket)
-                    && let Some((_, Operator::Binary(op))) = binary_operator(self.peek().kind)
-                {
-                    self.advance();
-                    if !matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply
-                        | BinaryOp::Divide | BinaryOp::Remainder | BinaryOp::BitAnd
-                        | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Less
-                        | BinaryOp::LessEqual | BinaryOp::Greater | BinaryOp::GreaterEqual)
-                    {
-                        return Err(self.error_here(format!("`{}` is not a collection metaoperator. Collection metaoperators are written before the collection: `@+ numbers`.", op.symbol())));
-                    }
-                    let close = self.advance().span;
-                    return Err(self.postfix_metaoperator_error(&expr, op, close));
+                // An operator alone is no index: the metaoperator stands before its collection (#1619, #1661).
+                if self.check_next(TokenKind::RightBracket) && is_metaoperator_token(self.peek_kind()) {
+                    return Err(self.obsolete_postfix_metaoperator(&expr));
                 }
                 // #1599: ranges here describe spans, not arrays of indices.
                 let mut selectors = self.array_selectors()?;
@@ -1815,6 +1911,24 @@ fn membership_chain(operator: &Operator, left: &Expr) -> Option<&'static str> {
         }
         _ => None,
     }
+}
+
+/// An operator token that, alone between brackets, can only mean a collection metaoperator, supported or not.
+fn is_metaoperator_token(kind: TokenKind) -> bool {
+    matches!(kind, TokenKind::Bang | TokenKind::Tilde | TokenKind::StarStar)
+        || binary_operator(kind).is_some_and(|(_, operator)| !matches!(operator, Operator::Range { .. }))
+}
+
+/// The operator of a collection metaoperator (#1571): it folds the elements or compares adjacent ones.
+fn collection_operator(kind: TokenKind) -> Option<BinaryOp> {
+    let (_, Operator::Binary(op)) = binary_operator(kind)? else { return None };
+    use BinaryOp as B;
+    matches!(
+        op,
+        B::Add | B::Subtract | B::Multiply | B::Divide | B::Remainder | B::BitAnd | B::BitOr | B::BitXor
+            | B::Less | B::LessEqual | B::Greater | B::GreaterEqual
+    )
+    .then_some(op)
 }
 
 fn binary_operator(kind: TokenKind) -> Option<(usize, Operator)> {

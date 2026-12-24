@@ -95,7 +95,7 @@ Operators, loosest first:
 | `+  -` | addition, concatenation, collection `+` and `-` (Chapter 8) |
 | `*  /  %` | multiplication, division, remainder |
 | `=~  !~` | a match against a regex (Chapter 6) |
-| `@op  !  -  ~` | collection metaoperators (`@+ xs`), not, negation, bitwise complement |
+| `[op]  !  -  ~` | collection metaoperators (`[+] xs`), not, negation, bitwise complement |
 | postfix | calls, member access, indexing and array selection, unpacking `...` |
 
 The table departs from C in two places:
@@ -152,32 +152,47 @@ Every operator requires operands of the right category and converts nothing:
   `a < b` asks `a.order(b)` through `Comparing` (§14.7). An object without
   those roles has no operators.
 
-### Prefix metaoperator reductions and collection comparisons
+### Bracketed metaoperators: reductions and collection comparisons
 
-`@+ values` folds a flat array or an integer range from left to right, using
-its first element as the accumulator: `@- [10, 3, 2]` computes `(10 - 3) - 2`.
+A binary operator in square brackets, written before a collection, applies to
+its elements the way the plain operator applies to operands written out one by
+one:
+
+| Written out | Over a collection | Result |
+|---|---|---|
+| `a + b + c + d` | `[+] [a, b, c, d] else 0` | `Maybe<T>`, then the fallback |
+| `a * b * c * d` | `[*] [a, b, c, d] else 1` | `Maybe<T>`, then the fallback |
+| `a < b < c < d` | `[<] [a, b, c, d]` | `bool` |
+| `a <= b <= c <= d` | `[<=] [a, b, c, d]` | `bool` |
+
+The notation comes from Raku. Only the notation: Okkama has the twelve
+operators below, invents no identity value and defines no operators of its own
+this way.
+
+`[+] values` folds a flat array or an integer range from left to right, using
+its first element as the accumulator: `[-] [10, 3, 2]` computes `(10 - 3) - 2`.
 The reduction operators are `+`, `-`, `*`, `/`, `%`, `&`, `|` and `^`; `+`
 also joins string elements. The result is `Maybe<T>`: an empty input gives
 `Maybe.none`, a singleton gives `Maybe.some(element)` without calling the
 operator, and a longer input gives `Maybe.some(result)`. No identity is
-invented. `@+ values else 0` supplies an explicit, lazy fallback; it handles
+invented. `[+] values else 0` supplies an explicit, lazy fallback; it handles
 only empty input, and an operator's errors propagate normally.
 
 {{example:09-metaop-reduce}}
 
 Every step must satisfy `T op T → T` by the ordinary operator rules,
 including `Adding<T, T>` and the other operator roles (§14.7). There is no
-promotion: `int / int` gives `rat`, so `@int` cannot use `@/`. Type checking
+promotion: `int / int` gives `rat`, so `@int` cannot use `[/]`. Type checking
 still applies to empty and singleton inputs; the element type must be known
 and must not be `any`.
 
 {{example:09-metaop-division-rejected}}
 
-`@< values`, `@<=`, `@>` and `@>=` give a strict `bool`. They compare
+`[<] values`, `[<=]`, `[>]` and `[>=]` give a strict `bool`. They compare
 adjacent elements, like `a < b < c`, never a boolean with the next element.
 Empty and singleton inputs satisfy all four orderings. Repeated values fail
-strict ordering but may satisfy non-strict ordering: `@< [1, 2, 2]` is false,
-`@<= [1, 2, 2]` is true. Ordinary ordering rules apply, including
+strict ordering but may satisfy non-strict ordering: `[<] [1, 2, 2]` is false,
+`[<=] [1, 2, 2]` is true. Ordinary ordering rules apply, including
 `Comparing<T>`. Traversal stops at the first failed pair.
 
 {{example:09-metaop-order}}
@@ -190,15 +205,17 @@ materialized, and operations are neither reordered nor reassociated.
 
 Only flat arrays and integer ranges are sources. A string itself, a map,
 a nested collection or an arbitrary iteration source is rejected. Select
-`@+ entries.keys()` or `@+ entries.values()` explicitly for a map, or process
-flat rows with `matrix.map() -> row { @+ row else 0; }`.
+`[+] entries.keys()` or `[+] entries.values()` explicitly for a map, or process
+flat rows with `matrix.map() -> row { [+] row else 0; }`.
 
 {{example:09-metaop-map-rejected}}
 
 Metaoperators have unary prefix precedence; indexing and calls bind more tightly:
-`@+ order.prices() else 0`, `!@< timestamps`, `(@+ prices else 0) > budget`.
-The `@` and operator must be adjacent;
-`numbers[0]`, `numbers[index + 1]` and `numbers[-1]` remain index expressions.
+`[+] order.prices() else 0`, `![<] timestamps`, `([+] prices else 0) > budget`.
+`[+] matrix[0]` is `[+] (matrix[0])`. The brackets and the operator are one
+unit: `[ + ] prices` is an error. Other brackets keep their meaning: `[-1]` and
+`[-value]` are arrays, and `numbers[0]`, `numbers[index + 1]` and `numbers[-1]`
+are index expressions.
 The reduction's `else` is the ordinary `Maybe` fallback, not an index fallback.
 Equality, logical operators and shifts are not collection metaoperators.
 

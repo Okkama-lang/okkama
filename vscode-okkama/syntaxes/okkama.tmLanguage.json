@@ -805,6 +805,9 @@
     "arraySubscriptBody": {
       "patterns": [
         {
+          "include": "#metaoperators"
+        },
+        {
           "begin": "\\[",
           "beginCaptures": {
             "0": {
@@ -850,9 +853,13 @@
     },
     "metaoperators": {
       "patterns": [
-        { "name": "keyword.operator.arithmetic.okkama", "match": "@[+*/%\\-]" },
-        { "name": "keyword.operator.bitwise.okkama", "match": "@[&|^]" },
-        { "name": "keyword.operator.comparison.okkama", "match": "@[<>]=?" }
+        {
+          "comment": "#1661: an operator alone in brackets, not after a value, where the brackets would index it.",
+          "name": "meta.metaoperator.okkama keyword.operator.arithmetic.okkama",
+          "match": "(?<![\\w)\\]\"'])\\[[+*/%\\-]\\]"
+        },
+        { "name": "meta.metaoperator.okkama keyword.operator.bitwise.okkama", "match": "(?<![\\w)\\]\"'])\\[[&|^]\\]" },
+        { "name": "meta.metaoperator.okkama keyword.operator.comparison.okkama", "match": "(?<![\\w)\\]\"'])\\[[<>]=?\\]" }
       ]
     },
     "operators": {

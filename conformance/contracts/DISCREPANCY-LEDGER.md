@@ -7,7 +7,7 @@ Material disagreements between Okkama sources, with the conformance decision for
 Implementation evidence: Sparrow (okkama-rs) built from the tree under test; entries that name okkama-pl (Perl) at git f1ad6d43 record the observation of the retired reference interpreter. The interpreter is evidence, not an oracle:
 an entry is resolved only by a cited authority, never because an implementation behaves a certain way.
 
-Summary: 3 deferred, 44 resolved.
+Summary: 3 deferred, 44 resolved, 2 resolved..
 
 | ID | Subject | Resolution |
 |---|---|---|
@@ -58,6 +58,8 @@ Summary: 3 deferred, 44 resolved.
 | [D-045](#d-045) | Canonical spelling of Decimal values | deferred |
 | [D-046](#d-046) | Implicit promotion between numeric categories | resolved |
 | [D-047](#d-047) | Map literals with keys of different types | resolved |
+| [D-048](#d-048) | Collection operators are prefix metaoperators: `@+ xs` replaces `xs[+]` (#1619) | resolved. Contract COLL.POSTFIX-OPERATORS became COLL.METAOPERATORS, and the cases L05.collections.postfix-operators, L05.collections.postfix-order, L05.collections.postfix-division-rejected, L05.collections.postfix-division-rejected.control, L05.collections.postfix-map-rejected, L05.collections.postfix-map-rejected.control, L05.collections.postfix-nested-rejected, L05.collections.postfix-nested-rejected.control, L05.collections.postfix-operator-rejected, L05.collections.postfix-operator-rejected.control, L05.collections.postfix-ordering-rejected, L05.collections.postfix-ordering-rejected.control, L05.collections.postfix-string-rejected, L05.collections.postfix-string-rejected.control became the L05.collections.metaop-* cases of the same names. The spelling is superseded by D-049. |
+| [D-049](#d-049) | Collection metaoperators are written in brackets: `[+] xs` replaces `@+ xs` (#1661) | resolved. The syntax of D-048 is superseded; contract COLL.METAOPERATORS and its cases keep their names. |
 
 ## D-001
 
@@ -649,3 +651,29 @@ Summary: 3 deferred, 44 resolved.
 - Resolution: **resolved**
 - Contracts: `COLL.MAP`
 - Cases: `L05.map.key-types`, `L05.map.mixed-key-types-rejected`
+
+## D-048
+
+**Collection operators are prefix metaoperators: `@+ xs` replaces `xs[+]` (#1619)**
+
+- Sources: GitHub issue #1619 (owner's specification, 2026-12-19); `docs/agents/language.md, collection metaoperators`; `docs/OkkamaBible/chapters/en/09-expressions.md, prefix metaoperator reductions`
+- Observed: Release 0.12.0 wrote the operator reductions and collection comparisons of #1571 in brackets after the collection (`xs[+]`, `xs[<]`), next to indexing and selections.
+- Intended contract: `@+ @- @* @/ @% @& @| @^ @< @<= @> @>=` are unary prefix operators over a flat array or an integer range, with the semantics of #1571. `@` and the operator are one token. The bracket form is refused with a quick fix.
+- Authority: Language owner decision (2026-12-19), issue #1619; released as 0.12.1.
+- Conformance expectation: The prefix form passes the cases of COLL.METAOPERATORS; `xs[+]` and `@ + xs` are rejected.
+- Resolution: **resolved. Contract COLL.POSTFIX-OPERATORS became COLL.METAOPERATORS, and the cases L05.collections.postfix-operators, L05.collections.postfix-order, L05.collections.postfix-division-rejected, L05.collections.postfix-division-rejected.control, L05.collections.postfix-map-rejected, L05.collections.postfix-map-rejected.control, L05.collections.postfix-nested-rejected, L05.collections.postfix-nested-rejected.control, L05.collections.postfix-operator-rejected, L05.collections.postfix-operator-rejected.control, L05.collections.postfix-ordering-rejected, L05.collections.postfix-ordering-rejected.control, L05.collections.postfix-string-rejected, L05.collections.postfix-string-rejected.control became the L05.collections.metaop-* cases of the same names. The spelling is superseded by D-049.**
+- Contracts: `COLL.METAOPERATORS`
+- Cases: `L05.collections.metaop-operators`, `L05.collections.metaop-order`, `L05.collections.metaop-syntax`, `L05.collections.metaop-postfix-rejected`, `L05.collections.metaop-whitespace-rejected`
+
+## D-049
+
+**Collection metaoperators are written in brackets: `[+] xs` replaces `@+ xs` (#1661)**
+
+- Sources: GitHub issue #1661 (owner's specification, 2026-12-24); `docs/agents/language.md, bracketed collection metaoperators`; `docs/OkkamaBible/chapters/en/09-expressions.md, bracketed metaoperators`
+- Observed: Release 0.12.1 wrote the collection metaoperators of #1571 as `@+ xs`, `@<= xs` (D-048).
+- Intended contract: `[+] [-] [*] [/] [%] [&] [|] [^] [<] [<=] [>] [>=]` are unary prefix operators over a flat array or an integer range, with the semantics of #1571. The brackets and the operator are one unit. `@+ xs` and `xs[+]` are refused with a quick fix; other uses of brackets and of `@` are unchanged.
+- Authority: Language owner decision (2026-12-24), issue #1661.
+- Conformance expectation: The bracketed form passes the cases of COLL.METAOPERATORS; `@+ xs`, `xs[+]`, `[ + ] xs`, `[+]` without a collection and `[==] xs` are rejected.
+- Resolution: **resolved. The syntax of D-048 is superseded; contract COLL.METAOPERATORS and its cases keep their names.**
+- Contracts: `COLL.METAOPERATORS`
+- Cases: `L05.collections.metaop-operators`, `L05.collections.metaop-order`, `L05.collections.metaop-syntax`, `L05.collections.metaop-brackets`, `L05.collections.metaop-error-propagates`, `L05.collections.metaop-prefix-rejected`, `L05.collections.metaop-postfix-rejected`, `L05.collections.metaop-whitespace-rejected`, `L05.collections.metaop-operand-rejected`, `L05.collections.metaop-operator-rejected`

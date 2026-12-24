@@ -5144,8 +5144,8 @@ would otherwise write `reduce(false) -> found, x { found || x.overdue(); }`
 and walk the whole array (issue #150). A search for an equal element needs
 no block at all: `xs.contains(y)`.
 
-For a first-element-seeded operator fold, use `@+ values` (§9.3); its result
-is `Maybe<T>`. Collection orderings such as `@<= values` return `bool`.
+For a first-element-seeded operator fold, use `[+] values` (§9.3); its result
+is `Maybe<T>`. Collection orderings such as `[<=] values` return `bool`.
 
 ### Current element: `$`
 
@@ -6251,7 +6251,7 @@ Operators, loosest first:
 | `+  -` | addition, concatenation, collection `+` and `-` (Chapter 8) |
 | `*  /  %` | multiplication, division, remainder |
 | `=~  !~` | a match against a regex (Chapter 6) |
-| `@op  !  -  ~` | collection metaoperators (`@+ xs`), not, negation, bitwise complement |
+| `[op]  !  -  ~` | collection metaoperators (`[+] xs`), not, negation, bitwise complement |
 | postfix | calls, member access, indexing and array selection, unpacking `...` |
 
 The table departs from C in two places:
@@ -6372,15 +6372,30 @@ Every operator requires operands of the right category and converts nothing:
   `a < b` asks `a.order(b)` through `Comparing` (§14.7). An object without
   those roles has no operators.
 
-### Prefix metaoperator reductions and collection comparisons
+### Bracketed metaoperators: reductions and collection comparisons
 
-`@+ values` folds a flat array or an integer range from left to right, using
-its first element as the accumulator: `@- [10, 3, 2]` computes `(10 - 3) - 2`.
+A binary operator in square brackets, written before a collection, applies to
+its elements the way the plain operator applies to operands written out one by
+one:
+
+| Written out | Over a collection | Result |
+|---|---|---|
+| `a + b + c + d` | `[+] [a, b, c, d] else 0` | `Maybe<T>`, then the fallback |
+| `a * b * c * d` | `[*] [a, b, c, d] else 1` | `Maybe<T>`, then the fallback |
+| `a < b < c < d` | `[<] [a, b, c, d]` | `bool` |
+| `a <= b <= c <= d` | `[<=] [a, b, c, d]` | `bool` |
+
+The notation comes from Raku. Only the notation: Okkama has the twelve
+operators below, invents no identity value and defines no operators of its own
+this way.
+
+`[+] values` folds a flat array or an integer range from left to right, using
+its first element as the accumulator: `[-] [10, 3, 2]` computes `(10 - 3) - 2`.
 The reduction operators are `+`, `-`, `*`, `/`, `%`, `&`, `|` and `^`; `+`
 also joins string elements. The result is `Maybe<T>`: an empty input gives
 `Maybe.none`, a singleton gives `Maybe.some(element)` without calling the
 operator, and a longer input gives `Maybe.some(result)`. No identity is
-invented. `@+ values else 0` supplies an explicit, lazy fallback; it handles
+invented. `[+] values else 0` supplies an explicit, lazy fallback; it handles
 only empty input, and an operator's errors propagate normally.
 
 ```typescript okkama
@@ -6391,36 +6406,36 @@ import "io/stdout" take Stdout;
 main() is int {
     let out = Stdout();
     let numbers = [1, 2, 3, 4, 5];
-    out.writeln((@+ numbers else 0).string(), " ", (@* numbers else 1).string());
-    out.writeln((@- [10, 3, 2] else 0).string());
-    out.writeln((@/ [rat(100, 1), rat(5, 1), rat(2, 1)] else rat(0, 1)).string());
-    out.writeln((@% [20, 6, 3] else 0).string());
+    out.writeln(([+] numbers else 0).string(), " ", ([*] numbers else 1).string());
+    out.writeln(([-] [10, 3, 2] else 0).string());
+    out.writeln(([/] [rat(100, 1), rat(5, 1), rat(2, 1)] else rat(0, 1)).string());
+    out.writeln(([%] [20, 6, 3] else 0).string());
     out.writeln(
-        (@& [7, 3] else 0).string(),
+        ([&] [7, 3] else 0).string(),
         " ",
-        (@| [4, 1] else 0).string(),
+        ([|] [4, 1] else 0).string(),
         " ",
-        (@^ [7, 3] else 0).string()
+        ([^] [7, 3] else 0).string()
     );
-    out.writeln(@+ ["Hello", ", ", "world!"] else "");
+    out.writeln([+] ["Hello", ", ", "world!"] else "");
     let empty is @int = [];
-    out.writeln((@+ empty else 17).string(), " ", (@+ [42] else 0).string());
-    out.writeln((@< empty).string(), " ", (@>= [5]).string());
-    out.writeln((@< [1, 2, 2]).string(), " ", (@<= [1, 2, 2]).string());
-    out.writeln((@> [3, 2, 1]).string(), " ", (@>= [3, 3, 3]).string());
-    out.writeln((@< [1, 3, 2]).string());
+    out.writeln(([+] empty else 17).string(), " ", ([+] [42] else 0).string());
+    out.writeln(([<] empty).string(), " ", ([>=] [5]).string());
+    out.writeln(([<] [1, 2, 2]).string(), " ", ([<=] [1, 2, 2]).string());
+    out.writeln(([>] [3, 2, 1]).string(), " ", ([>=] [3, 3, 3]).string());
+    out.writeln(([<] [1, 3, 2]).string());
     out.writeln(
-        (@* (1..6) else 1).string(),
+        ([*] (1..6) else 1).string(),
         " ",
-        (@+ (1..1) else 17).string(),
+        ([+] (1..1) else 17).string(),
         " ",
-        (@+ (1..=1) else 0).string()
+        ([+] (1..=1) else 0).string()
     );
     let prices = ["apple": 100, "banana": 200];
-    out.writeln((@+ prices.values() else 0).string());
+    out.writeln(([+] prices.values() else 0).string());
     let rows = [[1, 2], [3, 4]];
     out.writeln(rows.map() -> row {
-        (@+ row else 0).string();
+        ([+] row else 0).string();
     }.join(","));
     out.writeln(
         numbers[0].string(),
@@ -6459,7 +6474,7 @@ false
 
 Every step must satisfy `T op T → T` by the ordinary operator rules,
 including `Adding<T, T>` and the other operator roles (§14.7). There is no
-promotion: `int / int` gives `rat`, so `@int` cannot use `@/`. Type checking
+promotion: `int / int` gives `rat`, so `@int` cannot use `[/]`. Type checking
 still applies to empty and singleton inputs; the element type must be known
 and must not be `any`.
 
@@ -6468,7 +6483,7 @@ module app v1.0.0;
 
 main() is int {
     let values = [10, 2, 5];
-    let result = @/ values;
+    let result = [/] values;
     0;
 }
 ```
@@ -6479,11 +6494,11 @@ The compiler answers:
 09-metaop-division-rejected.ok:5:19: semantic error: Cannot reduce @int with `/` because int / int produces rat. A reduction requires the operator result to have the same type as the collection element.
 ```
 
-`@< values`, `@<=`, `@>` and `@>=` give a strict `bool`. They compare
+`[<] values`, `[<=]`, `[>]` and `[>=]` give a strict `bool`. They compare
 adjacent elements, like `a < b < c`, never a boolean with the next element.
 Empty and singleton inputs satisfy all four orderings. Repeated values fail
-strict ordering but may satisfy non-strict ordering: `@< [1, 2, 2]` is false,
-`@<= [1, 2, 2]` is true. Ordinary ordering rules apply, including
+strict ordering but may satisfy non-strict ordering: `[<] [1, 2, 2]` is false,
+`[<=] [1, 2, 2]` is true. Ordinary ordering rules apply, including
 `Comparing<T>`. Traversal stops at the first failed pair.
 
 ```typescript okkama
@@ -6534,13 +6549,13 @@ object Probe {
 main() is int {
     let out = Stdout();
     let probe = Probe();
-    out.writeln((@+ probe.values() else probe.fallback()).value().string());
+    out.writeln(([+] probe.values() else probe.fallback()).value().string());
     let empty is @Amount = [];
-    out.writeln((@+ empty else probe.fallback()).value().string());
-    out.writeln((@+ [Amount(n: 42)] else throw Stop.empty).value().string());
-    out.writeln((@< [Amount(n: 3), Amount(n: 2), Amount(n: 99)]).string());
+    out.writeln(([+] empty else probe.fallback()).value().string());
+    out.writeln(([+] [Amount(n: 42)] else throw Stop.empty).value().string());
+    out.writeln(([<] [Amount(n: 3), Amount(n: 2), Amount(n: 99)]).string());
     try {
-        let result = @+ [Amount(n: 1), Amount(n: 99)] else probe.fallback();
+        let result = [+] [Amount(n: 1), Amount(n: 99)] else probe.fallback();
         out.writeln(result.value().string());
     }
     catch Stop.operator {
@@ -6574,15 +6589,15 @@ materialized, and operations are neither reordered nor reassociated.
 
 Only flat arrays and integer ranges are sources. A string itself, a map,
 a nested collection or an arbitrary iteration source is rejected. Select
-`@+ entries.keys()` or `@+ entries.values()` explicitly for a map, or process
-flat rows with `matrix.map() -> row { @+ row else 0; }`.
+`[+] entries.keys()` or `[+] entries.values()` explicitly for a map, or process
+flat rows with `matrix.map() -> row { [+] row else 0; }`.
 
 ```typescript okkama
 module app v1.0.0;
 
 main() is int {
     let values = ["a": 1];
-    let result = @+ values;
+    let result = [+] values;
     0;
 }
 ```
@@ -6590,13 +6605,15 @@ main() is int {
 The compiler answers:
 
 ```text
-09-metaop-map-rejected.ok:5:19: semantic error: Cannot apply @+ to %string:int. A map contains both keys and values. Select them first: @+ map.keys() or @+ map.values().
+09-metaop-map-rejected.ok:5:19: semantic error: Cannot apply [+] to %string:int. A map contains both keys and values. Select them first: [+] map.keys() or [+] map.values().
 ```
 
 Metaoperators have unary prefix precedence; indexing and calls bind more tightly:
-`@+ order.prices() else 0`, `!@< timestamps`, `(@+ prices else 0) > budget`.
-The `@` and operator must be adjacent;
-`numbers[0]`, `numbers[index + 1]` and `numbers[-1]` remain index expressions.
+`[+] order.prices() else 0`, `![<] timestamps`, `([+] prices else 0) > budget`.
+`[+] matrix[0]` is `[+] (matrix[0])`. The brackets and the operator are one
+unit: `[ + ] prices` is an error. Other brackets keep their meaning: `[-1]` and
+`[-value]` are arrays, and `numbers[0]`, `numbers[index + 1]` and `numbers[-1]`
+are index expressions.
 The reduction's `else` is the ordinary `Maybe` fallback, not an index fallback.
 Equality, logical operators and shifts are not collection metaoperators.
 
@@ -6605,7 +6622,7 @@ module app v1.0.0;
 
 main() is int {
     let values = [1, 2];
-    let result = @== values;
+    let result = [==] values;
     0;
 }
 ```
@@ -6613,10 +6630,10 @@ main() is int {
 The compiler answers:
 
 ```text
-09-metaop-operator-rejected.ok:5:19: syntax error at "==": Unsupported collection metaoperator `@==`.
+09-metaop-operator-rejected.ok:5:18: syntax error at "[==]": Unsupported collection metaoperator `[==]`.
   |
-5 |     let result = @== values;
-  |                   ^^
+5 |     let result = [==] values;
+  |                  ^^^^
 ```
 
 An explicit initial accumulator still uses
@@ -28735,8 +28752,8 @@ came in 0.10.0.
 0.12 made everyday code shorter without new kinds of entity. `match` takes
 arrays apart (#1601) and tests intervals (#1603) and regexes (#1580), with
 cases named by their place (#1607); `value in collection` asks a collection
-(#1568); `xs[a..b]`, `xs[i, j]` and `#` select (#1599) and `@+ xs` reduces
-(#1571); `$` is the current element of `filter` and `map` (#1570); a `for`
+(#1568); `xs[a..b]`, `xs[i, j]` and `#` select (#1599) and `[+] xs` reduces
+(#1571, spelled `@+ xs` until 0.13); `$` is the current element of `filter` and `map` (#1570); a `for`
 takes a guard (#1576) and so do the elements of a literal (#1569); arrays and
 enum cases spread into literals (#1600, #1602); `qw/…/` is a word list
 (#1566); `f(:name)` passes a variable by its name (#1567); `if let` and
@@ -29295,7 +29312,7 @@ expression = binary [ "else" fallback ] ;                              (* fallba
 fallback   = "throw" expression | expression ;
 binary     = matched { binary_op matched } ;                           (* by the table below *)
 matched    = unary { ( "=~" | "!~" ) ( MATCH | SUBSTITUTE ) } ;
-unary      = "@" collection_op unary          (* @ and operator are adjacent *)
+unary      = "[" collection_op "]" unary      (* one unit: nothing else inside *)
            | ( "!" | "-" | "~" ) unary
            | "await" unary
            | "spawn" unary                       (* operand must be a call *)

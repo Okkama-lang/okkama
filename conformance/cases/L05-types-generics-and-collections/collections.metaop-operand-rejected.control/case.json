@@ -1,0 +1,41 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.metaop-operand-rejected.control",
+  "title": "collections.metaop-operand-rejected.control",
+  "purpose": "A missing collection is refused; the offending expression is repaired to ([+] numbers).",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.METAOPERATORS",
+      "aspects": [
+        "interaction"
+      ]
+    }
+  ],
+  "mode": "check",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "success"
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1571, #1619, #1661",
+    "expected_basis": "A missing collection is refused; the offending expression is repaired to ([+] numbers)."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

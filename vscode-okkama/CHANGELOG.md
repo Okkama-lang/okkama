@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.3
+
+- Highlight collection metaoperators in brackets (`[+] xs`, `[<=] xs`), which replace `@+ xs` (#1661).
+
 ## 0.15.2
 
 - Highlight `% filter name = …` declarations in `.tok` templates (#1647).
