@@ -397,7 +397,7 @@ impl Runtime {
         let marker = 0u8;
         let mut ctx = Ctx {
             status: OK,
-            stack_limit: (&marker as *const u8 as u64).saturating_sub(crate::STACK_BYTES.saturating_sub(STACK_HEADROOM)),
+            stack_limit: (&marker as *const u8 as u64).saturating_sub(crate::stack_bytes().saturating_sub(STACK_HEADROOM)),
             failure: UNBOUND,
             runtime: self.ctx_root(),
             entry_frame: frame_pointer!(),

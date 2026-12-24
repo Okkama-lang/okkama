@@ -42,6 +42,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   multiplied the work, and a mapping under a filter ran twice. Sixteen nested `Filtered` over 100 numbers took 310 ms and
   take 0.4 (#1704).
 
+### Fixed
+
+- Programs, workers and the REPL start on Linux machines with less than 1 GiB of RAM and swap together. The system
+  refused the 1 GiB stack Sparrow reserves for a run, and `okkama` ended with "VM thread: Resource temporarily
+  unavailable" before the program began. Sparrow now takes the largest stack the system grants (512 MiB, 256 MiB, …
+  down to 16 MiB); recursion deeper than that is "Stack overflow", as before. If even 16 MiB is refused, the message
+  says that memory or a limit is the likely reason (#1664).
+
 ## [0.12.2] — 2026-12-23
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.
