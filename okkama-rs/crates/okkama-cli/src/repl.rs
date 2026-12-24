@@ -127,7 +127,7 @@ impl Input {
 }
 
 /// The REPL on a thread with the VM's stack (#1009): a cell runs with
-/// `sparrow_core::STACK_BYTES` as its stack limit, so the thread must really
+/// `sparrow_core::stack_bytes()` as its stack limit, so the thread must really
 /// have it; on the 8 MiB main thread deep recursion killed the process
 /// instead of failing with "Stack overflow".
 /// The REPL's own options (`--ext PATH`, `--no-native`); None for anything
@@ -149,15 +149,12 @@ pub(crate) fn options(args: &[String]) -> Option<sparrow_core::budget::Limits> {
 }
 
 pub(crate) fn run(limits: sparrow_core::budget::Limits) -> ExitCode {
-    let thread = std::thread::Builder::new()
-        .name("okkama-repl".into())
-        .stack_size(sparrow_core::STACK_BYTES as usize)
-        .spawn(move || repl(limits));
+    let thread = sparrow_core::spawn_vm_thread("okkama-repl", move || repl(limits));
     match thread.map(std::thread::JoinHandle::join) {
         Ok(Ok(code)) => code,
         Ok(Err(_)) => ExitCode::from(70),
         Err(error) => {
-            eprintln!("okkama: REPL thread: {error}");
+            eprintln!("okkama: {error}");
             ExitCode::from(70)
         }
     }
@@ -431,7 +428,7 @@ impl Session {
         };
         runtime.worker_command = command;
         flush();
-        let result = runtime.run_function_with(entry, &args, sparrow_core::STACK_BYTES);
+        let result = runtime.run_function_with(entry, &args, sparrow_core::stack_bytes());
         flush();
         let values = match result {
             Ok(values) => values,

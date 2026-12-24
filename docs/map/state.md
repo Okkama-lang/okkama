@@ -1,10 +1,16 @@
 # State (update at the end of every task)
 
+## #1664 — programs start on Linux with less than 1 GiB of RAM and swap (2026-12-24)
+
+`sparrow-core/src/vm_thread.rs` starts the VM thread (runs, workers, the REPL) with the largest stack the system grants,
+`STACK_BYTES` halved down to 16 MiB; `stack_bytes()` is the limit of every run (decisions.md). Tests: `vm_thread::tests`
+and, on Linux, `okkama-cli/tests/small_stack.rs` (`ulimit -d` refuses the stack as a small machine does).
+
 - 2026-12-24: #1661 uses bracketed prefix collection metaoperators (PR #1663). The Wave Bible fixture for #1662 now matches the specialization diagnostic on develop after #1643.
 
 ## #1661 — collection metaoperators in brackets: `[+] xs` replaces `@+ xs` (2026-12-24)
 
-Branch language/bracketed-collection-metaoperators from develop, PR open, not merged (the owner merges). Syntax only:
+PR #1663, targeting develop. Syntax only:
 parser (`metaoperator_follows`, `metaoperator`, `obsolete_prefix_metaoperator`, `obsolete_postfix_metaoperator` in
 syntax/parser/expr.rs), formatter, analysis messages; lowering, OIR, codegen and runtime untouched. Both old spellings
 are errors with a quick fix (decisions.md). VS Code 0.15.3; OCS COLL.METAOPERATORS, ledger D-049, new cases

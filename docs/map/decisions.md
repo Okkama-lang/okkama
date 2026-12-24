@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## The VM thread takes the largest stack the system grants (#1664, 2026-12-24)
+
+- `vm_thread::spawn` asks for `STACK_BYTES` and, refused, for a half of it, down to 16 MiB. Linux's heuristic overcommit
+  refuses a private writable mapping larger than RAM and swap together, so 1 GiB stopped every program on a small server.
+- Every run takes its limit from `stack_bytes()`, the size its thread has: "Stack overflow" stays a failure of the
+  program at a smaller depth. `STACK_BYTES` is only the size asked for first; on a thread `spawn` did not start,
+  `stack_bytes()` is `STACK_BYTES`, as before.
+- Not `MAP_NORESERVE` on a stack of our own: it needs a raw pthread instead of std's thread, strict overcommit ignores
+  it, and a machine that refuses 1 GiB cannot fill it: deep recursion would meet the OOM killer, not the limit.
+
 ## A full-stack web framework is a separate package, never std (owner 2026-12-23)
 
 A framework of Laravel's class (models, validation, auth, queues, scheduler, CLI generator) lives in its own
@@ -4566,7 +4576,7 @@ every declaration is open (#1005, owner decision).
   directly (`wasm` part). Locally it ran by module filters and one integration file at a time.
 - **`STACK_BYTES` is 1 GiB on 64-bit targets and 128 MiB on 32-bit ones**: a 1 GiB reservation per VM thread left
   no room for a second run's thread in a 32-bit address space ("VM thread: Resource temporarily unavailable"). The
-  interpreter's register stack takes the same bound (so 128 MiB on wasm32).
+  interpreter's register stack takes the same bound (so 128 MiB on wasm32). Refused, it is halved (#1664).
 - **Tests.** `length_tests`' past-4 GiB case exists only on 64-bit targets (a 32-bit `usize` has no such length).
 - **A session on the interpreter** (`extend`) drops the pointer-free proofs of the extension's functions as
   `assemble`/`use_engine` drop its own (#1122); the published-metadata check refused every extension before. Found by
