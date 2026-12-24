@@ -48,6 +48,8 @@ pub(crate) mod x509;
 pub(crate) mod inspect;
 pub(crate) mod support;
 
+#[cfg(feature = "host")]
+pub use signal::keep as keep_signals;
 /// Two text helpers of every log line that Sparrow's text provider calls
 /// directly (#1180): the bridge cost more than their work.
 pub use time::rfc3339_text;

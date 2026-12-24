@@ -2127,6 +2127,7 @@ main() is int {
 | `okkama man [module [Name.action]]` | the reference of std or of your own module |
 | `okkama man string [action]` | a builtin type's actions (`char`, `int`, `@T`, `%K:V`, `Future`, …) |
 | `okkama build app.ok -o app.spb`, `okkama exec app.spb` | compile to bytecode, run it |
+| `okkama exec --processes N app.spb` | a TCP server in N processes on one port (`auto`: one per CPU); they share no memory |
 | `okkama run --max-steps N --max-memory 64M --timeout 5 app.ok` | run under budgets |
 
 A good loop: `okkama check`, `okkama run -t`, then `okkama fmt -w` and

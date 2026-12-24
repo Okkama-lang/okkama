@@ -4,6 +4,25 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A server in several processes: `okkama exec --processes N` (#1670, 2026-12-24; owner left the design to the agent)
+
+- A switch of the command, no public API: the program is the same for one process and for several, and independent VM
+  threads in one process can later be another way to do the same. `sparrow-core/src/prefork.rs`.
+- The supervisor runs no program. It binds each address once, accepts, and passes each connection (`SCM_RIGHTS`) to the
+  worker with the fewest open; at most two wait in a worker until its program takes them, and those of a worker that ends
+  first go to another. Rejected: whoever has asked for the longest (just after the start the one warm worker asks again
+  before the others and gets most of a burst). Rejected with numbers: every worker accepts from the shared listener (4
+  workers, 8 kept connections: one worker took all, 4450 requests/s against 11160); `SO_REUSEPORT` (uneven with few
+  connections, not balanced on macOS, loses a dead worker's queue; the same speed at 60 connections).
+- A worker's stdin is its socket to the supervisor, so no descriptor needs unsafe code and none is inherited further.
+  Its end is how a worker learns of the supervisor's death, SIGKILL included.
+- Bounds: at most 4 processes per CPU; a place starts its next process after the last one is reaped; `OKKAMA_WORKER` in the
+  environment refuses `--processes`; 10 young deaths of a place in a row stop everything; 30 s to stop.
+- In a worker a second SIGTERM does not end the process (`signal::keep`): systemd signals the whole group, and the
+  supervisor signals too. stderr is written in pieces of whole lines up to 4096 bytes (`log::share_destination`).
+- Not Go's scheduler: tasks on several cores over one heap contradict ASYNC.COOPERATIVE-WAKE, and `Atomic`, handles, the
+  collector and the JIT assume one thread. Next step, if memory matters: isolated VM threads that share the code.
+
 ## A spin offers its CPU (#1669, 2026-12-24)
 
 - `io::Spin` is the one spin of the scheduler (`wait_tokio`) and the SQLite worker (`next_job`, `spin_for`): still at most

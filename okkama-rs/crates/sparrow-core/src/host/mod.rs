@@ -51,6 +51,8 @@ pub(crate) mod native_multicast;
 pub(crate) mod native_net;
 #[cfg(feature = "host")]
 pub(crate) mod native_network;
+#[cfg(all(feature = "host", unix))]
+pub(crate) use native_network::{BIND_STAGES, bound_listener};
 pub(crate) mod native_numbers;
 pub(crate) mod native_origin;
 pub(crate) mod native_postgres;

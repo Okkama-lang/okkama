@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1670 — a server in several processes: `okkama exec --processes N` (2026-12-24)
+
+`sparrow-core/src/prefork.rs`: `supervise` (the command), `become_worker` and `listener` (a worker; `host/native_network.rs`
+`Acceptor::Shared`). `okkama-cli/src/main.rs` `prefork_command`. Tests: `prefork::tests`, `okkama-cli/tests/prefork.rs`. Not
+done: Unix-domain listeners, rolling restart, `okkama run`, the standalone `sparrow`, Windows.
+
 ## #1669 — a spin offers its CPU (2026-12-24)
 
 `sparrow-core/src/io.rs` `Spin`, used by `wait_tokio` and `host/native_sqlite.rs` (decisions.md). Tests: `io::woken_tests`

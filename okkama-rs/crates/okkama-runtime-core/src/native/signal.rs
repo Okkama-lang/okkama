@@ -11,7 +11,7 @@
 #![allow(unsafe_code)]
 
 use std::rc::Rc;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use super::Error;
@@ -208,8 +208,21 @@ fn leave(registry: &mut Registry, id: u64) {
     release(registry);
 }
 
+/// Whether signals keep their handlers once one has come (`keep`).
+static KEPT: AtomicBool = AtomicBool::new(false);
+
+/// In a worker of `okkama exec --processes` (#1670) a second signal does not end the process: systemd signals the whole
+/// group, so a worker gets one from it and one from its supervisor, which also ends a worker that does not stop.
+pub fn keep() {
+    KEPT.store(true, Ordering::Relaxed);
+}
+
 /// Вернуть прежнее действие сигналам, которых больше никто не ждёт.
 fn release(registry: &mut Registry) {
+    // Until one comes, a watch taken off gives the signals back as always.
+    if KEPT.load(Ordering::Relaxed) && registry.arrived.iter().any(|&count| count > 0) {
+        return;
+    }
     for (place, (_, number)) in SIGNALS.iter().enumerate() {
         if registry.waiters.iter().any(|(_, wanted)| wanted.contains(&place)) {
             continue;

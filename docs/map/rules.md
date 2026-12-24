@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (161)
+## Tags in one layer (162)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -78,6 +78,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_TEST_CPU_CHILD — other: `native/host.rs`
 - OKKAMA_TRACE — cli: `main.rs`, `stack_map.rs`
 - OKKAMA_VERIFY_OWNERSHIP — lower: `lowering/mod.rs`
+- OKKAMA_WORKER — sparrow: `prefork.rs`
 - OUT_DIR — other: `okkama-build-info/build.rs`, `okkama-wasm/build.rs`, `lib.rs`
 - PIPE_PIPE — front: `syntax/token.rs`
 - PR-N — other: `catalogue.rs`

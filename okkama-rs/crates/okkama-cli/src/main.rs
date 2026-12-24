@@ -84,7 +84,7 @@ USAGE:
     okkama ext declare LIB
     okkama ir <FILE|-> [--format text]
     okkama build <FILE|-> -o <FILE.spb>
-    okkama exec [BUDGETS] <FILE.spb>
+    okkama exec [--processes N] [BUDGETS] <FILE.spb>
     okkama run [-t [--filter TEXT]... [--report FORMAT] [--seed N] [--workers N [--test-timeout SECS]]] <FILE> [FILE.ok...] [ARGS...]
     okkama <FILE.ok> [FILE.ok...]
     okkama help [COMMAND]
@@ -285,7 +285,14 @@ const EXEC_HELP: &str = "\
 okkama exec — execute Sparrow bytecode
 
 USAGE:
-    okkama exec [BUDGETS] <FILE.spb> [ARGS...]
+    okkama exec [--processes N] [BUDGETS] <FILE.spb> [ARGS...]
+
+--processes N runs a TCP server in N processes that share its ports: a number
+up to four per CPU, or `auto`, one per CPU. Each runs main from the start with
+memory of its own, so sessions, limits and caches kept in memory are not shared;
+OKKAMA_WORKER in its environment is its number, from 1. The first one starts
+alone, the others once it listens; one that ends is replaced. SIGTERM or SIGINT
+lets all of them finish (30 seconds at most), a second one ends them at once.
 
 BUDGETS (off by default): --max-steps N, --max-memory SIZE, --max-output SIZE,
 --timeout SECONDS (see `okkama help run`); running out exits 1.
@@ -306,10 +313,60 @@ functions only. OKKAMA_TRACE=vm prints the stack in Sparrow terms (function
 and instruction numbers and texts), OKKAMA_TRACE=off the failure alone.
 ";
 
+/// The first argument of `exec` in a worker process of `--processes`; not for users.
+#[cfg(unix)]
+const PREFORK_WORKER: &str = "--prefork-worker";
+
+/// `okkama exec --processes COUNT` with the other arguments `args`: supervise that many runs of `okkama exec` (#1670).
+#[cfg(unix)]
+fn prefork_command(count: &str, args: Vec<String>) -> Outcome {
+    use sparrow_core::prefork;
+    if std::env::var_os(prefork::WORKER).is_some() {
+        return Outcome::usage(&format!("--processes is refused in a worker process ({} is set)", prefork::WORKER));
+    }
+    let processes = match prefork::processes(count) {
+        Ok(processes) => processes,
+        Err(message) => return Outcome::usage(&message),
+    };
+    let executable = match std::env::current_exe() {
+        Ok(executable) => executable,
+        Err(error) => return Outcome::failure(format!("okkama: cannot find its own executable: {error}\n"), EXIT_IO),
+    };
+    let mut command = vec![executable.into_os_string(), "exec".into(), PREFORK_WORKER.into()];
+    command.extend(args.into_iter().map(Into::into));
+    match prefork::supervise(command, processes) {
+        Ok(code) => Outcome { stdout: String::new(), stderr: String::new(), code },
+        Err(error) => Outcome::failure(format!("okkama: {}\n", error.0), EXIT_IO),
+    }
+}
+
+#[cfg(not(unix))]
+fn prefork_command(_count: &str, _args: Vec<String>) -> Outcome {
+    Outcome::usage("--processes is not supported on this system")
+}
+
 fn sparrow_exec_command(args: &[String]) -> Outcome {
+    // Started by the supervisor of `--processes` (`prefork_command`).
+    #[cfg(unix)]
+    if let [option, rest @ ..] = args && option == PREFORK_WORKER {
+        return match sparrow_core::prefork::become_worker() {
+            Ok(()) => sparrow_exec_command(rest),
+            Err(error) => Outcome::failure(format!("okkama: {}\n", error.0), EXIT_USAGE),
+        };
+    }
+    let all = args;
+    let mut processes = None;
     let mut limits = sparrow_core::budget::Limits::default();
     let mut args = args;
     while let [option, rest @ ..] = args {
+        if option == "--processes" {
+            let Some((count, rest)) = rest.split_first() else { return Outcome::usage("--processes needs a number or `auto`"); };
+            if processes.replace((all.len() - args.len(), count)).is_some() {
+                return Outcome::usage("--processes is given twice");
+            }
+            args = rest;
+            continue;
+        }
         let takes_value = option != "--no-native";
         let value = rest.first().map(String::as_str).unwrap_or("");
         if option == "--ext" && value.is_empty() { return Outcome::usage("--ext needs a path"); }
@@ -327,6 +384,9 @@ fn sparrow_exec_command(args: &[String]) -> Outcome {
     }
     if path.starts_with('-') {
         return Outcome::usage("exec requires a file path (stdin and options are not supported)");
+    }
+    if let Some((at, count)) = processes {
+        return prefork_command(count, [&all[..at], &all[at + 2..]].concat());
     }
     let file = match std::fs::File::open(path) {
         Ok(file) => file,

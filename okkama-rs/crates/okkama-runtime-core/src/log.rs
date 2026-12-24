@@ -16,6 +16,8 @@
 //! Captures and embedding sinks receive bytes synchronously on their VM thread.
 //! Builds without the host (including wasm32) use direct, error-ignoring writes
 //! without a writer thread. Their buffer-limit setter does nothing.
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -41,6 +43,36 @@ pub fn write(bytes: &[u8]) {
             add(&DROPPED, 1);
         }
     }
+}
+
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+/// Other processes write to this standard error too (`okkama exec --processes`, #1670).
+static SHARED_DESTINATION: AtomicBool = AtomicBool::new(false);
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+/// What a pipe takes in one piece on Linux (PIPE_BUF): writes up to it from several processes do not mix.
+const PIECE: usize = 4096;
+
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+/// From now on whole lines are written in pieces of at most `PIECE` bytes, so that those of other processes come
+/// between them, never inside. A line longer than that can still be cut.
+pub fn share_destination() {
+    SHARED_DESTINATION.store(true, Ordering::Relaxed);
+}
+
+#[cfg(all(feature = "host", not(target_arch = "wasm32")))]
+/// `lines` in the pieces that `share_destination` writes.
+fn pieces(mut lines: &[u8]) -> impl Iterator<Item = &[u8]> {
+    std::iter::from_fn(move || {
+        let end = if lines.len() <= PIECE {
+            lines.len()
+        } else {
+            let whole = lines[..PIECE].iter().rposition(|&byte| byte == b'\n');
+            whole.or_else(|| lines.iter().position(|&byte| byte == b'\n')).map_or(lines.len(), |at| at + 1)
+        };
+        let (piece, rest) = lines.split_at(end);
+        lines = rest;
+        (!piece.is_empty()).then_some(piece)
+    })
 }
 
 /// Change the process limit for subsequent admissions; existing records stay.
@@ -263,7 +295,13 @@ mod host {
                     if dropped != 0 {
                         writeln!(writer, "okkama: {dropped} log lines dropped")?;
                     }
-                    writer.write_all(&batch)?;
+                    if SHARED_DESTINATION.load(Ordering::Relaxed) {
+                        for piece in pieces(&batch) {
+                            writer.write_all(piece)?;
+                        }
+                    } else {
+                        writer.write_all(&batch)?;
+                    }
                     writer.flush()
                 })();
                 let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -582,5 +620,21 @@ mod tests {
         });
         assert!(out.is_empty());
         assert_eq!(err, b"log\0\xff\ndirect\r\n");
+    }
+}
+
+#[cfg(all(test, feature = "host"))]
+mod piece_tests {
+    use super::{PIECE, pieces};
+
+    #[test]
+    fn pieces_end_at_a_line_and_lose_nothing() {
+        let line = |length: usize| [vec![b'x'; length - 1], vec![b'\n']].concat();
+        let batch = [line(100), line(PIECE - 100), line(1), line(PIECE + 5), line(10), line(PIECE), line(3)].concat();
+        let cut: Vec<_> = pieces(&batch).collect();
+        assert_eq!(cut.concat(), batch);
+        assert!(cut.iter().all(|piece| piece.ends_with(b"\n")));
+        assert_eq!(cut.iter().map(|piece| piece.len()).collect::<Vec<_>>(), [PIECE, 1, PIECE + 5, 10, PIECE, 3]);
+        assert_eq!(pieces(b"").count(), 0);
     }
 }

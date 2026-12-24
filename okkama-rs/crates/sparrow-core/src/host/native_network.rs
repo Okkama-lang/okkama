@@ -17,14 +17,37 @@ use std::{
     task::Poll,
 };
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
+/// A TCP stream and, for one that a worker of `okkama exec --processes` accepted, what tells the supervisor of its end.
+#[derive(Debug)]
+pub(crate) struct Tcp {
+    stream: TcpStream,
+    #[cfg(unix)]
+    _counted: Option<crate::prefork::Counted>,
+}
+impl std::ops::Deref for Tcp {
+    type Target = TcpStream;
+    fn deref(&self) -> &TcpStream {
+        &self.stream
+    }
+}
+impl From<TcpStream> for Tcp {
+    fn from(stream: TcpStream) -> Self {
+        Self { stream, #[cfg(unix)] _counted: None }
+    }
+}
 #[derive(Debug)]
 pub(crate) enum Transport {
-    Tcp(TcpStream),
+    Tcp(Tcp),
     #[cfg(unix)]
     Unix(tokio::net::UnixStream),
 }
 impl From<TcpStream> for Transport {
     fn from(s: TcpStream) -> Self {
+        Self::Tcp(s.into())
+    }
+}
+impl From<Tcp> for Transport {
+    fn from(s: Tcp) -> Self {
         Self::Tcp(s)
     }
 }
@@ -73,7 +96,7 @@ impl Transport {
     }
     fn shutdown(&self, how: std::net::Shutdown) -> std::io::Result<()> {
         match self {
-            Self::Tcp(s) => SockRef::from(s).shutdown(how),
+            Self::Tcp(s) => SockRef::from(&s.stream).shutdown(how),
             #[cfg(unix)]
             Self::Unix(s) => SockRef::from(s).shutdown(how),
         }
@@ -135,15 +158,46 @@ impl Stream {
             .ok_or_else(|| failure(n, "already_closed", "Socket is closed"))
     }
 }
+/// Where a listener's connections come from.
+#[derive(Debug)]
+pub(crate) enum Acceptor {
+    Own(TcpListener),
+    /// In a worker of `okkama exec --processes` (#1670).
+    #[cfg(unix)]
+    Shared(crate::prefork::Listener),
+}
+impl Acceptor {
+    fn socket(&self) -> SockRef<'_> {
+        match self {
+            Self::Own(listener) => SockRef::from(listener),
+            #[cfg(unix)]
+            Self::Shared(listener) => SockRef::from(listener.socket()),
+        }
+    }
+    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        match self {
+            Self::Own(listener) => listener.local_addr(),
+            #[cfg(unix)]
+            Self::Shared(listener) => listener.socket().local_addr()?.as_socket().ok_or(std::io::ErrorKind::Unsupported.into()),
+        }
+    }
+    async fn accept(&self) -> std::io::Result<Tcp> {
+        match self {
+            Self::Own(listener) => listener.accept().await.map(|(stream, _)| stream.into()),
+            #[cfg(unix)]
+            Self::Shared(listener) => listener.accept().await.map(|(stream, counted)| Tcp { stream, _counted: Some(counted) }),
+        }
+    }
+}
 #[derive(Debug)]
 pub(crate) struct Listener {
-    socket: RefCell<Option<Rc<TcpListener>>>,
+    socket: RefCell<Option<Rc<Acceptor>>>,
     changed: tokio::sync::watch::Sender<()>,
     listening: Cell<bool>,
     accepting: Rc<Cell<bool>>,
 }
 impl Listener {
-    fn socket(&self, n: Native) -> Result<Rc<TcpListener>, NativeFailure> {
+    fn socket(&self, n: Native) -> Result<Rc<Acceptor>, NativeFailure> {
         self.socket
             .borrow()
             .clone()
@@ -353,21 +407,27 @@ where
     })
     .await
 }
+/// The steps of `bound_listener` that can fail, as its errors name them; a worker of `--processes` gets the number of
+/// one from its supervisor (`prefork`).
+pub(crate) const BIND_STAGES: [&str; 4] = [
+    "Cannot create TCP socket", "Cannot apply TCP listener dual stack", "Cannot apply TCP listener address reuse",
+    "Cannot bind TCP listener",
+];
 /// The socket of a TCP listener (`tcp_bound`): bound, not listening, so no
 /// peer is queued before `tcp_start_listening` gives the queue its backlog.
 /// No implicit dual stack: an IPv6 listener takes IPv4 peers only with
 /// `dual` (`std/net/tcp`), whatever the system default.
-fn bound_listener(endpoint: SocketAddr, reuse: bool, dual: bool) -> Result<Socket, (&'static str, std::io::Error)> {
+pub(crate) fn bound_listener(endpoint: SocketAddr, reuse: bool, dual: bool) -> Result<Socket, (&'static str, std::io::Error)> {
     let socket = Socket::new(Domain::for_address(endpoint), Type::STREAM, Some(Protocol::TCP))
-        .map_err(|e| ("Cannot create TCP socket", e))?;
+        .map_err(|e| (BIND_STAGES[0], e))?;
     if endpoint.is_ipv6() {
-        socket.set_only_v6(!dual).map_err(|e| ("Cannot apply TCP listener dual stack", e))?;
+        socket.set_only_v6(!dual).map_err(|e| (BIND_STAGES[1], e))?;
     }
-    socket.set_reuse_address(reuse).map_err(|e| ("Cannot apply TCP listener address reuse", e))?;
+    socket.set_reuse_address(reuse).map_err(|e| (BIND_STAGES[2], e))?;
     socket
         .set_nonblocking(true)
         .and_then(|()| socket.bind(&SockAddr::from(endpoint)))
-        .map_err(|e| ("Cannot bind TCP listener", e))?;
+        .map_err(|e| (BIND_STAGES[3], e))?;
     Ok(socket)
 }
 /// `listen` with the program's backlog; the system may round the queue up
@@ -508,13 +568,19 @@ impl Heap {
                 if endpoint.is_ipv4() && second {
                     return Err(invalid("unsupported", "Dual stack requires IPv6 listener"));
                 }
-                let socket = bound_listener(endpoint, first, second)
-                    .map_err(|(message, e)| native(host(n, message, e)))?;
+                let refused = |(message, e)| native(host(n, message, e));
+                #[cfg(unix)]
+                let shared = crate::prefork::listener(endpoint, first, second).transpose().map_err(refused)?.map(Acceptor::Shared);
+                #[cfg(not(unix))]
+                let shared = None;
                 if tokio::runtime::Handle::try_current().is_err() {
                     return Err(Error("TCP listener requires a Tokio runtime".into()).into());
                 }
-                let socket = TcpListener::from_std(socket.into())
-                    .map_err(|e| native(host(n, "Cannot register TCP listener", e)))?;
+                let socket = match shared {
+                    Some(shared) => shared,
+                    None => Acceptor::Own(TcpListener::from_std(bound_listener(endpoint, first, second).map_err(refused)?.into())
+                        .map_err(|e| native(host(n, "Cannot register TCP listener", e)))?),
+                };
                 Ok(self.network_new(NetworkHandle::Listener(Rc::new(Listener {
                     socket: RefCell::new(Some(Rc::new(socket))),
                     changed: tokio::sync::watch::channel(()).0,
@@ -559,7 +625,7 @@ impl Heap {
                                 "TCP listener is already listening",
                             ));
                         }
-                        start_listening(SockRef::from(&*socket), backlog)
+                        start_listening(socket.socket(), backlog)
                             .map_err(|e| native(host(n, "Cannot listen on TCP socket", e)))?;
                         state.listening.set(true);
                         Ok(Slot::boolean(true))
@@ -580,7 +646,7 @@ impl Heap {
                             let _busy = busy;
                             let _state = state;
                             interruptible(changed, n, async move {
-                                let (stream, _) = socket
+                                let stream = socket
                                     .accept()
                                     .await
                                     .map_err(|e| host(n, "Cannot accept TCP connection", e))?;

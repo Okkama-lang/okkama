@@ -60,6 +60,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- `okkama exec --processes N FILE.spb` runs a TCP server in N processes that share its ports, so it uses more than one
+  CPU: a blog page with SQLite, 4 CPUs, 60 connections went from 3800 to 14800 requests a second. The program does not
+  change, but the processes share no memory: sessions, limits and caches kept in it are each process's own. `N` is at
+  most four per CPU, or `auto`; `OKKAMA_WORKER` is a process's number. Dead processes are replaced, with a limit;
+  SIGTERM lets requests finish; nothing outlives the command. Not on Windows; TCP listeners only (#1670).
 - VS Code extension 0.15.3 highlights `[+] xs` and the other bracketed metaoperators (#1661).
 - VS Code extension 0.15.2 highlights `% filter name = …` in `.tok` templates (#1647).
 - Stack traces and compiler diagnostics name a keyed action as declared, `Box.at(=> K)`: `okkama run`, `okkama exec` (with or without the map), `OKKAMA_TRACE=vm`, infinite recursion, endless specialization and an action called before its object is built (#1643).

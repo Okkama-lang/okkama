@@ -272,6 +272,7 @@ okkama build x.ok -o x.spb [--tests]
 sparrow x.spb [args]   |  sparrow --test t.spb  |  sparrow --stats x.spb
 sparrow --disassemble x.spb   |  sparrow --native-capabilities
 okkama exec x.spb      # SPB on Sparrow inside okkama
+okkama exec --processes 4 x.spb          # a TCP server in several processes (#1670, sparrow-core/src/prefork.rs)
 okkama repl            # REPL: one live Sparrow session (#588); scripts via stdin
 ```
 
