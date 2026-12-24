@@ -56,6 +56,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   been opened is lent even when `lifetime` is shorter than its opening, instead of being replaced for ever (#1665).
 - SQLite on a machine with one CPU: Sparrow and the SQLite worker no longer spin while the other needs the only core.
   A short query takes about a fifth of the time it took. Machines with more CPUs behave as before (#1666).
+- Busy tasks no longer keep sockets, child processes and timers waiting. Sparrow looked at them only when no task was
+  ready to run, so tasks that kept each other ready delayed a timeout or a connection for as long as they went on. It
+  now looks about every millisecond, between two tasks' turns; one long computation still delays them (#1667).
 
 ## [0.12.2] — 2026-12-23
 
