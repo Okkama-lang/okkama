@@ -1,5 +1,7 @@
 # State (update at the end of every task)
 
+- 2026-12-24: #1661 uses bracketed prefix collection metaoperators (PR #1663). The Wave Bible fixture for #1662 now matches the specialization diagnostic on develop after #1643.
+
 ## #1661 — collection metaoperators in brackets: `[+] xs` replaces `@+ xs` (2026-12-24)
 
 Branch language/bracketed-collection-metaoperators from develop, PR open, not merged (the owner merges). Syntax only:
