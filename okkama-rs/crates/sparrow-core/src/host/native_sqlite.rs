@@ -1674,40 +1674,30 @@ fn spin_for<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
     if !crate::io::spins() {
         return queue.try_recv().ok();
     }
-    let spin = std::time::Instant::now();
-    let mut turns = 0u32;
+    let mut spin = crate::io::Spin::new();
     loop {
         match queue.try_recv() {
             Ok(item) => return Some(item),
             Err(mpsc::TryRecvError::Disconnected) => return None,
-            Err(mpsc::TryRecvError::Empty) => {
-                std::hint::spin_loop();
-                turns += 1;
-                if turns.is_multiple_of(64) && spin.elapsed() >= std::time::Duration::from_micros(50) {
-                    return None;
-                }
-            }
+            Err(mpsc::TryRecvError::Empty) if spin.turn() == crate::io::Turn::Over => return None,
+            Err(mpsc::TryRecvError::Empty) => {}
         }
     }
 }
 
 fn next_job<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
-    let spin = std::time::Instant::now();
-    let mut turns = 0u32;
+    let mut spin = crate::io::Spin::new();
+    let mut spun = false;
     loop {
         match queue.try_recv() {
             Ok(job) => {
-                okkama_devtrace::count!("runtime", if turns == 0 { "sqlite queue ready" } else { "sqlite spin hit" });
+                okkama_devtrace::count!("runtime", if spun { "sqlite spin hit" } else { "sqlite queue ready" });
                 return Some(job);
             },
             Err(mpsc::TryRecvError::Disconnected) => return None,
             Err(mpsc::TryRecvError::Empty) => {
-                std::hint::spin_loop();
-                turns += 1;
-                // Reading the clock costs more than a turn; look every 64.
-                if !crate::io::spins()
-                    || (turns.is_multiple_of(64) && spin.elapsed() >= std::time::Duration::from_micros(50))
-                {
+                spun = true;
+                if !crate::io::spins() || spin.turn() == crate::io::Turn::Over {
                     okkama_devtrace::count!("runtime", "sqlite recv entered");
                     let job = queue.recv().ok();
                     if job.is_some() {

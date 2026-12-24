@@ -1,5 +1,5 @@
 //! #1665: a pool owns its connections, so a lease leaves nothing with the root. #1666: a thread that waits for a
-//! SQLite worker spins only where the worker can run meanwhile.
+//! SQLite worker spins only where the worker can run meanwhile. #1669: and offers its CPU while it does.
 mod tree;
 
 use std::process::{Command, Output};
@@ -77,17 +77,32 @@ fn a_scheduler_waiting_for_sqlite_spins_as_told() {
     assert!(count(&sleeping, "scheduler idle wait") > 0);
 }
 
-/// `taskset` leaves the process one CPU, as a small server does.
+/// A run that `taskset` leaves one CPU, as a small server does.
 #[cfg(target_os = "linux")]
-#[test]
-fn with_one_cpu_nothing_spins() {
+fn on_one_cpu(name: &str) -> Command {
     let cpu = std::fs::read_to_string("/proc/self/status").unwrap().lines()
         .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))
         .map(|list| list.trim().split([',', '-']).next().unwrap().to_owned()).unwrap();
-    let output = Command::new("taskset").args(["-c", &cpu, tree::OKKAMA, "run", &program("one")])
-        .env("OKKAMA_STDLIB_DIR", tree::std_dir()).env("SPARROW_CORE_STATS", "1").env_remove("SPARROW_CORE_SPIN")
-        .output().unwrap();
-    assert_eq!(count(&output, "scheduler spin"), 0);
+    let mut command = Command::new("taskset");
+    command.args(["-c", &cpu, tree::OKKAMA, "run", &program(name)])
+        .env("OKKAMA_STDLIB_DIR", tree::std_dir()).env("SPARROW_CORE_STATS", "1").env_remove("SPARROW_CORE_SPIN");
+    command
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn with_one_cpu_nothing_spins() {
+    assert_eq!(count(&on_one_cpu("one").output().unwrap(), "scheduler spin"), 0);
+}
+
+/// Told to spin where the worker shares its CPU, the scheduler gets most answers during a spin: it lets the worker
+/// run. A spin that kept the CPU would last to its end and sleep, every time.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_spin_gives_way_to_the_thread_that_has_work() {
+    let output = on_one_cpu("way").env("SPARROW_CORE_SPIN", "1").output().unwrap();
+    let (spins, sleeps) = (count(&output, "scheduler spin"), count(&output, "scheduler idle wait"));
+    assert!(spins >= 50 && sleeps * 2 < spins, "{sleeps} sleeps in {spins} spins");
 }
 
 #[cfg(not(target_os = "linux"))]

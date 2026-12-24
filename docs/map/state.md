@@ -1,5 +1,10 @@
 # State (update at the end of every task)
 
+## #1669 — a spin offers its CPU (2026-12-24)
+
+`sparrow-core/src/io.rs` `Spin`, used by `wait_tokio` and `host/native_sqlite.rs` (decisions.md). Tests: `io::woken_tests`
+and, on Linux, `okkama-cli/tests/db_pool.rs` (`a_spin_gives_way_to_the_thread_that_has_work`: one CPU, spinning forced).
+
 ## #1667 — ready tasks no longer starve sockets and timers (2026-12-24)
 
 `sparrow-core/src/io.rs` `Looks` and `Runtime::look`, called by `tasks.rs` `schedule_until` (decisions.md). Statistics:

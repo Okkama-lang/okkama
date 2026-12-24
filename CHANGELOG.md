@@ -92,6 +92,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - `Instant.string()` takes about a fourteenth of the time it took: it went through `LocalDateTime` arithmetic in big
   rationals, and now asks the runtime for the text, as `Rfc3339` has done since #1180. The text and the errors are the
   same (#1668).
+- A thread that spins for another one's answer offers its CPU while it does (#1669). The scheduler and a SQLite worker
+  spin up to 50 µs for each other; when more threads had work than there were CPUs, those spins kept it waiting. Four
+  processes of a web server with SQLite on four CPUs now answer 2.6 times as many requests; one process as before.
 
 ## [0.12.2] — 2026-12-23
 

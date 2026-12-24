@@ -4,6 +4,20 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A spin offers its CPU (#1669, 2026-12-24)
+
+- `io::Spin` is the one spin of the scheduler (`wait_tokio`) and the SQLite worker (`next_job`, `spin_for`): still at most
+  50 µs, and every 64 turns `sched_yield`. On a free CPU it returns at once; on a busy one the thread with work runs.
+  When to spin at all stays `io::spins()` (#1666).
+- Measured in a container: a blog page with SQLite, 4 CPUs, 60 connections. Four processes 6200 -> 16500 requests/s, two
+  6800 -> 8300, one process and one connection unchanged within noise. No spin at all: 13100, and half the speed for one
+  connection.
+- Rejected with numbers: the worker spins only when the scheduler was waiting as it answered, or only for a lone request
+  (13000 and 13000 for four processes, 5-15% slower for one process with 4 or more connections); end the spin when the
+  yield took 5 µs or more (no better than the plain yield).
+- Left as it is: a spin still uses a CPU nobody else wants, and it counts against a cgroup's CPU quota
+  (`SPARROW_CORE_SPIN=0` turns it off there).
+
 ## A busy scheduler gives sockets and timers their turn (#1667, 2026-12-24)
 
 - `schedule_until` calls `Runtime::look` between frames: when the reactor has not been turned for `REACTOR_AT_LEAST`
