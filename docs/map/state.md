@@ -1,5 +1,12 @@
 # State (update at the end of every task)
 
+## #1665, #1666 — a pool owns its connections; no spin with one CPU (2026-12-24)
+
+`std/db/pool.ok`: a `DbKeeper` task per connection replaces `DbRetirement` and the `Atomic` lists that owned nothing
+(decisions.md). `sparrow-core/src/io.rs` `spins()` is read by the scheduler and `host/native_sqlite.rs`. Tests: `db/pool`
+(a probe driver counts connections), `okkama-cli/tests/db_pool.rs` (nothing detached to the root; spins under
+`SPARROW_CORE_SPIN` and, on Linux, `taskset`). `bench/micro` pool actions follow.
+
 ## #1664 — programs start on Linux with less than 1 GiB of RAM and swap (2026-12-24)
 
 `sparrow-core/src/vm_thread.rs` starts the VM thread (runs, workers, the REPL) with the largest stack the system grants,

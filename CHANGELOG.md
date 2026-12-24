@@ -79,6 +79,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   unavailable" before the program began. Sparrow now takes the largest stack the system grants (512 MiB, 256 MiB, …
   down to 16 MiB); recursion deeper than that is "Stack overflow", as before. If even 16 MiB is refused, the message
   says that memory or a limit is the likely reason (#1664).
+- `db/pool` keeps its connections. A connection belonged to the scope that took the lease and closed with it, so a pool
+  over PostgreSQL opened a new connection for every lease; over SQLite the pool did reuse them, but every lease stayed in
+  memory until the program ended (about 1 KB each, and longer and longer collections). `minimum` above 1 reopened
+  connections on every lease with either. Now each connection belongs to a task of the pool. A connection that has just
+  been opened is lent even when `lifetime` is shorter than its opening, instead of being replaced for ever (#1665).
+- SQLite on a machine with one CPU: Sparrow and the SQLite worker no longer spin while the other needs the only core.
+  A short query takes about a fifth of the time it took. Machines with more CPUs behave as before (#1666).
 
 ## [0.12.2] — 2026-12-23
 

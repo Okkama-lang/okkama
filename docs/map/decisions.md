@@ -4,6 +4,29 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A pool's connection belongs to a task of the pool (#1665, 2026-12-24)
+
+- Each connection of `DbPoolState` has a `DbKeeper`: a task in the pool's `DiscardingFutureGroup` that receives the
+  acquisition through a channel (a fresh message moves into its frame), keeps it, runs the lease's `reset()` after
+  `close()` and closes the connection. Before, `records` and `idle`, both `Atomic`, only named the connections
+  (Bible 11), and the lease carried them to the caller's scope.
+- Nothing that outlives a lease's scope is started for it: the reset ran as a detached task, which took the whole lease
+  to the root until the program ended (Bible 20.9, unchanged). That is also what kept SQLite's connections open.
+- The keeper reaches only its own state and the connection, never the pool, the connector or the clock (as #1309, #1313):
+  the request's task opens the connection, the pool reads the keeper's state and passes it times.
+- `close()` of a lease gives its permit back at once. The maximum still holds: a request that finds every connection
+  made and none idle waits for one that is being reset or closed.
+- Public API unchanged for `DbPool`, `DbPreparedPool`, `PoolOptions`, `PoolSnapshot`, `DbChecking` and the lease. Gone
+  from `DbPoolState` ("used inside db/pool"): `forget`, `discard`, `join`, `retire`, `recycle`, `close_physical`.
+  `PooledConnection.reset()` now only resets; its answer decides whether the connection is used again.
+
+## No spin with one CPU (#1666, 2026-12-24)
+
+- `io::spins()` is the one rule for the scheduler (`wait_tokio`) and the SQLite worker (`next_job`, `spin_for`): spin only
+  when the process may use more than one CPU. It narrows #1447's and #7's "keep both 50 µs spins" to those machines,
+  where they stay as they were (with four CPUs a query is about 2.5 times faster with them); worker-first stands.
+- `SPARROW_CORE_SPIN` overrides it for measurements and tests.
+
 ## The VM thread takes the largest stack the system grants (#1664, 2026-12-24)
 
 - `vm_thread::spawn` asks for `STACK_BYTES` and, refused, for a half of it, down to 16 MiB. Linux's heuristic overcommit
