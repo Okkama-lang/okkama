@@ -647,7 +647,7 @@ not needed (#292).
 
 | File | Role |
 |---|---|
-| `lib.rs` | entry points: `run_configured`, `run_reported` (OCS: `Uncaught`), `run_tests`, `run_worker`, `default_environment`; VM thread with a 1 GiB stack (wasm32: the caller's stack, #1124) |
+| `lib.rs` | entry points: `run_configured`, `run_reported` (OCS: `Uncaught`), `run_tests`, `run_worker`, `default_environment`; VM thread with a 1 GiB stack, or the largest half of it the system grants (`vm_thread.rs`, #1664; wasm32: the caller's stack, #1124) |
 | `program.rs` | loaded program facts: machine representation (`Kind`) of every type; Atomic and Event cells (descriptors their constructor intrinsics name) |
 | `budget.rs` | execution budgets and embedding policy (`Limits`: steps, memory, output, interrupt, native groups `NativeGroup` — checked in `natives::call` and the async native driver): fuel cell polled at entries and back-edges only when a budget is set (fixed at a runtime's first run for the JIT and the interpreter alike, `Runtime::polled`; a later run that would change it is refused, #1129), `EXHAUSTED` status, memory probe set by the embedder (CLIs: mimalloc committed), or `MemoryScope::Runtime`: the runtime's own heap (`Heap::held_bytes`, #269) |
 | `contracts.rs` | load-time intrinsic contracts: arity, kinds, receiver layouts, related objects, timeout helpers (`sparrow check` runs them too) |

@@ -72,6 +72,10 @@ pub mod runtime;
 mod scalar;
 #[cfg(not(target_family = "wasm"))]
 mod stack_shift;
+#[cfg(not(target_family = "wasm"))]
+mod vm_thread;
+#[cfg(not(target_family = "wasm"))]
+pub use vm_thread::{spawn as spawn_vm_thread, stack_bytes};
 mod texts;
 mod pointer_free;
 pub mod tasks;
@@ -95,6 +99,7 @@ mod worker_process;
 /// reservation; physical memory is committed only as frames are used. 1 GiB on
 /// 64-bit targets; a 32-bit address space (wasm32, i686: #1131) holds a few
 /// runs' reservations of 128 MiB, where 1 GiB each fails the second thread.
+/// A system that refuses it gives less (#1664): a run's limit is `stack_bytes()`.
 pub const STACK_BYTES: u64 = if cfg!(target_pointer_width = "64") { 1 << 30 } else { 1 << 27 };
 
 /// Load and run an SPB program's entry on a VM thread.
@@ -608,7 +613,7 @@ fn warn_unimplemented(program: &okkama_sparrow::Program) {
 fn execute(runtime: &mut Box<runtime::Runtime>) -> Result<i64, Box<(Error, Option<Uncaught>)>> {
     let _instructions = okkama_devtrace::instruction_span!("execute inclusive");
     warn_unimplemented(&runtime.loaded.program);
-    let result = runtime.run_entry(STACK_BYTES);
+    let result = runtime.run_entry(stack_bytes());
     if let Some(report) = runtime.stats_report() {
         // The program's buffered output goes first (#132).
         let _ = okkama_runtime_core::stdout::flush_with_logs();
@@ -772,7 +777,7 @@ fn test_program(
             host.test_failures = Some(Vec::new());
             host.test_cases = test_report::SubCaseState::new(only);
         }
-        let outcome = runtime.run_function(function.0 as usize, STACK_BYTES);
+        let outcome = runtime.run_function(function.0 as usize, stack_bytes());
         // `SPARROW_CORE_STATS` counts each test's runtime as well (#555).
         if let Some(report) = runtime.stats_report() {
             eprint!("{report}");
@@ -964,7 +969,7 @@ pub fn run_worker_limited(bytes: Vec<u8>, request: Vec<u8>, worker_command: Vec<
         let program = decode_runtime(&bytes).map_err(|e| Error(e.to_string()))?;
         let mut runtime = Box::new(runtime::Runtime::with_limits(program::Loaded::new(program.legacy()?), limits)?);
         runtime.worker_command = worker_command;
-        Ok(worker::respond(&mut runtime, &request, STACK_BYTES))
+        Ok(worker::respond(&mut runtime, &request, stack_bytes()))
     })
 }
 
@@ -1028,27 +1033,29 @@ pub fn serve_worker_limited(bytes: Vec<u8>, worker_command: Vec<std::ffi::OsStri
         .and_then(|()| out.flush())
         .map_err(|e| Error(format!("worker response: {e}")))
 }
-/// Run `body` on a VM thread with a stack of `STACK_BYTES` (R2); with the host, inside a host session.
+/// Run `body` on a VM thread (R2, `vm_thread`); with the host, inside a host session.
 #[cfg(not(target_family = "wasm"))]
 fn on_vm_thread<T: Send + 'static>(body: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
     let shift = stack_shift::requested().map_err(Error)?;
-    std::thread::Builder::new()
-        .name("sparrow-core".into())
-        .stack_size(STACK_BYTES as usize)
-        .spawn(move || {
-            // The program's cwd and environment live as long as this run (#40).
-            #[cfg(feature = "host")]
-            let _host = okkama_runtime_core::host::enter(
-                okkama_runtime_core::host::Context::process().without("SPARROW_INTERNAL_WORKER").without("SPARROW_INTERNAL_WORKER_POOL"),
-            );
-            match shift {
-                Some(shift) => stack_shift::run(shift, body),
-                None => body(),
-            }
-        })
-        .map_err(|e| Error(format!("VM thread: {e}")))?
-        .join()
-        .map_err(|payload| Error(format!("internal error: {}", runtime::panic_text(&*payload))))?
+    vm_thread::spawn("sparrow-core", move || {
+        // The program's cwd and environment live as long as this run (#40).
+        #[cfg(feature = "host")]
+        let _host = okkama_runtime_core::host::enter(
+            okkama_runtime_core::host::Context::process().without("SPARROW_INTERNAL_WORKER").without("SPARROW_INTERNAL_WORKER_POOL"),
+        );
+        match shift {
+            Some(shift) => stack_shift::run(shift, body),
+            None => body(),
+        }
+    })?
+    .join()
+    .map_err(|payload| Error(format!("internal error: {}", runtime::panic_text(&*payload))))?
+}
+
+/// wasm32 has no threads (`vm_thread::stack_bytes`): every run has the whole limit.
+#[cfg(target_family = "wasm")]
+pub fn stack_bytes() -> u64 {
+    STACK_BYTES
 }
 
 /// wasm32 has no threads: the run takes the caller's stack (#1124). The interpreter's frames are on its own

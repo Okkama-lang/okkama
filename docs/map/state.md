@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1664 — programs start on Linux with less than 1 GiB of RAM and swap (2026-12-24)
+
+`sparrow-core/src/vm_thread.rs` starts the VM thread (runs, workers, the REPL) with the largest stack the system grants,
+`STACK_BYTES` halved down to 16 MiB; `stack_bytes()` is the limit of every run (decisions.md). Tests: `vm_thread::tests`
+and, on Linux, `okkama-cli/tests/small_stack.rs` (`ulimit -d` refuses the stack as a small machine does).
+
 ## #1647, #1653 — template becomes EPL-lite; template2 filters, no context refusals (2026-12-23)
 
 `std/template.ok` (TextTemplate, HtmlTemplate; `%string:string` values; includes; TemplatePosition with a

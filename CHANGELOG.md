@@ -65,6 +65,14 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Editor support for `.tok` templates: HTML and Okkama highlighting in VS Code 0.15.0; source-mapped diagnostics, hover, completion, signature help, definitions and template symbols in `okkama lsp` (#1624).
 - Blade runs `[[generate]]` code generators before build, run, test and check, and with `blade generate`: each input file becomes an Okkama module under `target/generated/`, regenerated only when its input, generator or toolchain changes. New `blade test` and `blade check` (#1621).
 
+### Fixed
+
+- Programs, workers and the REPL start on Linux machines with less than 1 GiB of RAM and swap together. The system
+  refused the 1 GiB stack Sparrow reserves for a run, and `okkama` ended with "VM thread: Resource temporarily
+  unavailable" before the program began. Sparrow now takes the largest stack the system grants (512 MiB, 256 MiB, …
+  down to 16 MiB); recursion deeper than that is "Stack overflow", as before. If even 16 MiB is refused, the message
+  says that memory or a limit is the likely reason (#1664).
+
 ## [0.12.2] — 2026-12-23
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.
