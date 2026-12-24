@@ -1369,21 +1369,25 @@ with no value. **`let`** declares and binds at once (`let x = e;`,
 `let x is T = e;`); a name is not declared twice in one scope, and an inner
 block may shadow it.
 
-**Prefix collection metaoperators** (#1571). A flat `@T` or integer range may
-use `@+`, `@-`, `@*`, `@/`, `@%`, `@&`, `@|`, `@^`: fold left from the
+**Bracketed collection metaoperators** (#1571, #1661). A binary operator in
+brackets before a collection: `[+] [a, b, c] else 0` is `a + b + c`,
+`[<] [a, b, c]` is `a < b < c`. A flat `@T` or integer range may
+use `[+]`, `[-]`, `[*]`, `[/]`, `[%]`, `[&]`, `[|]`, `[^]`: fold left from the
 first element into `Maybe<T>` (empty: none; singleton: some(element), no
 operator call). No implicit identity; `else` is lazy and only handles empty
 input, never operator errors. Ordinary roles apply and `T op T → T` must
-hold exactly, even for empty/singleton input: `@int` cannot use `@/` because
-`int / int → rat`. `@<`, `@<=`, `@>`, `@>=` compare adjacent elements
+hold exactly, even for empty/singleton input: `@int` cannot use `[/]` because
+`int / int → rat`. `[<]`, `[<=]`, `[>]`, `[>=]` compare adjacent elements
 with ordinary ordering/`Comparing<T>`, return strict `bool`, give true for
 empty/singleton input and stop at the first failed pair. Source once,
 iteration order, one pass, constant auxiliary traversal space; no range
 materialization. Maps need `.keys()`/`.values()`; nested collections, strings
 as sources, `any` elements and arbitrary iteration sources are rejected.
-The `@` and operator must be adjacent; `xs[-1]`
-and `xs[i + 1]` stay indexing. Equality, logical operators and shifts are
-not eligible. A seed uses the unchanged `.reduce(seed) -> acc, item { … }`;
+`[+]` is one unit, without spaces or comments inside, and has unary prefix
+precedence: `[+] matrix[0]` is `[+] (matrix[0])`, `![<] xs` negates, `else`
+belongs to the reduction. `[-1]` and `[-x]` stay arrays, `xs[-1]` and
+`xs[i + 1]` stay indexing. `@+ xs` and `xs[+]` are errors with a quick fix.
+Equality, logical operators and shifts are not eligible. A seed uses the unchanged `.reduce(seed) -> acc, item { … }`;
 operators are not action arguments.
 
 ```typescript okkama,run
@@ -1391,8 +1395,8 @@ module postfix_operators;
 import "io/stdout" take Stdout;
 main() is int {
     let empty is @int = [];
-    Stdout().writeln((@- [10, 3, 2] else 0).string(), " ", (@+ empty else 17).string());
-    Stdout().writeln((@< [1, 2, 2]).string(), " ", (@<= [1, 2, 2]).string(), " ", (@> empty).string());
+    Stdout().writeln(([-] [10, 3, 2] else 0).string(), " ", ([+] empty else 17).string());
+    Stdout().writeln(([<] [1, 2, 2]).string(), " ", ([<=] [1, 2, 2]).string(), " ", ([>] empty).string());
     0;
 }
 ```
@@ -2182,7 +2186,7 @@ expression  = binary [ "else" fallback ] ;               (* a Maybe fallback: th
 fallback    = "throw" expression | expression ;
 binary      = matched { operator matched } ;
 matched     = unary { ( "=~" | "!~" ) REGEX } ;             (* REGEX: m/…/ or s/…/…/ with flags, 4.1 *)
-unary       = "@" collection_op unary | ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
+unary       = "[" collection_op "]" unary | ( "!" | "-" | "~" | "await" | "spawn" ) unary | "panic" expression | postfix ;
 postfix     = primary { "." name | "::" name | "[" selector { "," selector } "]" [ "else" fallback ] | "..."
                       | "(" [ call_args ] ")" [ "->" name { "," name } block ] } ;
 call_args   = "=>" key [ "," arguments ] | arguments ;

@@ -70,10 +70,26 @@ let checks = 0;
   check('let x = xs[0, # - 1..];', 0, '#', 'variable.language.last-index.okkama');
   check('let x = matrix[#][#];', 0, '#', 'variable.language.last-index.okkama');
   check('let x = #;', 0, '#', 'invalid.illegal.unknown-character.okkama');
-  // #1571: prefix metaoperators keep their ordinary highlighting scopes.
-  for (const op of ['+', '-', '*', '/', '%']) check(`let n = @${op} xs else 0;`, 0, `@${op}`, 'keyword.operator.arithmetic.okkama');
-  for (const op of ['&', '|', '^']) check(`let n = @${op} xs;`, 0, `@${op}`, 'keyword.operator.bitwise.okkama');
-  for (const op of ['<', '<=', '>', '>=']) check(`if @${op} xs {}`, 0, `@${op}`, 'keyword.operator.comparison.okkama');
+  // #1661: a bracketed metaoperator is one token with the scope of its operator.
+  const metaoperators = {
+    'keyword.operator.arithmetic.okkama': ['+', '-', '*', '/', '%'],
+    'keyword.operator.bitwise.okkama': ['&', '|', '^'],
+    'keyword.operator.comparison.okkama': ['<', '<=', '>', '>='],
+  };
+  for (const [scope, ops] of Object.entries(metaoperators)) for (const op of ops) {
+    for (const source of [`let n = [${op}] xs else 0;`, `if ![${op}] xs {}`, `f([${op}] [1, 2], [[${op}] ys]);`, `xs[[${op}] ys]`]) {
+      check(source, 0, `[${op}]`, scope);
+      check(source, 0, `[${op}]`, 'meta.metaoperator.okkama');
+    }
+    check(`let n = xs[${op}];`, 0, `${op}]`.slice(0, -1), 'meta.metaoperator.okkama', true);
+    check(`let n = @${op} xs;`, 0, op, 'meta.metaoperator.okkama', true);
+  }
+  for (const source of ['let a = [-1, -2];', 'let a = [-x];', 'let a = xs[-1];', 'let a = [];', 'let a = xs[0, #];']) {
+    check(source, 0, '[', 'meta.metaoperator.okkama', true);
+  }
+  check('let a = [+] [1, 2];', 0, '1', 'constant.numeric.integer.okkama');
+  check('let a = [+] matrix[#];', 0, '#', 'variable.language.last-index.okkama');
+  check('let a = [/] xs; let b = t =~ m/a/;', 0, 'xs', 'string.regexp.okkama', true);
   for (const source of ['let xs is @int = [];', 'let xs is @@int = [];', 'let xs = @int(1, 2);', 'let xs is @Type = [];']) {
     check(source, 0, '@', 'storage.modifier.collection.okkama');
   }

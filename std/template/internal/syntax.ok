@@ -580,6 +580,8 @@ test "shared chain preserves Okkama lexical islands and nesting" {
         "(flags | mask)",
         "a || b",
         "call([1 | 2], { x | y })",
+        "[|] masks else 0",
+        "[/] rates",
         "\"a|b\"",
         "'|'",
         "```a|b```",

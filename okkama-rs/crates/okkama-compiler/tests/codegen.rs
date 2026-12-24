@@ -163,7 +163,7 @@ fn every_stub_site_survives_into_the_artifact() {
 // #1571: exercise the backend without running an Okkama binary.
 #[test]
 fn reduce_postfix_sparrow_codegen() {
-    for expr in ["@+ [1, 2, 3] else 0", "@* (1..6) else 1", "if @< [1, 3, 2] { 1; } else { 0; }"] {
+    for expr in ["[+] [1, 2, 3] else 0", "[*] (1..6) else 1", "if [<] [1, 3, 2] { 1; } else { 0; }"] {
         let ir = module(&format!("module app v1.0.0; main() is int {{ {expr}; }}"));
         let bytes = generate(&ir).unwrap();
         okkama_sparrow::decode(&bytes).expect("valid SPB");

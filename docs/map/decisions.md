@@ -108,7 +108,26 @@ functional checker before lowering. This preserves eager shapes, type rules and 
 Standalone `_` is deliberately no longer a variable/parameter name; migrate to a named binding, retaining patterns
 and `_name`. Regex dollars keep their lexical meaning. `$` is a primary expression, so operator precedence is unchanged.
 
+## Collection metaoperators are written in brackets: `[+] xs` (#1661, owner 2026-12-24)
+
+Raku-style bracketed prefix notation, final: `[+] [-] [*] [/] [%] [&] [|] [^] [<] [<=] [>] [>=]`. Supersedes the
+spelling of #1619 (`@+ xs`, next entry); the semantics of #1571, precedence, the lazy `else` and the AST
+(`ExprKind::Reduce`) stay. No alias, flag or deprecation period: `@+ xs` and `xs[+]` are errors with a quick fix. Not
+Raku's full reduction: no new operators, operator values, implicit identities or other spellings.
+
+- The parser decides by three tokens at `unary()`, where a prefix expression may begin: `[`, an operator alone, `]`
+  (four for a split `[< =]`, only to refuse it). No program was valid with such brackets, so nothing is reinterpreted:
+  `[-1]`, `[-x]`, `[in]`, patterns, maps, indexing and selections never reach that rule. The lexer is unchanged; `[/]`
+  is no regex, because a regex needs its letter (`m/…/`) or `=~` before it.
+- The brackets and the operator are one unit: a space, line break or comment inside is an error.
+- The fix of `@+` replaces only the operator. The fix of `xs[+]` keeps comments and adds parentheses only before a
+  further postfix form. No fix where it would be a guess: `a [+] b` (something is missing before the brackets) or a
+  comment inside them.
+- `op_span` stays the operator token inside the brackets, so runtime error positions keep their meaning.
+
 ## Collection operators are prefix metaoperators: `@+ xs` (#1619, owner 2026-12-19)
+
+Superseded in spelling by the entry above (#1661); kept as history.
 
 Supersedes the postfix syntax of the next entry; its semantics stay. Owner's final design: `@+ @- @* @/ @% @& @|
 @^ @< @<= @> @>=` are unary prefix operators (`@` and the operator adjacent, one unit), postfix forms bind tighter,

@@ -45,13 +45,13 @@ object Probe {
 main() is int {
     let out = Stdout();
     let probe = Probe();
-    out.writeln((@+ probe.values() else probe.fallback()).value().string());
+    out.writeln(([+] probe.values() else probe.fallback()).value().string());
     let empty is @Amount = [];
-    out.writeln((@+ empty else probe.fallback()).value().string());
-    out.writeln((@+ [Amount(n: 42)] else throw Stop.empty).value().string());
-    out.writeln((@< [Amount(n: 3), Amount(n: 2), Amount(n: 99)]).string());
+    out.writeln(([+] empty else probe.fallback()).value().string());
+    out.writeln(([+] [Amount(n: 42)] else throw Stop.empty).value().string());
+    out.writeln(([<] [Amount(n: 3), Amount(n: 2), Amount(n: 99)]).string());
     try {
-        let result = @+ [Amount(n: 1), Amount(n: 99)] else probe.fallback();
+        let result = [+] [Amount(n: 1), Amount(n: 99)] else probe.fallback();
         out.writeln(result.value().string());
     }
     catch Stop.operator {

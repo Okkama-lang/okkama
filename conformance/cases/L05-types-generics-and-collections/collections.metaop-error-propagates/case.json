@@ -1,0 +1,53 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.collections.metaop-error-propagates",
+  "title": "collections.metaop-error-propagates",
+  "purpose": "An arithmetic error inside a reduction ends the program; else answers only an empty collection.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.METAOPERATORS",
+      "aspects": [
+        "invalid"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "before\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#5",
+    "docs/OkkamaBible/chapters/en/09-expressions.md#9.3",
+    "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "#1571, #1619, #1661",
+    "expected_basis": "An arithmetic error inside a reduction ends the program; else answers only an empty collection."
+  },
+  "status": "mandatory",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  }
+}

@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L05.collections.metaop-nested-rejected.control",
   "title": "collections.metaop-nested-rejected.control",
-  "purpose": "Nested arrays need an explicitly selected flat row; the offending expression is repaired to (@+ values[0]).",
+  "purpose": "Nested arrays need an explicitly selected flat row; the offending expression is repaired to ([+] values[0]).",
   "level": "L05",
   "contracts": [
     {
@@ -30,7 +30,7 @@
   },
   "provenance": {
     "origin": "Authored for prefix collection metaoperators (#1571, approved design)",
-    "expected_basis": "Nested arrays need an explicitly selected flat row; the offending expression is repaired to (@+ values[0])."
+    "expected_basis": "Nested arrays need an explicitly selected flat row; the offending expression is repaired to ([+] values[0])."
   },
   "status": "mandatory"
 }

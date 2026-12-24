@@ -867,13 +867,13 @@ fn uses_delegation_comments_round_trip() {
 #[test]
 fn reduce_prefix_round_trip() {
     for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
-        let text = format!("module app v1.0.0; main() is int {{ let x=@{op} order.values(); 0; }}");
-        assert!(fmt(&text).contains(&format!("@{op} order.values()")));
+        let text = format!("module app v1.0.0; main() is int {{ let x=[{op}]order.values(); 0; }}");
+        assert!(fmt(&text).contains(&format!("= [{op}] order.values();")));
     }
-    let text = fmt("module app v1.0.0; main() is int { let x=@+ xs else 0; let y=xs[-1] else 0; let z=!@< xs; 0; }");
-    assert!(text.contains("@+ xs else 0"));
+    let text = fmt("module app v1.0.0; main() is int { let x=[+] xs else 0; let y=xs[-1] else 0; let z=![<] xs; 0; }");
+    assert!(text.contains("[+] xs else 0"));
     assert!(text.contains("xs[-1] else 0"));
-    assert!(text.contains("!@< xs"));
+    assert!(text.contains("![<] xs"));
 }
 
 // #1570: dollar placeholders and regex dollars retain their spelling.
@@ -918,9 +918,34 @@ fn membership_round_trip() {
 
 #[test]
 fn metaoperator_grouping_round_trip() {
-    let text = fmt("module a; main() is int { let a=@*(1..=10) else 1; let b=@+matrix[0] else 0; let c=@+xs[..3] else 0; let d=(@+ xs else 0)-(@+ ys else 0); let e=@+ xs.filter($>0).map($*2) else 0; 0; }");
-    assert!(text.contains("@* (1..=10) else 1"));
-    assert!(text.contains("@+ matrix[0] else 0"));
-    assert!(text.contains("@+ xs[..3] else 0"));
+    let text = fmt("module a; main() is int { let a=[*](1..=10) else 1; let b=[+]matrix[0] else 0; let c=[+]xs[..3] else 0; let d=([+] xs else 0)-([+] ys else 0); let e=[+] xs.filter($>0).map($*2) else 0; 0; }");
+    assert!(text.contains("[*] (1..=10) else 1"));
+    assert!(text.contains("[+] matrix[0] else 0"));
+    assert!(text.contains("[+] xs[..3] else 0"));
+    assert!(text.contains("([+] xs else 0) - ([+] ys else 0)"));
+    assert!(text.contains("[+] xs.filter($ > 0).map($ * 2) else 0"));
+    assert_eq!(fmt(&text), text);
+}
+
+// #1661: literals, chains over lines, comments, nesting and negation around every operator.
+#[test]
+fn bracketed_metaoperators_round_trip() {
+    for op in ["+", "-", "*", "/", "%", "&", "|", "^", "<", "<=", ">", ">="] {
+        let text = fmt(&format!(
+            "module a; main() is int {{ let a=[{op}][1,2]; let b=[[{op}]xs,[{op}](1..3)]; let c=[{op}]xs[[{op}]ys]; if ![{op}]xs{{1;}} 0; }}"
+        ));
+        for line in [
+            format!("let a = [{op}] [1, 2];"),
+            format!("let b = [[{op}] xs, [{op}] (1..3)];"),
+            format!("let c = [{op}] xs[[{op}] ys];"),
+            format!("if ![{op}] xs {{"),
+        ] {
+            assert!(text.contains(&line), "{line}: {text}");
+        }
+        assert_eq!(fmt(&text), text);
+    }
+    let text = fmt("module a; main() is int { let a=[+]orders.filter((order is Order) is bool { order.open_for_the_whole_of_this_month(); }).map((order is Order) is int { order.amount_after_every_discount(); }) else 0; let b=[+] /* why */ xs; let c=[+] // why\nxs; 0; }");
+    assert!(text.contains("let a = [+] orders"), "{text}");
+    assert!(text.contains("/* why */") && text.contains("// why"), "{text}");
     assert_eq!(fmt(&text), text);
 }

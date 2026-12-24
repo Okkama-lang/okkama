@@ -2,7 +2,7 @@
   "schema": "ocs-case/2",
   "id": "L05.collections.metaop-string-rejected.control",
   "title": "collections.metaop-string-rejected.control",
-  "purpose": "A string is not a flat array or integer range; the offending expression is repaired to (@+ [values]).",
+  "purpose": "A string is not a flat array or integer range; the offending expression is repaired to ([+] [values]).",
   "level": "L05",
   "contracts": [
     {
@@ -30,7 +30,7 @@
   },
   "provenance": {
     "origin": "Authored for prefix collection metaoperators (#1571, approved design)",
-    "expected_basis": "A string is not a flat array or integer range; the offending expression is repaired to (@+ [values])."
+    "expected_basis": "A string is not a flat array or integer range; the offending expression is repaired to ([+] [values])."
   },
   "status": "mandatory"
 }

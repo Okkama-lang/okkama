@@ -1,5 +1,15 @@
 # State (update at the end of every task)
 
+## #1661 — collection metaoperators in brackets: `[+] xs` replaces `@+ xs` (2026-12-24)
+
+Branch language/bracketed-collection-metaoperators from develop, PR open, not merged (the owner merges). Syntax only:
+parser (`metaoperator_follows`, `metaoperator`, `obsolete_prefix_metaoperator`, `obsolete_postfix_metaoperator` in
+syntax/parser/expr.rs), formatter, analysis messages; lowering, OIR, codegen and runtime untouched. Both old spellings
+are errors with a quick fix (decisions.md). VS Code 0.15.3; OCS COLL.METAOPERATORS, ledger D-049, new cases
+L05.collections.metaop-{brackets,error-propagates,prefix-rejected,operand-rejected}; t/op/metaop-brackets.ok and the
+migrated t/op, t/cross; Book 11.7, Bible 9.3 and A.4, docs/agents, README, examples. std and bench had no
+metaoperators. Open, outside this repository: the website (Book, playground build) at the next stable release.
+
 ## #1647, #1653 — template becomes EPL-lite; template2 filters, no context refusals (2026-12-23)
 
 `std/template.ok` (TextTemplate, HtmlTemplate; `%string:string` values; includes; TemplatePosition with a

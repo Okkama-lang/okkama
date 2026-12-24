@@ -33,14 +33,14 @@ main() is int {
     let present is Membership<string> = bins;
     let kit = Kit(needs:qw/bolt nut/);
     out.writeln(kit.available(desk,present));
-    out.writeln(@+ kit.quantities(desk) else 0);
+    out.writeln([+] kit.quantities(desk) else 0);
     out.writeln(Kit(needs:qw/bolt seal/).available(desk,present));
     out.writeln(Kit(needs:qw//).available(desk,present));
     out.writeln(Kit(needs:qw/missing/).available(desk,present));
-    out.writeln(@+ Kit(needs:qw/bolt bolt/).quantities(desk) else 0);
+    out.writeln([+] Kit(needs:qw/bolt bolt/).quantities(desk) else 0);
     let quantities = kit.quantities(desk);
-    out.writeln(@> quantities);
-    out.writeln(@< quantities[1,0]);
+    out.writeln([>] quantities);
+    out.writeln([<] quantities[1,0]);
     out.writeln("nut" in present);
     out.writeln("seal" in present);
     // The same generic objects specialize independently for numeric bin keys.
@@ -55,6 +55,6 @@ main() is int {
     let rotated = Kit(needs:[qw/bolt nut/[1,0]...]);
     out.writeln(rotated.quantities(desk)[0]);
     out.writeln(rotated.quantities(desk)[#]);
-    out.writeln(@+ Kit(needs:[]).quantities(desk) else -1);
+    out.writeln([+] Kit(needs:[]).quantities(desk) else -1);
     0;
 }

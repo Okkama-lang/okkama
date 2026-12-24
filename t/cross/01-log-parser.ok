@@ -29,7 +29,7 @@ object LogReader {
     times(lines is @string, service is string) is @int {
         self.records(lines).filter($.service() == service).map($.elapsed());
     }
-    total(lines is @string, service is string) is int { @+ self.times(lines, service) else 0; }
+    total(lines is @string, service is string) is int { [+] self.times(lines, service) else 0; }
 }
 main() is int {
     let t = Tap(40);
@@ -65,20 +65,20 @@ main() is int {
     t = t.is(rows[#].service(), "api", "last service");
     t = t.is(rows[1].elapsed(), 9, "db latency");
     t = t.is(times.size(), 2, "api samples");
-    t = t.is(@+ times else -1, 7, "api sum");
-    t = t.is(@< times, true, "latency ascending");
-    t = t.is(@+ times[0, #] else 0, 7, "endpoint sum");
+    t = t.is([+] times else -1, 7, "api sum");
+    t = t.is([<] times, true, "latency ascending");
+    t = t.is([+] times[0, #] else 0, 7, "endpoint sum");
     t = t.is(times[0..1][0], 2, "first window");
     t = t.is(logs.records([]).size(), 0, "empty record stream");
     t = t.is(logs.total(lines, "db"), 9, "db total");
     t = t.is(logs.total(lines, "absent"), 0, "unknown service");
     t = t.is(rows.filter($.level() == "ERROR").size(), 1, "error records");
     t = t.is(times.filter($ > 100).size(), 0, "no slow requests");
-    t = t.is(@+ times.map($ * 1000) else 0, 7000, "microseconds");
+    t = t.is([+] times.map($ * 1000) else 0, 7000, "microseconds");
     t = t.is(times[2..2].size(), 0, "empty tail");
     t = t.is(logs.records(["INFO api 5"])[0].elapsed(), 5, "singleton record");
     t = t.is(logs.records(["WARN api 0"])[0].level(), "WARN", "zero remains record");
     t = t.is(seen.value(), "INFO api 2|bad|INFO db 9|ERROR api 5|", "eager line order");
-    t = t.is(@> times[1,0], true, "reverse sample ordering");
+    t = t.is([>] times[1,0], true, "reverse sample ordering");
     t.done();
 }

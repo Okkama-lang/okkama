@@ -3226,9 +3226,12 @@
     },
     "interaction": {
      "cases": [
+      "L05.collections.metaop-brackets",
+      "L05.collections.metaop-operand-rejected.control",
       "L05.collections.metaop-operators",
       "L05.collections.metaop-order",
       "L05.collections.metaop-postfix-rejected.control",
+      "L05.collections.metaop-prefix-rejected.control",
       "L05.collections.metaop-syntax",
       "L05.collections.metaop-whitespace-rejected.control",
       "L12.cross.bank-ledger",
@@ -3237,9 +3240,12 @@
       "L12.cross.log-parser"
      ],
      "mandatory_cases": [
+      "L05.collections.metaop-brackets",
+      "L05.collections.metaop-operand-rejected.control",
       "L05.collections.metaop-operators",
       "L05.collections.metaop-order",
       "L05.collections.metaop-postfix-rejected.control",
+      "L05.collections.metaop-prefix-rejected.control",
       "L05.collections.metaop-syntax",
       "L05.collections.metaop-whitespace-rejected.control",
       "L12.cross.bank-ledger",
@@ -3252,21 +3258,27 @@
     "invalid": {
      "cases": [
       "L05.collections.metaop-division-rejected",
+      "L05.collections.metaop-error-propagates",
       "L05.collections.metaop-map-rejected",
       "L05.collections.metaop-nested-rejected",
+      "L05.collections.metaop-operand-rejected",
       "L05.collections.metaop-operator-rejected",
       "L05.collections.metaop-ordering-rejected",
       "L05.collections.metaop-postfix-rejected",
+      "L05.collections.metaop-prefix-rejected",
       "L05.collections.metaop-string-rejected",
       "L05.collections.metaop-whitespace-rejected"
      ],
      "mandatory_cases": [
       "L05.collections.metaop-division-rejected",
+      "L05.collections.metaop-error-propagates",
       "L05.collections.metaop-map-rejected",
       "L05.collections.metaop-nested-rejected",
+      "L05.collections.metaop-operand-rejected",
       "L05.collections.metaop-operator-rejected",
       "L05.collections.metaop-ordering-rejected",
       "L05.collections.metaop-postfix-rejected",
+      "L05.collections.metaop-prefix-rejected",
       "L05.collections.metaop-string-rejected",
       "L05.collections.metaop-whitespace-rejected"
      ],
@@ -3306,7 +3318,7 @@
     "docs/OkkamaBible/chapters/en/a-grammar.md#A.4"
    ],
    "status": "mandatory",
-   "title": "Prefix @op folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool"
+   "title": "Bracketed prefix [op] folds flat arrays and integer ranges left from their first element into Maybe<T>; ordering compares adjacent elements and short-circuits into bool"
   },
   {
    "aspects": {
@@ -37067,5 +37079,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "58b4cd3be49f5eaa94fcb96b0b54d8b211bc1e6ea690bc0550566f41c4617936"
+ "suite_tree_sha256": "0b6028d09a269a03d177d03a6d48a4c0be64a7a077da46488b1edf3a516895bd"
 }
