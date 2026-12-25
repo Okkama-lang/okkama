@@ -2,14 +2,14 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 46 files, 31118 lines
+## front — 46 files, 31122 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
 - `okkama-compiler/src/analysis/once.rs` 119 — `once let` (#491): a kept value must not depend on effects. A value that
 - `okkama-compiler/src/analysis/patterns.rs` 1398 — Variant patterns (#288): usefulness after Maranget, "Warnings for pattern
 - `okkama-compiler/src/analysis/registry.rs` 3550 — Таблица объявлений программы: модули, объекты, роли, enum, natives.
-- `okkama-compiler/src/analysis/thir.rs` 1062 — THIR — типизированное дерево тел после семантического анализа.
+- `okkama-compiler/src/analysis/thir.rs` 1066 — THIR — типизированное дерево тел после семантического анализа.
 - `okkama-compiler/src/analysis/ty.rs` 345 — Семантические типы Okkama.
 - `okkama-compiler/src/analysis/check/builtin.rs` 997 — Builtin-действия значений (§6.6) и явные приведения (§6.6.1).
 - `okkama-compiler/src/analysis/check/call.rs` 2201 — Вызовы: конструкторы, actions объектов и ролей, natives, action-значения,

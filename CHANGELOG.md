@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- A map literal that repeats a key fails inside `reduce` too. `keys.reduce([:]) -> found, k { found + [k: 1, "a": 2]; }`
+  used to keep the last value when `k` was `"a"`; it now stops with `Duplicate key in map literal: "a"`, as the same
+  literal does everywhere else (#1697).
+
 ## [0.12.2] — 2026-12-23
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.

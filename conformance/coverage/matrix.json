@@ -2873,6 +2873,7 @@
       "L05.map.key-cycle-through-object",
       "L05.map.key-types",
       "L05.map.literal-duplicate-dynamic-keys",
+      "L05.map.literal-duplicate-keys-in-reduce",
       "L05.map.literal-signed-zero-keys",
       "L05.map.rat-keys",
       "L05.map.variant-keys"
@@ -2885,6 +2886,7 @@
       "L05.map.key-cycle-through-object",
       "L05.map.key-types",
       "L05.map.literal-duplicate-dynamic-keys",
+      "L05.map.literal-duplicate-keys-in-reduce",
       "L05.map.literal-signed-zero-keys",
       "L05.map.rat-keys",
       "L05.map.variant-keys"
@@ -2918,6 +2920,7 @@
       "L05.map.key-holds-itself-fails",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-duplicate-int-keys",
+      "L05.map.literal-duplicate-keys-in-reduce",
       "L05.map.literal-duplicate-string-keys",
       "L05.map.literal-equivalent-constant-keys",
       "L05.map.literal-equivalent-object-keys",
@@ -2934,6 +2937,7 @@
       "L05.map.key-holds-itself-fails",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-duplicate-int-keys",
+      "L05.map.literal-duplicate-keys-in-reduce",
       "L05.map.literal-duplicate-string-keys",
       "L05.map.literal-equivalent-constant-keys",
       "L05.map.literal-equivalent-object-keys",
@@ -36989,5 +36993,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "8bb1e0d1cafa4740145d80090a7386426fa6c0d7b61ca5fc3e56cf3ff33ee0c3"
+ "suite_tree_sha256": "9a04b343ead919c6d4aeff261fa800c1ff28ef343bb359571a02069393db2829"
 }
