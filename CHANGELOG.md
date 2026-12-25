@@ -162,6 +162,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- `Json.maybe(name)` no longer searches the whole document for the pointer of its error message at every read (#1687):
+  two reads in each of 2000 orders took 650 µs an order and take 0.8, at any size. `pointer()` finds it when asked.
 - Programs, workers and the REPL start on Linux machines with less than 1 GiB of RAM and swap together. The system
   refused the 1 GiB stack Sparrow reserves for a run, and `okkama` ended with "VM thread: Resource temporarily
   unavailable" before the program began. Sparrow now takes the largest stack the system grants (512 MiB, 256 MiB, …
