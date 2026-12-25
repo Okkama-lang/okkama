@@ -782,6 +782,7 @@ mod tests {
                 (Native::ProcessProcessStateInputWriteAsync, vec![state, bytes]),
                 (Native::ProcessProcessStateCapture, vec![state, bytes, one]),
                 (Native::ProcessPipelineStateCapture, vec![pipeline, bytes, one]),
+                (Native::ProcessPreforkSupervise, vec![one]),
             ];
             let asynchronous: std::collections::BTreeSet<&str> = Native::ALL
                 .iter()
@@ -791,7 +792,7 @@ mod tests {
             let tried = calls.iter().map(|(n, _)| n.symbol()).collect();
             assert_eq!(asynchronous, tried, "every async process native is tried");
             for (native, arguments) in calls {
-                // A process that has not started, a pipeline without commands.
+                // A process that has not started, a pipeline without commands, no program to start again.
                 let Outcome::Value(future) = heap.native_process(native, &arguments).unwrap() else {
                     panic!("{native:?} refused without a Future")
                 };

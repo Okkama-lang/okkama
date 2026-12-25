@@ -264,8 +264,8 @@ mod tests {
         let total: usize = counts.values().sum();
         assert_eq!(total, Native::ALL.len());
         // A change to the table changes these counts: review its classification with it.
-        let expected = [((AbiKind::Sync, Transport::Data), 212), ((AbiKind::Sync, Transport::Handle), 334),
-            ((AbiKind::Sync, Transport::Opaque), 9), ((AbiKind::Async, Transport::Data), 5),
+        let expected = [((AbiKind::Sync, Transport::Data), 214), ((AbiKind::Sync, Transport::Handle), 334),
+            ((AbiKind::Sync, Transport::Opaque), 9), ((AbiKind::Async, Transport::Data), 6),
             ((AbiKind::Async, Transport::Handle), 47)];
         assert_eq!(counts, expected.into_iter().collect());
         let mut roles = std::collections::BTreeMap::new();
@@ -278,19 +278,20 @@ mod tests {
         }
         // #601 N1: the 51 async natives are admitted too (all host; #638 added one, #1006 dropped signal_wait).
         // #1082: the 39 natives of runtime/cbor use (21) or publish (18) its value handles, all pure.
-        let roles_expected = [(HandleRole::None, 217), (HandleRole::Uses, 247), (HandleRole::Publishes, 111),
+        // #1670: the three prefork natives take and give plain data (one is async), all host.
+        let roles_expected = [(HandleRole::None, 220), (HandleRole::Uses, 247), (HandleRole::Publishes, 111),
             (HandleRole::Closes, 23)];
         assert_eq!(roles, roles_expected.into_iter().collect());
         // #1180: the four log natives are stdio (log_drain the one async stdio native); rfc3339_text and
         // json_quoted pure.
         // #1133: 23 natives that compute without the host (input_state, net, postgres pages, the zone-local
         // date-times, the build's platform, architecture and byte order) moved from host to pure.
-        let effects_expected = [(Effect::Pure, 327), (Effect::Stdio, 7), (Effect::Host, 264)];
+        let effects_expected = [(Effect::Pure, 327), (Effect::Stdio, 7), (Effect::Host, 267)];
         assert_eq!(effects, effects_expected.into_iter().collect());
     }
 
     /// #601 N1, audit item 1 of the slice: every asynchronous native of the table takes and publishes plain data
-    /// or native handles only, so its driver's creation packet is statically empty (ruling PR-N). The 51 natives,
+    /// or native handles only, so its driver's creation packet is statically empty (ruling PR-N). The 53 natives,
     /// by module, are the `native async` declarations of std `runtime/`.
     #[test]
     fn async_natives_carry_data_and_handles_only() {
@@ -308,7 +309,7 @@ mod tests {
             *modules.entry(contract.native.module()).or_insert(0) += 1;
         }
         let expected = [("runtime/application", 5), ("runtime/database", 19), ("runtime/fs", 1),
-            ("runtime/fs_root", 1), ("runtime/network", 13), ("runtime/process", 6), ("runtime/signal", 1), ("runtime/stdio", 1),
+            ("runtime/fs_root", 1), ("runtime/network", 13), ("runtime/process", 7), ("runtime/signal", 1), ("runtime/stdio", 1),
             ("runtime/time", 1), ("runtime/tls_transport", 4)];
         assert_eq!(modules, expected.into_iter().collect());
     }
