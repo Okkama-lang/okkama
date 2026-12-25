@@ -8,6 +8,50 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `cbor`: #1689. Done 2026-12-25
+
+**What was wrong.** The module follows `json` and differed from it without a reason: no reads by key in one step, no place
+in the errors, other names for the same things. An entry with an integer key, which is all COSE and CWT have, took no
+scalar.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `order.get("id").int()` | `order.int("id")`; also `text`, `float`, `rat`, `boolean`, `bytes`, `list`, with a text or an integer key; `get` stays |
+| `CborEntry(1, Cbor(-7))` | `CborEntry(1, -7)`, and every other scalar |
+| `CborError.wrong_kind(expected, actual)` | `wrong_kind(pointer, expected, actual)` |
+| `missing_key(key)`, `missing_index(index, size)` | `missing(pointer)` |
+| `unrepresentable(value)` | `unrepresentable(pointer, value)` |
+| `repeated_key(key)`, building a map | `duplicate_key(key)` |
+| `duplicate_key(offset)`, decoding | `duplicate_key_at(offset)` |
+| `invalid_limit(name, amount)` | `InvalidArgument` |
+| `CborMaybeReader.items()` | `list()`; new `maybe(int)` |
+| | `Cbor.pointer()` |
+
+**Speed**, release build, ns.
+
+| | Before | After | `json` |
+|---|---|---|---|
+| an integer by its key | 220 | 59 | 55 |
+| a text by its key | 230 | 73 | 63 |
+| `int()` of a value | 50 | 45 | |
+| a map of two entries | 858 | 814 | 463 |
+| decode an order of eight values | 380 | 400 | 833 |
+| encode it | 80 | 80 | 188 |
+
+The runtime has `cbor_member_int`, `_float`, `_text`, `_boolean` and `cbor_pointer`; a repeated key is searched for once,
+and again only for the message.
+
+**Found on the way:** `Json.maybe(name)` searched the whole document at every read, 650 µs for an order of 2000 (#1687, a fix
+of 0.12.3 too).
+
+**Decided.**
+- The pointer is found when an error or `pointer()` asks for it, never at a read. A key that is no text stands in it in
+  diagnostic notation; a tag is no step.
+- `missing` carries no size: the place says it.
+- No `Cbor([1, 2, 3])` of scalars: `json` has none either, and `Cbor(@byte)` is a byte string.
+
 ## `calendar`: #1685. Done 2026-12-25
 
 **What was wrong.** A month needed three objects: `YearMonth` for its numbers, `MonthDates` for its dates, `CalendarMonth`

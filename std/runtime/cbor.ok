@@ -78,6 +78,23 @@ native cbor_number(origin is CborNodeState) is int;
 // The content of a tag.
 native cbor_content(origin is CborNodeState) is CborNodeState;
 
+// The value of a text key in one call; native invalid_input when it is missing
+// or of another kind.
+native cbor_member_int(origin is CborNodeState, key is string) is int;
+
+// The same of a finite float.
+native cbor_member_float(origin is CborNodeState, key is string) is float;
+
+// The same of a text string.
+native cbor_member_text(origin is CborNodeState, key is string) is string;
+
+// The same of a boolean.
+native cbor_member_boolean(origin is CborNodeState, key is string) is bool;
+
+// The RFC 6901 pointer of node inside root ("" is root itself), at its first
+// place; native invalid_input when it is not there.
+native cbor_pointer(root is CborNodeState, node is CborNodeState) is string;
+
 // How many items an array has, or pairs a map.
 native cbor_size(origin is CborNodeState) is int;
 

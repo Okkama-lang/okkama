@@ -3,6 +3,7 @@ module cbor v1.0.0;
 import "io/stream" take AsyncReading;
 import "async/atomic" take Atomic;
 import "encoding/hex" take HexDecoded, HexEncoded;
+import "error" take InvalidArgument;
 import "runtime/cbor" take CborParseState, CborNodeState, cbor_decode, cbor_decode_failure,
     cbor_decode_offset, cbor_decode_reason, cbor_decode_number, cbor_decode_end, cbor_decode_root,
     cbor_kind, cbor_int, cbor_float, cbor_numerator, cbor_denominator, cbor_text, cbor_bytes,
@@ -10,7 +11,8 @@ import "runtime/cbor" take CborParseState, CborNodeState, cbor_decode, cbor_deco
     cbor_values, cbor_text_position, cbor_int_position, cbor_position, cbor_value, cbor_int_node,
     cbor_float_node, cbor_rational_node, cbor_text_node, cbor_bytes_node, cbor_boolean_node,
     cbor_null_node, cbor_tag_node, cbor_array_node, cbor_repeated_key, cbor_map_node, cbor_encode,
-    cbor_diagnostic;
+    cbor_diagnostic, cbor_member_int, cbor_member_float, cbor_member_text, cbor_member_boolean,
+    cbor_pointer;
 
 // CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read
 // without casts and encoded by the runtime in one call.
@@ -21,7 +23,7 @@ import "runtime/cbor" take CborParseState, CborNodeState, cbor_decode, cbor_deco
 // let bytes = reply.encoding();
 // let read = ParsedCbor(bytes).root();
 // Stdout().writeln(bytes.size().string(), " bytes: ", read.string());
-// Stdout().writeln(read.get("id").int().string());
+// Stdout().writeln(read.int("id").string());
 // ```
 // ```output
 // 18 bytes: {"id": 4711, "tags": ["new", 7]}
@@ -46,7 +48,8 @@ import "runtime/cbor" take CborParseState, CborNodeState, cbor_decode, cbor_deco
 //
 // Decoding refuses what is not well-formed, text that is not UTF-8, a map key
 // repeated in its map, and bignum or rational tags with the wrong content,
-// each as a CborError with the byte offset. It accepts indefinite lengths and
+// each as a CborError with the byte offset. A read that does not fit names the
+// place of the value in its document, as an RFC 6901 pointer. Decoding accepts indefinite lengths and
 // is bounded: 128 levels deep, 1048576 data items and 16 MiB unless told
 // otherwise. Encoding writes definite lengths only: encoding() keeps the map
 // order as built or decoded (RFC 8949 4.1, preferred serialization), and
@@ -88,11 +91,13 @@ enum CborKind = (
 //
 // ```okkama
 // let point = Cbor(CborEntry(1, Cbor(2.5)), CborEntry(2, Cbor(-1)));
-// let x = point.get(1).float();
+// let x = point.float(1);
 // let canonical = point.canonical_encoding();
 // ```
 object Cbor {
     has node is CborNodeState;
+    // The document it was read from, for pointer().
+    has root is CborNodeState;
 
     // The runtime node of any Cbor, for building arrays, maps and tags of them.
     cap Node {
@@ -105,36 +110,43 @@ object Cbor {
     // null.
     Cbor() {
         node = cbor_null_node();
+        root = self.node;
     }
 
     // An integer of any size.
     Cbor(value is int) {
         node = cbor_int_node(value);
+        root = self.node;
     }
 
     // A float, encoded in the shortest width that keeps it.
     Cbor(value is float) {
         node = cbor_float_node(value);
+        root = self.node;
     }
 
     // A rational number: tag 30 over [numerator, denominator].
     Cbor(value is rat) {
         node = cbor_rational_node(value.numerator(), value.denominator());
+        root = self.node;
     }
 
     // A text string.
     Cbor(value is string) {
         node = cbor_text_node(value);
+        root = self.node;
     }
 
     // A byte string.
     Cbor(value is @byte) {
         node = cbor_bytes_node(value);
+        root = self.node;
     }
 
     // true or false.
     Cbor(value is bool) {
         node = cbor_boolean_node(value);
+        root = self.node;
     }
 
     // An array. Cbor(items: []) is [].
@@ -143,41 +155,22 @@ object Cbor {
             item::Node::state;
         };
         node = cbor_array_node(nodes);
+        root = self.node;
     }
 
     // A map in the order of its entries; a repeated key is
-    // CborError.repeated_key. Cbor(entries: []) is {}.
+    // CborError.duplicate_key. Cbor(entries: []) is {}.
     Cbor(entries is @CborEntry) {
-        let keys is @CborNodeState = entries.map() -> entry {
-            let key = entry::Entry::key;
-            key::Node::state;
-        };
-        let values is @CborNodeState = entries.map() -> entry {
-            let value = entry::Entry::value;
-            value::Node::state;
-        };
-        let repeated = cbor_repeated_key(keys);
-        confirm repeated == keys.size()
-            else throw CborError.repeated_key(cbor_diagnostic(keys[repeated]));
-        node = cbor_map_node(keys, values);
+        node = CborMapNode(entries).node();
+        root = self.node;
     }
 
     // A map written out entry by entry:
     // Cbor(CborEntry("id", 7), CborEntry("state", "new")).
     Cbor(entries is ...CborEntry) {
         let all is @CborEntry = entries...;
-        let keys is @CborNodeState = all.map() -> entry {
-            let key = entry::Entry::key;
-            key::Node::state;
-        };
-        let values is @CborNodeState = all.map() -> entry {
-            let value = entry::Entry::value;
-            value::Node::state;
-        };
-        let repeated = cbor_repeated_key(keys);
-        confirm repeated == keys.size()
-            else throw CborError.repeated_key(cbor_diagnostic(keys[repeated]));
-        node = cbor_map_node(keys, values);
+        node = CborMapNode(all).node();
+        root = self.node;
     }
 
     // Tag number tag (0..2^64-1) over content, read as a decode reads it: tag 2
@@ -193,11 +186,19 @@ object Cbor {
         catch failure is NativeFailure {
             throw CborError.refused_tag(tag, failure.message());
         };
+        root = self.node;
     }
 
     // A value of the runtime, as ParsedCbor and CborItems make it.
     Cbor(node is CborNodeState) {
         self.node = node;
+        root = node;
+    }
+
+    // A value inside the document root.
+    Cbor(node is CborNodeState, root is CborNodeState) {
+        self.node = node;
+        self.root = root;
     }
 
     // Which kind of value this is.
@@ -242,6 +243,14 @@ object Cbor {
         }
     }
 
+    // The place of this value in the document it was read from, as an RFC 6901
+    // pointer ("" for the root), found only when asked. A key that is no text
+    // stands in diagnostic notation; a tag is no step; a value present twice in
+    // a built document is at its first place.
+    pointer() is string {
+        cbor_pointer(root, node);
+    }
+
     // This integer, of any size; CborError.wrong_kind for anything else.
     int() is int {
         try {
@@ -259,7 +268,7 @@ object Cbor {
         }
         catch failure is NativeFailure {
             if self.kind() == CborKind.float_value {
-                throw CborError.unrepresentable(self.string());
+                throw CborError.unrepresentable(self.pointer(), self.string());
             }
             throw self.wrong(CborKind.float_value);
         }
@@ -314,7 +323,7 @@ object Cbor {
     // The content of this tag.
     content() is Cbor {
         self.expect(CborKind.tagged_value);
-        Cbor(cbor_content(node));
+        Cbor(cbor_content(node), root);
     }
 
     // The number of this simple value: 0..19 or 32..255.
@@ -327,16 +336,16 @@ object Cbor {
     size() is int {
         let actual = self.kind();
         confirm actual == CborKind.array_value || actual == CborKind.map_value
-            else throw CborError.wrong_kind(CborKind.array_value, actual);
+            else throw CborError.wrong_kind(self.pointer(), CborKind.array_value, actual);
         cbor_size(node);
     }
 
-    // The array item at index; CborError.missing_index past the end.
+    // The array item at index; CborError.missing past the end.
     at(index is int) is Cbor {
         self.expect(CborKind.array_value);
-        let size = cbor_size(node);
-        confirm index >= 0 && index < size else throw CborError.missing_index(index, size);
-        Cbor(cbor_item(node, index));
+        confirm index >= 0 && index < cbor_size(node)
+            else throw CborError.missing(self.pointer() + "/" + index.string());
+        Cbor(cbor_item(node, index), root);
     }
 
     // The items of this array.
@@ -348,7 +357,7 @@ object Cbor {
             throw self.wrong(CborKind.array_value);
         };
         let items is @Cbor = nodes.map() -> item {
-            Cbor(item);
+            Cbor(item, root);
         };
         items;
     }
@@ -376,7 +385,7 @@ object Cbor {
             throw self.wrong(CborKind.map_value);
         };
         let values is @Cbor = nodes.map() -> value {
-            Cbor(value);
+            Cbor(value, root);
         };
         values;
     }
@@ -396,26 +405,118 @@ object Cbor {
         self.position(key) >= 0;
     }
 
-    // The value of the text key; CborError.missing_key when there is none.
+    // The value of the text key; CborError.missing when there is none.
     get(key is string) is Cbor {
         let position = self.text_position(key);
-        confirm position >= 0 else throw CborError.missing_key(Cbor(key).string());
-        Cbor(cbor_value(node, position));
+        confirm position >= 0 else throw self.missing(Cbor(key));
+        Cbor(cbor_value(node, position), root);
     }
 
     // The value of the integer key.
     get(key is int) is Cbor {
         let position = self.int_position(key);
-        confirm position >= 0 else throw CborError.missing_key(key.string());
-        Cbor(cbor_value(node, position));
+        confirm position >= 0 else throw self.missing(Cbor(key));
+        Cbor(cbor_value(node, position), root);
     }
 
     // The value of the key equal to key (the same canonical encoding):
     // 1 and the bignum 1 are one key, 1 and 1.0 two.
     get(key is Cbor) is Cbor {
         let position = self.position(key);
-        confirm position >= 0 else throw CborError.missing_key(key.string());
-        Cbor(cbor_value(node, position));
+        confirm position >= 0 else throw self.missing(key);
+        Cbor(cbor_value(node, position), root);
+    }
+
+    // The value of the text key as an integer. Members are read in one runtime
+    // call; one that is missing or of another kind is read again the long way
+    // for its error.
+    int(key is string) is int {
+        try {
+            cbor_member_int(node, key);
+        }
+        catch failure is NativeFailure {
+            self.get(key).int();
+        }
+    }
+
+    // The value of the integer key as an integer.
+    int(key is int) is int {
+        self.get(key).int();
+    }
+
+    // The value of the text key as a float.
+    float(key is string) is float {
+        try {
+            cbor_member_float(node, key);
+        }
+        catch failure is NativeFailure {
+            self.get(key).float();
+        }
+    }
+
+    // The value of the integer key as a float.
+    float(key is int) is float {
+        self.get(key).float();
+    }
+
+    // The value of the text key as a rational number.
+    rat(key is string) is rat {
+        self.get(key).rat();
+    }
+
+    // The value of the integer key as a rational number.
+    rat(key is int) is rat {
+        self.get(key).rat();
+    }
+
+    // The value of the text key as a text string.
+    text(key is string) is string {
+        try {
+            cbor_member_text(node, key);
+        }
+        catch failure is NativeFailure {
+            self.get(key).text();
+        }
+    }
+
+    // The value of the integer key as a text string.
+    text(key is int) is string {
+        self.get(key).text();
+    }
+
+    // The value of the text key as a byte string.
+    bytes(key is string) is @byte {
+        self.get(key).bytes();
+    }
+
+    // The value of the integer key as a byte string.
+    bytes(key is int) is @byte {
+        self.get(key).bytes();
+    }
+
+    // The value of the text key as true or false.
+    boolean(key is string) is bool {
+        try {
+            cbor_member_boolean(node, key);
+        }
+        catch failure is NativeFailure {
+            self.get(key).boolean();
+        }
+    }
+
+    // The value of the integer key as true or false.
+    boolean(key is int) is bool {
+        self.get(key).boolean();
+    }
+
+    // The array items of the text key: `order.list("lines").map() -> line { … }`.
+    list(key is string) is @Cbor {
+        self.get(key).items();
+    }
+
+    // The array items of the integer key.
+    list(key is int) is @Cbor {
+        self.get(key).items();
     }
 
     // This value, absent when it is null or undefined: reads give Maybe, so a
@@ -438,7 +539,7 @@ object Cbor {
             CborMaybeReader(found: Maybe<Cbor>.none);
         }
         else {
-            Cbor(cbor_value(node, position)).maybe();
+            Cbor(cbor_value(node, position), root).maybe();
         }
     }
 
@@ -449,7 +550,7 @@ object Cbor {
             CborMaybeReader(found: Maybe<Cbor>.none);
         }
         else {
-            Cbor(cbor_value(node, position)).maybe();
+            Cbor(cbor_value(node, position), root).maybe();
         }
     }
 
@@ -473,11 +574,18 @@ object Cbor {
 
     hidden expect(expected is CborKind) is void {
         let actual = self.kind();
-        confirm actual == expected else throw CborError.wrong_kind(expected, actual);
+        confirm actual == expected
+            else throw CborError.wrong_kind(self.pointer(), expected, actual);
     }
 
     hidden wrong(expected is CborKind) is CborError {
-        CborError.wrong_kind(expected, self.kind());
+        CborError.wrong_kind(self.pointer(), expected, self.kind());
+    }
+
+    hidden missing(key is Cbor) is CborError {
+        // The step a value under key would have.
+        let step = Cbor(CborEntry(key, Cbor())).values().first().pointer();
+        CborError.missing(self.pointer() + step);
     }
 
     hidden text_position(key is string) is int {
@@ -508,11 +616,39 @@ object Cbor {
     }
 }
 
-// One entry of a map: a key and its value. Text keys take scalars directly:
-// CborEntry("id", 42), CborEntry("name", "Ada"), CborEntry("blob", bytes).
+// The map node of entries; a repeated key is CborError.duplicate_key. The
+// runtime refuses repeats itself, so the keys are searched for the one to
+// report only then.
+hidden object CborMapNode {
+    has entries is @CborEntry;
+
+    CborMapNode(entries is @CborEntry) {
+        self.entries = entries;
+    }
+
+    node() is CborNodeState {
+        let keys is @CborNodeState = entries.map() -> entry {
+            let key = entry::Entry::key;
+            key::Node::state;
+        };
+        let values is @CborNodeState = entries.map() -> entry {
+            let value = entry::Entry::value;
+            value::Node::state;
+        };
+        try {
+            cbor_map_node(keys, values);
+        }
+        catch failure is NativeFailure {
+            throw CborError.duplicate_key(cbor_diagnostic(keys[cbor_repeated_key(keys)]));
+        }
+    }
+}
+
+// One entry of a map: a key and its value. Text and integer keys take scalars
+// directly: CborEntry("id", 42), CborEntry("blob", bytes), CborEntry(1, -7).
 //
 // ```okkama
-// let header = Cbor(CborEntry(1, Cbor(-7)), CborEntry(Cbor(items: []), Cbor()));
+// let header = Cbor(CborEntry(1, -7), CborEntry(Cbor(items: []), Cbor()));
 // ```
 object CborEntry {
     has entry_key is Cbor;
@@ -572,6 +708,42 @@ object CborEntry {
         entry_value = Cbor(value);
     }
 
+    // An integer key and a text string.
+    CborEntry(key is int, value is string) {
+        entry_key = Cbor(key);
+        entry_value = Cbor(value);
+    }
+
+    // An integer key and an integer.
+    CborEntry(key is int, value is int) {
+        entry_key = Cbor(key);
+        entry_value = Cbor(value);
+    }
+
+    // An integer key and a float.
+    CborEntry(key is int, value is float) {
+        entry_key = Cbor(key);
+        entry_value = Cbor(value);
+    }
+
+    // An integer key and a rational number.
+    CborEntry(key is int, value is rat) {
+        entry_key = Cbor(key);
+        entry_value = Cbor(value);
+    }
+
+    // An integer key and true or false.
+    CborEntry(key is int, value is bool) {
+        entry_key = Cbor(key);
+        entry_value = Cbor(value);
+    }
+
+    // An integer key and a byte string.
+    CborEntry(key is int, value is @byte) {
+        entry_key = Cbor(key);
+        entry_value = Cbor(value);
+    }
+
     // Read by Cbor(entries), which builds the map.
     cap Entry {
         // The entry's key.
@@ -591,14 +763,12 @@ object CborEntry {
 //
 // ```okkama
 // let bytes is @byte = [byte(0xa1), byte(0x61), byte(0x6e), byte(0x01)];
-// let n = ParsedCbor(bytes).root().get("n").int();
+// let n = ParsedCbor(bytes).root().int("n");
 // let small = ParsedCbor(origin: bytes, maximum_depth: 4, maximum_items: 16, maximum_size: 64);
 // ```
 object ParsedCbor {
     has origin is @byte;
-    has maximum_depth is int;
-    has maximum_items is int;
-    has maximum_size is int;
+    has limits is CborLimits;
 
     // CBOR bytes and the limits of their decode, each positive.
     ParsedCbor(
@@ -607,21 +777,14 @@ object ParsedCbor {
         maximum_items is int = 1048576,
         maximum_size is int = 16777216
     ) {
-        confirm maximum_depth > 0
-            else throw CborError.invalid_limit("maximum_depth", maximum_depth);
-        confirm maximum_items > 0
-            else throw CborError.invalid_limit("maximum_items", maximum_items);
-        confirm maximum_size > 0 else throw CborError.invalid_limit("maximum_size", maximum_size);
+        limits = CborLimits(maximum_depth, maximum_items, maximum_size);
         self.origin = origin;
-        self.maximum_depth = maximum_depth;
-        self.maximum_items = maximum_items;
-        self.maximum_size = maximum_size;
     }
 
     // The decoded value, or the CborError of the first fault with its byte
     // offset (CborError.trailing when bytes follow the item).
     root() is Cbor {
-        once let state = cbor_decode(origin, 0, true, maximum_depth, maximum_items, maximum_size);
+        once let state = limits.decode(origin, 0, true);
         confirm cbor_decode_failure(state) == ""
             else throw CborRefusal(state: state, shift: 0).error();
         Cbor(cbor_decode_root(state));
@@ -635,14 +798,12 @@ object ParsedCbor {
 //
 // ```okkama,ignore
 // for await CborItems(origin: socket) -> item {
-//     item.get("op").text();
+//     item.text("op");
 // }
 // ```
 object CborItems {
     has origin is AsyncReading;
-    has maximum_depth is int;
-    has maximum_items is int;
-    has maximum_size is int;
+    has limits is CborLimits;
     // Bytes read and not yet decoded start at pending's position.
     has pending is Atomic<@byte>;
     has position is Atomic<int>;
@@ -657,15 +818,8 @@ object CborItems {
         maximum_items is int = 1048576,
         maximum_size is int = 16777216
     ) {
-        confirm maximum_depth > 0
-            else throw CborError.invalid_limit("maximum_depth", maximum_depth);
-        confirm maximum_items > 0
-            else throw CborError.invalid_limit("maximum_items", maximum_items);
-        confirm maximum_size > 0 else throw CborError.invalid_limit("maximum_size", maximum_size);
+        limits = CborLimits(maximum_depth, maximum_items, maximum_size);
         self.origin = origin;
-        self.maximum_depth = maximum_depth;
-        self.maximum_items = maximum_items;
-        self.maximum_size = maximum_size;
         let empty is @byte = [];
         pending = Atomic(empty);
         position = Atomic(0);
@@ -679,14 +833,7 @@ object CborItems {
             let buffered = pending.value();
             let at = position.value();
             if at < buffered.size() {
-                let state = cbor_decode(
-                    buffered,
-                    at,
-                    false,
-                    maximum_depth,
-                    maximum_items,
-                    maximum_size
-                );
+                let state = limits.decode(buffered, at, false);
                 let failure = cbor_decode_failure(state);
                 if failure == "" {
                     self.advance(buffered, cbor_decode_end(state));
@@ -747,7 +894,7 @@ object CborMaybeReader {
     // Whether the value is there.
     present() is bool {
         match found {
-            case Maybe.some(value): true;
+            case Maybe.some(_value): true;
             case Maybe.none: false;
         }
     }
@@ -806,7 +953,7 @@ object CborMaybeReader {
     }
 
     // The value's array items.
-    items() is Maybe<@Cbor> {
+    list() is Maybe<@Cbor> {
         match found {
             case Maybe.some(value): Maybe.some(value.items());
             case Maybe.none: Maybe<@Cbor>.none;
@@ -817,8 +964,37 @@ object CborMaybeReader {
     maybe(key is string) is CborMaybeReader {
         match found {
             case Maybe.some(value): value.maybe(key);
-            case Maybe.none: CborMaybeReader(found: Maybe<Cbor>.none);
+            case Maybe.none: self;
         }
+    }
+
+    // The same of an integer key.
+    maybe(key is int) is CborMaybeReader {
+        match found {
+            case Maybe.some(value): value.maybe(key);
+            case Maybe.none: self;
+        }
+    }
+}
+
+// What a decode may take: levels of containers and tags, data items and bytes.
+hidden object CborLimits {
+    has depth is int;
+    has items is int;
+    has size is int;
+
+    CborLimits(depth is int, items is int, size is int) {
+        confirm depth > 0 else throw InvalidArgument.because("maximum_depth must be positive");
+        confirm items > 0 else throw InvalidArgument.because("maximum_items must be positive");
+        confirm size > 0 else throw InvalidArgument.because("maximum_size must be positive");
+        self.depth = depth;
+        self.items = items;
+        self.size = size;
+    }
+
+    // The item of bytes from start: all the rest, or the first of a sequence.
+    decode(bytes is @byte, start is int, whole is bool) is CborParseState {
+        cbor_decode(bytes, start, whole, depth, items, size);
     }
 }
 
@@ -838,7 +1014,7 @@ hidden object CborRefusal {
             case "truncated": CborError.truncated(offset);
             case "malformed": CborError.malformed(offset, reason);
             case "invalid_utf8": CborError.invalid_utf8(offset);
-            case "duplicate_key": CborError.duplicate_key(offset);
+            case "duplicate_key": CborError.duplicate_key_at(offset);
             case "invalid_tag": CborError.invalid_tag(offset, number, reason);
             case "trailing": CborError.trailing(offset);
             case "too_deep": CborError.too_deep(offset, number);
@@ -855,36 +1031,32 @@ hidden object CborRefusal {
 // - `truncated`: The input ends inside the item at offset.
 // - `malformed`: Not well-formed CBOR (RFC 8949 Appendix F), and why.
 // - `invalid_utf8`: A text string, or a chunk of one, that is not UTF-8.
-// - `duplicate_key`: A map key equal to an earlier key of its map.
+// - `duplicate_key_at`: Decoding found a map key equal to an earlier key of its map.
 // - `invalid_tag`: A bignum (2, 3) or rational (30) tag with the wrong content.
 // - `trailing`: Bytes after the item.
 // - `too_deep`: Containers and tags nest deeper than limit.
 // - `too_many_items`: More data items than limit.
 // - `too_large`: More bytes than limit.
-// - `invalid_limit`: A decode limit that is not positive.
-// - `wrong_kind`: A read of another kind than the value's.
-// - `missing_key`: A map has no such key, in diagnostic notation.
-// - `missing_index`: An array index outside 0..size.
-// - `unrepresentable`: A float that is not finite, read as an Okkama float.
-// - `repeated_key`: Building a map gave the same key twice.
+// - `wrong_kind`: The value at pointer has actual kind instead of expected.
+// - `missing`: No value exists at the RFC 6901 pointer: no such key or index.
+// - `unrepresentable`: The float at pointer is not finite, so no Okkama float.
+// - `duplicate_key`: Building a map gave the same key twice, in diagnostic notation.
 // - `refused_tag`: Building a tag of a number outside 0..2^64-1, or a bignum or
 //   rational tag over the wrong content.
 enum CborError is Error = (
     truncated(offset is int),
     malformed(offset is int, reason is string),
     invalid_utf8(offset is int),
-    duplicate_key(offset is int),
+    duplicate_key_at(offset is int),
     invalid_tag(offset is int, tag is int, reason is string),
     trailing(offset is int),
     too_deep(offset is int, limit is int),
     too_many_items(offset is int, limit is int),
     too_large(offset is int, limit is int),
-    invalid_limit(name is string, amount is int),
-    wrong_kind(expected is CborKind, actual is CborKind),
-    missing_key(key is string),
-    missing_index(index is int, size is int),
-    unrepresentable(value is string),
-    repeated_key(key is string),
+    wrong_kind(pointer is string, expected is CborKind, actual is CborKind),
+    missing(pointer is string),
+    unrepresentable(pointer is string, value is string),
+    duplicate_key(key is string),
     refused_tag(tag is int, reason is string)
 );
 
@@ -1040,7 +1212,7 @@ test "Okkama values built in code read back exactly" {
 test "maps are looked up by text, integer and any key" {
     let map = Cbor(
         CborEntry("a", 1),
-        CborEntry(7, Cbor("seven")),
+        CborEntry(7, "seven"),
         CborEntry(Cbor(1.0), Cbor("float one")),
         CborEntry(Cbor(items: [Cbor(1)]), Cbor("array"))
     );
@@ -1055,10 +1227,10 @@ test "maps are looked up by text, integer and any key" {
             map.get("b");
             "";
         }
-        catch CborError.missing_key(key) {
-            key;
+        catch CborError.missing(pointer) {
+            pointer;
         },
-        "\"b\""
+        "/b"
     );
     let empty is @byte = [];
     test.is(
@@ -1066,10 +1238,10 @@ test "maps are looked up by text, integer and any key" {
             map.get(Cbor(empty));
             "";
         }
-        catch CborError.missing_key(key) {
-            key;
+        catch CborError.missing(pointer) {
+            pointer;
         },
-        "h''"
+        "/h''"
     );
     // The bignum 1 is the integer key 1.
     let keyed = ParsedCbor(HexDecoded("a1c24101f5").bytes()).root();
@@ -1089,7 +1261,7 @@ test "repeated keys are refused when built and when decoded" {
             Cbor(CborEntry("x", 1), CborEntry("y", 2), CborEntry("x", 3));
             "";
         }
-        catch CborError.repeated_key(key) {
+        catch CborError.duplicate_key(key) {
             key;
         },
         "\"x\""
@@ -1105,7 +1277,7 @@ test "repeated keys are refused when built and when decoded" {
             );
             "";
         }
-        catch CborError.repeated_key(key) {
+        catch CborError.duplicate_key(key) {
             key;
         },
         "1"
@@ -1115,7 +1287,7 @@ test "repeated keys are refused when built and when decoded" {
             ParsedCbor(HexDecoded("a2616101616102").bytes()).root();
             -1;
         }
-        catch CborError.duplicate_key(offset) {
+        catch CborError.duplicate_key_at(offset) {
             offset;
         },
         4
@@ -1127,7 +1299,8 @@ test "null, undefined and missing keys read as absence" {
     test.is(doc.maybe("n").text() else "none", "none");
     test.is(doc.maybe("u").int() else -1, -1);
     test.is(doc.maybe("missing").bytes() else [byte(1)], [byte(1)]);
-    test.ok(!doc.maybe("n").present());
+    let absent is CborMaybeReader = doc.maybe("n");
+    test.ok(!absent.present());
     test.ok(doc.maybe("t").present());
     test.is(doc.maybe("t").maybe("a").int() else 0, 1);
     test.is(doc.maybe("n").maybe("a").int() else 0, 0);
@@ -1139,8 +1312,8 @@ test "null, undefined and missing keys read as absence" {
             doc.maybe("t").text();
             false;
         }
-        catch CborError.wrong_kind(expected, actual) {
-            expected == CborKind.text_value && actual == CborKind.map_value;
+        catch CborError.wrong_kind(pointer, expected, actual) {
+            pointer == "/t" && expected == CborKind.text_value && actual == CborKind.map_value;
         },
         true
     );
@@ -1153,7 +1326,7 @@ test "reads of another kind are typed errors" {
             value.int();
             false;
         }
-        catch CborError.wrong_kind(expected, actual) {
+        catch CborError.wrong_kind(_, expected, actual) {
             expected == CborKind.int_value && actual == CborKind.array_value;
         },
         true
@@ -1163,17 +1336,17 @@ test "reads of another kind are typed errors" {
             value.at(1);
             "";
         }
-        catch CborError.missing_index(index, size) {
-            index.string() + "/" + size.string();
+        catch CborError.missing(pointer) {
+            pointer;
         },
-        "1/1"
+        "/1"
     );
     test.is(
         try {
             value.get("a");
             false;
         }
-        catch CborError.wrong_kind(expected, _) {
+        catch CborError.wrong_kind(_, expected, _) {
             expected == CborKind.map_value;
         },
         true
@@ -1183,7 +1356,7 @@ test "reads of another kind are typed errors" {
             value.at(0).bytes();
             false;
         }
-        catch CborError.wrong_kind(expected, actual) {
+        catch CborError.wrong_kind(_, expected, actual) {
             expected == CborKind.bytes_value && actual == CborKind.text_value;
         },
         true
@@ -1193,10 +1366,135 @@ test "reads of another kind are typed errors" {
             Cbor("x").size();
             false;
         }
-        catch CborError.wrong_kind(_, actual) {
+        catch CborError.wrong_kind(_, _, actual) {
             actual == CborKind.text_value;
         },
         true
+    );
+}
+
+test "members are read by their key in one step" {
+    let bytes = Cbor(
+        CborEntry("id", 7),
+        CborEntry("big", (2).pow(80)),
+        CborEntry("price", 1.5),
+        CborEntry("share", 1 / 3),
+        CborEntry("name", "Ada"),
+        CborEntry("paid", true),
+        CborEntry("blob", [byte(1), byte(2)]),
+        CborEntry("lines", Cbor(items: [Cbor("a"), Cbor("b")]))
+    ).encoding();
+    let order = ParsedCbor(bytes).root();
+    test.is(order.int("id"), 7);
+    test.is(order.int("big"), (2).pow(80));
+    test.is(order.float("price"), 1.5);
+    test.is(order.rat("share"), 1 / 3);
+    test.is(order.text("name"), "Ada");
+    test.ok(order.boolean("paid"));
+    test.is(order.bytes("blob"), [byte(1), byte(2)]);
+    test.is(order.list("lines").size(), 2);
+    // The integer keys of COSE and CWT, with scalars as they are.
+    let claims = Cbor(
+        CborEntry(1, "issuer"),
+        CborEntry(4, 1363896240),
+        CborEntry(5, 0.5),
+        CborEntry(6, 1 / 2),
+        CborEntry(7, [byte(9)]),
+        CborEntry(8, true),
+        CborEntry(-9, Cbor(items: [Cbor(CborEntry(3, -7))]))
+    );
+    test.is(
+        claims.string(),
+        "{1: \"issuer\", 4: 1363896240, 5: 0.5, 6: 30([1, 2]), 7: h'09', 8: true, -9: [{3: -7}]}"
+    );
+    test.is(claims.text(1), "issuer");
+    test.is(claims.int(4), 1363896240);
+    test.is(claims.float(5), 0.5);
+    test.is(claims.rat(6), 1 / 2);
+    test.is(claims.bytes(7), [byte(9)]);
+    test.ok(claims.boolean(8));
+    test.is(claims.list(-9)[0].int(3), -7);
+    test.is(Cbor(CborEntry("a", claims)).maybe("a").maybe(4).int() else 0, 1363896240);
+}
+
+test "an error names the place of the value" {
+    let doc = ParsedCbor(
+        Cbor(
+            CborEntry(
+                "orders",
+                Cbor(
+                    items: [
+                        Cbor(CborEntry("id", 1)),
+                        Cbor(CborEntry("id", "x"), CborEntry("a/b", 2))
+                    ]
+                )
+            ),
+            CborEntry(-7, Cbor(tag: 32, content: Cbor(items: [Cbor()])))
+        ).encoding()
+    ).root();
+    let place = (read is () is int) is string {
+        try {
+            read();
+            "";
+        }
+        catch CborError.wrong_kind(pointer, _, _) {
+            "kind " + pointer;
+        }
+        catch CborError.missing(pointer) {
+            "missing " + pointer;
+        };
+    };
+    let order = doc.list("orders")[1];
+    test.is(order.pointer(), "/orders/1");
+    test.is(order.get("a/b").pointer(), "/orders/1/a~1b");
+    test.is(doc.pointer(), "");
+    test.is(
+        place(() is int {
+            order.int("id");
+        }),
+        "kind /orders/1/id"
+    );
+    test.is(
+        place(() is int {
+            order.int("none");
+        }),
+        "missing /orders/1/none"
+    );
+    test.is(
+        place(() is int {
+            order.int(3);
+        }),
+        "missing /orders/1/3"
+    );
+    test.is(
+        place(() is int {
+            order.maybe("id").int() else 0;
+        }),
+        "kind /orders/1/id"
+    );
+    test.is(
+        place(() is int {
+            doc.get("orders").at(2).int();
+        }),
+        "missing /orders/2"
+    );
+    test.is(
+        place(() is int {
+            doc.get(-7).content().at(0).int();
+        }),
+        "kind /-7/0"
+    );
+    test.is(
+        place(() is int {
+            doc.get("orders").values().size();
+        }),
+        "kind /orders"
+    );
+    test.is(
+        place(() is int {
+            Cbor("x").int("id");
+        }),
+        "kind "
     );
 }
 
@@ -1208,7 +1506,7 @@ test "non-finite floats, simple values and other tags are kept" {
             infinity.float();
             "";
         }
-        catch CborError.unrepresentable(value) {
+        catch CborError.unrepresentable(_, value) {
             value;
         },
         "Infinity"
@@ -1375,10 +1673,10 @@ test "limits stop hostile input where it passes them" {
             ParsedCbor(origin: deep, maximum_depth: 0);
             "";
         }
-        catch CborError.invalid_limit(name, amount) {
-            name + "=" + amount.string();
+        catch InvalidArgument.because(reason) {
+            reason;
         },
-        "maximum_depth=0"
+        "maximum_depth must be positive"
     );
 }
 

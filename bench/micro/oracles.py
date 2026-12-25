@@ -1503,6 +1503,13 @@ def _w244_toml_values_built(i):
     return 2 + v + len(datetime.date(2000 + v, v, v).isoformat()) + len("-inf" if v % 2 == 0 else "inf")
 
 
+def _cbor_round_trip(i):
+    """cbor-round-trip: a map head, six keys with their values, by RFC 8949."""
+    v = i % 9 + 1
+    size = 1 + (3 + 1) + (5 + 3) + (5 + 1) + (6 + 3) + (5 + 5) + (1 + 3)
+    return size + v + 2 + 1 + 1 + 2 + v * 1000 + 3 + 6
+
+
 def _w244_json_node_reads(i):
     """json-node-reads"""
     v = i % 9 + 1
@@ -2701,6 +2708,7 @@ WORK244 = {
     'toml-temporal': _w244_toml_temporal,
     'toml-maybe-scalars': _w244_toml_maybe_scalars,
     'toml-values-built': _w244_toml_values_built,
+    'cbor-round-trip': _cbor_round_trip,
     'json-node-reads': _w244_json_node_reads,
     'json-node-shape': _w244_json_node_shape,
     'json-maybe-reader': _w244_json_maybe_reader,

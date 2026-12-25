@@ -107,6 +107,16 @@ impl Heap {
     fn cbor_value(&mut self, value: Rc<Value>) -> Result<Slot, Error> {
         Ok(Slot { tag: HANDLE, bits: self.handles.allocate(Handle::Cbor(CborHandle::Node(value)))? })
     }
+    /// The integer a value is; the usual small one without a `BigInt`.
+    fn cbor_integer(&mut self, value: &Value) -> Result<Option<Slot>, Error> {
+        if let Value::Integer(n) = value
+            && let Ok(n) = i64::try_from(*n)
+            && (crate::word::SMALL_MIN..=crate::word::SMALL_MAX).contains(&n)
+        {
+            return Ok(Some(Slot::small(n)));
+        }
+        cbor::as_bigint(value).map(|n| self.allocate(n)).transpose()
+    }
     fn cbor_array(&mut self, values: &[Rc<Value>]) -> Result<Slot, Error> {
         let slots = values.iter().map(|value| self.cbor_value(value.clone())).collect::<Result<Vec<_>, _>>()?;
         self.allocate_array(slots)
@@ -164,8 +174,8 @@ impl Heap {
                 }
             }
             CborCborKind => Slot::small(kind(&*self.cbor_node(args[0])?)),
-            CborCborInt => match cbor::as_bigint(&*self.cbor_node(args[0])?) {
-                Some(n) => self.allocate(n)?,
+            CborCborInt => match self.cbor_integer(&*self.cbor_node(args[0])?)? {
+                Some(n) => n,
                 None => return Err(invalid("CBOR value is not an integer")),
             },
             CborCborFloat => match *self.cbor_node(args[0])? {
@@ -224,7 +234,10 @@ impl Heap {
                 let Value::Map(map) = &*node else { return Err(invalid("CBOR value is not a map")) };
                 let position = match native {
                     CborCborTextPosition => map.text_position(self.text(args[1])?),
-                    CborCborIntPosition => map.position(&cbor::integer(self.bigint(args[1])?.into_owned())),
+                    CborCborIntPosition => match self.int64(args[1])? {
+                        Some(key) => map.int_position(key),
+                        None => map.position(&cbor::integer(self.bigint(args[1])?.into_owned())),
+                    },
                     _ => map.position(&*self.cbor_node(args[1])?),
                 };
                 Slot::small(position.map_or(-1, |at| at as i64))
@@ -235,9 +248,32 @@ impl Heap {
                 let at = index(self, args[1], map.len(), "CBOR map position is outside the map")?;
                 self.cbor_value(map.values()[at].clone())?
             }
-            CborCborIntNode => {
-                let n = self.bigint(args[0])?.into_owned();
-                self.cbor_new(cbor::integer(n))?
+            CborCborIntNode => match self.int64(args[0])? {
+                Some(n) => self.cbor_new(Value::Integer(i128::from(n)))?,
+                None => {
+                    let n = self.bigint(args[0])?.into_owned();
+                    self.cbor_new(cbor::integer(n))?
+                }
+            },
+            // #1689: a member in one call; whatever does not fit is read again the long way for its error.
+            CborCborMemberInt | CborCborMemberFloat | CborCborMemberText | CborCborMemberBoolean => {
+                let node = self.cbor_node(args[0])?;
+                let Value::Map(map) = &*node else { return Err(invalid("CBOR value is not a map")) };
+                let member = map.text_position(self.text(args[1])?).map(|at| map.values()[at].clone());
+                match (native, member.as_deref()) {
+                    (CborCborMemberInt, Some(value @ (Value::Integer(_) | Value::Big(_)))) => {
+                        self.cbor_integer(value)?.ok_or_else(|| invalid("CBOR value is not an integer"))?
+                    }
+                    (CborCborMemberFloat, Some(Value::Float(f))) if f.is_finite() => Slot { tag: FLOAT, bits: f.to_bits() },
+                    (CborCborMemberText, Some(Value::Text(text))) => self.allocate_text(text.clone())?,
+                    (CborCborMemberBoolean, Some(Value::Bool(b))) => Slot::boolean(*b),
+                    _ => return Err(invalid("CBOR member is missing or of another kind")),
+                }
+            }
+            CborCborPointer => {
+                let path = cbor::pointer(&self.cbor_node(args[0])?, &self.cbor_node(args[1])?)
+                    .ok_or_else(|| invalid("CBOR value is not inside the document"))?;
+                self.allocate_text(path)?
             }
             CborCborFloatNode => self.cbor_new(Value::Float(f64::from_bits(args[0].bits)))?,
             CborCborRationalNode => {

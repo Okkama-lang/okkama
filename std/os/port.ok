@@ -986,7 +986,7 @@ hidden object PortMessage {
                 self.json().text(key);
             }
             else {
-                self.cbor().get(key).text();
+                self.cbor().text(key);
             }
         }
         catch error is JsonError {
@@ -1003,7 +1003,7 @@ hidden object PortMessage {
                 self.json().int(key);
             }
             else {
-                self.cbor().get(key).int();
+                self.cbor().int(key);
             }
         }
         catch error is JsonError {

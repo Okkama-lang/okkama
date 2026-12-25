@@ -82,6 +82,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   is `month.weeks(first)`; `CalendarWeek(start)` is `Week(date, first)`, which begins on Monday unless told otherwise;
   `InvalidYearMonth`, `InvalidCalendarMonth` and `InvalidIsoWeek` are `InvalidDate`. Walking a month's rows takes 1.5 µs
   instead of 59, its dates 0.6 instead of 1.0.
+- **`cbor` reads members by key as `json` does (#1689).** `order.int("id")`, `text`, `float`, `rat`, `boolean`, `bytes`
+  and `list` take a text or an integer key; before, it was `order.get("id").int()`. An entry with an integer key takes
+  scalars: `CborEntry(1, -7)`, before `CborEntry(1, Cbor(-7))`. An error names the place of the value as an RFC 6901
+  pointer, `CborError.wrong_kind("/orders/1/id", …)`, and so does the new `value.pointer()`. Breaking:
+  `CborError.missing_key(key)` and `missing_index(index, size)` are `missing(pointer)`; `wrong_kind` and
+  `unrepresentable` begin with the pointer; a key repeated in a map being built is `duplicate_key(key)`, was
+  `repeated_key`, and in decoded bytes `duplicate_key_at(offset)`, was `duplicate_key`; a wrong limit is
+  `InvalidArgument`, was `CborError.invalid_limit`; `CborMaybeReader.items()` is `list()`. Reading a member takes 59 ns
+  instead of 220.
 - Whole division `(a / b).int()` and `int(a / b)` of integers is one machine operation (#1686), not a rational that is
   then truncated: 3 ns instead of 49. The result and the error of a zero divisor are the same. Dates gain most: the date
   of a day number took 583 ns and takes 49. Bytecode is SPB 22 (`int.div`): rebuild `.spb` files.

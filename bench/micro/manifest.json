@@ -9278,6 +9278,30 @@
       "toml/value:TomlTable.new"
     ]
   },
+  "cbor-round-trip": {
+    "path": "std/cbor-round-trip.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "cbor"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "cbor:Cbor.boolean",
+      "cbor:Cbor.encoding",
+      "cbor:Cbor.float",
+      "cbor:Cbor.int",
+      "cbor:Cbor.list",
+      "cbor:Cbor.maybe",
+      "cbor:Cbor.new",
+      "cbor:Cbor.size",
+      "cbor:Cbor.text",
+      "cbor:CborEntry.new",
+      "cbor:ParsedCbor.new",
+      "cbor:ParsedCbor.root"
+    ]
+  },
   "json-node-reads": {
     "path": "std/json-node-reads.ok",
     "unit": "iteration",

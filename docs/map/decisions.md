@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A reader that names a place finds it only when asked (#1687, #1689, 2026-12-25)
+
+- The pointer of a `Json` or a `Cbor` is a search of the document. Reads keep the root and the names and never search;
+  errors and `pointer()` do.
+- `cbor` has the names of `json`: `missing`, `duplicate_key` and `duplicate_key_at`, `list`, reads by key.
+
 ## Whole division is `(a / b).int()`, and the compiler makes it one operation (#1686, 2026-12-25)
 
 - No new operator: the spelling says what it does. The rule looks at the expression itself; a quotient with a name stays a

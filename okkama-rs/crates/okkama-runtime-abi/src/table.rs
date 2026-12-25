@@ -611,5 +611,10 @@ natives! {
     ProcessPreforkWorker = 738, "runtime/process@1::prefork_worker/0", "() -> int";
     ProcessPreforkSupervise = 739, "runtime/process@1::prefork_supervise/1", "async (int) -> bool";
     ProcessPreforkStop = 740, "runtime/process@1::prefork_stop/0", "() -> bool";
+    CborCborMemberInt = 741, "runtime/cbor@1::cbor_member_int/2", "(runtime.cbor::CborNodeState, string) -> int";
+    CborCborMemberFloat = 742, "runtime/cbor@1::cbor_member_float/2", "(runtime.cbor::CborNodeState, string) -> float";
+    CborCborMemberText = 743, "runtime/cbor@1::cbor_member_text/2", "(runtime.cbor::CborNodeState, string) -> string";
+    CborCborMemberBoolean = 744, "runtime/cbor@1::cbor_member_boolean/2", "(runtime.cbor::CborNodeState, string) -> bool";
+    CborCborPointer = 745, "runtime/cbor@1::cbor_pointer/2", "(runtime.cbor::CborNodeState, runtime.cbor::CborNodeState) -> string";
 }
 // retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 539, 540, 541, 542, 543, 544, 545, 546, 616, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

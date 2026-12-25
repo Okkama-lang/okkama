@@ -17,6 +17,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   with a reason); `contracts.rs` (`AllFutures.results` returns an array); `lowering/intrinsics.rs` `related`. Tests:
   `group_tests`, `selection_tests`, `tests/all_futures.spa`.
 - `calendar` (#1685): only `std/calendar.ok`; `SevenDates` makes the dates of a week from the length of the month.
+- `cbor` (#1689): `sparrow-core/src/cbor.rs` `pointer`, `int_position`; `host/native_cbor.rs` `CborCborMember*`. Benchmark
+  `cbor-round-trip`.
 - #1686: `lowering/body/calls.rs` `whole_division`; `int.div` (opcode 166, SPB 22), beside `int.mod` in the interpreter
   and the JIT. Tests: `t/lang/whole_division.ok`, `whole_division_truncates_toward_zero_for_every_size`.
 - #1674: `okkama-runtime-core/src/heap.rs` `Repr::Bytes`, `Array::packed`, `ArrayHeap::bytes`; `native/support.rs` `bytes`,
