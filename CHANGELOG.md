@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- A command line of `cli/command` reads as many files or values of a repeated option as `ProcessArguments()` accepts,
+  4096 by default. More than 1024 used to stop the program with `SettingLimitExceeded`: a `SettingEntry` now holds
+  4096 values (#1694).
+
 ## [0.12.2] — 2026-12-23
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.
