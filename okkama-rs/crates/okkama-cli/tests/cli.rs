@@ -41,6 +41,35 @@ fn stderr(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).unwrap()
 }
 
+/// #1692: an argument is bytes. The program gets them as given; the tool itself reports an option or a file it cannot
+/// read as text like any other unknown one.
+#[cfg(unix)]
+#[test]
+fn arguments_that_are_not_utf8_reach_the_program_as_bytes() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let source = TempFile::new("raw-arguments.ok", b"module app v1.0.0;\n\n\
+        import \"cli/arguments\" take ProcessArguments;\nimport \"io/stdout\" take Stdout;\n\n\
+        main() is int {\n    let arguments = ProcessArguments();\n    Stdout().write(arguments.first());\n    \
+        Stdout().write(arguments.last());\n    return arguments.size();\n}\n");
+    let bytecode = TempFile::absent("raw-arguments.spb");
+    let built = run(&["build", source.path(), "-o", bytecode.path()]);
+    assert!(built.status.success(), "{}", stderr(&built));
+    let raw = OsStr::from_bytes(b"\xff\xfe=1");
+    for command in [&["run", source.path()][..], &["run", source.path(), "--"], &["exec", bytecode.path()]] {
+        let output = okkama().args(command).arg(raw).arg("\u{e9}").output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{command:?}: {}", stderr(&output));
+        assert_eq!(output.stdout, b"\xff\xfe=1\xc3\xa9", "{command:?}");
+    }
+    let missing = OsStr::from_bytes(b"/nonexistent/\xff.ok");
+    assert_eq!(okkama().arg(raw).output().unwrap().status.code(), Some(2));
+    for command in [&[][..], &["run"], &["exec"], &["check"]] {
+        let output = okkama().args(command).arg(missing).output().unwrap();
+        assert_eq!(output.status.code(), Some(3), "{command:?}: {}", stderr(&output));
+        assert!(stderr(&output).contains('\u{fffd}'), "{command:?}: {}", stderr(&output));
+    }
+}
+
 /// A temporary file that is removed when dropped.
 struct TempFile(PathBuf);
 

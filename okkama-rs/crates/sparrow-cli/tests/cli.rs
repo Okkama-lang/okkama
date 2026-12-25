@@ -161,6 +161,22 @@ fn help_version_and_usage_are_explicit() {
     }
 }
 
+/// #1692: a file name or an option that is not UTF-8 is an ordinary error, and one after the program's file is the
+/// program's argument.
+#[cfg(unix)]
+#[test]
+fn arguments_that_are_not_utf8_do_not_stop_the_command() {
+    use std::os::unix::ffi::OsStrExt;
+    let raw = std::ffi::OsStr::from_bytes(b"\xff");
+    let sparrow = |args: &[&std::ffi::OsStr]| Command::new(env!("CARGO_BIN_EXE_sparrow")).args(args).output().unwrap();
+    assert_eq!(sparrow(&[raw]).status.code(), Some(2));
+    let missing = sparrow(&["run".as_ref(), raw]);
+    let program = sparrow(&["run".as_ref(), "/nonexistent.spb".as_ref(), raw]);
+    for output in [missing, program] {
+        assert_eq!(output.status.code(), Some(3), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+}
+
 /// The help names the bytecode version the codec writes and no engine that no longer exists (#973).
 #[test]
 fn help_names_the_current_bytecode_version() {

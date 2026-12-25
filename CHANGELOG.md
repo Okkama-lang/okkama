@@ -6,6 +6,13 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- A program started by `okkama run`, `okkama exec`, `sparrow` or `blade run` gets an argument that is not UTF-8 as the
+  bytes it was given: `ProcessArguments()` holds them and `strings()` throws `InvalidArgumentEncoding`. The command
+  used to panic with exit status 101 before the program started. A file name or an option of the tool itself that is
+  not UTF-8 is an ordinary error (#1692).
+
 ## [0.12.2] — 2026-12-23
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.
