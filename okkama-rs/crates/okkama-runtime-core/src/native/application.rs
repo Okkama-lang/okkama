@@ -1119,7 +1119,7 @@ pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
             if items(&args[1])?.len() > 256 {
                 return Err(as_error(terminal_failure("invalid_input", operation, "Terminal cleanup exceeds 256 bytes")));
             }
-            state.borrow_mut().cleanup = bytes(&args[1])?;
+            state.borrow_mut().cleanup = bytes(&args[1])?.into_owned();
             Ok(Value::Bool(true))
         }
         "terminal_closed" => Ok(Value::Bool(handle::<SessionRef>(&args[0])?.borrow().closed)),
@@ -1319,7 +1319,8 @@ mod tests {
                 sched::pump();
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
-            let Ok(data) = bytes(&read.value().expect("a value")) else { panic!("bytes") };
+            let value = read.value().expect("a value");
+            let Ok(data) = bytes(&value) else { panic!("bytes") };
             assert_eq!(String::from_utf8_lossy(&data), expected);
         };
         // The reader is still waiting when the next read comes.

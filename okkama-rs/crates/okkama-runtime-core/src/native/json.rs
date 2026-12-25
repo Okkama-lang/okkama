@@ -16,8 +16,7 @@ pub fn execute(native: Native, args: &[Value], arrays: &ArrayHeap) -> Result<Val
             Ok(new_handle(SplitState(RefCell::new(Splitter::new(maximum as usize)))))
         }
         Native::JsonJsonSplitFeed => {
-            let elements = arrays.elements(&args[1])?;
-            let bytes = elements.iter().map(Value::as_byte).collect::<Result<Vec<_>, _>>()?;
+            let bytes = arrays.bytes(&args[1])?;
             handle::<SplitState>(&args[0])?.0.borrow_mut().feed(&bytes);
             Ok(Value::Bool(true))
         }
@@ -36,7 +35,7 @@ pub fn execute(native: Native, args: &[Value], arrays: &ArrayHeap) -> Result<Val
         }
         Native::JsonJsonSplitItem => {
             let state = handle::<SplitState>(&args[0])?.0.borrow();
-            Ok(super::support::byte_array(state.item().iter().copied()))
+            Ok(super::support::byte_array(state.item().to_vec()))
         }
         Native::JsonJsonSplitError => {
             let state = handle::<SplitState>(&args[0])?.0.borrow();

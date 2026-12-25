@@ -1982,8 +1982,8 @@ fn time_shape(time: &str) -> bool {
 }
 
 fn verify_chain(native: Native, args: &[Value]) -> Result<Value, Error> {
-    let chain: Vec<Vec<u8>> = items(&args[0])?.iter().map(bytes).collect::<Result<_, _>>()?;
-    let roots: Vec<Vec<u8>> = items(&args[1])?.iter().map(bytes).collect::<Result<_, _>>()?;
+    let chain: Vec<Vec<u8>> = items(&args[0])?.iter().map(|der| Ok(bytes(der)?.into_owned())).collect::<Result<_, Error>>()?;
+    let roots: Vec<Vec<u8>> = items(&args[1])?.iter().map(|der| Ok(bytes(der)?.into_owned())).collect::<Result<_, Error>>()?;
     let (kind, host, time, wanted) = (string(&args[2])?, string(&args[3])?, string(&args[4])?, string(&args[5])?);
     if chain.len() > 32 || roots.len() > 1024 {
         return Err(verify_failure(native, "resource_exhausted", "verification certificate count limit"));

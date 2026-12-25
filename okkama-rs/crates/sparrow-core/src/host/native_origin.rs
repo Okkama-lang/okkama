@@ -150,7 +150,7 @@ impl Heap {
             Type::Char => Value::Char(char::from_u32(slot.bits as u32).ok_or_else(|| Error("char".into()))?),
             Type::Str => Value::Str(Rc::from(self.text(slot)?)),
             Type::Array(element) if **element == Type::Byte => {
-                ArrayHeap.allocate(self.byte_slice(slot)?.iter().map(|&b| Value::Byte(b)).collect())
+                ArrayHeap.allocate_bytes(self.byte_slice(slot)?.to_vec())
             }
             Type::Array(element) => {
                 let items = self.elements(slot)?;
@@ -195,15 +195,7 @@ impl Heap {
             (Type::Char, Value::Char(c)) => Slot { tag: CHAR, bits: u64::from(u32::from(c)) },
             (Type::Str, Value::Str(s)) => self.allocate_text(s.to_string())?,
             (Type::Array(element), value @ Value::Array(_)) if **element == Type::Byte => {
-                let bytes: Vec<u8> = ArrayHeap
-                    .elements(&value)
-                    .map_err(|e| Error(e.message))?
-                    .iter()
-                    .map(|v| match v {
-                        Value::Byte(b) => Ok(*b),
-                        _ => Err(Error("expected byte".into())),
-                    })
-                    .collect::<Result<_, _>>()?;
+                let bytes = ArrayHeap.bytes(&value).map_err(|e| Error(e.message))?;
                 self.allocate_bytes(&bytes)?
             }
             (Type::Array(element), value @ Value::Array(_)) => {
