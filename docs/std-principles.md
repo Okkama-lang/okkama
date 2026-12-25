@@ -3,8 +3,10 @@
 **Read this before any work on `std/`**, whether review, rewrite, a new
 module or a fix. It records the owner's rules for the std review that starts
 after 0.5.3 (2026-11-11), the plan, and the tools. Changing std's public API
-still needs the owner's permission (`docs/LLM-GUIDE.md` §1); this document
-says what a good proposal looks like, not that it is approved.
+is allowed within the std revision, module by module, as
+[std-revision-protocol.md](std-revision-protocol.md) says (the owner,
+2026-12-25); outside it, it still needs the owner's permission
+(`docs/LLM-GUIDE.md` §1).
 
 ## Why the review
 

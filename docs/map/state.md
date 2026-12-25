@@ -1,5 +1,9 @@
 # State (update at the end of every task)
 
+## Std revision, module by module (since 2026-12-25)
+
+The owner's main task now. How it goes and where it stands: [std-revision-protocol.md](../std-revision-protocol.md).
+
 ## v0.13 wave: lint, generators, limits, quota (2026-12-25)
 
 - #1640, #1641, #1642: `ide/lint.rs` (`lint_with`, `lint_intact`, `Damage`), `lowering/mod.rs` (`pruned`,

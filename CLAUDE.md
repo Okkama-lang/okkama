@@ -11,3 +11,5 @@ Read `docs/LLM-GUIDE.md` first. It covers:
 - the release process.
 
 Documents outside the code live in `../okkama-docs`.
+
+Work on `std/`: read `docs/std-revision-protocol.md` and `docs/std-principles.md` first.

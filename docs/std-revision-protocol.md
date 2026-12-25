@@ -1,0 +1,104 @@
+# Protocol of the std revision
+
+The owner's assignment of 2026-12-25. **Read this before every module of the revision**, and update the progress table
+when a module is done. What a good API looks like is in [std-principles.md](std-principles.md); this document says how the
+work goes. Where the two differ, this one is newer.
+
+## The goal
+
+The language is fast; the standard library must not spoil it. Without a fast library of good quality there is no way into
+production.
+
+## Order
+
+Top to bottom, in alphabetical order, one module at a time. No survey of the whole library first. A folder is one module of
+the table below; a big one (`http`, `mail`, `mime`, `locale`) goes part by part. `std/runtime` has no row of its own: a
+native is reviewed with the public module that uses it. The generated `locale/internal` data is not reviewed.
+
+## What to look at
+
+1. **Ergonomics.** Comfortable to use, proper objects and actions, consistent and beautiful. The model is `json`:
+   - one object is read without casts, and built and written in one expression;
+   - scalars go in as they are, without wrappers;
+   - an object answers in the form the caller needs;
+   - the same names mean the same thing in every module;
+   - a failure is one typed enum that says where and what.
+2. **Speed.** Efficient code, no wasted copies, no quadratic growth, no detours. Whatever can be made faster is made faster.
+
+## Steps for a module
+
+1. **Read all of it**, its tests, and everything in std, the examples, the books, the packages and the blog that uses it.
+2. **Write the common tasks as a caller would.** Too many lines, wrappers, casts or surprising names are findings.
+3. **Measure** the hot paths on a release build before any change: n up to 10^5, 5 repeats, 3 s a point at most. Compare
+   with Python's standard library where it has the same task.
+4. **One ticket for the module**, with every finding: inconveniences as before/after code, slow places with numbers, plain
+   nonsense and bugs. Milestone of the current version, card on the board.
+5. **Implement it.** Tests that pin the behaviour first. A breaking change is fine: there is no outside code before the beta.
+   Nothing is removed from std: a capability stays, its form may change.
+6. **Measure again** and write the numbers into the ticket. A module does not get slower.
+7. **Everything that belongs to it** in the same change: users in std, examples and packages; Book, Bible and `/man/`
+   comments; CHANGELOG with before/after; the std inventory; the maps.
+8. **Fill in the progress table**, then the next module.
+
+A bug in the compiler or the runtime that the review finds gets its own ticket. The owner decides only where the change
+contradicts an earlier decision or where two forms are equally good.
+
+## Progress
+
+| Module | Files | Lines | Ticket | State |
+|---|---|---|---|---|
+| `archive` | 7 | 4451 |  |  |
+| `async` | 11 | 2581 |  |  |
+| `calendar` | 1 | 537 |  |  |
+| `cbor` | 1 | 1449 |  |  |
+| `cell` | 1 | 62 |  |  |
+| `checksum` | 3 | 333 |  |  |
+| `cli` | 2 | 2229 |  |  |
+| `collections` | 13 | 5032 |  |  |
+| `compare` | 1 | 34 |  |  |
+| `compression` | 8 | 2283 |  |  |
+| `config` | 6 | 2907 |  |  |
+| `crypto` | 21 | 4827 |  |  |
+| `csv` | 3 | 3502 |  |  |
+| `db` | 18 | 11750 |  |  |
+| `debug` | 1 | 230 |  |  |
+| `diff` | 1 | 697 |  |  |
+| `digest` | 9 | 1856 |  |  |
+| `encoding` | 10 | 1855 |  |  |
+| `error` | 1 | 20 |  |  |
+| `fs` | 12 | 4233 |  |  |
+| `html` | 2 | 3622 |  |  |
+| `http` | 105 | 52784 |  |  |
+| `i18n` | 4 | 3621 |  |  |
+| `io` | 8 | 2645 |  |  |
+| `json` | 1 | 2028 |  |  |
+| `locale` | 11 | 6724 |  |  |
+| `logging` | 17 | 5080 |  |  |
+| `mail` | 27 | 14582 |  |  |
+| `math` | 4 | 807 |  |  |
+| `message` | 1 | 379 |  |  |
+| `mime` | 6 | 4303 |  |  |
+| `net` | 14 | 5728 |  |  |
+| `numbers` | 3 | 723 |  |  |
+| `operators` | 1 | 80 |  |  |
+| `os` | 12 | 4613 |  |  |
+| `parallel` | 1 | 362 |  |  |
+| `plist` | 3 | 3131 |  |  |
+| `random` | 2 | 1043 |  |  |
+| `regex` | 7 | 2289 |  |  |
+| `representation` | 3 | 1541 |  |  |
+| `size` | 1 | 15 |  |  |
+| `statistics` | 1 | 487 |  |  |
+| `strings` | 5 | 709 |  |  |
+| `template` | 3 | 2509 |  |  |
+| `template2` | 2 | 2649 |  |  |
+| `terminal` | 8 | 2313 |  |  |
+| `testing` | 12 | 4652 |  |  |
+| `text` | 1 | 197 |  |  |
+| `time` | 9 | 2756 |  |  |
+| `toml` | 2 | 3131 |  |  |
+| `unicode` | 2 | 318 |  |  |
+| `url` | 4 | 2964 |  |  |
+| `uuid` | 2 | 531 |  |  |
+| `web` | 10 | 8218 |  |  |
+| `xml` | 5 | 2015 |  |  |
