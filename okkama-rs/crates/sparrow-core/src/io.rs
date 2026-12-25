@@ -18,63 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Wake, Waker};
 
-/// How long a spin lasts at most before its thread sleeps.
 #[cfg(feature = "host")]
-const SPIN: std::time::Duration = std::time::Duration::from_micros(50);
-
-/// Whether a thread waiting for another one's answer spins before it sleeps (#1666): the scheduler for a native reply
-/// (`wait_tokio`), a SQLite worker for its next job (`host/native_sqlite.rs`). A spin saves the sleep and the wake-up
-/// only where the other thread runs meanwhile: with one CPU it holds the core the answer needs, so every hand-off
-/// would last the whole spin. `available_parallelism` counts the CPUs the process may use (its affinity and, on
-/// Linux, its cgroup quota); a count it cannot tell keeps the spin. Read once per process; `SPARROW_CORE_SPIN`
-/// overrides it for measurements and tests.
-#[cfg(feature = "host")]
-pub(crate) fn spins() -> bool {
-    static SPINS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SPINS.get_or_init(|| {
-        let several = std::thread::available_parallelism().map_or(true, |cores| cores.get() > 1);
-        crate::env_switch::enabled_or("SPARROW_CORE_SPIN", several)
-    })
-}
-
-/// One spin of a thread that waits for another one's answer (`spins`). Every 64 turns it offers its CPU to whoever
-/// waits for one (#1669): alone on its CPU it goes on at once, and on a busy machine the thread that has work, of this
-/// process or of another, takes over instead of standing behind up to `SPIN` of nothing.
-#[cfg(feature = "host")]
-pub(crate) struct Spin {
-    started: Instant,
-    turns: u32,
-}
-
-/// What a turn of a [`Spin`] came to.
-#[cfg(feature = "host")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Turn {
-    /// Look for the answer again.
-    Again,
-    /// The same, after the CPU was offered: the time for whatever is done now and then.
-    Offered,
-    /// `SPIN` has passed: sleep.
-    Over,
-}
-
-#[cfg(feature = "host")]
-impl Spin {
-    pub(crate) fn new() -> Self {
-        Self { started: Instant::now(), turns: 0 }
-    }
-
-    pub(crate) fn turn(&mut self) -> Turn {
-        std::hint::spin_loop();
-        self.turns += 1;
-        // Offering the CPU and reading the clock cost more than a turn.
-        if !self.turns.is_multiple_of(64) {
-            return Turn::Again;
-        }
-        std::thread::yield_now();
-        if self.started.elapsed() >= SPIN { Turn::Over } else { Turn::Offered }
-    }
-}
+use crate::spin::{Spin, Turn};
 
 /// The longest a spinning scheduler goes without turning the reactor when
 /// every waiting request is answered by a provider thread (#943): local
@@ -356,10 +301,10 @@ impl Runtime {
         // the spin also polls it without blocking. A turn costs a kevent
         // (about 12 microseconds on macOS, #943), so a spin for requests that
         // only provider threads wake turns it only when it has not turned
-        // for REACTOR_AT_LEAST. With one CPU nothing answers during a spin (`spins`).
-        if !self.io.requests.is_empty() && spins() {
+        // for REACTOR_AT_LEAST. With one CPU nothing answers during a spin, and under a quota the spins
+        // take what the work leaves (`crate::spin`).
+        if !self.io.requests.is_empty() && let Some(mut spin) = Spin::start() {
             self.count(|_| "scheduler spin".into());
-            let mut spin = Spin::new();
             let turns_reactor = self.io.spin_turns_reactor(spin.started);
             while !self.io.shared.pending.load(Ordering::Acquire) {
                 match spin.turn() {
@@ -470,18 +415,6 @@ fn dedupe_in_order(frames: &mut Vec<Word>) {
 #[cfg(test)]
 mod woken_tests {
     use super::{Io, dedupe_in_order, skipping};
-
-    #[cfg(feature = "host")]
-    #[test]
-    fn a_spin_offers_its_cpu_every_64_turns_and_ends() {
-        use super::{SPIN, Spin, Turn};
-        let mut spin = Spin::new();
-        let first: Vec<_> = (0..64).map(|_| spin.turn()).collect();
-        assert!(first[..63].iter().all(|&turn| turn == Turn::Again));
-        assert_ne!(first[63], Turn::Again);
-        while spin.turn() != Turn::Over {}
-        assert!(spin.started.elapsed() >= SPIN);
-    }
 
     #[cfg(feature = "host")]
     #[test]

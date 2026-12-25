@@ -12,6 +12,7 @@
 #![allow(unsafe_code)]
 
 use crate::host::*;
+use crate::spin::{Spin, Turn};
 use num_traits::ToPrimitive;
 use okkama_runtime_abi::{Native, NativeFailure};
 use rusqlite::ffi;
@@ -1669,35 +1670,35 @@ impl Pool {
 }
 
 /// What arrives on queue within about 50 µs of spinning, if anything; without
-/// a spin (`crate::io::spins`), what is there already.
+/// a spin (`crate::spin`), what is there already.
 fn spin_for<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
-    if !crate::io::spins() {
+    let Some(mut spin) = Spin::start() else {
         return queue.try_recv().ok();
-    }
-    let mut spin = crate::io::Spin::new();
+    };
     loop {
         match queue.try_recv() {
             Ok(item) => return Some(item),
             Err(mpsc::TryRecvError::Disconnected) => return None,
-            Err(mpsc::TryRecvError::Empty) if spin.turn() == crate::io::Turn::Over => return None,
+            Err(mpsc::TryRecvError::Empty) if spin.turn() == Turn::Over => return None,
             Err(mpsc::TryRecvError::Empty) => {}
         }
     }
 }
 
 fn next_job<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
-    let mut spin = crate::io::Spin::new();
-    let mut spun = false;
+    // Started by the first look that finds nothing; `None` inside where nothing spins.
+    let mut spin: Option<Option<Spin>> = None;
     loop {
         match queue.try_recv() {
             Ok(job) => {
-                okkama_devtrace::count!("runtime", if spun { "sqlite spin hit" } else { "sqlite queue ready" });
+                okkama_devtrace::count!("runtime", if spin.is_some() { "sqlite spin hit" } else { "sqlite queue ready" });
                 return Some(job);
             },
             Err(mpsc::TryRecvError::Disconnected) => return None,
             Err(mpsc::TryRecvError::Empty) => {
-                spun = true;
-                if !crate::io::spins() || spin.turn() == crate::io::Turn::Over {
+                if spin.get_or_insert_with(Spin::start).as_mut().is_none_or(|spin| spin.turn() == Turn::Over) {
+                    // The sleep is no part of the spin.
+                    drop(spin);
                     okkama_devtrace::count!("runtime", "sqlite recv entered");
                     let job = queue.recv().ok();
                     if job.is_some() {

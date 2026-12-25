@@ -70,6 +70,8 @@ pub mod primitives;
 pub mod program;
 pub mod runtime;
 mod scalar;
+#[cfg(feature = "host")]
+mod spin;
 #[cfg(not(target_family = "wasm"))]
 mod stack_shift;
 #[cfg(not(target_family = "wasm"))]

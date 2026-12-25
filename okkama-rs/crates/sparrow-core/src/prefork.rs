@@ -35,6 +35,8 @@ use tokio::sync::{Notify, watch};
 const WORKER: &str = "OKKAMA_WORKER";
 /// The process id of a worker's supervisor, in its environment: only that one's own child is the worker.
 const SUPERVISOR: &str = "OKKAMA_SUPERVISOR";
+/// How many workers its supervisor runs, in a worker's environment.
+const TOGETHER: &str = "OKKAMA_WORKERS";
 /// More processes than this for each CPU only take memory from one another.
 const PER_CPU: usize = 4;
 /// How long a worker may take to stop: `WebApplication.listen` gives its requests 10 seconds and its logger 2.
@@ -76,6 +78,14 @@ pub fn enter() -> Result<(), Error> {
         COMMAND.get_or_init(|| std::iter::once(executable.into_os_string()).chain(std::env::args_os().skip(1)).collect());
     }
     Ok(())
+}
+
+/// How many processes serve together with this one, itself included: they share the machine, or its quota (#1672).
+pub(crate) fn together() -> usize {
+    if worker() == 0 {
+        return 1;
+    }
+    std::env::var(TOGETHER).ok().and_then(|text| text.parse().ok()).unwrap_or(1).max(1)
 }
 
 /// The number of this worker, from 1; 0 in any other process.
@@ -134,8 +144,8 @@ fn supervised(command: &'static [OsString], processes: usize, stop: watch::Sende
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
         .map_err(|error| format!("cannot start worker processes: {error}"))?;
     okkama_runtime_core::log::share_destination();
-    let supervisor = Rc::new(Supervisor { command, shared: RefCell::default(), listening: watch::channel(false).0, stop });
-    runtime.block_on(tokio::task::LocalSet::new().run_until(supervisor.run(processes)))
+    let supervisor = Rc::new(Supervisor { command, processes, shared: RefCell::default(), listening: watch::channel(false).0, stop });
+    runtime.block_on(tokio::task::LocalSet::new().run_until(supervisor.run()))
 }
 
 /// How a place ended.
@@ -148,6 +158,7 @@ enum End {
 
 struct Supervisor {
     command: &'static [OsString],
+    processes: usize,
     /// Bound for the workers, by what they asked for; the place in it is the number they know it by. A closed one
     /// leaves its place empty, so that a number never means another listener.
     shared: RefCell<Vec<Option<Rc<Shared>>>>,
@@ -158,7 +169,8 @@ struct Supervisor {
 }
 
 impl Supervisor {
-    async fn run(self: Rc<Self>, processes: usize) -> Result<(), String> {
+    async fn run(self: Rc<Self>) -> Result<(), String> {
+        let processes = self.processes;
         let (mut listening, mut stop) = (self.listening.subscribe(), self.stop.subscribe());
         let mut places = tokio::task::JoinSet::new();
         places.spawn_local(self.clone().place(1));
@@ -250,6 +262,7 @@ impl Supervisor {
         let mut child = tokio::process::Command::new(executable)
             .args(arguments)
             .env(WORKER, number.to_string())
+            .env(TOGETHER, self.processes.to_string())
             .env(SUPERVISOR, std::process::id().to_string())
             .stdin(OwnedFd::from(theirs))
             // Ctrl-C goes to the supervisor's program alone, and what a worker started can be killed with it.
@@ -951,7 +964,7 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         tokio::task::LocalSet::new().block_on(&runtime, async {
             let supervisor = Supervisor {
-                command: &[], shared: RefCell::default(), listening: watch::channel(false).0,
+                command: &[], processes: 2, shared: RefCell::default(), listening: watch::channel(false).0,
                 stop: watch::channel(false).0,
             };
             let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

@@ -60,7 +60,7 @@ dns-lookup = { version = "2", optional = true }
 socket2 = { version = "0.6", features = ["all"], optional = true }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 nix = { version = "0.29", features = ["fs"], optional = true }
-rustix = { version = "1", features = ["fs", "net", "process", "stdio"], optional = true }
+rustix = { version = "1", features = ["fs", "net", "process", "stdio", "thread", "time"], optional = true }
 # `host` and `jit` (`code_memory`)
 libc = { version = "0.2", optional = true }
 # `jit`
