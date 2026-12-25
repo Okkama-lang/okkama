@@ -141,7 +141,7 @@ object Outer<U> {
 }
 
 main() is int {
-    let t = Tap(32);
+    let t = Tap(35);
     let words is Show<string> = Show(Maybe.some("x"));
     let numbers is Show<int> = Show();
     t = t.ok(words.pick(), "an action's default over Maybe<T>, T = string");
