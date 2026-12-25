@@ -10,6 +10,13 @@ does the same: on the merge of main into develop its files win.
 `check/generics.rs`: `ctor_patterns` accepts a constructor whose left-out parameters have defaults, and
 `infer_specialization` tries constructors in the tiers of `ctor_candidates` (all given, left-out defaults, tail).
 
+## Hotfix for 0.12.3: arguments that are not UTF-8 (2026-12-25; #1692)
+
+`okkama`, `sparrow` and `blade` read their arguments with `std::env::args()`, which panics on a byte that is not
+UTF-8. New `okkama-build-info/src/arguments.rs`: `text()` for the tool's own options and file names (lossy),
+`bytes_as_given` / `as_given` for the program's arguments, which are always the last ones of the command line. Tests in
+`okkama-cli/tests/cli.rs`, `sparrow-cli/tests/cli.rs`, `blade/tests/apps.rs`.
+
 ## 0.12.2: fix release, regex diagnostic and three std fixes (2026-12-23; #1648, #1650–#1652)
 
 Owner 2026-12-23: the scheduled Fuzz on main failed three days running (`analyze`, `ir_verify`): a regex match or

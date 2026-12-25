@@ -22,6 +22,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 - `Json.maybe(name)` no longer searches the whole document for the pointer of its error message at every read (#1687):
   two reads in each of 2000 orders took 650 µs an order and take 0.8, at any size. `pointer()` finds it when asked.
+- A program started by `okkama run`, `okkama exec`, `sparrow` or `blade run` gets an argument that is not UTF-8 as the
+  bytes it was given: `ProcessArguments()` holds them and `strings()` throws `InvalidArgumentEncoding`. The command
+  used to panic with exit status 101 before the program started. A file name or an option of the tool itself that is
+  not UTF-8 is an ordinary error (#1692).
 
 ## [0.12.2] — 2026-12-23
 
