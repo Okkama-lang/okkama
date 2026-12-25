@@ -6,7 +6,7 @@
   "level": "L11",
   "contracts": [
     {
-      "contract": "STD.DB.QUERY",
+      "contract": "STD.DB",
       "aspects": [
         "normal",
         "boundary",
@@ -33,15 +33,14 @@
     }
   },
   "spec_refs": [
-    "std/db/query.ok",
-    "okkama-docs:docs/std/db-values.md"
+    "std/db.ok"
   ],
   "budget": {
     "timeout_s": 60
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "Query.one requires exactly one row; Query.maybe permits zero or one. Both reject a second row, propagate fetch errors, and close an acquired cursor on all exits. all(max_rows) preserves order and rejects overflow without truncating; next returns stable absence at EOF and closes on EOF/errors. Explicit close is idempotent."
+    "expected_basis": "std/db.ok: one() wants exactly one row, maybe() zero or one. Both refuse a second row, pass a failure of the fetch on, and close the rows on every way out. all(limit) keeps the order and refuses more rows than limit without cutting them; next gives none at the end, and the end closes the rows. close is idempotent."
   },
   "status": "mandatory",
   "harness": true

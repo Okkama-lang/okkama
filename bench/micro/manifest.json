@@ -6019,58 +6019,13 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "db/row",
-      "db/sqlite",
-      "db/statement",
-      "db/transaction",
-      "db/value"
+      "db",
+      "db/sqlite"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "db/row:DbQuery.all",
-      "db/row:Row.int",
-      "db/sqlite:SqliteConnection.close",
-      "db/sqlite:SqliteConnection.execution",
       "db/sqlite:SqliteConnection.query",
-      "db/sqlite:SqliteConnection.transaction",
-      "db/sqlite:SqliteMemory.connection",
-      "db/sqlite:SqliteMemory.new",
-      "db/statement:Execution.affected_rows",
-      "db/transaction:Transaction.commit",
-      "db/transaction:Transaction.execution",
-      "db/transaction:Transaction.rollback",
-      "db/transaction:TransactionOptions.new",
-      "db/value:DbInteger.new",
-      "db/value:DbText.new"
-    ]
-  },
-  "sqlite-prepared-blob": {
-    "path": "std/sqlite-prepared-blob.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/prepared",
-      "db/query",
-      "db/sqlite",
-      "db/sqlite/blob",
-      "db/sqlite/script",
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/prepared:PreparedStatement.close",
-      "db/prepared:PreparedStatement.execution",
-      "db/query:Query.all",
-      "db/query:Query.new",
-      "db/sqlite/blob:SqliteBlob.bytes",
-      "db/sqlite/blob:SqliteBlob.close",
-      "db/sqlite/blob:SqliteBlob.size",
-      "db/sqlite/blob:SqliteBlob.write",
-      "db/sqlite:SqliteConnection.opened_blob",
-      "db/sqlite:SqliteConnection.prepared",
-      "db/sqlite:SqliteConnection.script",
-      "db/value:DbBytes.new"
+      "db:Execution.affected"
     ]
   },
   "log-file": {
@@ -6196,65 +6151,6 @@
       "testing/report:TapTestReport.string",
       "testing/runner:RecordedTestReport.new",
       "testing/runner:RecordedTestReport.report"
-    ]
-  },
-  "sqlite-file-pool": {
-    "path": "std/sqlite-file-pool.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/acquisition",
-      "db/connection",
-      "db/pool",
-      "db/sqlite",
-      "db/sqlite/backup"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/acquisition:DbAcquisition.connection",
-      "db/acquisition:PortableDbAcquiring.acquisition",
-      "db/acquisition:PortableDbAcquiring.new",
-      "db/connection:DbConnection.close",
-      "db/connection:DbConnection.execution",
-      "db/connection:DbConnection.query",
-      "db/pool:DbPool.close",
-      "db/pool:DbPool.connection",
-      "db/pool:DbPool.new",
-      "db/pool:PoolOptions.new",
-      "db/pool:PooledConnection.close",
-      "db/pool:PooledConnection.execution",
-      "db/sqlite/backup:BackupReport.copies",
-      "db/sqlite/backup:BackupReport.total",
-      "db/sqlite:SqliteConnection.backup",
-      "db/sqlite:SqliteConnector.connection",
-      "db/sqlite:SqliteConnector.new",
-      "db/sqlite:SqliteDatabase.connection",
-      "db/sqlite:SqliteDatabase.new",
-      "db/sqlite:SqliteOptions.new"
-    ]
-  },
-  "db-column-reader": {
-    "path": "std/db-column-reader.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/read",
-      "db/row",
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/read:DbColumnReader.int",
-      "db/read:DbColumnReader.new",
-      "db/read:DbColumnReader.text",
-      "db/row:Column.new",
-      "db/row:Row.int",
-      "db/row:Row.new",
-      "db/row:Row.text",
-      "db/value:DbInteger.new",
-      "db/value:DbText.new"
     ]
   },
   "web-json-readers": {
@@ -9658,602 +9554,6 @@
       "url/query:ParameterParsing.parameters"
     ]
   },
-  "db-value-capture-scalars": {
-    "path": "std/db-value-capture-scalars.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/value:DbValueCapture.boolean",
-      "db/value:DbValueCapture.boolean_value",
-      "db/value:DbValueCapture.finish",
-      "db/value:DbValueCapture.floating",
-      "db/value:DbValueCapture.floating_value",
-      "db/value:DbValueCapture.integer",
-      "db/value:DbValueCapture.integer_value",
-      "db/value:DbValueCapture.new"
-    ]
-  },
-  "db-value-capture-text": {
-    "path": "std/db-value-capture-text.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/value:DbValueCapture.bytes",
-      "db/value:DbValueCapture.bytes_value",
-      "db/value:DbValueCapture.decimal",
-      "db/value:DbValueCapture.decimal_value",
-      "db/value:DbValueCapture.null_value",
-      "db/value:DbValueCapture.text",
-      "db/value:DbValueCapture.text_value",
-      "db/value:DbValueCapture.width"
-    ]
-  },
-  "db-value-capture-protocol": {
-    "path": "std/db-value-capture-protocol.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/value:DbValueCapture.cell",
-      "db/value:DbValueCapture.complete",
-      "db/value:DbValueCapture.completed",
-      "db/value:DbValueCapture.emit",
-      "db/value:DbValueCapture.published",
-      "db/value:DbValueCapture.require",
-      "db/value:DbValueCapture.state"
-    ]
-  },
-  "db-value-print": {
-    "path": "std/db-value-print.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/value:DbBoolean.print",
-      "db/value:DbBytes.print",
-      "db/value:DbDecimal.print",
-      "db/value:DbFloating.print",
-      "db/value:DbInteger.print",
-      "db/value:DbNativeValue.print",
-      "db/value:DbText.print",
-      "db/value:ObservedDbValue.new"
-    ]
-  },
-  "db-value-kinds": {
-    "path": "std/db-value-kinds.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/value:DbBoolean.kind",
-      "db/value:DbBoolean.new",
-      "db/value:DbDecimal.kind",
-      "db/value:DbDecimal.new",
-      "db/value:DbFloating.kind",
-      "db/value:DbFloating.new",
-      "db/value:DbInteger.kind",
-      "db/value:DbText.kind"
-    ]
-  },
-  "db-value-readers": {
-    "path": "std/db-value-readers.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/value:DbBoolean.bool",
-      "db/value:DbBytes.bytes",
-      "db/value:DbBytes.kind",
-      "db/value:DbDecimal.decimal",
-      "db/value:DbFloating.float",
-      "db/value:DbInteger.int",
-      "db/value:DbInteger.integer",
-      "db/value:DbText.string"
-    ]
-  },
-  "db-value-native": {
-    "path": "std/db-value-native.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/value"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/value:DbNativeKind.kind",
-      "db/value:DbNativeValue.kind"
-    ]
-  },
-  "db-column-reader-typed": {
-    "path": "std/db-column-reader-typed.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/read"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/read:DbColumnReader.boolean",
-      "db/read:DbColumnReader.bytes",
-      "db/read:DbColumnReader.cell",
-      "db/read:DbColumnReader.checked_int",
-      "db/read:DbColumnReader.checked_text",
-      "db/read:DbColumnReader.decimal",
-      "db/read:DbColumnReader.flag",
-      "db/read:DbColumnReader.floating"
-    ]
-  },
-  "db-page-reader": {
-    "path": "std/db-page-reader.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/read",
-      "db/row"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/read:DbColumnReader.integer",
-      "db/read:DbPage.cell",
-      "db/read:DbPage.new",
-      "db/row:DbRowData.new",
-      "db/row:DbRowSchema.new",
-      "db/row:Row.integer",
-      "db/row:Row.item",
-      "db/row:Row.size"
-    ]
-  },
-  "db-maybe-reader": {
-    "path": "std/db-maybe-reader.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/read"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/read:DbMaybeReader.boolean",
-      "db/read:DbMaybeReader.bytes",
-      "db/read:DbMaybeReader.cell",
-      "db/read:DbMaybeReader.decimal",
-      "db/read:DbMaybeReader.flag",
-      "db/read:DbMaybeReader.floating",
-      "db/read:DbMaybeReader.int",
-      "db/read:DbMaybeReader.integer"
-    ]
-  },
-  "db-maybe-presence": {
-    "path": "std/db-maybe-presence.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/read",
-      "db/row"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/read:DbMaybeReader.text",
-      "db/read:DbPresenceReader.boolean",
-      "db/read:DbPresenceReader.bytes",
-      "db/read:DbPresenceReader.cell",
-      "db/read:DbPresenceReader.decimal",
-      "db/read:DbPresenceReader.flag",
-      "db/row:Row.maybe",
-      "db/row:Row.presence"
-    ]
-  },
-  "db-presence-reader": {
-    "path": "std/db-presence-reader.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/read",
-      "db/row"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/read:DbPresenceReader.floating",
-      "db/read:DbPresenceReader.int",
-      "db/read:DbPresenceReader.integer",
-      "db/read:DbPresenceReader.text",
-      "db/row:Row.boolean",
-      "db/row:Row.bytes",
-      "db/row:Row.decimal",
-      "db/row:Row.flag"
-    ]
-  },
-  "db-statement-values": {
-    "path": "std/db-statement-values.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/row",
-      "db/statement"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/row:DbColumns.new",
-      "db/row:Row.floating",
-      "db/row:Row.value",
-      "db/statement:DbLimits.new",
-      "db/statement:DbValueSnapshot.new",
-      "db/statement:Execution.affected_known",
-      "db/statement:Execution.new",
-      "db/statement:Statement.new"
-    ]
-  },
-  "sqlite-session-execute": {
-    "path": "std/sqlite-session-execute.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/sqlite"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/sqlite:SqliteFrame.execution",
-      "db/sqlite:SqliteFrame.new",
-      "db/sqlite:SqliteOpening.connection",
-      "db/sqlite:SqliteSession.execution",
-      "db/sqlite:SqliteSession.execution_for",
-      "db/sqlite:SqliteSession.new",
-      "db/sqlite:SqliteSession.permit",
-      "db/sqlite:SqliteSession.reply"
-    ]
-  },
-  "sqlite-session-rows": {
-    "path": "std/sqlite-session-rows.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/sqlite"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/sqlite:SqliteFrame.close",
-      "db/sqlite:SqliteFrame.rows",
-      "db/sqlite:SqliteSession.batch",
-      "db/sqlite:SqliteSession.clear_fetch",
-      "db/sqlite:SqliteSession.release",
-      "db/sqlite:SqliteSession.rows",
-      "db/sqlite:SqliteSession.rows_for",
-      "db/sqlite:SqliteSession.shaped"
-    ]
-  },
-  "sqlite-session-prepare": {
-    "path": "std/sqlite-session-prepare.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/prepared",
-      "db/sqlite"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/prepared:Prepared.new",
-      "db/prepared:Prepared.statement",
-      "db/sqlite:SqliteSession.prepare",
-      "db/sqlite:SqliteSession.prepare_for",
-      "db/sqlite:SqliteSession.prepared_closed",
-      "db/sqlite:SqliteSession.prepared_execution",
-      "db/sqlite:SqliteSession.prepared_rows",
-      "db/sqlite:SqliteSession.unprepare"
-    ]
-  },
-  "sqlite-transaction-control": {
-    "path": "std/sqlite-transaction-control.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/sqlite"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/sqlite:SqliteSession.active",
-      "db/sqlite:SqliteSession.begin",
-      "db/sqlite:SqliteSession.control",
-      "db/sqlite:SqliteSession.end_prepared",
-      "db/sqlite:SqliteSession.finish",
-      "db/sqlite:SqliteTransaction.commit",
-      "db/sqlite:SqliteTransaction.new",
-      "db/sqlite:SqliteTransaction.rollback"
-    ]
-  },
-  "sqlite-transaction-work": {
-    "path": "std/sqlite-transaction-work.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/sqlite"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/sqlite:SqliteTransaction.active",
-      "db/sqlite:SqliteTransaction.execution",
-      "db/sqlite:SqliteTransaction.prepared",
-      "db/sqlite:SqliteTransaction.query",
-      "db/sqlite:SqliteTransaction.rows",
-      "db/sqlite:SqliteTransaction.script",
-      "db/sqlite:SqliteTransactions.new",
-      "db/sqlite:SqliteTransactions.transaction"
-    ]
-  },
-  "sqlite-blob-session": {
-    "path": "std/sqlite-blob-session.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/sqlite",
-      "db/sqlite/blob"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/sqlite/blob:OpenedSqliteBlob.blob",
-      "db/sqlite/blob:OpenedSqliteBlob.new",
-      "db/sqlite:SqliteSession.blob_active",
-      "db/sqlite:SqliteSession.blob_bytes",
-      "db/sqlite:SqliteSession.blob_close",
-      "db/sqlite:SqliteSession.blob_write",
-      "db/sqlite:SqliteSession.open_blob",
-      "db/sqlite:SqliteTransaction.opened_blob"
-    ]
-  },
-  "sqlite-script": {
-    "path": "std/sqlite-script.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/sqlite",
-      "db/sqlite/script"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/sqlite/script:SqliteScript.executions",
-      "db/sqlite/script:SqliteScript.new",
-      "db/sqlite:SqliteFrame.executions",
-      "db/sqlite:SqliteSession.script"
-    ]
-  },
-  "sqlite-backup": {
-    "path": "std/sqlite-backup.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/sqlite",
-      "db/sqlite/backup"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/sqlite/backup:BackupReport.new",
-      "db/sqlite/backup:SqliteBackup.new",
-      "db/sqlite/backup:SqliteBackup.report",
-      "db/sqlite:SqliteFrame.copies",
-      "db/sqlite:SqliteFrame.total",
-      "db/sqlite:SqliteSession.backup",
-      "db/sqlite:SqliteSession.backup_close"
-    ]
-  },
-  "sqlite-failures": {
-    "path": "std/sqlite-failures.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/sqlite"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/sqlite:SqliteConnection.rows",
-      "db/sqlite:SqliteConnection.settled",
-      "db/sqlite:SqliteFrame.size",
-      "db/sqlite:SqliteSession.abandon",
-      "db/sqlite:SqliteSession.barrier",
-      "db/sqlite:SqliteSession.settled"
-    ]
-  },
-  "sqlite-prepared-transaction": {
-    "path": "std/sqlite-prepared-transaction.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/prepared",
-      "db/sqlite"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/prepared:DbPreparedTransaction.commit",
-      "db/prepared:DbPreparedTransaction.execution",
-      "db/prepared:DbPreparedTransaction.prepared",
-      "db/prepared:DbPreparedTransaction.query",
-      "db/prepared:DbPreparedTransaction.rollback",
-      "db/prepared:DbPreparedTransaction.rows",
-      "db/sqlite:SqliteConnection.prepared_transaction"
-    ]
-  },
-  "sqlite-acquisition": {
-    "path": "std/sqlite-acquisition.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/acquisition",
-      "db/sqlite"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/acquisition:DbAcquisition.preparing",
-      "db/acquisition:DbAcquisition.transactions",
-      "db/sqlite:SqliteAcquiring.acquisition"
-    ]
-  },
-  "db-pool-state-lease": {
-    "path": "std/db-pool-state-lease.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/pool"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/pool:DbPoolState.acquire",
-      "db/pool:DbPoolState.connection",
-      "db/pool:DbPoolState.new",
-      "db/pool:DbPoolState.release",
-      "db/pool:DbPoolState.snapshot",
-      "db/pool:DbPoolState.stopping",
-      "db/pool:DbPoolState.warm"
-    ]
-  },
-  "db-pool-state-retire": {
-    "path": "std/db-pool-state-retire.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/pool"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/pool:DbPoolState.close",
-      "db/pool:DbPoolState.failed",
-      "db/pool:DbPoolState.settled"
-    ]
-  },
-  "db-pooled-connection": {
-    "path": "std/db-pooled-connection.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/pool"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/pool:PooledConnection.closed",
-      "db/pool:PooledConnection.new",
-      "db/pool:PooledConnection.prepared",
-      "db/pool:PooledConnection.query",
-      "db/pool:PooledConnection.reset",
-      "db/pool:PooledConnection.rows",
-      "db/pool:PooledConnection.settled",
-      "db/pool:PooledConnection.transaction"
-    ]
-  },
-  "db-pooled-transaction": {
-    "path": "std/db-pooled-transaction.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/pool"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/pool:PooledConnection.prepared_transaction",
-      "db/pool:PooledConnection.revoke",
-      "db/pool:PooledTransaction.active",
-      "db/pool:PooledTransaction.commit",
-      "db/pool:PooledTransaction.execution",
-      "db/pool:PooledTransaction.prepared",
-      "db/pool:PooledTransaction.query",
-      "db/pool:PooledTransactions.transaction"
-    ]
-  },
-  "db-pool-prepared": {
-    "path": "std/db-pool-prepared.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/pool"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/pool:DbPool.settled",
-      "db/pool:DbPreparedPool.connection",
-      "db/pool:DbPreparedPool.new",
-      "db/pool:DbPreparedPool.settled",
-      "db/pool:PooledTransaction.rollback",
-      "db/pool:PooledTransaction.rows"
-    ]
-  },
-  "db-physical": {
-    "path": "std/db-physical.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/pool"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/pool:DbPhysical.connection",
-      "db/pool:DbPhysical.preparing",
-      "db/pool:DbPhysical.transactions"
-    ]
-  },
-  "db-query-forms": {
-    "path": "std/db-query-forms.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "db/query"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "db/query:Query.maybe",
-      "db/query:Query.one",
-      "db/query:Query.rows",
-      "db/query:QueryRows.close",
-      "db/query:QueryRows.closed",
-      "db/query:QueryRows.new",
-      "db/query:QueryRows.next"
-    ]
-  },
   "locale-subtag-shapes": {
     "path": "std/locale-subtag-shapes.ok",
     "unit": "iteration",
@@ -12862,6 +12162,245 @@
       "compare:Keys.new",
       "compare:Keys.order",
       "compare:Keys.second"
+    ]
+  },
+  "db-statement-values": {
+    "path": "std/db-statement-values.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db:DbBoolean.cell",
+      "db:DbBoolean.new",
+      "db:DbBytes.cell",
+      "db:DbBytes.new",
+      "db:DbDecimal.cell",
+      "db:DbDecimal.new",
+      "db:DbFloating.cell",
+      "db:DbFloating.new",
+      "db:DbInteger.cell",
+      "db:DbInteger.new",
+      "db:DbNull.cell",
+      "db:DbNull.new",
+      "db:DbText.cell",
+      "db:DbText.new",
+      "db:Execution.affected",
+      "db:Execution.new",
+      "db:Statement.new"
+    ]
+  },
+  "db-row-readers": {
+    "path": "std/db-row-readers.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db:Column.new",
+      "db:Row.boolean",
+      "db:Row.bytes",
+      "db:Row.columns",
+      "db:Row.decimal",
+      "db:Row.float",
+      "db:Row.has",
+      "db:Row.int",
+      "db:Row.new",
+      "db:Row.text",
+      "db:Row.value"
+    ]
+  },
+  "db-row-maybes": {
+    "path": "std/db-row-maybes.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db:DbMaybeReader.boolean",
+      "db:DbMaybeReader.bytes",
+      "db:DbMaybeReader.decimal",
+      "db:DbMaybeReader.float",
+      "db:DbMaybeReader.int",
+      "db:DbMaybeReader.text",
+      "db:Row.maybe"
+    ]
+  },
+  "db-query-forms": {
+    "path": "std/db-query-forms.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db",
+      "db/sqlite"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db/sqlite:SqliteConnection.reading",
+      "db:DbRows.close",
+      "db:DbRows.closed",
+      "db:DbRows.columns",
+      "db:DbRows.new",
+      "db:DbRows.next",
+      "db:Query.all",
+      "db:Query.maybe",
+      "db:Query.new",
+      "db:Query.one",
+      "db:Query.rows"
+    ]
+  },
+  "db-pool-lease": {
+    "path": "std/db-pool-lease.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db/pool"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db/pool:DbPool.close",
+      "db/pool:DbPool.closed",
+      "db/pool:DbPool.connection",
+      "db/pool:DbPool.new",
+      "db/pool:DbPool.settled",
+      "db/pool:DbPool.snapshot",
+      "db/pool:PoolOptions.new",
+      "db/pool:PoolSnapshot.new"
+    ]
+  },
+  "db-pool-direct": {
+    "path": "std/db-pool-direct.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db",
+      "db/pool"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db/pool:DbPool.execution",
+      "db/pool:DbPool.opened",
+      "db/pool:DbPool.query",
+      "db/pool:DbPool.reading",
+      "db:DbConnecting.opened"
+    ]
+  },
+  "db-pooled-transaction": {
+    "path": "std/db-pooled-transaction.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db:Committed.new",
+      "db:Committed.outcome",
+      "db:DbConnection.close",
+      "db:DbConnection.execution",
+      "db:DbConnection.prepared",
+      "db:DbConnection.query",
+      "db:DbConnection.transaction",
+      "db:PreparedStatement.close",
+      "db:PreparedStatement.closed",
+      "db:PreparedStatement.execution",
+      "db:PreparedStatement.query",
+      "db:Transaction.active",
+      "db:Transaction.execution",
+      "db:Transaction.prepared",
+      "db:Transaction.query",
+      "db:Transaction.rollback",
+      "db:TransactionOptions.new"
+    ]
+  },
+  "sqlite-transaction": {
+    "path": "std/sqlite-transaction.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db/sqlite"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db/sqlite:SqliteConnection.close",
+      "db/sqlite:SqliteConnection.execution",
+      "db/sqlite:SqliteConnection.query",
+      "db/sqlite:SqliteConnection.transaction",
+      "db/sqlite:SqliteMemory.connection",
+      "db/sqlite:SqliteMemory.new",
+      "db/sqlite:SqliteTransaction.active",
+      "db/sqlite:SqliteTransaction.commit",
+      "db/sqlite:SqliteTransaction.execution",
+      "db/sqlite:SqliteTransaction.prepared",
+      "db/sqlite:SqliteTransaction.query",
+      "db/sqlite:SqliteTransaction.reading",
+      "db/sqlite:SqliteTransaction.rollback",
+      "db/sqlite:SqliteTransaction.script"
+    ]
+  },
+  "sqlite-prepared-blob": {
+    "path": "std/sqlite-prepared-blob.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db/sqlite"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db/sqlite:SqliteBlob.bytes",
+      "db/sqlite:SqliteBlob.close",
+      "db/sqlite:SqliteBlob.closed",
+      "db/sqlite:SqliteBlob.size",
+      "db/sqlite:SqliteBlob.write",
+      "db/sqlite:SqliteConnection.blob",
+      "db/sqlite:SqliteConnection.prepared",
+      "db/sqlite:SqliteConnection.script"
+    ]
+  },
+  "sqlite-failures": {
+    "path": "std/sqlite-failures.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db/sqlite"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db/sqlite:SqliteConnection.closed",
+      "db/sqlite:SqliteConnection.settled"
+    ]
+  },
+  "sqlite-file-pool": {
+    "path": "std/sqlite-file-pool.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "db/sqlite"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "db/sqlite:SqliteConnection.backup",
+      "db/sqlite:SqliteDatabase.connection",
+      "db/sqlite:SqliteDatabase.new",
+      "db/sqlite:SqliteDatabase.opened",
+      "db/sqlite:SqliteOptions.new"
     ]
   }
 }

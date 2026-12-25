@@ -200,12 +200,6 @@ enum Stop {
 
 type Done<T> = Result<T, Stop>;
 
-/// Send the first page with a program's `rows` reply (one worker round trip per
-/// query instead of two). Off: then reading a cursor's first row is a fetch and
-/// a cancellation point, which conformance `L11.sqlite.throughput-lifetime`
-/// relies on; `std/db` accepts either reply.
-const PREFETCH_FIRST_PAGE: bool = false;
-
 // ---- engine ----
 
 const SCHEMA_ACTION: [c_int; 21] = [
@@ -351,7 +345,7 @@ unsafe extern "C" fn authorize(
     0
 }
 
-/// The DbFailureKind of an SQLite result code (extended codes on) and its
+/// The `DbFailureKind` (`std/db.ok`) of an SQLite result code (extended codes on) and its
 /// message. Kinds follow what PostgreSQL's SQLSTATE classes give for the
 /// same failure, so portable code sees one kind on both (`std/db/postgres`,
 /// `PgFailureKind`).
@@ -873,13 +867,10 @@ impl Engine {
     }
 
     /// A program's `rows` request: the cursor and its first page together, so
-    /// a query costs one worker round trip instead of two. A failure of that
-    /// first step is reported by the first row read, as a separate fetch would.
+    /// a query costs one worker round trip instead of two. The failure of that
+    /// first step comes in `deferred`, for the cursor is open all the same.
     fn rows_with_page(&mut self, opened: Done<Data>) -> Done<Data> {
         let mut data = opened?;
-        if !PREFETCH_FIRST_PAGE {
-            return Ok(data);
-        }
         match self.fetch(data.id.unwrap_or(0), 8) {
             Ok(page) => {
                 data.rows = page.rows;
@@ -1511,10 +1502,6 @@ fn integer_widths() -> bool {
     *ON.get_or_init(|| crate::env_switch::enabled_or("SPARROW_CORE_SQLITE_INTEGER_WIDTH", true))
 }
 
-fn integer_width(value: i64) -> usize {
-    if integer_widths() { decimal_width(value) } else { value.to_string().len() }
-}
-
 fn decimal_width(value: i64) -> usize {
     let magnitude = value.unsigned_abs();
     (if magnitude == 0 { 1 } else { magnitude.ilog10() as usize + 1 }) + usize::from(value < 0)
@@ -2139,55 +2126,6 @@ impl Heap {
         Ok(path.to_string_lossy().into_owned())
     }
 
-    /// The kind-code parameters of `sqlite_execution`, `sqlite_rows` and their
-    /// prepared twins. No std module calls these since 42f88cd21 (std binds
-    /// with `*_cells`); they stay as declared in `runtime/database` (#1012).
-    fn sqlite_params(
-        &self,
-        n: Native,
-        tags: Slot,
-        payloads: Slot,
-    ) -> Result<Vec<(&'static str, Param)>, NativeFailure> {
-        let invalid = |message: &str| fail(n, "invalid_input", message);
-        let tags = self
-            .elements(tags)
-            .map_err(|_| invalid("Invalid SQLite bindings"))?;
-        let payloads = self
-            .elements(payloads)
-            .map_err(|_| invalid("Invalid SQLite bindings"))?;
-        if tags.len() != payloads.len() || tags.len() > 1024 {
-            return Err(invalid("Invalid SQLite bindings"));
-        }
-        let mut out = Vec::with_capacity(tags.len());
-        let mut used = 0usize;
-        for (tag, payload) in tags.into_iter().zip(payloads) {
-            let Some(tag) = self
-                .integer(tag)
-                .ok()
-                .and_then(|t| t.to_i64())
-                .filter(|tag| (0..=6).contains(tag))
-            else {
-                return Err(invalid("Invalid SQLite binding kind"));
-            };
-            let data = self
-                .native_bytes(payload)
-                .map_err(|_| invalid("Invalid SQLite bindings"))?;
-            used += data.len();
-            if used > 8_388_608 {
-                return Err(fail(n, "resource_exhausted", "SQLite binding byte budget"));
-            }
-            let value = if tag == 6 {
-                Param::Bytes(data)
-            } else {
-                Param::Text(
-                    strict(&data).ok_or_else(|| invalid("Invalid SQLite binding encoding"))?,
-                )
-            };
-            out.push((KINDS[tag as usize], value));
-        }
-        Ok(out)
-    }
-
     /// Copy only owned typed payloads to the worker; no VM value crosses threads.
     fn sqlite_cell_params(
         &self,
@@ -2336,35 +2274,6 @@ impl Heap {
                     }),
                 )?)
             }),
-            DatabaseSqliteExecution | DatabaseSqliteRows => future!({
-                let rows = n == DatabaseSqliteRows;
-                let state = self.sqlite_connection(n, a[0])?;
-                let sql = self.sqlite_text(n, a[1], false)?;
-                if sql.is_empty() {
-                    return Err(ProviderError::Native(fail(
-                        n,
-                        "invalid_input",
-                        "Invalid SQLite SQL",
-                    )));
-                }
-                let params = self
-                    .sqlite_params(n, a[2], a[3])
-                    .map_err(ProviderError::Native)?;
-                let operation: Operation = if rows {
-                    Box::new(move |engine| {
-                        let opened = engine.rows_sql(&sql, &params);
-                        engine.rows_with_page(opened)
-                    })
-                } else {
-                    Box::new(move |engine| engine.execution(&sql, &params, false))
-                };
-                Ok(self.sqlite_request(
-                    n,
-                    &state,
-                    if rows { "rows" } else { "execution" },
-                    operation,
-                )?)
-            }),
             DatabaseSqliteExecutionCells
             | DatabaseSqliteRowsCells
             | DatabaseSqlitePreparedExecutionCells
@@ -2431,38 +2340,6 @@ impl Heap {
                     &state,
                     "prepare",
                     Box::new(move |engine| engine.prepare_statement(&sql)),
-                )?)
-            }),
-            DatabaseSqlitePreparedExecution | DatabaseSqlitePreparedRows => future!({
-                let rows = n == DatabaseSqlitePreparedRows;
-                let state = self.sqlite_connection(n, a[0])?;
-                let id = self
-                    .int64(a[1])?
-                    .filter(|id| *id >= 1)
-                    .ok_or_else(|| {
-                        ProviderError::Native(fail(n, "invalid_input", "Invalid SQLite bindings"))
-                    })?;
-                let params = self
-                    .sqlite_params(n, a[2], a[3])
-                    .map_err(ProviderError::Native)?;
-                let operation: Operation = Box::new(move |engine| {
-                    let statement = engine.take_prepared(id)?;
-                    if rows {
-                        let opened = engine.rows(statement, &params);
-                        engine.rows_with_page(opened)
-                    } else {
-                        engine.execute(statement, &params)
-                    }
-                });
-                Ok(self.sqlite_request(
-                    n,
-                    &state,
-                    if rows {
-                        "prepared_rows"
-                    } else {
-                        "prepared_execution"
-                    },
-                    operation,
                 )?)
             }),
             DatabaseSqliteUnprepare
@@ -2669,8 +2546,7 @@ impl Heap {
             | DatabaseSqliteReplyValues
             | DatabaseSqliteReplyFloats
             | DatabaseSqliteReplyTexts
-            | DatabaseSqliteReplyBlobs
-            | DatabaseSqliteReplyRowBytes => {
+            | DatabaseSqliteReplyBlobs => {
                 let reply = self.sqlite_reply(n, a[0])?;
                 let data = reply.data.borrow();
                 let rows: &[Vec<Cell>] = if reply.ok { data.rows.as_deref().unwrap_or(&[]) } else { &[] };
@@ -2729,7 +2605,7 @@ impl Heap {
                         let slots = texts.into_iter().map(|t| self.allocate_text(t)).collect::<Result<_, _>>()?;
                         return Ok(self.allocate_array(slots)?);
                     }
-                    DatabaseSqliteReplyBlobs => {
+                    _ => {
                         let blobs: Vec<Vec<u8>> = cells
                             .filter_map(|cell| match cell {
                                 Cell::Bytes(v) => Some(v.clone()),
@@ -2739,25 +2615,6 @@ impl Heap {
                         drop(data);
                         let slots = blobs.into_iter().map(|b| self.native_byte_array(b)).collect::<Result<_, _>>()?;
                         return Ok(self.allocate_array(slots)?);
-                    }
-                    _ => {
-                        // The widest row in the bytes `db_cells_bytes` counts.
-                        let widest = rows
-                            .iter()
-                            .map(|row| {
-                                row.iter()
-                                    .map(|cell| match cell {
-                                        Cell::Null => 0,
-                                        Cell::Integer(v) => integer_width(*v),
-                                        Cell::Floating(v) => float_width(*v),
-                                        Cell::Text(v) => v.len(),
-                                        Cell::Bytes(v) => v.len(),
-                                    })
-                                    .sum::<usize>()
-                            })
-                            .max()
-                            .unwrap_or(0);
-                        Slot::small(widest as i64)
                     }
                 };
                 Ok(value)
@@ -2844,102 +2701,6 @@ impl Heap {
                     reply.data.borrow().declarations.clone()
                 };
                 Ok(self.sqlite_texts(values.unwrap_or_default())?)
-            }
-            DatabaseSqliteReplyCells => {
-                use crate::host::native_db::Cell as DbCell;
-                let reply = self.sqlite_reply(n, a[0])?;
-                let at = self.int64(a[1])?;
-                let cells: Vec<DbCell> = {
-                    let data = reply.data.borrow();
-                    let rows = data.rows.as_ref().filter(|_| reply.ok).ok_or_else(|| {
-                        ProviderError::Native(fail(n, "invalid_input", "missing SQLite rows"))
-                    })?;
-                    let at = at
-                        .and_then(|i| usize::try_from(i).ok())
-                        .filter(|i| *i < rows.len())
-                        .ok_or_else(|| {
-                            ProviderError::Native(fail(
-                                n,
-                                "invalid_input",
-                                "SQLite row outside bounds",
-                            ))
-                        })?;
-                    rows[at]
-                        .iter()
-                        .map(|cell| match cell {
-                            Cell::Null => DbCell::Null,
-                            Cell::Integer(v) => DbCell::Integer(Rc::new((*v).into())),
-                            Cell::Floating(v) => DbCell::Floating(*v),
-                            Cell::Text(v) => DbCell::Text(Rc::from(v.as_str())),
-                            Cell::Bytes(v) => DbCell::Bytes(Rc::from(v.as_slice())),
-                        })
-                        .collect()
-                };
-                let values = cells
-                    .into_iter()
-                    .map(|cell| self.db_cell_new(cell))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok(self.allocate_array(values)?)
-            }
-            DatabaseSqliteReplyKind | DatabaseSqliteReplyText | DatabaseSqliteReplyBytes => {
-                let reply = self.sqlite_reply(n, a[0])?;
-                let (row, column) = (self.int64(a[1])?, self.int64(a[2])?);
-                let cell = {
-                    let data = reply.data.borrow();
-                    let rows: &[Vec<Cell>] = if reply.ok {
-                        data.rows.as_deref().unwrap_or(&[])
-                    } else {
-                        &[]
-                    };
-                    let outside = || {
-                        ProviderError::Native(fail(
-                            n,
-                            "invalid_input",
-                            "SQLite reply cell outside bounds",
-                        ))
-                    };
-                    let row = row
-                        .and_then(|r| usize::try_from(r).ok())
-                        .filter(|r| *r < rows.len())
-                        .ok_or_else(outside)?;
-                    let column = column
-                        .and_then(|c| usize::try_from(c).ok())
-                        .filter(|c| *c < rows[row].len())
-                        .ok_or_else(outside)?;
-                    rows[row][column].clone()
-                };
-                match n {
-                    // This native's own codes (`runtime/database`), not the db
-                    // cell codes of `sqlite_reply_kinds`.
-                    DatabaseSqliteReplyKind => Ok(Slot::small(match cell {
-                        Cell::Null => 0,
-                        Cell::Integer(_) => 1,
-                        Cell::Floating(_) => 2,
-                        Cell::Text(_) => 3,
-                        Cell::Bytes(_) => 4,
-                    })),
-                    DatabaseSqliteReplyText => match cell {
-                        Cell::Bytes(_) => Err(ProviderError::Native(fail(
-                            n,
-                            "invalid_input",
-                            "SQLite cell is binary",
-                        ))),
-                        Cell::Null => Ok(self.allocate_text(String::new())?),
-                        Cell::Integer(value) => Ok(self.allocate_text(value.to_string())?),
-                        Cell::Floating(value) => {
-                            Ok(self.allocate_text(crate::scalar::float_text(value))?)
-                        }
-                        Cell::Text(value) => Ok(self.allocate_text(value)?),
-                    },
-                    _ => match cell {
-                        Cell::Bytes(data) => Ok(self.native_byte_array(data)?),
-                        _ => Err(ProviderError::Native(fail(
-                            n,
-                            "invalid_input",
-                            "SQLite cell is not binary",
-                        ))),
-                    },
-                }
             }
             DatabaseSqliteReplyBlobBytes => {
                 let reply = self.sqlite_reply(n, a[0])?;

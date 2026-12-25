@@ -1,0 +1,1865 @@
+module db/internal/postgres v1.0.0;
+
+// One PostgreSQL connection over protocol 3.0, under `db/postgres`. Programs
+// use `db/postgres`; this module may change with the driver.
+//
+// PgLogin authenticates, PgSession runs the conversation after it, PgOutcome
+// gathers the answer to one request and PgRows walks a streaming one. Every
+// operation holds the session's lock, first settles what closed readers,
+// closed statements and dropped transactions left behind, and reads the
+// server's answer through ReadyForQuery before it lets go.
+
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/lock" take Lock, LockGuard;
+import "cell" take Cell;
+import "crypto" take Entropy, SecretBytes;
+import "db" take Column, DbBoolean, DbBytes, DbCell, DbError, DbFailureKind, DbNull, DbOperation,
+    Execution, Isolation, Row, RowReading, Statement, TransactionOptions;
+import "db/internal/page" take DbPage, DbSchema;
+import "db/internal/postgres_auth" take Md5Password, ScramExchange, ScramFailure;
+import "db/internal/postgres_wire" take PgCString, PgDataRows, PgFields, PgFrame, PgInput, PgInt16,
+    PgInt32, PgJoined, PgMessage, PgOutput, PgUntypedFrame, PgWireFailure;
+import "encoding/base64" take Base64Encoded;
+import "encoding/utf" take Utf8Decoded, Utf8Encoded;
+import "io/stream" take Closing;
+import "math/decimal" take Decimal;
+import "runtime/postgres" as native_pg;
+import "strings/parse" take Number;
+
+// Asks the server to stop what a backend process runs. cancel() returns once
+// the server has taken the request, so it cannot hit a later statement.
+role PgCancelling {
+    // Whether a request can be sent.
+    routed() is bool;
+    // Sends one for process, proving it with secret.
+    async cancel(process is int, secret is @byte) is void;
+}
+
+// What the server said of itself when it became ready. process and secret are
+// what a cancel request quotes; 0 and nothing when it gave none.
+object PgServer {
+    has version, status is string;
+    has process is int;
+    has secret is @byte;
+
+    // The server_version, the transaction status and the backend's key.
+    PgServer(:version, :status, :process, :secret);
+
+    // The same.
+    cap Facts {
+        version is string {
+            version;
+        }
+
+        status is string {
+            status;
+        }
+
+        process is int {
+            process;
+        }
+
+        secret is @byte {
+            secret;
+        }
+    }
+}
+
+// Startup and authentication over a fresh transport.
+object PgLogin {
+    has input is PgInput;
+    has output is PgOutput;
+    has user, database, application is string;
+    has password is Maybe<SecretBytes>;
+    has md5, cleartext is bool;
+    has entropy is Entropy;
+
+    // As user with password into database; md5 and cleartext allow those ways
+    // to give the password, entropy makes the SCRAM nonce.
+    PgLogin(
+        :input,
+        :output,
+        :user,
+        :database,
+        :application,
+        :password,
+        :md5,
+        :cleartext,
+        :entropy
+    );
+
+    // Logs in and waits until the server is ready; DbError.failed when it
+    // refuses.
+    async server() is PgServer {
+        try {
+            await output.send(
+                PgStartupMessage(user: user, database: database, application: application).bytes()
+            );
+            await self.authenticate();
+            await self.welcome();
+        }
+        catch PgWireFailure.because(reason) {
+            throw DbError.failed(
+                DbFailureKind.connection,
+                DbOperation.connecting,
+                "PG_PROTOCOL",
+                reason
+            );
+        }
+        catch ScramFailure.because(reason) {
+            throw DbError.failed(
+                DbFailureKind.permission,
+                DbOperation.connecting,
+                "PG_SCRAM",
+                reason
+            );
+        }
+    }
+
+    // What follows AuthenticationOk, through ReadyForQuery.
+    hidden async welcome() is PgServer {
+        let version = Atomic("");
+        let process = Atomic(0);
+        let secret is Atomic<@byte> = Atomic(@byte());
+        loop {
+            let message = await input.message();
+            match message.kind() {
+                case "Z" {
+                    return PgServer(
+                        version: version.value(),
+                        status: Utf8Decoded(message.body()).string(),
+                        process: process.value(),
+                        secret: secret.value()
+                    );
+                }
+                case "E" {
+                    throw PgError(message: message, operation: DbOperation.connecting).failure();
+                }
+                case "S" {
+                    let fields = message.fields();
+                    let name = fields.cstring();
+                    let value = fields.cstring();
+                    if name == "server_version" {
+                        version.replace(value);
+                    }
+                }
+                case "K" {
+                    // BackendKeyData, which a CancelRequest must quote (#240).
+                    let fields = message.fields();
+                    process.replace(fields.int32());
+                    secret.replace(fields.rest());
+                }
+                case "N" {}
+                else {
+                    throw PgWireFailure.because("unexpected message after authentication");
+                }
+            }
+        }
+    }
+
+    // The password, now that the server asks for it.
+    hidden known() is SecretBytes {
+        password else throw DbError.failed(
+            DbFailureKind.permission,
+            DbOperation.connecting,
+            "PG_PASSWORD_REQUIRED",
+            "server requested a password but none was supplied"
+        );
+    }
+
+    // Answers the server until it lets us in.
+    hidden async authenticate() is void {
+        let scram = Atomic(false);
+        loop {
+            let fields = await self.request();
+            let code = fields.int32();
+            if code == 0 {
+                last;
+            }
+            confirm !scram.value()
+                else throw PgWireFailure.because("authentication continued after SCRAM completed");
+            if code == 3 {
+                confirm cleartext
+                    else throw PgDisabledMethod("cleartext password").failure();
+                await output.send(
+                    PgFrame(
+                        kind: "p",
+                        body: @byte(self.known().bytes()..., 0.byte())
+                    ).bytes()
+                );
+            }
+            if code == 5 {
+                confirm md5
+                    else throw PgDisabledMethod("MD5 password").failure();
+                let salt = fields.take(4);
+                let response = Md5Password(
+                    user: user,
+                    password: self.known(),
+                    salt: salt
+                ).string();
+                await output.send(PgFrame(kind: "p", body: PgCString(response).bytes()).bytes());
+            }
+            if code == 10 {
+                await self.scram(fields);
+                scram.replace(true);
+            }
+            confirm code == 3 || code == 5 || code == 10
+                else throw DbError.failed(
+                    DbFailureKind.unsupported,
+                    DbOperation.connecting,
+                    "PG_AUTH_METHOD",
+                    "unsupported PostgreSQL authentication request " + code.string()
+                );
+        }
+    }
+
+    // Next authentication request; ErrorResponse is the server's refusal.
+    hidden async request() is PgFields {
+        let message = await input.message();
+        if message.kind() == "E" {
+            throw PgError(message: message, operation: DbOperation.connecting).failure();
+        }
+        confirm message.kind() == "R"
+            else throw PgWireFailure.because("expected an authentication request");
+        message.fields();
+    }
+
+    hidden async scram(offer is PgFields) is void {
+        let mechanisms is @string = PgMechanisms(offer).names();
+        let offered is @string = mechanisms.filter() -> name {
+            name == "SCRAM-SHA-256";
+        };
+        confirm offered.size() == 1
+            else throw DbError.failed(
+                DbFailureKind.unsupported,
+                DbOperation.connecting,
+                "PG_AUTH_METHOD",
+                "server offers no SCRAM-SHA-256"
+            );
+        let exchange = ScramExchange(
+            password: self.known(),
+            nonce: Base64Encoded(entropy.bytes(18)).string()
+        );
+        let first = Utf8Encoded(exchange.first()).bytes();
+        await output.send(
+            PgFrame(
+                kind: "p",
+                body: @byte(
+                    PgCString("SCRAM-SHA-256").bytes()...,
+                    PgInt32(first.size()).bytes()...,
+                    first...
+                )
+            ).bytes()
+        );
+        let challenge = await self.request();
+        confirm challenge.int32() == 11 else throw PgWireFailure.because("expected SASLContinue");
+        let answer = exchange.answer(Utf8Decoded(challenge.rest()).string());
+        await output.send(PgFrame(kind: "p", body: Utf8Encoded(answer.message()).bytes()).bytes());
+        let outcome = await self.request();
+        confirm outcome.int32() == 12 else throw PgWireFailure.because("expected SASLFinal");
+        let verified = answer.verifies(Utf8Decoded(outcome.rest()).string());
+        confirm verified
+            else throw DbError.failed(
+                DbFailureKind.permission,
+                DbOperation.connecting,
+                "PG_SCRAM_SERVER",
+                "PostgreSQL server signature is invalid"
+            );
+    }
+}
+
+hidden object PgStartupMessage {
+    has user, database, application is string;
+
+    PgStartupMessage(:user, :database, :application);
+
+    bytes() is @byte {
+        let pairs is @string = [
+            "user",
+            user,
+            "database",
+            database,
+            "application_name",
+            application,
+            "client_encoding",
+            "UTF8",
+            "DateStyle",
+            "ISO",
+            "bytea_output",
+            "hex",
+            "extra_float_digits",
+            "3"
+        ];
+        let encoded is @@byte = pairs.map() -> part {
+            PgCString(part).bytes();
+        };
+        PgUntypedFrame(@byte(PgInt32(196608).bytes()..., PgJoined(encoded).bytes()..., 0.byte()))
+            .bytes();
+    }
+}
+
+hidden object PgMechanisms {
+    has origin is PgFields;
+
+    PgMechanisms(origin is PgFields) {
+        self.origin = origin;
+    }
+
+    names() is @string {
+        let names = Cell(@string());
+        loop {
+            let name = origin.cstring();
+            if name == "" {
+                last;
+            }
+            names.replace(names.value() + [name]);
+        }
+        names.value();
+    }
+}
+
+hidden object PgDisabledMethod {
+    has method is string;
+
+    PgDisabledMethod(method is string) {
+        self.method = method;
+    }
+
+    failure() is DbError {
+        DbError.failed(
+            DbFailureKind.permission,
+            DbOperation.connecting,
+            "PG_AUTH_DISABLED",
+            "server requested " + method + " authentication, which PostgresOptions does not enable"
+        );
+    }
+}
+
+// One conversation after the login. An operation cut short (a cancellation, a
+// broken transport) closes the connection, for its place in the protocol is
+// unknown then.
+object PgSession does Closing {
+    has origin is Closing;
+    has input is PgInput;
+    has output is PgOutput;
+    has server is PgServer;
+    has batch is int;
+    has cancelling is PgCancelling;
+    has lock is Lock;
+    has stopped is Event;
+    has status is Atomic<string>;
+    has serial, reader, transaction is Atomic<int>;
+    has reader_statement is Atomic<string>;
+    has streaming, rollback is Atomic<bool>;
+    has closing, transaction_prepared is Atomic<@string>;
+    // Frames that never change: a Sync, an Execute without a row limit with a
+    // Sync, and a Describe of the unnamed portal.
+    has sync, run, describe is @byte;
+
+    // With server over input and output, which close with origin; rows come
+    // batch at a time, and cancelling stops the rest of a long answer.
+    PgSession(
+        origin is Closing,
+        input is PgInput,
+        output is PgOutput,
+        server is PgServer,
+        batch is int,
+        cancelling is PgCancelling
+    ) {
+        self.origin = origin;
+        self.input = input;
+        self.output = output;
+        self.server = server;
+        self.batch = batch;
+        self.cancelling = cancelling;
+        lock = Lock();
+        stopped = Event();
+        status = Atomic(server::Facts::status);
+        serial = Atomic(0);
+        reader = Atomic(0);
+        transaction = Atomic(0);
+        reader_statement = Atomic("");
+        streaming = Atomic(false);
+        rollback = Atomic(false);
+        closing = Atomic(@string());
+        transaction_prepared = Atomic(@string());
+        let sync = PgFrame(kind: "S", body: []).bytes();
+        self.sync = sync;
+        run = @byte(
+            PgFrame(kind: "E", body: @byte(0.byte(), PgInt32(0).bytes()...)).bytes()...,
+            sync...
+        );
+        describe = PgFrame(kind: "D", body: [80.byte(), 0.byte()]).bytes();
+    }
+
+    // The version the server reported.
+    server_version() is string {
+        server::Facts::version;
+    }
+
+    // Whether it was closed.
+    closed() is bool {
+        stopped.ready() || origin.closed();
+    }
+
+    // Closes it.
+    close() is void {
+        if !stopped.ready() {
+            stopped.set();
+            try {
+                origin.close();
+            }
+            catch e is Error {}
+        }
+    }
+
+    // Sends bytes.
+    hidden async send(bytes is @byte, operation is DbOperation) is void {
+        try {
+            await output.send(bytes);
+        }
+        catch e is Cancelled {
+            self.close();
+            throw;
+        }
+        catch e is Error {
+            self.close();
+            throw PgLost(operation).failure();
+        }
+    }
+
+    // A message already buffered, without a task switch; empty when the
+    // next one must be awaited. Row streaming lives on this path.
+    hidden buffered(operation is DbOperation) is @PgMessage {
+        try {
+            input.buffered();
+        }
+        catch e is Error {
+            self.close();
+            throw PgLost(operation).failure();
+        }
+    }
+
+    // DataRow messages already buffered, raw (see PgInput.data_rows).
+    hidden data_rows(operation is DbOperation, limit is int) is PgDataRows {
+        try {
+            input.data_rows(limit);
+        }
+        catch e is Error {
+            self.close();
+            throw PgLost(operation).failure();
+        }
+    }
+
+    // The next message.
+    hidden async message(operation is DbOperation) is PgMessage {
+        try {
+            await input.message();
+        }
+        catch e is Cancelled {
+            self.close();
+            throw;
+        }
+        catch e is Error {
+            self.close();
+            throw PgLost(operation).failure();
+        }
+    }
+
+    // A new id for a reader or statement.
+    hidden next_id() is int {
+        let id = serial.value() + 1;
+        serial.replace(id);
+        id;
+    }
+
+    // Messages through ReadyForQuery after a Sync or simple Query.
+    hidden async ready(operation is DbOperation) is PgOutcome {
+        await self.through_ready(PgOutcome(operation));
+    }
+
+    // Reads on until ReadyForQuery.
+    hidden async through_ready(outcome is PgOutcome) is PgOutcome {
+        loop {
+            let ready = self.buffered(outcome.operation());
+            let message = if ready.size() == 1 {
+                ready[0];
+            }
+            else {
+                await self.message(outcome.operation());
+            };
+            if message.kind() == "Z" {
+                status.replace(Utf8Decoded(message.body()).string());
+                last;
+            }
+            if self.observe(message, outcome) {
+                await self.refuse_copy(outcome.operation());
+            }
+        }
+        outcome;
+    }
+
+    // The next `batch` rows of a streaming answer, or the rest of it up to
+    // its end; an ended answer is read through ReadyForQuery (its request
+    // carried Sync). Otherwise the rest stays on the wire for the next
+    // portion, or for settle to discard when the reader closes early.
+    hidden async portion(operation is DbOperation, outcome is PgOutcome) is PgOutcome {
+        loop {
+            outcome.data_rows(self.data_rows(operation, batch - outcome.count()));
+            last if outcome.count() >= batch;
+            let ready = self.buffered(operation);
+            let message = if ready.size() == 1 {
+                ready[0];
+            }
+            else {
+                await self.message(operation);
+            };
+            let kind = message.kind();
+            if self.observe(message, outcome) {
+                await self.refuse_copy(operation);
+            }
+            if kind == "C" || kind == "I" || kind == "E" {
+                outcome.end();
+                last;
+            }
+        }
+        streaming.replace(!outcome.ended());
+        if outcome.ended() {
+            await self.through_ready(outcome);
+        }
+        outcome;
+    }
+
+    // The rest of an answer whose reader closed early, discarded through
+    // ReadyForQuery. Its failures belong to nobody; fatal ones still close
+    // the connection. Past 8192 rows or 1 MiB of discarded rows, a session
+    // that can asks the server to stop the statement (#240): the
+    // short remainder then ends with SQLSTATE 57014, which is dropped like any
+    // other failure here.
+    hidden async drain(operation is DbOperation) is void {
+        let outcome = PgOutcome(operation);
+        let rows = Atomic(0);
+        let bytes = Atomic(0);
+        let asked = Atomic(false);
+        defer rows.close();
+        defer bytes.close();
+        defer asked.close();
+        loop {
+            let run = self.data_rows(operation, 1073741824);
+            rows.replace(rows.value() + run.count());
+            bytes.replace(bytes.value() + run.bytes().size());
+            if !asked.value()
+                && (rows.value() > 8192 || bytes.value() > 1048576)
+                && server::Facts::process != 0
+                && cancelling.routed() {
+                asked.replace(true);
+                // A failed cancel only means the rest is read through.
+                try {
+                    await cancelling.cancel(server::Facts::process, server::Facts::secret);
+                }
+                catch e is Cancelled {
+                    throw;
+                }
+                catch e is Error {}
+            }
+            let ready = self.buffered(operation);
+            let message = if ready.size() == 1 {
+                ready[0];
+            }
+            else {
+                await self.message(operation);
+            };
+            let kind = message.kind();
+            if kind == "Z" {
+                status.replace(Utf8Decoded(message.body()).string());
+                last;
+            }
+            if kind != "D" {
+                self.observe(message, outcome);
+            }
+        }
+        streaming.replace(false);
+    }
+
+    // Records one message; true when the server awaits COPY data, which the
+    // caller refuses with CopyFail.
+    hidden observe(message is PgMessage, outcome is PgOutcome) is bool {
+        let kind = message.kind();
+        match kind {
+            case "C" {
+                outcome.tag(message.fields().cstring());
+            }
+            case "D" {
+                outcome.row(message.body());
+            }
+            case "T" {
+                outcome.describe(PgRowDescription(message.fields()).description());
+            }
+            case "t" {
+                outcome.parameters(message.fields().int16());
+            }
+            case "E" {
+                let failure = PgError(message: message, operation: outcome.operation());
+                if failure.fatal() {
+                    self.close();
+                    throw failure.failure();
+                }
+                outcome.fail(failure.failure());
+            }
+            case "G" {
+                outcome.copied();
+            }
+            case "H" {
+                outcome.copied();
+            }
+            else {
+                let ignored is @string = ["1", "2", "3", "n", "I", "N", "S", "A", "d", "c", "K"];
+                let known is @string = ignored.filter() -> entry {
+                    entry == kind;
+                };
+                if known.size() == 0 {
+                    self.close();
+                    throw PgLost(outcome.operation()).failure();
+                }
+            }
+        }
+        kind == "G";
+    }
+
+    // The server ignores a Sync that arrives in copy-in mode, and the
+    // request's own Sync already has; after CopyFail it waits for another.
+    hidden async refuse_copy(operation is DbOperation) is void {
+        await self.send(
+            @byte(
+                PgFrame("f", PgCString("COPY is not supported by db/postgres").bytes()).bytes()...,
+                sync...
+            ),
+            operation
+        );
+    }
+
+    // Deferred cleanup of closed readers, statements and abandoned
+    // transactions; runs under the lock before any new request. An open
+    // reader owns the rest of its answer, so nothing is settled until it
+    // closes.
+    hidden async settle(operation is DbOperation) is void {
+        if reader.value() > 0 {
+            return;
+        }
+        let complete = Event();
+        let cleanup = PgInterrupted(owner: self, complete: complete);
+        defer cleanup.close();
+        if streaming.value() {
+            await self.drain(operation);
+        }
+        let names = closing.value();
+        if names.size() > 0 {
+            closing.replace(@string());
+            let frames is @@byte = names.map() -> name {
+                PgFrame(kind: "C", body: @byte(83.byte(), PgCString(name).bytes()...)).bytes();
+            };
+            await self.send(
+                @byte(PgJoined(frames).bytes()..., sync...),
+                operation
+            );
+            await self.ready(operation);
+        }
+        if rollback.value() {
+            rollback.replace(false);
+            await self.send(PgSimpleQuery("ROLLBACK").bytes(), operation);
+            await self.ready(operation);
+        }
+        complete.set();
+    }
+
+    // Throws unless token may act now.
+    hidden permit(token is int) is void {
+        confirm !self.closed() else throw DbError.closed;
+        if transaction.value() > 0 && status.value() == "I" {
+            transaction.replace(0);
+            self.end_prepared();
+        }
+        if token > 0 && transaction.value() != token {
+            throw DbError.ended;
+        }
+        confirm transaction.value() == token else throw DbError.busy;
+        confirm reader.value() == 0 else throw DbError.busy;
+    }
+
+    // Whether transaction token is open.
+    active(token is int) is bool {
+        !self.closed() && transaction.value() == token && status.value() != "I";
+    }
+
+    // Whether the statements of token are closed.
+    prepared_closed(token is int) is bool {
+        self.closed() || (token > 0 && !self.active(token));
+    }
+
+    // The session's turn for token, with nothing left to settle.
+    hidden async turn(token is int, operation is DbOperation) is LockGuard {
+        confirm !self.closed() else throw DbError.closed;
+        let guard = await lock.guard();
+        let taken = Event();
+        let cleanup = PgTurnRefused(guard: guard, taken: taken);
+        defer cleanup.close();
+        await self.settle(operation);
+        self.permit(token);
+        taken.set();
+        guard;
+    }
+
+    // Sends frames, which end with a Sync, and reads the whole answer.
+    hidden async exchanged(frames is @byte, operation is DbOperation) is PgOutcome {
+        let complete = Event();
+        let cleanup = PgInterrupted(owner: self, complete: complete);
+        defer cleanup.close();
+        await self.send(frames, operation);
+        let outcome = await self.ready(operation);
+        complete.set();
+        outcome.check();
+        outcome;
+    }
+
+    // Sends frames, which end with a Sync, and reads the first batch of the
+    // answer.
+    hidden async streamed(frames is @byte) is PgOutcome {
+        let complete = Event();
+        let cleanup = PgInterrupted(owner: self, complete: complete);
+        defer cleanup.close();
+        await self.send(frames, DbOperation.executing);
+        let outcome = await self.portion(DbOperation.executing, PgOutcome(DbOperation.executing));
+        complete.set();
+        outcome.check();
+        outcome;
+    }
+
+    // Runs statement for token.
+    async execution(statement is Statement, token is int) is Execution {
+        let guard = await self.turn(token, DbOperation.executing);
+        defer guard.close();
+        let request = PgRequest(statement);
+        let outcome = await self.exchanged(
+            @byte(request.parse("")..., request.bind("")..., run...),
+            DbOperation.executing
+        );
+        outcome.execution();
+    }
+
+    // Opens the rows of statement for token.
+    async reading(statement is Statement, token is int) is RowReading {
+        let guard = await self.turn(token, DbOperation.executing);
+        defer guard.close();
+        let request = PgRequest(statement);
+        let outcome = await self.streamed(
+            @byte(
+                request.parse("")...,
+                request.bind("")...,
+                describe...,
+                run...
+            )
+        );
+        self.opened(outcome, outcome.description(), "", Event(), token);
+    }
+
+    // Prepares sql for token.
+    async prepare(sql is string, token is int) is PgPlan {
+        let request = PgRequest(Statement(sql));
+        let guard = await self.turn(token, DbOperation.preparing);
+        defer guard.close();
+        let name = "okkama_" + self.next_id().string();
+        let named = PgFrame(kind: "D", body: @byte(83.byte(), PgCString(name).bytes()...))
+            .bytes();
+        let outcome = await self.exchanged(
+            @byte(request.parse(name)..., named..., sync...),
+            DbOperation.preparing
+        );
+        if token > 0 {
+            transaction_prepared.replace(transaction_prepared.value() + [name]);
+        }
+        PgPlan(
+            name: name,
+            parameters: outcome.parameter_count(),
+            description: outcome.description()
+        );
+    }
+
+    // Runs plan with the values of statement.
+    async prepared_execution(
+        plan is PgPlan,
+        statement is Statement,
+        token is int
+    ) is Execution {
+        let request = PgRequest(statement);
+        request.require(plan::Plan::parameters);
+        let guard = await self.turn(token, DbOperation.executing);
+        defer guard.close();
+        let outcome = await self.exchanged(
+            @byte(request.bind(plan::Plan::name)..., run...),
+            DbOperation.executing
+        );
+        outcome.execution();
+    }
+
+    // Opens the rows of plan with the values of statement; they end when
+    // source_closed is set.
+    async prepared_reading(
+        plan is PgPlan,
+        statement is Statement,
+        source_closed is Event,
+        token is int
+    ) is RowReading {
+        let request = PgRequest(statement);
+        request.require(plan::Plan::parameters);
+        let guard = await self.turn(token, DbOperation.executing);
+        defer guard.close();
+        let outcome = await self.streamed(
+            @byte(request.bind(plan::Plan::name)..., run...)
+        );
+        self.opened(outcome, plan::Plan::description, plan::Plan::name, source_closed, token);
+    }
+
+    hidden opened(
+        outcome is PgOutcome,
+        description is PgDescription,
+        statement is string,
+        source_closed is Event,
+        token is int
+    ) is PgRows {
+        let id = self.next_id();
+        let first = outcome.rows(description);
+        if !outcome.ended() {
+            reader.replace(id);
+            reader_statement.replace(statement);
+        }
+        PgRows(
+            owner: self,
+            id: id,
+            description: description,
+            first: first,
+            ended: outcome.ended(),
+            source_closed: source_closed,
+            token: token
+        );
+    }
+
+    // The next portion of reader id.
+    async fetch(id is int) is PgOutcome {
+        confirm !self.closed() else throw DbError.closed;
+        let guard = await lock.guard();
+        defer guard.close();
+        confirm !self.closed() && reader.value() == id else throw DbError.closed;
+        let complete = Event();
+        let cleanup = PgInterrupted(owner: self, complete: complete);
+        defer cleanup.close();
+        let outcome = await self.portion(DbOperation.fetching, PgOutcome(DbOperation.fetching));
+        complete.set();
+        if outcome.ended() {
+            self.release(id);
+        }
+        outcome.check();
+        outcome;
+    }
+
+    // The rest of the answer stays on the wire until the next operation
+    // settles it.
+    release(id is int) is void {
+        if reader.value() == id {
+            reader.replace(0);
+            reader_statement.replace("");
+        }
+    }
+
+    // Closes prepared statement name on the next operation.
+    unprepare(name is string) is void {
+        let kept is @string = transaction_prepared.value().filter() -> entry {
+            entry != name;
+        };
+        transaction_prepared.replace(kept);
+        if reader.value() > 0 && reader_statement.value() == name {
+            self.release(reader.value());
+        }
+        if !self.closed() {
+            closing.replace(closing.value() + [name]);
+        }
+    }
+
+    // Closes every prepared statement.
+    hidden end_prepared() is void {
+        let names = transaction_prepared.value();
+        transaction_prepared.replace(@string());
+        for names -> name {
+            self.unprepare(name);
+        }
+    }
+
+    // Begins a transaction and gives its token.
+    async begin(options is TransactionOptions) is int {
+        let guard = await self.turn(0, DbOperation.executing);
+        defer guard.close();
+        confirm status.value() == "I" else throw DbError.busy;
+        let complete = Event();
+        let cleanup = PgInterrupted(owner: self, complete: complete);
+        defer cleanup.close();
+        await self.send(PgSimpleQuery(PgBegin(options).sql()).bytes(), DbOperation.executing);
+        let outcome = await self.ready(DbOperation.executing);
+        complete.set();
+        outcome.check();
+        let id = self.next_id();
+        transaction.replace(id);
+        id;
+    }
+
+    // Commits or rolls back token.
+    async finish(token is int, commit is bool, state is Atomic<int>) is void {
+        confirm !self.closed() else throw DbError.closed;
+        let guard = await lock.guard();
+        defer guard.close();
+        if !commit && reader.value() > 0 {
+            self.release(reader.value());
+        }
+        let operation = if commit {
+            DbOperation.committing;
+        }
+        else {
+            DbOperation.rolling_back;
+        };
+        await self.settle(operation);
+        self.permit(token);
+        let complete = Event();
+        let cleanup = PgFinishInterrupted(
+            owner: self,
+            commit: commit,
+            state: state,
+            complete: complete
+        );
+        defer cleanup.close();
+        await self.send(
+            PgSimpleQuery(if commit {
+                "COMMIT";
+            }
+            else {
+                "ROLLBACK";
+            }).bytes(),
+            operation
+        );
+        let outcome = await self.ready(operation);
+        complete.set();
+        transaction.replace(0);
+        self.end_prepared();
+        outcome.check();
+        confirm !commit || outcome.last_tag() == "COMMIT"
+            else throw DbError.failed(
+                PgFailureKind("25P02").kind(),
+                DbOperation.committing,
+                "25P02",
+                "PostgreSQL rolled back the failed transaction instead of committing it"
+            );
+    }
+
+    // Transaction dropped without commit or rollback: ROLLBACK on next use.
+    abandon(token is int) is void {
+        if transaction.value() == token {
+            transaction.replace(0);
+            if reader.value() > 0 {
+                self.release(reader.value());
+            }
+            self.end_prepared();
+            rollback.replace(true);
+        }
+    }
+}
+
+// A prepared statement on the server.
+object PgPlan {
+    has name is string;
+    has parameters is int;
+    has description is PgDescription;
+
+    // The statement name with so many parameters, giving these columns.
+    PgPlan(:name, :parameters, :description);
+
+    // The same.
+    cap Plan {
+        name is string {
+            name;
+        }
+
+        parameters is int {
+            parameters;
+        }
+
+        description is PgDescription {
+            description;
+        }
+    }
+}
+
+// A request of the simple protocol, for transaction control.
+hidden object PgSimpleQuery {
+    has sql is string;
+
+    PgSimpleQuery(sql is string) {
+        self.sql = sql;
+    }
+
+    bytes() is @byte {
+        PgFrame(kind: "Q", body: PgCString(sql).bytes()).bytes();
+    }
+}
+
+hidden object PgTurnRefused {
+    has guard is LockGuard;
+    has taken is Event;
+
+    PgTurnRefused(:guard, :taken);
+
+    close() is void {
+        if !taken.ready() {
+            guard.close();
+        }
+    }
+}
+
+hidden object PgInterrupted {
+    has owner is PgSession;
+    has complete is Event;
+
+    PgInterrupted(:owner, :complete);
+
+    close() is void {
+        if !complete.ready() {
+            owner.close();
+        }
+    }
+}
+
+hidden object PgFinishInterrupted {
+    has owner is PgSession;
+    has commit is bool;
+    has state is Atomic<int>;
+    has complete is Event;
+
+    PgFinishInterrupted(:owner, :commit, :state, :complete);
+
+    close() is void {
+        if !complete.ready() {
+            if commit {
+                state.replace(3);
+            }
+            owner.close();
+        }
+    }
+}
+
+hidden object PgLost {
+    has operation is DbOperation;
+
+    PgLost(operation is DbOperation) {
+        self.operation = operation;
+    }
+
+    failure() is DbError {
+        DbError.failed(
+            DbFailureKind.connection,
+            operation,
+            "PG_CONNECTION_LOST",
+            "PostgreSQL connection failed"
+        );
+    }
+}
+
+hidden object PgBegin {
+    has options is TransactionOptions;
+
+    PgBegin(options is TransactionOptions) {
+        self.options = options;
+    }
+
+    sql() is string {
+        let level = match options::Mode::isolation {
+            case Isolation.read_uncommitted {
+                " ISOLATION LEVEL READ UNCOMMITTED";
+            }
+            case Isolation.read_committed {
+                " ISOLATION LEVEL READ COMMITTED";
+            }
+            case Isolation.repeatable_read {
+                " ISOLATION LEVEL REPEATABLE READ";
+            }
+            case Isolation.serializable {
+                " ISOLATION LEVEL SERIALIZABLE";
+            }
+            else {
+                "";
+            }
+        };
+        "BEGIN" + level + if options::Mode::read_only {
+            " READ ONLY";
+        }
+        else {
+            " READ WRITE";
+        } + if options::Mode::deferrable {
+            " DEFERRABLE";
+        }
+        else {
+            "";
+        };
+    }
+}
+
+// Accumulated answer of one request.
+object PgOutcome {
+    has operation is DbOperation;
+    has tags is Atomic<@string>;
+    // Runs of raw DataRow messages (see PgInput.data_rows) and their rows.
+    has data is Atomic<@@byte>;
+    has taken is Atomic<int>;
+    has columns is Atomic<@PgDescription>;
+    has failures is Atomic<@DbError>;
+    has bound is Atomic<int>;
+    has finished, copy is Atomic<bool>;
+
+    // For operation.
+    PgOutcome(operation is DbOperation) {
+        self.operation = operation;
+        tags = Atomic(@string());
+        let empty is @@byte = [];
+        data = Atomic(empty);
+        taken = Atomic(0);
+        let described is @PgDescription = [];
+        columns = Atomic(described);
+        let failed is @DbError = [];
+        failures = Atomic(failed);
+        bound = Atomic(0);
+        finished = Atomic(false);
+        copy = Atomic(false);
+    }
+
+    // The operation.
+    operation() is DbOperation {
+        operation;
+    }
+
+    // Records a CommandComplete tag.
+    tag(value is string) is void {
+        tags.replace(tags.value() + [value]);
+    }
+
+    // Records a DataRow.
+    row(body is @byte) is void {
+        self.data_rows(
+            PgDataRows(
+                bytes: @byte(68.byte(), PgInt32(body.size() + 4).bytes()..., body...),
+                count: 1
+            )
+        );
+    }
+
+    // Records a run of DataRows.
+    data_rows(run is PgDataRows) is void {
+        if run.count() > 0 {
+            data.replace(data.value() + [run.bytes()]);
+            taken.replace(taken.value() + run.count());
+        }
+    }
+
+    // How many rows so far.
+    count() is int {
+        taken.value();
+    }
+
+    // Records the row description.
+    describe(value is PgDescription) is void {
+        columns.replace([value]);
+    }
+
+    // Records the parameter count.
+    parameters(value is int) is void {
+        bound.replace(value);
+    }
+
+    // Records a failure.
+    fail(value is DbError) is void {
+        if failures.value().size() == 0 {
+            failures.replace([value]);
+        }
+    }
+
+    // Records a refused COPY.
+    copied() is void {
+        copy.replace(true);
+    }
+
+    // Marks the end of the answer.
+    end() is void {
+        finished.replace(true);
+    }
+
+    // Whether the answer ended.
+    ended() is bool {
+        finished.value();
+    }
+
+    // The rows read so far, under the columns of description.
+    rows(description is PgDescription) is @Row {
+        let runs = data.value();
+        if runs.size() == 0 {
+            return [];
+        }
+        let schema = description::Description::schema;
+        let raw = if runs.size() == 1 {
+            runs[0];
+        }
+        else {
+            PgJoined(runs).bytes();
+        };
+        let state = native_pg.pg_page(
+            raw,
+            schema::Columns::size,
+            description::Description::types
+        );
+        let failure = native_pg.pg_page_failure(state);
+        confirm failure == "" else throw PgPageRefused(failure).failure();
+        let page = DbPage(
+            kinds: native_pg.pg_page_kinds(state),
+            values: native_pg.pg_page_values(state),
+            floats: native_pg.pg_page_floats(state),
+            texts: native_pg.pg_page_texts(state),
+            blobs: native_pg.pg_page_blobs(state)
+        );
+        let rows is @Row = (0..taken.value()).map() -> index {
+            Row(schema: schema, page: page, row: index);
+        };
+        rows;
+    }
+
+    // The parameter count.
+    parameter_count() is int {
+        bound.value();
+    }
+
+    // The row description.
+    description() is PgDescription {
+        if columns.value().size() == 1 {
+            columns.value()[0];
+        }
+        else {
+            PgDescription(schema: DbSchema(names: [], declarations: []), types: []);
+        }
+    }
+
+    // The last CommandComplete tag.
+    last_tag() is string {
+        let all = tags.value();
+        if all.size() == 0 {
+            "";
+        }
+        else {
+            all[all.size() - 1];
+        }
+    }
+
+    // Throws the failure recorded, if any.
+    check() is void {
+        confirm !copy.value()
+            else throw DbError.failed(
+                DbFailureKind.unsupported,
+                operation,
+                "PG_COPY",
+                "COPY is not supported by db/postgres"
+            );
+        if failures.value().size() == 1 {
+            throw failures.value()[0];
+        }
+    }
+
+    // The execution, with the rows affected from the tag.
+    execution() is Execution {
+        PgCommandTag(self.last_tag()).execution();
+    }
+}
+
+hidden object PgCommandTag {
+    has origin is string;
+
+    PgCommandTag(origin is string) {
+        self.origin = origin;
+    }
+
+    execution() is Execution {
+        let words = origin.split(" ");
+        let command = words[0];
+        if words.size() >= 2
+            && (command == "INSERT"
+            || command == "UPDATE"
+            || command == "DELETE"
+            || command == "MERGE"
+            || command == "COPY") {
+            return Execution(affected: Maybe.some(Number(words[words.size() - 1]).int()));
+        }
+        Execution(affected: Maybe<int>.none);
+    }
+}
+
+// The columns of an answer and the OIDs of their types.
+object PgDescription {
+    has schema is DbSchema;
+    has types is @int;
+
+    // schema with types.
+    PgDescription(:schema, :types);
+
+    // The same.
+    cap Description {
+        schema is DbSchema {
+            schema;
+        }
+
+        types is @int {
+            types;
+        }
+    }
+}
+
+// The body of a RowDescription.
+hidden object PgRowDescription {
+    has fields is PgFields;
+
+    PgRowDescription(fields is PgFields) {
+        self.fields = fields;
+    }
+
+    description() is PgDescription {
+        let names = Cell(@string());
+        let types = Cell(@int());
+        for 0..fields.int16() -> _index {
+            names.replace(names.value() + [fields.cstring()]);
+            // The table and the number of the column there.
+            fields.take(6);
+            types.replace(types.value() + [fields.int32()]);
+            // The size, the modifier and the format.
+            fields.take(8);
+        }
+        let declarations is @string = types.value().map() -> oid {
+            PgTypeName(oid).string();
+        };
+        PgDescription(
+            schema: DbSchema(names: names.value(), declarations: declarations),
+            types: types.value()
+        );
+    }
+}
+
+hidden object PgTypeName {
+    has oid is int;
+
+    PgTypeName(oid is int) {
+        self.oid = oid;
+    }
+
+    string() is string {
+        match oid {
+            case 16 {
+                "bool";
+            }
+            case 17 {
+                "bytea";
+            }
+            case 18 {
+                "char";
+            }
+            case 19 {
+                "name";
+            }
+            case 20 {
+                "int8";
+            }
+            case 21 {
+                "int2";
+            }
+            case 23 {
+                "int4";
+            }
+            case 25 {
+                "text";
+            }
+            case 26 {
+                "oid";
+            }
+            case 114 {
+                "json";
+            }
+            case 700 {
+                "float4";
+            }
+            case 701 {
+                "float8";
+            }
+            case 1042 {
+                "bpchar";
+            }
+            case 1043 {
+                "varchar";
+            }
+            case 1082 {
+                "date";
+            }
+            case 1083 {
+                "time";
+            }
+            case 1114 {
+                "timestamp";
+            }
+            case 1184 {
+                "timestamptz";
+            }
+            case 1186 {
+                "interval";
+            }
+            case 1266 {
+                "timetz";
+            }
+            case 1700 {
+                "numeric";
+            }
+            case 2950 {
+                "uuid";
+            }
+            case 3802 {
+                "jsonb";
+            }
+            else {
+                "oid:" + oid.string();
+            }
+        }
+    }
+}
+
+// Why the rows of a portion could not be read.
+hidden object PgPageRefused {
+    has reason is string;
+
+    PgPageRefused(reason is string) {
+        self.reason = reason;
+    }
+
+    failure() is DbError {
+        if reason == "nonfinite" {
+            return DbError.failed(
+                DbFailureKind.data,
+                DbOperation.fetching,
+                "PG_NONFINITE",
+                "NaN or infinite numeric values have no portable database value"
+            );
+        }
+        DbError.failed(
+            DbFailureKind.unexpected,
+            DbOperation.fetching,
+            "PG_PROTOCOL",
+            "invalid data row: " + reason
+        );
+    }
+}
+
+// Parse and Bind for one SQL text and its values.
+hidden object PgRequest {
+    has text is string;
+    has values is @PgParameter;
+
+    PgRequest(statement is Statement) {
+        text = statement::Parts::text;
+        let bound is @PgParameter = statement::Parts::cells.map() -> cell {
+            PgParameter(cell);
+        };
+        values = bound;
+    }
+
+    require(count is int) is void {
+        confirm values.size() == count
+            else throw DbError.failed(
+                DbFailureKind.data,
+                DbOperation.executing,
+                "PG_PARAMETER_COUNT",
+                "prepared statement expects " + count.string() + " parameters, got " +
+                    values.size().string()
+            );
+    }
+
+    parse(name is string) is @byte {
+        PgFrame(
+            kind: "P",
+            body: @byte(
+                PgCString(name).bytes()...,
+                PgCString(text).bytes()...,
+                PgInt16(0).bytes()...
+            )
+        ).bytes();
+    }
+
+    bind(statement is string) is @byte {
+        let formats is @@byte = values.map() -> value {
+            PgInt16(value.format()).bytes();
+        };
+        let payloads is @@byte = values.map() -> value {
+            value.bytes();
+        };
+        PgFrame(kind: "B", body: @byte(
+            0.byte(),
+            PgCString(statement).bytes()...,
+            PgInt16(values.size()).bytes()...,
+            PgJoined(formats).bytes()...,
+            PgInt16(values.size()).bytes()...,
+            PgJoined(payloads).bytes()...,
+            PgInt16(1).bytes()...,
+            PgInt16(0).bytes()...
+        )).bytes();
+    }
+}
+
+// One parameter: its format, 1 for bytes and 0 for text, and its payload after
+// the length; -1 is NULL.
+hidden object PgParameter {
+    has cell is DbCell;
+
+    PgParameter(cell is DbCell) {
+        self.cell = cell;
+    }
+
+    format() is int {
+        match cell {
+            case DbCell.bytes(_): 1;
+            else {
+                0;
+            }
+        }
+    }
+
+    bytes() is @byte {
+        match cell {
+            case DbCell.null_value: [255.byte(), 255.byte(), 255.byte(), 255.byte()];
+            case DbCell.boolean(value): self.text(value.string());
+            case DbCell.integer(value): self.text(value.string());
+            case DbCell.floating(value): self.text(value.string());
+            case DbCell.decimal(value): self.text(value.string());
+            case DbCell.text(value): self.text(value);
+            case DbCell.bytes(value): @byte(PgInt32(value.size()).bytes()..., value...);
+        }
+    }
+
+    hidden text(value is string) is @byte {
+        let encoded = Utf8Encoded(value).bytes();
+        @byte(PgInt32(encoded.size()).bytes()..., encoded...);
+    }
+}
+
+// ErrorResponse as a DbError: SQLSTATE class decides the kind; the message
+// names only schema objects (constraint, table, column) the server reported.
+hidden object PgError {
+    has severity, state, constraint, table, column is string;
+    has operation is DbOperation;
+
+    PgError(message is PgMessage, operation is DbOperation) {
+        self.operation = operation;
+        let fields = message.fields();
+        let found = Cell(@string());
+        loop {
+            let code = fields.byte();
+            if code == 0 {
+                last;
+            }
+            found.replace(
+                found.value() + [Utf8Decoded([code.byte()]).string(), fields.cstring()]
+            );
+        }
+        let pairs = found.value();
+        severity = PgErrorField(pairs: pairs, name: "V").text();
+        state = PgErrorField(pairs: pairs, name: "C").text();
+        constraint = PgErrorField(pairs: pairs, name: "n").text();
+        table = PgErrorField(pairs: pairs, name: "t").text();
+        column = PgErrorField(pairs: pairs, name: "c").text();
+    }
+
+    fatal() is bool {
+        severity == "FATAL" || severity == "PANIC";
+    }
+
+    failure() is DbError {
+        let code = if state.length() == 5 {
+            state;
+        }
+        else {
+            "PG_UNKNOWN";
+        };
+        let subject = if constraint != "" {
+            " (constraint " + constraint + ")";
+        }
+        else {
+            if table != "" {
+                " (table " + table + if column != "" {
+                    "." + column;
+                }
+                else {
+                    "";
+                } + ")";
+            }
+            else {
+                "";
+            }
+        };
+        DbError.failed(
+            PgFailureKind(code).kind(),
+            operation,
+            code,
+            "PostgreSQL rejected the operation" + subject
+        );
+    }
+}
+
+hidden object PgErrorField {
+    has pairs is @string;
+    has name is string;
+
+    PgErrorField(:pairs, :name);
+
+    text() is string {
+        let indexes is @int = (0..pairs.size()).filter() -> index {
+            index % 2 == 0 && pairs[index] == name;
+        };
+        if indexes.size() == 0 {
+            "";
+        }
+        else {
+            pairs[indexes[0] + 1];
+        }
+    }
+}
+
+hidden object PgFailureKind {
+    has code is string;
+
+    PgFailureKind(code is string) {
+        self.code = code;
+    }
+
+    kind() is DbFailureKind {
+        let class = code.slice(0, 2);
+        if code == "40001" {
+            return DbFailureKind.serialization;
+        }
+        if code == "40P01" {
+            return DbFailureKind.deadlock;
+        }
+        if code == "42501" || code == "25006" {
+            return DbFailureKind.permission;
+        }
+        if code == "55P03" {
+            return DbFailureKind.busy;
+        }
+        if code == "57014" {
+            return DbFailureKind.cancelled;
+        }
+        if code == "08P01" {
+            return DbFailureKind.unexpected;
+        }
+        match class {
+            case "08" {
+                DbFailureKind.connection;
+            }
+            case "57" {
+                DbFailureKind.connection;
+            }
+            case "23" {
+                DbFailureKind.constraint;
+            }
+            case "42" {
+                DbFailureKind.syntax;
+            }
+            case "22" {
+                DbFailureKind.data;
+            }
+            case "28" {
+                DbFailureKind.permission;
+            }
+            case "40" {
+                DbFailureKind.serialization;
+            }
+            case "53" {
+                DbFailureKind.resource;
+            }
+            case "54" {
+                DbFailureKind.resource;
+            }
+            case "0A" {
+                DbFailureKind.unsupported;
+            }
+            else {
+                DbFailureKind.unexpected;
+            }
+        }
+    }
+}
+
+// The rows of an answer: the first batch came with it, the rest streams.
+hidden object PgRows does RowReading, Closing {
+    has owner is PgSession;
+    has id, token is int;
+    has description is PgDescription;
+    has primed is Atomic<@Row>;
+    has ended, stopped, busy is Atomic<bool>;
+    has source_closed is Event;
+
+    PgRows(
+        owner is PgSession,
+        id is int,
+        description is PgDescription,
+        first is @Row,
+        ended is bool,
+        source_closed is Event,
+        token is int
+    ) {
+        self.owner = owner;
+        self.id = id;
+        self.token = token;
+        self.description = description;
+        self.source_closed = source_closed;
+        primed = Atomic(first);
+        self.ended = Atomic(ended);
+        stopped = Atomic(false);
+        busy = Atomic(false);
+    }
+
+    columns() is @Column {
+        let names = description::Description::schema::Columns::names;
+        let declarations = description::Description::schema::Columns::declarations;
+        let columns is @Column = (0..names.size()).map() -> index {
+            Column(index: index, name: names[index], declaration: declarations[index]);
+        };
+        columns;
+    }
+
+    closed() is bool {
+        stopped.value()
+            || source_closed.ready()
+            || owner.closed()
+            || (token > 0 && !owner.active(token));
+    }
+
+    close() is void {
+        if stopped.compare_and_replace(false, true) {
+            primed.replace([]);
+            owner.release(id);
+        }
+    }
+
+    async batch() is @Row {
+        confirm !self.closed() else throw DbError.closed;
+        let first = primed.value();
+        if first.size() > 0 {
+            primed.replace([]);
+            return first;
+        }
+        if ended.value() {
+            return [];
+        }
+        confirm busy.compare_and_replace(false, true) else throw DbError.busy;
+        defer busy.replace(false);
+        let outcome = await owner.fetch(id);
+        confirm !self.closed() else throw DbError.closed;
+        if outcome.ended() {
+            ended.replace(true);
+        }
+        outcome.rows(description);
+    }
+
+    destroy {
+        self.close();
+    }
+}
+
+test "startup message carries protocol 3.0 and UTF-8 session settings" {
+    let bytes = PgStartupMessage(user: "app", database: "shop", application: "okkama")
+        .bytes();
+    test.is(bytes.slice(4, 8), [0.byte(), 3.byte(), 0.byte(), 0.byte()]);
+    test.is(bytes[bytes.size() - 1], 0.byte());
+    test.is(bytes.size(), PgFields(bytes).int32());
+}
+
+test "bind frames carry formats, NULL and binary bytes" {
+    let request = PgRequest(
+        Statement("SELECT $1, $2, $3", DbNull(), DbBytes([7.byte()]), DbBoolean(true))
+    );
+    let fields = PgMessage(
+        kind: "B",
+        body: request.bind("s1").slice(5, request.bind("s1").size())
+    ).fields();
+    test.is(fields.cstring(), "");
+    test.is(fields.cstring(), "s1");
+    test.is(fields.int16(), 3);
+    test.is([fields.int16(), fields.int16(), fields.int16()], [0, 1, 0]);
+    test.is(fields.int16(), 3);
+    test.is(fields.int32(), -1);
+    test.is(fields.int32(), 1);
+    test.is(fields.take(1), [7.byte()]);
+    test.is(fields.int32(), 4);
+    test.is(Utf8Decoded(fields.take(4)).string(), "true");
+    test.is([fields.int16(), fields.int16()], [1, 0]);
+}
+
+test "text results decode by column type" {
+    // One RowDescription column of type `oid` and one DataRow holding `text`.
+    let row = (text is string, oid is int) is Row {
+        let described = @byte(
+            PgInt16(1).bytes()...,
+            PgCString("c").bytes()...,
+            PgInt32(0).bytes()...,
+            PgInt16(0).bytes()...,
+            PgInt32(oid).bytes()...,
+            PgInt16(-1).bytes()...,
+            PgInt32(-1).bytes()...,
+            PgInt16(0).bytes()...
+        );
+        let value = Utf8Encoded(text).bytes();
+        let outcome is PgOutcome = PgOutcome(DbOperation.fetching);
+        outcome.row(@byte(PgInt16(1).bytes()..., PgInt32(value.size()).bytes()..., value...));
+        let description is PgDescription = PgRowDescription(PgFields(described)).description();
+        outcome.rows(description)[0];
+    };
+    test.ok(row("t", 16).boolean("c"));
+    test.is(row("-42", 20).int("c"), -42);
+    test.is(row("\\x0aff", 17).bytes("c"), [10.byte(), 255.byte()]);
+    test.is(row("12.50", 1700).decimal("c"), Decimal("12.5"));
+    test.is(row("2026-10-23", 1082).text("c"), "2026-10-23");
+    test.is(row("2026-10-23", 1082).columns()[0]::Parts::declaration, "date");
+    test.throws(DbError) {
+        row("NaN", 701);
+    };
+}
+
+test "command tags report affected rows only for data changes" {
+    test.is(PgCommandTag("INSERT 0 3").execution().affected(), Maybe.some(3));
+    test.is(PgCommandTag("UPDATE 0").execution().affected(), Maybe.some(0));
+    test.ok(PgCommandTag("CREATE TABLE").execution().affected() == Maybe<int>.none);
+    test.ok(PgCommandTag("SELECT 5").execution().affected() == Maybe<int>.none);
+}
+
+test "SQLSTATE classes map to portable failure kinds" {
+    test.ok(PgFailureKind("23505").kind() == DbFailureKind.constraint);
+    test.ok(PgFailureKind("42601").kind() == DbFailureKind.syntax);
+    test.ok(PgFailureKind("42501").kind() == DbFailureKind.permission);
+    test.ok(PgFailureKind("40001").kind() == DbFailureKind.serialization);
+    test.ok(PgFailureKind("40P01").kind() == DbFailureKind.deadlock);
+    test.ok(PgFailureKind("22P02").kind() == DbFailureKind.data);
+    test.ok(PgFailureKind("XX000").kind() == DbFailureKind.unexpected);
+}
+
+test "transaction options become one BEGIN" {
+    test.is(PgBegin(TransactionOptions()).sql(), "BEGIN READ WRITE");
+    test.is(
+        PgBegin(
+            TransactionOptions(isolation: Isolation.serializable, read_only: true, deferrable: true)
+        ).sql(),
+        "BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE"
+    );
+}

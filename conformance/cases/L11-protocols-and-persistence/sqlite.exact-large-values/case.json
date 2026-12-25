@@ -12,7 +12,7 @@
       ]
     },
     {
-      "contract": "STD.DB.VALUE",
+      "contract": "STD.DB",
       "aspects": [
         "normal"
       ]
@@ -37,8 +37,8 @@
     }
   },
   "spec_refs": [
-    "okkama-docs:docs/std/db-sqlite.md",
-    "std/db/read.ok",
+    "std/db/sqlite.ok",
+    "std/db.ok",
     "okkama-docs:docs/sql-numeric-transport.md"
   ],
   "budget": {
@@ -46,7 +46,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "db-sqlite guide: signed 64-bit INTEGER is exact and DbDecimal binds as canonical TEXT; db/read never replaces NULL with a default."
+    "expected_basis": "std/db.ok: a signed 64-bit INTEGER is exact, and DbDecimal is kept as text and read back by decimal; a reader never replaces NULL with a default."
   },
   "status": "mandatory",
   "notes": "The decimal is compared by value because the canonical spelling rule is unspecified (D-045)."

@@ -1,0 +1,125 @@
+module db/internal/page v1.0.0;
+
+// What a driver hands to the rows of `db`: a page of values and the columns
+// they lie under. Programs use `db`; this module may change with the drivers.
+
+import "runtime/db" as native_db;
+
+// The columns of a result, shared by all its rows.
+object DbSchema {
+    has names, declarations is @string;
+    has state is native_db.DbSchemaState;
+
+    // names and what each was declared as.
+    DbSchema(names is @string, declarations is @string) {
+        self.names = names;
+        self.declarations = declarations;
+        state = native_db.db_schema(names);
+    }
+
+    // The column's index; -1 when none has the name, -2 when several do.
+    position(name is string) is int {
+        native_db.db_position(state, name);
+    }
+
+    // Whether another result has the same columns.
+    matches(names is @string, declarations is @string) is bool {
+        names == self.names && declarations == self.declarations;
+    }
+
+    // The names and the declared types, by index.
+    cap Columns {
+        names is @string {
+            names;
+        }
+
+        declarations is @string {
+            declarations;
+        }
+
+        size is int {
+            names.size();
+        }
+    }
+}
+
+// Rows of width cells one after another, as plain arrays: reading a cell costs
+// neither a native call nor an object. kinds are 0 null, 1 boolean, 2 integer, 3
+// floating, 4 decimal, 5 text, 6 bytes; values hold the integer (or 0 and 1 of a
+// boolean), and for the other kinds the index in floats, texts (decimals too)
+// or blobs.
+object DbPage {
+    has kinds, values is @int;
+    has floats is @float;
+    has texts is @string;
+    has blobs is @@byte;
+
+    // The page of these arrays.
+    DbPage(kinds is @int, values is @int, floats is @float, texts is @string, blobs is @@byte) {
+        confirm kinds.size() == values.size() else panic ("a page of rows with cells of no kind");
+        self.kinds = kinds;
+        self.values = values;
+        self.floats = floats;
+        self.texts = texts;
+        self.blobs = blobs;
+    }
+
+    // How many rows of width cells it holds.
+    rows(width is int) is int {
+        if width == 0 {
+            0;
+        }
+        else {
+            (kinds.size() / width).int();
+        }
+    }
+
+    // The kind of a cell.
+    kind(at is int) is int {
+        kinds[at];
+    }
+
+    // An integer, or a boolean as 0 or 1.
+    integer(at is int) is int {
+        values[at];
+    }
+
+    // A float.
+    float(at is int) is float {
+        floats[values[at]];
+    }
+
+    // A text, or a decimal as text.
+    text(at is int) is string {
+        texts[values[at]];
+    }
+
+    // The bytes.
+    bytes(at is int) is @byte {
+        blobs[values[at]];
+    }
+}
+
+test "a page reads its cells by place, a schema its columns by name" {
+    let page is DbPage = DbPage(
+        kinds: [2, 5, 0, 1, 3, 6],
+        values: [7, 0, 0, 1, 0, 0],
+        floats: [1.5],
+        texts: ["Ada"],
+        blobs: [[1.byte()]]
+    );
+    test.is(page.rows(3), 2);
+    test.is(page.rows(0), 0);
+    test.is(page.integer(0), 7);
+    test.is(page.text(1), "Ada");
+    test.is(page.kind(2), 0);
+    test.is(page.float(4), 1.5);
+    test.is(page.bytes(5), [1.byte()]);
+    let schema is DbSchema = DbSchema(names: ["id", "n", "n"], declarations: ["INTEGER", "", ""]);
+    test.is(schema.position("id"), 0);
+    test.is(schema.position("x"), -1);
+    test.is(schema.position("n"), -2);
+    test.ok(schema.matches(["id", "n", "n"], ["INTEGER", "", ""]));
+    test.ok(!schema.matches(["id"], ["INTEGER"]));
+    test.is(schema::Columns::size, 3);
+}

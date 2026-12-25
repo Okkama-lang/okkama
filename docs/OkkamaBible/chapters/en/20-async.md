@@ -815,8 +815,7 @@ program waits for the world:
 - **networks**: `net/tcp`, `net/udp`, `net/unix`, `net/tls`, `net/dns`, and
   `net/tcp_racing`, which races connection attempts to several addresses;
 - **HTTP**: the client and the server, about fifty modules under `http/`;
-- **databases**: `db/connection`, `db/pool`, `db/transaction`, `db/query`,
-  SQLite and PostgreSQL. Rows come one at a time through `for await`;
+- **databases**: `db`, `db/sqlite`, `db/postgres` and `db/pool`. Rows come one at a time through `for await`;
 - **processes and terminals**: `os/process` and the capture of commands and
   pipelines, `terminal/session`, `terminal/prompt`;
 - **the rest**: `fs/watch` (changes to files), `logging/queue` and

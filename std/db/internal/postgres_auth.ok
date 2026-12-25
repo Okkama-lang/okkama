@@ -1,16 +1,17 @@
-module db/postgres/auth v1.0.0;
+module db/internal/postgres_auth v1.0.0;
 
-// PostgreSQL password authentication, written in Okkama over crypto/*.
+// PostgreSQL password authentication over crypto/*, under `db/postgres`.
+// Programs use `db/postgres`; this module may change with the driver.
 //
 // ScramExchange is SCRAM-SHA-256 (RFC 5802, RFC 7677) without channel
-// binding ("n,,"): client_first() opens the exchange with the caller's nonce,
-// client_final(server_first) proves knowledge of the password, and
-// server_verified(server_first, server_final) checks the server signature in
-// constant time. PostgreSQL ignores the SCRAM user name (it uses the startup
-// user), so the driver sends an empty one. The password is used as UTF-8
-// bytes without SASLprep; passwords that SASLprep would change must be stored
-// already normalized. A malformed or foreign server message, a nonce that
-// does not extend ours or an iteration count below 4096 is ScramFailure.
+// binding ("n,,"): first() opens it with the client's nonce, and
+// answer(server_first) proves the password and later checks the server's
+// signature in constant time. The password is stretched once an exchange.
+// PostgreSQL ignores the SCRAM user name (it uses the startup user), so the
+// driver sends an empty one. The password is used as UTF-8 bytes without
+// SASLprep; passwords that SASLprep would change must be stored already
+// normalized. A malformed or foreign server message, a nonce that does not
+// extend ours or an iteration count below 4096 is ScramFailure.
 //
 // Md5Password is the legacy "md5" response: md5(md5(password || user) || salt).
 
@@ -26,61 +27,73 @@ import "strings/parse" take Number;
 
 // One SCRAM-SHA-256 exchange.
 object ScramExchange {
-    has user is string;
     has password is SecretBytes;
-    has nonce is string;
+    has nonce, user is string;
 
-    // For user with password, starting from the client nonce.
-    ScramExchange(user is string, password is SecretBytes, nonce is string) {
+    // With password, starting from the client's nonce.
+    ScramExchange(password is SecretBytes, nonce is string, user is string = "") {
         confirm nonce.length() >= 18 && !nonce.contains(",")
             else throw ScramFailure.because(
                 "client nonce must be 18+ printable characters without commas"
             );
-        self.user = user;
         self.password = password;
         self.nonce = nonce;
-    }
-
-    // The client-first message without its GS2 header.
-    bare() is string {
-        "n=" + user + ",r=" + nonce;
+        self.user = user;
     }
 
     // The client-first message.
-    client_first() is string {
+    first() is string {
         "n,," + self.bare();
     }
 
-    // The client-final message with the proof; ScramFailure for a bad
-    // server-first.
-    client_final(server_first is string) is string {
+    // The answer to the server's first message; ScramFailure for a bad one.
+    answer(server_first is string) is ScramAnswer {
         let parsed = ScramServerFirst(origin: server_first, client: nonce);
         let without = "c=biws,r=" + parsed.nonce();
-        let keys = ScramKeys(password: password, first: parsed);
-        let message = Utf8Encoded(self.bare() + "," + server_first + "," + without).bytes();
-        let client_key = keys.client();
-        let signature = Hmac(SecretBytes(Sha256(client_key).bytes()), message).bytes();
+        ScramAnswer(
+            salted: Pbkdf2(password, parsed.salt(), parsed.iterations()).secret(),
+            without: without,
+            signed: Utf8Encoded(self.bare() + "," + server_first + "," + without).bytes()
+        );
+    }
+
+    // The client-first message without its GS2 header.
+    hidden bare() is string {
+        "n=" + user + ",r=" + nonce;
+    }
+}
+
+// The client's proof and the check of the server's.
+object ScramAnswer {
+    has salted is SecretBytes;
+    has without is string;
+    has signed is @byte;
+
+    // The stretched password, the final message without its proof and the
+    // bytes both sides sign.
+    ScramAnswer(:salted, :without, :signed);
+
+    // The client-final message with the proof.
+    message() is string {
+        let key = Hmac(salted, "Client Key").bytes();
+        let signature = Hmac(SecretBytes(Sha256(key).bytes()), signed).bytes();
         let proof is @byte = (0..32).map() -> index {
-            client_key[index] ^ signature[index];
+            key[index] ^ signature[index];
         };
         without + ",p=" + Base64Encoded(proof).string();
     }
 
-    // Whether server_final carries the right server signature.
-    server_verified(server_first is string, server_final is string) is bool {
-        let parsed = ScramServerFirst(origin: server_first, client: nonce);
+    // Whether the server's final message carries the right signature.
+    verifies(server_final is string) is bool {
         confirm server_final.length() > 2 && server_final.starts_with("v=")
             else throw ScramFailure.because("server final message has no verifier");
-        let without = "c=biws,r=" + parsed.nonce();
-        let message = Utf8Encoded(self.bare() + "," + server_first + "," + without).bytes();
-        let key = SecretBytes(ScramKeys(password: password, first: parsed).server());
-        Hmac(key, message).matches(
+        Hmac(SecretBytes(Hmac(salted, "Server Key").bytes()), signed).matches(
             Base64Decoded(server_final.slice(2, server_final.length())).bytes()
         );
     }
 }
 
-// Internal: r=, s=, i= attributes of server-first-message.
+// The r=, s= and i= attributes of the server's first message.
 hidden object ScramServerFirst {
     has origin is string;
     has client is string;
@@ -118,29 +131,6 @@ hidden object ScramServerFirst {
     }
 }
 
-// Internal: SaltedPassword-derived client and server keys.
-hidden object ScramKeys {
-    has password is SecretBytes;
-    has first is ScramServerFirst;
-
-    ScramKeys(password is SecretBytes, first is ScramServerFirst) {
-        self.password = password;
-        self.first = first;
-    }
-
-    salted() is SecretBytes {
-        Pbkdf2(password, first.salt(), first.iterations()).secret();
-    }
-
-    client() is @byte {
-        Hmac(self.salted(), "Client Key").bytes();
-    }
-
-    server() is @byte {
-        Hmac(self.salted(), "Server Key").bytes();
-    }
-}
-
 // The legacy md5 password response.
 object Md5Password {
     has user is string;
@@ -169,27 +159,31 @@ enum ScramFailure is Error = (because(reason is string));
 
 test "SCRAM-SHA-256 matches RFC 7677 section 3" {
     let exchange = ScramExchange(
-        user: "user",
         password: SecretBytes("pencil"),
-        nonce: "rOprNGfwEbeRWgbNEkqO"
+        nonce: "rOprNGfwEbeRWgbNEkqO",
+        user: "user"
     );
-    test.is(exchange.client_first(), "n,,n=user,r=rOprNGfwEbeRWgbNEkqO");
+    test.is(exchange.first(), "n,,n=user,r=rOprNGfwEbeRWgbNEkqO");
     let server_first = "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096";
+    let answer is ScramAnswer = exchange.answer(server_first);
     test.is(
-        exchange.client_final(server_first),
+        answer.message(),
         "c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ="
     );
     test.ok(
-        exchange.server_verified(server_first, "v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=")
+        answer.verifies("v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=")
     );
     test.ok(
-        !exchange.server_verified(server_first, "v=7rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=")
+        !answer.verifies("v=7rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=")
     );
     test.throws(ScramFailure) {
-        exchange.client_final("r=attacker,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096");
+        answer.verifies("e=other-error");
     };
     test.throws(ScramFailure) {
-        exchange.client_final("r=rOprNGfwEbeRWgbNEkqOx,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=10");
+        exchange.answer("r=attacker,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096");
+    };
+    test.throws(ScramFailure) {
+        exchange.answer("r=rOprNGfwEbeRWgbNEkqOx,s=W22ZaJ0SNY7soEsUEjb6gQ==,i=10");
     };
 }
 

@@ -1,10 +1,10 @@
 //! Shared immutable database cells. Driver results own Rust data directly;
-//! captures and schemas never retain VM objects or cursor lifetimes.
+//! schemas never retain VM objects or cursor lifetimes.
 use crate::host::*;
 use num_bigint::BigInt;
-use num_traits::ToPrimitive;
 use okkama_runtime_abi::{Native, NativeFailure};
 use std::{collections::HashMap, rc::Rc};
+#[cfg_attr(not(feature = "host"), allow(dead_code, reason = "only `native_sqlite` reads a cell"))]
 #[derive(Debug, Clone)]
 pub(crate) enum Cell {
     Null,
@@ -15,6 +15,7 @@ pub(crate) enum Cell {
     Text(Rc<str>),
     Bytes(Rc<[u8]>),
 }
+#[cfg_attr(not(feature = "host"), allow(dead_code, reason = "only `native_sqlite` reads a cell"))]
 impl Cell {
     pub(crate) fn kind(&self) -> i64 {
         match self {
@@ -27,30 +28,11 @@ impl Cell {
             Self::Bytes(_) => 6,
         }
     }
-    fn size(&self) -> usize {
-        match self {
-            Self::Null => 0,
-            Self::Boolean(_) => 1,
-            Self::Integer(n) => n.to_string().len(),
-            Self::Floating(n) => crate::scalar::float_text(*n).len(),
-            Self::Decimal(s) | Self::Text(s) => s.len(),
-            Self::Bytes(b) => b.len(),
-        }
-    }
 }
-#[derive(Debug, Default)]
-pub(crate) struct Capture {
-    kind: i64,
-    started: bool,
-    faulted: bool,
-    poisoned: bool,
-    sealed: bool,
-    value: Option<Cell>,
-}
+#[cfg_attr(not(feature = "host"), allow(dead_code, reason = "only `native_sqlite` reads a cell"))]
 #[derive(Debug)]
 pub(crate) enum DbHandle {
     Cell(Cell),
-    Capture(Capture),
     /// Position of each column name, `-2` for a name several columns share.
     /// The names come from the database server, so the map takes std's keyed
     /// hash, never `FastHasher` (#1103).
@@ -79,6 +61,7 @@ impl Heap {
             _ => Err(Error("expected database handle".into())),
         }
     }
+    #[cfg_attr(not(feature = "host"), allow(dead_code, reason = "only `native_sqlite` reads a cell"))]
     pub(crate) fn db_cell(&self, value: Slot) -> Result<&Cell, Error> {
         match self.db_handle(value)? {
             DbHandle::Cell(cell) => Ok(cell),
@@ -110,84 +93,6 @@ impl Heap {
     }
     fn db_execute(&mut self, n: Native, a: &[Slot]) -> Result<Slot, ProviderError> {
         use Native::*;
-        // The `db_capture*` natives have no std caller since 42f88cd21
-        // (`std/db/value.ok` keeps its own capture on `Atomic` flags); they
-        // stay as declared in `runtime/db`, which loses nothing (#1012).
-        if n == DbCapture {
-            let kind = self
-                .int64(a[0])?
-                .filter(|n| (0..=6).contains(n))
-                .ok_or_else(|| invalid(n))?;
-            return Ok(self.db_new(DbHandle::Capture(Capture {
-                kind,
-                ..Capture::default()
-            }))?);
-        }
-        if matches!(
-            n,
-            DbCaptureEmit | DbCapturePublish | DbCaptureComplete | DbCaptureValue
-        ) {
-            // Read and validate arguments before borrowing mutable capture state.
-            let kind = if n == DbCaptureEmit {
-                self.int64(a[1])?
-            } else {
-                None
-            };
-            let cell = if n == DbCapturePublish {
-                Some(self.db_cell(a[1])?.clone())
-            } else {
-                None
-            };
-            if !matches!(self.db_handle(a[0])?, DbHandle::Capture(_)) {
-                return Err(invalid(n));
-            }
-            let Handle::Db(DbHandle::Capture(c)) = self.handles.get_mut(a[0].bits)? else {
-                unreachable!()
-            };
-            return match n {
-                DbCaptureEmit => Ok(Slot::small(if c.sealed {
-                    1
-                } else if c.faulted || c.started || kind != Some(c.kind) {
-                    c.faulted = true;
-                    c.poisoned = true;
-                    2
-                } else {
-                    c.started = true;
-                    c.faulted = true;
-                    0
-                })),
-                DbCapturePublish => {
-                    let cell = cell.expect("validated cell");
-                    let valid = !c.sealed
-                        && !c.poisoned
-                        && c.started
-                        && c.value.is_none()
-                        && c.kind == cell.kind();
-                    if valid {
-                        c.value = Some(cell);
-                        c.faulted = false;
-                    } else if !c.sealed {
-                        c.faulted = true;
-                    }
-                    Ok(Slot::boolean(valid))
-                }
-                DbCaptureComplete => {
-                    let valid = c.started && !c.faulted && c.value.is_some();
-                    if valid && a[1].bits != 0 {
-                        c.sealed = true;
-                    }
-                    Ok(Slot::boolean(valid))
-                }
-                DbCaptureValue => {
-                    if c.faulted {
-                        return Err(invalid(n));
-                    }
-                    let cell = c.value.clone().ok_or_else(|| invalid(n))?;
-                    Ok(self.db_cell_new(cell)?)
-                }
-                _ => unreachable!(),
-            };
-        }
         let cell = match n {
             DbNull => Some(Cell::Null),
             DbBoolean => Some(Cell::Boolean(a[0].bits != 0)),
@@ -260,42 +165,7 @@ impl Heap {
             };
             return Ok(Slot::small(*schema.get(self.text(a[1])?).unwrap_or(&-1)));
         }
-        if n == DbCellsBytes {
-            let mut size = 0;
-            for value in self.elements(a[0])?.iter() {
-                size += self.db_cell(*value)?.size();
-                if size > 8388608 {
-                    break;
-                }
-            }
-            return Ok(Slot::small(size as i64));
-        }
-        let cell = self.db_cell(a[0])?;
-        let value = match (n, cell) {
-            (DbKind, c) => Slot::small(c.kind()),
-            (DbBooleanValue, Cell::Boolean(v)) => Slot::boolean(*v),
-            (DbIntegerValue, Cell::Integer(v)) => {
-                let s = v.to_string();
-                self.allocate_text(s)?
-            }
-            (DbIntValid, Cell::Integer(v)) => Slot::boolean(v.to_i64().is_some()),
-            (DbIntValid, _) => Slot::boolean(false),
-            (DbIntValue, Cell::Integer(v)) => Slot::small(v.to_i64().ok_or_else(|| invalid(n))?),
-            (DbFloatingValue, Cell::Floating(v)) => Slot {
-                tag: FLOAT,
-                bits: v.to_bits(),
-            },
-            (DbTextValue, Cell::Text(v)) | (DbDecimalValue, Cell::Decimal(v)) => {
-                let text = v.to_string();
-                self.allocate_text(text)?
-            }
-            (DbBytesValue, Cell::Bytes(v)) => {
-                let bytes = v.to_vec();
-                self.native_byte_array(bytes)?
-            }
-            _ => return Err(invalid(n)),
-        };
-        Ok(value)
+        Err(invalid(n))
     }
 }
 

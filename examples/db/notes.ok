@@ -1,10 +1,7 @@
 module examples/db/notes v1.0.0;
 
 import "db/sqlite" take SqliteMemory;
-import "db/value" take DbText, DbInteger, DbNull;
-import "db/row" take Row;
-import "db/transaction" take TransactionOptions;
-import "db/error" take DbFailure, DbFailureKind;
+import "db" take Committed, DbError, DbFailureKind, DbInteger, DbNull, DbText, Row, Transaction;
 import "io/stdout" take Stdout;
 
 // An in-memory SQLite database: create a table, insert with bound
@@ -34,7 +31,7 @@ async main() is int {
     let notes = await db.query("SELECT id, title, body, pinned FROM notes ORDER BY id").all(100);
     for notes -> note {
         let body = note.maybe("body").text() else "(empty)";
-        let mark = if note.flag("pinned") {
+        let mark = if note.boolean("pinned") {
             "*";
         }
         else {
@@ -49,14 +46,15 @@ async main() is int {
     out.writeln("todo exists: ", missing != Maybe<Row>.none);
 
     // A failed step undoes the whole transaction.
-    let change = await db.transaction(TransactionOptions());
-    await change.execution("UPDATE notes SET pinned = 1 WHERE title = ?", DbText("ideas"));
-    try {
+    let work = async (change is Transaction) is int {
+        await change.execution("UPDATE notes SET pinned = 1 WHERE title = ?", DbText("ideas"));
         await change.execution("INSERT INTO notes(title) VALUES (?)", DbText("ideas"));
-        await change.commit();
+        1;
+    };
+    try {
+        await Committed(db, work).outcome();
     }
-    catch DbFailure.detailed(kind, _, code, _) {
-        await change.rollback();
+    catch DbError.failed(kind, _, code, _) {
         out.writeln("rolled back: ", kind == DbFailureKind.constraint, " constraint, code ", code);
     }
     let pinned = await db.query("SELECT count(*) AS n FROM notes WHERE pinned = 1").one();

@@ -3,9 +3,6 @@ module bench/blocking v1.0.0;
 import "../micro/support/harness" take Measurement;
 import "async/atomic" take Atomic;
 import "db/sqlite" take SqliteMemory;
-import "db/value" take DbInteger;
-import "db/query" take Query;
-import "db/transaction" take TransactionOptions;
 async main() is int {
     let measure = Measurement();
     let db = await SqliteMemory().connection();

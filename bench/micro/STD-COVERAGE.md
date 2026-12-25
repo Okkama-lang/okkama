@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-373 of 418 non-runtime module files have an explicitly declared measured action.
+362 of 409 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -62,24 +62,15 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `crypto/x25519` | x25519-public-key, crypto-ed25519-x25519 |
 | `crypto/x509` | http-client-protocols-selected, x509-certificate, verified-chain, crypto-x509-values, crypto-x509-extensions, crypto-x509-chain |
 | `csv` | csv-round-trip, csv-input, csv-stream, csv-stream-row, csv-record-values, csv-record-next, csv-field-render, csv-dialect-work |
-| `db/acquisition` | sqlite-file-pool, sqlite-acquisition |
-| `db/connection` | sqlite-file-pool |
-| `db/error` | — |
-| `db/pool` | sqlite-file-pool, db-pool-state-lease, db-pool-state-retire, db-pooled-connection, db-pooled-transaction, db-pool-prepared, db-physical |
+| `db` | sqlite-memory-aggregate, db-statement-values, db-row-readers, db-row-maybes, db-query-forms, db-pool-direct, db-pooled-transaction |
+| `db/internal/page` | — |
+| `db/internal/postgres` | — |
+| `db/internal/postgres_auth` | — |
+| `db/internal/postgres_wire` | — |
+| `db/internal/sqlite` | — |
+| `db/pool` | db-pool-lease, db-pool-direct |
 | `db/postgres` | — |
-| `db/postgres/auth` | — |
-| `db/postgres/wire` | — |
-| `db/prepared` | sqlite-prepared-blob, sqlite-session-prepare, sqlite-prepared-transaction |
-| `db/query` | sqlite-prepared-blob, db-query-forms |
-| `db/read` | db-column-reader, db-column-reader-typed, db-page-reader, db-maybe-reader, db-maybe-presence, db-presence-reader |
-| `db/row` | sqlite-memory-aggregate, db-column-reader, db-page-reader, db-maybe-presence, db-presence-reader, db-statement-values |
-| `db/sqlite` | sqlite-memory-aggregate, sqlite-prepared-blob, sqlite-file-pool, sqlite-session-execute, sqlite-session-rows, sqlite-session-prepare, sqlite-transaction-control, sqlite-transaction-work, sqlite-blob-session, sqlite-script, sqlite-backup, sqlite-failures, sqlite-prepared-transaction, sqlite-acquisition |
-| `db/sqlite/backup` | sqlite-file-pool, sqlite-backup |
-| `db/sqlite/blob` | sqlite-prepared-blob, sqlite-blob-session |
-| `db/sqlite/script` | sqlite-prepared-blob, sqlite-script |
-| `db/statement` | sqlite-memory-aggregate, db-statement-values |
-| `db/transaction` | sqlite-memory-aggregate |
-| `db/value` | sqlite-memory-aggregate, sqlite-prepared-blob, db-column-reader, db-value-capture-scalars, db-value-capture-text, db-value-capture-protocol, db-value-print, db-value-kinds, db-value-readers, db-value-native |
+| `db/sqlite` | sqlite-memory-aggregate, db-query-forms, sqlite-transaction, sqlite-prepared-blob, sqlite-failures, sqlite-file-pool |
 | `debug/dumper` | dumper-shape, debug-dumper-work |
 | `diff` | diff-edits, diff-render-work |
 | `digest/blake2` | blake2b, digest-blake2b, digest-blake2s |

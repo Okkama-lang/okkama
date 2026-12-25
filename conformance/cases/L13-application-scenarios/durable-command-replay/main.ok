@@ -1,11 +1,8 @@
 module billing v1.0.0;
 
 import "conformance/check" take Checks;
-import "db/sqlite" take SqliteMemory, SqliteDatabase, SqliteOptions, SqliteConnection;
-import "db/transaction" take TransactionOptions;
-import "db/statement" take Statement;
-import "db/value" take DbInteger, DbText, ObservedDbValue;
-import "db/row" take RowsEnded;
+import "db" take DbText;
+import "db/sqlite" take SqliteConnection, SqliteMemory;
 
 enum IdempotencyConflict is Error = (idempotency_conflict);
 
@@ -15,38 +12,24 @@ object Commands {
     Commands(:connection);
 
     async execute(key is string, payload is string) is string {
-        let tx = await connection.transaction(TransactionOptions());
-        let rows = await tx.rows(
-            Statement(
-                text: "SELECT payload, result FROM commands WHERE key = ?",
-                values: [DbText(key)]
-            )
-        );
-        let previous = try {
-            let row = await rows.row();
-            [row.text("payload"), row.text("result")];
+        let tx = await connection.transaction();
+        let previous = await tx.query(
+            "SELECT payload, result FROM commands WHERE key = ?",
+            DbText(key)
+        ).maybe();
+        match previous {
+            case Maybe.some(row) {
+                await tx.rollback();
+                confirm row.text("payload") == payload
+                    else throw IdempotencyConflict.idempotency_conflict;
+                return "replayed " + row.text("result");
+            }
+            case Maybe.none {}
         }
-        catch e is RowsEnded {
-            let none_found is @string = [];
-            none_found;
-        };
-        rows.close();
-        if previous.size() == 2 {
-            let ended = await tx.rollback();
-            confirm previous[0] == payload else throw IdempotencyConflict.idempotency_conflict;
-            return "replayed " + previous[1];
-        }
-        await tx.execution(
-            Statement(text: "INSERT INTO ledger(entry) VALUES(?)", values: [DbText(payload)])
-        );
+        await tx.execution("INSERT INTO ledger(entry) VALUES(?)", DbText(payload));
         let result = "charged " + payload;
-        await tx.execution(
-            Statement(
-                text: "INSERT INTO commands VALUES(?, ?, ?)",
-                values: [DbText(key), DbText(payload), DbText(result)]
-            )
-        );
-        let committed = await tx.commit();
+        await tx.execution("INSERT INTO commands VALUES(?, ?, ?)", DbText(key), DbText(payload), DbText(result));
+        await tx.commit();
         result;
     }
 }
@@ -55,10 +38,8 @@ async main() is int {
     let connection = await SqliteMemory().connection();
     defer await connection.settled();
     defer connection.close();
-    await connection.execution(
-        Statement("CREATE TABLE commands(key TEXT PRIMARY KEY, payload TEXT, result TEXT)")
-    );
-    await connection.execution(Statement("CREATE TABLE ledger(entry TEXT)"));
+    await connection.execution("CREATE TABLE commands(key TEXT PRIMARY KEY, payload TEXT, result TEXT)");
+    await connection.execution("CREATE TABLE ledger(entry TEXT)");
     let commands = Commands(connection: connection);
     let c = Checks();
     c = c.same_text("first execution", await commands.execute("k1", "100"), "charged 100");
@@ -76,9 +57,7 @@ async main() is int {
         "conflict";
     };
     c = c.same_text("changed payload rejected", conflict, "conflict");
-    let rows = await connection.rows(Statement("SELECT COUNT(*) AS n FROM ledger"));
-    let row = await rows.row();
-    rows.close();
+    let row = await connection.query("SELECT COUNT(*) AS n FROM ledger").one();
     c = c.same_int("ledger entries", row.int("n"), 2);
     c.done();
 }

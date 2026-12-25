@@ -181,6 +181,22 @@
       }
     },
     {
+      "id": "STD.DB",
+      "title": "std db public contract (Column, Committed, DbBoolean, DbBytes, DbCell, DbConnecting, DbConnection, DbDecimal, DbError, DbExecuting, DbFailureKind, DbFloating, DbInteger, DbMaybeReader, DbNull, DbOperation, DbRowSource, DbRows, DbText, DbValue, Execution, Isolation, PreparedStatement, Query, Row, RowReading, Statement, Transaction, TransactionOptions)",
+      "family": "Standard library: db",
+      "spec_refs": [
+        "std/db.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.DIFF",
       "title": "std diff public contract (Diff, DiffEdit, DiffEditKind, DiffLimitExceeded, InvalidDiff, UnavailableDiff)",
       "family": "Standard library: diff",
@@ -1045,56 +1061,8 @@
       }
     },
     {
-      "id": "STD.DB.ACQUISITION",
-      "title": "std db/acquisition public contract (DbAcquiring, DbAcquisition, PortableDbAcquiring)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/acquisition.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DB.CONNECTION",
-      "title": "std db/connection public contract (DbConnecting, DbConnection, DbExecuting)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/connection.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DB.ERROR",
-      "title": "std db/error public contract (AffectedRowsUnknown, DbBusy, DbClosed, DbFailure, DbFailureKind, DbOperation, IndeterminateCommit, InvalidDbDiagnostic, TransactionEnded)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/error.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.DB.POOL",
-      "title": "std db/pool public contract (DbChecking, DbPhysical, DbPool, DbPoolState, DbPreparedPool, InvalidPoolOptions, PoolOptions, PoolSnapshot, PooledConnection, PooledTransaction, PooledTransactions)",
+      "title": "std db/pool public contract (DbChecking, DbPool, PoolOptions, PoolSnapshot)",
       "family": "Standard library: db",
       "spec_refs": [
         "std/db/pool.ok"
@@ -1110,7 +1078,7 @@
     },
     {
       "id": "STD.DB.POSTGRES",
-      "title": "std db/postgres public contract (InvalidPostgresOptions, PgCancelRoute, PgDescription, PgOutcome, PgRows, PgSession, PgTransaction, PgTransport, PostgresAcquiring, PostgresConnection, PostgresConnector, PostgresCredentials, PostgresDatabase, PostgresOptions, PostgresTcp, PostgresTls, PostgresTransporting)",
+      "title": "std db/postgres public contract (PostgresConnection, PostgresCredentials, PostgresDatabase, PostgresOptions, PostgresTcp, PostgresTls, PostgresTransport, PostgresTransporting)",
       "family": "Standard library: db",
       "spec_refs": [
         "std/db/postgres.ok"
@@ -1125,72 +1093,8 @@
       }
     },
     {
-      "id": "STD.DB.PREPARED",
-      "title": "std db/prepared public contract (DbPreparedOpening, DbPreparedTransaction, DbPreparing, Prepared, PreparedStatement)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/prepared.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DB.QUERY",
-      "title": "std db/query public contract (InvalidQueryLimit, NoRows, Query, QueryCleanupFailure, QueryLimitExceeded, QueryOpening, QueryRows, TooManyRows)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/query.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DB.READ",
-      "title": "std db/read public contract (DbColumnReader, DbMaybeReader, DbPage, DbPresenceReader, DbReaderSource, RowValueFailure, RowValues)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/read.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DB.ROW",
-      "title": "std db/row public contract (AmbiguousColumn, Column, DbColumns, DbQuery, DbRowData, DbRowSchema, InvalidRow, InvalidRowIndex, MissingColumn, Row, RowReading, RowsEnded)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/row.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
       "id": "STD.DB.SQLITE",
-      "title": "std db/sqlite public contract (InvalidSqliteOptions, SqliteAcquiring, SqliteConnection, SqliteConnector, SqliteDatabase, SqliteFrame, SqliteJournal, SqliteMemory, SqliteOpening, SqliteOptions, SqliteSession, SqliteShape, SqliteTransaction, SqliteTransactionMode, SqliteTransactions)",
+      "title": "std db/sqlite public contract (SqliteBlob, SqliteConnection, SqliteDatabase, SqliteJournal, SqliteMemory, SqliteOptions, SqliteTransaction, SqliteTransactionMode)",
       "family": "Standard library: db",
       "spec_refs": [
         "std/db/sqlite.ok"
@@ -1205,11 +1109,11 @@
       }
     },
     {
-      "id": "STD.DB.STATEMENT",
-      "title": "std db/statement public contract (DbBoundaryLimit, DbLimits, DbValueSnapshot, Execution, InvalidExecution, InvalidStatement, Statement)",
+      "id": "STD.DB.INTERNAL.PAGE",
+      "title": "std db/internal/page public contract (DbPage, DbSchema)",
       "family": "Standard library: db",
       "spec_refs": [
-        "std/db/statement.ok"
+        "std/db/internal/page.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1221,11 +1125,11 @@
       }
     },
     {
-      "id": "STD.DB.TRANSACTION",
-      "title": "std db/transaction public contract (Isolation, Transaction, TransactionOptions)",
+      "id": "STD.DB.INTERNAL.POSTGRES",
+      "title": "std db/internal/postgres public contract (PgCancelling, PgDescription, PgLogin, PgOutcome, PgPlan, PgServer, PgSession)",
       "family": "Standard library: db",
       "spec_refs": [
-        "std/db/transaction.ok"
+        "std/db/internal/postgres.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1237,11 +1141,11 @@
       }
     },
     {
-      "id": "STD.DB.VALUE",
-      "title": "std db/value public contract (DbBoolean, DbBytes, DbDecimal, DbFloating, DbInteger, DbNativeKind, DbNativeValue, DbNull, DbText, DbValue, DbValueCapture, DbValueKind, DbValueLimit, DbValueWriting, InvalidDbValue, ObservedDbValue, WrongDbValue)",
+      "id": "STD.DB.INTERNAL.POSTGRES_AUTH",
+      "title": "std db/internal/postgres_auth public contract (Md5Password, ScramAnswer, ScramExchange, ScramFailure)",
       "family": "Standard library: db",
       "spec_refs": [
-        "std/db/value.ok"
+        "std/db/internal/postgres_auth.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1253,11 +1157,11 @@
       }
     },
     {
-      "id": "STD.DB.POSTGRES.AUTH",
-      "title": "std db/postgres/auth public contract (Md5Password, ScramExchange, ScramFailure)",
+      "id": "STD.DB.INTERNAL.POSTGRES_WIRE",
+      "title": "std db/internal/postgres_wire public contract (PgCString, PgDataRows, PgFields, PgFrame, PgInput, PgInt16, PgInt32, PgJoined, PgMessage, PgOutput, PgUntypedFrame, PgWireFailure)",
       "family": "Standard library: db",
       "spec_refs": [
-        "std/db/postgres/auth.ok"
+        "std/db/internal/postgres_wire.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",
@@ -1269,59 +1173,11 @@
       }
     },
     {
-      "id": "STD.DB.POSTGRES.WIRE",
-      "title": "std db/postgres/wire public contract (PgCString, PgDataRows, PgFields, PgFrame, PgInput, PgInt16, PgInt32, PgJoined, PgMessage, PgOutput, PgUntypedFrame, PgWireFailure)",
+      "id": "STD.DB.INTERNAL.SQLITE",
+      "title": "std db/internal/sqlite public contract (SqliteReply, SqliteSession, SqliteWorkerFailure)",
       "family": "Standard library: db",
       "spec_refs": [
-        "std/db/postgres/wire.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DB.SQLITE.BACKUP",
-      "title": "std db/sqlite/backup public contract (BackupReport, InvalidSqliteBackup, SqliteBackup, SqliteBackupMaking)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/sqlite/backup.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DB.SQLITE.BLOB",
-      "title": "std db/sqlite/blob public contract (InvalidSqliteBlob, OpenedSqliteBlob, SqliteBlob, SqliteBlobOpening)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/sqlite/blob.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.DB.SQLITE.SCRIPT",
-      "title": "std db/sqlite/script public contract (InvalidSqliteScript, SqliteScript, SqliteScripting)",
-      "family": "Standard library: db",
-      "spec_refs": [
-        "std/db/sqlite/script.ok"
+        "std/db/internal/sqlite.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

@@ -14,7 +14,7 @@ import "logging/write" take CollectedLogs;
 import "logging/queue" take SynchronousLogDelivery;
 import "logging/rotation" take IntervalRotating;
 import "time/zone" take FixedZone;
-import "db/error" take DbClosed;
+import "db" take DbError;
 
 // A logger at debug and critical (with a cause); synchronous delivery; an hourly rotation rule checked and suffixed.
 object Bench {
@@ -30,7 +30,7 @@ object Bench {
         let collected = CollectedLogs();
         let logger = Logger(name: "svc", destination: collected, level: levels[i % 3]);
         logger.debug("d" + x, JsonField("k", v));
-        logger.critical("c", DbClosed.closed, JsonField("k", v));
+        logger.critical("c", DbError.closed, JsonField("k", v));
         let delivered = await SynchronousLogDelivery(collected).deliver(record);
         let rule = IntervalRotating(interval: Duration(seconds: 3600.rat()), zone: FixedZone(name: "Z", offset: Duration(seconds: 0.rat())));
         let opened = Instant(origin: Duration(seconds: 1700000000.rat()));

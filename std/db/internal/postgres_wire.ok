@@ -1,13 +1,14 @@
-module db/postgres/wire v1.0.0;
+module db/internal/postgres_wire v1.0.0;
 
-// PostgreSQL frontend/backend protocol 3.0 framing, written in Okkama.
+// PostgreSQL frontend/backend protocol 3.0 framing, under `db/postgres`.
+// Programs use `db/postgres`; this module may change with the driver.
 //
 // Frontend messages are a type byte, a big-endian Int32 length that counts
 // itself, and a body (the startup family omits the type byte). PgInput reads
 // whole backend messages from a borrowed AsyncReading through one buffer and
 // an offset, so each message costs its own size; a message longer than
 // 1 GiB or a closed stream is PgWireFailure. Nothing here interprets message
-// semantics: db/postgres owns the conversation. Integers and strings are read
+// semantics: db/internal/postgres owns the conversation. Integers and strings are read
 // in place (encoding/bytes); DataRow messages can be taken raw, many at once,
 // for a result page.
 

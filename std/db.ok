@@ -1,0 +1,1479 @@
+module db v1.0.0;
+
+// Databases: statements with bound values, rows read by column, transactions.
+// The same words for SQLite (`db/sqlite`) and PostgreSQL (`db/postgres`).
+//
+//     let db = await SqliteDatabase(Path("app.db")).connection();
+//     defer await db.settled();
+//     defer db.close();
+//
+//     await db.execution("INSERT INTO users(name, age) VALUES (?, ?)", DbText("Ada"), DbInteger(36));
+//     let user = await db.query("SELECT name, age FROM users WHERE id = ?", DbInteger(7)).one();
+//     user.text("name");
+//     user.maybe("age").int() else 0;                    // NULL is none
+//
+//     await db.query("SELECT ...").maybe();              // a row or none
+//     await db.query("SELECT ...").all(100);             // at most 100 rows
+//     for await (await db.query("SELECT ...").rows()) -> row {   // one at a time
+//         row.int("id");
+//     }
+//
+// Values are always bound, never pasted into the SQL. The placeholders are the
+// database's own: `?` in SQLite, `$1` in PostgreSQL.
+//
+// # Transactions
+//
+//     let id = await Committed(db, async (change is Transaction) is int {
+//         await change.execution("UPDATE accounts SET balance = balance - 10 WHERE id = 1");
+//         let row = await change.query("INSERT INTO moves(amount) VALUES (10) RETURNING id").one();
+//         row.int("id");
+//     }).outcome();
+//
+// The work is committed when it returns and rolled back when it throws. Where
+// begin and commit lie apart, `db.transaction()` gives the `Transaction` itself.
+//
+// # Failures
+//
+// Everything that goes wrong is a `DbError`. What the database refuses is
+// `failed`, with a kind that is the same for every database and the database's
+// own code:
+//
+//     try { await db.execution("INSERT ...", DbText(name)); }
+//     catch DbError.failed(kind, _, _, _) {
+//         if kind == DbFailureKind.constraint { ... }    // a unique name, say
+//     }
+//
+// Messages come from the database. They may name tables and columns and quote
+// the token a statement failed at; bound values and passwords never appear.
+//
+// # One user at a time
+//
+// A connection runs one operation at a time: while a transaction or rows of it
+// are open, only they may use it, and another call is `DbError.busy` at once.
+// Tasks that work at the same time take a connection each, from a pool
+// (`db/pool`).
+
+import "async/atomic" take Atomic;
+import "db/internal/page" take DbPage, DbSchema;
+import "error" take InvalidArgument;
+import "io/stream" take Closing;
+import "math/decimal" take Decimal;
+
+// What a database refuses, the same for every database.
+//
+// - `connection`: it cannot be reached or has gone away.
+// - `constraint`: a unique key, a foreign key, a check, NOT NULL.
+// - `syntax`: the statement does not compile: bad SQL, an unknown table.
+// - `data`: a value that does not fit.
+// - `permission`: not allowed, by the database or by the driver.
+// - `busy`: another connection holds a lock.
+// - `deadlock`, `serialization`: run the transaction again.
+// - `timeout`, `cancelled`: it was stopped.
+// - `resource`: a limit, the disk, the memory.
+// - `unsupported`: this database cannot do it.
+// - `unexpected`: anything else.
+enum DbFailureKind = (
+    connection,
+    constraint,
+    syntax,
+    data,
+    permission,
+    busy,
+    deadlock,
+    serialization,
+    timeout,
+    cancelled,
+    resource,
+    unsupported,
+    unexpected
+);
+
+// What was being done when a database refused.
+enum DbOperation = (
+    connecting,
+    preparing,
+    executing,
+    fetching,
+    committing,
+    rolling_back,
+    closing,
+    opening_blob,
+    reading_blob,
+    writing_blob,
+    backing_up,
+    script
+);
+
+// Whatever goes wrong with a database.
+//
+// - `failed`: the database refused; `code` is its own (a SQLSTATE, "SQLITE_2067").
+// - `closed`: the connection, rows or statement was closed.
+// - `busy`: this connection is in use by its open transaction, rows or BLOB.
+//   A lock of another connection is `failed` of the kind `busy`.
+// - `ended`: the transaction was used after its commit or rollback.
+// - `indeterminate`: the connection broke while committing, so the transaction
+//   may or may not have been committed.
+// - `no_rows`, `too_many_rows`: a query for one row found none, or several.
+// - `over_limit`: more of `what` than `limit`: rows of `all`, values of a
+//   statement, bytes of its SQL.
+// - `missing_column`, `ambiguous_column`: no column, or several, by that name.
+// - `malformed`: the column holds `found` and not what was asked for; NULL is
+//   `found` too, see `Row.maybe`.
+enum DbError is Error = (
+    failed(kind is DbFailureKind, operation is DbOperation, code is string, message is string),
+    closed,
+    busy,
+    ended,
+    indeterminate,
+    no_rows,
+    too_many_rows,
+    over_limit(limit is int, what is string),
+    missing_column(name is string),
+    ambiguous_column(name is string),
+    malformed(column is string, expected is string, found is string)
+);
+
+// One value of a database, as it is stored. SQLite has no booleans and keeps
+// decimals as text.
+enum DbCell = (
+    null_value,
+    boolean(value is bool),
+    integer(value is int),
+    floating(value is float),
+    decimal(value is Decimal),
+    text(value is string),
+    bytes(value is @byte)
+);
+
+// A value to bind. An object of a program's own binds itself by doing this
+// role:
+//
+//     object Money does DbValue {
+//         has cents is int;
+//         Money(:cents);
+//         cell() is DbCell { DbCell.integer(cents); }
+//     }
+role DbValue {
+    // What is stored.
+    cell() is DbCell;
+}
+
+// NULL.
+object DbNull does DbValue {
+    // NULL.
+    DbNull();
+
+    // DbCell.null_value.
+    cell() is DbCell {
+        DbCell.null_value;
+    }
+}
+
+// A boolean; SQLite stores 0 or 1.
+object DbBoolean does DbValue {
+    has cell is DbCell;
+
+    // value.
+    DbBoolean(value is bool) {
+        cell = DbCell.boolean(value);
+    }
+
+    // value, or NULL for none.
+    DbBoolean(value is Maybe<bool>) {
+        cell = match value {
+            case Maybe.some(given): DbCell.boolean(given);
+            case Maybe.none: DbCell.null_value;
+        };
+    }
+
+    // What is stored.
+    cell() is DbCell {
+        cell;
+    }
+}
+
+// An integer. SQLite takes 64 bits, PostgreSQL what the column holds.
+object DbInteger does DbValue {
+    has cell is DbCell;
+
+    // value.
+    DbInteger(value is int) {
+        cell = DbCell.integer(value);
+    }
+
+    // value, or NULL for none.
+    DbInteger(value is Maybe<int>) {
+        cell = match value {
+            case Maybe.some(given): DbCell.integer(given);
+            case Maybe.none: DbCell.null_value;
+        };
+    }
+
+    // What is stored.
+    cell() is DbCell {
+        cell;
+    }
+}
+
+// A float.
+object DbFloating does DbValue {
+    has cell is DbCell;
+
+    // value.
+    DbFloating(value is float) {
+        cell = DbCell.floating(value);
+    }
+
+    // value, or NULL for none.
+    DbFloating(value is Maybe<float>) {
+        cell = match value {
+            case Maybe.some(given): DbCell.floating(given);
+            case Maybe.none: DbCell.null_value;
+        };
+    }
+
+    // What is stored.
+    cell() is DbCell {
+        cell;
+    }
+}
+
+// An exact decimal. SQLite has none and stores the text, so the column should
+// be TEXT: a NUMERIC one would make a float of it.
+object DbDecimal does DbValue {
+    has cell is DbCell;
+
+    // value.
+    DbDecimal(value is Decimal) {
+        cell = DbCell.decimal(value);
+    }
+
+    // value, or NULL for none.
+    DbDecimal(value is Maybe<Decimal>) {
+        cell = match value {
+            case Maybe.some(given): DbCell.decimal(given);
+            case Maybe.none: DbCell.null_value;
+        };
+    }
+
+    // What is stored.
+    cell() is DbCell {
+        cell;
+    }
+}
+
+// A text.
+object DbText does DbValue {
+    has cell is DbCell;
+
+    // value.
+    DbText(value is string) {
+        cell = DbCell.text(value);
+    }
+
+    // value, or NULL for none.
+    DbText(value is Maybe<string>) {
+        cell = match value {
+            case Maybe.some(given): DbCell.text(given);
+            case Maybe.none: DbCell.null_value;
+        };
+    }
+
+    // What is stored.
+    cell() is DbCell {
+        cell;
+    }
+}
+
+// Bytes: a BLOB, a bytea.
+object DbBytes does DbValue {
+    has cell is DbCell;
+
+    // value.
+    DbBytes(value is @byte) {
+        cell = DbCell.bytes(value);
+    }
+
+    // value, or NULL for none.
+    DbBytes(value is Maybe<@byte>) {
+        cell = match value {
+            case Maybe.some(given): DbCell.bytes(given);
+            case Maybe.none: DbCell.null_value;
+        };
+    }
+
+    // What is stored.
+    cell() is DbCell {
+        cell;
+    }
+}
+
+// A value read from a row, ready to be bound again.
+hidden object DbStored does DbValue {
+    has cell is DbCell;
+
+    DbStored(:cell);
+
+    cell() is DbCell {
+        cell;
+    }
+}
+
+// SQL and the values bound to its placeholders, to run more than once or to
+// pass on: at most 1 MiB of SQL and 1024 values, DbError.over_limit beyond.
+//
+//     let old = Statement("DELETE FROM sessions WHERE expires < ?", DbInteger(now));
+//     (await db.execution(old)).affected() else 0;
+object Statement {
+    has text is string;
+    has cells is @DbCell;
+
+    // text with values; a list is passed as `values...`. InvalidArgument for a
+    // text that is blank or has a NUL.
+    Statement(text is string, values is ...DbValue) {
+        confirm text.length() <= 1048576 else throw DbError.over_limit(1048576, "bytes of SQL");
+        confirm text.trim() != "" else throw InvalidArgument.because("a statement is not blank");
+        confirm !text.contains("\u{0}")
+            else throw InvalidArgument.because("a statement has no NUL");
+        let given = values...;
+        confirm given.size() <= 1024 else throw DbError.over_limit(1024, "values");
+        self.text = text;
+        let cells is @DbCell = given.map() -> value {
+            value.cell();
+        };
+        self.cells = cells;
+    }
+
+    // The SQL and what is bound to it.
+    cap Parts {
+        text is string {
+            text;
+        }
+
+        cells is @DbCell {
+            cells;
+        }
+    }
+}
+
+// What a statement without rows did.
+object Execution {
+    has affected is Maybe<int>;
+
+    // affected rows changed, or none when the database does not say.
+    Execution(:affected);
+
+    // The rows changed; none for a statement that changes no rows, such as
+    // CREATE TABLE.
+    affected() is Maybe<int> {
+        affected;
+    }
+}
+
+// A column of a result: its index, its name and the type it was declared with
+// (empty for an expression in SQLite).
+object Column {
+    has index is int;
+    has name, declaration is string;
+
+    // The column.
+    Column(:index, :name, :declaration);
+
+    // What it is.
+    cap Parts {
+        index is int {
+            index;
+        }
+
+        name is string {
+            name;
+        }
+
+        declaration is string {
+            declaration;
+        }
+    }
+}
+
+// One row, read by the names of its columns.
+//
+//     row.int("id");
+//     row.maybe("note").text() else "";       // NULL is none
+//     if row.has("extra") { ... }
+//
+// A reader takes a value that says the same in another type: `int` a decimal
+// without a fraction, `decimal` an integer or a text, `float` an integer up to
+// 2^53, `boolean` an integer 0 or 1. Everything else is DbError.malformed.
+object Row {
+    has schema is DbSchema;
+    has page is DbPage;
+    has base is int;
+
+    // The row a driver read: number row of page.
+    Row(schema is DbSchema, page is DbPage, row is int) {
+        self.schema = schema;
+        self.page = page;
+        base = row * schema::Columns::size;
+    }
+
+    // A row of values under names, as a database of a program's own would give.
+    Row(names is @string, values is @DbValue) {
+        confirm names.size() == values.size()
+            else throw InvalidArgument.because("a row has a value for every column");
+        let declarations is @string = names.map() -> name {
+            "";
+        };
+        schema = DbSchema(names: names, declarations: declarations);
+        page = DbCells(values).page();
+        base = 0;
+    }
+
+    // Its columns.
+    columns() is @Column {
+        DbColumns(schema: schema).columns();
+    }
+
+    // Whether it has the column.
+    has(name is string) is bool {
+        schema.position(name) != -1;
+    }
+
+    // The value of a column, for a `match` on its cell() or to bind it again.
+    value(name is string) is DbValue {
+        DbStored(cell: DbPageCell(page: page, at: self.at(name)).cell());
+    }
+
+    // The value of the column at index; InvalidArgument outside the row.
+    item(index is int) is DbValue {
+        confirm index >= 0 && index < schema::Columns::size
+            else throw InvalidArgument.because("a row has no column " + index.string());
+        DbStored(cell: DbPageCell(page: page, at: base + index).cell());
+    }
+
+    // An integer.
+    int(name is string) is int {
+        let at = self.at(name);
+        if page.kind(at) == 2 {
+            page.integer(at);
+        }
+        else {
+            DbReading(page: page, at: at, name: name).int();
+        }
+    }
+
+    // A decimal.
+    decimal(name is string) is Decimal {
+        DbReading(page: page, at: self.at(name), name: name).decimal();
+    }
+
+    // A float.
+    float(name is string) is float {
+        let at = self.at(name);
+        if page.kind(at) == 3 {
+            page.float(at);
+        }
+        else {
+            DbReading(page: page, at: at, name: name).float();
+        }
+    }
+
+    // A boolean.
+    boolean(name is string) is bool {
+        DbReading(page: page, at: self.at(name), name: name).boolean();
+    }
+
+    // A text.
+    text(name is string) is string {
+        let at = self.at(name);
+        if page.kind(at) == 5 {
+            page.text(at);
+        }
+        else {
+            DbReading(page: page, at: at, name: name).text();
+        }
+    }
+
+    // Bytes.
+    bytes(name is string) is @byte {
+        DbReading(page: page, at: self.at(name), name: name).bytes();
+    }
+
+    // A column that may be NULL: its readers give none then.
+    maybe(name is string) is DbMaybeReader {
+        DbMaybeReader(page: page, at: self.at(name), name: name);
+    }
+
+    // Where the column lies in the page.
+    hidden at(name is string) is int {
+        let index = schema.position(name);
+        if index < 0 {
+            throw if index == -1 {
+                DbError.missing_column(name);
+            }
+            else {
+                DbError.ambiguous_column(name);
+            };
+        }
+        base + index;
+    }
+}
+
+// Reads a column that may be NULL; made by Row.maybe(name).
+object DbMaybeReader {
+    has page is DbPage;
+    has at is int;
+    has name is string;
+
+    // The cell at of page, in the column name.
+    DbMaybeReader(:page, :at, :name);
+
+    // An integer, or none for NULL.
+    int() is Maybe<int> {
+        if page.kind(at) == 0 {
+            Maybe.none;
+        }
+        else {
+            Maybe.some(DbReading(page: page, at: at, name: name).int());
+        }
+    }
+
+    // A decimal, or none for NULL.
+    decimal() is Maybe<Decimal> {
+        if page.kind(at) == 0 {
+            Maybe.none;
+        }
+        else {
+            Maybe.some(DbReading(page: page, at: at, name: name).decimal());
+        }
+    }
+
+    // A float, or none for NULL.
+    float() is Maybe<float> {
+        if page.kind(at) == 0 {
+            Maybe.none;
+        }
+        else {
+            Maybe.some(DbReading(page: page, at: at, name: name).float());
+        }
+    }
+
+    // A boolean, or none for NULL.
+    boolean() is Maybe<bool> {
+        if page.kind(at) == 0 {
+            Maybe.none;
+        }
+        else {
+            Maybe.some(DbReading(page: page, at: at, name: name).boolean());
+        }
+    }
+
+    // A text, or none for NULL.
+    text() is Maybe<string> {
+        if page.kind(at) == 0 {
+            Maybe.none;
+        }
+        else {
+            Maybe.some(DbReading(page: page, at: at, name: name).text());
+        }
+    }
+
+    // Bytes, or none for NULL.
+    bytes() is Maybe<@byte> {
+        if page.kind(at) == 0 {
+            Maybe.none;
+        }
+        else {
+            Maybe.some(DbReading(page: page, at: at, name: name).bytes());
+        }
+    }
+}
+
+// Rows as a driver reads them, a batch at a time.
+role RowReading {
+    // The next rows, at least one; none at all at the end.
+    async batch() is @Row;
+    // The columns.
+    columns() is @Column;
+    // Stops reading; the connection is free again.
+    close() is void;
+}
+
+// The rows of a query, one at a time:
+//
+//     let rows = await db.query("SELECT id FROM big").rows();
+//     defer rows.close();                          // when the walk may stop early
+//     for await rows -> row { row.int("id"); }
+//
+// The connection is busy until the last row or close().
+object DbRows does Closing {
+    has reading is RowReading;
+    has batch is Atomic<@Row>;
+    // The next row of the batch; -1 after the last row of all.
+    has position is Atomic<int>;
+    has stopped, fetching is Atomic<bool>;
+
+    // The rows reading gives; closed with it.
+    DbRows(reading is RowReading) {
+        self.reading = reading;
+        let empty is @Row = [];
+        batch = Atomic(empty);
+        position = Atomic(0);
+        stopped = Atomic(false);
+        fetching = Atomic(false);
+    }
+
+    // The next row, or none after the last one; DbError.closed after close(),
+    // DbError.busy while another task waits for one.
+    async next() is Maybe<Row> {
+        let index = position.value();
+        if index < 0 {
+            return Maybe.none;
+        }
+        let rows = batch.value();
+        if index < rows.size() {
+            position.replace(index + 1);
+            return Maybe.some(rows[index]);
+        }
+        let more = await self.more();
+        if more.size() == 0 {
+            position.replace(-1);
+            self.close();
+            return Maybe.none;
+        }
+        batch.replace(more);
+        position.replace(1);
+        Maybe.some(more[0]);
+    }
+
+    // The columns.
+    columns() is @Column {
+        reading.columns();
+    }
+
+    // Whether it was closed; the end of the rows closes it.
+    closed() is bool {
+        stopped.value();
+    }
+
+    // Stops reading; the connection is free again.
+    close() is void {
+        if stopped.compare_and_replace(false, true) {
+            let empty is @Row = [];
+            batch.replace(empty);
+            reading.close();
+        }
+    }
+
+    destroy {
+        self.close();
+    }
+
+    // The next batch. The rows are closed when it fails or is cancelled; a
+    // second task that asks meanwhile is refused and leaves them alone.
+    hidden async more() is @Row {
+        confirm !stopped.value() else throw DbError.closed;
+        confirm fetching.compare_and_replace(false, true) else throw DbError.busy;
+        defer self.fetched();
+        let more = await reading.batch();
+        confirm !stopped.value() else throw DbError.closed;
+        fetching.replace(false);
+        more;
+    }
+
+    // After a batch: one that did not come closes the rows.
+    hidden fetched() is void {
+        if fetching.value() {
+            self.close();
+        }
+    }
+}
+
+// A statement to be asked for its rows; each call runs it anew. Made by
+// db.query(sql, values...).
+object Query {
+    has origin is DbRowSource;
+    has statement is Statement;
+
+    // statement on origin.
+    Query(:origin, :statement);
+
+    // Exactly one row; DbError.no_rows for none, DbError.too_many_rows for more.
+    async one() is Row {
+        let found = await self.maybe();
+        found else throw DbError.no_rows;
+    }
+
+    // One row or none; DbError.too_many_rows for more.
+    async maybe() is Maybe<Row> {
+        let rows = await origin.reading(statement);
+        defer rows.close();
+        let first = await rows.batch();
+        if first.size() == 0 {
+            return Maybe.none;
+        }
+        let rest = if first.size() == 1 {
+            await rows.batch();
+        }
+        else {
+            first;
+        };
+        confirm rest.size() == 0 else throw DbError.too_many_rows;
+        Maybe.some(first[0]);
+    }
+
+    // Every row, at most limit; DbError.over_limit when there are more.
+    async all(limit is int) is @Row {
+        confirm limit >= 0 else throw InvalidArgument.because("a limit is not negative");
+        let rows = await origin.reading(statement);
+        defer rows.close();
+        let empty is @Row = [];
+        let found = Atomic(empty);
+        loop {
+            let more = await rows.batch();
+            last if more.size() == 0;
+            let all = found.value() + more;
+            confirm all.size() <= limit else throw DbError.over_limit(limit, "rows");
+            found.replace(all);
+        }
+        found.value();
+    }
+
+    // The rows one at a time, for `for await`.
+    async rows() is DbRows {
+        DbRows(await origin.reading(statement));
+    }
+}
+
+// What a Query asks for its rows: a connection, a transaction, a pool or a
+// prepared statement.
+role DbRowSource {
+    // Runs statement for its rows.
+    async reading(statement is Statement) is RowReading;
+}
+
+// Whatever runs statements: a connection, a transaction, a pool.
+role DbExecuting {
+    // Runs a statement that gives no rows.
+    async execution(sql is string, values is ...DbValue) is Execution;
+    // The same with a Statement.
+    async execution(statement is Statement) is Execution;
+    // A query, to be asked for one(), maybe(), all(limit) or rows().
+    query(sql is string, values is ...DbValue) is Query;
+    // The same with a Statement.
+    query(statement is Statement) is Query;
+    // Runs a statement for its rows; what a Query asks a driver for.
+    async reading(statement is Statement) is RowReading;
+}
+
+// A connection to a database. One user at a time: see the module.
+role DbConnection {
+    // Runs a statement that gives no rows.
+    async execution(sql is string, values is ...DbValue) is Execution;
+    // The same with a Statement.
+    async execution(statement is Statement) is Execution;
+    // A query, to be asked for one(), maybe(), all(limit) or rows().
+    query(sql is string, values is ...DbValue) is Query;
+    // The same with a Statement.
+    query(statement is Statement) is Query;
+    // Runs a statement for its rows; what a Query asks a driver for.
+    async reading(statement is Statement) is RowReading;
+    // Prepares sql, to run many times with new values.
+    async prepared(sql is string) is PreparedStatement;
+    // Begins a transaction with the database's own defaults. Committed runs a
+    // block of work in one and ends it.
+    async transaction() is Transaction;
+    // Begins a transaction with options.
+    async transaction(options is TransactionOptions) is Transaction;
+    // Whether it was closed.
+    closed() is bool;
+    // Closes it: an open transaction is rolled back.
+    close() is void;
+    // Waits until everything on it has finished.
+    async settled() is bool;
+}
+
+// A database, or anything else that opens connections; a pool takes one.
+role DbConnecting {
+    // A new connection.
+    async opened() is DbConnection;
+}
+
+// A statement prepared once and run with new values each time.
+//
+//     let add = await db.prepared("INSERT INTO notes(title) VALUES (?)");
+//     defer add.close();
+//     await add.execution(DbText("groceries"));
+role PreparedStatement {
+    // Runs it with values, when it gives no rows.
+    async execution(values is ...DbValue) is Execution;
+    // A query of it with values.
+    query(values is ...DbValue) is Query;
+    // Runs it for its rows with the values of statement, whose text is its own;
+    // what a Query asks for.
+    async reading(statement is Statement) is RowReading;
+    // Whether it was closed.
+    closed() is bool;
+    // Releases it.
+    close() is void;
+}
+
+// An open transaction. One that is dropped without a commit is rolled back.
+role Transaction {
+    // Runs a statement that gives no rows.
+    async execution(sql is string, values is ...DbValue) is Execution;
+    // The same with a Statement.
+    async execution(statement is Statement) is Execution;
+    // A query, to be asked for one(), maybe(), all(limit) or rows().
+    query(sql is string, values is ...DbValue) is Query;
+    // The same with a Statement.
+    query(statement is Statement) is Query;
+    // Runs a statement for its rows; what a Query asks a driver for.
+    async reading(statement is Statement) is RowReading;
+    // Prepares sql; the statement ends with the transaction.
+    async prepared(sql is string) is PreparedStatement;
+    // Commits; DbError.indeterminate when the connection broke meanwhile.
+    async commit() is void;
+    // Rolls back.
+    async rollback() is void;
+    // Whether it is still open.
+    active() is bool;
+}
+
+// How far a transaction is kept apart from others; default_level is the
+// database's own.
+enum Isolation = (default_level, read_uncommitted, read_committed, repeatable_read, serializable);
+
+// How a transaction runs. A database refuses what it cannot do (`failed`,
+// unsupported): SQLite knows only serializable ones.
+object TransactionOptions {
+    has isolation is Isolation;
+    has read_only, deferrable is bool;
+
+    // The database's own isolation, read-write, unless told otherwise.
+    TransactionOptions(
+        isolation is Isolation = Isolation.default_level,
+        read_only is bool = false,
+        deferrable is bool = false
+    ) {
+        self.isolation = isolation;
+        self.read_only = read_only;
+        self.deferrable = deferrable;
+    }
+
+    // What was asked for.
+    cap Mode {
+        isolation is Isolation {
+            isolation;
+        }
+
+        read_only is bool {
+            read_only;
+        }
+
+        deferrable is bool {
+            deferrable;
+        }
+    }
+}
+
+// Work done in one transaction: committed when it returns, rolled back when it
+// throws or is cancelled.
+//
+//     let id = await Committed(db, async (change is Transaction) is int {
+//         let row = await change.query("INSERT INTO t(x) VALUES (1) RETURNING id").one();
+//         row.int("id");
+//     }).outcome();
+//
+// The work itself neither commits nor rolls back: to undo everything, throw.
+object Committed<T> {
+    has origin is DbConnection;
+    has work is async (Transaction) is T;
+    has options is TransactionOptions;
+
+    // work in a transaction of origin.
+    Committed(
+        origin is DbConnection,
+        work is async (Transaction) is T,
+        options is TransactionOptions = TransactionOptions()
+    ) {
+        self.origin = origin;
+        self.work = work;
+        self.options = options;
+    }
+
+    // Does the work and gives what it returned.
+    async outcome() is T {
+        let change = await origin.transaction(options);
+        let result = try {
+            await work(change);
+        }
+        catch e is Cancelled {
+            // The transaction is dropped here, and that rolls it back.
+            throw;
+        }
+        catch e is Error {
+            // What went wrong in the work is the answer; a connection that is
+            // gone has rolled back by itself.
+            try {
+                if change.active() {
+                    await change.rollback();
+                }
+            }
+            catch undone is DbError {}
+            throw;
+        };
+        await change.commit();
+        result;
+    }
+}
+
+hidden object DbColumns {
+    has schema is DbSchema;
+
+    DbColumns(:schema);
+
+    columns() is @Column {
+        let names = schema::Columns::names;
+        let declarations = schema::Columns::declarations;
+        let columns is @Column = (0..names.size()).map() -> index {
+            Column(index: index, name: names[index], declaration: declarations[index]);
+        };
+        columns;
+    }
+}
+
+// The value of one cell of a page.
+hidden object DbPageCell {
+    has page is DbPage;
+    has at is int;
+
+    DbPageCell(:page, :at);
+
+    cell() is DbCell {
+        match page.kind(at) {
+            case 0: DbCell.null_value;
+            case 1: DbCell.boolean(page.integer(at) != 0);
+            case 2: DbCell.integer(page.integer(at));
+            case 3: DbCell.floating(page.float(at));
+            case 4: DbCell.decimal(Decimal(page.text(at)));
+            case 5: DbCell.text(page.text(at));
+            else {
+                DbCell.bytes(page.bytes(at));
+            }
+        };
+    }
+}
+
+// A page of one row of values, which each lie at their own index.
+hidden object DbCells {
+    has cells is @DbCell;
+
+    DbCells(values is @DbValue) {
+        let cells is @DbCell = values.map() -> value {
+            value.cell();
+        };
+        self.cells = cells;
+    }
+
+    page() is DbPage {
+        let kinds is @int = cells.map() -> cell {
+            match cell {
+                case DbCell.null_value: 0;
+                case DbCell.boolean(_): 1;
+                case DbCell.integer(_): 2;
+                case DbCell.floating(_): 3;
+                case DbCell.decimal(_): 4;
+                case DbCell.text(_): 5;
+                case DbCell.bytes(_): 6;
+            };
+        };
+        let values is @int = (0..cells.size()).map() -> index {
+            match cells[index] {
+                case DbCell.boolean(value) {
+                    if value {
+                        1;
+                    }
+                    else {
+                        0;
+                    }
+                }
+                case DbCell.integer(value) {
+                    value;
+                }
+                else {
+                    index;
+                }
+            }
+        };
+        let floats is @float = cells.map() -> cell {
+            match cell {
+                case DbCell.floating(value): value;
+                else {
+                    0.0;
+                }
+            };
+        };
+        let texts is @string = cells.map() -> cell {
+            match cell {
+                case DbCell.text(value): value;
+                case DbCell.decimal(value): value.string();
+                else {
+                    "";
+                }
+            };
+        };
+        let blobs is @@byte = cells.map() -> cell {
+            match cell {
+                case DbCell.bytes(value): value;
+                else {
+                    @byte();
+                }
+            };
+        };
+        DbPage(kinds: kinds, values: values, floats: floats, texts: texts, blobs: blobs);
+    }
+}
+
+// Reads one cell as the type asked for, or says what it holds instead.
+hidden object DbReading {
+    has page is DbPage;
+    has at is int;
+    has name is string;
+
+    DbReading(:page, :at, :name);
+
+    int() is int {
+        match page.kind(at) {
+            case 2 {
+                page.integer(at);
+            }
+            case 4 {
+                let value = Decimal(page.text(at));
+                confirm value.rat().denominator() == 1 else throw self.malformed("int");
+                value.rat().numerator();
+            }
+            else {
+                throw self.malformed("int");
+            }
+        }
+    }
+
+    decimal() is Decimal {
+        match page.kind(at) {
+            case 2 {
+                Decimal(page.integer(at));
+            }
+            case 4 {
+                Decimal(page.text(at));
+            }
+            case 5 {
+                try {
+                    Decimal(page.text(at));
+                }
+                catch e is Error {
+                    throw self.malformed("decimal");
+                }
+            }
+            else {
+                throw self.malformed("decimal");
+            }
+        }
+    }
+
+    float() is float {
+        match page.kind(at) {
+            case 2 {
+                let value = page.integer(at);
+                confirm value.abs() <= 9007199254740992 else throw self.malformed("float");
+                value.float();
+            }
+            case 3 {
+                page.float(at);
+            }
+            else {
+                throw self.malformed("float");
+            }
+        }
+    }
+
+    boolean() is bool {
+        let kind = page.kind(at);
+        let value = if kind == 1 || kind == 2 {
+            page.integer(at);
+        }
+        else {
+            -1;
+        };
+        confirm value == 0 || value == 1 else throw self.malformed("boolean");
+        value == 1;
+    }
+
+    text() is string {
+        confirm page.kind(at) == 5 else throw self.malformed("text");
+        page.text(at);
+    }
+
+    bytes() is @byte {
+        confirm page.kind(at) == 6 else throw self.malformed("bytes");
+        page.bytes(at);
+    }
+
+    hidden malformed(expected is string) is DbError {
+        let names = ["NULL", "boolean", "integer", "float", "decimal", "text", "bytes"];
+        DbError.malformed(name, expected, names[page.kind(at)]);
+    }
+}
+
+test "a value binds as its own kind, and none binds NULL" {
+    let values is @DbValue = [
+        DbNull(),
+        DbBoolean(true),
+        DbInteger(7),
+        DbFloating(1.5),
+        DbDecimal(Decimal("2.50")),
+        DbText("héllo"),
+        DbBytes([1.byte()])
+    ];
+    let cells is @DbCell = values.map() -> value {
+        value.cell();
+    };
+    test.is(cells, [
+        DbCell.null_value,
+        DbCell.boolean(true),
+        DbCell.integer(7),
+        DbCell.floating(1.5),
+        DbCell.decimal(Decimal("2.5")),
+        DbCell.text("héllo"),
+        DbCell.bytes([1.byte()])
+    ]);
+    test.is(DbBoolean(Maybe<bool>.none).cell(), DbCell.null_value);
+    test.is(DbInteger(Maybe<int>.none).cell(), DbCell.null_value);
+    test.is(DbFloating(Maybe<float>.none).cell(), DbCell.null_value);
+    test.is(DbDecimal(Maybe<Decimal>.none).cell(), DbCell.null_value);
+    test.is(DbText(Maybe<string>.none).cell(), DbCell.null_value);
+    test.is(DbBytes(Maybe<@byte>.none).cell(), DbCell.null_value);
+    test.is(DbText(Maybe.some("")).cell(), DbCell.text(""));
+    test.is(DbFloating(Maybe.some(0.5)).cell(), DbCell.floating(0.5));
+}
+
+test "a statement keeps its values apart from its SQL and has limits" {
+    let list is @DbValue = [DbInteger(1), DbText("a")];
+    let statement is Statement = Statement("SELECT ?, ?", list...);
+    test.is(statement::Parts::text, "SELECT ?, ?");
+    test.is(statement::Parts::cells, [DbCell.integer(1), DbCell.text("a")]);
+    test.throws(InvalidArgument) {
+        Statement(" \n");
+    };
+    test.throws(InvalidArgument) {
+        Statement("SELECT 1\u{0}");
+    };
+    let many is @DbValue = (0..1025).map() -> index {
+        DbInteger(index);
+    };
+    test.throws(DbError) {
+        Statement("SELECT 1", many...);
+    };
+    test.is(Execution(affected: Maybe.some(3)).affected() else 0, 3);
+}
+
+test "a row reads its columns by name, and says what it holds instead" {
+    let row = Row(
+        names: ["id", "name", "nick", "data", "on", "price", "ratio", "flag", "whole"],
+        values: [
+            DbInteger(7),
+            DbText("Ada"),
+            DbNull(),
+            DbBytes([1.byte()]),
+            DbBoolean(true),
+            DbDecimal(Decimal("9.50")),
+            DbFloating(0.25),
+            DbInteger(1),
+            DbDecimal(Decimal("40"))
+        ]
+    );
+    test.is(row.int("id"), 7);
+    test.is(row.text("name"), "Ada");
+    test.is(row.bytes("data"), [1.byte()]);
+    test.is(row.boolean("on"), true);
+    test.is(row.boolean("flag"), true);
+    test.is(row.decimal("price"), Decimal("9.5"));
+    test.is(row.decimal("id"), Decimal(7));
+    test.is(row.float("ratio"), 0.25);
+    test.is(row.float("id"), 7.0);
+    test.is(row.int("whole"), 40);
+    test.is(row.maybe("nick").text(), Maybe<string>.none);
+    test.is(row.maybe("name").text(), Maybe.some("Ada"));
+    test.is(row.maybe("id").int(), Maybe.some(7));
+    test.is(row.maybe("nick").boolean(), Maybe<bool>.none);
+    test.is(row.maybe("ratio").float(), Maybe.some(0.25));
+    test.is(row.maybe("price").decimal(), Maybe.some(Decimal("9.5")));
+    test.is(row.maybe("nick").bytes(), Maybe<@byte>.none);
+    test.ok(row.has("nick") && !row.has("nickname"));
+    test.is(row.value("name").cell(), DbCell.text("Ada"));
+    test.is(row.item(2).cell(), DbCell.null_value);
+    test.is(row.columns()[1]::Parts::name, "name");
+    test.throws(InvalidArgument) {
+        row.item(9);
+    };
+    let found is @string = ["nickname", "nick", "name", "price"].map() -> name {
+        try {
+            row.int(name).string();
+        }
+        catch DbError.missing_column(column) {
+            "no " + column;
+        }
+        catch DbError.malformed(column, expected, held) {
+            column + ": " + expected + " from " + held;
+        };
+    };
+    test.is(
+        found,
+        ["no nickname", "nick: int from NULL", "name: int from text", "price: int from decimal"]
+    );
+    test.throws(DbError) {
+        row.boolean("id");
+    };
+    test.throws(DbError) {
+        row.decimal("name");
+    };
+}
+
+test "two columns of one name are ambiguous by name and told apart by index" {
+    let twice = Row(names: ["id", "id"], values: [DbInteger(1), DbInteger(2)]);
+    test.is(twice.item(1).cell(), DbCell.integer(2));
+    test.ok(twice.has("id"));
+    test.throws(DbError) {
+        twice.int("id");
+    };
+    test.throws(InvalidArgument) {
+        Row(names: ["id"], values: [DbInteger(1), DbInteger(2)]);
+    };
+}
+
+// Gives the numbers 1 to count, two rows at a time, to every query.
+hidden object DbTestBase does DbConnection, DbExecuting, DbRowSource, DbConnecting {
+    has count is int;
+    has log is Atomic<@string>;
+
+    DbTestBase(count is int) {
+        self.count = count;
+        log = Atomic(@string());
+    }
+
+    log() is @string {
+        log.value();
+    }
+
+    note(what is string) is void {
+        log.replace(log.value() + [what]);
+    }
+
+    async opened() is DbConnection {
+        self;
+    }
+
+    async execution(sql is string, values is ...DbValue) is Execution {
+        let bound = values...;
+        await self.execution(Statement(sql, bound...));
+    }
+
+    async execution(statement is Statement) is Execution {
+        self.note(statement::Parts::text);
+        confirm statement::Parts::text != "bad"
+            else throw DbError.failed(
+                DbFailureKind.syntax,
+                DbOperation.executing,
+                "TEST",
+                "bad statement"
+            );
+        Execution(affected: Maybe<int>.none);
+    }
+
+    query(sql is string, values is ...DbValue) is Query {
+        let bound = values...;
+        self.query(Statement(sql, bound...));
+    }
+
+    query(statement is Statement) is Query {
+        Query(origin: self, statement: statement);
+    }
+
+    async reading(statement is Statement) is RowReading {
+        self.note(statement::Parts::text);
+        DbTestRows(base: self, count: count);
+    }
+
+    async prepared(sql is string) is PreparedStatement {
+        throw DbError.closed;
+    }
+
+    async transaction() is Transaction {
+        await self.transaction(TransactionOptions());
+    }
+
+    async transaction(options is TransactionOptions) is Transaction {
+        self.note("begin");
+        DbTestChange(self);
+    }
+
+    closed() is bool {
+        false;
+    }
+
+    close() is void {}
+
+    async settled() is bool {
+        true;
+    }
+}
+
+hidden object DbTestRows does RowReading {
+    has base is DbTestBase;
+    has count is int;
+    has given is Atomic<int>;
+
+    DbTestRows(base is DbTestBase, count is int) {
+        self.base = base;
+        self.count = count;
+        given = Atomic(0);
+    }
+
+    async batch() is @Row {
+        let from = given.value();
+        let to = if from + 2 < count {
+            from + 2;
+        }
+        else {
+            count;
+        };
+        given.replace(to);
+        let rows is @Row = (from..to).map() -> index {
+            Row(names: ["n"], values: [DbInteger(index + 1)]);
+        };
+        rows;
+    }
+
+    columns() is @Column {
+        [Column(index: 0, name: "n", declaration: "")];
+    }
+
+    close() is void {
+        base.note("closed");
+    }
+}
+
+hidden object DbTestChange does Transaction, DbExecuting, DbRowSource {
+    has base is DbTestBase;
+    has open is Atomic<bool>;
+
+    DbTestChange(base is DbTestBase) {
+        self.base = base;
+        open = Atomic(true);
+    }
+
+    async execution(sql is string, values is ...DbValue) is Execution {
+        let bound = values...;
+        await base.execution(Statement(sql, bound...));
+    }
+
+    async execution(statement is Statement) is Execution {
+        await base.execution(statement);
+    }
+
+    query(sql is string, values is ...DbValue) is Query {
+        let bound = values...;
+        self.query(Statement(sql, bound...));
+    }
+
+    query(statement is Statement) is Query {
+        Query(origin: self, statement: statement);
+    }
+
+    async reading(statement is Statement) is RowReading {
+        await base.reading(statement);
+    }
+
+    async prepared(sql is string) is PreparedStatement {
+        await base.prepared(sql);
+    }
+
+    async commit() is void {
+        open.replace(false);
+        base.note("commit");
+    }
+
+    async rollback() is void {
+        open.replace(false);
+        base.note("rollback");
+    }
+
+    active() is bool {
+        open.value();
+    }
+}
+
+async test "a query gives one row, a row or none, or every row up to a limit" {
+    let single = await DbTestBase(1).query("q").one();
+    test.is(single.int("n"), 1);
+    let nothing = await DbTestBase(0).query("q").maybe();
+    test.ok(nothing == Maybe<Row>.none);
+    test.throws(DbError) {
+        await DbTestBase(0).query("q").one();
+    };
+    test.throws(DbError) {
+        await DbTestBase(3).query("q").maybe();
+    };
+    let all = await DbTestBase(5).query("q").all(5);
+    test.is(all.size(), 5);
+    test.is(all[4].int("n"), 5);
+    let base = DbTestBase(6);
+    test.throws(DbError) {
+        await base.query("q").all(5);
+    };
+    test.is(base.log(), ["q", "closed"]);
+    test.throws(InvalidArgument) {
+        await base.query("q").all(-1);
+    };
+}
+
+async test "rows come one at a time and close at the last" {
+    let base = DbTestBase(5);
+    let rows is DbRows = await base.query("q").rows();
+    test.is(base.log(), ["q"]);
+    let sum = Atomic(0);
+    for await rows -> row {
+        sum.replace(sum.value() + row.int("n"));
+    }
+    test.is(sum.value(), 15);
+    test.is(base.log(), ["q", "closed"]);
+    test.ok(rows.closed());
+    let after = await rows.next();
+    test.ok(after == Maybe<Row>.none);
+    let early = await base.query("q").rows();
+    let columns = early.columns();
+    test.is(columns[0]::Parts::name, "n");
+    await early.next();
+    early.close();
+    test.throws(DbError) {
+        await early.next();
+    };
+}
+
+async test "work in a transaction is committed when it returns and rolled back when it throws" {
+    let base = DbTestBase(1);
+    let answer = await Committed(base, async (change is Transaction) is int {
+        await change.execution("add");
+        let row = await change.query("q").one();
+        row.int("n");
+    }).outcome();
+    test.is(answer, 1);
+    test.is(base.log(), ["begin", "add", "q", "closed", "commit"]);
+    let failing = DbTestBase(1);
+    test.throws(DbError) {
+        await Committed(failing, async (change is Transaction) is int {
+            await change.execution("bad");
+            1;
+        }).outcome();
+    };
+    test.is(failing.log(), ["begin", "bad", "rollback"]);
+}

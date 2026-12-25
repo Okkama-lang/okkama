@@ -6,17 +6,11 @@
   "level": "L11",
   "contracts": [
     {
-      "contract": "STD.DB.VALUE",
+      "contract": "STD.DB",
       "aspects": [
         "normal",
         "boundary",
         "invalid"
-      ]
-    },
-    {
-      "contract": "STD.DB.STATEMENT",
-      "aspects": [
-        "normal"
       ]
     }
   ],
@@ -35,19 +29,18 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - direct int\nok 2 - some int\nok 3 - none int\nok 4 - direct int\nok 5 - some int\nok 6 - none int\nok 7 - direct Decimal\nok 8 - some Decimal\nok 9 - none Decimal\nok 10 - direct float\nok 11 - some float\nok 12 - none float\nok 13 - direct bool\nok 14 - some bool\nok 15 - none bool\nok 16 - direct string\nok 17 - some string\nok 18 - none string\nok 19 - direct @byte\nok 20 - some @byte\nok 21 - none @byte\nok 22 - explicit NULL\nok 23 - signed minimum\nok 24 - signed maximum\nok 25 - bound integer\nok 26 - SQL syntax stays data\nok 27 - bound NULL\nok 28 - SQLite bool is integer\nok 29 - binary exact\nok 30 - prepared int\nok 31 - prepared empty text\nok 32 - prepared NULL\nok 33 - parameter count limit preserved\nok 34 - UTF8 byte limit preserved\nchecks: 34, failed: 0\n"
+      "text": "ok 1 - direct int\nok 2 - some int\nok 3 - none int\nok 4 - direct large int\nok 5 - some large int\nok 6 - none large int\nok 7 - direct Decimal\nok 8 - some Decimal\nok 9 - none Decimal\nok 10 - direct float\nok 11 - some float\nok 12 - none float\nok 13 - direct bool\nok 14 - some bool\nok 15 - none bool\nok 16 - direct string\nok 17 - some string\nok 18 - none string\nok 19 - direct @byte\nok 20 - some @byte\nok 21 - none @byte\nok 22 - explicit NULL\nok 23 - bound integer\nok 24 - SQL syntax stays data\nok 25 - bound NULL\nok 26 - SQLite bool is integer\nok 27 - binary exact\nok 28 - prepared int\nok 29 - prepared empty text\nok 30 - prepared NULL\nok 31 - signed minimum\nok 32 - signed maximum\nok 33 - an integer beyond 64 bits is refused\nok 34 - a statement takes 1024 values\nok 35 - one value more is over the limit\nchecks: 35, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/db/value.ok",
-    "okkama-docs:docs/std/db-values.md"
+    "std/db.ok"
   ],
   "budget": {
     "timeout_s": 60
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "DbInteger, DbText, DbBoolean, DbFloating, DbDecimal and DbBytes (#188, in place of Param) preserve the exact scalar category; their Maybe.none binds SQL NULL. SQL-looking strings stay data, and the same DbValue protocol is accepted by Statement and prepared statements."
+    "expected_basis": "std/db.ok: the Db values keep the exact scalar kind; their Maybe.none binds SQL NULL. SQL-looking strings stay data; the same values bind in a statement and in a prepared one. SQLite integers have 64 bits; a statement takes 1024 values."
   },
   "status": "mandatory",
   "harness": true

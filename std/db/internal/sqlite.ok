@@ -1,0 +1,918 @@
+module db/internal/sqlite v1.0.0;
+
+// One SQLite connection and its worker thread, under `db/sqlite`. Programs use
+// `db/sqlite`; this module may change with the driver.
+//
+// A session runs one request at a time and has one user at a time: a token
+// names the open transaction, 0 stands for none. A request that is cancelled
+// waits for the worker before it ends, so the next one finds it idle.
+
+import "async/atomic" take Atomic;
+import "async/event" take Event;
+import "async/lock" take Lock, LockGuard;
+import "async/timeout" take Before, TimedOut;
+import "compare" take Order;
+import "db" take Column, DbCell, DbError, DbFailureKind, DbOperation, Execution, Isolation, Row,
+    RowReading, Statement, TransactionOptions;
+import "db/internal/page" take DbPage, DbSchema;
+import "encoding/utf" take Utf8Encoded;
+import "io/stream" take Closing;
+import "runtime/database" as sqlite;
+import "runtime/db" as native_db;
+import "strings/parse" take Number;
+import "time/clock" take Timing;
+import "time/duration" take Duration;
+
+// The worker's side of a connection.
+object SqliteSession does Closing {
+    has state is sqlite.SqliteState;
+    has read_only is bool;
+    has lock is Lock;
+    // What is open now, 0 for nothing: the cursor, the statement it runs, the
+    // transaction, the BLOB.
+    has reader, reader_prepared, transaction, blob is Atomic<int>;
+    has serial is Atomic<int>;
+    has transaction_prepared is Atomic<@int>;
+    // The request for the next page and the cursor it is for.
+    has fetches is Atomic<@Future<sqlite.SqliteReplyState>>;
+    has fetch_id is Atomic<int>;
+    // The columns of the last result, kept while the same query repeats.
+    has schema is Atomic<@DbSchema>;
+
+    // The session of a connection that is open.
+    SqliteSession(state is sqlite.SqliteState, read_only is bool) {
+        self.state = state;
+        self.read_only = read_only;
+        lock = Lock();
+        reader = Atomic(0);
+        reader_prepared = Atomic(0);
+        transaction = Atomic(0);
+        blob = Atomic(0);
+        serial = Atomic(0);
+        let unprepared is @int = [];
+        transaction_prepared = Atomic(unprepared);
+        let unfetched is @Future<sqlite.SqliteReplyState> = [];
+        fetches = Atomic(unfetched);
+        fetch_id = Atomic(0);
+        let unknown is @DbSchema = [];
+        schema = Atomic(unknown);
+    }
+
+    // Whether it was closed.
+    closed() is bool {
+        sqlite.sqlite_closed(state);
+    }
+
+    // Closes it: what is open ends, a transaction rolls back.
+    close() is void {
+        sqlite.sqlite_close(state);
+    }
+
+    // Waits until the worker is idle.
+    async settled() is bool {
+        try {
+            await sqlite.sqlite_settled(state);
+        }
+        catch e is NativeFailure {
+            throw SqliteWorkerFailure(origin: e, operation: DbOperation.closing).error();
+        }
+    }
+
+    // Runs statement for token.
+    async execution(statement is Statement, token is int) is Execution {
+        let guard = await self.turn(token);
+        defer guard.close();
+        let reply = await self.reply(
+            sqlite.sqlite_execution_cells(
+                state,
+                statement::Parts::text,
+                SqliteBound(cells: statement::Parts::cells).states()
+            ),
+            DbOperation.executing
+        );
+        defer reply.close();
+        reply.execution();
+    }
+
+    // Opens the rows of statement for token.
+    async reading(statement is Statement, token is int) is RowReading {
+        let guard = await self.turn(token);
+        defer guard.close();
+        let reply = await self.reply(
+            sqlite.sqlite_rows_cells(
+                state,
+                statement::Parts::text,
+                SqliteBound(cells: statement::Parts::cells).states()
+            ),
+            DbOperation.preparing
+        );
+        defer reply.close();
+        self.opened(reply: reply, prepared: 0, source_closed: Event(), token: token);
+    }
+
+    // Prepares sql for token and gives its number.
+    async prepare(sql is string, token is int) is int {
+        let text = Statement(sql)::Parts::text;
+        let guard = await self.turn(token);
+        defer guard.close();
+        let reply = await self.reply(
+            sqlite.sqlite_prepare(state, Utf8Encoded(text).bytes()),
+            DbOperation.preparing
+        );
+        defer reply.close();
+        let id = reply.identifier();
+        if token > 0 {
+            transaction_prepared.replace(transaction_prepared.value() + [id]);
+        }
+        id;
+    }
+
+    // Runs prepared statement id with the values of statement.
+    async prepared_execution(id is int, statement is Statement, token is int) is Execution {
+        let guard = await self.turn(token);
+        defer guard.close();
+        let reply = await self.reply(
+            sqlite.sqlite_prepared_execution_cells(
+                state,
+                id,
+                SqliteBound(cells: statement::Parts::cells).states()
+            ),
+            DbOperation.executing
+        );
+        defer reply.close();
+        reply.execution();
+    }
+
+    // Opens the rows of prepared statement id with the values of
+    // statement; they end when source_closed is set.
+    async prepared_reading(
+        id is int,
+        statement is Statement,
+        source_closed is Event,
+        token is int
+    ) is RowReading {
+        let guard = await self.turn(token);
+        defer guard.close();
+        let reply = await self.reply(
+            sqlite.sqlite_prepared_rows_cells(
+                state,
+                id,
+                SqliteBound(cells: statement::Parts::cells).states()
+            ),
+            DbOperation.preparing
+        );
+        defer reply.close();
+        self.opened(reply: reply, prepared: id, source_closed: source_closed, token: token);
+    }
+
+    // Finalizes prepared statement id.
+    unprepare(id is int) is void {
+        let kept is @int = transaction_prepared.value().filter() -> entry {
+            entry != id;
+        };
+        transaction_prepared.replace(kept);
+        if reader_prepared.value() == id && reader.value() > 0 {
+            self.release(reader.value(), false);
+        }
+        if !self.closed() {
+            sqlite.sqlite_unprepare(state, id);
+        }
+    }
+
+    // Whether the statements token prepared have ended.
+    prepared_closed(token is int) is bool {
+        self.closed() || (token > 0 && !self.active(token));
+    }
+
+    // Opens a BLOB for token; the reply has its number and size.
+    async opened_blob(
+        database is string,
+        table is string,
+        column is string,
+        row is int,
+        writable is bool,
+        token is int
+    ) is SqliteReply {
+        let guard = await self.turn(token);
+        defer guard.close();
+        let reply = await self.reply(
+            sqlite.sqlite_blob_open(state, database, table, column, row.string(), writable),
+            DbOperation.opening_blob
+        );
+        blob.replace(reply.identifier());
+        reply;
+    }
+
+    // Whether BLOB id is open for token.
+    blob_active(id is int, token is int) is bool {
+        !self.closed()
+            && blob.value() == id
+            && (if token == 0 {
+            transaction.value() == 0;
+        }
+        else {
+            self.active(token);
+        });
+    }
+
+    // Closes BLOB id.
+    blob_close(id is int) is void {
+        if blob.value() == id {
+            blob.replace(0);
+            if !self.closed() {
+                sqlite.sqlite_blob_close(state, id);
+            }
+        }
+    }
+
+    // Reads limit bytes of BLOB id from offset.
+    async blob_bytes(id is int, offset is int, limit is int, token is int) is @byte {
+        let guard = await lock.guard();
+        defer guard.close();
+        confirm self.blob_active(id, token) else throw DbError.closed;
+        let reply = await self.reply(
+            sqlite.sqlite_blob_read(state, id, offset.string(), limit),
+            DbOperation.reading_blob
+        );
+        defer reply.close();
+        reply.bytes();
+    }
+
+    // Writes source to BLOB id at offset.
+    async blob_write(id is int, offset is int, source is @byte, token is int) is void {
+        let guard = await lock.guard();
+        defer guard.close();
+        confirm self.blob_active(id, token) else throw DbError.closed;
+        let reply = await self.reply(
+            sqlite.sqlite_blob_write(state, id, offset.string(), source),
+            DbOperation.writing_blob
+        );
+        reply.close();
+    }
+
+    // Runs every statement of source for token.
+    async script(source is string, token is int) is @Execution {
+        let guard = await self.turn(token);
+        defer guard.close();
+        let reply = await self.reply(
+            sqlite.sqlite_script(state, Utf8Encoded(source).bytes()),
+            DbOperation.script
+        );
+        defer reply.close();
+        reply.executions();
+    }
+
+    // Copies the database to the file path, pages at a time, and gives the
+    // number of pages; TimedOut after timeout.
+    async backup(path is @byte, pages is int, clock is Timing, timeout is Duration) is int {
+        let guard = await self.turn(0);
+        defer guard.close();
+        let deadline = clock.monotonic_instant().plus(timeout);
+        let opening is Before<sqlite.SqliteReplyState> = Before(
+            origin: sqlite.sqlite_backup_open(state, path),
+            deadline: deadline,
+            clock: clock
+        );
+        let opened = await self.reply(opening.outcome(), DbOperation.backing_up);
+        defer opened.close();
+        let id = opened.identifier();
+        let cleanup = SqliteBackupCleanup(owner: self, id: id);
+        defer cleanup.close();
+        loop {
+            confirm clock.monotonic_instant().order(deadline) == Order.less
+                else throw TimedOut.elapsed;
+            let step is Before<sqlite.SqliteReplyState> = Before(
+                origin: sqlite.sqlite_backup_step(state, id, pages),
+                deadline: deadline,
+                clock: clock
+            );
+            let reply = await self.reply(step.outcome(), DbOperation.backing_up);
+            defer reply.close();
+            if reply.done() {
+                return reply.copies();
+            }
+            await clock.wait(Duration(
+                seconds: if reply.busy() {
+                    rat(5, 1000);
+                }
+                else {
+                    0.rat();
+                }
+            ));
+        }
+    }
+
+    // Ends backup id.
+    backup_close(id is int) is void {
+        if !self.closed() {
+            sqlite.sqlite_backup_close(state, id);
+        }
+    }
+
+    // Whether transaction token is open.
+    active(token is int) is bool {
+        !self.closed() && transaction.value() == token && !sqlite.sqlite_autocommit(state);
+    }
+
+    // Begins a transaction with BEGIN mode and gives its token.
+    async begin(options is TransactionOptions, mode is string) is int {
+        confirm (options::Mode::isolation == Isolation.default_level
+            || options::Mode::isolation == Isolation.serializable)
+            && !options::Mode::deferrable
+            && (!options::Mode::read_only || read_only)
+            else throw DbError.failed(
+                DbFailureKind.unsupported,
+                DbOperation.executing,
+                "SQLITE_TRANSACTION_OPTIONS",
+                "SQLite cannot enforce the transaction options asked for"
+            );
+        let guard = await self.turn(0);
+        defer guard.close();
+        let begun = Event();
+        let cleanup = SqliteBeginCleanup(owner: self, begun: begun);
+        defer cleanup.close();
+        await self.control("BEGIN " + mode, DbOperation.executing);
+        let token = serial.value() + 1;
+        serial.replace(token);
+        transaction.replace(token);
+        begun.set();
+        token;
+    }
+
+    // Commits token, or rolls it back. outcome becomes 3 when the commit was
+    // interrupted: nobody knows then whether it happened.
+    async finish(token is int, commit is bool, outcome is Atomic<int>) is void {
+        confirm !self.closed() else throw DbError.closed;
+        let guard = await lock.guard();
+        defer guard.close();
+        self.permit(token);
+        if !commit {
+            self.release(reader.value(), false);
+            self.blob_close(blob.value());
+        }
+        confirm reader.value() == 0 && blob.value() == 0 else throw DbError.busy;
+        let confirmed = Event();
+        let cleanup = SqliteFinishCleanup(
+            owner: self,
+            token: token,
+            commit: commit,
+            outcome: outcome,
+            confirmed: confirmed
+        );
+        defer cleanup.close();
+        if !commit {
+            await self.settled();
+        }
+        try {
+            if commit {
+                await self.control("COMMIT", DbOperation.committing);
+            }
+            else {
+                if !sqlite.sqlite_autocommit(state) {
+                    await self.control("ROLLBACK", DbOperation.rolling_back);
+                }
+            }
+        }
+        catch DbError.failed(kind, _, _, _) {
+            if commit
+                && (kind == DbFailureKind.connection
+                || kind == DbFailureKind.timeout
+                || kind == DbFailureKind.cancelled) {
+                throw DbError.indeterminate;
+            }
+            confirmed.set();
+            throw;
+        }
+        confirmed.set();
+        transaction.replace(0);
+        self.end_prepared();
+    }
+
+    // Rolls back token without waiting.
+    abandon(token is int) is void {
+        if transaction.value() == token || token == 0 {
+            transaction.replace(0);
+            self.end_prepared();
+            self.blob_close(blob.value());
+            self.release(reader.value(), false);
+            if !self.closed() {
+                sqlite.sqlite_rollback(state);
+            }
+        }
+    }
+
+    // Lets go of cursor id; the worker has done so by itself when it reached
+    // the end.
+    release(id is int, finished is bool) is void {
+        if id > 0 && reader.value() == id {
+            reader.replace(0);
+            reader_prepared.replace(0);
+            if fetch_id.value() == id {
+                for fetches.value() -> pending {
+                    pending.cancel();
+                }
+            }
+            if !finished && !self.closed() {
+                sqlite.sqlite_release(state, id);
+            }
+        }
+    }
+
+    // The next page of cursor id, at most maximum rows.
+    async page(id is int, maximum is int) is SqliteReply {
+        confirm !self.closed() && reader.value() == id else throw DbError.closed;
+        let waiting = sqlite.sqlite_fetch(state, id, maximum);
+        fetch_id.replace(id);
+        fetches.replace([waiting]);
+        defer self.fetched(id);
+        await self.reply(waiting, DbOperation.fetching);
+    }
+
+    hidden fetched(id is int) is void {
+        if fetch_id.value() == id {
+            fetches.replace([]);
+            fetch_id.replace(0);
+        }
+    }
+
+    // The session's turn for token, with nothing open but its transaction.
+    hidden async turn(token is int) is LockGuard {
+        confirm !self.closed() else throw DbError.closed;
+        let guard = await lock.guard();
+        try {
+            self.permit(token);
+            confirm reader.value() == 0 && blob.value() == 0 else throw DbError.busy;
+        }
+        catch e is DbError {
+            guard.close();
+            throw;
+        }
+        guard;
+    }
+
+    // Throws unless token may act now.
+    hidden permit(token is int) is void {
+        confirm !self.closed() else throw DbError.closed;
+        let open = transaction.value();
+        if open == 0 && token == 0 {
+            return;
+        }
+        if open > 0 && sqlite.sqlite_autocommit(state) {
+            transaction.replace(0);
+        }
+        confirm token == 0 || transaction.value() == token else throw DbError.ended;
+        confirm transaction.value() == token else throw DbError.busy;
+    }
+
+    // Finalizes the statements the transaction prepared.
+    hidden end_prepared() is void {
+        let ids = transaction_prepared.value();
+        if ids.size() > 0 {
+            transaction_prepared.replace([]);
+            for ids -> id {
+                self.unprepare(id);
+            }
+        }
+    }
+
+    hidden opened(
+        reply is SqliteReply,
+        prepared is int,
+        source_closed is Event,
+        token is int
+    ) is SqliteRows {
+        let id = reply.identifier();
+        reader.replace(id);
+        reader_prepared.replace(prepared);
+        let failure = reply.deferred();
+        if failure.size() > 0 {
+            self.release(id, false);
+            throw DbError.failed(
+                SqliteFailureKind(failure[0]).kind(),
+                DbOperation.fetching,
+                failure[1],
+                failure[2]
+            );
+        }
+        SqliteRows(
+            owner: self,
+            id: id,
+            schema: self.described(reply.names(), reply.declarations()),
+            first: reply,
+            source_closed: source_closed,
+            token: token
+        );
+    }
+
+    hidden described(names is @string, declarations is @string) is DbSchema {
+        for schema.value() -> known {
+            if known.matches(names, declarations) {
+                return known;
+            }
+        }
+        let made = DbSchema(names: names, declarations: declarations);
+        schema.replace([made]);
+        made;
+    }
+
+    // Runs a statement of transaction control.
+    hidden async control(sql is string, operation is DbOperation) is void {
+        let reply = await self.reply(
+            sqlite.sqlite_control(state, Utf8Encoded(sql).bytes()),
+            operation
+        );
+        reply.close();
+    }
+
+    // The worker's answer. A request that failed or was cancelled has settled
+    // before the worker is waited for: cancelling it withdraws it.
+    hidden async reply(
+        waiting is Future<sqlite.SqliteReplyState>,
+        operation is DbOperation
+    ) is SqliteReply {
+        let state = try {
+            await waiting;
+        }
+        catch e is NativeFailure {
+            await self.settled();
+            throw SqliteWorkerFailure(origin: e, operation: operation).error();
+        }
+        catch e is Cancelled {
+            await self.settled();
+            throw;
+        };
+        SqliteReply(state: state, operation: operation);
+    }
+}
+
+// The cells of a statement as the worker binds them.
+hidden object SqliteBound {
+    has cells is @DbCell;
+
+    SqliteBound(:cells);
+
+    states() is @native_db.DbCellState {
+        let states is @native_db.DbCellState = cells.map() -> cell {
+            match cell {
+                case DbCell.null_value: native_db.db_null();
+                case DbCell.boolean(value): native_db.db_boolean(value);
+                case DbCell.integer(value): native_db.db_integer(value.string());
+                case DbCell.floating(value): native_db.db_floating(value);
+                case DbCell.decimal(value): native_db.db_decimal(value.string());
+                case DbCell.text(value): native_db.db_text(value);
+                case DbCell.bytes(value): native_db.db_bytes(value);
+            };
+        };
+        states;
+    }
+}
+
+// A cursor. Its first page, and whether there is more, come with the reply that
+// opened it, so a short result costs one trip to the worker.
+hidden object SqliteRows does RowReading, Closing {
+    has owner is SqliteSession;
+    has id, token is int;
+    has schema is DbSchema;
+    has source_closed is Event;
+    has primed is Atomic<@Row>;
+    has fresh, ended, stopped, busy is Atomic<bool>;
+
+    SqliteRows(
+        owner is SqliteSession,
+        id is int,
+        schema is DbSchema,
+        first is SqliteReply,
+        source_closed is Event,
+        token is int
+    ) {
+        self.owner = owner;
+        self.id = id;
+        self.schema = schema;
+        self.source_closed = source_closed;
+        self.token = token;
+        primed = Atomic(first.rows(schema));
+        fresh = Atomic(true);
+        ended = Atomic(first.ended());
+        stopped = Atomic(false);
+        busy = Atomic(false);
+    }
+
+    columns() is @Column {
+        let names = schema::Columns::names;
+        let declarations = schema::Columns::declarations;
+        let columns is @Column = (0..names.size()).map() -> index {
+            Column(index: index, name: names[index], declaration: declarations[index]);
+        };
+        columns;
+    }
+
+    closed() is bool {
+        stopped.value() || source_closed.ready() || owner.prepared_closed(token);
+    }
+
+    close() is void {
+        if stopped.compare_and_replace(false, true) {
+            let empty is @Row = [];
+            primed.replace(empty);
+            owner.release(id, ended.value());
+        }
+    }
+
+    async batch() is @Row {
+        confirm !self.closed() else throw DbError.closed;
+        if fresh.compare_and_replace(true, false) {
+            let rows = primed.value();
+            let empty is @Row = [];
+            primed.replace(empty);
+            if rows.size() > 0 {
+                return rows;
+            }
+        }
+        if ended.value() {
+            // The rows are read, so the connection is free again.
+            owner.release(id, true);
+            return [];
+        }
+        confirm busy.compare_and_replace(false, true) else throw DbError.busy;
+        defer busy.replace(false);
+        let complete = Atomic(false);
+        let cleanup = SqliteRowsCleanup(rows: self, complete: complete);
+        defer cleanup.close();
+        let reply = await owner.page(id, 64);
+        defer reply.close();
+        confirm !self.closed() else throw DbError.closed;
+        let rows = reply.rows(schema);
+        if reply.ended() {
+            ended.replace(true);
+        }
+        complete.replace(true);
+        if rows.size() == 0 {
+            owner.release(id, ended.value());
+        }
+        rows;
+    }
+
+    destroy {
+        self.close();
+    }
+}
+
+hidden object SqliteRowsCleanup {
+    has rows is SqliteRows;
+    has complete is Atomic<bool>;
+
+    SqliteRowsCleanup(:rows, :complete);
+
+    close() is void {
+        if !complete.value() {
+            rows.close();
+        }
+    }
+}
+
+// One answer of the worker; close() frees it.
+object SqliteReply {
+    has state is sqlite.SqliteReplyState;
+    has stopped is Atomic<bool>;
+
+    // The answer to operation; DbError.failed when it is a refusal.
+    SqliteReply(state is sqlite.SqliteReplyState, operation is DbOperation) {
+        self.state = state;
+        stopped = Atomic(false);
+        if !sqlite.sqlite_reply_ok(state) {
+            let fields = sqlite.sqlite_reply_info(state);
+            sqlite.sqlite_reply_close(state);
+            self.stopped.replace(true);
+            throw DbError.failed(
+                SqliteFailureKind(fields["kind"]).kind(),
+                operation,
+                fields["code"],
+                if fields["message"] == "" {
+                    "SQLite operation rejected";
+                }
+                else {
+                    fields["message"];
+                }
+            );
+        }
+    }
+
+    // Frees it.
+    close() is void {
+        if stopped.compare_and_replace(false, true) {
+            sqlite.sqlite_reply_close(state);
+        }
+    }
+
+    destroy {
+        self.close();
+    }
+
+    // The number of what was opened.
+    identifier() is int {
+        sqlite.sqlite_reply_id(state);
+    }
+
+    // The size of an opened BLOB.
+    size() is int {
+        Number(sqlite.sqlite_reply_info(state)["size"]).int();
+    }
+
+    // The bytes read from a BLOB.
+    bytes() is @byte {
+        sqlite.sqlite_reply_blob_bytes(state);
+    }
+
+    // Whether a backup is complete.
+    done() is bool {
+        sqlite.sqlite_reply_info(state)["done"] == "1";
+    }
+
+    // Whether a step of a backup found the database busy.
+    busy() is bool {
+        sqlite.sqlite_reply_info(state)["busy"] == "1";
+    }
+
+    // The pages a backup has copied.
+    copies() is int {
+        Number(sqlite.sqlite_reply_info(state)["copies"]).int();
+    }
+
+    // What each statement of a script did.
+    executions() is @Execution {
+        let done is @Execution = sqlite.sqlite_reply_executions(state).map() -> count {
+            if count == "unknown" {
+                Execution(affected: Maybe<int>.none);
+            }
+            else {
+                Execution(affected: Maybe.some(Number(count).int()));
+            }
+        };
+        done;
+    }
+
+    // What one statement did.
+    execution() is Execution {
+        if sqlite.sqlite_reply_affected_known(state) {
+            Execution(affected: Maybe.some(Number(sqlite.sqlite_reply_affected(state)).int()));
+        }
+        else {
+            Execution(affected: Maybe<int>.none);
+        }
+    }
+
+    // Whether the cursor reached its end.
+    ended() is bool {
+        sqlite.sqlite_reply_eof(state);
+    }
+
+    // Why the first page of a cursor failed: kind, code and message, or nothing.
+    deferred() is @string {
+        sqlite.sqlite_reply_deferred(state);
+    }
+
+    // The names of the columns.
+    names() is @string {
+        sqlite.sqlite_reply_names(state);
+    }
+
+    // The types they were declared with.
+    declarations() is @string {
+        sqlite.sqlite_reply_declarations(state);
+    }
+
+    // The rows of this page.
+    rows(schema is DbSchema) is @Row {
+        let count = sqlite.sqlite_reply_count(state);
+        if count == 0 {
+            return [];
+        }
+        let page = DbPage(
+            kinds: sqlite.sqlite_reply_kinds(state),
+            values: sqlite.sqlite_reply_values(state),
+            floats: sqlite.sqlite_reply_floats(state),
+            texts: sqlite.sqlite_reply_texts(state),
+            blobs: sqlite.sqlite_reply_blobs(state)
+        );
+        let rows is @Row = (0..count).map() -> index {
+            Row(schema: schema, page: page, row: index);
+        };
+        rows;
+    }
+}
+
+// The kind of a refusal, by the word the worker has for it.
+hidden object SqliteFailureKind {
+    has origin is string;
+
+    SqliteFailureKind(origin is string) {
+        self.origin = origin;
+    }
+
+    kind() is DbFailureKind {
+        match origin {
+            case "connection" {
+                DbFailureKind.connection;
+            }
+            case "constraint" {
+                DbFailureKind.constraint;
+            }
+            case "syntax" {
+                DbFailureKind.syntax;
+            }
+            case "data" {
+                DbFailureKind.data;
+            }
+            case "permission" {
+                DbFailureKind.permission;
+            }
+            case "busy" {
+                DbFailureKind.busy;
+            }
+            case "cancelled" {
+                DbFailureKind.cancelled;
+            }
+            case "resource" {
+                DbFailureKind.resource;
+            }
+            case "unsupported" {
+                DbFailureKind.unsupported;
+            }
+            else {
+                DbFailureKind.unexpected;
+            }
+        }
+    }
+}
+
+// A request the worker could not take or finish.
+object SqliteWorkerFailure {
+    has origin is NativeFailure;
+    has operation is DbOperation;
+
+    // origin, met while doing operation.
+    SqliteWorkerFailure(:origin, :operation);
+
+    // The same as a DbError.
+    error() is DbError {
+        let kind = match origin.code() {
+            case "unsupported": DbFailureKind.unsupported;
+            case "invalid_input": DbFailureKind.data;
+            case "resource_exhausted": DbFailureKind.resource;
+            case "timed_out": DbFailureKind.timeout;
+            else {
+                DbFailureKind.connection;
+            }
+        };
+        DbError.failed(kind, operation, origin.code(), "SQLite worker failed");
+    }
+}
+
+// A BEGIN that did not finish leaves no transaction behind.
+hidden object SqliteBeginCleanup {
+    has owner is SqliteSession;
+    has begun is Event;
+
+    SqliteBeginCleanup(:owner, :begun);
+
+    close() is void {
+        if !begun.ready() {
+            owner.abandon(0);
+        }
+    }
+}
+
+hidden object SqliteBackupCleanup {
+    has owner is SqliteSession;
+    has id is int;
+
+    SqliteBackupCleanup(:owner, :id);
+
+    close() is void {
+        owner.backup_close(id);
+    }
+}
+
+// An end that was interrupted: a commit may have happened, so the connection
+// closes; a rollback is asked for again.
+hidden object SqliteFinishCleanup {
+    has owner is SqliteSession;
+    has token is int;
+    has commit is bool;
+    has outcome is Atomic<int>;
+    has confirmed is Event;
+
+    SqliteFinishCleanup(:owner, :token, :commit, :outcome, :confirmed);
+
+    close() is void {
+        if !confirmed.ready() {
+            if commit {
+                outcome.replace(3);
+                owner.close();
+            }
+            else {
+                owner.abandon(token);
+            }
+        }
+    }
+}

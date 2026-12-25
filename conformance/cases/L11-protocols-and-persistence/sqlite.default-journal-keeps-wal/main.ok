@@ -9,7 +9,6 @@ import "db/sqlite" take SqliteDatabase, SqliteOptions, SqliteJournal;
 import "fs/temp" take TemporaryDirectory;
 import "fs/path" take Path;
 import "fs/file" take File;
-import "time/duration" take Duration;
 
 // The journal in the file header: bytes 18 and 19 are 2 in WAL mode, 1 with a
 // rollback journal (sqlite.org/fileformat.html).
@@ -43,13 +42,7 @@ object Opened {
     in(journal is SqliteJournal) is SqliteDatabase {
         SqliteDatabase(
             path: path,
-            options: SqliteOptions(
-                read_only: false,
-                create: true,
-                foreign_keys: true,
-                busy_timeout: Duration(seconds: 0.rat()),
-                journal: journal
-            )
+            options: SqliteOptions(journal: journal)
         );
     }
 }
@@ -62,7 +55,7 @@ async main() is int {
     let header = Header(path);
     let opened = Opened(path);
 
-    let fresh = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+    let fresh = await SqliteDatabase(path).connection();
     await fresh.execution("CREATE TABLE t(x INTEGER)");
     fresh.close();
     await fresh.settled();
@@ -70,7 +63,7 @@ async main() is int {
 
     let wal = await opened.in(SqliteJournal.wal).connection();
     out.writeln("wal: ", header.journal());
-    let beside = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+    let beside = await SqliteDatabase(path).connection();
     await beside.execution("INSERT INTO t(x) VALUES (1)");
     beside.close();
     await beside.settled();
@@ -78,7 +71,7 @@ async main() is int {
     wal.close();
     await wal.settled();
 
-    let alone = await SqliteDatabase(path: path, options: SqliteOptions()).connection();
+    let alone = await SqliteDatabase(path).connection();
     await alone.execution("INSERT INTO t(x) VALUES (2)");
     let count = (await alone.query("SELECT count(*) AS n FROM t").one()).int("n");
     alone.close();

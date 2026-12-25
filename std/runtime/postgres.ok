@@ -1,7 +1,7 @@
 module runtime/postgres v1.0.0;
 
-// The native layer under db/postgres: the calls those modules make into the
-// host runtime. Programs use those modules instead; these declarations may
+// The native layer under db/internal/postgres: the calls that module makes into
+// the host runtime. Programs use db/postgres instead; these declarations may
 // change with the runtime.
 //
 // The DataRow messages of one result portion (raw, as read from the wire)

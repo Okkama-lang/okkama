@@ -4,6 +4,15 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Database rows belong to who reads them (#1715, 2026-12-26)
+
+- `Query.rows()` is `async`: the statement runs at the call, and `DbRows` keeps its cursor in a field. An `Atomic` names and
+  does not own (#1665), so a cursor opened later inside `DbRows` closed with the scope that opened it.
+- One task reads the rows: another that asks meanwhile gets `DbError.busy` and does not close them.
+- The page of rows (`db/internal/page.ok`) is the one form in which a driver hands rows over; `Row` reads it in place.
+- One `DbError` for every database. What the database refuses is `failed`; Okkama's own rule, one user of a connection, is
+  `busy`.
+
 ## CSV is parsed by the runtime again (#1714, 2026-12-25)
 
 One parser in `sparrow-core/src/csv.rs` serves texts, bytes and streams; a table holds the text and the bounds of its fields.

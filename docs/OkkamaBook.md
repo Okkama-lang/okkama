@@ -5212,12 +5212,14 @@ that depth, and `DisplayWidth(text).columns()` measures text.
 
 `db` talks to SQLite and PostgreSQL through one set of roles. `await
 SqliteMemory().connection()` opens a database. `await db.execution(sql,
-[DbInteger(7), DbText("Ada")])` runs SQL with bound values, and `db.query(sql, values)` answers
-`one()`, `maybe()` or `all(limit)`; transactions do the same.
-`row.int("id")` and `row.maybe("body").text()` read by column name, and
-`Query(origin:, statement:).rows()` streams. `prepared()`, `transaction()`
-with `TransactionOptions::Mode`, blobs, scripts and an online backup
-(`SqliteBackup(…).report()`) complete it, and `DbPool` shares connections.
+DbInteger(7), DbText("Ada"))` runs SQL with bound values, and
+`db.query(sql, DbInteger(7))` answers `one()`, `maybe()`, `all(limit)` or
+`rows()`, one at a time for `for await`; transactions, pools and prepared
+statements do the same. `row.int("id")` and `row.maybe("body").text()` read
+by column name. `Committed(db, work).outcome()` runs work in a transaction,
+`prepared(sql)` prepares a statement, a SQLite connection also has `blob`,
+`script` and `backup`, and `DbPool` shares connections. Every failure is a
+`DbError`.
 
 `locale` and `i18n` write values the way a language expects, from CLDR data.
 - `LookedUpLocale(requested:, available:, fallback:).locale()` picks the

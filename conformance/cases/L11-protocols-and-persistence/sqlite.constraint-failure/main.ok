@@ -1,37 +1,29 @@
 module app v1.0.0;
 
-import "io/stdout" take Stdout;
+import "db" take DbError, DbFailureKind, DbText;
 import "db/sqlite" take SqliteMemory;
-import "db/transaction" take TransactionOptions;
-import "db/statement" take Statement;
-import "db/value" take DbInteger, DbText, DbDecimal, DbNull, ObservedDbValue;
-import "db/row" take RowsEnded;
-import "db/error" take DbFailure;
-import "math/decimal" take Decimal;
-import "compare" take Order;
+import "io/stdout" take Stdout;
 
 async main() is int {
     let out = Stdout();
     let connection = await SqliteMemory().connection();
     defer await connection.settled();
     defer connection.close();
-    await connection.execution(Statement("CREATE TABLE users(email TEXT UNIQUE)"));
-    await connection.execution(
-        Statement(text: "INSERT INTO users VALUES(?)", values: [DbText("a@example.test")])
-    );
+    await connection.execution("CREATE TABLE users(email TEXT UNIQUE)");
+    await connection.execution("INSERT INTO users VALUES(?)", DbText("a@example.test"));
     let outcome = try {
-        await connection.execution(
-            Statement(text: "INSERT INTO users VALUES(?)", values: [DbText("a@example.test")])
-        );
+        await connection.execution("INSERT INTO users VALUES(?)", DbText("a@example.test"));
         "inserted twice";
     }
-    catch e is DbFailure {
-        "constraint rejected";
+    catch DbError.failed(kind, _, code, _) {
+        if kind == DbFailureKind.constraint {
+            "constraint rejected: " + code;
+        }
+        else {
+            "failed otherwise";
+        };
     };
     out.writeln(outcome);
-    let rows = await connection.rows(Statement("SELECT COUNT(*) AS c FROM users"));
-    let row = await rows.row();
-    rows.close();
-    out.writeln(row.int("c").string());
+    out.writeln((await connection.query("SELECT COUNT(*) AS c FROM users").one()).int("c"));
     0;
 }

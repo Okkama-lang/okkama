@@ -5413,13 +5413,15 @@ destination: logs)` пишет через
 
 `db` работает с SQLite и PostgreSQL через одни и те же роли. `await
 SqliteMemory().connection()` открывает базу. `await db.execution(sql,
-[DbInteger(7), DbText("Ada")])` выполняет SQL с привязанными значениями, а `db.query(sql, values)`
-отвечает `one()`, `maybe()` или `all(limit)`; транзакции умеют то же.
-`row.int("id")` и `row.maybe("body").text()` читают по имени столбца, а
-`Query(origin:, statement:).rows()` отдаёт поток.
-`prepared()`, `transaction()` с `TransactionOptions::Mode`, blob, скрипты и
-онлайн-копия (`SqliteBackup(…).report()`) дополняют это, а `DbPool`
-разделяет соединения.
+DbInteger(7), DbText("Ada"))` выполняет SQL с привязанными значениями, а
+`db.query(sql, DbInteger(7))` отвечает `one()`, `maybe()`, `all(limit)` или
+`rows()` — по одной строке для `for await`; транзакции, пулы и
+подготовленные запросы умеют то же. `row.int("id")` и
+`row.maybe("body").text()` читают по имени столбца.
+`Committed(db, work).outcome()` выполняет работу в транзакции,
+`prepared(sql)` готовит запрос, у соединения SQLite есть ещё `blob`,
+`script` и `backup`, а `DbPool` разделяет соединения. Любая ошибка — это
+`DbError`.
 
 `locale` и `i18n` пишут значения так, как принято в языке, по данным CLDR.
 - `LookedUpLocale(requested:, available:, fallback:).locale()` выбирает

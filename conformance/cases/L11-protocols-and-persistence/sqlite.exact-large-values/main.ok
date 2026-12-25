@@ -1,39 +1,25 @@
 module app v1.0.0;
 
-import "io/stdout" take Stdout;
+import "db" take DbDecimal, DbInteger, DbNull;
 import "db/sqlite" take SqliteMemory;
-import "db/transaction" take TransactionOptions;
-import "db/statement" take Statement;
-import "db/value" take DbInteger, DbText, DbDecimal, DbNull, ObservedDbValue;
-import "db/row" take RowsEnded;
-import "db/error" take DbFailure;
+import "io/stdout" take Stdout;
 import "math/decimal" take Decimal;
-import "compare" take Order;
 
 async main() is int {
     let out = Stdout();
     let connection = await SqliteMemory().connection();
     defer await connection.settled();
     defer connection.close();
+    await connection.execution("CREATE TABLE amounts(big INTEGER, money TEXT, empty TEXT)");
     await connection.execution(
-        Statement("CREATE TABLE amounts(big INTEGER, money TEXT, empty TEXT)")
+        "INSERT INTO amounts VALUES(?, ?, ?)",
+        DbInteger(9223372036854775807),
+        DbDecimal(Decimal("12345678901234567890.01")),
+        DbNull()
     );
-    await connection.execution(
-        Statement(
-            text: "INSERT INTO amounts VALUES(?, ?, ?)",
-            values: [
-                DbInteger(9223372036854775807),
-                DbDecimal(Decimal("12345678901234567890.01")),
-                DbNull()
-            ]
-        )
-    );
-    let rows = await connection.rows(Statement("SELECT big, money, empty FROM amounts"));
-    let row = await rows.row();
-    rows.close();
-    out.writeln(ObservedDbValue(row.value("big")).integer().string());
-    let stored = Decimal(ObservedDbValue(row.value("money")).text());
-    out.writeln(if stored.order(Decimal("12345678901234567890.01")) == Order.equal {
+    let row = await connection.query("SELECT big, money, empty FROM amounts").one();
+    out.writeln(row.int("big"));
+    out.writeln(if row.decimal("money") == Decimal("12345678901234567890.01") {
         "decimal exact";
     }
     else {

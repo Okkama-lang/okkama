@@ -1,77 +1,61 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "db/sqlite" take SqliteDatabase, SqliteOptions, SqliteAcquiring;
-import "db/pool" take DbPreparedPool, PoolOptions, PooledTransactions;
-import "db/prepared" take Prepared;
-import "db/query" take Query, TooManyRows, QueryLimitExceeded;
-import "db/statement" take Statement, Execution, InvalidExecution;
-import "db/transaction" take TransactionOptions;
-import "db/error" take DbClosed;
-import "db/value" take DbInteger, DbText, DbNull;
-import "fs/temp" take TemporaryDirectory;
+import "db" take DbError, DbInteger, DbNull, DbText, Execution;
+import "db/pool" take DbPool, PoolOptions;
+import "db/sqlite" take SqliteDatabase;
 import "fs/directory" take Directory;
 import "fs/path" take Path;
-import "time/clock" take SystemClock;
+import "fs/temp" take TemporaryDirectory;
 import "time/duration" take Duration;
 
 async main() is int {
     let c = Checks();
     let scratch = TemporaryDirectory(Directory(Path(".")), "db-api-");
     defer scratch.close();
-    let database = SqliteDatabase(
-        path: Path(scratch.path().string() + "/test.sqlite"),
-        options: SqliteOptions()
-    );
-    let options = PoolOptions(
-        minimum: 0,
-        maximum: 1,
-        idle_timeout: Duration(seconds: 30.rat()),
-        lifetime: Duration(seconds: 60.rat()),
-        acquisition_timeout: Duration(seconds: 5.rat())
-    );
-    let pool = DbPreparedPool(
-        origin: SqliteAcquiring(database),
-        options: options,
-        clock: SystemClock()
+    let pool = DbPool(
+        origin: SqliteDatabase(scratch.path().child("test.sqlite")),
+        options: PoolOptions(
+            maximum: 1,
+            idle_timeout: Duration(seconds: 30.rat()),
+            lifetime: Duration(seconds: 60.rat()),
+            acquisition_timeout: Duration(seconds: 5.rat())
+        )
     );
     defer await pool.settled();
     defer pool.close();
     let lease = await pool.connection();
-    await lease.execution(
-        Statement("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,nick TEXT)")
-    );
+    await lease.execution("CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,nick TEXT)");
     let inserted = await lease.execution(
-        Statement(
-            text: "INSERT INTO users VALUES(?,?,?)",
-            values: [DbInteger(1), DbText("Ada"), DbNull()]
-        )
+        "INSERT INTO users VALUES(?,?,?)",
+        DbInteger(1),
+        DbText("Ada"),
+        DbNull()
     );
     c = c.same_text(
         "affected insert",
         (inserted.affected() else panic "missing count").string(),
         "1"
     );
-    c = c.ok("unknown affected", match Execution().affected() {
+    c = c.ok("unknown affected", match Execution(affected: Maybe<int>.none).affected() {
         case Maybe.none: true;
         case _: false;
     });
     c = c.same_text(
         "zero affected remains known",
-        (Execution(0).affected() else panic "zero lost").string(),
+        (Execution(affected: Maybe.some(0)).affected() else panic "zero lost").string(),
         "0"
     );
-    c = c.ok("negative affected rejected", try {
-        Execution(-1);
-        false;
-    }
-    catch e is InvalidExecution {
-        true;
+    c = c.ok("a schema change affects no known rows", match (
+        await lease.execution("CREATE INDEX by_name ON users(name)")
+    ).affected() {
+        case Maybe.none: true;
+        case _: false;
     });
-    let lookup = await Prepared(origin: lease, text: "SELECT id,name,nick FROM users WHERE id=?").statement();
-    let query = Query(lookup, [DbInteger(1)]);
+    let lookup = await lease.prepared("SELECT id,name,nick FROM users WHERE id=?");
+    let query = lookup.query(DbInteger(1));
     c = c.same_text("prepared one", (await query.one()).text("name"), "Ada");
-    c = c.ok("prepared maybe missing", match (await Query(lookup, [DbInteger(2)]).maybe()) {
+    c = c.ok("prepared maybe missing", match (await lookup.query(DbInteger(2)).maybe()) {
         case Maybe.none: true;
         case _: false;
     });
@@ -83,33 +67,30 @@ async main() is int {
     c = c.ok("prepared stream EOF closed", rows.closed());
     c = c.ok("prepared still owned by caller", !lookup.closed());
     c = c.same_text("prepared repeat", (await query.one()).text("name"), "Ada");
-    let duplicate = await Prepared(origin: lease, text: "SELECT 1 AS id UNION ALL SELECT 2").statement();
+    let duplicate = await lease.prepared("SELECT 1 AS id UNION ALL SELECT 2");
     c = c.ok("prepared cardinality", try {
-        await Query(duplicate, []).maybe();
+        await duplicate.query().maybe();
         false;
     }
-    catch e is TooManyRows {
+    catch DbError.too_many_rows {
         true;
     });
     c = c.ok("prepared limit", try {
-        await Query(duplicate, []).all(1);
+        await duplicate.query().all(1);
         false;
     }
-    catch e is QueryLimitExceeded {
+    catch DbError.over_limit(_, _) {
         true;
     });
-    c = c.same_int("prepared reused after errors", (await Query(duplicate, []).all(2)).size(), 2);
+    c = c.same_int("prepared reused after errors", (await duplicate.query().all(2)).size(), 2);
     duplicate.close();
     lookup.close();
-    let transaction = await PooledTransactions(lease).transaction(TransactionOptions());
-    await transaction.execution(Statement("INSERT INTO users VALUES(2,'Grace',NULL)"));
-    let tx_prepared = await Prepared(
-        origin: transaction,
-        text: "SELECT count(*) AS total FROM users"
-    ).statement();
+    let transaction = await lease.transaction();
+    await transaction.execution("INSERT INTO users VALUES(2,'Grace',NULL)");
+    let tx_prepared = await transaction.prepared("SELECT count(*) AS total FROM users");
     c = c.same_int(
         "transaction sees own write",
-        (await Query(tx_prepared, []).one()).int("total"),
+        (await tx_prepared.query().one()).int("total"),
         2
     );
     // Return a lease with an unfinished transaction and an open prepared statement.
@@ -119,23 +100,23 @@ async main() is int {
     let reused = await pool.connection();
     c = c.same_int(
         "pool rolled back unfinished transaction",
-        (await Query(reused, Statement("SELECT count(*) AS total FROM users")).one()).int("total"),
+        (await reused.query("SELECT count(*) AS total FROM users").one()).int("total"),
         1
     );
-    let open = await Query(reused, Statement("SELECT * FROM users")).rows();
+    let open = await reused.query("SELECT * FROM users").rows();
     reused.close();
     await pool.settled();
     c = c.ok("lease revokes active cursor", try {
         await open.next();
         false;
     }
-    catch e is DbClosed {
+    catch DbError.closed {
         true;
     });
     let final_lease = await pool.connection();
     c = c.same_text(
         "pool reusable after revoked cursor",
-        (await Query(final_lease, Statement("SELECT name FROM users")).one()).text("name"),
+        (await final_lease.query("SELECT name FROM users").one()).text("name"),
         "Ada"
     );
     final_lease.close();

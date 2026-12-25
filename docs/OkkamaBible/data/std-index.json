@@ -47,6 +47,10 @@
     "CSV, the format of spreadsheets and exports (RFC 4180): read by the names of its columns, or row by row, and written."
    ],
    [
+    "db",
+    "Databases: statements with bound values, rows read by column, transactions."
+   ],
+   [
     "diff",
     "The differences between two lists of lines, as unified or context diffs."
    ],
@@ -267,76 +271,16 @@
   ],
   "db": [
    [
-    "db/acquisition",
-    "What a pool gets from a connector: the connection and, when the driver has them, its preparing and transaction capabilities."
-   ],
-   [
-    "db/connection",
-    "Database connections, whatever the database."
-   ],
-   [
-    "db/error",
-    "Database errors."
-   ],
-   [
     "db/pool",
-    "A pool of database connections."
+    "A pool of database connections, of any database."
    ],
    [
     "db/postgres",
-    "PostgreSQL driver over the frontend/backend protocol 3.0, written in Okkama: framing (db/postgres/wire), SCRAM-SHA-256 and MD5 (db/postgres/auth) and the conversation below."
-   ],
-   [
-    "db/postgres/auth",
-    "PostgreSQL password authentication, written in Okkama over crypto/*."
-   ],
-   [
-    "db/postgres/wire",
-    "PostgreSQL frontend/backend protocol 3.0 framing, written in Okkama."
-   ],
-   [
-    "db/prepared",
-    "Prepared statements: SQL parsed once, run many times with new values."
-   ],
-   [
-    "db/query",
-    "Queries: run a statement and take its rows."
-   ],
-   [
-    "db/read",
-    "Reading values out of rows: one reader per column, with the conversions db/row offers, and Maybe and Presence for NULL and missing columns."
-   ],
-   [
-    "db/row",
-    "Rows and columns, read by column name."
+    "PostgreSQL, over its own protocol 3.0 written in Okkama:"
    ],
    [
     "db/sqlite",
     "SQLite databases, in a file or in memory."
-   ],
-   [
-    "db/sqlite/backup",
-    "Online backups of a SQLite database to a file."
-   ],
-   [
-    "db/sqlite/blob",
-    "SQLite BLOBs read and written in pieces, without loading them whole."
-   ],
-   [
-    "db/sqlite/script",
-    "Running a SQL script: several statements separated by semicolons, without bound values."
-   ],
-   [
-    "db/statement",
-    "Statements: SQL text with bound values, and what running one did."
-   ],
-   [
-    "db/transaction",
-    "Transactions."
-   ],
-   [
-    "db/value",
-    "Database values: what is bound to a statement and what a row holds."
    ]
   ],
   "debug": [
@@ -1390,11 +1334,11 @@
    ],
    [
     "runtime/database",
-    "The native layer under db/sqlite: the calls those modules make into the host runtime."
+    "The native layer under db/internal/sqlite: the calls that module makes into the host runtime."
    ],
    [
     "runtime/db",
-    "The native layer under db/postgres, db/read, db/row, db/sqlite: the calls those modules make into the host runtime."
+    "The native layer under db/internal/page and db/internal/sqlite: the calls those modules make into the host runtime."
    ],
    [
     "runtime/debug",
@@ -1486,7 +1430,7 @@
    ],
    [
     "runtime/postgres",
-    "The native layer under db/postgres: the calls those modules make into the host runtime."
+    "The native layer under db/internal/postgres: the calls that module makes into the host runtime."
    ],
    [
     "runtime/process",

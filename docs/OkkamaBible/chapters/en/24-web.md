@@ -371,18 +371,21 @@ doer of the same role, in a module of its own:
 {{example:notes/postgres}}
 
 - **It holds a pool, not a connection.** `DbPool` (`db/pool`) hands out
-  connections and takes them back. Each action takes one, and
-  `defer db.close()` returns it to the pool on every way out, a failure
-  included (Chapter 11). Requests run concurrently, and one connection runs
-  one statement at a time, so a store that held one connection would make
-  every request wait for the others.
+  connections and takes them back. A statement asked of the pool itself, as
+  here, takes one for as long as it runs. Requests run concurrently, and one
+  connection runs one statement at a time, so a store that held one
+  connection would refuse every request that came while another was at work.
+- **It does not know that it is a pool.** The field is a `DbExecuting`, the
+  role of whatever runs statements: the pool, one connection, or an open
+  transaction. A test can run the store inside a transaction and roll it
+  back.
 - **Parameters are never SQL text.** `$1` and `$2` are PostgreSQL's
   placeholders, and the values travel separately, as `DbInteger(id)` and
   `DbText(title)`. A title such as `'); DROP TABLE notes; --` is a strange
   note and nothing more.
 - **The database decides uniqueness.** The table declares `title` `UNIQUE`,
   and an insert of a taken title fails with SQLSTATE 23505, which the driver
-  reports as `DbFailure.detailed` with that code. `added` catches it, throws
+  reports as `DbError.failed` with that code. `added` catches it, throws
   the role's `StoreRefusal.duplicate`, and rethrows every other failure with
   a bare `throw;` (Section 10.6). There is no read-then-write, and no race
   between two servers: the constraint is checked where the data lives.
@@ -392,7 +395,7 @@ doer of the same role, in a module of its own:
   earlier pages. `LIMIT` bounds this query's rows; `.all(count)` also
   refuses a result that exceeds its bound.
 - **Each read takes only what it needs.** `.maybe()` is at most one row,
-  `.one()` exactly one, `.all(max_rows)` a bounded list (`db/row`). `removed`
+  `.one()` exactly one, `.all(limit)` a bounded list (`db`). `removed`
   asks for the deleted row back, `RETURNING id`, so "was there a note" is the
   presence of a row and not a count to compare.
 
@@ -408,21 +411,16 @@ Wiring is a different `main` (Section 24.11), and it is the only place that
 names PostgreSQL:
 
 ```typescript okkama
-let pool = DbPool(
-    origin: PostgresConnector(PostgresDatabase(url: "postgresql://notes@127.0.0.1:5432/notes")),
-    options: PoolOptions(minimum: 0, maximum: 8, idle_timeout: Duration(seconds: (5 * 60).rat()),
-        lifetime: Duration(seconds: (30 * 60).rat()), acquisition_timeout: Duration(seconds: 5.rat())),
-    clock: SystemClock(),
-);
+let pool = DbPool(PostgresDatabase("postgresql://notes@127.0.0.1:5432/notes"), PoolOptions(maximum: 8));
 defer pool.close();
-let service = NotesService(api: NotesApi(store: PostgresStore(pool: pool)));
+let service = NotesService(api: NotesApi(store: PostgresStore(pool)));
 ```
 
 Building the pool opens nothing; the first connection is made when the
 first request needs one. `PoolOptions` bounds the pool, at most eight
-connections here, retired on reuse after five idle minutes or thirty in
-service (a connection in use is not interrupted), and
-a request that cannot get a connection within five seconds fails with
+connections here. The rest are its defaults: a connection is retired on reuse
+after ten idle minutes or thirty in service (a connection in use is not interrupted), and
+a request that cannot get a connection within thirty seconds fails with
 `TimedOut`, which reaches the client as a 503, not as a hang.
 
 The tests of this chapter run over `MemoryStore`, in the book's sandbox, with

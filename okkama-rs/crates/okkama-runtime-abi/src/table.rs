@@ -90,8 +90,6 @@ natives! {
     CryptoSecureEqual = 98, "runtime/crypto@1::secure_equal/2", "(@byte, @byte) -> bool";
     DatabaseSqliteCreate = 107, "runtime/database@1::sqlite_create/7", "(@byte, bool, bool, bool, int, string, bool) -> runtime.database::SqliteState";
     DatabaseSqliteConnect = 108, "runtime/database@1::sqlite_connect/1", "async (runtime.database::SqliteState) -> runtime.database::SqliteReplyState";
-    DatabaseSqliteExecution = 109, "runtime/database@1::sqlite_execution/4", "async (runtime.database::SqliteState, @byte, @int, @@byte) -> runtime.database::SqliteReplyState";
-    DatabaseSqliteRows = 110, "runtime/database@1::sqlite_rows/4", "async (runtime.database::SqliteState, @byte, @int, @@byte) -> runtime.database::SqliteReplyState";
     DatabaseSqliteFetch = 111, "runtime/database@1::sqlite_fetch/3", "async (runtime.database::SqliteState, int, int) -> runtime.database::SqliteReplyState";
     DatabaseSqliteRelease = 112, "runtime/database@1::sqlite_release/2", "(runtime.database::SqliteState, int) -> bool";
     DatabaseSqliteRollback = 113, "runtime/database@1::sqlite_rollback/1", "(runtime.database::SqliteState) -> bool";
@@ -102,13 +100,8 @@ natives! {
     DatabaseSqliteReplyInfo = 118, "runtime/database@1::sqlite_reply_info/1", "(runtime.database::SqliteReplyState) -> %string:string";
     DatabaseSqliteReplyNames = 119, "runtime/database@1::sqlite_reply_names/1", "(runtime.database::SqliteReplyState) -> @string";
     DatabaseSqliteReplyDeclarations = 120, "runtime/database@1::sqlite_reply_declarations/1", "(runtime.database::SqliteReplyState) -> @string";
-    DatabaseSqliteReplyKind = 121, "runtime/database@1::sqlite_reply_kind/3", "(runtime.database::SqliteReplyState, int, int) -> int";
-    DatabaseSqliteReplyText = 122, "runtime/database@1::sqlite_reply_text/3", "(runtime.database::SqliteReplyState, int, int) -> string";
-    DatabaseSqliteReplyBytes = 123, "runtime/database@1::sqlite_reply_bytes/3", "(runtime.database::SqliteReplyState, int, int) -> @byte";
     DatabaseSqliteReplyClose = 124, "runtime/database@1::sqlite_reply_close/1", "(runtime.database::SqliteReplyState) -> bool";
     DatabaseSqlitePrepare = 125, "runtime/database@1::sqlite_prepare/2", "async (runtime.database::SqliteState, @byte) -> runtime.database::SqliteReplyState";
-    DatabaseSqlitePreparedExecution = 126, "runtime/database@1::sqlite_prepared_execution/4", "async (runtime.database::SqliteState, int, @int, @@byte) -> runtime.database::SqliteReplyState";
-    DatabaseSqlitePreparedRows = 127, "runtime/database@1::sqlite_prepared_rows/4", "async (runtime.database::SqliteState, int, @int, @@byte) -> runtime.database::SqliteReplyState";
     DatabaseSqliteUnprepare = 128, "runtime/database@1::sqlite_unprepare/2", "(runtime.database::SqliteState, int) -> bool";
     DatabaseSqliteBlobOpen = 129, "runtime/database@1::sqlite_blob_open/6", "async (runtime.database::SqliteState, string, string, string, string, bool) -> runtime.database::SqliteReplyState";
     DatabaseSqliteBlobRead = 130, "runtime/database@1::sqlite_blob_read/4", "async (runtime.database::SqliteState, int, string, int) -> runtime.database::SqliteReplyState";
@@ -444,24 +437,8 @@ natives! {
     DbDecimal = 567, "runtime/db@1::db_decimal/1", "(string) -> runtime.db::DbCellState";
     DbText = 568, "runtime/db@1::db_text/1", "(string) -> runtime.db::DbCellState";
     DbBytes = 569, "runtime/db@1::db_bytes/1", "(@byte) -> runtime.db::DbCellState";
-    DbKind = 570, "runtime/db@1::db_kind/1", "(runtime.db::DbCellState) -> int";
-    DbBooleanValue = 571, "runtime/db@1::db_boolean_value/1", "(runtime.db::DbCellState) -> bool";
-    DbIntegerValue = 572, "runtime/db@1::db_integer_value/1", "(runtime.db::DbCellState) -> string";
-    DbIntValid = 573, "runtime/db@1::db_int_valid/1", "(runtime.db::DbCellState) -> bool";
-    DbIntValue = 574, "runtime/db@1::db_int_value/1", "(runtime.db::DbCellState) -> int";
-    DbFloatingValue = 575, "runtime/db@1::db_floating_value/1", "(runtime.db::DbCellState) -> float";
-    DbDecimalValue = 576, "runtime/db@1::db_decimal_value/1", "(runtime.db::DbCellState) -> string";
-    DbTextValue = 577, "runtime/db@1::db_text_value/1", "(runtime.db::DbCellState) -> string";
-    DbBytesValue = 578, "runtime/db@1::db_bytes_value/1", "(runtime.db::DbCellState) -> @byte";
     DbSchema = 579, "runtime/db@1::db_schema/1", "(@string) -> runtime.db::DbSchemaState";
     DbPosition = 580, "runtime/db@1::db_position/2", "(runtime.db::DbSchemaState, string) -> int";
-    DatabaseSqliteReplyCells = 581, "runtime/database@1::sqlite_reply_cells/2", "(runtime.database::SqliteReplyState, int) -> @runtime.db::DbCellState";
-    DbCellsBytes = 582, "runtime/db@1::db_cells_bytes/1", "(@runtime.db::DbCellState) -> int";
-    DbCapture = 583, "runtime/db@1::db_capture/1", "(int) -> runtime.db::DbCaptureState";
-    DbCaptureEmit = 584, "runtime/db@1::db_capture_emit/2", "(runtime.db::DbCaptureState, int) -> int";
-    DbCapturePublish = 585, "runtime/db@1::db_capture_publish/2", "(runtime.db::DbCaptureState, runtime.db::DbCellState) -> bool";
-    DbCaptureComplete = 586, "runtime/db@1::db_capture_complete/2", "(runtime.db::DbCaptureState, bool) -> bool";
-    DbCaptureValue = 587, "runtime/db@1::db_capture_value/1", "(runtime.db::DbCaptureState) -> runtime.db::DbCellState";
     DatabaseSqliteExecutionCells = 588, "runtime/database@1::sqlite_execution_cells/3", "async (runtime.database::SqliteState, string, @runtime.db::DbCellState) -> runtime.database::SqliteReplyState";
     DatabaseSqliteRowsCells = 589, "runtime/database@1::sqlite_rows_cells/3", "async (runtime.database::SqliteState, string, @runtime.db::DbCellState) -> runtime.database::SqliteReplyState";
     DatabaseSqlitePreparedExecutionCells = 590, "runtime/database@1::sqlite_prepared_execution_cells/3", "async (runtime.database::SqliteState, int, @runtime.db::DbCellState) -> runtime.database::SqliteReplyState";
@@ -477,7 +454,6 @@ natives! {
     DatabaseSqliteReplyFloats = 600, "runtime/database@1::sqlite_reply_floats/1", "(runtime.database::SqliteReplyState) -> @float";
     DatabaseSqliteReplyTexts = 601, "runtime/database@1::sqlite_reply_texts/1", "(runtime.database::SqliteReplyState) -> @string";
     DatabaseSqliteReplyBlobs = 602, "runtime/database@1::sqlite_reply_blobs/1", "(runtime.database::SqliteReplyState) -> @@byte";
-    DatabaseSqliteReplyRowBytes = 603, "runtime/database@1::sqlite_reply_row_bytes/1", "(runtime.database::SqliteReplyState) -> int";
     DatabaseSqliteReplyDeferred = 604, "runtime/database@1::sqlite_reply_deferred/1", "(runtime.database::SqliteReplyState) -> @string";
     BytesBytesFind = 605, "runtime/bytes@1::bytes_find/3", "(@byte, @byte, int) -> int";
     BytesBytesUtf8Invalid = 606, "runtime/bytes@1::bytes_utf8_invalid/3", "(@byte, int, int) -> int";
@@ -629,4 +605,4 @@ natives! {
     CsvCsvField = 766, "runtime/csv@1::csv_field/3", "(runtime.csv::CsvTableState, int, int) -> string";
     CsvCsvWritten = 767, "runtime/csv@1::csv_written/4", "(@@string, string, string, string) -> string";
 }
-// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 539, 540, 541, 542, 543, 544, 545, 546, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 109, 110, 121, 122, 123, 126, 127, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 539, 540, 541, 542, 543, 544, 545, 546, 570, 571, 572, 573, 574, 575, 576, 577, 578, 581, 582, 583, 584, 585, 586, 587, 603, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

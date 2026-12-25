@@ -24,6 +24,38 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`db`: one module, one error, a pool of any database, a transaction around a block (#1715).**
+
+  ```okkama
+  let pool = DbPool(PostgresDatabase("postgres://app:secret@db/shop"));      // or SqliteDatabase(Path("app.db"))
+  await pool.query("SELECT name FROM users WHERE id = $1", DbInteger(7)).one();
+
+  for await (await db.query("SELECT id FROM big").rows()) -> row { row.int("id"); }
+
+  let id = await Committed(db, async (change is Transaction) is int {        // rolled back if it throws
+      let row = await change.query("INSERT INTO moves(amount) VALUES (10) RETURNING id").one();
+      row.int("id");
+  }).outcome();
+  ```
+
+  Before, a program imported from six modules to read a row, a pool took an adapter of each driver and all five of its
+  options, a transaction was rolled back by hand, and a boolean had another name in each database. Reading rows is twice as
+  fast on SQLite and PostgreSQL, one row by its key twice as fast on SQLite. Breaking:
+  - `db/value`, `db/statement`, `db/row`, `db/read`, `db/query`, `db/connection`, `db/transaction`, `db/prepared`, `db/error`
+    and `db/acquisition` are `db`; `db/sqlite/{backup,blob,script}` are `connection.backup`, `blob` and `script`;
+  - values follow the SQL: `execution(sql, a, b)`, `query(sql, a, b)`, `prepared.query(a)`; a list is `values...`;
+  - `SqliteConnector`, `SqliteAcquiring`, `PostgresConnector`, `PostgresAcquiring` and `DbPreparedPool` are gone: a pool takes
+    the database, and everything that runs statements prepares them;
+  - `connection.rows(statement)` and `Query(origin:, statement:)` are `db.query(sql).rows()`, for `for await`;
+  - `integer`, `floating`, `flag` are `int`, `float`, `boolean`, which read both databases; `presence(name)` is `has(name)`;
+    `affected_rows()` is `affected()`, a `Maybe<int>`; a `DbValue` of one's own says its `cell()`;
+  - about twenty errors are `DbError`: `failed(kind, operation, code, message)`, `closed`, `busy`, `ended`, `indeterminate`,
+    `no_rows`, `too_many_rows`, `over_limit(limit, what)`, `missing_column(name)`, `ambiguous_column(name)`,
+    `malformed(column, expected, found)`; a wrong option is `InvalidArgument`;
+  - `SqliteTransactions(db, mode)` is `SqliteOptions(transactions: mode)`; `PgTransport` and `PgCancelRoute` are
+    `PostgresTransport`.
+
+  New: `pool.execution` and `pool.query` for one statement, defaults for every option, `row.item(index)`.
 - **`csv`: one module, LF and CRLF alike, streams walked with `for`, one error (#1714).**
 
   ```okkama

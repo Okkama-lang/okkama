@@ -14907,9 +14907,26 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L08.db.query-lifetime",
+      "L09.db.row-readers",
+      "L11.sqlite.closed-reply-row",
+      "L11.sqlite.param-binding",
+      "L11.sqlite.prepared-pool-query",
+      "L11.sqlite.query-cardinality",
+      "L11.sqlite.throughput-lifetime",
+      "L11.sqlite.transaction-rollback-commit"
+     ],
+     "mandatory_cases": [
+      "L08.db.query-lifetime",
+      "L09.db.row-readers",
+      "L11.sqlite.closed-reply-row",
+      "L11.sqlite.param-binding",
+      "L11.sqlite.prepared-pool-query",
+      "L11.sqlite.query-cardinality",
+      "L11.sqlite.throughput-lifetime",
+      "L11.sqlite.transaction-rollback-commit"
+     ],
      "requirement": "required"
     },
     "interaction": {
@@ -14918,102 +14935,243 @@
      "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
     },
     "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.ACQUISITION",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/acquisition.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/acquisition public contract (DbAcquiring, DbAcquisition, PortableDbAcquiring)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.CONNECTION",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/connection.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/connection public contract (DbConnecting, DbConnection, DbExecuting)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
+     "cases": [
+      "L08.db.query-lifetime",
+      "L09.db.row-readers",
+      "L11.sqlite.closed-reply-row",
+      "L11.sqlite.param-binding",
+      "L11.sqlite.prepared-pool-query",
+      "L11.sqlite.query-cardinality",
+      "L11.sqlite.throughput-lifetime"
+     ],
+     "mandatory_cases": [
+      "L08.db.query-lifetime",
+      "L09.db.row-readers",
+      "L11.sqlite.closed-reply-row",
+      "L11.sqlite.param-binding",
+      "L11.sqlite.prepared-pool-query",
+      "L11.sqlite.query-cardinality",
+      "L11.sqlite.throughput-lifetime"
+     ],
      "requirement": "required"
     },
     "normal": {
      "cases": [
-      "L11.sqlite.constraint-failure"
+      "L09.db.row-readers",
+      "L11.sqlite.closed-reply-row",
+      "L11.sqlite.constraint-failure",
+      "L11.sqlite.exact-large-values",
+      "L11.sqlite.param-binding",
+      "L11.sqlite.prepared-pool-query",
+      "L11.sqlite.query-cardinality",
+      "L11.sqlite.round-trip",
+      "L11.sqlite.throughput-lifetime",
+      "L11.sqlite.transaction-rollback-commit"
      ],
      "mandatory_cases": [
-      "L11.sqlite.constraint-failure"
+      "L09.db.row-readers",
+      "L11.sqlite.closed-reply-row",
+      "L11.sqlite.constraint-failure",
+      "L11.sqlite.exact-large-values",
+      "L11.sqlite.param-binding",
+      "L11.sqlite.prepared-pool-query",
+      "L11.sqlite.query-cardinality",
+      "L11.sqlite.round-trip",
+      "L11.sqlite.throughput-lifetime",
+      "L11.sqlite.transaction-rollback-commit"
      ],
      "requirement": "required"
     }
    },
-   "contract": "STD.DB.ERROR",
+   "contract": "STD.DB",
    "discrepancies": [],
    "family": "Standard library: db",
    "scope": "stdlib",
    "spec_refs": [
-    "std/db/error.ok"
+    "std/db.ok"
    ],
    "status": "mandatory",
-   "title": "std db/error public contract (AffectedRowsUnknown, DbBusy, DbClosed, DbFailure, DbFailureKind, DbOperation, IndeterminateCommit, InvalidDbDiagnostic, TransactionEnded)"
+   "title": "std db public contract (Column, Committed, DbBoolean, DbBytes, DbCell, DbConnecting, DbConnection, DbDecimal, DbError, DbExecuting, DbFailureKind, DbFloating, DbInteger, DbMaybeReader, DbNull, DbOperation, DbRowSource, DbRows, DbText, DbValue, Execution, Isolation, PreparedStatement, Query, Row, RowReading, Statement, Transaction, TransactionOptions)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.DB.INTERNAL.PAGE",
+   "discrepancies": [],
+   "family": "Standard library: db",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/db/internal/page.ok"
+   ],
+   "status": "mandatory",
+   "title": "std db/internal/page public contract (DbPage, DbSchema)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.DB.INTERNAL.POSTGRES",
+   "discrepancies": [],
+   "family": "Standard library: db",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/db/internal/postgres.ok"
+   ],
+   "status": "mandatory",
+   "title": "std db/internal/postgres public contract (PgCancelling, PgDescription, PgLogin, PgOutcome, PgPlan, PgServer, PgSession)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.DB.INTERNAL.POSTGRES_AUTH",
+   "discrepancies": [],
+   "family": "Standard library: db",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/db/internal/postgres_auth.ok"
+   ],
+   "status": "mandatory",
+   "title": "std db/internal/postgres_auth public contract (Md5Password, ScramAnswer, ScramExchange, ScramFailure)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.DB.INTERNAL.POSTGRES_WIRE",
+   "discrepancies": [],
+   "family": "Standard library: db",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/db/internal/postgres_wire.ok"
+   ],
+   "status": "mandatory",
+   "title": "std db/internal/postgres_wire public contract (PgCString, PgDataRows, PgFields, PgFrame, PgInput, PgInt16, PgInt32, PgJoined, PgMessage, PgOutput, PgUntypedFrame, PgWireFailure)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.DB.INTERNAL.SQLITE",
+   "discrepancies": [],
+   "family": "Standard library: db",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/db/internal/sqlite.ok"
+   ],
+   "status": "mandatory",
+   "title": "std db/internal/sqlite public contract (SqliteReply, SqliteSession, SqliteWorkerFailure)"
   },
   {
    "aspects": {
@@ -15058,7 +15216,7 @@
     "std/db/pool.ok"
    ],
    "status": "mandatory",
-   "title": "std db/pool public contract (DbChecking, DbPhysical, DbPool, DbPoolState, DbPreparedPool, InvalidPoolOptions, PoolOptions, PoolSnapshot, PooledConnection, PooledTransaction, PooledTransactions)"
+   "title": "std db/pool public contract (DbChecking, DbPool, PoolOptions, PoolSnapshot)"
   },
   {
    "aspects": {
@@ -15094,285 +15252,7 @@
     "std/db/postgres.ok"
    ],
    "status": "mandatory",
-   "title": "std db/postgres public contract (InvalidPostgresOptions, PgCancelRoute, PgDescription, PgOutcome, PgRows, PgSession, PgTransaction, PgTransport, PostgresAcquiring, PostgresConnection, PostgresConnector, PostgresCredentials, PostgresDatabase, PostgresOptions, PostgresTcp, PostgresTls, PostgresTransporting)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.POSTGRES.AUTH",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/postgres/auth.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/postgres/auth public contract (Md5Password, ScramExchange, ScramFailure)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.POSTGRES.WIRE",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/postgres/wire.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/postgres/wire public contract (PgCString, PgDataRows, PgFields, PgFrame, PgInput, PgInt16, PgInt32, PgJoined, PgMessage, PgOutput, PgUntypedFrame, PgWireFailure)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.PREPARED",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/prepared.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/prepared public contract (DbPreparedOpening, DbPreparedTransaction, DbPreparing, Prepared, PreparedStatement)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L08.db.query-lifetime",
-      "L11.sqlite.closed-reply-row",
-      "L11.sqlite.prepared-pool-query",
-      "L11.sqlite.query-cardinality",
-      "L11.sqlite.throughput-lifetime"
-     ],
-     "mandatory_cases": [
-      "L08.db.query-lifetime",
-      "L11.sqlite.closed-reply-row",
-      "L11.sqlite.prepared-pool-query",
-      "L11.sqlite.query-cardinality",
-      "L11.sqlite.throughput-lifetime"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L08.db.query-lifetime",
-      "L11.sqlite.closed-reply-row",
-      "L11.sqlite.prepared-pool-query",
-      "L11.sqlite.query-cardinality",
-      "L11.sqlite.throughput-lifetime"
-     ],
-     "mandatory_cases": [
-      "L08.db.query-lifetime",
-      "L11.sqlite.closed-reply-row",
-      "L11.sqlite.prepared-pool-query",
-      "L11.sqlite.query-cardinality",
-      "L11.sqlite.throughput-lifetime"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L11.sqlite.closed-reply-row",
-      "L11.sqlite.prepared-pool-query",
-      "L11.sqlite.query-cardinality",
-      "L11.sqlite.throughput-lifetime"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.closed-reply-row",
-      "L11.sqlite.prepared-pool-query",
-      "L11.sqlite.query-cardinality",
-      "L11.sqlite.throughput-lifetime"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.QUERY",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/query.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/query public contract (InvalidQueryLimit, NoRows, Query, QueryCleanupFailure, QueryLimitExceeded, QueryOpening, QueryRows, TooManyRows)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.db.row-readers"
-     ],
-     "mandatory_cases": [
-      "L09.db.row-readers"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.db.row-readers"
-     ],
-     "mandatory_cases": [
-      "L09.db.row-readers"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.db.row-readers",
-      "L11.sqlite.round-trip"
-     ],
-     "mandatory_cases": [
-      "L09.db.row-readers",
-      "L11.sqlite.round-trip"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.READ",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/read.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/read public contract (DbColumnReader, DbMaybeReader, DbPage, DbPresenceReader, DbReaderSource, RowValueFailure, RowValues)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L09.db.row-readers"
-     ],
-     "mandatory_cases": [
-      "L09.db.row-readers"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L09.db.row-readers"
-     ],
-     "mandatory_cases": [
-      "L09.db.row-readers"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.db.row-readers",
-      "L11.sqlite.round-trip"
-     ],
-     "mandatory_cases": [
-      "L09.db.row-readers",
-      "L11.sqlite.round-trip"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.ROW",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/row.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/row public contract (AmbiguousColumn, Column, DbColumns, DbQuery, DbRowData, DbRowSchema, InvalidRow, InvalidRowIndex, MissingColumn, Row, RowReading, RowsEnded)"
+   "title": "std db/postgres public contract (PostgresConnection, PostgresCredentials, PostgresDatabase, PostgresOptions, PostgresTcp, PostgresTls, PostgresTransport, PostgresTransporting)"
   },
   {
    "aspects": {
@@ -15433,253 +15313,7 @@
     "std/db/sqlite.ok"
    ],
    "status": "mandatory",
-   "title": "std db/sqlite public contract (InvalidSqliteOptions, SqliteAcquiring, SqliteConnection, SqliteConnector, SqliteDatabase, SqliteFrame, SqliteJournal, SqliteMemory, SqliteOpening, SqliteOptions, SqliteSession, SqliteShape, SqliteTransaction, SqliteTransactionMode, SqliteTransactions)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.SQLITE.BACKUP",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/sqlite/backup.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/sqlite/backup public contract (BackupReport, InvalidSqliteBackup, SqliteBackup, SqliteBackupMaking)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.SQLITE.BLOB",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/sqlite/blob.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/sqlite/blob public contract (InvalidSqliteBlob, OpenedSqliteBlob, SqliteBlob, SqliteBlobOpening)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.SQLITE.SCRIPT",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/sqlite/script.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/sqlite/script public contract (InvalidSqliteScript, SqliteScript, SqliteScripting)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.prepared-pool-query"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L11.sqlite.param-binding",
-      "L11.sqlite.prepared-pool-query",
-      "L11.sqlite.round-trip"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.param-binding",
-      "L11.sqlite.prepared-pool-query",
-      "L11.sqlite.round-trip"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.STATEMENT",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/statement.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/statement public contract (DbBoundaryLimit, DbLimits, DbValueSnapshot, Execution, InvalidExecution, InvalidStatement, Statement)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L11.sqlite.transaction-rollback-commit"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.transaction-rollback-commit"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L11.sqlite.transaction-rollback-commit"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.transaction-rollback-commit"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.TRANSACTION",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/transaction.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/transaction public contract (Isolation, Transaction, TransactionOptions)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
-      "L11.sqlite.param-binding"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.param-binding"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [
-      "L11.sqlite.param-binding"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.param-binding"
-     ],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L11.sqlite.exact-large-values",
-      "L11.sqlite.param-binding"
-     ],
-     "mandatory_cases": [
-      "L11.sqlite.exact-large-values",
-      "L11.sqlite.param-binding"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.DB.VALUE",
-   "discrepancies": [],
-   "family": "Standard library: db",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/db/value.ok"
-   ],
-   "status": "mandatory",
-   "title": "std db/value public contract (DbBoolean, DbBytes, DbDecimal, DbFloating, DbInteger, DbNativeKind, DbNativeValue, DbNull, DbText, DbValue, DbValueCapture, DbValueKind, DbValueLimit, DbValueWriting, InvalidDbValue, ObservedDbValue, WrongDbValue)"
+   "title": "std db/sqlite public contract (SqliteBlob, SqliteConnection, SqliteDatabase, SqliteJournal, SqliteMemory, SqliteOptions, SqliteTransaction, SqliteTransactionMode)"
   },
   {
    "aspects": {
@@ -34579,7 +34213,7 @@
    "scope": "cross-surface",
    "spec_refs": [
     "std/json.ok",
-    "std/db/value.ok"
+    "std/db.ok"
    ],
    "status": "mandatory",
    "title": "Exact numbers survive JSON and database transport (IMP-24)"
@@ -34993,33 +34627,24 @@
    "STD.CRYPTO.X25519 [normal]",
    "STD.CRYPTO.X25519 [boundary]",
    "STD.CRYPTO.X25519 [invalid]",
-   "STD.DB.ACQUISITION [normal]",
-   "STD.DB.ACQUISITION [boundary]",
-   "STD.DB.ACQUISITION [invalid]",
-   "STD.DB.CONNECTION [normal]",
-   "STD.DB.CONNECTION [boundary]",
-   "STD.DB.CONNECTION [invalid]",
-   "STD.DB.ERROR [boundary]",
-   "STD.DB.ERROR [invalid]",
+   "STD.DB.INTERNAL.PAGE [normal]",
+   "STD.DB.INTERNAL.PAGE [boundary]",
+   "STD.DB.INTERNAL.PAGE [invalid]",
+   "STD.DB.INTERNAL.POSTGRES [normal]",
+   "STD.DB.INTERNAL.POSTGRES [boundary]",
+   "STD.DB.INTERNAL.POSTGRES [invalid]",
+   "STD.DB.INTERNAL.POSTGRES_AUTH [normal]",
+   "STD.DB.INTERNAL.POSTGRES_AUTH [boundary]",
+   "STD.DB.INTERNAL.POSTGRES_AUTH [invalid]",
+   "STD.DB.INTERNAL.POSTGRES_WIRE [normal]",
+   "STD.DB.INTERNAL.POSTGRES_WIRE [boundary]",
+   "STD.DB.INTERNAL.POSTGRES_WIRE [invalid]",
+   "STD.DB.INTERNAL.SQLITE [normal]",
+   "STD.DB.INTERNAL.SQLITE [boundary]",
+   "STD.DB.INTERNAL.SQLITE [invalid]",
    "STD.DB.POSTGRES [normal]",
    "STD.DB.POSTGRES [boundary]",
    "STD.DB.POSTGRES [invalid]",
-   "STD.DB.POSTGRES.AUTH [normal]",
-   "STD.DB.POSTGRES.AUTH [boundary]",
-   "STD.DB.POSTGRES.AUTH [invalid]",
-   "STD.DB.POSTGRES.WIRE [normal]",
-   "STD.DB.POSTGRES.WIRE [boundary]",
-   "STD.DB.POSTGRES.WIRE [invalid]",
-   "STD.DB.SQLITE.BACKUP [normal]",
-   "STD.DB.SQLITE.BACKUP [boundary]",
-   "STD.DB.SQLITE.BACKUP [invalid]",
-   "STD.DB.SQLITE.BLOB [normal]",
-   "STD.DB.SQLITE.BLOB [boundary]",
-   "STD.DB.SQLITE.BLOB [invalid]",
-   "STD.DB.SQLITE.SCRIPT [normal]",
-   "STD.DB.SQLITE.SCRIPT [boundary]",
-   "STD.DB.SQLITE.SCRIPT [invalid]",
-   "STD.DB.TRANSACTION [invalid]",
    "STD.DEBUG.DUMPER [normal]",
    "STD.DEBUG.DUMPER [boundary]",
    "STD.DEBUG.DUMPER [invalid]",
@@ -35942,14 +35567,12 @@
    "STD.CRYPTO.KEY",
    "STD.CRYPTO.PASSWORD",
    "STD.CRYPTO.X25519",
-   "STD.DB.ACQUISITION",
-   "STD.DB.CONNECTION",
+   "STD.DB.INTERNAL.PAGE",
+   "STD.DB.INTERNAL.POSTGRES",
+   "STD.DB.INTERNAL.POSTGRES_AUTH",
+   "STD.DB.INTERNAL.POSTGRES_WIRE",
+   "STD.DB.INTERNAL.SQLITE",
    "STD.DB.POSTGRES",
-   "STD.DB.POSTGRES.AUTH",
-   "STD.DB.POSTGRES.WIRE",
-   "STD.DB.SQLITE.BACKUP",
-   "STD.DB.SQLITE.BLOB",
-   "STD.DB.SQLITE.SCRIPT",
    "STD.DEBUG.DUMPER",
    "STD.DIFF",
    "STD.DIGEST.BLAKE2",
@@ -36239,5 +35862,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "88b64e44be6a071ff401a40c2acaa2b0485de9aaea20bb419a045219c8f91d33"
+ "suite_tree_sha256": "f556b62dae513f4181341960b1f612c2cdc8ae3fdd2317412ee2fce82c6770a4"
 }

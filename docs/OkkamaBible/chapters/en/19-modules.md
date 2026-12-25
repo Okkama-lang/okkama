@@ -151,7 +151,7 @@ that declares it were imported.** Replacing the star by that file's name never
 changes a program. Several rules follow.
 
 - **Only the files directly in the folder.** `"db/*"` does not see
-  `db/sqlite/backup.ok`; `"db/sqlite/*"` does. The star is the whole last part
+  `db/schema/users.ok`; `"db/schema/*"` does. The star is the whole last part
   of the path, after a folder: `"*"`, `"db/p*"` and `"*/pool"` are errors.
 - **A folder is looked up everywhere a file is** (19.3), and the files of all
   the places are seen together. A project with a `db/` of its own still finds

@@ -717,7 +717,8 @@ analysis keeps one register set per block leader within `MAX_ANALYSIS_BYTES`
 
 `sparrow --native-capabilities` lists Sparrow's coverage.
 
-**DB layer**: `std/db/*` (query, row, read/DbPage, statement, transaction),
+**DB layer**: `std/db.ok` (values, statements, rows, transactions, the roles), `std/db/pool.ok`,
+`std/db/internal/*` (the page, the sessions, the PostgreSQL wire);
 drivers `std/db/sqlite.ok` (worker thread in Rust) and `std/db/postgres.ok`
 (protocol in Okkama over `io/input` byte primitives; result portions become a
 `DbPage` via the native `runtime/postgres.pg_page`).

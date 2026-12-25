@@ -3,10 +3,6 @@ module bench/blocking v1.0.0;
 import "../micro/support/harness" take Measurement;
 import "async/atomic" take Atomic;
 import "db/sqlite" take SqliteMemory;
-import "db/value" take DbInteger;
-import "db/query" take Query;
-import "db/statement" take Statement;
-import "db/transaction" take TransactionOptions;
 async main() is int {
     let measure = Measurement();
     let db = await SqliteMemory().connection();
@@ -16,7 +12,7 @@ async main() is int {
     let total = Atomic(0);
     let start = measure.start();
     for 0..((measure.n() + measure.warmup()) * 128) -> i {
-        let rows = await Query(origin: db, statement: Statement("SELECT x FROM t")).rows();
+        let rows = await db.query("SELECT x FROM t").rows();
         let found = await rows.next();
         rows.close();
         total.replace(total.value() + (match found { case Maybe.some(row) { row.int("x"); } else { 0; } }));

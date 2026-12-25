@@ -67,7 +67,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `config` | 6 | 2907 | #1709 | done 2026-12-25 |
 | `crypto` | 21 | 4827 | #1711, `crypto/x509` #1712 | done 2026-12-25 |
 | `csv` | 3 | 3502 | #1714 | done 2026-12-25 |
-| `db` | 18 | 11750 |  |  |
+| `db` | 18 | 11750 | #1715 | done 2026-12-26 |
 | `debug` | 1 | 230 |  |  |
 | `diff` | 1 | 697 |  |  |
 | `digest` | 9 | 1856 |  |  |

@@ -1,6 +1,8 @@
 {
   "db/postgres": "needs a PostgreSQL server",
-  "db/postgres/*": "needs a PostgreSQL server",
+  "db/internal/postgres": "needs a PostgreSQL server",
+  "db/internal/postgres_auth": "needs a PostgreSQL server",
+  "db/internal/postgres_wire": "needs a PostgreSQL server",
   "fs/watch": "waits for file-system events in real time",
   "http/client": "talks to a server over sockets",
   "http/server": "listens on sockets",
@@ -44,7 +46,6 @@
   "mail/mbox_store:MboxSession.records": "Every usable MboxSession generates a SecureRandom nonce in its constructor; no random-source injection or in-memory session constructor.",
   "mail/mbox_store:MboxSession.remove": "Every usable MboxSession generates a SecureRandom nonce in its constructor; no random-source injection or in-memory session constructor.",
   "uuid/generation:Uuid4s.sample": "draws from SecureRandom, the system generator, which takes no seed",
-  "db/sqlite:SqliteFrame.columns": "no std path calls it, and a SqliteFrame is made only from a native worker reply inside SqliteSession",
   "locale/system:SystemLanguagePreferences.new": "reads the operating system's language list (host settings)",
   "crypto:SystemEntropy.bytes": "draws from the system generator, which takes no seed",
   "crypto/x509:SystemTrustStore.certificates": "reads the host's trust store",

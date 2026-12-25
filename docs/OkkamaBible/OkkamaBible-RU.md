@@ -18416,8 +18416,8 @@ main() is int {
 Замена звёздочки именем этого файла никогда не меняет программу. Отсюда
 следуют правила.
 
-- **Только файлы прямо в папке.** `"db/*"` не видит `db/sqlite/backup.ok`, его
-  видит `"db/sqlite/*"`. Звёздочка — вся последняя часть пути, после папки:
+- **Только файлы прямо в папке.** `"db/*"` не видит `db/schema/users.ok`, его
+  видит `"db/schema/*"`. Звёздочка — вся последняя часть пути, после папки:
   `"*"`, `"db/p*"` и `"*/pool"` — ошибки.
 - **Папка ищется везде, где ищется файл** (19.3), и файлы из всех мест видны
   вместе. Проект с собственной папкой `db/` по-прежнему находит через `"db/*"`
@@ -21317,8 +21317,7 @@ Async-действия есть больше чем в сотне модулей
   `net/tcp_racing`, который устраивает гонку попыток соединиться с
   несколькими адресами;
 - **HTTP**: клиент и сервер, около пятидесяти модулей в `http/`;
-- **базы данных**: `db/connection`, `db/pool`, `db/transaction`, `db/query`,
-  SQLite и PostgreSQL. Строки приходят по одной через `for await`;
+- **базы данных**: `db`, `db/sqlite`, `db/postgres` и `db/pool`. Строки приходят по одной через `for await`;
 - **процессы и терминалы**: `os/process` и захват вывода команд и конвейеров,
   `terminal/session`, `terminal/prompt`;
 - **остальное**: `fs/watch` (изменения файлов), `logging/queue` и
@@ -26325,28 +26324,21 @@ module notes/postgres v1.0.0;
 // The same NoteStore over PostgreSQL, with this table:
 //
 //     CREATE TABLE notes (id bigserial PRIMARY KEY, title text NOT NULL UNIQUE);
-import "db/pool" take DbPool;
-import "db/error" take DbFailure;
-import "db/value" take DbInteger, DbText;
-import "db/row" take Row;
+import "db" take DbError, DbExecuting, DbInteger, DbText, Row;
 import "api" take Note, NoteStore, StoreRefusal;
 
 object PostgresStore does NoteStore {
-    has pool is DbPool;
+    has db is DbExecuting;
 
-    PostgresStore(:pool);
+    PostgresStore(db is DbExecuting) { self.db = db; }
 
     async after(id is int, count is int) is @Note {
-        let db = await pool.connection();
-        defer db.close();
         let rows = await db.query("SELECT id, title FROM notes WHERE id > $1 ORDER BY id LIMIT $2",
             DbInteger(id), DbInteger(count)).all(count);
         rows.map() -> row { self.note(row); };
     }
 
     async find(id is int) is Maybe<Note> {
-        let db = await pool.connection();
-        defer db.close();
         match await db.query("SELECT id, title FROM notes WHERE id = $1", DbInteger(id)).maybe() {
             case Maybe.some(row) { Maybe.some(self.note(row)); }
             case Maybe.none { Maybe.none; }
@@ -26355,12 +26347,10 @@ object PostgresStore does NoteStore {
 
     // The UNIQUE constraint decides, and SQLSTATE 23505 says it refused.
     async added(title is string) is Note {
-        let db = await pool.connection();
-        defer db.close();
         let row = try {
             await db.query("INSERT INTO notes (title) VALUES ($1) RETURNING id, title", DbText(title)).one();
         }
-        catch DbFailure.detailed(kind, operation, code, message) {
+        catch DbError.failed(kind, operation, code, message) {
             if code == "23505" {
                 throw StoreRefusal.duplicate(title);
             }
@@ -26370,8 +26360,6 @@ object PostgresStore does NoteStore {
     }
 
     async removed(id is int) is bool {
-        let db = await pool.connection();
-        defer db.close();
         match await db.query("DELETE FROM notes WHERE id = $1 RETURNING id", DbInteger(id)).maybe() {
             case Maybe.some(row) { true; }
             case Maybe.none { false; }
@@ -26385,18 +26373,21 @@ object PostgresStore does NoteStore {
 ```
 
 - **Оно держит пул, а не соединение.** `DbPool` (`db/pool`) выдаёт
-  соединения и забирает их обратно. Каждое действие берёт одно, и
-  `defer db.close()` возвращает его в пул на любом пути выхода, отказ
-  включительно (глава 11). Запросы выполняются конкурентно, а одно
-  соединение выполняет одну команду за раз, так что хранилище с одним
-  соединением заставило бы каждый запрос ждать остальные.
+  соединения и забирает их обратно. Команда, заданная самому пулу, как
+  здесь, занимает соединение на время своей работы. Запросы выполняются
+  конкурентно, а одно соединение выполняет одну команду за раз, так что
+  хранилище с одним соединением отказывало бы каждому запросу, который
+  пришёл во время работы другого.
+- **Оно не знает, что это пул.** Поле имеет тип `DbExecuting`, роли всего,
+  что выполняет команды: пула, одного соединения или открытой транзакции.
+  Тест может выполнить хранилище внутри транзакции и откатить её.
 - **Параметры никогда не становятся текстом SQL.** `$1` и `$2` —
   плейсхолдеры PostgreSQL, а значения едут отдельно, как `DbInteger(id)` и
   `DbText(title)`. Заголовок вроде `'); DROP TABLE notes; --` — странная
   заметка, и не более того.
 - **Уникальность решает база.** Таблица объявляет `title` `UNIQUE`, и вставка
   занятого заголовка падает с SQLSTATE 23505, о чём драйвер сообщает как
-  `DbFailure.detailed` с этим кодом. `added` ловит её, бросает
+  `DbError.failed` с этим кодом. `added` ловит её, бросает
   `StoreRefusal.duplicate` роли, а любой другой отказ бросает дальше голым
   `throw;` (раздел 10.6). Нет ни «прочитать, потом записать», ни гонки между
   двумя серверами: ограничение проверяется там, где живут данные.
@@ -26406,8 +26397,8 @@ object PostgresStore does NoteStore {
   предыдущие страницы. `LIMIT` ограничивает строки этого запроса;
   `.all(count)` дополнительно отвергает результат сверх своего предела.
 - **Каждое чтение берёт только нужное.** `.maybe()` — не больше одной
-  строки, `.one()` — ровно одна, `.all(max_rows)` — ограниченный список
-  (`db/row`). `removed` просит вернуть удалённую строку, `RETURNING id`, так
+  строки, `.one()` — ровно одна, `.all(limit)` — ограниченный список
+  (`db`). `removed` просит вернуть удалённую строку, `RETURNING id`, так
   что «была ли заметка» — это наличие строки, а не счётчик для сравнения.
 
 Главное — что не изменилось. `NotesApi`, `StoreRefusals`, таблица маршрутов
@@ -26421,21 +26412,17 @@ object PostgresStore does NoteStore {
 названа PostgreSQL:
 
 ```typescript okkama
-let pool = DbPool(
-    origin: PostgresConnector(PostgresDatabase(url: "postgresql://notes@127.0.0.1:5432/notes")),
-    options: PoolOptions(minimum: 0, maximum: 8, idle_timeout: Duration(seconds: (5 * 60).rat()),
-        lifetime: Duration(seconds: (30 * 60).rat()), acquisition_timeout: Duration(seconds: 5.rat())),
-    clock: SystemClock(),
-);
+let pool = DbPool(PostgresDatabase("postgresql://notes@127.0.0.1:5432/notes"), PoolOptions(maximum: 8));
 defer pool.close();
-let service = NotesService(api: NotesApi(store: PostgresStore(pool: pool)));
+let service = NotesService(api: NotesApi(store: PostgresStore(pool)));
 ```
 
 Построение пула ничего не открывает; первое соединение создаётся, когда оно
 понадобится первому запросу. `PoolOptions` ограничивает пул: здесь не больше
-восьми соединений, которые выводятся из оборота при повторном использовании
-после пяти минут простоя или тридцати минут службы (используемое соединение
-не прерывается), а запрос, который не получил соединение за пять секунд,
+восьми соединений. Остальное — значения по умолчанию: соединение выводится из
+оборота при повторном использовании после десяти минут простоя или тридцати
+минут службы (используемое соединение
+не прерывается), а запрос, который не получил соединение за тридцать секунд,
 падает с `TimedOut` и доходит до клиента как 503, а не как зависание.
 
 Тесты этой главы идут над `MemoryStore`, в песочнице книги, без базы данных.
@@ -30040,24 +30027,9 @@ is a role`, раздел 4.7).
 
 | Модуль | Для чего |
 |---|---|
-| `db/acquisition` | What a pool gets from a connector: the connection and, when the driver has them, its preparing and transaction capabilities. |
-| `db/connection` | Database connections, whatever the database. |
-| `db/error` | Database errors. |
-| `db/pool` | A pool of database connections. |
-| `db/postgres` | PostgreSQL driver over the frontend/backend protocol 3.0, written in Okkama: framing (db/postgres/wire), SCRAM-SHA-256 and MD5 (db/postgres/auth) and the conversation below. |
-| `db/postgres/auth` | PostgreSQL password authentication, written in Okkama over crypto/*. |
-| `db/postgres/wire` | PostgreSQL frontend/backend protocol 3.0 framing, written in Okkama. |
-| `db/prepared` | Prepared statements: SQL parsed once, run many times with new values. |
-| `db/query` | Queries: run a statement and take its rows. |
-| `db/read` | Reading values out of rows: one reader per column, with the conversions db/row offers, and Maybe and Presence for NULL and missing columns. |
-| `db/row` | Rows and columns, read by column name. |
+| `db/pool` | A pool of database connections, of any database. |
+| `db/postgres` | PostgreSQL, over its own protocol 3.0 written in Okkama: |
 | `db/sqlite` | SQLite databases, in a file or in memory. |
-| `db/sqlite/backup` | Online backups of a SQLite database to a file. |
-| `db/sqlite/blob` | SQLite BLOBs read and written in pieces, without loading them whole. |
-| `db/sqlite/script` | Running a SQL script: several statements separated by semicolons, without bound values. |
-| `db/statement` | Statements: SQL text with bound values, and what running one did. |
-| `db/transaction` | Transactions. |
-| `db/value` | Database values: what is bound to a statement and what a row holds. |
 
 ### `debug`
 
@@ -30424,8 +30396,8 @@ is a role`, раздел 4.7).
 | `runtime/compression` | The native layer under compression/internal/codec: the calls those modules make into the host runtime. |
 | `runtime/crypto` | The native layer under http/cache_admission, http/digest: the calls those modules make into the host runtime. |
 | `runtime/csv` | The native layer under csv (#1714): the calls that module makes into the host runtime. |
-| `runtime/database` | The native layer under db/sqlite: the calls those modules make into the host runtime. |
-| `runtime/db` | The native layer under db/postgres, db/read, db/row, db/sqlite: the calls those modules make into the host runtime. |
+| `runtime/database` | The native layer under db/internal/sqlite: the calls that module makes into the host runtime. |
+| `runtime/db` | The native layer under db/internal/page and db/internal/sqlite: the calls those modules make into the host runtime. |
 | `runtime/debug` | The native layer under debug/dumper, testing/check: the calls those modules make into the host runtime. |
 | `runtime/decimal` | The native layer under i18n/gettext, math/decimal: the calls those modules make into the host runtime. |
 | `runtime/diff` | The native layer under diff: the calls those modules make into the host runtime. |
@@ -30448,7 +30420,7 @@ is a role`, раздел 4.7).
 | `runtime/number_text` | The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
 | `runtime/pem` | The native layer under encoding/pem: the calls that module makes into the host runtime. |
-| `runtime/postgres` | The native layer under db/postgres: the calls those modules make into the host runtime. |
+| `runtime/postgres` | The native layer under db/internal/postgres: the calls that module makes into the host runtime. |
 | `runtime/process` | The native layer under cli/arguments, logging/named, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
 | `runtime/quoted_printable` | The native layer under encoding/quoted_printable: the calls those modules make into the host runtime. |
@@ -30613,6 +30585,7 @@ is a role`, раздел 4.7).
 | `config` | The settings of a program, from everywhere they can be given. |
 | `crypto` | What every use of cryptography needs: secrets, randomness, a safe comparison, one error. |
 | `csv` | CSV, the format of spreadsheets and exports (RFC 4180): read by the names of its columns, or row by row, and written. |
+| `db` | Databases: statements with bound values, rows read by column, transactions. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |
 | `json` | JSON values: one immutable Json, parsed or built in code, read without casts and written by the runtime in one call. |

@@ -8,6 +8,100 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `db`: #1715. Done 2026-12-26
+
+**What was wrong.** 18 modules; a program that read a row imported from six of them. A pool wanted an adapter of each driver,
+and there were two pools: only one could prepare. About twenty error enums. A boolean was `flag` for SQLite and `boolean` for
+PostgreSQL, so portable code could not read one; `int` and `integer`, `maybe` and `presence` did the same thing. A transaction
+was begun, committed and rolled back by hand, and any error but the one caught left it open. Rows one at a time needed a
+`Query(origin:, statement:)` or ended with an exception. Options had no defaults. Sessions, frames, pages and native cells were
+public.
+
+**API.** `db`, `db/sqlite`, `db/postgres`, `db/pool`; what a driver needs besides is in `db/internal/`.
+
+| Was | Is |
+|---|---|
+| `db/value`, `db/statement`, `db/row`, `db/read`, `db/query`, `db/connection`, `db/transaction`, `db/prepared`, `db/error`, `db/acquisition` | `db` |
+| `db/sqlite/backup`, `db/sqlite/blob`, `db/sqlite/script` | `db/sqlite` |
+| `db/postgres/wire`, `db/postgres/auth` | `db/internal/postgres_wire`, `db/internal/postgres_auth` |
+| `execution(Statement(text: sql, values: [a, b]))`, `execution(sql, [a, b])` | `execution(sql, a, b)`; a list is `values...`; `execution(statement)` |
+| `Statement(text:, values:, limits:)`, `DbLimits` | `Statement(sql, a, b)`; the limits are fixed: 1 MiB of SQL, 1024 values |
+| `Query(connection, statement).one()` | `connection.query(sql, a).one()`, `query(statement)`; on a connection, a transaction, a pool |
+| `Query(prepared, [a])`, `prepared.rows([a])` | `prepared.query(a)` |
+| `connection.rows(statement)` with `row()`, `RowsEnded` | `for await (await db.query(sql).rows()) -> row`; `DbRows.next()` is a `Maybe<Row>` |
+| `QueryRows` | `DbRows` |
+| `RowReading.row()`, `closed()` (a driver's side) | `batch()`: the next rows, none at the end; `connection.reading(statement)` |
+| | `Committed(db, async (change is Transaction) is int { ... }).outcome()`: commits, or rolls back on any error |
+| `transaction(TransactionOptions())` | `transaction()`; `TransactionOptions(isolation:, read_only:, deferrable:)`, each has a default |
+| `PooledTransactions(lease).transaction(options)`, `prepared_transaction`, `Prepared(origin:, text:).statement()` | `transaction(options)`, `prepared(sql)`, of every connection, transaction and lease |
+| `row.integer`, `row.floating`, `row.flag` | `row.int`, `row.float`, `row.boolean`; the same after `maybe(name)` |
+| `row.presence(name)` | `row.has(name)`, and `row.maybe(name)` |
+| `Row(columns:, values:)`, `DbColumns` | `Row(names:, values:)` |
+| `row.value(name)` read through `ObservedDbValue` | `row.value(name).cell()`, a `DbCell` to `match`; `row.item(index)` |
+| `DbValue` with `kind()` and `print(output)`, `DbValueKind`, `DbValueWriting`, `DbValueCapture`, `DbNativeValue` | `DbValue` with `cell() is DbCell` |
+| `affected_rows()`, `affected_known()`, `Execution(n)` | `affected() is Maybe<int>` |
+| `DbPool(origin: SqliteConnector(database), options:, clock:)`, `DbPreparedPool(origin: SqliteAcquiring(database), ...)`, the same for PostgreSQL | `DbPool(database)`, `DbPool(database, PoolOptions(maximum: 32))` |
+| `DbConnecting.connection()` | `opened()`, as a database may give a connection of its own kind from `connection()` |
+| `PoolOptions` with all five parts | each has a default: 0 to 10 connections, 10 minutes idle, 30 of age, 30 s to wait |
+| | `pool.execution`, `pool.query`: one statement on a connection of its own |
+| `SqliteTransactions(connection, mode)` | `SqliteOptions(transactions: SqliteTransactionMode.immediate)`; `connection.transaction(options, mode)` |
+| `SqliteOptions` with all its parts | each has a default; `SqliteDatabase(path)` |
+| `SqliteBackup(...).report()`, `BackupReport` | `connection.backup(target)`: the number of pages |
+| `SqliteScript(connection).executions(text)` | `connection.script(text)`, `transaction.script(text)` |
+| `OpenedSqliteBlob(connection, ...).blob()` | `connection.blob("table", "column", row)`, `transaction.blob(...)` |
+| `PgTransport`, `PgCancelRoute` | `PostgresTransport(input:, output:, origin:, cancel:)` |
+| `PostgresOptions` with all its parts | `PostgresOptions("shop")`, the rest has defaults |
+
+| Error | Is |
+|---|---|
+| `DbFailure.detailed(kind, operation, code, message)` | `DbError.failed(kind, operation, code, message)` |
+| `DbClosed`, `DbBusy`, `TransactionEnded`, `IndeterminateCommit` | `DbError.closed`, `busy`, `ended`, `indeterminate` |
+| `NoRows`, `TooManyRows` | `DbError.no_rows`, `too_many_rows` |
+| `QueryLimitExceeded.limit`, `DbBoundaryLimit.kind` | `DbError.over_limit(limit, what)` |
+| `MissingColumn`, `AmbiguousColumn` | `DbError.missing_column(name)`, `ambiguous_column(name)` |
+| `RowValueFailure.located`, `WrongDbValue` | `DbError.malformed(column, expected, found)` |
+| `InvalidStatement`, `InvalidQueryLimit`, `InvalidRow`, `InvalidRowIndex`, `InvalidPoolOptions`, `InvalidSqliteOptions`, `InvalidSqliteBackup`, `InvalidPostgresOptions`, ... | `InvalidArgument` |
+| `QueryCleanupFailure`, `InvalidDbValue`, `InvalidExecution`, `AffectedRowsUnknown`, `RowsEnded` | gone |
+
+**Behaves differently.** `int` reads an integer of any size and a decimal without a fraction, `decimal` an integer or a text,
+`float` an integer up to 2^53, `boolean` 0 and 1. The first eight rows of SQLite come with the opening of the query, so a
+failure in them is thrown by `rows()` itself. When a read fails and closing the rows fails too, the failure of the read is the
+answer. The bytes of all values of a statement have no limit of their own.
+
+**Speed**, release build, ns an operation, best of several.
+
+| SQLite in memory | Before | After | Python 3 `sqlite3` |
+|---|---|---|---|
+| `query(...).one()` | 18201 | 9029 | 1344 |
+| insert of three values in a transaction | 7480 | 5786 | 820 |
+| the same, prepared | 7144 | 5480 | |
+| a row of 10,000, `all` | 1359 | 602 | 636 |
+| a row of 10,000, one at a time | 1372 | 675 | 572 |
+| a row of floats | 1428 | 558 | 631 |
+| a row read with `maybe` | 1314 | 542 | |
+
+| PostgreSQL 17.6 in Docker | Before | After |
+|---|---|---|
+| a row of 10,000, `all` | 1140 | 443 |
+| a row of 10,000, one at a time | 1059 | 493 |
+| a row of floats | 1272 | 393 |
+| a row read with `maybe` | 1142 | 393 |
+| `query(...).one()` | 300991 | 280781 |
+| insert | 234387 | 223928 |
+
+**Decided.**
+- The work of SQLite stays on a thread of its own. The way there and back is what remains between `one()` and Python, which
+  blocks its only thread.
+- The value names of #188 (`DbInteger`, `DbText`, ...) stay.
+- `rows()` is `async` and runs the statement, so that a refusal is thrown where the query is written and the object it gives
+  owns its cursor in a field. An `Atomic` only names what it holds: rows opened later inside the object went back to the pool
+  too early.
+- `DbRowSource` is what a `Query` asks for its rows. `DbExecuting` cannot be it: a prepared statement runs one text only.
+- `connection()` of a database gives its own connection (`script`, `blob`, `backup`), `opened()` of the role any.
+- A DbValue is asked for its cell once, when the statement is made.
+
+**Left for later.** Nothing.
+
 ## `csv`: #1714. Done 2026-12-25
 
 **What was wrong.** `CsvRecords("a,b\n1,2\n")` was `InvalidCsv`: LF had to be named in a dialect, which then refused CRLF. The

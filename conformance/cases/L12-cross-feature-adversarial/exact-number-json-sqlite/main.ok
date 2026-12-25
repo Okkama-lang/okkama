@@ -1,10 +1,9 @@
 module app v1.0.0;
 
+import "db" take DbDecimal;
+import "db/sqlite" take SqliteMemory;
 import "io/stdout" take Stdout;
 import "json" take Json, JsonField, ParsedJson;
-import "db/sqlite" take SqliteMemory;
-import "db/statement" take Statement;
-import "db/value" take DbDecimal, ObservedDbValue;
 import "math/decimal" take Decimal;
 
 async main() is int {
@@ -13,12 +12,9 @@ async main() is int {
     let connection = await SqliteMemory().connection();
     defer await connection.settled();
     defer connection.close();
-    await connection.execution(Statement("CREATE TABLE ledger(amount TEXT)"));
-    await connection.execution(Statement(text: "INSERT INTO ledger VALUES(?)", values: [DbDecimal(amount)]));
-    let rows = await connection.rows(Statement("SELECT amount FROM ledger"));
-    let row = await rows.row();
-    rows.close();
-    let restored = Decimal(ObservedDbValue(row.value("amount")).text());
+    await connection.execution("CREATE TABLE ledger(amount TEXT)");
+    await connection.execution("INSERT INTO ledger VALUES(?)", DbDecimal(amount));
+    let restored = (await connection.query("SELECT amount FROM ledger").one()).decimal("amount");
     let reply = (Json(fields: [JsonField("amount", Json(value: restored))])).string();
     let reparsed is Decimal = ParsedJson(origin: reply).root().number("amount");
     Stdout().writeln(reparsed.coefficient().string() + " e" + reparsed.exponent().string());

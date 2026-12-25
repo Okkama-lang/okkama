@@ -31,7 +31,6 @@
     }
   },
   "spec_refs": [
-    "okkama-docs:docs/std/db-sqlite.md",
     "std/db/sqlite.ok"
   ],
   "budget": {

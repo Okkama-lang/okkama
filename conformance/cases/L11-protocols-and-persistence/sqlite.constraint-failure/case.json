@@ -12,7 +12,7 @@
       ]
     },
     {
-      "contract": "STD.DB.ERROR",
+      "contract": "STD.DB",
       "aspects": [
         "normal"
       ]
@@ -33,19 +33,19 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "constraint rejected\n1\n"
+      "text": "constraint rejected: SQLITE_2067\n1\n"
     }
   },
   "spec_refs": [
-    "std/db/error.ok",
-    "okkama-docs:docs/std/db-sqlite.md"
+    "std/db.ok",
+    "std/db/sqlite.ok"
   ],
   "budget": {
     "timeout_s": 60
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "A UNIQUE violation is reported as the typed DbFailure (no partial insert); the table still holds one row."
+    "expected_basis": "std/db.ok: a UNIQUE violation is DbError.failed of the kind constraint with SQLite's extended code SQLITE_CONSTRAINT_UNIQUE (2067); the table still holds one row."
   },
   "status": "mandatory"
 }

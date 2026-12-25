@@ -1,7 +1,6 @@
 module feedback;
 
-import "db/sqlite" take SqliteConnection;
-import "db/value" take DbText;
+import "db" take DbExecuting, DbText;
 
 // What a person sent through the form: it checks itself and saves itself.
 object Feedback {
@@ -15,7 +14,7 @@ object Feedback {
     }
 
     // Stores the feedback and returns its number.
-    async saved(db is SqliteConnection) is int {
+    async saved(db is DbExecuting) is int {
         let row = await db.query(
             "INSERT INTO feedback(name, surname, email, message) VALUES (?, ?, ?, ?) RETURNING id",
             DbText(name), DbText(surname), DbText(email), DbText(message)

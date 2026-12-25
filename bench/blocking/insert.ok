@@ -2,10 +2,8 @@
 module bench/blocking v1.0.0;
 import "../micro/support/harness" take Measurement;
 import "async/atomic" take Atomic;
+import "db" take DbInteger;
 import "db/sqlite" take SqliteMemory;
-import "db/value" take DbInteger;
-import "db/query" take Query;
-import "db/transaction" take TransactionOptions;
 async main() is int {
     let measure = Measurement();
     let db = await SqliteMemory().connection();
@@ -16,7 +14,7 @@ async main() is int {
     let start = measure.start();
     for 0..((measure.n() + measure.warmup()) * 128) -> i {
         let result = await db.execution("INSERT INTO t(x) VALUES (?)", DbInteger(i));
-            total.replace(total.value() + result.affected_rows());
+            total.replace(total.value() + (result.affected() else 0));
     }
     
     db.close();

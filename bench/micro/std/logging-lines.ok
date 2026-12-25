@@ -20,7 +20,7 @@ import "terminal/style" take TextStyle, DefaultColor, TextAttribute;
 import "time/zone" take FixedZone;
 import "io/buffer" take ByteBuffer;
 import "encoding/utf" take Utf8Decoded;
-import "db/error" take DbClosed;
+import "db" take DbError;
 
 // A record with a cause as a text line (+01:00) on a stream; its cause redacted; level order; per-level styles; a child logger.
 object Bench {
@@ -34,7 +34,7 @@ object Bench {
         let record = LogRecord(occurred: Instant(origin: Duration(seconds: (1700000000 + i).rat())), level: level, message: "m" + x,
             context: LogContext(name: LogName("app", ["db", "web"][i % 2]), fields: LogFields(JsonField("password", "s" + x), JsonField("id", v)), process: 42));
         let failed = LogRecord(occurred: Instant(origin: Duration(seconds: (1700000000 + i).rat())), level: level, message: "m" + x,
-            context: LogContext(name: LogName("app"), fields: LogFields(JsonField("id", v)), process: 42), cause: DbClosed.closed);
+            context: LogContext(name: LogName("app"), fields: LogFields(JsonField("id", v)), process: 42), cause: DbError.closed);
         let line = TextLogLine(origin: record, zone: FixedZone(name: "X", offset: Duration(seconds: 3600.rat()))).string();
         let buffer = ByteBuffer();
         TextStreamLogs(origin: buffer.writing()).write(failed);

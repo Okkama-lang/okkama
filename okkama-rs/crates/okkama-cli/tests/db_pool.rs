@@ -6,23 +6,10 @@ use std::process::{Command, Output};
 
 const LEASES: &str = r#"module leases;
 import "db/sqlite" take SqliteMemory;
-import "db/connection" take DbConnecting, DbConnection;
 import "db/pool" take DbPool, PoolOptions;
-import "time/clock" take SystemClock;
-import "time/duration" take Duration;
-
-object Memory does DbConnecting {
-    Memory();
-    async connection() is DbConnection { await SqliteMemory().connection(); }
-}
 
 async main() is int {
-    let pool = DbPool(
-        origin: Memory(),
-        options: PoolOptions(minimum: 2, maximum: 4, idle_timeout: Duration(seconds: 0.rat()),
-            lifetime: Duration(seconds: 0.rat()), acquisition_timeout: Duration(seconds: 30.rat())),
-        clock: SystemClock()
-    );
+    let pool = DbPool(SqliteMemory(), PoolOptions(minimum: 2, maximum: 4));
     defer await pool.settled();
     defer pool.close();
     for 0..50 -> _i {

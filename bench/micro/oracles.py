@@ -582,15 +582,6 @@ def contribution(name, i):
         left=db.execute('SELECT COUNT(*) FROM t').fetchone()[0]
         db.close()
         return (count+total+left+2*deleted)%7
-    if name=='sqlite-prepared-blob':
-        import sqlite3
-        db=sqlite3.connect(':memory:',isolation_level=None)
-        db.executescript('CREATE TABLE v(id INTEGER PRIMARY KEY, n INTEGER, data BLOB); INSERT INTO v(n, data) VALUES (1, zeroblob(8));')
-        for k in range(3):
-            db.execute('INSERT INTO v(n, data) VALUES (?, ?)',(i%5+k,bytes([k,i%256])))
-        rows=db.execute('SELECT n FROM v WHERE n >= ? ORDER BY n',(2,)).fetchall()
-        db.close()
-        return (2+len(rows)+rows[0][0]+i%256+9+8)%7
     if name=='log-file':return (len('line '+str(i)+'\n')+len('second\n'))%7
     if name=='queued-logs':return (1+i%3)%7
     if name=='process-capture':
@@ -613,17 +604,6 @@ def contribution(name, i):
         statuses=[['passed','failed','skipped','passed'][(i+k)%4] for k in range(1+i%4)]
         failed=statuses.count('failed')
         return ((len(statuses)-failed)+2*failed+1+3*len(statuses)+failed)%7
-    if name=='sqlite-file-pool':
-        # The backup copies every page in one 16-page step; the page count comes from SQLite itself.
-        import sqlite3
-        db=sqlite3.connect(':memory:',isolation_level=None)
-        db.execute('CREATE TABLE t(x INTEGER)')
-        db.execute('INSERT INTO t(x) VALUES (?)',(i%9,))
-        db.execute('INSERT INTO t(x) VALUES (?)',(3,))
-        pages=db.execute('PRAGMA page_count').fetchone()[0]
-        db.close()
-        return (i%9+pages+1)%7
-    if name=='db-column-reader':return (i%1000+len('v'+str(i))+i%13+1)%7
     raise ValueError('No independent oracle: '+name)
 
 
@@ -1742,230 +1722,72 @@ def _w244_url_form(i):
     return 2 + len(form) + len(form.encode()) + len(unquote_to_bytes("a%20b%2" + x))
 
 
-def _w244_db_value_capture_scalars(i):
-    """db-value-capture-scalars"""
-    v = i % 9 + 1
-    return (1 if v % 2 == 0 else 0) + (v * 1000003) % 1000 + (2 if v % 2 == 0 else 7)
-
-
-def _w244_db_value_capture_text(i):
-    """db-value-capture-text"""
-    v = i % 9 + 1
-    x = str(v)
-    # Widths are the payload sizes in bytes: UTF-8 for text, none for NULL.
-    return len(x + ".25") + len("\u00e9" + x) + 10 * len(("\u00e9" + x).encode()) + 2 * v + 100 * 3 + 1000 * 0
-
-
-def _w244_db_value_capture_protocol(i):
-    """db-value-capture-protocol"""
-    v = i % 9 + 1
-    return 0 + 8 + 2 + 16 + 4 + 2 + v
-
-
-def _w244_db_value_print(i):
-    """db-value-print"""
-    v = i % 9 + 1
-    x = str(v)
-    return (1 if v % 2 == 1 else 0) + 7 * v + (4 if v % 3 == 0 else 1) + len(x + ".5") + len("t" + x) + v + v + 2 * len(x)
-
-
-def _w244_db_value_kinds(i):
-    """db-value-kinds"""
-    v = i % 9 + 1
-    none = i % 3 == 0
-    return (0 if none else 1) + 2 + 1 + (0 if none else 3) + (0 if none else 4) + 4 + 3 + 5 + v
-
-
-def _w244_db_value_readers(i):
-    """db-value-readers"""
-    v = i % 9 + 1
-    x = str(v)
-    return ((1 if v % 2 == 0 else 0) + v + 6 + len(x + ".75") + (9 if v > 5 else 3) + 11 * v + (100 if i % 4 == 0 else v)
-            + len("s" + x))
-
-
-def _w244_db_value_native(i):
-    """db-value-native"""
-    v = i % 9 + 1
-    code = i % 10
-    return (code if code < 7 else 50) + 5 + v
-
-
-def _w244_db_column_reader_typed(i):
-    """db-column-reader-typed"""
-    v = i % 9 + 1
-    x = str(v)
-    # flag of 1 is true; 2 and 3 are refused.
-    flag = 20 if i % 3 == 0 else 30
-    return (1 if v % 2 == 0 else 0) + v + 5 + 3 * v + len("ab" + x) + len(x + ".5") + 2 + flag
-
-
-def _w244_db_page_reader(i):
-    """db-page-reader"""
-    v = i % 9 + 1
-    return v + len("t" + str(v)) + (7 + v) + 0 + 2
-
-
-def _w244_db_maybe_reader(i):
-    """db-maybe-reader"""
-    v = i % 9 + 1
-    x = str(v)
-    b = 1 if v % 2 == 0 else 0
-    f = i % 2
-    g = 6 if v > 4 else 2
-
-    return b + v + 5 + len(x + ".5") + f + g + 13 * v + 13 * v + 100 + 1 + 3
-
-
-def _w244_db_maybe_presence(i):
-    """db-maybe-presence"""
-    v = i % 9 + 1
-    x = str(v)
-    b = 1 if v % 2 == 0 else 0
-    f = i % 2
-    g = 6 if v > 4 else 2
-
-    return len("t" + x) + 2 + 1 + 2 + 3 + 5 + 2 + len(x + ".5") + 1
-
-
-def _w244_db_presence_reader(i):
-    """db-presence-reader"""
-    v = i % 9 + 1
-    x = str(v)
-    b = 1 if v % 2 == 0 else 0
-    f = i % 2
-    g = 6 if v > 4 else 2
-
-    return g + 13 * v + 1000 + len("t" + x) + b + v + len(x + ".5") + f
-
-
 def _w244_db_statement_values(i):
     """db-statement-values"""
     v = i % 9 + 1
-    x = str(v)
-    b = 1 if v % 2 == 0 else 0
-    f = i % 2
-    g = 6 if v > 4 else 2
-
-    snap = 10 if i % 4 == 0 else 2
-    return g + 0 + 8 + snap + len("SELECT ?" + x) + 0 + 2 + v
+    given = v if i % 2 == 0 else None
+    return 8 + v + (10 if given else 1) + (given or 3) + len("INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
 
 
-def _w244_sqlite_session_execute(i):
-    """sqlite-session-execute"""
+def _w244_db_row_readers(i):
+    """db-row-readers"""
     v = i % 9 + 1
-    return 2 + 10 * len([x for x in (v, 2) if x > i % 3]) + v
+    return v + 5 + len("1.25e1") + (1 if v % 2 == 0 else 0) + 3 + v + 1 + 7 + 3 + 20 + 3
 
 
-def _w244_sqlite_session_rows(i):
-    """sqlite-session-rows"""
+def _w244_db_row_maybes(i):
+    """db-row-maybes"""
     v = i % 9 + 1
-    xs = [k for k in range(1, 11 + v) if k > v % 3][::-1]
-    return len(xs) + xs[0] + len('n%d' % xs[-1]) + len([k for k in range(1, 11 + v) if k <= v])
-
-
-def _w244_sqlite_session_prepare(i):
-    """sqlite-session-prepare"""
-    v = i % 9 + 1
-    xs = sorted(x for x in (v, v + 5, 20) if x > v)
-    return 1 + len(xs) + xs[0] + 1 + 2
-
-
-def _w244_sqlite_transaction_control(i):
-    """sqlite-transaction-control"""
-    v = i % 9 + 1
-    return v + 1
-
-
-def _w244_sqlite_transaction_work(i):
-    """sqlite-transaction-work"""
-    v = i % 9 + 1
-    return 1 + 2 + sum(x for x in (v, 2, 3, 10) if x > 1)
-
-
-def _w244_sqlite_blob_session(i):
-    """sqlite-blob-session"""
-    v = i % 9 + 1
-    blob = bytearray(v + 4)
-    blob[1:3] = bytes([v, 7])
-    return blob[0] + blob[1] + blob[2] + len(blob)
-
-
-def _w244_sqlite_script(i):
-    """sqlite-script"""
-    v = i % 9 + 1
-    return 3 + 10 * 2 + 100 * len([x for x in (v, 2) if x < 3])
-
-
-def _w244_sqlite_backup(i):
-    """sqlite-backup"""
-    v = i % 9 + 1
-    # Page 1 holds the schema; each empty table takes one root page.
-    pages = 1 + v
-    return v + pages + 10 * pages + v + 1
-
-
-def _w244_sqlite_failures(i):
-    """sqlite-failures"""
-    v = i % 9 + 1
-    return 1 + v + (v + 3) + 1 + 10 * 1 + 4
-
-
-def _w244_sqlite_prepared_transaction(i):
-    """sqlite-prepared-transaction"""
-    v = i % 9 + 1
-    return v + 7 + 100 * (2 if i % 2 == 0 else 0)
-
-
-def _w244_sqlite_acquisition(i):
-    """sqlite-acquisition"""
-    v = i % 9 + 1
-    return v + 20
-
-
-def _w244_db_pool_state_lease(i):
-    """db-pool-state-lease"""
-    v = i % 9 + 1
-    minimum = i % 2 + 1
-    # warm keeps `minimum` physical connections: one is leased, the rest idle; the lease returns to idle.
-    return 1 + 10 * (minimum - 1) + 100 * minimum + 3 + v
-
-
-def _w244_db_pool_state_retire(i):
-    """db-pool-state-retire"""
-    v = i % 9 + 1
-    serial = 2 if i % 2 == 0 else 1
-    return 10 * serial + 1 + 2 + 4 + v
-
-
-def _w244_db_pooled_connection(i):
-    """db-pooled-connection"""
-    v = i % 9 + 1
-    return 2 + min(v, 3) + 1 + 2 + 10 * 2
-
-
-def _w244_db_pooled_transaction(i):
-    """db-pooled-transaction"""
-    v = i % 9 + 1
-    return 1 + v + 5 + 2
-
-
-def _w244_db_pool_prepared(i):
-    """db-pool-prepared"""
-    v = i % 9 + 1
-    return 2 + min(v, 2) + 0 + 1 + 2
-
-
-def _w244_db_physical(i):
-    """db-physical"""
-    v = i % 9 + 1
-    return v + 7 + v
+    return v + 5 + 5 + len("1.25e1") + (1 if v % 2 == 0 else 0) + 3 + 7 + 2
 
 
 def _w244_db_query_forms(i):
     """db-query-forms"""
     v = i % 9 + 1
-    return 3 * v + 2 * v + 100 + (v + 2 * v + 3 * v) + 10 * 1 + v + 2
+    return v + 1 + v * 10 + 5050 + 2 + 1 + 1
+
+
+def _w244_db_pool_lease(i):
+    """db-pool-lease"""
+    v = i % 9 + 1
+    return 1 + 45 + 10 * v + 1
+
+
+def _w244_db_pool_direct(i):
+    """db-pool-direct"""
+    v = i % 9 + 1
+    return 10 * v + 10 * v + 5
+
+
+def _w244_db_pooled_transaction(i):
+    """db-pooled-transaction"""
+    return 3 + 1 + 2 + 5
+
+
+def _w244_sqlite_transaction(i):
+    """sqlite-transaction"""
+    v = i % 9 + 1
+    return sum(x for x in (v, 2, 3, 10) if x > 1) + 1 + 4 + 2
+
+
+def _w244_sqlite_prepared_blob(i):
+    """sqlite-prepared-blob"""
+    v = i % 9 + 1
+    ns = sorted(x for x in (1, v, v + 1, v + 2) if x >= 2)
+    return 2 + len(ns) + ns[0] + 0 + 9 + v + 8 + 1
+
+
+def _w244_sqlite_failures(i):
+    """sqlite-failures"""
+    v = i % 9 + 1
+    return len("SQLITE_1") + 2 + 3 + v + 2 + 4
+
+
+def _w244_sqlite_file_pool(i):
+    """sqlite-file-pool"""
+    v = i % 9 + 1
+    # Page 1 holds the schema, the table takes one page.
+    return v + 3 + 2
 
 
 def _w244_locale_subtag_shapes(i):
@@ -2735,37 +2557,17 @@ WORK244 = {
     'url-parts-edit': _w244_url_parts_edit,
     'url-query': _w244_url_query,
     'url-form': _w244_url_form,
-    'db-value-capture-scalars': _w244_db_value_capture_scalars,
-    'db-value-capture-text': _w244_db_value_capture_text,
-    'db-value-capture-protocol': _w244_db_value_capture_protocol,
-    'db-value-print': _w244_db_value_print,
-    'db-value-kinds': _w244_db_value_kinds,
-    'db-value-readers': _w244_db_value_readers,
-    'db-value-native': _w244_db_value_native,
-    'db-column-reader-typed': _w244_db_column_reader_typed,
-    'db-page-reader': _w244_db_page_reader,
-    'db-maybe-reader': _w244_db_maybe_reader,
-    'db-maybe-presence': _w244_db_maybe_presence,
-    'db-presence-reader': _w244_db_presence_reader,
     'db-statement-values': _w244_db_statement_values,
-    'sqlite-session-execute': _w244_sqlite_session_execute,
-    'sqlite-session-rows': _w244_sqlite_session_rows,
-    'sqlite-session-prepare': _w244_sqlite_session_prepare,
-    'sqlite-transaction-control': _w244_sqlite_transaction_control,
-    'sqlite-transaction-work': _w244_sqlite_transaction_work,
-    'sqlite-blob-session': _w244_sqlite_blob_session,
-    'sqlite-script': _w244_sqlite_script,
-    'sqlite-backup': _w244_sqlite_backup,
-    'sqlite-failures': _w244_sqlite_failures,
-    'sqlite-prepared-transaction': _w244_sqlite_prepared_transaction,
-    'sqlite-acquisition': _w244_sqlite_acquisition,
-    'db-pool-state-lease': _w244_db_pool_state_lease,
-    'db-pool-state-retire': _w244_db_pool_state_retire,
-    'db-pooled-connection': _w244_db_pooled_connection,
-    'db-pooled-transaction': _w244_db_pooled_transaction,
-    'db-pool-prepared': _w244_db_pool_prepared,
-    'db-physical': _w244_db_physical,
+    'db-row-readers': _w244_db_row_readers,
+    'db-row-maybes': _w244_db_row_maybes,
     'db-query-forms': _w244_db_query_forms,
+    'db-pool-lease': _w244_db_pool_lease,
+    'db-pool-direct': _w244_db_pool_direct,
+    'db-pooled-transaction': _w244_db_pooled_transaction,
+    'sqlite-transaction': _w244_sqlite_transaction,
+    'sqlite-prepared-blob': _w244_sqlite_prepared_blob,
+    'sqlite-failures': _w244_sqlite_failures,
+    'sqlite-file-pool': _w244_sqlite_file_pool,
     'locale-subtag-shapes': _w244_locale_subtag_shapes,
     'locale-subtag-keys': _w244_locale_subtag_keys,
     'locale-extensions': _w244_locale_extensions,

@@ -1,5 +1,5 @@
 //! `runtime/postgres`: the DataRow messages of one result portion, in the
-//! PostgreSQL text format, become one result page (`db/read.DbPage`) — the
+//! PostgreSQL text format, become one result page (`DbPage` of `std/db/internal/page.ok`) — the
 //! same flat columns a SQLite page has — in one call.
 //!
 //! The input is the raw messages as they came off the wire (`'D'`, Int32

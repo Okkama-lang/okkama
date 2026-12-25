@@ -1,11 +1,8 @@
 module app v1.0.0;
 
-import "io/stdout" take Stdout;
+import "db" take DbError, DbText;
 import "db/sqlite" take SqliteMemory;
-import "db/transaction" take TransactionOptions;
-import "db/statement" take Statement;
-import "db/value" take DbText;
-import "db/error" take DbFailure;
+import "io/stdout" take Stdout;
 
 enum CleanupFailed is Error = (cleanup_failed);
 
@@ -21,15 +18,15 @@ async main() is int {
     let connection = await SqliteMemory().connection();
     defer await connection.settled();
     defer connection.close();
-    await connection.execution(Statement("CREATE TABLE users(email TEXT UNIQUE)"));
-    await connection.execution(Statement(text: "INSERT INTO users VALUES(?)", values: [DbText("a@x")]));
+    await connection.execution("CREATE TABLE users(email TEXT UNIQUE)");
+    await connection.execution("INSERT INTO users VALUES(?)", DbText("a@x"));
     let outcome = try {
-        let tx = await connection.transaction(TransactionOptions());
+        let tx = await connection.transaction();
         defer Cleaner().fail();
-        await tx.execution(Statement(text: "INSERT INTO users VALUES(?)", values: [DbText("a@x")]));
-        let done = await tx.commit();
+        await tx.execution("INSERT INTO users VALUES(?)", DbText("a@x"));
+        await tx.commit();
         "committed";
-    } catch e is DbFailure {
+    } catch e is DbError {
         "primary database failure";
     } catch e is CleanupFailed {
         "cleanup failure won";
