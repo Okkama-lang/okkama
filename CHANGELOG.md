@@ -136,6 +136,20 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   process. Linux and macOS; TCP only (#1670).
 - `std/web/reply`: `HtmlReply` takes a template2 page (`HtmlReply(Template2().render(=> "feedback/form", …))`) or `Html` as well as a string, with status and headers (#1627).
 - `std/template`: quoted URL attributes (`href`, `src`, `action`, …) accept http, https, mailto and relative references and refuse other schemes, including concealed ones; `title` and `textarea` take escaped text; common form attributes accept values. Names are also found in enclosing contexts. `HtmlTemplate` takes `TemplatePartials` for layouts (#1623).
+- **`checksum` is one module, and a checksum is a digest too (#1691).**
+
+  ```okkama
+  import "checksum" take Crc32;
+
+  Crc32("123456789").hex();                                  // "cbf43926"
+  Crc32(head).state(rest).bytes();                           // four bytes, the highest first
+  ReadDigest(origin: file, digest: Crc32()).digest().hex();  // of a file or a stream
+  ```
+
+  Before, text had to be encoded first and `checksum()`, an `int`, was the only answer. Breaking: `checksum/crc`,
+  `checksum/adler32` and `checksum/state` are `checksum`; a wrong initial value is `InvalidArgument` instead of
+  `InvalidChecksumInitial`. CRC-16 takes 261 µs a megabyte instead of 2561, Adler-32 74 instead of 328, and a
+  CRC-32 of 16 bytes 28 ns instead of 127.
 
 ### Tools
 

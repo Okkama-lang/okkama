@@ -35,7 +35,7 @@ import "archive" take ArchiveBudget, ArchiveDevice, ArchiveDirectory, ArchiveEnt
     ArchiveFifo, ArchiveFile, ArchiveKind, ArchiveLimits, ArchiveLink, ArchiveMetadata,
     ArchiveOwner, ArchiveText, ArchiveWriting;
 import "async/atomic" take Atomic;
-import "checksum/crc" take Crc32;
+import "checksum" take Crc32;
 import "compression/deflate" take DeflateCompressed, DeflateDecompressed;
 import "compression/state" take CompressionLimitExceeded, InvalidCompressedData;
 import "encoding/base64" take Base64Decoded;

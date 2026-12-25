@@ -5341,7 +5341,8 @@ the item itself with the least or greatest key, the first of equal keys, in
 one walk per call; `SortedBy` is for the whole order. A `BigRational` computes with
 `a.plus(b)`, `a.minus(b)`, `a.times(b)` and `a.divided(b)`, and
 `ShortestFloat(x).decimal()` is the shortest decimal that reads back as the
-same float. `Crc32(bytes).checksum()`, `Adler32` and `Crc16Ccitt` checksum.
+same float. `Crc32`, `Adler32` and `Crc16Ccitt` checksum bytes or
+text: `Crc32("123456789").checksum()` is `3421780262`, its `hex()` is `"cbf43926"`.
 
 `time` keeps durations, instants, dates and zones apart. A duration has one
 constructor, exact rational seconds: `Duration(seconds: 90.rat())`, `Duration(seconds:

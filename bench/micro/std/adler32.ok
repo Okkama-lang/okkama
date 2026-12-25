@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "checksum/adler32" take Adler32;
+import "checksum" take Adler32;
 
 
 object Bench {

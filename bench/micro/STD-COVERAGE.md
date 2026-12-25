@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-389 of 436 non-runtime module files have an explicitly declared measured action.
+388 of 434 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -23,9 +23,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `calendar` | calendar-month, calendar-month-items, calendar-iso-week |
 | `cbor` | cbor-round-trip |
 | `cell` | cell-replace |
-| `checksum/adler32` | adler32, checksum-state-work |
-| `checksum/crc` | crc32, checksum-state-work |
-| `checksum/state` | — |
+| `checksum` | crc32, adler32, checksum-state-work, checksum-state-work |
 | `cli/arguments` | process-arguments, cli-argument-items |
 | `cli/command` | cli-invocation, cli-invocation-values, cli-command-help |
 | `collections/combinatorics` | combinations-count, collections-combinatorics |

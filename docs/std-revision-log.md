@@ -8,6 +8,45 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `checksum`: #1691. Done 2026-12-25
+
+**What was wrong.** Three modules for three objects and a role. Text had to be encoded by the caller, only an integer came
+out, a stream needed a loop, and a wrong initial value had an enum of its own. The bytes were copied for every call.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `checksum/crc`, `checksum/adler32`, `checksum/state` | `checksum` |
+| `Crc32(Utf8Encoded(text).bytes())` | `Crc32(text)`; `state(text)` too, and in `Adler32` and `Crc16Ccitt` |
+| | `bytes()`, the highest first; `hex()` |
+| | each does `Digesting`: `ReadDigest(origin: file, digest: Crc32())` |
+| `InvalidChecksumInitial.detailed(initial, maximum)` | `InvalidArgument` |
+
+`Crc32(origin:, initial:)`, `Crc16Ccitt(initial)`, `Adler32(…)`, `state(bytes)`, `checksum()` and `Checksumming` stay.
+
+**Speed**, release build.
+
+| | Before | After | Python |
+|---|---|---|---|
+| `Crc32`, 16 bytes | 127 ns | 28 ns | 84 ns |
+| `Crc16Ccitt`, 16 bytes | 163 ns | 45 ns | 94 ns |
+| `Adler32`, 16 bytes | 110 ns | 20 ns | 59 ns |
+| `Crc32`, 1 MB | 25 µs | 12 µs | 27 µs |
+| `Crc16Ccitt`, 1 MB | 2561 µs | 261 µs | 2183 µs |
+| `Adler32`, 1 MB | 328 µs | 74 µs | 61 µs |
+
+`checksum()` is counted once an object.
+
+**Decided.**
+- `state(more)` keeps its name: it is the name in `digest`, and an object is both. A better name would be for both, with
+  `digest`.
+- `Crc16Ccitt` has no default initial value: the variants differ in nothing else.
+- `bytes()` has the highest byte first, as PNG, zlib and XMODEM write it. ZIP and gzip write the lowest first, by hand.
+
+**Left for later.** For `digest`: `ReadDigest(…).digest()` is a `Digesting`, so the integer of a stream's checksum is not at
+hand, only `hex()` and `bytes()`; `AsyncReadDigest` calls the same action `result()`.
+
 ## `cell`: #1690. Done 2026-12-25
 
 **What was wrong.** Nothing in `Cell`: reading and replacing its value takes 1 to 2 ns, a Python variable 21. What it is

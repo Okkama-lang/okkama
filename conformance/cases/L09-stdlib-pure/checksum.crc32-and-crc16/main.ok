@@ -1,17 +1,24 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "checksum/crc" take Crc32, Crc16Ccitt;
-import "checksum/state" take InvalidChecksumInitial;
+import "checksum" take Crc16Ccitt, Crc32;
+import "digest/read" take ReadDigest;
+import "error" take InvalidArgument;
 import "encoding/utf" take Utf8Encoded;
+import "io/buffer" take ByteBuffer;
 
 main() is int {
     let c = Checks();
-    c = c.same_int("crc32 check value", Crc32(Utf8Encoded(origin: "123456789").bytes()).checksum(), 3421780262);
-    c = c.same_int("crc32 chunked", Crc32(Utf8Encoded(origin: "1234").bytes()).state(Utf8Encoded(origin: "56789").bytes()).checksum(), 3421780262);
+    let digits = Utf8Encoded(origin: "123456789").bytes();
+    c = c.same_int("crc32 check value", Crc32(digits).checksum(), 3421780262);
+    c = c.same_int("crc32 chunked", Crc32("1234").state("56789").checksum(), 3421780262);
     c = c.same_int("crc32 empty", Crc32().checksum(), 0);
-    c = c.same_int("crc16 seed 65535", Crc16Ccitt(origin: Utf8Encoded(origin: "123456789").bytes(), initial: 65535).checksum(), 10673);
-    c = c.same_int("crc16 seed 0", Crc16Ccitt(origin: Utf8Encoded(origin: "123456789").bytes(), initial: 0).checksum(), 12739);
-    c = c.same_text("invalid seed", try { let probe = Crc32(origin: @byte(), initial: -1).checksum(); "no error"; } catch e is InvalidChecksumInitial { "rejected"; }, "rejected");
+    c = c.same_int("crc16 seed 65535", Crc16Ccitt(origin: digits, initial: 65535).checksum(), 10673);
+    c = c.same_int("crc16 seed 0", Crc16Ccitt(origin: digits, initial: 0).checksum(), 12739);
+    c = c.same_text("invalid seed", try { let probe = Crc32(origin: @byte(), initial: -1).checksum(); "no error"; } catch e is InvalidArgument { "rejected"; }, "rejected");
+    c = c.same_text("crc32 hex", Crc32("123456789").hex(), "cbf43926");
+    c = c.same_text("crc16 hex keeps its zeros", Crc16Ccitt(0).hex(), "0000");
+    c = c.same_int("crc32 first byte", Crc32(digits).bytes()[0].int(), 203);
+    c = c.same_text("crc32 of a stream", ReadDigest(origin: ByteBuffer(digits).reading(), digest: Crc32(), chunk: 4).digest().hex(), "cbf43926");
     c.done();
 }

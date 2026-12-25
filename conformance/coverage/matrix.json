@@ -13395,51 +13395,11 @@
    "aspects": {
     "boundary": {
      "cases": [
-      "L09.checksum.adler32"
-     ],
-     "mandatory_cases": [
-      "L09.checksum.adler32"
-     ],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [
-      "L09.checksum.adler32"
-     ],
-     "mandatory_cases": [
-      "L09.checksum.adler32"
-     ],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CHECKSUM.ADLER32",
-   "discrepancies": [],
-   "family": "Standard library: checksum",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/checksum/adler32.ok"
-   ],
-   "status": "mandatory",
-   "title": "std checksum/adler32 public contract (Adler32)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [
+      "L09.checksum.adler32",
       "L09.checksum.crc32-and-crc16"
      ],
      "mandatory_cases": [
+      "L09.checksum.adler32",
       "L09.checksum.crc32-and-crc16"
      ],
      "requirement": "required"
@@ -13460,59 +13420,25 @@
     },
     "normal": {
      "cases": [
+      "L09.checksum.adler32",
       "L09.checksum.crc32-and-crc16"
      ],
      "mandatory_cases": [
+      "L09.checksum.adler32",
       "L09.checksum.crc32-and-crc16"
      ],
      "requirement": "required"
     }
    },
-   "contract": "STD.CHECKSUM.CRC",
+   "contract": "STD.CHECKSUM",
    "discrepancies": [],
    "family": "Standard library: checksum",
    "scope": "stdlib",
    "spec_refs": [
-    "std/checksum/crc.ok"
+    "std/checksum.ok"
    ],
    "status": "mandatory",
-   "title": "std checksum/crc public contract (Crc16Ccitt, Crc32)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CHECKSUM.STATE",
-   "discrepancies": [],
-   "family": "Standard library: checksum",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/checksum/state.ok"
-   ],
-   "status": "mandatory",
-   "title": "std checksum/state public contract (Checksumming, InvalidChecksumInitial)"
+   "title": "std checksum public contract (Adler32, Checksumming, Crc16Ccitt, Crc32)"
   },
   {
    "aspects": {
@@ -35516,10 +35442,6 @@
    "STD.CBOR [boundary]",
    "STD.CBOR [invalid]",
    "STD.CELL [boundary]",
-   "STD.CHECKSUM.ADLER32 [invalid]",
-   "STD.CHECKSUM.STATE [normal]",
-   "STD.CHECKSUM.STATE [boundary]",
-   "STD.CHECKSUM.STATE [invalid]",
    "STD.CLI.ARGUMENTS [invalid]",
    "STD.CLI.COMMAND [normal]",
    "STD.CLI.COMMAND [boundary]",
@@ -36578,7 +36500,6 @@
    "STD.ASYNC.SEMAPHORE",
    "STD.CALENDAR",
    "STD.CBOR",
-   "STD.CHECKSUM.STATE",
    "STD.CLI.COMMAND",
    "STD.COLLECTIONS.COMBINATORICS",
    "STD.COLLECTIONS.COMBINING",
@@ -36919,5 +36840,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "b15f140cc9c8f56101413a1d906182ca1118837086caaefab51cc541322dc323"
+ "suite_tree_sha256": "15451fa807f4e676a2c278bf5bd17eedfb6ee122b388329e8e8b0d1131943cb8"
 }

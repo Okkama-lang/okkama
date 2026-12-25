@@ -29955,14 +29955,6 @@ is a role`, раздел 4.7).
 | `async/semaphore` | Bounded cooperative access to a shared resource. |
 | `async/timeout` | Structured monotonic deadlines for futures. |
 
-### `checksum`
-
-| Модуль | Для чего |
-|---|---|
-| `checksum/adler32` | Adler-32 of an immutable byte chunk continued from an unsigned 32-bit seed. |
-| `checksum/crc` | Immutable CRC values over byte chunks. |
-| `checksum/state` | A non-cryptographic checksum over an ordered history of bytes. |
-
 ### `cli`
 
 | Модуль | Для чего |
@@ -30425,7 +30417,7 @@ is a role`, раздел 4.7).
 | `runtime/buffer` | The native layer under http/internal/http2_body, http/internal/wire_bytes, io/buffer, io/decorators: the calls those modules make into the host runtime. |
 | `runtime/bytes` | The native layer under encoding/bytes, io/input: the calls those modules make into the host runtime. |
 | `runtime/cbor` | The native layer under cbor (#1082): the calls that module makes into the host runtime. |
-| `runtime/checksum` | The native layer under checksum/adler32, checksum/crc: the calls those modules make into the host runtime. |
+| `runtime/checksum` | The native layer under checksum: the calls that module makes into the host runtime. |
 | `runtime/cldr` | The native layer under locale/internal/currencies, locale/internal/day_periods, locale/internal/gregorian, locale/internal/likely: the calls those modules make into the host runtime. |
 | `runtime/collation` | The native layer under locale/collation: the calls those modules make into the host runtime. |
 | `runtime/collections` | The native layer under http/robots, http/routing: the calls those modules make into the host runtime. |
@@ -30613,6 +30605,7 @@ is a role`, раздел 4.7).
 | `calendar` | Years, months and weeks of the Gregorian calendar. |
 | `cbor` | CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call. |
 | `cell` | A mutable value for synchronous code. |
+| `checksum` | Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32. |
 | `compare` | A three-way intrinsic ordering contract. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |

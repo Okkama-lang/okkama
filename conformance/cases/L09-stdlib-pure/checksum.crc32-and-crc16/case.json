@@ -6,7 +6,7 @@
   "level": "L09",
   "contracts": [
     {
-      "contract": "STD.CHECKSUM.CRC",
+      "contract": "STD.CHECKSUM",
       "aspects": [
         "normal",
         "boundary",
@@ -29,11 +29,11 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - crc32 check value\nok 2 - crc32 chunked\nok 3 - crc32 empty\nok 4 - crc16 seed 65535\nok 5 - crc16 seed 0\nok 6 - invalid seed\nchecks: 6, failed: 0\n"
+      "text": "ok 1 - crc32 check value\nok 2 - crc32 chunked\nok 3 - crc32 empty\nok 4 - crc16 seed 65535\nok 5 - crc16 seed 0\nok 6 - invalid seed\nok 7 - crc32 hex\nok 8 - crc16 hex keeps its zeros\nok 9 - crc32 first byte\nok 10 - crc32 of a stream\nchecks: 10, failed: 0\n"
     }
   },
   "spec_refs": [
-    "std/checksum/crc.ok",
+    "std/checksum.ok",
     "CRC catalogue: CRC-32/ISO-HDLC check 0xCBF43926"
   ],
   "budget": {

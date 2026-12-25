@@ -5546,8 +5546,9 @@ URL-safe), Base32, Base85, hex, quoted-printable, ASCII и Latin-1 устрое�
 один обход на вызов; `SortedBy` — когда нужен весь порядок. `BigRational` считает через
 `a.plus(b)`, `a.minus(b)`, `a.times(b)` и `a.divided(b)`, а
 `ShortestFloat(x).decimal()` — кратчайшая десятичная запись, которая читается
-обратно в тот же float. Контрольные суммы: `Crc32(bytes).checksum()`, `Adler32`
-и `Crc16Ccitt`.
+обратно в тот же float. `Crc32`, `Adler32` и `Crc16Ccitt` считают контрольную сумму
+байтов или текста: `Crc32("123456789").checksum()` — `3421780262`, её `hex()` —
+`"cbf43926"`.
 
 `time` разделяет длительности, моменты, даты и зоны. У длительности один
 конструктор — точные секунды рациональным числом: `Duration(seconds: 90.rat())`,

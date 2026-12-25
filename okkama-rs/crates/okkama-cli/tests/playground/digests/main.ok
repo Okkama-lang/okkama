@@ -10,8 +10,8 @@ import "crypto/kdf" take HkdfSecret, KdfHash;
 import "crypto/secret" take SecretBytes;
 import "uuid/value" take UuidText;
 import "uuid/generation" take Uuid5;
-import "checksum/crc" take Crc32;
-import "checksum/adler32" take Adler32;
+import "checksum" take Crc32;
+import "checksum" take Adler32;
 import "encoding/hex" take HexEncoded;
 
 main() is int {

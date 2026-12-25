@@ -19,6 +19,10 @@
     "A mutable value for synchronous code."
    ],
    [
+    "checksum",
+    "Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32."
+   ],
+   [
     "compare",
     "A three-way intrinsic ordering contract."
    ],
@@ -113,20 +117,6 @@
    [
     "async/timeout",
     "Structured monotonic deadlines for futures."
-   ]
-  ],
-  "checksum": [
-   [
-    "checksum/adler32",
-    "Adler-32 of an immutable byte chunk continued from an unsigned 32-bit seed."
-   ],
-   [
-    "checksum/crc",
-    "Immutable CRC values over byte chunks."
-   ],
-   [
-    "checksum/state",
-    "A non-cryptographic checksum over an ordered history of bytes."
    ]
   ],
   "cli": [
@@ -1442,7 +1432,7 @@
    ],
    [
     "runtime/checksum",
-    "The native layer under checksum/adler32, checksum/crc: the calls those modules make into the host runtime."
+    "The native layer under checksum: the calls that module makes into the host runtime."
    ],
    [
     "runtime/cldr",

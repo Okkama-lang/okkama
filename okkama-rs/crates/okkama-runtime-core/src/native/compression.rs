@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::Error;
+use crate::checksum::{adler32, crc16, crc32};
 use crate::{Value, abi::Native, abi::NativeFailure, heap::ArrayHeap};
 use miniz_oxide::deflate::core::{
     CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
@@ -120,60 +121,6 @@ trait Stream {
     /// A compressor has finished; a decompressor has met the end of its stream.
     fn ended(&self) -> bool;
     fn remainder(&self) -> Vec<u8>;
-}
-
-/// What a byte alone makes of the CRC-16/CCITT register.
-static CRC16_TABLE: [u16; 256] = {
-    let mut table = [0u16; 256];
-    let mut n = 0;
-    while n < 256 {
-        let mut c = (n as u16) << 8;
-        let mut k = 0;
-        while k < 8 {
-            c = if c & 0x8000 != 0 { (c << 1) ^ 0x1021 } else { c << 1 };
-            k += 1;
-        }
-        table[n] = c;
-        n += 1;
-    }
-    table
-};
-
-/// CRC-32 (ISO-HDLC) `crc`, продолженный байтами: crc32(crc32(0, a), b) ==
-/// crc32(0, a ++ b).
-fn crc32(crc: u32, bytes: &[u8]) -> u32 {
-    let mut hasher = crc32fast::Hasher::new_with_initial(crc);
-    hasher.update(bytes);
-    hasher.finalize()
-}
-
-/// CRC-16/CCITT register `crc` (polynomial 0x1021, MSB first, no reflection,
-/// no final xor) continued by bytes (#193).
-fn crc16(crc: u16, bytes: &[u8]) -> u16 {
-    let mut c = crc;
-    for &byte in bytes {
-        c = CRC16_TABLE[usize::from((c >> 8) as u8 ^ byte)] ^ (c << 8);
-    }
-    c
-}
-
-/// Adler-32 (RFC 1950) packed sums `seed` continued by bytes; both halves of
-/// the seed are first reduced modulo 65521, as zlib does (#193).
-fn adler32(seed: u32, bytes: &[u8]) -> u32 {
-    const MODULUS: u32 = 65521;
-    // The largest run whose sums cannot overflow a u32 before reduction.
-    const RUN: usize = 5552;
-    let mut low = (seed & 0xFFFF) % MODULUS;
-    let mut high = (seed >> 16) % MODULUS;
-    for run in bytes.chunks(RUN) {
-        for &byte in run {
-            low += u32::from(byte);
-            high += low;
-        }
-        low %= MODULUS;
-        high %= MODULUS;
-    }
-    (high << 16) | low
 }
 
 /// The `initial` of a checksum native: 0..=`maximum`.
@@ -802,36 +749,6 @@ mod tests {
     fn crc32_is_the_iso_hdlc_check() {
         assert_eq!(crc32(0, b"123456789"), 0xCBF4_3926);
         assert_eq!(crc32(crc32(0, b"1234"), b"56789"), 0xCBF4_3926);
-    }
-
-    /// #1674: the wide implementations give what the definition does, bit by bit, whatever the length, the
-    /// alignment, the seed and the cut.
-    #[test]
-    fn checksums_are_their_definitions_at_every_length_and_offset() {
-        let bitwise32 = |seed: u32, bytes: &[u8]| {
-            !bytes.iter().fold(!seed, |crc, &byte| {
-                (0..8).fold(crc ^ u32::from(byte), |c, _| if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 })
-            })
-        };
-        let bitwise16 = |seed: u16, bytes: &[u8]| {
-            bytes.iter().fold(seed, |crc, &byte| {
-                (0..8).fold(crc ^ (u16::from(byte) << 8), |c, _| if c & 0x8000 != 0 { (c << 1) ^ 0x1021 } else { c << 1 })
-            })
-        };
-        let data: Vec<u8> = (0..1200u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
-        for length in (0..300).chain([511, 512, 513, 1023, 1024, 1025, 1190]) {
-            for offset in [0, 1, 7] {
-                let bytes = &data[offset..offset + length];
-                for seed in [0, 1, 0x1234_5678, u32::MAX] {
-                    let whole = crc32(seed, bytes);
-                    assert_eq!(whole, bitwise32(seed, bytes), "{length} at {offset}, seed {seed}");
-                    let (head, tail) = bytes.split_at(length / 3);
-                    assert_eq!(crc32(crc32(seed, head), tail), whole, "{length} at {offset} in two");
-                    let seed = seed as u16;
-                    assert_eq!(crc16(seed, bytes), bitwise16(seed, bytes), "{length} at {offset}, seed {seed}");
-                }
-            }
-        }
     }
 
     #[test]

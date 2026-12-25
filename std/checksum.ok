@@ -1,0 +1,328 @@
+module checksum v1.0.0;
+
+// Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32.
+//
+//     Crc32("123456789").checksum();             // 3421780262
+//     Crc32("123456789").hex();                  // "cbf43926"
+//     Crc32(head).state(rest).bytes();           // four bytes, the highest first
+//
+// The constructor takes the bytes, or text as UTF-8. state(more) is the checksum of everything so far and then more; the
+// one it was made from stays as it was, so one beginning may have many ends. Empty bytes change nothing.
+//
+// Each is a digest of digest/state as well, so digest/read counts the checksum of a file or a stream:
+//
+//     ReadDigest(origin: file, digest: Crc32()).digest().hex();
+//
+// A checksum tells damage, not forgery: anyone can make other bytes with the same one. Against forgery take
+// digest/sha2 or crypto/hmac.
+
+import "digest/state" take Digesting;
+import "error" take InvalidArgument;
+import "runtime/checksum" take checksum_crc32, checksum_crc16, checksum_adler32;
+import "runtime/hex" take hex_encode;
+import "runtime/utf" take utf8_encode;
+
+// A checksum that is fed bytes piece by piece:
+// `Crc32().state(head).state(rest).checksum()`.
+role Checksumming {
+    // The checksum continued with origin.
+    state(origin is @byte) is ^Checksumming;
+    // The checksum so far, as an unsigned int.
+    checksum() is int;
+
+    // It counts the bytes.
+    fake {
+        has count is int = 0;
+
+        state(origin is @byte) is ^Checksumming {
+            ^count = count + origin.size();
+        }
+
+        checksum() is int {
+            count;
+        }
+    }
+}
+
+// CRC-32 as gzip, ZIP and PNG use it (CRC-32/ISO-HDLC: polynomial 0x04C11DB7, reflected, register and result inverted).
+//
+// initial is an earlier checksum() to go on from, as in zlib: 0 for none.
+object Crc32 does Checksumming, Digesting {
+    has origin is @byte;
+    has initial is int;
+
+    // The checksum of nothing yet; state(bytes) feeds it.
+    Crc32() {
+        origin = [];
+        initial = 0;
+    }
+
+    // The checksum of these bytes.
+    Crc32(origin is @byte) {
+        self.origin = origin;
+        initial = 0;
+    }
+
+    // The checksum of text, as UTF-8.
+    Crc32(text is string) {
+        origin = utf8_encode(text);
+        initial = 0;
+    }
+
+    // The checksum of these bytes, which goes on from initial.
+    Crc32(origin is @byte, initial is int) {
+        self.origin = origin;
+        self.initial = InitialSum(value: initial, most: 4294967295).int();
+    }
+
+    // The checksum so far, 0 to 4294967295. It is counted once.
+    checksum() is int {
+        once let sum = checksum_crc32(origin, initial);
+        sum;
+    }
+
+    // The checksum as 4 bytes, the highest first.
+    bytes() is @byte {
+        let sum = self.checksum();
+        [byte(sum >> 24), byte((sum >> 16) & 255), byte((sum >> 8) & 255), byte(sum & 255)];
+    }
+
+    // The checksum as 8 lowercase hex digits.
+    hex() is string {
+        hex_encode(self.bytes());
+    }
+
+    // The checksum of everything fed so far and then origin.
+    state(origin is @byte) is ^Crc32 {
+        ^initial = self.checksum();
+        ^origin = origin;
+    }
+
+    // Text, as UTF-8.
+    state(text is string) is ^Crc32 {
+        ^initial = self.checksum();
+        ^origin = utf8_encode(text);
+    }
+}
+
+// CRC-16 with the polynomial 0x1021, the highest bit first, nothing reflected or inverted.
+//
+// The variants in use differ in the initial value, so it is always given: 65535 for CCITT-FALSE, 0 for XMODEM. The
+// reflected KERMIT and X-25 are other checksums.
+//
+//     Crc16Ccitt(65535).state("123456789").hex();   // "29b1"
+object Crc16Ccitt does Checksumming, Digesting {
+    has origin is @byte;
+    has initial is int;
+
+    // The checksum of nothing yet, which starts from initial.
+    Crc16Ccitt(initial is int) {
+        origin = [];
+        self.initial = InitialSum(value: initial, most: 65535).int();
+    }
+
+    // The checksum of these bytes, which starts from initial.
+    Crc16Ccitt(origin is @byte, initial is int) {
+        self.origin = origin;
+        self.initial = InitialSum(value: initial, most: 65535).int();
+    }
+
+    // The checksum so far, 0 to 65535. It is counted once.
+    checksum() is int {
+        once let sum = checksum_crc16(origin, initial);
+        sum;
+    }
+
+    // The checksum as 2 bytes, the highest first.
+    bytes() is @byte {
+        let sum = self.checksum();
+        [byte(sum >> 8), byte(sum & 255)];
+    }
+
+    // The checksum as 4 lowercase hex digits.
+    hex() is string {
+        hex_encode(self.bytes());
+    }
+
+    // The checksum of everything fed so far and then origin.
+    state(origin is @byte) is ^Crc16Ccitt {
+        ^initial = self.checksum();
+        ^origin = origin;
+    }
+
+    // Text, as UTF-8.
+    state(text is string) is ^Crc16Ccitt {
+        ^initial = self.checksum();
+        ^origin = utf8_encode(text);
+    }
+}
+
+// Adler-32 of zlib (RFC 1950).
+//
+// initial is an earlier checksum() to go on from: 1 for none.
+object Adler32 does Checksumming, Digesting {
+    has origin is @byte;
+    has initial is int;
+
+    // The checksum of nothing yet; state(bytes) feeds it.
+    Adler32() {
+        origin = [];
+        initial = 1;
+    }
+
+    // The checksum of these bytes.
+    Adler32(origin is @byte) {
+        self.origin = origin;
+        initial = 1;
+    }
+
+    // The checksum of text, as UTF-8.
+    Adler32(text is string) {
+        origin = utf8_encode(text);
+        initial = 1;
+    }
+
+    // The checksum of these bytes, which goes on from initial.
+    Adler32(origin is @byte, initial is int) {
+        self.origin = origin;
+        self.initial = InitialSum(value: initial, most: 4294967295).int();
+    }
+
+    // The checksum so far, 0 to 4294967295. It is counted once.
+    checksum() is int {
+        once let sum = checksum_adler32(origin, initial);
+        sum;
+    }
+
+    // The checksum as 4 bytes, the highest first.
+    bytes() is @byte {
+        let sum = self.checksum();
+        [byte(sum >> 24), byte((sum >> 16) & 255), byte((sum >> 8) & 255), byte(sum & 255)];
+    }
+
+    // The checksum as 8 lowercase hex digits.
+    hex() is string {
+        hex_encode(self.bytes());
+    }
+
+    // The checksum of everything fed so far and then origin.
+    state(origin is @byte) is ^Adler32 {
+        ^initial = self.checksum();
+        ^origin = origin;
+    }
+
+    // Text, as UTF-8.
+    state(text is string) is ^Adler32 {
+        ^initial = self.checksum();
+        ^origin = utf8_encode(text);
+    }
+}
+
+hidden object InitialSum {
+    has value is int;
+
+    InitialSum(value is int, most is int) {
+        confirm value >= 0 && value <= most
+            else throw InvalidArgument.because(
+                "initial must be 0 to " + most.string() + ", not " + value.string()
+            );
+        self.value = value;
+    }
+
+    int() is int {
+        value;
+    }
+}
+
+test "the reference vectors" {
+    test.is(Crc32("123456789").checksum(), 3421780262);
+    test.is(Crc32("123456789").hex(), "cbf43926");
+    test.is(Crc16Ccitt(65535).state("123456789").checksum(), 10673);
+    test.is(Crc16Ccitt(65535).state("123456789").hex(), "29b1");
+    test.is(Crc16Ccitt(0).state("123456789").hex(), "31c3");
+    test.is(Adler32("Wikipedia").checksum(), 300286872);
+    test.is(Adler32("Wikipedia").hex(), "11e60398");
+}
+
+test "nothing has the initial value" {
+    test.is(Crc32().checksum(), 0);
+    test.is(Crc32([]).hex(), "00000000");
+    test.is(Adler32().hex(), "00000001");
+    test.is(Crc16Ccitt(65535).checksum(), 65535);
+    test.is(Crc16Ccitt(0).hex(), "0000");
+    test.is(Crc32(origin: [], initial: 4294967295).checksum(), 4294967295);
+}
+
+test "the bytes have the highest first" {
+    test.is(Crc32("123456789").bytes(), [byte(203), byte(244), byte(57), byte(38)]);
+    test.is(Crc16Ccitt(65535).state("123456789").bytes(), [byte(41), byte(177)]);
+    test.is(Adler32().bytes(), [byte(0), byte(0), byte(0), byte(1)]);
+}
+
+test "text is its UTF-8, and bytes above 127 are unsigned" {
+    test.is(Crc32("ё").checksum(), Crc32([byte(209), byte(145)]).checksum());
+    test.is(Adler32("ё").checksum(), Adler32([byte(209), byte(145)]).checksum());
+    test.is(Crc32([byte(255)]).checksum(), 4278190080);
+    test.is(Crc16Ccitt(origin: [byte(128)], initial: 0).checksum(), 37256);
+    test.is(Crc16Ccitt(origin: [byte(255)], initial: 65535).checksum(), 65280);
+    test.is(Adler32([byte(0), byte(128), byte(255)]).checksum(), 33685888);
+}
+
+test "a checksum goes on, and the one before stays" {
+    let crc = Crc32([byte(1), byte(2)]);
+    test.is(crc.state([byte(3)]).checksum(), 1438416925);
+    test.is(crc.state([byte(4)]).checksum(), 3419936190);
+    test.is(crc.state([]).checksum(), 3066839698);
+    test.is(crc.checksum(), 3066839698);
+    let short = Crc16Ccitt(origin: [byte(1), byte(2)], initial: 65535);
+    test.is(short.state([byte(3)]).checksum(), 44461);
+    test.is(short.state([byte(4)]).checksum(), 56650);
+    test.is(short.state([]).checksum(), 3708);
+    let adler = Adler32([byte(1), byte(2)]);
+    test.is(adler.state([byte(3)]).checksum(), 851975);
+    test.is(adler.state([byte(4)]).checksum(), 917512);
+    test.is(adler.state([]).checksum(), 393220);
+    test.is(Crc32("1234").state("56789").hex(), "cbf43926");
+    test.is(Adler32("Wiki").state("pedia").checksum(), 300286872);
+}
+
+test "initial goes on from an earlier checksum" {
+    let earlier = Crc32("1234").checksum();
+    test.is(Crc32(origin: utf8_encode("56789"), initial: earlier).hex(), "cbf43926");
+    test.is(Crc32(origin: utf8_encode("123456789"), initial: 305419896).checksum(), 32800891);
+    // Both halves are taken modulo 65521, as zlib does.
+    test.is(Adler32(origin: [], initial: 0).checksum(), 0);
+    test.is(Adler32(origin: [], initial: 4294967295).checksum(), 917518);
+    test.is(Adler32(origin: [byte(0)], initial: 4294967295).checksum(), 1835022);
+}
+
+test "an initial value that does not fit is refused" {
+    test.throws(InvalidArgument) {
+        Crc32(origin: [], initial: -1);
+    };
+    test.throws(InvalidArgument) {
+        Crc32(origin: [], initial: 4294967296);
+    };
+    test.throws(InvalidArgument) {
+        Adler32(origin: [], initial: 4294967296);
+    };
+    test.throws(InvalidArgument) {
+        Crc16Ccitt(65536);
+    };
+    test.throws(InvalidArgument) {
+        Crc16Ccitt(origin: [], initial: -1);
+    };
+}
+
+test "a checksum is a digest" {
+    let digest is Digesting = Crc32();
+    test.is(digest.state(utf8_encode("123456789")).hex(), "cbf43926");
+}
+
+test "the fake counts bytes and keeps earlier states" {
+    let first = Checksumming.fake().state([byte(0), byte(255)]);
+    test.is(Checksumming.fake().checksum(), 0);
+    test.is(first.state([byte(1)]).checksum(), 3);
+    test.is(first.state([]).checksum(), 2);
+    test.is(first.checksum(), 2);
+}

@@ -182,6 +182,23 @@ pub fn call(runtime: &mut Runtime, function: usize, arguments: &[Word]) -> Resul
         | Native::BytesBytesIntegerFits
         | Native::BytesBytesInteger
         | Native::BytesBytesJoin => bytes(runtime, native, arguments),
+        // #1691: read where the bytes are. A seed out of range is the host's to refuse.
+        Native::ChecksumChecksumCrc32 | Native::ChecksumChecksumCrc16 | Native::ChecksumChecksumAdler32 => {
+            use okkama_runtime_core::checksum::{adler32, crc16, crc32};
+            let seed = crate::word::small_value(arguments[1]).and_then(|seed| u32::try_from(seed).ok());
+            let bytes = runtime.heap.byte_view(arguments[0]);
+            let sum = match (native, seed) {
+                (Native::ChecksumChecksumCrc32, Some(seed)) => crc32(seed, &bytes),
+                (Native::ChecksumChecksumAdler32, Some(seed)) => adler32(seed, &bytes),
+                (Native::ChecksumChecksumCrc16, Some(seed @ 0..=0xFFFF)) => u32::from(crc16(seed as u16, &bytes)),
+                _ => {
+                    drop(bytes);
+                    return host(runtime, native, arguments);
+                }
+            };
+            drop(bytes);
+            Ok((runtime.heap.int(i64::from(sum)), Repr::Int))
+        }
         _ if crate::host::native_regex::reads(native) => {
             let index = arguments.get(1).and_then(|&index| crate::word::small_value(index));
             // Failures and names are the host's.

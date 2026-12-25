@@ -715,12 +715,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "checksum/crc"
+      "checksum"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "checksum/crc:Crc32.checksum",
-      "checksum/crc:Crc32.new"
+      "checksum:Crc32.checksum",
+      "checksum:Crc32.new"
     ]
   },
   "adler32": {
@@ -729,12 +729,12 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "checksum/adler32"
+      "checksum"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "checksum/adler32:Adler32.checksum",
-      "checksum/adler32:Adler32.new"
+      "checksum:Adler32.checksum",
+      "checksum:Adler32.new"
     ]
   },
   "sha512": {
@@ -11721,14 +11721,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "checksum/adler32",
-      "checksum/crc"
+      "checksum",
+      "checksum"
     ],
     "actions": [
-      "checksum/crc:Crc16Ccitt.new",
-      "checksum/crc:Crc16Ccitt.state",
-      "checksum/crc:Crc32.state",
-      "checksum/adler32:Adler32.state"
+      "checksum:Crc16Ccitt.new",
+      "checksum:Crc16Ccitt.state",
+      "checksum:Crc32.state",
+      "checksum:Adler32.state"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

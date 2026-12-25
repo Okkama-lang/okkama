@@ -3,6 +3,8 @@
 pub mod bignum;
 pub mod budget;
 #[cfg(feature = "providers")]
+pub mod checksum;
+#[cfg(feature = "providers")]
 pub mod data;
 pub mod failure;
 pub mod float;

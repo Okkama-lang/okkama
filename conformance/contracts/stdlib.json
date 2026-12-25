@@ -69,6 +69,22 @@
       }
     },
     {
+      "id": "STD.CHECKSUM",
+      "title": "std checksum public contract (Adler32, Checksumming, Crc16Ccitt, Crc32)",
+      "family": "Standard library: checksum",
+      "spec_refs": [
+        "std/checksum.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.COMPARE",
       "title": "std compare public contract (Comparing, Order)",
       "family": "Standard library: compare",
@@ -442,54 +458,6 @@
       "family": "Standard library: async",
       "spec_refs": [
         "std/async/internal/discarding.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CHECKSUM.ADLER32",
-      "title": "std checksum/adler32 public contract (Adler32)",
-      "family": "Standard library: checksum",
-      "spec_refs": [
-        "std/checksum/adler32.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CHECKSUM.CRC",
-      "title": "std checksum/crc public contract (Crc16Ccitt, Crc32)",
-      "family": "Standard library: checksum",
-      "spec_refs": [
-        "std/checksum/crc.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CHECKSUM.STATE",
-      "title": "std checksum/state public contract (Checksumming, InvalidChecksumInitial)",
-      "family": "Standard library: checksum",
-      "spec_refs": [
-        "std/checksum/state.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

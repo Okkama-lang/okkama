@@ -321,8 +321,7 @@ fn the_playground_runs_tests_as_okkama_run_t() {
     let modules = [
         "json", "csv", "diff", "statistics", "calendar", "cell", "strings/join", "strings/format", "strings/buffer", "toml/parse",
         "toml/value", "plist/parse", "crypto/hmac", "crypto/kdf", "crypto/constant_time", "digest/sha2", "digest/sha3",
-        "digest/blake2", "digest/legacy", "digest/host", "uuid/value", "uuid/generation", "checksum/crc", "checksum/adler32",
-        "checksum/state", "parallel/map",
+        "digest/blake2", "digest/legacy", "digest/host", "uuid/value", "uuid/generation", "checksum", "parallel/map",
     ];
     for module in modules {
         cases.push((Case { dir: root.clone(), name: format!("std/{module}.ok") }, "std".to_string()));
