@@ -191,7 +191,6 @@ http/xmlrpc/XmlRpcResult
 http/xmlrpc/XmlRpcSuccess
 http/xmlrpc/XmlRpcWriting
 # --- families not in the first three batches (mail, locale, mime, testing, ...)
-calendar/CalendarWeek
 cbor/CborMaybeReader
 cli/command/Invocation
 collections/frequencies/Frequency

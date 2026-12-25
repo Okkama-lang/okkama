@@ -5287,13 +5287,15 @@ right:)` отвечает на `unified()` или `unified(context)`, `contextua
 `Uuid4s(random:).sample()` выбирает случайный. Два UUID сравнивают по
 `bytes()` или `order()`. `examples/uuid/` показывает каждое.
 
-`calendar` раскладывает григорианские месяцы. `YearMonth(year:, month:)`
-показывает `month::Calendar::year` и `::month`. `MonthDates(origin:)`
-обходит даты месяца, а `CalendarMonth(origin:, first_weekday:)` — целые
-недельные строки для настенного календаря. `IsoWeek(year:, week:)`
-отказывает неделе, которой нет в её году, показывает `week::Calendar::week`
-и отвечает на `first()` и `last()`. `Year(2028).leap()` говорит, високосный
-ли год. `examples/calendar/` печатает месяц.
+`calendar` — годы, месяцы и недели григорианского календаря.
+`Month(2026, 8)` или `Month(date)` обходит свои даты и отвечает на `size()`,
+`first()`, `last()`, `contains(date)` и `shifted(months)`. `month.weeks()`
+даёт целые недельные строки для настенного календаря, с понедельника или с
+названного дня: `month.weeks(Weekday.sunday)`. `Week(date)` — неделя вокруг
+даты. `IsoWeek(2026, 53)` или `IsoWeek(date)` — неделя по ISO 8601: она
+печатается как `2026-W53` и показывает `week::Calendar::year` и `::week`.
+`Year(2028).leap()` говорит, високосный ли год. То, чего не существует, —
+`InvalidDate`. `examples/calendar/` печатает месяц.
 
 `cli` объявляет командную строку и читает её. `CliCommand(name:,
 summary:, options: [Option(name: "name", short: "n", value: "NAME", help:

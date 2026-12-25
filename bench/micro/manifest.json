@@ -2594,11 +2594,9 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "calendar:CalendarMonth.new",
-      "calendar:CalendarMonth.size",
-      "calendar:MonthDates.new",
-      "calendar:MonthDates.size",
-      "calendar:YearMonth.new"
+      "calendar:Month.new",
+      "calendar:Month.size",
+      "calendar:Month.weeks"
     ]
   },
   "diff-edits": {
@@ -12694,12 +12692,12 @@
       "time/date"
     ],
     "actions": [
-      "calendar:MonthDates.item",
-      "calendar:MonthDates.last",
-      "calendar:CalendarMonth.item",
-      "calendar:CalendarMonth.last",
-      "calendar:CalendarWeek.item",
-      "calendar:YearMonth.order"
+      "calendar:Month.item",
+      "calendar:Month.last",
+      "calendar:Month.order",
+      "calendar:Month.weeks",
+      "calendar:Week.item",
+      "calendar:Week.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

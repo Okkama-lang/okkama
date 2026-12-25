@@ -5084,12 +5084,15 @@ reads canonical text strictly, and `UuidBytes(origin:)` reads sixteen bytes.
 low:)` packs custom bits, and `Uuid4s(random:).sample()` draws a random one.
 Compare two UUIDs by `bytes()` or `order()`. `examples/uuid/` shows each.
 
-`calendar` lays out Gregorian months. `YearMonth(year:, month:)` shows
-`month::Calendar::year` and `::month`. `MonthDates(origin:)` walks the month's
-dates, and `CalendarMonth(origin:, first_weekday:)` walks whole seven-day rows
-for a wall calendar. `IsoWeek(year:, week:)` refuses a week its year does not
-have, shows `week::Calendar::week`, and answers `first()` and `last()`.
-`Year(2028).leap()` tells a leap year. `examples/calendar/` prints a month.
+`calendar` has the years, months and weeks of the Gregorian calendar.
+`Month(2026, 8)`, or `Month(date)`, walks its dates and answers `size()`,
+`first()`, `last()`, `contains(date)` and `shifted(months)`. `month.weeks()`
+gives whole seven-day rows for a wall calendar, from Monday or from the day
+you name: `month.weeks(Weekday.sunday)`. `Week(date)` is the week around a
+date. `IsoWeek(2026, 53)`, or `IsoWeek(date)`, is an ISO 8601 week: it prints
+as `2026-W53` and shows `week::Calendar::year` and `::week`.
+`Year(2028).leap()` tells a leap year. What does not exist is `InvalidDate`.
+`examples/calendar/` prints a month.
 
 `cli` declares a command line and reads it.
 `CliCommand(name:, summary:, options: [Option(name: "name", short: "n", value:

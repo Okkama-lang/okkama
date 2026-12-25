@@ -30610,7 +30610,7 @@ is a role`, раздел 4.7).
 | Модуль | Для чего |
 |---|---|
 | `archive` | What an archive holds, the same for TAR and ZIP: entries with a path, a kind, content and metadata. |
-| `calendar` | Immutable Gregorian calendar views. |
+| `calendar` | Years, months and weeks of the Gregorian calendar. |
 | `cbor` | CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call. |
 | `cell` | A mutable value for synchronous code. |
 | `compare` | A three-way intrinsic ordering contract. |

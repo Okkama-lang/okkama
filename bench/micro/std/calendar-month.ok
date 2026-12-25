@@ -2,16 +2,15 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "calendar" take CalendarMonth, MonthDates, YearMonth;
-import "time/date" take Weekday;
+import "calendar" take Month;
 
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
-        let month = YearMonth(year: 2000 + i % 30, month: 1 + i % 12);
-        let weeks = CalendarMonth(origin: month, first_weekday: Weekday.monday).size();
-        self.run(i + 1, n, acc + (weeks + MonthDates(origin: month).size()) % 7);
+        let month = Month(2000 + i % 30, 1 + i % 12);
+        let weeks = month.weeks().size();
+        self.run(i + 1, n, acc + (weeks + month.size()) % 7);
     }
 }
 

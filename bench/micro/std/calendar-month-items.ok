@@ -2,8 +2,8 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "calendar" take YearMonth, MonthDates, CalendarMonth, CalendarWeek;
-import "time/date" take Date, Weekday;
+import "calendar" take Month, Week;
+import "time/date" take Date;
 import "compare" take Order;
 
 object Bench {
@@ -14,13 +14,12 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let month = YearMonth(2024, v % 12 + 1);
-        let dates = MonthDates(origin: month);
-        let grid = CalendarMonth(month, Weekday.monday);
-        let week = CalendarWeek(Date(2024, 1, v));
-        let result = dates.item(v % 20)::Calendar::day + dates.last()::Calendar::day + grid.item(0).first()::Calendar::day + grid.last().last()::Calendar::day + week.item(
+        let month = Month(2024, v % 12 + 1);
+        let grid = month.weeks();
+        let week = Week(Date(2024, 1, v));
+        let result = month.item(v % 20)::Calendar::day + month.last()::Calendar::day + grid.item(0).first()::Calendar::day + grid.last().last()::Calendar::day + week.item(
             1
-        )::Calendar::day + (if month.order(YearMonth(2025, 1)) == Order.less {
+        )::Calendar::day + (if month.order(Month(2025, 1)) == Order.less {
             1;
         }
         else {

@@ -66,6 +66,22 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `InvalidPartyCount` and `ConcurrentChannelSelection`.
 - Groups and queues of many tasks are linear (#1679): starting 80 000 tasks that wait for one `Event` took 7463 ns a task
   and takes 195; cancelling 40 000 that wait for a `Lock`, 28042 and 262, for a `Channel`, 28330 and 370.
+- **`calendar` is `Year`, `Month`, `Week` and `IsoWeek`, each made from its numbers or from a date (#1685).**
+
+  ```okkama
+  for Month(2026, 8) -> date { … }
+  Month(today).shifted(1).last();
+  month.weeks();                       // rows of a wall calendar; weeks(Weekday.sunday)
+  IsoWeek(today).string();             // "2026-W33"
+  ```
+
+  Before, a month could not list its dates, `MonthDates(origin: YearMonth(year: 2026, month: 8))` did, the rows were
+  `CalendarMonth(origin: month, first_weekday: Weekday.monday)`, and the ISO week of a date could not be asked for.
+  New: `shifted`, `contains` and text for months and weeks, `Month(date)`, `Year(date)`, `Week(date)`, `IsoWeek(date)`,
+  a year walks its months and an ISO week its dates. Breaking: `YearMonth` and `MonthDates` are `Month`; `CalendarMonth`
+  is `month.weeks(first)`; `CalendarWeek(start)` is `Week(date, first)`, which begins on Monday unless told otherwise;
+  `InvalidYearMonth`, `InvalidCalendarMonth` and `InvalidIsoWeek` are `InvalidDate`. Walking a month's rows takes 4.9 µs
+  instead of 59, its dates 0.6 instead of 1.0.
 - `fs/stat`: `PermissionMode.bits()` gives the number back (#1675).
 - Bytes go to and from the natives of compression, checksums, digests, HPACK and JSON lines as one copy of memory, not one
   value at a time (#1674). For 9 MB: CRC-32 67 → 0.35 ms, deflate 56 → 8, inflate 39 → 7.

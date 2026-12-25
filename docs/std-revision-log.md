@@ -8,6 +8,46 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `calendar`: #1685. Done 2026-12-25
+
+**What was wrong.** A month needed three objects: `YearMonth` for its numbers, `MonthDates` for its dates, `CalendarMonth`
+for its rows. There was no next month, no "is this date in it", no text, and no way from a date to its ISO week, which is
+the usual question. Three enums said "no such date". The rows computed every date through its day number.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `YearMonth(year: 2026, month: 8)` | `Month(2026, 8)`, `Month(date)` |
+| `MonthDates(origin: month)` | `month` itself: `for month -> date`, `size()`, `first()`, `last()`, `item(i)` |
+| `CalendarMonth(origin: month, first_weekday: Weekday.monday)` | `month.weeks()`, `month.weeks(Weekday.sunday)`, a `@Week` |
+| `CalendarWeek(start)`, seven days from `start` | `Week(date)`, the Monday week around `date`; `Week(date, first)`; the old meaning is `Week(date, date.weekday())` |
+| `InvalidYearMonth`, `InvalidCalendarMonth`, `InvalidIsoWeek` | `InvalidDate` of `time/date` |
+| | `Month.shifted(n)`, `Week.shifted(n)`, `IsoWeek.shifted(n)`, `contains(date)`, `string()` |
+| | `IsoWeek(date)`; `IsoWeek` walks its dates; `Year(date)`; `Year` walks its months |
+
+`Year(2028).leap()`, `IsoWeek(2026, 53)` and the capability `Calendar` (`year`, `month`, `week`) stay.
+
+**Speed**, release build, ns, with Python 3 doing the same.
+
+| | Before | After | Python |
+|---|---|---|---|
+| walk the dates of a month | 1037 | 580 | 3045 |
+| walk the rows of a month | 58995 | 4877 | 5493 |
+| `IsoWeek(year, week).first()` | 720 | 733 | 123 |
+
+A week makes its dates from its first one and the length of the month, not seven times from a day number.
+
+**Decided.**
+- A week that would leave years 1 to 9999 is refused as a whole, so `weeks()` of 9999-12 and `Week` of 9999-12-31 are
+  `InvalidDate`, as before.
+- `Week` and `IsoWeek` are two objects: a week that begins on Sunday has no ISO number.
+- Text is ISO 8601: `2026-08`, `2026-W33`; a week is its first and last day, `2026-08-10/2026-08-16`.
+
+**Left for later.** What is left of an ISO week is a dozen whole divisions, 49 ns each: `(a / b).int()` makes a rational
+first. That is the engine's work, for all of std. For `time/date`: the leap rule and the length of a month are written
+there and here; `Weekday` has no number.
+
 ## `async`: #1679. Done 2026-12-25
 
 **What was wrong.** Starting many futures that wait for one `Event`, and cancelling many waiters of an `Event`, `Lock`,

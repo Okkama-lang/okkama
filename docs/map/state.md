@@ -10,6 +10,7 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `async` (#1679): `sparrow-core/src/primitives.rs` `Group.index`, `EventWaiters`; `intrinsics.rs` `refused` (a std error
   with a reason); `contracts.rs` (`AllFutures.results` returns an array); `lowering/intrinsics.rs` `related`. Tests:
   `group_tests`, `selection_tests`, `tests/all_futures.spa`.
+- `calendar` (#1685): only `std/calendar.ok`; `SevenDates` makes the dates of a week from the length of the month.
 - #1674: `okkama-runtime-core/src/heap.rs` `Repr::Bytes`, `Array::packed`, `ArrayHeap::bytes`; `native/support.rs` `bytes`,
   `byte_array`; `sparrow-core/src/host/native_origin.rs` `to_origin`, `from_origin`. CRC-32 is `crc32fast`. Tests:
   `packed_bytes_are_the_same_array`, `checksums_are_their_definitions_at_every_length_and_offset`.

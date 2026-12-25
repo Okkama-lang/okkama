@@ -2915,7 +2915,7 @@ TAIL244_ORACLES = {
     'statistics-spread-work': lambda i, v, x: int(statistics.variance([v,v+1,v+4])*1000)+int(statistics.stdev([v,v+1,v+4])*1000)+int(statistics.pvariance([v,v+1,v+4])*1000)+int(statistics.pstdev([v,v+1,v+4])*1000),
     'statistics-pairs-work': lambda i, v, x: v+5,
     'statistics-modes-work': lambda i, v, x: 4*v+4,
-    'calendar-month-items': lambda i, v, x: v%20+1+calendar.monthrange(2024,v%12+1)[1]+calendar.Calendar().monthdatescalendar(2024,v%12+1)[0][0].day+calendar.Calendar().monthdatescalendar(2024,v%12+1)[-1][-1].day+v+2,
+    'calendar-month-items': lambda i, v, x: v%20+1+calendar.monthrange(2024,v%12+1)[1]+calendar.Calendar().monthdatescalendar(2024,v%12+1)[0][0].day+calendar.Calendar().monthdatescalendar(2024,v%12+1)[-1][-1].day+v-(v-1)%7+2,
     'calendar-iso-week': lambda i, v, x: datetime.date.fromisocalendar(2024,v,1).toordinal()+datetime.date.fromisocalendar(2024,v,7).toordinal()+1+int(calendar.isleap(2024+v)),
     'csv-record-values': lambda i, v, x: len(x)+2*v+2,
     'csv-record-next': lambda i, v, x: len(x),

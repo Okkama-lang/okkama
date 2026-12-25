@@ -53,7 +53,7 @@ contradicts an earlier decision or where two forms are equally good.
 |---|---|---|---|---|
 | `archive` | 7 | 4451 | #1675, #1674 | done 2026-12-25 |
 | `async` | 10 | 2570 | #1679 | done 2026-12-25 |
-| `calendar` | 1 | 537 |  |  |
+| `calendar` | 1 | 537 | #1685 | done 2026-12-25 |
 | `cbor` | 1 | 1449 |  |  |
 | `cell` | 1 | 62 |  |  |
 | `checksum` | 3 | 333 |  |  |

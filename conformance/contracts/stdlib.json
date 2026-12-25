@@ -22,7 +22,7 @@
     },
     {
       "id": "STD.CALENDAR",
-      "title": "std calendar public contract (CalendarMonth, CalendarWeek, InvalidCalendarMonth, InvalidIsoWeek, InvalidYearMonth, IsoWeek, MonthDates, Year, YearMonth)",
+      "title": "std calendar public contract (IsoWeek, Month, Week, Year)",
       "family": "Standard library: calendar",
       "spec_refs": [
         "std/calendar.ok"

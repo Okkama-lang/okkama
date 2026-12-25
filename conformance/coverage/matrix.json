@@ -13295,7 +13295,7 @@
     "std/calendar.ok"
    ],
    "status": "mandatory",
-   "title": "std calendar public contract (CalendarMonth, CalendarWeek, InvalidCalendarMonth, InvalidIsoWeek, InvalidYearMonth, IsoWeek, MonthDates, Year, YearMonth)"
+   "title": "std calendar public contract (IsoWeek, Month, Week, Year)"
   },
   {
    "aspects": {
@@ -36919,5 +36919,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "06d956ff95cab3f3d8b8d565868390a273b2d721e85ad9e12ea7a9af7065b782"
+ "suite_tree_sha256": "b15f140cc9c8f56101413a1d906182ca1118837086caaefab51cc541322dc323"
 }
