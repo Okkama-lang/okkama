@@ -4941,7 +4941,7 @@ impl Emitter<'_, '_> {
                 self.check(pc);
                 self.set(&dst.0, result);
             }
-            I::MapLen { dst, map } if matches!(self.register_type(map), Some(Type::Map(..))) => {
+            I::MapLen { dst, map } if matches!(self.register_type(map), Some(Type::Map(..) | Type::MapBuilder(..))) => {
                 let map = self.get(map);
                 let result = self.helper(|h| h.map_len, &[ctx, map]).expect("result");
                 self.check(pc);

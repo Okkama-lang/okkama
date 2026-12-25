@@ -2,14 +2,14 @@
 
 Lines of code (no blank or comment lines) and the first line of each file's `//!` header. Tests (`*_tests.rs`, `tests/`) are left out.
 
-## front — 47 files, 31825 lines
+## front — 47 files, 31845 lines
 
 - `okkama-compiler/src/analysis/flow.rs` 1179 — Проверки потока по THIR (после типизации).
 - `okkama-compiler/src/analysis/mod.rs` 123 — Семантический анализ: всё, что можно проверить до исполнения.
 - `okkama-compiler/src/analysis/once.rs` 119 — `once let` (#491): a kept value must not depend on effects. A value that
 - `okkama-compiler/src/analysis/patterns.rs` 1398 — Variant patterns (#288): usefulness after Maranget, "Warnings for pattern
 - `okkama-compiler/src/analysis/registry.rs` 3622 — Таблица объявлений программы: модули, объекты, роли, enum, natives.
-- `okkama-compiler/src/analysis/thir.rs` 1068 — THIR — типизированное дерево тел после семантического анализа.
+- `okkama-compiler/src/analysis/thir.rs` 1088 — THIR — типизированное дерево тел после семантического анализа.
 - `okkama-compiler/src/analysis/ty.rs` 345 — Семантические типы Okkama.
 - `okkama-compiler/src/analysis/check/builtin.rs` 998 — Builtin-действия значений (§6.6) и явные приведения (§6.6.1).
 - `okkama-compiler/src/analysis/check/call.rs` 2280 — Вызовы: конструкторы, actions объектов и ролей, natives, action-значения,
@@ -52,7 +52,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/syntax/print/tree.rs` 95 — The `tree` format: an indented tree with node kinds and labelled fields.
 - `okkama-compiler/src/syntax/regex/explain.rs` 415 — Why a pattern or a replacement is refused, in words, and the text that mends it (#1546). The runtime's parser 
 
-## lower — 16 files, 14081 lines
+## lower — 16 files, 14089 lines
 
 - `okkama-compiler/src/lowering/builder.rs` 258 — Построение тела функции OIR.
 - `okkama-compiler/src/lowering/ctx.rs` 1634 — Контекст lowering из THIR: специализации, функции, объявления OIR.
@@ -66,12 +66,12 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/lowering/body/adapters.rs` 788 — Адаптеры встроенных значений к стандартным ролям (§9.9, §12): массив как
 - `okkama-compiler/src/lowering/body/builtins.rs` 199 — Builtins built from existing instructions (#210, #211, #231): searches and
 - `okkama-compiler/src/lowering/body/calls.rs` 938 — Вызовы: actions объектов и ролей, конструкторы, natives, builtins,
-- `okkama-compiler/src/lowering/body/collections.rs` 2139 — Массивы, диапазоны, словари и функциональные операции (§12, §19).
-- `okkama-compiler/src/lowering/body/matching.rs` 1350 — Операторы, `&&`/`||`, `match` и `try`/`catch` (§16, §19.2–19.3).
+- `okkama-compiler/src/lowering/body/collections.rs` 2143 — Массивы, диапазоны, словари и функциональные операции (§12, §19).
+- `okkama-compiler/src/lowering/body/matching.rs` 1354 — Операторы, `&&`/`||`, `match` и `try`/`catch` (§16, §19.2–19.3).
 - `okkama-compiler/src/lowering/body/mod.rs` 3232 — Lowering тела функции из THIR: SSA-переменные, слияние ветвей, области.
 - `okkama-compiler/src/lowering/body/scopes.rs` 473 — Области Okkama: регионы владения, `defer` и выходы (OIR-1 §7, §19.3).
 
-## ir — 15 files, 8366 lines
+## ir — 15 files, 8383 lines
 
 - `okkama-compiler/src/ir/caps.rs` 49 — #1514: a cap is its owner seen through a list of projections, and each projection is a function of the owner, 
 - `okkama-compiler/src/ir/cfg.rs` 527 — Граф управления функции: преемники, доминаторы, места определений.
@@ -87,7 +87,7 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-compiler/src/ir/regions.rs` 263 — Регионы, которые никогда не владеют идентичностями, — убираются.
 - `okkama-compiler/src/ir/scalars.rs` 234 — #1112 (stage 2): scalar replacement. A plain object made in a function (`obj.new`, or `obj.next` of another su
 - `okkama-compiler/src/ir/statics.rs` 435 — Static resources (#909 step 2b): a resource created, used and ending in one scope of one function is destroyed
-- `okkama-compiler/src/ir/verify.rs` 2020 — Верификатор OIR-2 (основа — §17 спецификации OIR-1).
+- `okkama-compiler/src/ir/verify.rs` 2037 — Верификатор OIR-2 (основа — §17 спецификации OIR-1).
 
 ## codegen — 4 files, 1523 lines
 

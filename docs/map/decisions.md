@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A map builder answers reads until it grows (#1698, 2026-12-25)
+
+- `map.get`, `map.has`, `map.len` and `map.lookup` take an `mbuilder`: any number of them before the one use that grows
+  it, none after (`check_builders`). `keys()`, `values()`, a capture, a `defer` or a `spawn` keep the copying `+`.
+- The entries of a step are all computed before the first is put. Values that may hold a resource are not read in place.
+- A literal of several entries stays in a builder only with constant keys: a repeated key must fail (#954, #1697).
+
 ## A packed byte array may be a view (#1690, 2026-12-25)
 
 - `PACKED | SHARED`: word 1 is the address of the first byte, word 2 the storage, which is a flat byte array or a byte

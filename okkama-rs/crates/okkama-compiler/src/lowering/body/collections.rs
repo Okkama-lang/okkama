@@ -1552,7 +1552,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
     /// `acc + ...` — so it can grow in place (#243): appending one element
     /// is amortized O(1) instead of a copy of everything gathered so far.
     /// Nothing else can hold an intermediate accumulator, so no one sees it
-    /// change. A map accumulator starts from `[:]` and grows by literals.
+    /// change. A map accumulator starts from `[:]` and grows by literals; the
+    /// block may read it (#1698) unless its values may hold a resource.
     fn linear_accumulator(
         &mut self,
         functional: &'r thir::Functional,
@@ -1570,8 +1571,12 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             _ => return Ok(None),
         };
         let map = matches!(builder, Type::MapBuilder(..));
+        let reads = match &builder {
+            Type::MapBuilder(_, value) => !self.ctx.ownership || self.ctx.is_plain(value),
+            _ => false,
+        };
         let _ = span;
-        Ok(thir::linear_accumulator(&functional.body, acc, map).then_some(builder))
+        Ok(thir::linear_accumulator(&functional.body, acc, map, reads).then_some(builder))
     }
 
     /// `reduce` over a builder: the start is copied into it once, the block
@@ -2162,7 +2167,8 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         let position = self.take(position, index.span);
         let (element, map) = match &target.ty {
             Type::Array(element) => ((**element).clone(), false),
-            Type::Map(key, value) => {
+            // A map builder is a `reduce` accumulator read in place (#1698).
+            Type::Map(key, value) | Type::MapBuilder(key, value) => {
                 // `[:][k] else fallback` — всегда fallback.
                 if **key == Type::Never {
                     let fallback = fallback.expect("analysis requires a fallback");

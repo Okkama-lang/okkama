@@ -918,10 +918,13 @@ pub(crate) fn expr_uses_receiver(expr: &Expr) -> bool {
 /// block returns — alone, or as the left end of `acc + ...` (#243)? Then
 /// lowering keeps it in a builder: growing it by one element is amortized
 /// O(1), and nothing else can hold an intermediate accumulator. A map accumulator
-/// grows by literal entries only.
-pub fn linear_accumulator(body: &Block, acc: LocalId, map: bool) -> bool {
+/// grows by literal entries only. With `reads`, a map accumulator may also be
+/// read (#1698): `acc[k]`, `acc.has(k)` and `acc.size()` give a value of their
+/// own and keep nothing of the map.
+pub fn linear_accumulator(body: &Block, acc: LocalId, map: bool, reads: bool) -> bool {
     let mut allowed = 0;
-    linear_block(body, acc, map, &mut allowed) && local_mentions(body, acc) == allowed
+    let counted = Mentions { local: acc, map_reads: !(map && reads) };
+    linear_block(body, acc, map, &mut allowed) && counted.block(body) == allowed
 }
 
 /// The parts of `left op right op ...` for an associative `op`, left to right.
@@ -957,10 +960,17 @@ fn linear_value(expr: &Expr, acc: LocalId, map: bool, allowed: &mut usize) -> bo
             flatten_concat(*op, expr, &mut parts);
             let starts_with_acc = matches!(&parts[0].kind, ExprKind::Local(local) if *local == acc);
             // A map grows by literal entries: a builder has no merge. A
-            // guarded entry (#1569) keeps the literal whole.
+            // guarded entry (#1569) keeps the literal whole, and so does one
+            // that may repeat a key (#1697): the literal fails then (#954),
+            // while a builder would take the later value. One entry repeats
+            // nothing, and the checker has compared constant keys.
+            let distinct = |entries: &[MapEntry]| {
+                entries.len() <= 1 || entries.iter().all(|entry| matches!(entry.key.kind, ExprKind::Constant(_)))
+            };
             let literals = !map
                 || parts[1..].iter().all(|part| {
-                    matches!(&part.kind, ExprKind::Map(entries) if entries.iter().all(|entry| entry.guard.is_none()))
+                    matches!(&part.kind, ExprKind::Map(entries)
+                        if entries.iter().all(|entry| entry.guard.is_none()) && distinct(entries))
                 });
             if starts_with_acc && literals {
                 *allowed += 1;
@@ -994,118 +1004,141 @@ pub fn evaluation_order<'a>(args: &'a [Expr], order: Option<&'a [usize]>) -> imp
 /// anonymous action. Lowering keeps a `reduce` accumulator in a builder only
 /// when every mention is one it can rewrite (#243). The walk names every
 /// form, so a new one must decide here.
-pub fn local_mentions(block: &Block, local: LocalId) -> usize {
-    block.stmts.iter().map(|stmt| stmt_mentions(stmt, local)).sum()
-}
-
-fn stmt_mentions(stmt: &Stmt, local: LocalId) -> usize {
-    let one = |value: &Expr| expr_mentions(value, local);
-    match &stmt.kind {
-        StmtKind::Let { value, .. }
-        | StmtKind::Expr(value)
-        | StmtKind::Throw(value)
-        | StmtKind::Defer(value)
-        | StmtKind::BindField { value, .. }
-        | StmtKind::StageField { value, .. } => one(value),
-        StmtKind::Rebind { local: target, value } => usize::from(*target == local) + one(value),
-        StmtKind::Guarded { condition, stmt } => one(condition) + stmt_mentions(stmt, local),
-        StmtKind::Return(value) | StmtKind::Last(value) => value.as_ref().map_or(0, one),
-        StmtKind::Confirm { condition, fallback } => {
-            one(condition)
-                + fallback.as_ref().map_or(0, |fallback| match fallback {
-                    Fallback::Throw(value) | Fallback::Panic(value) => one(value),
-                })
-        }
-        StmtKind::Rethrow | StmtKind::Next => 0,
-    }
-}
-
-fn source_mentions(source: &Source, local: LocalId) -> usize {
-    match source {
-        Source::Range { start, end, .. } => expr_mentions(start, local) + expr_mentions(end, local),
-        Source::Array(value) | Source::Map(value) | Source::Iterating(value) | Source::Batching(value) => {
-            expr_mentions(value, local)
-        }
-        Source::Varargs(varargs) => usize::from(*varargs == local),
-    }
+struct Mentions {
+    local: LocalId,
+    /// Count the map reads of `local` too: `local[k]`, `local.has(k)` and
+    /// `local.size()`.
+    map_reads: bool,
 }
 
 pub fn expr_mentions(expr: &Expr, local: LocalId) -> usize {
-    let one = |value: &Expr| expr_mentions(value, local);
-    let all = |values: &[Expr]| values.iter().map(|value| expr_mentions(value, local)).sum::<usize>();
-    let block = |block: &Block| local_mentions(block, local);
-    match &expr.kind {
-        ExprKind::Local(found) => usize::from(*found == local),
-        ExprKind::Constant(_) | ExprKind::Global(_)
-        | ExprKind::SelfValue
-        | ExprKind::Field(_)
-        | ExprKind::PendingField(_)
-        | ExprKind::OwnerField(_)
-        | ExprKind::EnumCase { .. }
-        | ExprKind::TestCapability
-        | ExprKind::Unreachable => 0,
-        ExprKind::VariantNew { values, .. } => all(values),
-        ExprKind::VariantTag(value)
-        | ExprKind::VariantGet { value, .. }
-        | ExprKind::Unary { operand: value, .. }
-        | ExprKind::Coerce { value, .. }
-        | ExprKind::Cast { value, .. }
-        | ExprKind::Panic(value)
-        | ExprKind::Unpack(value)
-        | ExprKind::RangeBound { range: value, .. }
-        | ExprKind::Await(value)
-        | ExprKind::Spawn(value) => one(value),
-        ExprKind::Binary { left, right, .. }
-        | ExprKind::Logical { left, right, .. }
-        | ExprKind::RatNew { numerator: left, denominator: right }
-        | ExprKind::Range { start: left, end: right, .. }
-        | ExprKind::StreamWrite { sink: left, source: right, .. } => one(left) + one(right),
-        ExprKind::If { condition, then_block, else_block } => {
-            one(condition) + block(then_block) + else_block.as_ref().map_or(0, block)
+    Mentions { local, map_reads: true }.expr(expr)
+}
+
+impl Mentions {
+    fn block(&self, block: &Block) -> usize {
+        block.stmts.iter().map(|stmt| self.stmt(stmt)).sum()
+    }
+
+    /// The object of a map read: nothing when it is `local` and reads do not count.
+    fn read(&self, object: &Expr) -> usize {
+        if !self.map_reads && matches!(object.kind, ExprKind::Local(found) if found == self.local) { 0 } else { self.expr(object) }
+    }
+
+    fn stmt(&self, stmt: &Stmt) -> usize {
+        let local = self.local;
+        let one = |value: &Expr| self.expr(value);
+        match &stmt.kind {
+            StmtKind::Let { value, .. }
+            | StmtKind::Expr(value)
+            | StmtKind::Throw(value)
+            | StmtKind::BindField { value, .. }
+            | StmtKind::StageField { value, .. } => one(value),
+            // Runs when the block ends, after the accumulator has grown.
+            StmtKind::Defer(value) => expr_mentions(value, local),
+            StmtKind::Rebind { local: target, value } => usize::from(*target == local) + one(value),
+            StmtKind::Guarded { condition, stmt } => one(condition) + self.stmt(stmt),
+            StmtKind::Return(value) | StmtKind::Last(value) => value.as_ref().map_or(0, one),
+            StmtKind::Confirm { condition, fallback } => {
+                one(condition)
+                    + fallback.as_ref().map_or(0, |fallback| match fallback {
+                        Fallback::Throw(value) | Fallback::Panic(value) => one(value),
+                    })
+            }
+            StmtKind::Rethrow | StmtKind::Next => 0,
         }
-        ExprKind::Match(found) => {
-            one(&found.subject)
-                + found
-                    .arms
-                    .iter()
-                    .map(|arm| arm.values().map(one).sum::<usize>() + arm.guard.as_ref().map_or(0, block) + block(&arm.body))
-                    .sum::<usize>()
-                + found.else_block.as_ref().map_or(0, block)
+    }
+
+    fn source(&self, source: &Source) -> usize {
+        match source {
+            Source::Range { start, end, .. } => self.expr(start) + self.expr(end),
+            Source::Array(value) | Source::Map(value) | Source::Iterating(value) | Source::Batching(value) => {
+                self.expr(value)
+            }
+            Source::Varargs(varargs) => usize::from(*varargs == self.local),
         }
-        ExprKind::Loop(body) | ExprKind::Block(body) => block(body),
-        ExprKind::For { source, body, .. } => source_mentions(source, local) + block(body),
-        ExprKind::Try(found) => block(&found.body) + found.catches.iter().map(|catch| block(&catch.body)).sum::<usize>(),
-        ExprKind::Call { callee, args, .. } => {
-            all(args)
-                + match callee {
-                    Callee::Method { receiver, .. } | Callee::Role { receiver, .. } | Callee::Builtin { receiver, .. } => {
-                        one(receiver)
+    }
+
+    fn expr(&self, expr: &Expr) -> usize {
+        let local = self.local;
+        let one = |value: &Expr| self.expr(value);
+        let all = |values: &[Expr]| values.iter().map(|value| self.expr(value)).sum::<usize>();
+        let block = |block: &Block| self.block(block);
+        match &expr.kind {
+            ExprKind::Local(found) => usize::from(*found == local),
+            ExprKind::Constant(_) | ExprKind::Global(_)
+            | ExprKind::SelfValue
+            | ExprKind::Field(_)
+            | ExprKind::PendingField(_)
+            | ExprKind::OwnerField(_)
+            | ExprKind::EnumCase { .. }
+            | ExprKind::TestCapability
+            | ExprKind::Unreachable => 0,
+            ExprKind::VariantNew { values, .. } => all(values),
+            ExprKind::VariantTag(value)
+            | ExprKind::VariantGet { value, .. }
+            | ExprKind::Unary { operand: value, .. }
+            | ExprKind::Coerce { value, .. }
+            | ExprKind::Cast { value, .. }
+            | ExprKind::Panic(value)
+            | ExprKind::Unpack(value)
+            | ExprKind::RangeBound { range: value, .. }
+            | ExprKind::Await(value) => one(value),
+            // May run later than the block.
+            ExprKind::Spawn(value) => expr_mentions(value, local),
+            ExprKind::Binary { left, right, .. }
+            | ExprKind::Logical { left, right, .. }
+            | ExprKind::RatNew { numerator: left, denominator: right }
+            | ExprKind::Range { start: left, end: right, .. }
+            | ExprKind::StreamWrite { sink: left, source: right, .. } => one(left) + one(right),
+            ExprKind::If { condition, then_block, else_block } => {
+                one(condition) + block(then_block) + else_block.as_ref().map_or(0, block)
+            }
+            ExprKind::Match(found) => {
+                one(&found.subject)
+                    + found
+                        .arms
+                        .iter()
+                        .map(|arm| arm.values().map(one).sum::<usize>() + arm.guard.as_ref().map_or(0, block) + block(&arm.body))
+                        .sum::<usize>()
+                    + found.else_block.as_ref().map_or(0, block)
+            }
+            ExprKind::Loop(body) | ExprKind::Block(body) => block(body),
+            ExprKind::For { source, body, .. } => self.source(source) + block(body),
+            ExprKind::Try(found) => block(&found.body) + found.catches.iter().map(|catch| block(&catch.body)).sum::<usize>(),
+            ExprKind::Call { callee, args, .. } => {
+                all(args)
+                    + match callee {
+                        Callee::Builtin { receiver, op: Builtin::MapHas | Builtin::MapSize } => self.read(receiver),
+                        Callee::Method { receiver, .. } | Callee::Role { receiver, .. } | Callee::Builtin { receiver, .. } => {
+                            one(receiver)
+                        }
+                        Callee::Ctor { .. } | Callee::Native(_) | Callee::Test(_) => 0,
                     }
-                    Callee::Ctor { .. } | Callee::Native(_) | Callee::Test(_) => 0,
-                }
+            }
+            ExprKind::Array(parts) => parts.iter().flat_map(ArrayPart::exprs).map(one).sum(),
+            ExprKind::Map(entries) => entries.iter().flat_map(MapEntry::exprs).map(one).sum(),
+            ExprKind::Index { object, index, fallback } => self.read(object) + one(index) + fallback.as_deref().map_or(0, one),
+            ExprKind::Functional(found) => {
+                self.source(&found.source)
+                    + found.initial.as_ref().map_or(0, one)
+                    + found.found.as_deref().map_or(0, one)
+                    + block(&found.body)
+            }
+            ExprKind::ArrayCast { parts, .. } => parts
+                .iter()
+                .map(|part| match part {
+                    CastPart::One(value) | CastPart::Spread(value) => one(value),
+                })
+                .sum(),
+            ExprKind::Pack { items, spread } => all(items) + spread.as_deref().map_or(0, one),
+            // An anonymous action names an outer local only through a capture.
+            ExprKind::Closure { captures, .. } => captures.iter().filter(|(outer, _)| *outer == local).count(),
+            ExprKind::BoundRoleAction { receiver, .. } | ExprKind::BoundAction { receiver, .. } => one(receiver),
+            ExprKind::CallValue { callee, args } => one(callee) + all(args),
+            ExprKind::CapSelect { owner, .. } => one(owner),
+            ExprKind::CapRead { cap, .. } => one(cap),
         }
-        ExprKind::Array(parts) => parts.iter().flat_map(ArrayPart::exprs).map(one).sum(),
-        ExprKind::Map(entries) => entries.iter().flat_map(MapEntry::exprs).map(one).sum(),
-        ExprKind::Index { object, index, fallback } => one(object) + one(index) + fallback.as_deref().map_or(0, one),
-        ExprKind::Functional(found) => {
-            source_mentions(&found.source, local)
-                + found.initial.as_ref().map_or(0, one)
-                + found.found.as_deref().map_or(0, one)
-                + block(&found.body)
-        }
-        ExprKind::ArrayCast { parts, .. } => parts
-            .iter()
-            .map(|part| match part {
-                CastPart::One(value) | CastPart::Spread(value) => one(value),
-            })
-            .sum(),
-        ExprKind::Pack { items, spread } => all(items) + spread.as_deref().map_or(0, one),
-        // An anonymous action names an outer local only through a capture.
-        ExprKind::Closure { captures, .. } => captures.iter().filter(|(outer, _)| *outer == local).count(),
-        ExprKind::BoundRoleAction { receiver, .. } | ExprKind::BoundAction { receiver, .. } => one(receiver),
-        ExprKind::CallValue { callee, args } => one(callee) + all(args),
-        ExprKind::CapSelect { owner, .. } => one(owner),
-        ExprKind::CapRead { cap, .. } => one(cap),
     }
 }
 

@@ -168,7 +168,7 @@ impl<'a> Typing<'a> {
 
     fn entry(&self, map: Register) -> Result<(TypeRef, TypeRef), String> {
         match self.ty(map) {
-            Type::Map(k, v) if *self.resolve(*k) != Type::Never => Ok((*k, *v)),
+            Type::Map(k, v) | Type::MapBuilder(k, v) if *self.resolve(*k) != Type::Never => Ok((*k, *v)),
             other => Err(format!("r{} has type {}, expected a non-empty map", map.0, self.name(other))),
         }
     }
@@ -832,7 +832,7 @@ impl<'a> Typing<'a> {
                 other => Err(format!("map.new defines a map, not {}", self.name(other))),
             },
             I::MapLen { dst, map } => {
-                if !matches!(self.ty(*map), Type::Map(..)) {
+                if !matches!(self.ty(*map), Type::Map(..) | Type::MapBuilder(..)) {
                     return Err(format!("map.len of non-map r{}", map.0));
                 }
                 self.define(dst.0, &int, "map.len")

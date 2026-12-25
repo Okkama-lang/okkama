@@ -213,6 +213,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- Counting with a map takes time per word that does not grow with the text: `found + [word: (found[word] else 0) + 1]` in a
+  `reduce` that starts from `[:]` grows the map in place although the block reads it; every step copied a path of the
+  map. Counting 100 000 items takes 56 ns an item instead of 630 (#1698).
 - Bytes gathered with `+` one part at a time take linear time, as arrays and strings do; every step copied all of them.
   Gathering 200 KB two bytes at a time takes 26 ns a step instead of 6979. A slice that keeps at least half of a long
   `@byte` shares its bytes, so taking heads off a buffer is linear too (#1690).

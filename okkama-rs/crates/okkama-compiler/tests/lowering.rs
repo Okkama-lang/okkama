@@ -524,6 +524,27 @@ fn reduce_accumulators_grow_in_place_when_nothing_else_sees_them() {
     assert_eq!(grows("let base is %int:int = [1: 1]; let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + base; }; m.size();"), (false, true));
     // Captured by an anonymous action: copied.
     assert_eq!(grows("let xs = (1..=3).reduce([0]) -> acc, n { let f = () is int { acc.size(); }; acc + [f()]; }; xs.size();"), (false, true));
+    // A map may be read (#1698): a read keeps nothing of it.
+    for block in [
+        "acc + [n: (acc[n] else 0) + 1];",
+        "if acc.has(n) { acc; } else { acc + [n: acc.size()]; }",
+        "let seen = acc[n] else 0; acc + [n: seen + 1];",
+        "acc + [n: (1..=2).reduce(0) -> sum, k { sum + (acc[k] else 0); }];",
+    ] {
+        assert_eq!(grows(&format!("let m is %int:int = (1..=3).reduce([:]) -> acc, n {{ {block} }}; m.size();")), (true, false), "{block}");
+    }
+    // Seen by what outlives the step, or whole: copied.
+    for block in [
+        "let f = () is int { acc.size(); }; acc + [n: f()];",
+        "defer acc.size(); acc + [n: n];",
+        "acc + [n: acc.keys().size()];",
+        "let kept = acc; acc + [n: kept.size()];",
+    ] {
+        assert_eq!(grows(&format!("let m is %int:int = (1..=3).reduce([:]) -> acc, n {{ {block} }}; m.size();")), (false, true), "{block}");
+    }
+    // A literal that may repeat a key fails then (#1697), which a builder does not see.
+    assert_eq!(grows("let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + [n: n, 1: 0]; }; m.size();"), (false, true));
+    assert_eq!(grows("let m is %int:int = (1..=3).reduce([:]) -> acc, n { acc + [1: n, 2: n]; }; m.size();"), (true, false));
 }
 
 #[test]

@@ -160,7 +160,7 @@ of a builtin object.
 | `enum enumN` | a payload-less enum case | raw word |
 | `variant variantN` | a value of an enum with payloads: an object of one of its cases | pointer |
 | `array tN`, `map tK tV` | immutable collections | pointer |
-| `builder tN`, `mbuilder tK tV` | linear builders of them | pointer |
+| `builder tN`, `mbuilder tK tV` | linear builders of them; an `mbuilder` answers `map.get`, `map.has`, `map.len` and `map.lookup` until it grows | pointer |
 | `fn [t…] -> t` | a closure | pointer |
 | `future t`, `future void` | the result of an async call | pointer |
 | `failure` | a failure in flight | pointer |
