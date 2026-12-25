@@ -272,28 +272,13 @@ hidden object ModeValues<T> {
     ModeValues(:values);
 
     values() is @T {
-        let frequencies = Frequencies(values: values);
-        let largest is int = frequencies.reduce(0) -> amount, frequency {
-            if frequency.amount() > amount {
-                frequency.amount();
-            }
-            else {
-                amount;
-            }
+        let common = Frequencies(values).common();
+        let often = common.filter() -> frequency {
+            frequency.amount() == common[0].amount();
         };
-        let empty is @T = [];
-        if largest == 0 {
-            empty;
-        }
-        else {
-            frequencies
-                .filter() -> frequency {
-                    frequency.amount() == largest;
-                }
-                .map() -> frequency {
-                    frequency.item();
-                };
-        }
+        often.map() -> frequency {
+            frequency.item();
+        };
     }
 }
 

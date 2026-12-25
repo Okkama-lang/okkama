@@ -29,9 +29,9 @@ object Bench {
         if i == n { return acc; }
         let v = i % 5 + 3;
         let xs is @int = [v, 1, v, 4, 2, 4];
-        let heap = Heap(values: xs).addition(0).remainder().remainder();
+        let heap = (Heap(values: xs) + 0).tail().tail();
         let deque = Deque(values: xs);
-        let total = heap.size() + heap.top() + Sum(deque.cursor()).total() + deque.item(2) + deque.body().size();
+        let total = heap.size() + heap.first() + Sum(deque.cursor()).total() + deque.item(2) + deque.body().size();
         self.run(i + 1, n, acc + total % 7);
     }
 }

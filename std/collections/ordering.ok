@@ -1,9 +1,9 @@
 module collections/ordering v1.0.0;
 
-import "collections/iteration" take Cursor, Iterating, IterationEnded;
+import "collections/iteration" take Cursor, Iterating;
 import "collections/sequence" take Sequencing, EmptySequence;
 import "compare" take Comparing, Order;
-import "error" take InvalidArgument, OutOfRange;
+import "error" take OutOfRange;
 import "runtime/ordering" take BulkOrdering;
 import "size" take Sizing;
 
@@ -12,20 +12,15 @@ import "size" take Sizing;
 // Sorted orders an Iterating source by the value's own Comparing<T>
 // implementation. It sorts on the first question and keeps the order:
 //
-//     let empty is List<int> = EmptyList();
-//     let numbers = Sorted(origin: empty.prefix(2).prefix(1).prefix(3));
+//     let numbers = Sorted([2, 3, 1]);
 //     numbers.first();               // 1
 //     numbers.last();                // 3
 //     numbers.item(1);               // 2
 //
-// SortedBy applies a key once per input value, decorates the value with
-// Ranked, and routes the complete decorated array through the same host bulk
-// sort. Equal keys retain their input order:
+// SortedBy sorts by a key, computed once for each item. Items with equal keys
+// keep their order:
 //
-//     let by_priority = SortedBy(
-//         origin: jobs,
-//         key: (job is Job) is int { job.priority(); },
-//     );
+//     let by_priority = SortedBy(jobs, (job is Job) is int { job.priority(); });
 //
 // The anonymous action's declared result (`is int`) supplies K (#214); a
 // named bound action with an exact (T) is K type does the same.
@@ -37,9 +32,9 @@ import "size" take Sizing;
 // PositionOf returns the first matching position and throws MissingItem when
 // the value is absent:
 //
-//     let first_two = LowerBound(origin: numbers, item: 2).index();
-//     let after_twos = UpperBound(origin: numbers, item: 2).index();
-//     let exact = PositionOf(origin: numbers, item: 2).index();
+//     let first_two = LowerBound(numbers, 2).index();
+//     let after_twos = UpperBound(numbers, 2).index();
+//     let exact = PositionOf(numbers, 2).index();
 //
 // Binary-search objects require an ascending Sequencing value produced under
 // the same Comparing policy. They deliberately do not spend O(n) validating
@@ -56,7 +51,7 @@ object Sorted<T: Comparing<T>> does Sequencing<T>, Iterating<T>, Sizing {
 
     // Walks in ascending order.
     cursor() is Cursor<T> {
-        OrderedCursor(values: self.ordered(), position: 0);
+        self.ordered().cursor();
     }
 
     // How many items.
@@ -64,30 +59,23 @@ object Sorted<T: Comparing<T>> does Sequencing<T>, Iterating<T>, Sizing {
         self.ordered().size();
     }
 
-    // The item at index in sorted order.
+    // The item at index in sorted order; OutOfRange outside the sequence.
     item(index is int) is T {
-        let ordered = self.ordered();
-        confirm index >= 0 && index < ordered.size()
-            else throw OutOfRange.because("ordered index is outside the sequence");
-        ordered[index];
+        self.ordered().item(index);
     }
 
-    // The least item.
+    // The least item; EmptySequence when there is none.
     first() is T {
-        let ordered = self.ordered();
-        confirm ordered.size() > 0 else throw EmptySequence.empty;
-        ordered[0];
+        self.ordered().first();
     }
 
-    // The greatest item.
+    // The greatest item; EmptySequence when there is none.
     last() is T {
-        let ordered = self.ordered();
-        confirm ordered.size() > 0 else throw EmptySequence.empty;
-        ordered[ordered.size() - 1];
+        self.ordered().last();
     }
 
     // The values in order: sorted on the first question, then kept (#491).
-    hidden ordered() is @T {
+    hidden ordered() is Sequencing<T> {
         once let sorted = BulkOrdering(values: origin.map() -> value {
             value;
         }).items();
@@ -100,7 +88,7 @@ object SortedBy<T, K: Comparing<K>> does Sequencing<T>, Iterating<T>, Sizing {
     has origin is Iterating<T>;
     has key is (T) is K;
 
-    // Sorts origin by key: `SortedBy(origin: jobs, key: (job is Job) is int {
+    // Sorts origin by key: `SortedBy(jobs, (job is Job) is int {
     // job.priority(); })`.
     SortedBy(origin is Iterating<T>, key is (T) is K) {
         self.origin = origin;
@@ -109,41 +97,36 @@ object SortedBy<T, K: Comparing<K>> does Sequencing<T>, Iterating<T>, Sizing {
 
     // Walks in key order.
     cursor() is Cursor<T> {
-        RankedCursor(values: self.ranked(), position: 0);
+        self.ordered().cursor();
     }
 
     // How many items.
     size() is int {
-        self.ranked().size();
+        self.ordered().size();
     }
 
-    // The item at index in key order.
+    // The item at index in key order; OutOfRange outside the sequence.
     item(index is int) is T {
-        let ranked = self.ranked();
-        confirm index >= 0 && index < ranked.size()
-            else throw OutOfRange.because("ordered index is outside the sequence");
-        ranked[index].item();
+        self.ordered().item(index);
     }
 
-    // The item with the least key.
+    // The item with the least key; EmptySequence when there is none.
     first() is T {
-        let ranked = self.ranked();
-        confirm ranked.size() > 0 else throw EmptySequence.empty;
-        ranked[0].item();
+        self.ordered().first();
     }
 
-    // The item with the greatest key.
+    // The item with the greatest key; EmptySequence when there is none.
     last() is T {
-        let ranked = self.ranked();
-        confirm ranked.size() > 0 else throw EmptySequence.empty;
-        ranked[ranked.size() - 1].item();
+        self.ordered().last();
     }
 
-    // The values ranked by their keys, each key taken once (#491).
-    hidden ranked() is @Ranked<T, K> {
+    // The values in the order of their keys, each key taken once (#491).
+    hidden ordered() is Sequencing<T> {
         once let sorted = BulkOrdering(values: origin.map() -> value {
             Ranked(item: value, key: key(value));
-        }).items();
+        }).items().map() -> ranked {
+            ranked.item();
+        };
         sorted;
     }
 }
@@ -209,22 +192,9 @@ object LowerBound<T: Comparing<T>> {
 
     // The first index whose item is not less than item.
     index() is int {
-        self.search(0, origin.size());
-    }
-
-    hidden search(start is int, stop is int) is int {
-        if start >= stop {
-            start;
-        }
-        else {
-            let middle = start + ((stop - start) / 2).int();
-            if origin.item(middle).order(sought) == Order.less {
-                self.search(middle + 1, stop);
-            }
-            else {
-                self.search(start, middle);
-            }
-        }
+        Halving(size: origin.size(), before: (index is int) is bool {
+            origin.item(index).order(sought) == Order.less;
+        }).edge();
     }
 }
 
@@ -241,7 +211,22 @@ object UpperBound<T: Comparing<T>> {
 
     // The first index whose item is greater than item.
     index() is int {
-        self.search(0, origin.size());
+        Halving(size: origin.size(), before: (index is int) is bool {
+            origin.item(index).order(sought) != Order.greater;
+        }).edge();
+    }
+}
+
+// Indexes from 0 to size of which the first ones are before an edge.
+hidden object Halving {
+    has size is int;
+    has before is (int) is bool;
+
+    Halving(:size, :before);
+
+    // The first index that is not before it.
+    edge() is int {
+        self.search(0, size);
     }
 
     hidden search(start is int, stop is int) is int {
@@ -250,69 +235,19 @@ object UpperBound<T: Comparing<T>> {
         }
         else {
             let middle = start + ((stop - start) / 2).int();
-            if origin.item(middle).order(sought) == Order.greater {
-                self.search(start, middle);
+            if before(middle) {
+                self.search(middle + 1, stop);
             }
             else {
-                self.search(middle + 1, stop);
+                self.search(start, middle);
             }
         }
     }
 }
 
-hidden object OrderedCursor<T> does Cursor<T> {
-    has origin is @T;
-    has position is int;
-
-    OrderedCursor(values is @T, position is int) {
-        confirm position >= 0 && position <= values.size()
-            else throw InvalidArgument.because("ordered cursor position is invalid");
-        origin = values;
-        self.position = position;
-    }
-
-    available() is bool {
-        position < origin.size();
-    }
-
-    item() is T {
-        confirm self.available() else throw IterationEnded.ended;
-        origin[position];
-    }
-
-    successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        OrderedCursor(values: origin, position: position + 1);
-    }
-}
-
-hidden object RankedCursor<T, K: Comparing<K>> does Cursor<T> {
-    has origin is @Ranked<T, K>;
-    has position is int;
-
-    RankedCursor(values is @Ranked<T, K>, position is int) {
-        confirm position >= 0 && position <= values.size()
-            else throw InvalidArgument.because("ranked cursor position is invalid");
-        origin = values;
-        self.position = position;
-    }
-
-    available() is bool {
-        position < origin.size();
-    }
-
-    item() is T {
-        confirm self.available() else throw IterationEnded.ended;
-        origin[position].item();
-    }
-
-    successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        RankedCursor(values: origin, position: position + 1);
-    }
-}
-
 // The item is not in the sequence.
+//
+// - `missing`: PositionOf found no equal item.
 enum MissingItem is Error = (missing);
 
 test "sorted orders values by their own comparison" {

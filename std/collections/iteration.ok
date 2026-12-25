@@ -47,6 +47,8 @@ role Batching<T> {
 }
 
 // An item was asked for past the end.
+//
+// - `ended`: item() or successor() of a cursor that has no item.
 enum IterationEnded is Error = (ended);
 
 // The items from a cursor on, as an Iterating.

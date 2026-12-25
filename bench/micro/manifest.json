@@ -1138,7 +1138,7 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "collections/heap:Heap.new",
-      "collections/heap:Heap.top",
+      "collections/heap:Heap.first",
       "collections/list:EmptyList.new",
       "collections/list:List.prefix"
     ]
@@ -8723,13 +8723,14 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
+      "collections/combining",
       "collections/views"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
+      "collections/combining:Flattened.cursor",
       "collections/views:Accumulated.cursor",
       "collections/views:Filtered.cursor",
-      "collections/views:Flattened.cursor",
       "collections/views:Mapped.cursor",
       "collections/views:Pairwise.cursor",
       "collections/views:Reduced.total"
@@ -8820,12 +8821,12 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "collections/set:DistinctList.list",
+      "collections/set:LinearSet.cursor",
       "collections/set:KeyedSet.cursor",
-      "collections/set:SetWith.cursor",
-      "collections/set:SetWith.size",
-      "collections/set:SetWithout.cursor",
-      "collections/set:SetWithout.size"
+      "collections/set:LinearSet.minus",
+      "collections/set:LinearSet.plus",
+      "collections/set:OrderedSet.minus",
+      "collections/set:OrderedSet.plus"
     ]
   },
   "collections-sorted": {
@@ -8879,8 +8880,8 @@
       "collections/deque:Deque.body",
       "collections/deque:Deque.cursor",
       "collections/deque:Deque.item",
-      "collections/heap:Heap.addition",
-      "collections/heap:Heap.remainder",
+      "collections/heap:Heap.plus",
+      "collections/heap:Heap.tail",
       "collections/heap:Heap.size"
     ]
   },
@@ -8896,9 +8897,9 @@
     "actions": [
       "collections/frequencies:Frequencies.cursor",
       "collections/frequencies:Frequency.new",
-      "collections/frequencies:KeyedFrequencies.cursor",
-      "collections/frequencies:KeyedFrequencies.size",
-      "collections/frequencies:KeyedFrequencies.total"
+      "collections/frequencies:LinearFrequencies.cursor",
+      "collections/frequencies:LinearFrequencies.size",
+      "collections/frequencies:LinearFrequencies.total"
     ]
   },
   "digest-blake2b": {

@@ -306,10 +306,11 @@ A generic object can key a map by its own type parameter:
 parameter*, and the compiler holds every specialization to the key rule
 above: `Index<string>` and `Index<Card>` compile, `Index<@int>` does not, and
 neither does a `Wrap<U>` that passes its `U` on to an `Index<U>` and is given
-an array (issue #242). The standard library's `KeyedSet<T>` and
-`KeyedFrequencies<T>` are built this way — logarithmic membership and counts,
-traversal in key order — beside `OrderedSet` and `Frequencies`, which accept
-any `T` with equality, arrays included, and pay for it with a linear search.
+an array (issue #242). The sets of the standard library and its
+`Frequencies<T>` are built this way, with logarithmic membership and counts:
+`OrderedSet` walks its values in the order they first appear, `KeyedSet` in key
+order. Beside them `LinearSet` and `LinearFrequencies` accept any `T` with
+equality, arrays included, and pay for it with a linear search.
 
 ## 8.4 Ranges
 

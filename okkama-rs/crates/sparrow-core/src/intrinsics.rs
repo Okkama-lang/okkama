@@ -1138,16 +1138,66 @@ pub(crate) fn sort_natural(runtime: &Runtime, items: &mut [Word], order: Natural
         {
             return Err(what);
         }
-        Ok(match order {
-            // Without allocating for small integers (#1009).
-            NaturalOrder::Int => integer_order(runtime, a, b),
-            NaturalOrder::Float => f64::from_bits(a).partial_cmp(&f64::from_bits(b)).unwrap_or(Ordering::Equal),
-            NaturalOrder::Rat => runtime.rational(a).compare(runtime.rational(b)),
-            NaturalOrder::Str => runtime.heap.text(a).cmp(runtime.heap.text(b)),
-            NaturalOrder::Raw => a.cmp(&b),
-        })
+        Ok(natural_compare(runtime, order, a, b))
     })
     .map(|()| false)
+}
+
+fn natural_compare(runtime: &Runtime, order: NaturalOrder, a: Word, b: Word) -> Ordering {
+    match order {
+        // Without allocating for small integers (#1009).
+        NaturalOrder::Int => integer_order(runtime, a, b),
+        NaturalOrder::Float => f64::from_bits(a).partial_cmp(&f64::from_bits(b)).unwrap_or(Ordering::Equal),
+        NaturalOrder::Rat => runtime.rational(a).compare(runtime.rational(b)),
+        NaturalOrder::Str => runtime.heap.text(a).cmp(runtime.heap.text(b)),
+        NaturalOrder::Raw => a.cmp(&b),
+    }
+}
+
+/// The natural order of values of type `ty`, when it has one.
+fn natural_order(program: &okkama_sparrow::Program, ty: okkama_sparrow::TypeRef) -> Option<NaturalOrder> {
+    match program.ty(ty)? {
+        Type::Int => Some(NaturalOrder::Int),
+        Type::Float => Some(NaturalOrder::Float),
+        Type::Rat => Some(NaturalOrder::Rat),
+        Type::Str => Some(NaturalOrder::Str),
+        Type::Byte | Type::Char => Some(NaturalOrder::Raw),
+        _ => None,
+    }
+}
+
+/// The order of the keys of `collections.ordering::Ranked<T, K>`, whose `order` compares them alone, when K has a
+/// natural one (#1702): `SortedBy` by a number or a text then runs no action for a comparison.
+fn ranked_order(program: &okkama_sparrow::Program, element: okkama_sparrow::TypeRef) -> Option<NaturalOrder> {
+    let Type::Object(object) = program.ty(element)? else { return None };
+    let declared = &program.objects[object.0 as usize];
+    let [_, (name, key)] = &declared.fields[..] else { return None };
+    (declared.name.starts_with("collections.ordering::Ranked<") && name == "ranking")
+        .then(|| natural_order(program, *key))?
+}
+
+/// Ranked items by their keys, stably; a long sort stops as [`sort_natural`] does.
+fn sort_ranked(runtime: &Runtime, items: &mut [Word], order: NaturalOrder) -> Result<(), crate::budget::Exhausted> {
+    let mut keyed: Vec<(Word, Word)> = items.iter().map(|&item| (runtime.heap.field(item, 1), item)).collect();
+    if order == NaturalOrder::Int && !runtime.polled() && keyed.iter().all(|&(key, _)| key & 1 == 1) {
+        keyed.sort_by_key(|&(key, _)| key as i64);
+    } else {
+        let mut compared = 0u32;
+        sort_or_stop(&mut keyed, |&(a, _), &(b, _)| {
+            compared = compared.wrapping_add(1);
+            if compared.is_multiple_of(SORT_POLL)
+                && runtime.polled()
+                && let Some(what) = runtime.over_budget()
+            {
+                return Err(what);
+            }
+            Ok(natural_compare(runtime, order, a, b))
+        })?;
+    }
+    for (slot, (_, item)) in items.iter_mut().zip(keyed) {
+        *slot = item;
+    }
+    Ok(())
 }
 
 /// A stable bottom-up merge sort whose comparison says whether the left element is greater than the right
@@ -1185,7 +1235,8 @@ pub(crate) fn merge_order(mut items: Vec<Word>, mut greater: impl FnMut(Word, Wo
 }
 
 /// Stable ordering of an array: natural order for scalars and text, otherwise
-/// a bottom-up merge sort over `compare::Comparing<T>.order`.
+/// a bottom-up merge sort over `compare::Comparing<T>.order`; items ranked by
+/// a scalar or a text go by those keys.
 fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word) -> Word {
     let program = &runtime.loaded.program;
     let f = &program.functions[function];
@@ -1194,14 +1245,8 @@ fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word)
     };
     let kind = Kind::of(program, element);
     let mut items = runtime.heap.elements(source).to_vec();
-    let natural = match program.ty(element) {
-        Some(Type::Int) => Some(NaturalOrder::Int),
-        Some(Type::Float) => Some(NaturalOrder::Float),
-        Some(Type::Rat) => Some(NaturalOrder::Rat),
-        Some(Type::Str) => Some(NaturalOrder::Str),
-        Some(Type::Byte | Type::Char) => Some(NaturalOrder::Raw),
-        _ => None,
-    };
+    let natural = natural_order(program, element);
+    let ranked = ranked_order(program, element);
     let repr = kind.repr();
     if let Some(natural) = natural {
         let smalls = match sort_natural(runtime, &mut items, natural) {
@@ -1218,6 +1263,12 @@ fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word)
             runtime.heap.mark_smalls(array);
         }
         return array;
+    }
+    if let Some(keys) = ranked {
+        return match sort_ranked(runtime, &mut items, keys) {
+            Ok(()) => runtime.heap.allocate_array(repr, &items),
+            Err(what) => runtime.exhaust(unsafe { &mut *ctx }, what),
+        };
     }
     let Some((role, slot, greater)) = comparing(runtime, element) else {
         let ctx = unsafe { &mut *ctx };

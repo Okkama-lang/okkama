@@ -21,9 +21,7 @@ module collections/sequence v1.0.0;
 // directly, `values[i]`, stays a program error), and other implementations are
 // expected to do the same.
 
-import "collections/iteration" take Cursor, Iterating;
-import "error" take OutOfRange;
-import "size" take Sizing;
+import "collections/iteration" take Cursor;
 
 // A collection with a size and an item at each index.
 role Sequencing<T> {

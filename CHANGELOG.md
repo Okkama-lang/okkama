@@ -175,6 +175,30 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `completion(program:, shell:)` is `completion(shell)`; `InvalidCommandSyntax`, `UndeclaredCliName` and
   `InvalidHelpWidth` are `InvalidArgument`; `InvalidArgumentEncoding` and `ArgumentLimitExceeded` are
   `ArgumentFailure.encoding(index, offset)` and `ArgumentFailure.limit`.
+- **`collections`: sets with `+` and `-`, a heap that can be walked, and counts by frequency (#1702).**
+
+  ```okkama
+  let names = OrderedSet(["Ada", "Lin"]) + "Grace" - "Lin";
+  "Grace" in names;                                     // true
+  Frequencies(words).common()[0].item();                // the most frequent word
+  for Heap(jobs) + urgent -> job { … }                  // from the least to the greatest
+  for Chained(header, rows, footer) -> line { … }
+  Taken(Filtered(users, active), 10);                   // arguments by place or by name
+  ```
+
+  Before, `set.addition(x)` gave a `Set<T>` wrapped around the old one, `heap.top()` and `heap.remainder()` were the only
+  way through a heap, and the most frequent word took a loop. Breaking:
+  - `addition` and `difference` of a set are `+` and `-`; `SetWith`, `SetWithout`, `AbsentFrom`, `DifferentFrom` and
+    `DistinctList` are gone;
+  - `OrderedSet` and `Frequencies` take values that can be map keys; `LinearSet` and `LinearFrequencies` take the others,
+    such as arrays; `KeyedFrequencies(xs)` is `Frequencies(xs).counts()`;
+  - `Heap.top`, `remainder`, `addition` are `first`, `tail`, `+`;
+  - `Chained(origins: parts)` is `Flattened(parts)`, and `Flattened` is in `collections/combining`;
+  - `EmptyListAccess` and `EmptyDequeAccess` are `EmptySequence`; `EnumerationOverflow` is gone.
+
+  At 10 000 items, ns an item: taking all from a `Heap` 59 instead of 650, making a `KeyedSet` 101 instead of 617,
+  `Frequencies` 60 instead of 301, `SortedBy` an integer 27 instead of 311, a queue on `Deque` 83 instead of 726.
+  Every changed name: `docs/std-revision-log.md`.
 
 ### Tools
 
@@ -213,6 +237,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- Views over views take time in proportion to their number. `Filtered` and `Dropped` asked their source twice for every
+  item they skipped and `Pairwise` up to four times, so each layer doubled the work: sixteen nested `Filtered` over 100
+  numbers took 310 ms and take 0.4 (#1704).
 - A queue made of a plain array, `queue + [job]` and `queue.drop(1)`, takes the same time a step at any length. Every
   step copied the whole array: two in and one out took 72 µs a step at 100 000 items and take 0.12 (#1703).
 - Counting with a map takes time per word that does not grow with the text: `found + [word: (found[word] else 0) + 1]` in a

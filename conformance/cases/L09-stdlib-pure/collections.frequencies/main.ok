@@ -1,7 +1,7 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "collections/frequencies" take Frequencies, Frequency;
+import "collections/frequencies" take Frequencies;
 
 main() is int {
     let c = Checks();
@@ -10,5 +10,7 @@ main() is int {
     c = c.same_int("amount", Frequencies(values: ["blue", "red", "blue"]).amount("blue"), 2);
     c = c.same_int("absent amount", Frequencies(values: ["blue"]).amount("missing"), 0);
     c = c.same_texts("first-occurrence order", Frequencies(values: ["blue", "red", "blue"]).map() -> f { f.item() + ":" + f.amount().string(); }, ["blue:2", "red:1"]);
+    c = c.same_texts("most common first", Frequencies(["red", "blue", "blue"]).common().map() -> f { f.item() + ":" + f.amount().string(); }, ["blue:2", "red:1"]);
+    c = c.same_int("as a map", Frequencies(["red", "blue", "blue"]).counts()["blue"], 2);
     c.done();
 }

@@ -1077,10 +1077,10 @@ let empty_map = [:];
 
   The error names the parameter: `Generic parameter "T" for object "Index"
   is a map key: Map key type @int is not a scalar key type`. The standard
-  library's `KeyedSet<T>` (`collections/set`) and `KeyedFrequencies<T>`
-  (`collections/frequencies`) are built this way: logarithmic membership and
-  counting, traversal in key order. `OrderedSet` and `Frequencies` take any
-  `T` with equality, arrays included, and search linearly.
+  library's `KeyedSet<T>` and `OrderedSet<T>` (`collections/set`) and
+  `Frequencies<T>` (`collections/frequencies`) are built this way: logarithmic
+  membership and counting. `LinearSet` and `LinearFrequencies` take any `T`
+  with equality, arrays included, and search linearly.
 
 ### 8.2a `+` and `-` on collections
 

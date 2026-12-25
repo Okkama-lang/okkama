@@ -378,7 +378,7 @@ test "POP3 number and opaque identifier have different identities" {
 
 // Persistent seen-number set used by bounded listing validation.
 hidden object PopNumbers {
-    has origin is Set<int>;
+    has origin is OrderedSet<int>;
 
     PopNumbers() {
         let empty is @int = [];
@@ -390,7 +390,7 @@ hidden object PopNumbers {
     }
 
     following(number is int) is ^PopNumbers {
-        let extended = origin.addition(number);
+        let extended = origin + number;
         ^origin = extended;
     }
 }

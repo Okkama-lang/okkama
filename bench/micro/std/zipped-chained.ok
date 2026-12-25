@@ -2,7 +2,7 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "collections/combining" take Zipped, Chained;
+import "collections/combining" take Zipped, Chained, Flattened;
 import "cell" take Cell;
 
 object Bench {
@@ -16,7 +16,10 @@ object Bench {
             total.replace(total.value() + pair.first() + pair.second().length());
         }
         let parts is @@int = [[i % 3], [4, 5], left];
-        for Chained(origins: parts) -> value {
+        for Chained(left, [i % 3]) -> value {
+            total.replace(total.value() + value);
+        }
+        for Flattened(parts) -> value {
             total.replace(total.value() + value);
         }
         self.run(i + 1, n, acc + total.value() % 7);

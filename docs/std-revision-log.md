@@ -8,6 +8,81 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `collections`: #1702, with #1698, #1703, #1704. Done 2026-12-25
+
+**What was wrong.** A set compared a value with every other one, and `addition()` wrapped the set in one more object, so ten
+additions were ten sets deep. Counting was linear in the number of different words. `Heap` could not be walked. `Deque`
+made six helper objects an operation. Views over views asked their source twice for every position they skipped: sixteen
+nested `Filtered` over a hundred numbers took 310 ms (#1704, fixed for 0.12.3 too). `SortedBy` ran an action for every
+comparison of two integers. Four enums said "empty".
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `set.addition(x)`, `set.difference(x)` | `set + x`, `set - x`, of the same type; gone from the role `Set<T>` |
+| `OrderedSet` of any values | `OrderedSet` of map keys; `LinearSet` for the rest, arrays among them |
+| `SetWith`, `SetWithout`, `DistinctList` | `set + x`, `set - x`, `LinearSet` |
+| `AbsentFrom(set).membership`, `DifferentFrom(x).comparison` | a closure |
+| `KeyedFrequencies(xs)`, a walk in key order | `Frequencies(xs)`, `counts()` is the map in key order |
+| `Frequencies` of any values | `Frequencies` of map keys; `LinearFrequencies` for the rest |
+| | `common()`: the most frequent first |
+| `heap.top()`, `remainder()`, `addition(x)` | `heap.first()`, `tail()`, `heap + x`; `for heap -> x` in ascending order |
+| `Heap(root:, size:)`, `HeapRepresenting`, `KeyedSet(entries:)`, `Deque(front:, back:, size:)` | gone: they showed the insides |
+| `EmptyListAccess.operation(name)`, `EmptyDequeAccess.operation(name)` | `EmptySequence.empty` |
+| `EnumerationOverflow` | gone: integers have no largest one |
+| `Chained(origins: parts)` | `Chained(header, rows, footer)`; for a collection of parts `Flattened(parts)` |
+| `collections/views` `Flattened` | `collections/combining` |
+| `Sliced(origin:, start:, stop:, step:)` | `step` is 1 when left out |
+| `Mapped(origin: xs, mapping: f)` and the other views by name only | `Mapped(xs, f)` too |
+
+**Behaves differently.** `Mapped` computes an item when it is read, once, not when the walk comes to it. `Chunked` and
+`Windowed` read their source once instead of twice, and nothing past the arrays asked for. `Cycled`, `Combinations`,
+`Permutations` and `CartesianProduct` take any collection, not only an indexed one. `Modes` of `statistics` needs values
+that can be map keys; for others `LinearFrequencies(values).common()`.
+
+**Speed**, release build, ns an item at 10 000 items.
+
+| | Before | After | Python |
+|---|---|---|---|
+| `Heap`: take all | 650 | 59 | 207 |
+| `KeyedSet`: make | 617 | 101 | 10 |
+| `KeyedSet`: ask | 366 | 80 | 16 |
+| `OrderedSet` of 100 different | 326 | 62 | 9 |
+| `Frequencies` of 100 different | 301 | 60 | 16 |
+| `SortedBy` an integer | 311 | 27 | 82 |
+| `Deque`: two in, one out | 726 | 83 | 38 |
+| `Deque`: walk | 79 | 32 | 12 |
+| `Filtered` | 29 | 17 | 41 |
+| `Dropped` | 35 | 6 | 2 |
+| `Sliced`, step 3 | 52 | 24 | 6 |
+| `Pairwise` | 36 | 21 | 27 |
+| `Enumerated` | 22 | 13 | 34 |
+| `Combinations` of 20 by 3, a result | 304 | 87 | 36 |
+| `Permutations` of 7, a result | 419 | 156 | 46 |
+| `CartesianProduct` of 20 × 20 × 20, a result | 98 | 65 | 37 |
+
+`Sorted`, `Mapped`, `Taken`, `Zipped` and `Reversed` are as fast as they were; `Windowed` takes 100 instead of 85 and a
+binary search 237 instead of 215.
+
+**Decided.**
+- Two names and not one for keys and other values: a program cannot choose by type, and a set that is quietly linear is
+  the trap this work removed. `LinearSet` says what it costs.
+- `Set<T>` has no `+`: the role would have to name the type of the answer. Hold an `OrderedSet<T>` to change it.
+- `Union` and the other sets of two sets are views and have no `+`: gather them first, `OrderedSet(either) + x`.
+- `Deque` keeps `prefix` and `suffix`: `+` would not say which end. `List` has no index on purpose, and `Deque.item` walks.
+- A heap is its sorted beginning and a leftist tree of what was added later: draining runs no comparison.
+- Keys of `SortedBy` with a natural order are compared by the runtime (`intrinsics.rs` `ranked_order`, which knows
+  `Ranked` by its name and its field `ranking`: rename both together).
+- `Chained` takes its parts one by one and `Flattened` a collection of them: `@@T` cannot be unpacked into `...Iterating<T>`.
+- A view never reads past the last item it gives (#1700) and takes every position of its source once (#1704).
+
+**Tests.** Inline in every module; `t/op/sort-keys.ok` (every natural order against the same keys compared by an action);
+conformance `L09.collections.*`. Benchmarks `bench/micro/std/collections-*`, `heap-top`, `deque-ends`, `keyed-set`.
+
+**Left for later.** Maps with small integer keys: 60–100 ns an entry against 10–16 in Python, in the engine and not in std.
+`MailFlags` of `mail/mailbox` keeps `addition` and `difference`, `Headers` and `Environment` too: with their modules.
+
 ## `cli`: #1695. Done 2026-12-25
 
 **What was wrong.** `todo done --help` answered "missing required operand: ID". Every program declared its help, read

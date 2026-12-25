@@ -191,23 +191,10 @@ http/xmlrpc/XmlRpcResult
 http/xmlrpc/XmlRpcSuccess
 http/xmlrpc/XmlRpcWriting
 # --- families not in the first three batches (mail, locale, mime, testing, ...)
-collections/frequencies/Frequency
-collections/heap/HeapRepresenting
 collections/iteration/Batching
 collections/iteration/Cursor
 collections/iteration/Iterating
 collections/sequence/Sequencing
-collections/set/AbsentFrom
-collections/set/Difference
-collections/set/DifferentFrom
-collections/set/DistinctList
-collections/set/Intersection
-collections/set/OrderedSet
-collections/set/Set
-collections/set/SetWith
-collections/set/SetWithout
-collections/set/SymmetricDifference
-collections/set/Union
 compare/Comparing
 compression/internal/codec/CodecFailure
 compression/internal/codec/NativeCompressed

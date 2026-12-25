@@ -1,10 +1,8 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "collections/list" take List, EmptyList, EmptyListAccess;
-import "collections/set" take OrderedSet, Union, Intersection, Difference;
-import "collections/heap" take Heap;
-import "collections/deque" take Deque, EmptyDequeAccess;
+import "collections/list" take List, EmptyList;
+import "collections/sequence" take EmptySequence;
 
 object Texts {
     Texts();
@@ -34,6 +32,6 @@ main() is int {
     c = c.same_int("size", Lists().empty().prefix("1").prefix("2").prefix("3").size(), 3);
     c = c.same_int("receiver unchanged", Lists().prefix_keeps_receiver(), 1);
     c = c.same_texts("iteration order", Texts().of(Lists().empty().prefix("c").prefix("b").prefix("a")), ["a", "b", "c"]);
-    c = c.same_text("empty first", try { let probe = Lists().empty().first(); "no error"; } catch e is EmptyListAccess { "EmptyListAccess"; }, "EmptyListAccess");
+    c = c.same_text("empty first", try { let probe = Lists().empty().first(); "no error"; } catch e is EmptySequence { "EmptySequence"; }, "EmptySequence");
     c.done();
 }

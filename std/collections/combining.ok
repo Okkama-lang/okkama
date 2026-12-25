@@ -13,7 +13,7 @@ import "collections/iteration" take Cursor, Iterating, IterationEnded;
 // Zipped walks two sources together and stops at the shorter one. It is useful
 // when extra values on either side are intentionally irrelevant:
 //
-//     for Zipped(left: names, right: scores) -> pair {
+//     for Zipped(names, scores) -> pair {
 //         output.writeln(pair.first(), ": ", pair.second().string());
 //     }
 //
@@ -21,11 +21,13 @@ import "collections/iteration" take Cursor, Iterating, IterationEnded;
 // cursor throws UnequalSizes as soon as available() observes that only one
 // side still has an item.
 //
-// Chained flattens an Iterating<Iterating<T>> by one level. Sources remain lazy
-// and empty inner sources are skipped with an iterative, stack-safe search:
+// Chained walks its parts one after another, and Flattened the parts of one
+// collection, one level down. Both are lazy and skip empty parts:
 //
-//     let all = Chained(origins: pages);
-//     for all -> row {
+//     for Chained(header, rows, footer) -> line {
+//         output.writeln(line);
+//     }
+//     for Flattened(pages) -> row {
 //         output.writeln(row);
 //     }
 //
@@ -60,7 +62,10 @@ object Zipped<A, B> does Iterating<Pair<A, B>> {
     has right is Iterating<B>;
 
     // Pairs of left and right.
-    Zipped(:left, :right);
+    Zipped(left is Iterating<A>, right is Iterating<B>) {
+        self.left = left;
+        self.right = right;
+    }
 
     // Walks the items.
     cursor() is Cursor<Pair<A, B>> {
@@ -85,7 +90,17 @@ hidden object ZippedCursor<A, B> does Cursor<Pair<A, B>> {
 
     successor() is Cursor<Pair<A, B>> {
         confirm self.available() else throw IterationEnded.ended;
-        ZippedCursor(left: left.successor(), right: right.successor());
+        let following = left.successor();
+        // The pairs end with left: right may have to search for its next item.
+        ZippedCursor(
+            left: following,
+            right: if following.available() {
+                right.successor();
+            }
+            else {
+                right;
+            },
+        );
     }
 }
 
@@ -96,7 +111,10 @@ object StrictlyZipped<A, B> does Iterating<Pair<A, B>> {
     has right is Iterating<B>;
 
     // Pairs of left and right, which must be the same length.
-    StrictlyZipped(:left, :right);
+    StrictlyZipped(left is Iterating<A>, right is Iterating<B>) {
+        self.left = left;
+        self.right = right;
+    }
 
     // Walks the items.
     cursor() is Cursor<Pair<A, B>> {
@@ -132,136 +150,80 @@ hidden object StrictlyZippedCursor<A, B> does Cursor<Pair<A, B>> {
 }
 
 // StrictlyZipped sides of different lengths.
+//
+// - `unequal`: one side ended before the other.
 enum UnequalSizes is Error = (unequal);
 
-// The items of each origin, one after another.
+// The items of each part, one part after another: `Chained(header, rows,
+// footer)`. A collection of parts is `Flattened`.
 object Chained<T> does Iterating<T> {
-    has origins is Iterating<Iterating<T>>;
+    has parts is @Iterating<T>;
 
-    // The origins in order.
-    Chained(:origins);
+    // The parts in order.
+    Chained(parts is ...Iterating<T>) {
+        self.parts = [parts...];
+    }
 
     // Walks the items.
     cursor() is Cursor<T> {
-        ChainedCursorSearch(origins: origins.cursor()).cursor();
+        Flattened(origin: parts).cursor();
     }
 }
 
-hidden object ChainedCursorSearch<T> {
-    has origins is Cursor<Iterating<T>>;
+// The items of each inner collection of origin, one level down.
+object Flattened<T> does Iterating<T> {
+    has origin is Iterating<Iterating<T>>;
 
-    ChainedCursorSearch(:origins);
+    // origin flattened by one level.
+    Flattened(origin is Iterating<Iterating<T>>) {
+        self.origin = origin;
+    }
 
+    // Walks the items.
     cursor() is Cursor<T> {
-        if !origins.available() {
-            ExhaustedChainedCursor(origins: origins);
-        }
-        else {
-            for ChainedCursorCandidates(origins: origins) -> candidate {
-                let current = candidate.origin().cursor();
-                last ChainedItemCursor(
-                    current: current,
-                    remaining: candidate.remaining(),
-                ) if current.available();
-                ExhaustedChainedCursor(origins: candidate.remaining());
-            }
-        }
+        let nothing is @T = [];
+        FlattenedCursor(current: nothing.cursor(), parts: origin.cursor()).settled();
     }
 }
 
-hidden object ChainedCursorCandidates<T> does Iterating<ChainedCursorCandidateValue<T>> {
-    has origins is Cursor<Iterating<T>>;
-
-    ChainedCursorCandidates(:origins);
-
-    cursor() is Cursor<ChainedCursorCandidateValue<T>> {
-        ChainedCursorCandidate(origins: origins);
-    }
-}
-
-hidden object ChainedCursorCandidate<T> does Cursor<ChainedCursorCandidateValue<T>> {
-    has origins is Cursor<Iterating<T>>;
-
-    ChainedCursorCandidate(:origins);
-
-    available() is bool {
-        origins.available();
-    }
-
-    item() is ChainedCursorCandidateValue<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        ChainedCursorCandidateValue(
-            origin: origins.item(),
-            remaining: origins.successor(),
-        );
-    }
-
-    successor() is Cursor<ChainedCursorCandidateValue<T>> {
-        confirm self.available() else throw IterationEnded.ended;
-        ChainedCursorCandidate(origins: origins.successor());
-    }
-}
-
-hidden object ChainedCursorCandidateValue<T> {
-    has source is Iterating<T>;
-    has following is Cursor<Iterating<T>>;
-
-    ChainedCursorCandidateValue(origin is Iterating<T>, remaining is Cursor<Iterating<T>>) {
-        source = origin;
-        following = remaining;
-    }
-
-    origin() is Iterating<T> {
-        source;
-    }
-
-    remaining() is Cursor<Iterating<T>> {
-        following;
-    }
-}
-
-hidden object ExhaustedChainedCursor<T> does Cursor<T> {
-    has origins is Cursor<Iterating<T>>;
-
-    ExhaustedChainedCursor(:origins);
-
-    available() is bool {
-        false;
-    }
-
-    item() is T {
-        throw IterationEnded.ended;
-    }
-
-    successor() is Cursor<T> {
-        throw IterationEnded.ended;
-    }
-}
-
-hidden object ChainedItemCursor<T> does Cursor<T> {
+// Stands on an item of `current`, or at the end; `parts` are those after it.
+hidden object FlattenedCursor<T> does Cursor<T> {
     has current is Cursor<T>;
-    has remaining is Cursor<Iterating<T>>;
+    has parts is Cursor<Iterating<T>>;
 
-    ChainedItemCursor(:current, :remaining);
+    FlattenedCursor(:current, :parts);
 
     available() is bool {
         current.available();
     }
 
     item() is T {
-        confirm self.available() else throw IterationEnded.ended;
         current.item();
     }
 
     successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        let following = current.successor();
-        if following.available() {
-            ChainedItemCursor(current: following, remaining: remaining);
+        FlattenedCursor(current: current.successor(), parts: parts).settled();
+    }
+
+    // This place, or the first item of the next part that has one.
+    settled() is FlattenedCursor<T> {
+        let place = self;
+        loop {
+            last if !place.spent();
+            place = place.opened();
         }
-        else {
-            ChainedCursorSearch(origins: remaining).cursor();
-        }
+        place;
+    }
+
+    // Whether this part is done and there is another one.
+    spent() is bool {
+        !current.available() && parts.available();
+    }
+
+    // The beginning of the next part.
+    opened() is ^FlattenedCursor<T> {
+        ^current = parts.item().cursor();
+        ^parts = parts.successor();
     }
 }
 
@@ -306,14 +268,19 @@ test "chained joins sources one level deep and skips empty ones" {
     let final is Iterating<string> = ["c"];
     let sources is @Iterating<string> = [empty, first, empty, empty, final, empty];
     test.is(
-        Chained(origins: sources).map() -> letter {
+        Flattened(sources).map() -> letter {
             letter;
         }.join(""),
         "abc"
     );
-    let none_at_all is @Iterating<string> = [empty, empty];
     test.is(
-        Chained(origins: none_at_all).map() -> letter {
+        Chained(empty, first, ["c"]).map() -> letter {
+            letter;
+        }.join(""),
+        "abc"
+    );
+    test.is(
+        Chained(empty, empty).map() -> letter {
             letter;
         }.join(""),
         ""

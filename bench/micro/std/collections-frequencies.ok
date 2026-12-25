@@ -4,7 +4,7 @@ import "../support/harness" take Measurement;
 
 import "async/atomic" take Atomic;
 import "collections/iteration" take Cursor;
-import "collections/frequencies" take Frequencies, KeyedFrequencies, Frequency;
+import "collections/frequencies" take Frequencies, LinearFrequencies, Frequency;
 
 hidden object Counts {
     has cursor is Cursor<Frequency<int>>;
@@ -22,16 +22,16 @@ hidden object Counts {
     }
 }
 
-// Frequencies of six ints, in order of first sight and keyed.
+// Frequencies of six ints, counted in a map and by comparing.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let v = i % 5 + 3;
         let xs is @int = [v, 1, v, 4, 2, 4];
-        let keyed = KeyedFrequencies(values: xs);
-        let total = Counts(Frequencies(values: xs).cursor()).weighted() + Counts(keyed.cursor()).weighted()
-            + keyed.size() + keyed.total() + Frequency(item: v, amount: 2).amount();
+        let linear = LinearFrequencies(values: xs);
+        let total = Counts(Frequencies(values: xs).cursor()).weighted() + Counts(linear.cursor()).weighted()
+            + linear.size() + Frequencies(xs).common()[0].amount() + linear.total() + Frequency(item: v, amount: 2).amount();
         self.run(i + 1, n, acc + total % 7);
     }
 }

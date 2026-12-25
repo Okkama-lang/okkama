@@ -518,7 +518,7 @@
     },
     {
       "id": "STD.COLLECTIONS.COMBINING",
-      "title": "std collections/combining public contract (Chained, Pair, StrictlyZipped, UnequalSizes, Zipped)",
+      "title": "std collections/combining public contract (Chained, Flattened, Pair, StrictlyZipped, UnequalSizes, Zipped)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/combining.ok"
@@ -534,7 +534,7 @@
     },
     {
       "id": "STD.COLLECTIONS.DEQUE",
-      "title": "std collections/deque public contract (Deque, EmptyDequeAccess)",
+      "title": "std collections/deque public contract (Deque)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/deque.ok"
@@ -550,7 +550,7 @@
     },
     {
       "id": "STD.COLLECTIONS.ENUMERATION",
-      "title": "std collections/enumeration public contract (Enumerated, EnumerationOverflow, Indexed)",
+      "title": "std collections/enumeration public contract (Enumerated, Indexed)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/enumeration.ok"
@@ -566,7 +566,7 @@
     },
     {
       "id": "STD.COLLECTIONS.FREQUENCIES",
-      "title": "std collections/frequencies public contract (Frequencies, Frequency, KeyedFrequencies)",
+      "title": "std collections/frequencies public contract (Frequencies, Frequency, LinearFrequencies)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/frequencies.ok"
@@ -582,7 +582,7 @@
     },
     {
       "id": "STD.COLLECTIONS.HEAP",
-      "title": "std collections/heap public contract (Heap, HeapRepresenting)",
+      "title": "std collections/heap public contract (Heap)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/heap.ok"
@@ -614,7 +614,7 @@
     },
     {
       "id": "STD.COLLECTIONS.LIST",
-      "title": "std collections/list public contract (EmptyList, EmptyListAccess, List)",
+      "title": "std collections/list public contract (EmptyList, List)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/list.ok"
@@ -678,7 +678,7 @@
     },
     {
       "id": "STD.COLLECTIONS.SET",
-      "title": "std collections/set public contract (AbsentFrom, Difference, DifferentFrom, DistinctList, Intersection, KeyedSet, OrderedSet, Set, SetWith, SetWithout, SymmetricDifference, Union)",
+      "title": "std collections/set public contract (Difference, Intersection, KeyedSet, LinearSet, OrderedSet, Set, SymmetricDifference, Union)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/set.ok"
@@ -694,7 +694,7 @@
     },
     {
       "id": "STD.COLLECTIONS.VIEWS",
-      "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, GroupedRuns, GroupedRunsBy, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)",
+      "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, GroupedRuns, GroupedRunsBy, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)",
       "family": "Standard library: collections",
       "spec_refs": [
         "std/collections/views.ok"

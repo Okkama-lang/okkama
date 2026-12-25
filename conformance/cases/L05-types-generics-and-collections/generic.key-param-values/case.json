@@ -39,7 +39,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0; generic map keys checked by #242",
-    "expected_basis": "Index<string> counts b twice; Wrap<Card> passes U to Index<T> and value-object keys compare by fields; KeyedSet and KeyedFrequencies traverse in key order (hearts before spades, 1 before 3)."
+    "expected_basis": "Index<string> counts b twice; Wrap<Card> passes U to Index<T> and value-object keys compare by fields; KeyedSet and Frequencies.counts() go in key order (hearts before spades, 1 before 3)."
   },
   "status": "mandatory"
 }

@@ -27,7 +27,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `cli` | cli-invocation, cli-invocation-values, cli-command-help |
 | `cli/arguments` | process-arguments, cli-argument-items |
 | `collections/combinatorics` | combinations-count, collections-combinatorics |
-| `collections/combining` | zipped-chained, collections-views-reversed |
+| `collections/combining` | zipped-chained, collections-views-transform, collections-views-reversed |
 | `collections/deque` | deque-ends, collections-heap-deque |
 | `collections/enumeration` | enumerated |
 | `collections/frequencies` | frequencies-count, collections-frequencies |

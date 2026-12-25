@@ -1,56 +1,44 @@
 module collections/set v1.0.0;
 
-import "collections/iteration" take Cursor, CursorItems, Iterating, IterationEnded;
-import "collections/list" take List, EmptyList;
+import "collections/combining" take Chained;
+import "collections/iteration" take Cursor, Iterating;
 import "collections/views" take Filtered;
+import "operators" take Adding, Membership, Subtracting;
 import "size" take Sizing;
-import "operators" take Membership;
 
-// Immutable sets with deterministic traversal order.
+// Immutable sets with a fixed order of walking.
 //
-// OrderedSet keeps the first occurrence of every value:
+// OrderedSet keeps values in the order they first appear, KeyedSet in the
+// order of its keys. `in` asks, `+` and `-` give another set, and the set they
+// start from stays as it was:
 //
-//     let empty is List<string> = EmptyList();
-//     let input = empty
-//         .prefix("third")
-//         .prefix("first")
-//         .prefix("second")
-//         .prefix("first");
-//     let names = OrderedSet(values: input);
-//     // traversal: "first", "second", "third"
+//     let names = OrderedSet(["third", "first", "second", "first"]);
+//     "first" in names;                    // true
+//     names.size();                        // 3
+//     let changed = names + "fourth" - "second";
+//     for changed -> name { … }            // "third", "first", "fourth"
 //
-// addition() and difference() are nouns: each denotes another immutable set.
-// Existing sets remain unchanged and may share their origins:
+// Both keep their values in a map, so asking and adding take O(log n), and the
+// values must be able to be map keys: scalars, enums or value objects (#212).
+// The compiler checks that (#242). LinearSet takes any values with equality,
+// arrays included, and compares them one by one.
 //
-//     let extended = names.addition("fourth");
-//     let shortened = extended.difference("second");
-//
-// Binary set objects preserve deterministic order:
+// Two sets make a third one, computed as it is asked:
 //
 //     let either = Union(left: preferred, right: fallback);
 //     let common = Intersection(left: preferred, right: fallback);
 //     let only_preferred = Difference(left: preferred, right: fallback);
 //     let changed = SymmetricDifference(left: preferred, right: fallback);
 //
-// Union traverses the left set first and then unseen right values.
-// Intersection and Difference retain left order. SymmetricDifference emits
-// left-only values followed by right-only values.
+// Union walks the left set and then the right values it lacks. Intersection
+// and Difference keep the left order. SymmetricDifference walks what only the
+// left set has and then what only the right one has. To change such a set,
+// gather it: `OrderedSet(either) + "Ada"`.
 //
-// OrderedSet takes any T with runtime equality, arrays included, so it uses
-// strict runtime equality and linear membership instead of pretending to be a
-// HashSet. When the values are map keys — scalars, enums or value objects
-// (#212) — KeyedSet keeps them in a map, in key order, with logarithmic
-// membership; the compiler checks that its T is a key type (#242). Native
-// opaque handles have no equality.
-//
-// Set is conceptually the conjunction of Iterating<T>, Sizing and
-// Membership<T>. Until role composition exists, concrete sets explicitly
-// implement all four roles, so `value in set` works on a concrete set or on
-// one held as Membership<T>; through a Set<T> reference, call
-// set.membership(value) (#1568).
+// `value in set` works on a concrete set or on one held as Membership<T>;
+// through a Set<T> reference, call set.membership(value) (#1568).
 
-// Distinct values with a fixed walking order; adding or removing gives a new
-// set.
+// Distinct values in a fixed order.
 role Set<T> {
     // Walks the values in the set's order.
     cursor() is Cursor<T>;
@@ -58,110 +46,260 @@ role Set<T> {
     size() is int;
     // Whether value is in the set.
     membership(value is T) is bool;
-    // This set with value added.
-    addition(value is T) is Set<T>;
-    // This set without value.
-    difference(value is T) is Set<T>;
 }
 
-// A set of map keys in key order (#242): membership is O(log n), and
-// building one from n values is O(n log n).
+// Distinct map keys in key order (#242).
 //
-//     let seen = KeyedSet(values: ["b", "a", "b"]);   // traversal: "a", "b"
-//     seen.membership("a");                             // true
-object KeyedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
-    has entries is %T:bool;
+//     let seen = KeyedSet(["b", "a", "b"]);   // walks "a", "b"
+//     "a" in seen;                             // true
+object KeyedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T>, Adding<T, KeyedSet<T>>,
+    Subtracting<T, KeyedSet<T>> {
+    has source is Iterating<T>;
+    has changed is Maybe<%T:bool>;
 
-    // The distinct values, kept as map keys in key order.
+    // The distinct values, gathered when the set is first asked.
     KeyedSet(values is Iterating<T>) {
-        let empty is %T:bool = [:];
-        entries = values.reduce(empty) -> found, value {
-            found + [value: true];
-        };
+        source = values;
+        changed = Maybe.none;
     }
-
-    // A set over a map of entries; KeyedSet(values) makes it.
-    KeyedSet(:entries);
 
     // Walks the values in key order.
     cursor() is Cursor<T> {
-        entries.keys().cursor();
+        self.entries().keys().cursor();
     }
 
     // How many values.
     size() is int {
-        entries.size();
+        self.entries().size();
     }
 
-    // Whether value is in the set, in O(log n).
+    // Whether value is in the set, in O(log n): `value in set`.
     membership(value is T) is bool {
-        entries.has(value);
+        self.entries().has(value);
     }
 
-    // This set with value added.
-    addition(value is T) is Set<T> {
-        KeyedSet(entries: entries + [value: true]);
+    // This set with other in it: `set + value`.
+    plus(other is T) is KeyedSet<T> {
+        self.holding(self.entries() + [other: true]);
     }
 
-    // This set without value.
-    difference(value is T) is Set<T> {
-        KeyedSet(entries: entries - [value: true]);
+    // This set without other: `set - value`.
+    minus(other is T) is KeyedSet<T> {
+        self.holding(self.entries() - [other: true]);
     }
 
-    test "keeps map keys in key order with logarithmic membership" {
-        let seen = KeyedSet(values: ["b", "a", "b"]);
-        test.is(seen.size(), 2);
-        test.ok(seen.membership("a"));
-        test.ok(!seen.membership("c"));
-        let grown = seen.addition("c").difference("a");
-        test.is(grown.size(), 2);
-        test.ok(grown.membership("c") && !grown.membership("a"));
+    hidden holding(entries is %T:bool) is ^KeyedSet<T> {
+        ^changed = Maybe.some(entries);
+    }
+
+    hidden entries() is %T:bool {
+        match changed {
+            case Maybe.some(entries): entries;
+            case Maybe.none: self.gathered();
+        }
+    }
+
+    hidden gathered() is %T:bool {
+        once let entries is %T:bool = source.reduce([:]) -> found, value {
+            found + [value: true];
+        };
+        entries;
     }
 }
 
-// The distinct values in first-appearance order, for any value with equality.
-object OrderedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
-    has origin is Iterating<T>;
+// Distinct map keys in the order they first appear.
+//
+//     let names = OrderedSet(["b", "a", "b"]);   // walks "b", "a"
+//     names + "c" - "b";                          // "a", "c"
+object OrderedSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T>, Adding<T, OrderedSet<T>>,
+    Subtracting<T, OrderedSet<T>> {
+    has source is Iterating<T>;
+    has changed is Maybe<OrderedValues<T>>;
 
-    // The distinct values of values.
+    // The distinct values, gathered when the set is first asked.
     OrderedSet(values is Iterating<T>) {
-        origin = values;
+        source = values;
+        changed = Maybe.none;
     }
 
     // Walks in first-appearance order.
     cursor() is Cursor<T> {
-        self.distinct().cursor();
+        self.values().order().cursor();
     }
 
     // How many values.
     size() is int {
-        self.distinct().size();
+        self.values().order().size();
     }
 
-    // Whether value is in the set.
+    // Whether value is in the set, in O(log n): `value in set`.
     membership(value is T) is bool {
-        for self.distinct() -> item {
-            if item == value {
-                return true;
-            }
+        self.values().has(value);
+    }
+
+    // This set with other in it, at the end when it is new: `set + value`.
+    plus(other is T) is OrderedSet<T> {
+        self.holding(self.values().joined(other));
+    }
+
+    // This set without other: `set - value`. Takes O(n).
+    minus(other is T) is OrderedSet<T> {
+        self.holding(self.values().without(other));
+    }
+
+    hidden holding(values is OrderedValues<T>) is ^OrderedSet<T> {
+        ^changed = Maybe.some(values);
+    }
+
+    hidden values() is OrderedValues<T> {
+        match changed {
+            case Maybe.some(values): values;
+            case Maybe.none: self.gathered();
         }
-        false;
     }
 
-    // The values without repeats, in first-occurrence order (#491).
-    hidden distinct() is List<T> {
-        once let kept = DistinctList(values: origin).list();
-        kept;
+    hidden gathered() is OrderedValues<T> {
+        once let values = FirstAppearances(source).values();
+        values;
+    }
+}
+
+// Distinct values in order, and a map that has each of them as a key.
+hidden object OrderedValues<T> {
+    has order is @T;
+    has known is %T:int;
+
+    OrderedValues(:order, :known);
+
+    order() is @T {
+        order;
     }
 
-    // This set with value added at the end.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
+    has(value is T) is bool {
+        known.has(value);
     }
 
-    // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
+    joined(value is T) is OrderedValues<T> {
+        if known.has(value) {
+            self;
+        }
+        else {
+            OrderedValues(order: order + [value], known: known + [value: 0]);
+        }
+    }
+
+    without(value is T) is OrderedValues<T> {
+        if known.has(value) {
+            OrderedValues(order: order - [value], known: known - [value: 0]);
+        }
+        else {
+            self;
+        }
+    }
+}
+
+// The values of a collection where they first appear.
+hidden object FirstAppearances<T> {
+    has source is Iterating<T>;
+
+    FirstAppearances(source is Iterating<T>) {
+        self.source = source;
+    }
+
+    values() is OrderedValues<T> {
+        let items = source.map() -> item {
+            item;
+        };
+        let first is %T:int = (0..items.size()).reduce([:]) -> found, index {
+            if found.has(items[index]) {
+                found;
+            }
+            else {
+                found + [items[index]: index];
+            }
+        };
+        let order = if first.size() == items.size() {
+            items;
+        }
+        else {
+            let places = (0..items.size()).filter() -> index {
+                first[items[index]] == index;
+            };
+            places.map() -> index {
+                items[index];
+            };
+        };
+        OrderedValues(order: order, known: first);
+    }
+}
+
+// Distinct values that need only equality, arrays included, in the order they
+// first appear. Asking and adding compare with every value: O(n).
+//
+//     let pairs = LinearSet([[1, 2], [3], [1, 2]]);   // walks [1, 2], [3]
+object LinearSet<T> does Set<T>, Iterating<T>, Sizing, Membership<T>, Adding<T, LinearSet<T>>,
+    Subtracting<T, LinearSet<T>> {
+    has source is Iterating<T>;
+    has changed is Maybe<@T>;
+
+    // The distinct values, gathered when the set is first asked.
+    LinearSet(values is Iterating<T>) {
+        source = values;
+        changed = Maybe.none;
+    }
+
+    // Walks in first-appearance order.
+    cursor() is Cursor<T> {
+        self.items().cursor();
+    }
+
+    // How many values.
+    size() is int {
+        self.items().size();
+    }
+
+    // Whether value is in the set: `value in set`.
+    membership(value is T) is bool {
+        self.items().contains(value);
+    }
+
+    // This set with other in it, at the end when it is new: `set + value`.
+    plus(other is T) is LinearSet<T> {
+        let items = self.items();
+        self.holding(if items.contains(other) {
+            items;
+        }
+        else {
+            items + [other];
+        });
+    }
+
+    // This set without other: `set - value`.
+    minus(other is T) is LinearSet<T> {
+        self.holding(self.items() - [other]);
+    }
+
+    hidden holding(items is @T) is ^LinearSet<T> {
+        ^changed = Maybe.some(items);
+    }
+
+    hidden items() is @T {
+        match changed {
+            case Maybe.some(items): items;
+            case Maybe.none: self.gathered();
+        }
+    }
+
+    hidden gathered() is @T {
+        once let items is @T = source.reduce([]) -> found, value {
+            if found.contains(value) {
+                found;
+            }
+            else {
+                found + [value];
+            }
+        };
+        items;
     }
 }
 
@@ -175,35 +313,17 @@ object Union<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
 
     // Walks left's values, then right's new ones.
     cursor() is Cursor<T> {
-        ConcatenatedSetCursor(
-            left: left.cursor(),
-            right: Filtered(
-                origin: right,
-                condition: AbsentFrom(origin: left).membership,
-            ).cursor(),
-        );
+        Chained(left, Difference(left: right, right: left)).cursor();
     }
 
     // How many values.
     size() is int {
-        self.reduce(0) -> amount, item {
-            amount + 1;
-        };
+        left.size() + Difference(left: right, right: left).size();
     }
 
     // Whether either set has value.
     membership(value is T) is bool {
         left.membership(value) || right.membership(value);
-    }
-
-    // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
-
-    // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
     }
 }
 
@@ -217,10 +337,7 @@ object Intersection<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
 
     // Walks in left's order.
     cursor() is Cursor<T> {
-        Filtered(
-            origin: left,
-            condition: right.membership,
-        ).cursor();
+        Filtered(left, right.membership).cursor();
     }
 
     // How many values.
@@ -234,16 +351,6 @@ object Intersection<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     membership(value is T) is bool {
         left.membership(value) && right.membership(value);
     }
-
-    // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
-
-    // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
 }
 
 // The values of left that right lacks, in left's order.
@@ -256,10 +363,9 @@ object Difference<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
 
     // Walks in left's order.
     cursor() is Cursor<T> {
-        Filtered(
-            origin: left,
-            condition: AbsentFrom(origin: right).membership,
-        ).cursor();
+        Filtered(left, (value is T) is bool {
+            !right.membership(value);
+        }).cursor();
     }
 
     // How many values.
@@ -273,16 +379,6 @@ object Difference<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
     membership(value is T) is bool {
         left.membership(value) && !right.membership(value);
     }
-
-    // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
-
-    // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
 }
 
 // The values exactly one of the sets has: left's, then right's.
@@ -295,253 +391,80 @@ object SymmetricDifference<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
 
     // Walks left's values, then right's.
     cursor() is Cursor<T> {
-        ConcatenatedSetCursor(
-            left: Filtered(
-                origin: left,
-                condition: AbsentFrom(origin: right).membership,
-            ).cursor(),
-            right: Filtered(
-                origin: right,
-                condition: AbsentFrom(origin: left).membership,
-            ).cursor(),
-        );
+        Chained(
+            Difference(left: left, right: right),
+            Difference(left: right, right: left),
+        ).cursor();
     }
 
     // How many values.
     size() is int {
-        self.reduce(0) -> amount, item {
-            amount + 1;
-        };
+        Difference(left: left, right: right).size() + Difference(left: right, right: left).size();
     }
 
     // Whether exactly one set has value.
     membership(value is T) is bool {
         left.membership(value) != right.membership(value);
     }
-
-    // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
-
-    // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
 }
 
-// A set with one more value, as Set.addition() gives it.
-object SetWith<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
-    has origin is Set<T>;
-    has value is T;
-
-    // origin with value.
-    SetWith(origin is Set<T>, value is T) {
-        self.origin = origin;
-        self.value = value;
-    }
-
-    // Walks origin, then value when it is new.
-    cursor() is Cursor<T> {
-        if origin.membership(value) {
-            origin.cursor();
-        }
-        else {
-            SetWithCursor(origin: origin.cursor(), value: value, emitted: false);
-        }
-    }
-
-    // How many values.
-    size() is int {
-        origin.size() + if origin.membership(value) {
-            0;
-        }
-        else {
-            1;
-        };
-    }
-
-    // Whether value is value or in origin.
-    membership(value is T) is bool {
-        self.value == value || origin.membership(value);
-    }
-
-    // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
-
-    // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
-}
-
-// A set with one value less, as Set.difference() gives it.
-object SetWithout<T> does Set<T>, Iterating<T>, Sizing, Membership<T> {
-    has origin is Set<T>;
-    has value is T;
-
-    // origin without value.
-    SetWithout(origin is Set<T>, value is T) {
-        self.origin = origin;
-        self.value = value;
-    }
-
-    // Walks origin, skipping value.
-    cursor() is Cursor<T> {
-        Filtered(
-            origin: origin,
-            condition: DifferentFrom(origin: value).comparison,
-        ).cursor();
-    }
-
-    // How many values.
-    size() is int {
-        origin.size() - if origin.membership(value) {
-            1;
-        }
-        else {
-            0;
-        };
-    }
-
-    // Whether origin has value and it is not the one removed.
-    membership(value is T) is bool {
-        self.value != value && origin.membership(value);
-    }
-
-    // This set with value added.
-    addition(value is T) is Set<T> {
-        SetWith(origin: self, value: value);
-    }
-
-    // This set without value.
-    difference(value is T) is Set<T> {
-        SetWithout(origin: self, value: value);
-    }
-}
-
-hidden object SetWithCursor<T> does Cursor<T> {
-    has origin is Cursor<T>;
-    has value is T;
-    has emitted is bool;
-
-    SetWithCursor(:origin, :value, :emitted);
-
-    available() is bool {
-        origin.available() || !emitted;
-    }
-
-    item() is T {
-        confirm self.available() else throw IterationEnded.ended;
-        if origin.available() {
-            origin.item();
-        }
-        else {
+test "sets of map keys ask, add and remove" {
+    let seen = KeyedSet(["b", "a", "b"]);
+    test.is(seen.size(), 2);
+    test.ok("a" in seen);
+    test.ok(!("c" in seen));
+    let grown = seen + "c" - "a" + "c";
+    test.is(grown.size(), 2);
+    test.ok("c" in grown && !("a" in grown));
+    test.ok("a" in seen);
+    let texts = (values is Iterating<string>) is string {
+        values.map() -> value {
             value;
-        }
-    }
-
-    successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        if origin.available() {
-            SetWithCursor(origin: origin.successor(), value: value, emitted: emitted);
-        }
-        else {
-            SetWithCursor(origin: origin, value: value, emitted: true);
-        }
-    }
+        }.join(",");
+    };
+    test.is(texts(seen), "a,b");
+    let names = OrderedSet(["third", "first", "second", "first", "third"]);
+    test.is(texts(names), "third,first,second");
+    test.is(texts(names + "fourth" + "first" - "second"), "third,first,fourth");
+    test.is(texts(names - "nobody"), "third,first,second");
+    test.is(texts(names - "third" + "third"), "first,second,third");
+    test.is(names.size(), 3);
+    let nothing is @string = [];
+    test.is(OrderedSet(nothing).size(), 0);
+    test.is(texts(OrderedSet(nothing) + "x"), "x");
+    test.is((KeyedSet(nothing) - "x").size(), 0);
 }
 
-hidden object ConcatenatedSetCursor<T> does Cursor<T> {
-    has left is Cursor<T>;
-    has right is Cursor<T>;
-
-    ConcatenatedSetCursor(:left, :right);
-
-    available() is bool {
-        left.available() || right.available();
-    }
-
-    item() is T {
-        confirm self.available() else throw IterationEnded.ended;
-        if left.available() {
-            left.item();
-        }
-        else {
-            right.item();
-        }
-    }
-
-    successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        if left.available() {
-            ConcatenatedSetCursor(left: left.successor(), right: right);
-        }
-        else {
-            ConcatenatedSetCursor(left: left, right: right.successor());
-        }
-    }
+test "a linear set holds values that cannot be map keys" {
+    let pairs = LinearSet([[1, 2], [3], [1, 2]]);
+    test.is(pairs.size(), 2);
+    test.ok([3] in pairs && !([4] in pairs));
+    let changed = pairs + [4] + [3] - [1, 2];
+    test.ok(
+        changed.map() -> pair {
+            pair;
+        } == [[3], [4]]
+    );
+    test.is(pairs.size(), 2);
 }
 
-// A condition true for values a set does not have, for Filtered.
-object AbsentFrom<T> {
-    has origin is Set<T>;
-
-    // Values absent from origin.
-    AbsentFrom(:origin);
-
-    // Whether origin lacks value.
-    membership(value is T) is bool {
-        !origin.membership(value);
-    }
-}
-
-// A condition true for values other than one, for Filtered.
-object DifferentFrom<T> {
-    has origin is T;
-
-    // Values other than origin.
-    DifferentFrom(:origin);
-
-    // Whether value differs from origin.
-    comparison(value is T) is bool {
-        origin != value;
-    }
-}
-
-// The distinct values as a List, in first-appearance order.
-object DistinctList<T> {
-    has origin is Iterating<T>;
-
-    // The distinct values of values.
-    DistinctList(values is Iterating<T>) {
-        origin = values;
-    }
-
-    // The list.
-    list() is List<T> {
-        let reversed is List<T> = origin.reduce(EmptyList()) -> items, item {
-            if self.contains(items, item) {
-                items;
-            }
-            else {
-                items.prefix(item);
-            }
-        };
-        let result is List<T> = reversed.reduce(EmptyList()) -> items, item {
-            items.prefix(item);
-        };
-        result;
-    }
-
-    hidden contains(items is List<T>, value is T) is bool {
-        for items -> item {
-            if item == value {
-                return true;
-            }
-        }
-        false;
-    }
+test "two sets make a third one" {
+    let left = OrderedSet([3, 1, 2]);
+    let right = OrderedSet([4, 2, 5]);
+    let texts = (values is Iterating<int>) is string {
+        values.map() -> value {
+            value.string();
+        }.join(",");
+    };
+    let either is Set<int> = Union(left: left, right: right);
+    let common = Intersection(left: left, right: right);
+    let rest = Difference(left: left, right: right);
+    let changed = SymmetricDifference(left: left, right: right);
+    test.is(texts(either), "3,1,2,4,5");
+    test.is(texts(common), "2");
+    test.is(texts(rest), "3,1");
+    test.is(texts(changed), "3,1,4,5");
+    test.is([either.size(), common.size(), rest.size(), changed.size()], [5, 1, 2, 4]);
+    test.ok(either.membership(5) && 2 in common && 1 in rest && !(2 in changed));
+    test.is(texts(OrderedSet(either) + 9 - 3), "1,2,4,5,9");
 }

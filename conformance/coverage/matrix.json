@@ -13588,7 +13588,7 @@
     "std/collections/combining.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/combining public contract (Chained, Pair, StrictlyZipped, UnequalSizes, Zipped)"
+   "title": "std collections/combining public contract (Chained, Flattened, Pair, StrictlyZipped, UnequalSizes, Zipped)"
   },
   {
    "aspects": {
@@ -13630,7 +13630,7 @@
     "std/collections/deque.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/deque public contract (Deque, EmptyDequeAccess)"
+   "title": "std collections/deque public contract (Deque)"
   },
   {
    "aspects": {
@@ -13666,7 +13666,7 @@
     "std/collections/enumeration.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/enumeration public contract (Enumerated, EnumerationOverflow, Indexed)"
+   "title": "std collections/enumeration public contract (Enumerated, Indexed)"
   },
   {
    "aspects": {
@@ -13708,7 +13708,7 @@
     "std/collections/frequencies.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/frequencies public contract (Frequencies, Frequency, KeyedFrequencies)"
+   "title": "std collections/frequencies public contract (Frequencies, Frequency, LinearFrequencies)"
   },
   {
    "aspects": {
@@ -13747,7 +13747,7 @@
     "std/collections/heap.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/heap public contract (Heap, HeapRepresenting)"
+   "title": "std collections/heap public contract (Heap)"
   },
   {
    "aspects": {
@@ -13828,7 +13828,7 @@
     "std/collections/list.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/list public contract (EmptyList, EmptyListAccess, List)"
+   "title": "std collections/list public contract (EmptyList, List)"
   },
   {
    "aspects": {
@@ -13978,7 +13978,7 @@
     "std/collections/set.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/set public contract (AbsentFrom, Difference, DifferentFrom, DistinctList, Intersection, KeyedSet, OrderedSet, Set, SetWith, SetWithout, SymmetricDifference, Union)"
+   "title": "std collections/set public contract (Difference, Intersection, KeyedSet, LinearSet, OrderedSet, Set, SymmetricDifference, Union)"
   },
   {
    "aspects": {
@@ -14024,7 +14024,7 @@
     "std/collections/views.ok"
    ],
    "status": "mandatory",
-   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, Flattened, GroupedRuns, GroupedRunsBy, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)"
+   "title": "std collections/views public contract (Accumulated, Chunked, Dropped, DroppedWhile, Filtered, GroupedRuns, GroupedRunsBy, Mapped, Pairwise, Reduced, Reversed, Sliced, SplitWhile, Taken, TakenWhile, Windowed)"
   },
   {
    "aspects": {
@@ -36840,5 +36840,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "661f0c1ca7de1093f5001b03da1407fc5470bde8e08603c7655e700b6737452a"
+ "suite_tree_sha256": "d747695c18012be90e38cd41a31cc28d3feb1f5912f4d815a150d0f3a924275c"
 }

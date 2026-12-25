@@ -1,149 +1,181 @@
 module collections/heap v1.0.0;
 
-import "collections/iteration" take Iterating;
+import "collections/iteration" take Cursor, Iterating, IterationEnded;
+import "collections/ordering" take Sorted;
 import "collections/sequence" take EmptySequence;
 import "compare" take Comparing, Order;
-import "error" take InvalidArgument;
+import "operators" take Adding;
 import "size" take Sizing;
 
-// An immutable persistent min-heap.
+// An immutable min-heap: the least item is always at hand.
 //
-// Construct a heap from any Iterating value. top() returns the least value
-// according to Comparing<T>, and remainder() removes one occurrence of it:
+//     let jobs = Heap([7, 2, 5]);
+//     jobs.first();                  // 2
+//     jobs.tail().first();           // 5
+//     (jobs + 1).first();            // 1
+//     for jobs -> job { … }          // 2, 5, 7
 //
-//     let empty is List<int> = EmptyList();
-//     let heap = Heap(values: empty.prefix(7).prefix(2).prefix(5));
-//     heap.top();                    // 2
-//     heap.remainder().top();        // 5
+// `+` and tail() give another heap, and the one they start from stays as it
+// was; the two share their items. first() and size() take O(1), `+` and tail()
+// O(log n). first() and tail() of an empty heap throw EmptySequence.
 //
-// addition() and remainder() return new heaps. They never change their
-// receiver, so earlier versions remain valid and share immutable tree nodes:
+// Items are compared by their own Comparing<T>. For another order put the item
+// in a Ranked with its key:
 //
-//     let original = Heap(values: empty).addition(3);
-//     let extended = original.addition(1);
-//     original.top();                // still 3
-//     extended.top();                // 1
-//
-// Heap deliberately exposes no cursor and no heap-array representation. A
-// heap guarantees access to the least value, not a traversal order. Repeated
-// top()/remainder() calls consume values in ascending order.
-//
-// The representation is a persistent leftist tree. size() and top() are
-// O(1); addition() and remainder() are O(log n). top() and remainder() on an
-// empty heap throw EmptySequence.
+//     Heap(tasks.map() -> task { Ranked(item: task, key: task.deadline()); });
 
-// A min-heap that never changes: the least item comes first, and adding or
-// removing gives a new heap.
-object Heap<T: Comparing<T>> does Sizing {
-    has values is Iterating<T>;
-    has origin is HeapRepresenting<T>;
-    has built is bool;
+// Items of which the least comes first.
+object Heap<T: Comparing<T>> does Iterating<T>, Sizing, Adding<T, Heap<T>> {
+    has source is Iterating<T>;
+    has changed is Maybe<HeapItems<T>>;
 
-    // A heap of values.
+    // A heap of values, which are sorted when it is first asked.
     Heap(values is Iterating<T>) {
-        self.values = values;
-        origin = EmptyHeapTree();
-        built = false;
+        source = values;
+        changed = Maybe.none;
     }
 
-    // A heap over a tree; Heap(values) and addition() make them.
-    Heap(root is HeapRepresenting<T>, size is int) {
-        let nothing is @T = [];
-        values = nothing;
-        origin = root;
-        built = true;
+    // Walks the items from the least to the greatest.
+    cursor() is Cursor<T> {
+        HeapCursor(self.items());
     }
 
     // How many items.
     size() is int {
-        self.tree().size();
+        self.items().size();
     }
 
-    // The least item; EmptySequence when empty.
-    top() is T {
-        self.tree().top();
+    // The least item; EmptySequence when there is none.
+    first() is T {
+        self.items().first();
     }
 
-    // This heap without one least item.
-    remainder() is Heap<T> {
-        let following = self.tree().remainder();
-        Heap(root: following, size: following.size());
+    // This heap without its least item; EmptySequence when there is none.
+    tail() is Heap<T> {
+        self.holding(self.items().tail());
     }
 
-    // This heap with value added.
-    addition(value is T) is Heap<T> {
-        let empty is HeapRepresenting<T> = EmptyHeapTree();
-        let following = self.tree().combination(HeapTreeNode(
-            value: value,
-            left: empty,
-            right: empty,
-        ));
-        Heap(root: following, size: following.size());
+    // This heap with other in it: `heap + item`.
+    plus(other is T) is Heap<T> {
+        self.holding(self.items().joined(other));
     }
 
-    // The tree: given, or built from the values on the first question.
-    hidden tree() is HeapRepresenting<T> {
-        if built {
-            origin;
+    hidden holding(items is HeapItems<T>) is ^Heap<T> {
+        ^changed = Maybe.some(items);
+    }
+
+    hidden items() is HeapItems<T> {
+        match changed {
+            case Maybe.some(items): items;
+            case Maybe.none: self.sorted();
+        }
+    }
+
+    hidden sorted() is HeapItems<T> {
+        once let items = HeapItems(
+            sorted: Sorted(source).map() -> item {
+                item;
+            },
+            added: self.bare(),
+            amount: 0,
+        );
+        items;
+    }
+
+    hidden bare() is Tree<T> {
+        NoTree();
+    }
+}
+
+hidden object HeapCursor<T: Comparing<T>> does Cursor<T> {
+    has items is HeapItems<T>;
+
+    HeapCursor(items is HeapItems<T>) {
+        self.items = items;
+    }
+
+    available() is bool {
+        items.size() > 0;
+    }
+
+    item() is T {
+        confirm items.size() > 0 else throw IterationEnded.ended;
+        items.first();
+    }
+
+    successor() is Cursor<T> {
+        confirm items.size() > 0 else throw IterationEnded.ended;
+        HeapCursor(items.tail());
+    }
+}
+
+// The items a heap began with, sorted, and a tree of those added later.
+hidden object HeapItems<T: Comparing<T>> {
+    has sorted is @T;
+    has added is Tree<T>;
+    has amount is int;
+
+    HeapItems(:sorted, :added, :amount);
+
+    size() is int {
+        sorted.size() + amount;
+    }
+
+    first() is T {
+        if self.begins_sorted() {
+            sorted[0];
         }
         else {
-            self.planted();
+            added.top();
         }
     }
 
-    // The tree of the values, built once (#491).
-    hidden planted() is HeapRepresenting<T> {
-        once let tree = values.reduce(HeapBuilding(root: origin)) -> building, value {
-            building.addition(value);
-        }.root();
-        tree;
+    tail() is HeapItems<T> {
+        if self.begins_sorted() {
+            HeapItems(sorted: sorted.drop(1), added: added, amount: amount);
+        }
+        else {
+            HeapItems(sorted: sorted, added: added.rest(), amount: amount - 1);
+        }
+    }
+
+    joined(item is T) is HeapItems<T> {
+        let empty is Tree<T> = NoTree();
+        HeapItems(
+            sorted: sorted,
+            added: added.merged(Branch(item: item, left: empty, right: empty)),
+            amount: amount + 1,
+        );
+    }
+
+    hidden begins_sorted() is bool {
+        if amount == 0 {
+            confirm sorted.size() > 0 else throw EmptySequence.empty;
+            true;
+        }
+        else {
+            sorted.size() > 0 && sorted[0].order(added.top()) != Order.greater;
+        }
     }
 }
 
-hidden object HeapBuilding<T: Comparing<T>> {
-    has origin is HeapRepresenting<T>;
-
-    HeapBuilding(root is HeapRepresenting<T>) {
-        origin = root;
-    }
-
-    root() is HeapRepresenting<T> {
-        origin;
-    }
-
-    addition(value is T) is HeapBuilding<T> {
-        let empty is HeapRepresenting<T> = EmptyHeapTree();
-        HeapBuilding(root: origin.combination(HeapTreeNode(
-            value: value,
-            left: empty,
-            right: empty,
-        )));
-    }
-}
-
-// Internal tree variants share exactly the behavior needed by Heap. rank() is
-// the right-spine length used to maintain the leftist invariant.
-role HeapRepresenting<T> {
-    // How many items.
-    size() is int;
-    // The leftist rank of the tree.
-    rank() is int;
+// A leftist tree: every top is the least of its tree, and the right side is
+// never the deeper one, so merging walks O(log n) nodes.
+hidden role Tree<T> {
+    // The length of the right side.
+    depth() is int;
     // The least item.
     top() is T;
     // The tree without its least item.
-    remainder() is HeapRepresenting<T>;
-    // This tree merged with other.
-    combination(other is HeapRepresenting<T>) is HeapRepresenting<T>;
+    rest() is Tree<T>;
+    // The items of both trees.
+    merged(other is Tree<T>) is Tree<T>;
 }
 
-hidden object EmptyHeapTree<T: Comparing<T>> does HeapRepresenting<T> {
-    EmptyHeapTree();
+hidden object NoTree<T> does Tree<T> {
+    NoTree();
 
-    size() is int {
-        0;
-    }
-
-    rank() is int {
+    depth() is int {
         0;
     }
 
@@ -151,134 +183,115 @@ hidden object EmptyHeapTree<T: Comparing<T>> does HeapRepresenting<T> {
         throw EmptySequence.empty;
     }
 
-    remainder() is HeapRepresenting<T> {
+    rest() is Tree<T> {
         throw EmptySequence.empty;
     }
 
-    combination(other is HeapRepresenting<T>) is HeapRepresenting<T> {
+    merged(other is Tree<T>) is Tree<T> {
         other;
     }
 }
 
-hidden object HeapTreeNode<T: Comparing<T>> does HeapRepresenting<T> {
-    has origin is T;
-    has beginning is HeapRepresenting<T>;
-    has ending is HeapRepresenting<T>;
-    has height is int;
-    has amount is int;
+hidden object Branch<T: Comparing<T>> does Tree<T> {
+    has item is T;
+    has left is Tree<T>;
+    has right is Tree<T>;
+    has depth is int;
 
-    HeapTreeNode(
-        value is T,
-        left is HeapRepresenting<T>,
-        right is HeapRepresenting<T>,
-    ) {
-        let children = HeapChildren(left: left, right: right);
-        origin = value;
-        beginning = children.left();
-        ending = children.right();
-        height = children.right().rank() + 1;
-        amount = left.size() + right.size() + 1;
+    Branch(item is T, left is Tree<T>, right is Tree<T>) {
+        self.item = item;
+        self.left = left;
+        self.right = right;
+        depth = right.depth() + 1;
     }
 
-    size() is int {
-        amount;
-    }
-
-    rank() is int {
-        height;
+    depth() is int {
+        depth;
     }
 
     top() is T {
-        origin;
+        item;
     }
 
-    remainder() is HeapRepresenting<T> {
-        beginning.combination(ending);
+    rest() is Tree<T> {
+        left.merged(right);
     }
 
-    combination(other is HeapRepresenting<T>) is HeapRepresenting<T> {
-        if other.size() == 0 {
+    merged(other is Tree<T>) is Tree<T> {
+        if other.depth() == 0 {
             self;
         }
         else {
-            if origin.order(other.top()) == Order.greater {
-                other.combination(self);
+            if item.order(other.top()) == Order.greater {
+                other.merged(self);
             }
             else {
-                HeapTreeNode(
-                    value: origin,
-                    left: beginning,
-                    right: ending.combination(other),
-                );
+                let longer = right.merged(other);
+                if longer.depth() > left.depth() {
+                    Branch(item: item, left: longer, right: left);
+                }
+                else {
+                    Branch(item: item, left: left, right: longer);
+                }
             }
         }
     }
 }
 
-hidden object HeapChildren<T> {
-    has beginning is HeapRepresenting<T>;
-    has ending is HeapRepresenting<T>;
-
-    HeapChildren(left is HeapRepresenting<T>, right is HeapRepresenting<T>) {
-        beginning = left;
-        ending = right;
-    }
-
-    left() is HeapRepresenting<T> {
-        if beginning.rank() >= ending.rank() {
-            beginning;
-        }
-        else {
-            ending;
-        }
-    }
-
-    right() is HeapRepresenting<T> {
-        if beginning.rank() >= ending.rank() {
-            ending;
-        }
-        else {
-            beginning;
-        }
-    }
-}
-
-test "a heap gives its least value and stays persistent" {
-    let heap = Heap(values: [7, 2, 5, 2]);
+test "a heap gives its least item and stays as it was" {
+    let heap = Heap([7, 2, 5, 2]);
     test.is(heap.size(), 4);
-    test.is(heap.top(), 2);
-    test.is(heap.remainder().top(), 2);
-    test.is(heap.remainder().remainder().top(), 5);
-    let original = heap.addition(9);
-    let extended = original.addition(1);
-    test.is(original.top(), 2);
-    test.is(extended.top(), 1);
+    test.is(heap.first(), 2);
+    test.is(heap.tail().first(), 2);
+    test.is(heap.tail().tail().first(), 5);
+    let original = heap + 9;
+    let extended = original + 1;
+    test.is(original.first(), 2);
+    test.is(extended.first(), 1);
     test.is(extended.size(), 6);
+    test.is(extended.tail().tail().first(), 2);
     let nothing is @int = [];
-    test.is(Heap(values: nothing).size(), 0);
-    test.is(
+    test.is(Heap(nothing).size(), 0);
+    let refused = (action is () is int) is int {
         try {
-            Heap(values: nothing).top();
+            action();
         }
         catch error is EmptySequence {
             -1;
-        },
+        };
+    };
+    test.is(
+        refused(() is int {
+            Heap(nothing).first();
+        }),
+        -1
+    );
+    test.is(
+        refused(() is int {
+            (Heap(nothing) + 3).tail().tail().size();
+        }),
         -1
     );
 }
 
-test "draining a heap yields ascending order" {
-    let after = (heap is Heap<int>, removed is int) is Heap<int> {
-        (0..removed).reduce(heap) -> current, index {
-            current.remainder();
-        };
+test "walking a heap goes from the least to the greatest" {
+    let texts = (heap is Heap<int>) is string {
+        heap.map() -> item {
+            item.string();
+        }.join(" ");
     };
-    let source = Heap(values: [5, 3, 9, 1, 3, 8]);
-    test.is(
-        (0..6).map() -> index {
-            after(source, index).top().string();
-        }.join(" "),
-        "1 3 3 5 8 9"
+    let source = Heap([5, 3, 9, 1, 3, 8]);
+    test.is(texts(source), "1 3 3 5 8 9");
+    test.is(texts(source + 4 + 0 + 10 + 3), "0 1 3 3 3 4 5 8 9 10");
+    let nothing is @int = [];
+    let grown = (0..100).reduce(Heap(nothing)) -> heap, n {
+        heap + (n * 37) % 100;
+    };
+    test.ok(
+        grown.map() -> item {
+            item;
+        } == (0..100).map() -> n {
+            n;
+        }
     );
-    test.is(after(source, 6).size(), 0);
 }

@@ -132,7 +132,7 @@
   "collections": [
    [
     "collections/combinatorics",
-    "Lazy combinatorial iterators over finite indexed sources."
+    "Lazy combinatorial iterators over finite collections."
    ],
    [
     "collections/combining",
@@ -140,7 +140,7 @@
    ],
    [
     "collections/deque",
-    "An immutable persistent double-ended queue."
+    "An immutable queue with two ends."
    ],
    [
     "collections/enumeration",
@@ -148,11 +148,11 @@
    ],
    [
     "collections/frequencies",
-    "Immutable frequency counts in first-occurrence order."
+    "How often each value occurs."
    ],
    [
     "collections/heap",
-    "An immutable persistent min-heap."
+    "An immutable min-heap: the least item is always at hand."
    ],
    [
     "collections/iteration",
@@ -176,11 +176,11 @@
    ],
    [
     "collections/set",
-    "Immutable sets with deterministic traversal order."
+    "Immutable sets with a fixed order of walking."
    ],
    [
     "collections/views",
-    "Lazy views transform cursor traversal without changing their origins."
+    "Lazy views of a collection: nothing is computed or copied until a walk asks, the collection stays as it is, and views go over views:"
    ]
   ],
   "compression": [

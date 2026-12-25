@@ -1,388 +1,196 @@
 module collections/deque v1.0.0;
 
-import "collections/iteration" take Cursor, Iterating, IterationEnded;
+import "collections/iteration" take Cursor, Iterating;
 import "collections/list" take List, EmptyList;
-import "collections/views" take Dropped, Taken;
-import "error" take InvalidArgument, OutOfRange;
+import "collections/sequence" take EmptySequence;
+import "error" take OutOfRange;
 import "size" take Sizing;
 
-// An immutable persistent double-ended queue.
+// An immutable queue with two ends.
 //
-//     let queue = Deque(values: jobs);
+//     let queue = Deque(jobs);
 //     let urgent = queue.prefix(high_priority);
 //     let ordinary = urgent.suffix(low_priority);
 //     let next = ordinary.first();
 //     let remaining = ordinary.tail();
 //
 // first() and last() read the ends; prefix(x) and suffix(x) add at the front
-// and the back; tail() drops the first item and body() the last. Each returns
-// a new deque: earlier deques stay unchanged and may share immutable list
-// nodes with their successors. The ends of an empty deque throw
-// EmptyDequeAccess. item(index) gives Python-style indexing with strict
-// zero-based bounds (OutOfRange); middle indexing is O(n).
+// and the back; tail() drops the first item and body() the last. Each gives
+// another deque, and the one they start from stays as it was; the two share
+// their items. The ends of an empty deque throw EmptySequence. item(index)
+// counts from 0 at the front and walks to it: O(n).
 //
-// Internally the logical order is a forward list followed by the reverse of a
-// backward list. End additions are O(1). When one half grows beyond roughly
-// twice the other, construction of the returned deque rebalances both halves
-// in O(n); along a linear chain of returned deques, end operations are
-// amortized O(1). Traversal preserves insertion order.
+// A deque is a list from the front and a list from the back. Adding takes
+// O(1). When one list runs out, the other is cut in two, so taking from the
+// ends takes O(1) on average along a chain of deques.
 
-// A double-ended queue that never changes: adding or removing at either end
-// gives a new one.
+// Items with a front and a back; adding or removing gives another deque.
 object Deque<T> does Iterating<T>, Sizing {
-    has values is Iterating<T>;
-    has beginning is List<T>;
-    has ending is List<T>;
-    has amount is int;
-    has built is bool;
+    has source is Iterating<T>;
+    has changed is Maybe<DequeEnds<T>>;
 
-    // A deque of values, in order.
+    // A deque of values, in order, read when it is first asked.
     Deque(values is Iterating<T>) {
-        self.values = values;
-        let empty is List<T> = EmptyList();
-        beginning = empty;
-        ending = empty;
-        amount = 0;
-        built = false;
-    }
-
-    // The two ends as they are; the actions that make a deque pass them
-    // already balanced.
-    Deque(front is List<T>, back is List<T>, size is int) {
-        let nothing is @T = [];
-        values = nothing;
-        beginning = front;
-        ending = back;
-        amount = size;
-        built = true;
+        source = values;
+        changed = Maybe.none;
     }
 
     // Walks the items from the front.
     cursor() is Cursor<T> {
-        let parts = self.parts();
-        DequeItems(front: parts.front(), back: parts.back()).cursor();
+        self.ends().items().cursor();
     }
 
     // How many items.
     size() is int {
-        self.parts().size();
+        self.ends().size();
     }
 
-    // The item at index from the front.
+    // The item at index from the front; OutOfRange outside the deque.
     item(index is int) is T {
-        let parts = self.parts();
-        confirm index >= 0 && index < parts.size()
+        let ends = self.ends();
+        confirm index >= 0 && index < ends.size()
             else throw OutOfRange.because("deque index is outside the sequence");
-        if index < parts.front().size() {
-            Dropped(origin: parts.front(), count: index).cursor().item();
-        }
-        else {
-            Dropped(
-                origin: parts.back(),
-                count: parts.size() - index - 1,
-            ).cursor().item();
-        }
+        ends.items()[index];
     }
 
-    // The front item; EmptyDequeAccess when empty.
+    // The front item; EmptySequence when there is none.
     first() is T {
-        let parts = self.parts();
-        confirm parts.size() > 0 else throw EmptyDequeAccess.operation("first");
-        if parts.front().size() > 0 {
-            parts.front().first();
-        }
-        else {
-            parts.back().first();
-        }
+        self.ends().first();
     }
 
-    // The back item; EmptyDequeAccess when empty.
+    // The back item; EmptySequence when there is none.
     last() is T {
-        let parts = self.parts();
-        confirm parts.size() > 0 else throw EmptyDequeAccess.operation("last");
-        if parts.back().size() > 0 {
-            parts.back().first();
-        }
-        else {
-            parts.front().first();
-        }
+        self.ends().reversed().first();
     }
 
     // This deque with value in front.
     prefix(value is T) is Deque<T> {
-        let parts = self.parts();
-        self.balanced(parts.front().prefix(value), parts.back(), parts.size() + 1);
+        self.holding(self.ends().prefix(value));
     }
 
     // This deque with value at the back.
     suffix(value is T) is Deque<T> {
-        let parts = self.parts();
-        self.balanced(parts.front(), parts.back().prefix(value), parts.size() + 1);
+        self.holding(self.ends().suffix(value));
     }
 
-    // This deque without its front item.
+    // This deque without its front item; EmptySequence when there is none.
     tail() is Deque<T> {
-        let parts = self.parts();
-        confirm parts.size() > 0 else throw EmptyDequeAccess.operation("tail");
-        if parts.front().size() > 0 {
-            self.balanced(parts.front().tail(), parts.back(), parts.size() - 1);
-        }
-        else {
-            self.balanced(parts.front(), parts.back().tail(), parts.size() - 1);
-        }
+        self.holding(self.ends().tail());
     }
 
-    // This deque without its back item.
+    // This deque without its back item; EmptySequence when there is none.
     body() is Deque<T> {
-        let parts = self.parts();
-        confirm parts.size() > 0 else throw EmptyDequeAccess.operation("body");
-        if parts.back().size() > 0 {
-            self.balanced(parts.front(), parts.back().tail(), parts.size() - 1);
-        }
-        else {
-            self.balanced(parts.front().tail(), parts.back(), parts.size() - 1);
+        self.holding(self.ends().reversed().tail().reversed());
+    }
+
+    hidden holding(ends is DequeEnds<T>) is ^Deque<T> {
+        ^changed = Maybe.some(ends);
+    }
+
+    hidden ends() is DequeEnds<T> {
+        match changed {
+            case Maybe.some(ends): ends;
+            case Maybe.none: self.gathered();
         }
     }
 
-    // A deque of these ends, rebalanced when one of them ran out.
-    hidden balanced(front is List<T>, back is List<T>, size is int) is Deque<T> {
-        let parts = NormalizedDeque(front: front, back: back, size: size).parts();
-        Deque(front: parts.front(), back: parts.back(), size: parts.size());
-    }
-
-    // The ends: given, or split from the values on the first question.
-    hidden parts() is DequeParts<T> {
-        if built {
-            DequeParts(front: beginning, back: ending, size: amount);
-        }
-        else {
-            self.split();
-        }
-    }
-
-    // The values split into two balanced ends, once (#491).
-    hidden split() is DequeParts<T> {
-        once let parts = BalancedDeque(values: values).parts();
-        parts;
+    hidden gathered() is DequeEnds<T> {
+        once let ends = Halves(source.map() -> item {
+            item;
+        }).ends();
+        ends;
     }
 }
 
-hidden object DequeItems<T> does Iterating<T> {
-    has beginning is List<T>;
-    has ending is List<T>;
+// The items from the front, and the rest of them from the back. Neither side
+// is empty while the other has two items or more.
+hidden object DequeEnds<T> {
+    has front is List<T>;
+    has back is List<T>;
 
-    DequeItems(front is List<T>, back is List<T>) {
-        beginning = front;
-        ending = back;
-    }
-
-    cursor() is Cursor<T> {
-        ConcatenatedDequeCursor(
-            front: beginning.cursor(),
-            back: ReversedList(values: ending).list().cursor(),
-        );
-    }
-}
-
-hidden object ConcatenatedDequeCursor<T> does Cursor<T> {
-    has beginning is Cursor<T>;
-    has ending is Cursor<T>;
-
-    ConcatenatedDequeCursor(front is Cursor<T>, back is Cursor<T>) {
-        beginning = front;
-        ending = back;
-    }
-
-    available() is bool {
-        beginning.available() || ending.available();
-    }
-
-    item() is T {
-        confirm self.available() else throw IterationEnded.ended;
-        if beginning.available() {
-            beginning.item();
-        }
-        else {
-            ending.item();
-        }
-    }
-
-    successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        if beginning.available() {
-            ConcatenatedDequeCursor(front: beginning.successor(), back: ending);
-        }
-        else {
-            ConcatenatedDequeCursor(front: beginning, back: ending.successor());
-        }
-    }
-}
-
-hidden object ArrayItems<T> does Iterating<T> {
-    has origin is @T;
-    has witness is Iterating<T>;
-
-    ArrayItems(values is @T, witness is Iterating<T>) {
-        origin = values;
-        self.witness = witness;
-    }
-
-    cursor() is Cursor<T> {
-        ArrayCursor(values: origin, position: 0, witness: witness);
-    }
-}
-
-hidden object ArrayCursor<T> does Cursor<T> {
-    has origin is @T;
-    has position is int;
-    has witness is Iterating<T>;
-
-    ArrayCursor(values is @T, position is int, witness is Iterating<T>) {
-        confirm position >= 0 && position <= values.size()
-            else throw InvalidArgument.because("array cursor position is invalid");
-        origin = values;
-        self.position = position;
-        self.witness = witness;
-    }
-
-    available() is bool {
-        position < origin.size();
-    }
-
-    item() is T {
-        confirm self.available() else throw IterationEnded.ended;
-        origin[position];
-    }
-
-    successor() is Cursor<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        ArrayCursor(values: origin, position: position + 1, witness: witness);
-    }
-}
-
-hidden object ForwardList<T> {
-    has origin is Iterating<T>;
-
-    ForwardList(values is Iterating<T>) {
-        origin = values;
-    }
-
-    list() is List<T> {
-        let reversed is List<T> = origin.reduce(EmptyList()) -> items, item {
-            items.prefix(item);
-        };
-        let result is List<T> = reversed.reduce(EmptyList()) -> items, item {
-            items.prefix(item);
-        };
-        result;
-    }
-}
-
-hidden object ReversedList<T> {
-    has origin is Iterating<T>;
-
-    ReversedList(values is Iterating<T>) {
-        origin = values;
-    }
-
-    list() is List<T> {
-        let result is List<T> = origin.reduce(EmptyList()) -> items, item {
-            items.prefix(item);
-        };
-        result;
-    }
-}
-
-hidden object DequeParts<T> {
-    has beginning is List<T>;
-    has ending is List<T>;
-    has amount is int;
-
-    DequeParts(front is List<T>, back is List<T>, size is int) {
-        confirm size >= 0 && size == front.size() + back.size()
-            else throw InvalidArgument.because("deque parts are inconsistent");
-        beginning = front;
-        ending = back;
-        amount = size;
-    }
-
-    front() is List<T> {
-        beginning;
-    }
-
-    back() is List<T> {
-        ending;
-    }
+    DequeEnds(:front, :back);
 
     size() is int {
-        amount;
+        front.size() + back.size();
     }
-}
 
-hidden object BalancedDeque<T> {
-    has origin is @T;
-    has witness is Iterating<T>;
+    // The front item; a lone item may be on the other side.
+    first() is T {
+        if front.size() > 0 {
+            front.first();
+        }
+        else {
+            back.first();
+        }
+    }
 
-    BalancedDeque(values is Iterating<T>) {
-        let materialized is @T = values.map() -> item {
+    prefix(item is T) is DequeEnds<T> {
+        DequeEnds(front: front.prefix(item), back: back).balanced();
+    }
+
+    suffix(item is T) is DequeEnds<T> {
+        DequeEnds(front: front, back: back.prefix(item)).balanced();
+    }
+
+    tail() is DequeEnds<T> {
+        if front.size() > 0 {
+            DequeEnds(front: front.tail(), back: back).balanced();
+        }
+        else {
+            DequeEnds(front: front, back: back.tail());
+        }
+    }
+
+    reversed() is DequeEnds<T> {
+        DequeEnds(front: back, back: front);
+    }
+
+    items() is @T {
+        let ending = back.map() -> item {
             item;
         };
-        origin = materialized;
-        witness = values;
+        front.map() -> item {
+            item;
+        } + ending.reversed();
     }
 
-    parts() is DequeParts<T> {
-        let items = ArrayItems(values: origin, witness: witness);
-        let front_size = ((origin.size() + 1) / 2).int();
-        DequeParts(
-            front: ForwardList(
-                values: Taken(origin: items, count: front_size),
-            ).list(),
-            back: ReversedList(
-                values: Dropped(origin: items, count: front_size),
-            ).list(),
-            size: origin.size(),
+    balanced() is DequeEnds<T> {
+        if (front.size() == 0 && back.size() > 1) || (back.size() == 0 && front.size() > 1) {
+            Halves(self.items()).ends();
+        }
+        else {
+            self;
+        }
+    }
+}
+
+// Items cut in two: the first half from the front, the second from the back.
+hidden object Halves<T> {
+    has items is @T;
+
+    Halves(items is @T) {
+        self.items = items;
+    }
+
+    ends() is DequeEnds<T> {
+        let half = ((items.size() + 1) / 2).int();
+        DequeEnds(
+            front: self.listed(items.take(half).reversed()),
+            back: self.listed(items.drop(half)),
         );
     }
-}
 
-hidden object NormalizedDeque<T> {
-    has beginning is List<T>;
-    has ending is List<T>;
-    has amount is int;
-
-    NormalizedDeque(front is List<T>, back is List<T>, size is int) {
-        confirm size >= 0 && size == front.size() + back.size()
-            else throw InvalidArgument.because("deque state is inconsistent");
-        beginning = front;
-        ending = back;
-        amount = size;
-    }
-
-    parts() is DequeParts<T> {
-        if self.unbalanced() {
-            BalancedDeque(values: DequeItems(front: beginning, back: ending)).parts();
-        }
-        else {
-            DequeParts(front: beginning, back: ending, size: amount);
-        }
-    }
-
-    hidden unbalanced() is bool {
-        if beginning.size() > ending.size() {
-            beginning.size() - ending.size() > ending.size() + 1;
-        }
-        else {
-            ending.size() - beginning.size() > beginning.size() + 1;
-        }
+    // The items as a list from the last one.
+    hidden listed(items is @T) is List<T> {
+        let empty is List<T> = EmptyList();
+        items.reduce(empty) -> list, item {
+            list.prefix(item);
+        };
     }
 }
-
-// An empty deque has no front or back item; operation names the call.
-enum EmptyDequeAccess is Error = (operation(operation is string));
 
 test "a deque reads, adds and drops at both ends" {
-    let deque = Deque(values: [1, 2, 3]);
+    let deque = Deque([1, 2, 3]);
     test.is(deque.first(), 1);
     test.is(deque.last(), 3);
     test.is(deque.prefix(0).first(), 0);
@@ -390,31 +198,72 @@ test "a deque reads, adds and drops at both ends" {
     test.is(deque.tail().first(), 2);
     test.is(deque.body().last(), 2);
     test.is(deque.first(), 1);
-    let drained = deque.tail().tail().tail();
+    let lone = deque.tail().tail();
+    test.is([lone.first(), lone.last(), lone.body().size(), lone.tail().size()], [3, 3, 0, 0]);
+    let refused = (action is () is int) is int {
+        try {
+            action();
+        }
+        catch error is EmptySequence {
+            -1;
+        };
+    };
+    let drained = lone.tail();
     test.is(drained.size(), 0);
     test.is(
-        try {
+        refused(() is int {
             drained.first();
-            "no error";
-        }
-        catch EmptyDequeAccess.operation(name) {
-            name;
-        },
-        "first"
+        }),
+        -1
     );
     test.is(
-        try {
-            drained.body();
-            "no error";
-        }
-        catch EmptyDequeAccess.operation(name) {
-            name;
-        },
-        "body"
+        refused(() is int {
+            drained.body().size();
+        }),
+        -1
     );
-    let grown = (0..50).reduce(Deque(values: [0])) -> items, n {
+    let grown = (0..50).reduce(Deque([0])) -> items, n {
         items.suffix(n + 1);
     };
     test.is(grown.item(25), 25);
     test.is(grown.body().last(), 49);
+}
+
+test "items keep their order whichever end they go through" {
+    let nothing is @int = [];
+    let queue = (0..40).reduce(Deque(nothing)) -> items, n {
+        let grown = if n % 3 == 0 {
+            items.prefix(-n);
+        }
+        else {
+            items.suffix(n);
+        };
+        if n % 5 == 4 {
+            grown.tail().body();
+        }
+        else {
+            grown;
+        }
+    };
+    let model = (0..40).reduce(nothing) -> items, n {
+        let grown = if n % 3 == 0 {
+            [-n] + items;
+        }
+        else {
+            items + [n];
+        };
+        if n % 5 == 4 {
+            grown.drop(1).take(grown.size() - 2);
+        }
+        else {
+            grown;
+        }
+    };
+    test.is(
+        queue.map() -> item {
+            item;
+        },
+        model
+    );
+    test.is(queue.size(), model.size());
 }

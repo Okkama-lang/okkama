@@ -40,7 +40,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "collections/list: prefix() adds at the front without changing the receiver; first()/tail() on EmptyList throw EmptyListAccess."
+    "expected_basis": "collections/list: prefix() adds at the front without changing the receiver; first()/tail() on EmptyList throw EmptySequence."
   },
   "status": "mandatory"
 }

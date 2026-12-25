@@ -1114,11 +1114,10 @@ let empty_map = [:];
 
   Ошибка называет параметр: `Generic parameter "T" for object "Index" is a
   map key: Map key type @int is not a scalar key type`. Так устроены
-  `KeyedSet<T>` (`collections/set`) и `KeyedFrequencies<T>`
+  `KeyedSet<T>` и `OrderedSet<T>` (`collections/set`) и `Frequencies<T>`
   (`collections/frequencies`) стандартной библиотеки: логарифмические
-  проверка членства и подсчёт, обход в порядке ключей. `OrderedSet` и
-  `Frequencies` принимают любой `T` с равенством, включая массивы, и ищут
-  линейно.
+  проверка членства и подсчёт. `LinearSet` и `LinearFrequencies` принимают
+  любой `T` с равенством, включая массивы, и ищут линейно.
 
 ### 8.2a `+` и `-` над коллекциями
 

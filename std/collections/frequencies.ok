@@ -1,47 +1,33 @@
 module collections/frequencies v1.0.0;
 
-import "collections/iteration" take Cursor, CursorItems, Iterating;
-import "collections/list" take List, EmptyList;
+import "collections/iteration" take Cursor, Iterating;
+import "collections/ordering" take SortedBy;
+import "collections/set" take LinearSet, OrderedSet;
 import "error" take InvalidArgument;
 import "size" take Sizing;
 
-// Immutable frequency counts in first-occurrence order.
+// How often each value occurs.
 //
-// Frequencies consumes any Iterating value once and stores one Frequency for
-// every distinct item:
+//     let words = Frequencies(["blue", "red", "blue"]);
+//     words.amount("blue");                // 2
+//     words.amount("green");               // 0
+//     words.size();                        // 2 different words
+//     words.total();                       // 3 words in all
+//     words.common()[0].item();            // "blue", the most frequent
 //
-//     let empty is List<string> = EmptyList();
-//     let words = empty
-//         .prefix("blue")
-//         .prefix("red")
-//         .prefix("blue");
-//     let counts = Frequencies(values: words);
+// A walk gives a Frequency for each different value, in the order the values
+// first appear:
 //
-//     counts.size();                 // 2 distinct strings
-//     counts.total();                // 3 input strings
-//     counts.amount("blue");        // 2
-//     counts.amount("missing");     // 0
-//
-// Traversal emits Frequency objects in the order in which their items first
-// appeared. In the example it emits blue:2, then red:1:
-//
-//     for counts -> frequency {
-//         Stdout().writeln(
-//             frequency.item() + ":" + frequency.amount().string()
-//         );
+//     for words -> word {
+//         Stdout().writeln(word.item(), ": ", word.amount());
 //     }
 //
-// Frequency is a value: its positive amount is calculated during Frequencies
-// construction and does not rescan the original input.
+// counts() is the same as a map, in key order: ["blue": 2, "red": 1].
 //
-// Frequencies takes any T with runtime equality, arrays included, so it uses
-// strict runtime equality and linear lookup, just like OrderedSet, instead of
-// pretending to be a hash table. Construction reads the input once and makes
-// O(n*d) equality comparisons, where d is the number of distinct values,
-// without rebuilding intermediate lists; amount(value) is O(d). For map keys —
-// scalars, enums, value objects (#212) — KeyedFrequencies counts in a map in
-// O(n log d) and traverses in key order; the compiler checks that its T is a
-// key type (#242). Native opaque handles have no equality.
+// The values are read once, when the first question is asked, and counted in
+// a map: they must be able to be map keys — scalars, enums, value objects
+// (#212) — and the compiler checks that (#242). LinearFrequencies counts any
+// values with equality, arrays included, and compares them one by one.
 
 // How many times one item occurred.
 object Frequency<T> {
@@ -67,244 +53,140 @@ object Frequency<T> {
     }
 }
 
-// How often each distinct item occurs, in the order items first appear.
+// How often each different map key occurs, in the order they first appear.
 object Frequencies<T> does Iterating<Frequency<T>>, Sizing {
-    has values is Iterating<T>;
+    has source is Iterating<T>;
 
-    // Counts values once, now.
+    // Counts values when it is first asked.
     Frequencies(values is Iterating<T>) {
-        self.values = values;
+        source = values;
     }
 
-    // Walks the counts.
+    // Walks the counts in the order the items first appear.
     cursor() is Cursor<Frequency<T>> {
-        self.counted().cursor();
+        self.appearing().cursor();
     }
 
-    // How many distinct items.
-    size() is int {
-        self.counted().size();
-    }
-
-    // How many times value occurred; 0 when never.
-    amount(value is T) is int {
-        let cursor = self.counted().cursor();
-        if !cursor.available() {
-            0;
-        }
-        else {
-            for CursorItems(cursor: cursor) -> frequency {
-                last frequency.amount() if frequency.item() == value;
-                0;
-            }
-        }
-    }
-
-    // How many items were counted.
-    total() is int {
-        once let quantity = FrequencyTally(values: values).total();
-        quantity;
-    }
-
-    // One Frequency per distinct value, counted on the first question (#491).
-    hidden counted() is List<Frequency<T>> {
-        once let kept = FrequencyTally(values: values).frequencies();
-        kept;
-    }
-}
-
-// Frequency counts of map keys in key order (#242): construction is
-// O(n log d) and amount(value) is O(log d).
-//
-//     let counts = KeyedFrequencies(values: ["red", "blue", "red"]);
-//     counts.amount("red");          // 2; traversal: blue:1, red:2
-object KeyedFrequencies<T> does Iterating<Frequency<T>>, Sizing {
-    has values is Iterating<T>;
-
-    // Counts values once, now, by map key.
-    KeyedFrequencies(values is Iterating<T>) {
-        self.values = values;
-    }
-
-    // Walks the counts.
-    cursor() is Cursor<Frequency<T>> {
-        let counts = self.counts();
-        let frequencies = counts.keys().map() -> key {
-            Frequency(item: key, amount: counts[key]);
-        };
-        frequencies.cursor();
-    }
-
-    // How many distinct items.
+    // How many different items.
     size() is int {
         self.counts().size();
     }
 
-    // How many times value occurred; 0 when never.
+    // How many times value occurred; 0 when never. Takes O(log n).
     amount(value is T) is int {
         self.counts()[value] else 0;
     }
 
     // How many items were counted.
     total() is int {
-        once let quantity = values.map() -> value {
-            value;
-        }.size();
-        quantity;
+        self.items().size();
     }
 
-    // Each distinct value with its count, in key order (#491).
-    hidden counts() is %T:int {
-        once let kept is %T:int = values.reduce([:]) -> found, value {
-            let seen = found[value] else 0;
-            found + [value: seen + 1];
+    // The counts from the most frequent item to the least; items that occur
+    // equally often stay in the order they first appear.
+    common() is @Frequency<T> {
+        Commonest(self.appearing()).frequencies();
+    }
+
+    // Each different item with its count, in key order.
+    counts() is %T:int {
+        once let counts is %T:int = self.items().reduce([:]) -> found, item {
+            found + [item: (found[item] else 0) + 1];
         };
-        kept;
+        counts;
+    }
+
+    hidden items() is @T {
+        once let items = source.map() -> item {
+            item;
+        };
+        items;
+    }
+
+    hidden appearing() is @Frequency<T> {
+        once let frequencies = OrderedSet(self.items()).map() -> item {
+            Frequency(item, self.counts()[item]);
+        };
+        frequencies;
     }
 }
 
-// One pass over the input: distinct values in first-occurrence order, then
-// one counting scan per distinct value. No intermediate list is rebuilt.
-hidden object FrequencyTally<T> {
-    has items is @T;
+// How often each different item occurs, for items that need only equality,
+// arrays included. Counting compares every item with the different ones.
+object LinearFrequencies<T> does Iterating<Frequency<T>>, Sizing {
+    has source is Iterating<T>;
 
-    FrequencyTally(values is Iterating<T>) {
-        items = values.map() -> value {
-            value;
-        };
+    // Counts values when it is first asked.
+    LinearFrequencies(values is Iterating<T>) {
+        source = values;
     }
 
-    frequencies() is List<Frequency<T>> {
-        let unseen is @T = [];
-        let distinct is @T = items.reduce(unseen) -> found, value {
-            if self.listed(found, value) {
-                found;
+    // Walks the counts in the order the items first appear.
+    cursor() is Cursor<Frequency<T>> {
+        self.appearing().cursor();
+    }
+
+    // How many different items.
+    size() is int {
+        self.appearing().size();
+    }
+
+    // How many times value occurred; 0 when never.
+    amount(value is T) is int {
+        self.items().reduce(0) -> amount, item {
+            if item == value {
+                amount + 1;
             }
             else {
-                found + [value];
+                amount;
             }
         };
-        let empty is List<Frequency<T>> = EmptyList();
-        // Prefixing in reverse keeps the first occurrence first.
-        (0..distinct.size()).reduce(empty) -> frequencies, offset {
-            let item is T = distinct[distinct.size() - 1 - offset];
-            let amount is int = items.reduce(0) -> count, value {
-                if value == item {
-                    count + 1;
-                }
-                else {
-                    count;
-                }
-            };
-            frequencies.prefix(Frequency(item: item, amount: amount));
-        };
     }
 
+    // How many items were counted.
     total() is int {
-        items.size();
+        self.items().size();
     }
 
-    hidden listed(found is @T, value is T) is bool {
-        // `for` over an empty array produces no value.
-        if found.size() == 0 {
-            false;
-        }
-        else {
-            for found -> known {
-                last true if known == value;
-                false;
-            }
-        }
+    // The counts from the most frequent item to the least; items that occur
+    // equally often stay in the order they first appear.
+    common() is @Frequency<T> {
+        Commonest(self.appearing()).frequencies();
+    }
+
+    hidden items() is @T {
+        once let items = source.map() -> item {
+            item;
+        };
+        items;
+    }
+
+    hidden appearing() is @Frequency<T> {
+        once let frequencies = LinearSet(self.items()).map() -> item {
+            Frequency(item, self.amount(item));
+        };
+        frequencies;
     }
 }
 
-hidden object FrequencyBuilding<T> {
-    has origin is List<Frequency<T>>;
-    has quantity is int;
+hidden object Commonest<T> {
+    has origin is @Frequency<T>;
 
-    FrequencyBuilding(frequencies is List<Frequency<T>>, total is int) {
-        confirm total >= 0
-            else throw InvalidArgument.because("frequency total cannot be negative");
-        origin = frequencies;
-        quantity = total;
+    Commonest(origin is @Frequency<T>) {
+        self.origin = origin;
     }
 
-    frequencies() is List<Frequency<T>> {
-        origin;
-    }
-
-    total() is int {
-        quantity;
-    }
-
-    addition(value is T) is FrequencyBuilding<T> {
-        let empty is List<Frequency<T>> = EmptyList();
-        let revised = origin.reduce(FrequencyRevision(
-            frequencies: empty,
-            value: value,
-            present: false,
-        )) -> revision, frequency {
-            revision.addition(frequency);
+    frequencies() is @Frequency<T> {
+        SortedBy(origin, (frequency is Frequency<T>) is int {
+            -frequency.amount();
+        }).map() -> frequency {
+            frequency;
         };
-        let reversed is List<Frequency<T>> = if revised.membership() {
-            revised.frequencies();
-        }
-        else {
-            revised.frequencies().prefix(Frequency(item: value, amount: 1));
-        };
-        let ordered is List<Frequency<T>> = reversed.reduce(EmptyList()) -> frequencies, frequency {
-            frequencies.prefix(frequency);
-        };
-        FrequencyBuilding(frequencies: ordered, total: quantity + 1);
     }
 }
 
-hidden object FrequencyRevision<T> {
-    has origin is List<Frequency<T>>;
-    has sought is T;
-    has present is bool;
-
-    FrequencyRevision(
-        frequencies is List<Frequency<T>>,
-        value is T,
-        present is bool,
-    ) {
-        origin = frequencies;
-        sought = value;
-        self.present = present;
-    }
-
-    frequencies() is List<Frequency<T>> {
-        origin;
-    }
-
-    membership() is bool {
-        present;
-    }
-
-    addition(frequency is Frequency<T>) is FrequencyRevision<T> {
-        if frequency.item() == sought {
-            FrequencyRevision(
-                frequencies: origin.prefix(Frequency(
-                    item: frequency.item(),
-                    amount: frequency.amount() + 1,
-                )),
-                value: sought,
-                present: true,
-            );
-        }
-        else {
-            FrequencyRevision(
-                frequencies: origin.prefix(frequency),
-                value: sought,
-                present: present,
-            );
-        }
-    }
-}
-
-test "counts in first-occurrence order" {
-    let counts = Frequencies(values: ["blue", "red", "blue", "green", "blue", "red"]);
+test "counts in the order of first appearance" {
+    let counts = Frequencies(["blue", "red", "blue", "green", "blue", "red"]);
     test.is(counts.size(), 3);
     test.is(counts.total(), 6);
     test.is(counts.amount("blue"), 3);
@@ -315,27 +197,41 @@ test "counts in first-occurrence order" {
         frequency.item() + ":" + frequency.amount().string();
     };
     test.is(order, ["blue:3", "red:2", "green:1"]);
+    test.ok(counts.counts() == ["blue": 3, "green": 1, "red": 2]);
+}
+
+test "the most common items come first" {
+    let common = Frequencies(["x", "b", "a", "b", "a", "y"]).common().map() -> frequency {
+        frequency.item() + ":" + frequency.amount().string();
+    };
+    test.is(common, ["b:2", "a:2", "x:1", "y:1"]);
 }
 
 test "empty input" {
     let nothing is @int = [];
-    let counts = Frequencies(values: nothing);
+    let counts = Frequencies(nothing);
     test.is(counts.size(), 0);
     test.is(counts.total(), 0);
     test.is(counts.amount(7), 0);
+    test.is(counts.common().size(), 0);
+    test.is(LinearFrequencies(nothing).size(), 0);
+    test.is(
+        try {
+            Frequency("never", 0).item();
+        }
+        catch InvalidArgument.because(reason) {
+            reason;
+        },
+        "frequency amount must be positive"
+    );
 }
 
-test "keyed counts in key order" {
-    let counts = KeyedFrequencies(values: ["blue", "red", "blue", "green", "blue", "red"]);
-    test.is(counts.size(), 3);
-    test.is(counts.total(), 6);
-    test.is(counts.amount("blue"), 3);
-    test.is(counts.amount("red"), 2);
-    test.is(counts.amount("missing"), 0);
-    let order = counts.map() -> frequency {
-        frequency.item() + ":" + frequency.amount().string();
-    };
-    test.is(order, ["blue:3", "green:1", "red:2"]);
-    let nothing is @int = [];
-    test.is(KeyedFrequencies(values: nothing).size(), 0);
+test "items that cannot be map keys are counted by comparing" {
+    let counts = LinearFrequencies([[2], [1, 2], [1, 2]]);
+    test.is(counts.size(), 2);
+    test.is(counts.total(), 3);
+    test.is(counts.amount([1, 2]), 2);
+    test.is(counts.amount([]), 0);
+    test.ok(counts.common()[0].item() == [1, 2]);
+    test.ok(counts.cursor().item().item() == [2]);
 }

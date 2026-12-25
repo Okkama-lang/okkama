@@ -28,7 +28,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - deduplicated order\nok 2 - size\nok 3 - membership\nok 4 - union order\nok 5 - intersection keeps left order\nok 6 - difference\nchecks: 6, failed: 0\n"
+      "text": "ok 1 - deduplicated order\nok 2 - size\nok 3 - membership\nok 4 - union order\nok 5 - intersection keeps left order\nok 6 - difference\nok 7 - symmetric difference\nok 8 - add and remove\nok 9 - key order\nok 10 - values that are no keys\nchecks: 10, failed: 0\n"
     }
   },
   "spec_refs": [
@@ -39,7 +39,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "collections/set: OrderedSet keeps the first occurrence; Union traverses left then unseen right values; Intersection/Difference retain left order."
+    "expected_basis": "collections/set: OrderedSet keeps the first occurrence; Union traverses left then unseen right values; Intersection/Difference retain left order; + adds at the end, - removes, both giving another set; KeyedSet goes in key order; LinearSet holds values that are no map keys."
   },
   "status": "mandatory"
 }

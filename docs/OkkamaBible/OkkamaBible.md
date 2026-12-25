@@ -5432,10 +5432,11 @@ A generic object can key a map by its own type parameter:
 parameter*, and the compiler holds every specialization to the key rule
 above: `Index<string>` and `Index<Card>` compile, `Index<@int>` does not, and
 neither does a `Wrap<U>` that passes its `U` on to an `Index<U>` and is given
-an array (issue #242). The standard library's `KeyedSet<T>` and
-`KeyedFrequencies<T>` are built this way — logarithmic membership and counts,
-traversal in key order — beside `OrderedSet` and `Frequencies`, which accept
-any `T` with equality, arrays included, and pay for it with a linear search.
+an array (issue #242). The sets of the standard library and its
+`Frequencies<T>` are built this way, with logarithmic membership and counts:
+`OrderedSet` walks its values in the order they first appear, `KeyedSet` in key
+order. Beside them `LinearSet` and `LinearFrequencies` accept any `T` with
+equality, arrays included, and pay for it with a linear search.
 
 ## 8.4 Ranges
 
@@ -5922,14 +5923,14 @@ module bible/library_collections v1.0.0;
 // Heap that hands out the most urgent delivery first.
 import "io/stdout" take Stdout;
 import "collections/deque" take Deque;
-import "collections/set" take Set, OrderedSet;
+import "collections/set" take OrderedSet;
 import "collections/heap" take Heap;
 import "compare" take Comparing, Order;
 
 object Search {
     has roads is %string:@string;
     has queue is Deque<string>;
-    has reached is Set<string>;
+    has reached is OrderedSet<string>;
     has order is @string;
 
     Search(:roads, :queue, :reached, :order);
@@ -5939,9 +5940,9 @@ object Search {
     // The front town leaves the queue; its neighbours not reached yet join the back.
     stepped() is ^Search {
         let town = queue.first();
-        let fresh = (roads[town] else []).filter() -> n { !reached.membership(n); };
+        let fresh = (roads[town] else []).filter() -> n { !(n in reached); };
         ^queue = fresh.reduce(queue.tail()) -> q, n { q.suffix(n); };
-        ^reached = fresh.reduce(reached) -> s, n { s.addition(n); };
+        ^reached = fresh.reduce(reached) -> s, n { s + n; };
         ^order = order + fresh;
     }
 
@@ -5969,21 +5970,21 @@ main() is int {
         "Almaty": ["Karaganda", "Shymkent"],
         "Shymkent": ["Almaty"]
     ];
-    let start is Set<string> = OrderedSet(values: ["Kostanay"]);
-    let search = Search(roads: roads, queue: Deque(values: ["Kostanay"]), reached: start, order: ["Kostanay"]);
+    let start = OrderedSet(["Kostanay"]);
+    let search = Search(roads: roads, queue: Deque(["Kostanay"]), reached: start, order: ["Kostanay"]);
     loop {
         last if search.done();
         search = search.stepped();
     }
     out.writeln("reached: " + search.shown());
 
-    let pending = Heap(values: [
+    let pending = Heap([
         Delivery(town: "Almaty", hours: 48),
         Delivery(town: "Astana", hours: 12),
         Delivery(town: "Aktobe", hours: 30)
     ]);
-    let later = pending.addition(Delivery(town: "Rudny", hours: 3));
-    out.writeln("most urgent now: " + pending.top().town() + ", after the new order: " + later.top().town());
+    let later = pending + Delivery(town: "Rudny", hours: 3);
+    out.writeln("most urgent now: " + pending.first().town() + ", after the new order: " + later.first().town());
     out.writeln("still waiting before: " + pending.size().string() + ", after: " + later.size().string());
     0;
 }
@@ -29700,19 +29701,19 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `collections/combinatorics` | Lazy combinatorial iterators over finite indexed sources. |
+| `collections/combinatorics` | Lazy combinatorial iterators over finite collections. |
 | `collections/combining` | Combines Iterating values without materializing them. |
-| `collections/deque` | An immutable persistent double-ended queue. |
+| `collections/deque` | An immutable queue with two ends. |
 | `collections/enumeration` | Adds a stable integer index to every item of an Iterating object. |
-| `collections/frequencies` | Immutable frequency counts in first-occurrence order. |
-| `collections/heap` | An immutable persistent min-heap. |
+| `collections/frequencies` | How often each value occurs. |
+| `collections/heap` | An immutable min-heap: the least item is always at hand. |
 | `collections/iteration` | How `for` walks a collection: an Iterating gives a Cursor, and a Batching gives batches. |
 | `collections/list` | An immutable persistent linked list. |
 | `collections/ordering` | Stable ordered sequences and binary-search projections. |
 | `collections/repetition` | Repeats values lazily or as a finite sequence. |
 | `collections/sequence` | A role for collections with a size and items by index. |
-| `collections/set` | Immutable sets with deterministic traversal order. |
-| `collections/views` | Lazy views transform cursor traversal without changing their origins. |
+| `collections/set` | Immutable sets with a fixed order of walking. |
+| `collections/views` | Lazy views of a collection: nothing is computed or copied until a walk asks, the collection stays as it is, and views go over views: |
 
 ### `compression`
 

@@ -25,6 +25,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `sparrow-core/src/natives.rs` on the bytes where they are.
 - `cli` (#1695): `std/cli.ok`: `CliReader` is a fold over the arguments, `CliPath` writes every report, `CliUsage` the
   text. `std/cli/arguments.ok` for raw arguments. Benchmarks `cli-*`, `bench/startup/cli.ok`.
+- `collections` (#1702, #1704): `std/collections/*.ok`. Views share `Place`, `Search`, `Ahead`, `Gathered`; combinatorics
+  one `SelectionCursor` and a rule for each kind. `SortedBy` natively: `sparrow-core/src/intrinsics.rs` `ranked_order`,
+  `sort_ranked`. Tests: `t/op/sort-keys.ok`.
 - #1698: a map accumulator read by its `reduce` block stays a builder: `analysis/thir.rs` `Mentions`, `lowering/body/`
   `collections.rs` `linear_accumulator`, `matching.rs` `grow_builder`, `ir/verify.rs` `check_builders` (reads apart). Tests:
   `t/op/map-accumulator.ok`, `reduce_accumulators_grow_in_place_when_nothing_else_sees_them`.
@@ -2267,10 +2270,8 @@ Std inventory: all 506 production modules statically analyzed in one import grap
 and eprintln instrumentation were removed. With #1352 role refusal these instantiations
 would exclude role arguments, even when their comparing action is unused:
 
-- collections/frequencies: Frequencies; hidden FrequencyTally, FrequencyBuilding,
-  FrequencyRevision.
-- collections/set: OrderedSet, Union, Intersection, Difference, SymmetricDifference,
-  SetWith, SetWithout, DifferentFrom, DistinctList.
+- collections/frequencies: LinearFrequencies (since #1702).
+- collections/set: LinearSet (since #1702).
 - testing/check: SequenceEquals.
 - statistics: Modes; hidden ModeValues.
 

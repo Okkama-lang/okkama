@@ -34,7 +34,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ok 1 - heap top\nok 2 - heap remainder top\nok 3 - heap persistence\nok 4 - deque front\nok 5 - deque back after addition\nok 6 - deque item\nok 7 - empty deque access\nchecks: 7, failed: 0\n"
+      "text": "ok 1 - heap first\nok 2 - heap tail first\nok 3 - heap in ascending order\nok 4 - empty heap\nok 5 - heap persistence\nok 6 - deque front\nok 7 - deque back after addition\nok 8 - deque item\nok 9 - empty deque access\nchecks: 9, failed: 0\n"
     }
   },
   "spec_refs": [
@@ -46,7 +46,7 @@
   },
   "provenance": {
     "origin": "authored for OCS 0.1.0 from the cited contract text",
-    "expected_basis": "collections/heap: top() is the least value and earlier heaps remain valid; collections/deque: end operations return new deques; empty endpoint access throws EmptyDequeAccess. Builtin arrays are Iterating evidence (LLM context 21)."
+    "expected_basis": "collections/heap: first() is the least value, a walk goes in ascending order and earlier heaps remain valid; collections/deque: end operations return new deques; empty endpoint access throws EmptySequence. Builtin arrays are Iterating evidence (LLM context 21)."
   },
   "status": "mandatory"
 }

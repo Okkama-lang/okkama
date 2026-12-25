@@ -1,10 +1,8 @@
 module app v1.0.0;
 
 import "conformance/check" take Checks;
-import "collections/list" take List, EmptyList, EmptyListAccess;
-import "collections/set" take OrderedSet, Union, Intersection, Difference;
-import "collections/heap" take Heap;
-import "collections/deque" take Deque, EmptyDequeAccess;
+import "collections/list" take List, EmptyList;
+import "collections/set" take OrderedSet, KeyedSet, LinearSet, Union, Intersection, Difference, SymmetricDifference;
 
 object Sets {
     Sets();
@@ -26,5 +24,9 @@ main() is int {
     c = c.same_texts("union order", Union(left: Sets().names(), right: Sets().others()).map() -> v { v; }, ["first", "second", "third", "fourth"]);
     c = c.same_texts("intersection keeps left order", Intersection(left: Sets().names(), right: Sets().others()).map() -> v { v; }, ["second", "third"]);
     c = c.same_texts("difference", Difference(left: Sets().names(), right: Sets().others()).map() -> v { v; }, ["first"]);
+    c = c.same_texts("symmetric difference", SymmetricDifference(left: Sets().names(), right: Sets().others()).map() -> v { v; }, ["first", "fourth"]);
+    c = c.same_texts("add and remove", (Sets().names() + "fourth" - "second" + "first").map() -> v { v; }, ["first", "third", "fourth"]);
+    c = c.same_texts("key order", (KeyedSet(["b", "c", "a", "b"]) - "c").map() -> v { v; }, ["a", "b"]);
+    c = c.same_int("values that are no keys", (LinearSet([[1], [2], [1]]) + [3] - [2]).size(), 2);
     c.done();
 }

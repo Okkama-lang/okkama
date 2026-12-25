@@ -4,6 +4,13 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Sets and counts: map keys by default, `Linear…` for the rest (#1702, 2026-12-25)
+
+- `OrderedSet` and `Frequencies` need a T that can be a map key; `LinearSet` and `LinearFrequencies` take any T with
+  equality. A quietly linear set was the slowest thing in `collections`.
+- A view takes each position of its source once and never reads past the last item it gives (#1700, #1704).
+- The runtime knows `collections.ordering::Ranked` by name and compares its natural keys itself.
+
 ## A slice of a buffer is a view from a quarter of its room (#1703, 2026-12-25)
 
 - A new buffer has two to four times the room of what it holds. With the rule of the half the first `drop(1)` after a copy

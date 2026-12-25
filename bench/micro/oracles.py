@@ -420,7 +420,7 @@ def contribution(name, i):
         left=[i%4,1,2,3]
         right=['a','bb',str(i%10)]
         total=sum(a+len(b) for a,b in zip(left,right))
-        total+=sum([i%3]+[4,5]+left)
+        total+=sum(left+[i%3])+sum([i%3]+[4,5]+left)
         return total%7
     if name=='enumerated':
         return sum((i%5+k)*len(item) for k,item in enumerate(['x','yy',str(i%100)]))%7
@@ -1249,7 +1249,7 @@ def _w244_collections_set_edits(i):
     left = set(xs); right = set(ys)
     b = lambda c: 1 if c else 0
 
-    return sum(left | {7}) + len(left | {7}) + sum(left - {1}) + len(left - {1}) + sum(left) + len(left)
+    return sum(left | {7}) + len(left | {7}) + sum(left - {1}) + len(left - {1}) + sum(left) + len((left | {2}) - {1})
 
 
 def _w244_collections_sorted(i):
@@ -1286,7 +1286,7 @@ def _w244_collections_frequencies(i):
     xs = [v, 1, v, 4, 2, 4]
     c = Counter(xs)
     w = sum(k * a for k, a in c.items())
-    return w + w + len(c) + sum(c.values()) + 2
+    return w + w + len(c) + max(c.values()) + sum(c.values()) + 2
 
 
 def _w244_digest_blake2b(i):
