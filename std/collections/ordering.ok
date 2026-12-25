@@ -25,6 +25,13 @@ import "size" take Sizing;
 // The anonymous action's declared result (`is int`) supplies K (#214); a
 // named bound action with an exact (T) is K type does the same.
 //
+// Descending and Keys from compare make a descending key and a key of two:
+//
+//     // The most urgent first, those of one priority by name.
+//     SortedBy(jobs, (job is Job) is Keys<Descending<int>, string> {
+//         Keys(Descending(job.priority()), job.name());
+//     });
+//
 // Ranked is also useful directly when a domain ordering must differ from a
 // value's intrinsic ordering. Its order() delegates only to key.order().
 //

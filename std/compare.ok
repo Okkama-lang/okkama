@@ -1,27 +1,28 @@
 module compare v1.0.0;
 
-// A three-way intrinsic ordering contract.
+// The order of values: which of two comes first.
 //
-// Naturally ordered builtin values implement Comparing<Self>:
+// int, float, rat, byte, string and char have an order of their own, each
+// with its own type only; bool has none:
 //
 //     1.order(2) == Order.less
 //     "z".order("aa") == Order.greater
-//     let numbers is Comparing<int> = 42;
 //
-// The builtin implementations are exact: int compares with int, byte with
-// byte, and so on. There is no numeric widening at a Comparing boundary.
-// The naturally ordered builtin types are int, float, rat, byte, string and
-// char. bool deliberately has no natural order.
-//
-// Domain objects define order on the value itself:
+// An object gets one with the role Comparing. Then `<`, `<=`, `>` and `>=`
+// compare it, and sorting and searching take it:
 //
 //     object Priority does Comparing<Priority> {
 //         order(other is Priority) is Order { ... }
 //     }
 //
-// When a domain needs another ordering, wrap the value in an explicit value
-// decorator whose order() expresses that policy. Do not introduce a
-// stateless binary comparator service.
+// To sort by something else than the value's own order, give SortedBy
+// (collections/ordering) a key. Descending turns the order of a key around,
+// and Keys puts a second key behind the first:
+//
+//     // By club, the slowest of a club first.
+//     SortedBy(runners, (r is Runner) is Keys<string, Descending<int>> {
+//         Keys(r.club(), Descending(r.minutes()));
+//     });
 
 // How two values compare: less, equal or greater.
 enum Order = (less, equal, greater);
@@ -31,4 +32,78 @@ enum Order = (less, equal, greater);
 role Comparing<T> {
     // Whether this value comes before, with or after other.
     order(other is T) is Order;
+}
+
+// A key in the reverse order: the greatest comes first, and equal ones stay
+// equal, so a stable sort keeps their places.
+object Descending<K: Comparing<K>> does Comparing<Descending<K>> {
+    has key is K;
+
+    // Turns the order of key around.
+    Descending(key is K) {
+        self.key = key;
+    }
+
+    // The key.
+    key() is K {
+        key;
+    }
+
+    // Less when the other key is the lesser one.
+    order(other is Descending<K>) is Order {
+        other.key().order(key);
+    }
+}
+
+// Two keys, of which the second decides when the first ones are equal. For
+// three, the second is a Keys itself: `Keys(year, Keys(month, day))`.
+object Keys<A: Comparing<A>, B: Comparing<B>> does Comparing<Keys<A, B>> {
+    has first is A;
+    has second is B;
+
+    // Compares by first, then by second.
+    Keys(first is A, second is B) {
+        self.first = first;
+        self.second = second;
+    }
+
+    // The key compared first.
+    first() is A {
+        first;
+    }
+
+    // The key that decides between equal first ones.
+    second() is B {
+        second;
+    }
+
+    // The order of the first keys, or of the second when those are equal.
+    order(other is Keys<A, B>) is Order {
+        let order = first.order(other.first());
+        if order == Order.equal {
+            second.order(other.second());
+        }
+        else {
+            order;
+        }
+    }
+}
+
+test "a descending key turns the order around and keeps equal ones equal" {
+    test.is(Descending(1).order(Descending(2)), Order.greater);
+    test.is(Descending("b").order(Descending("a")), Order.less);
+    test.is(Descending(1.5).order(Descending(1.5)), Order.equal);
+    test.is(Descending(Descending(1)).order(Descending(Descending(2))), Order.less);
+    test.ok(Descending(3) < Descending(2));
+    test.is(Descending('x').key(), 'x');
+}
+
+test "the second key decides between equal first ones" {
+    test.is(Keys(1, "b").order(Keys(2, "a")), Order.less);
+    test.is(Keys(2, "a").order(Keys(1, "b")), Order.greater);
+    test.is(Keys(1, "b").order(Keys(1, "a")), Order.greater);
+    test.is(Keys(1, "a").order(Keys(1, "a")), Order.equal);
+    test.ok(Keys(1, Keys("a", Descending(2))) < Keys(1, Keys("a", Descending(1))));
+    test.is(Keys(1, "a").first(), 1);
+    test.is(Keys(1, "a").second(), "a");
 }

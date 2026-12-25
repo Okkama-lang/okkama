@@ -1260,6 +1260,13 @@ def _w244_collections_sorted(i):
     return sum(xs) + up[1] + up[-1] + len(xs) + sum(xs) + down[0] + down[1] + down[-1]
 
 
+def _compare_keys(i):
+    """compare-keys"""
+    xs = sorted(((x * 7 + i) % 20 for x in range(20)), key=lambda x: (x % 3, -x))
+    low = (i % 2, -i); high = (1, -(i + 1))
+    return xs[0] * 100 + xs[-1] + i % 2 + i % 3 + (1 if low < high else 0)
+
+
 def _w244_collections_ordering_search(i):
     """collections-ordering-search"""
     import bisect
@@ -2685,6 +2692,7 @@ WORK244 = {
     'collections-set-difference': _w244_collections_set_difference,
     'collections-set-edits': _w244_collections_set_edits,
     'collections-sorted': _w244_collections_sorted,
+    'compare-keys': _compare_keys,
     'collections-ordering-search': _w244_collections_ordering_search,
     'collections-heap-deque': _w244_collections_heap_deque,
     'collections-frequencies': _w244_collections_frequencies,

@@ -5534,7 +5534,8 @@ URL-safe), Base32, Base85, hex, quoted-printable, ASCII и Latin-1 устрое�
 `collections` персистентны: изменение возвращает новое значение. `Deque`
 читает и меняет свои концы (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 `tail()`, `body()`), множество отвечает `membership(x)`. `Sorted(xs)` и
-`SortedBy(origin:, key:)` сортируют стабильно; `LowerBound`, `UpperBound` и
+`SortedBy(xs, key)` сортируют стабильно, а `Descending(key)` и `Keys(first, second)`
+из `compare` дают ключ по убыванию и ключ из двух; `LowerBound`, `UpperBound` и
 `PositionOf` отвечают `index()`. Представления (`Mapped`, `Filtered`, `Taken`,
 `Chunked`, `Windowed`, `Pairwise`, `GroupedRuns`, `GroupedRunsBy`, `Reversed`, `Sliced`, …) ленивы и обходятся `for`, а
 `Reduced(…).total()` сворачивает. `SplitWhile(origin:, condition:)` даёт обе

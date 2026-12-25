@@ -488,11 +488,14 @@ first, and finally by a ranking that does not know every club.
 - **Stability composes.** Bo and Cy both ran 39 minutes, and the sort by
   time keeps them in their input order. Sorting that result by club keeps
   the time order inside each club: Cy before Ada in North. To sort by
-  several keys, sort by the least significant one first.
+  several keys this way, sort by the least significant one first; in one
+  sort, `Keys(first, second)` from `compare` is a key whose second part
+  decides when the first ones are equal.
 - **Reversal is not a stable descending sort.** `reversed()` turns the
   whole array around, ties included: slowest first puts Cy before Bo. When
-  the order of equal elements matters, the descending key is written as an
-  object of its own, whose `order` compares the other way.
+  the order of equal elements matters, `Descending(key)` from `compare` is
+  the key turned around: `SortedBy(runners, (r is Runner) is Descending<int>
+  { Descending(r.minutes()); })` puts the slowest first and Bo before Cy.
 - **A comparison may fail, and the sort stops.** `ByRank` throws for a
   club it has no rank for, and the first such comparison ends the sort with
   that error. There is no half-sorted array to clean up: `ordering()`

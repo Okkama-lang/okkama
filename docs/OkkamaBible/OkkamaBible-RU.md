@@ -5806,12 +5806,16 @@ unchanged:       Ada North 42, Bo South 39, Cy North 39, Di East 45
 - **Устойчивость складывается.** Bo и Cy пробежали за 39 минут, и сортировка
   по времени оставляет их в исходном порядке. Сортировка этого результата по
   клубу сохраняет порядок по времени внутри каждого клуба: в North Cy идёт
-  раньше Ada. Чтобы отсортировать по нескольким ключам, сортируйте сначала
-  по наименее значимому.
+  раньше Ada. Чтобы отсортировать так по нескольким ключам, сортируйте
+  сначала по наименее значимому; за одну сортировку это делает ключ
+  `Keys(first, second)` из `compare`: его вторая часть решает, когда первые
+  равны.
 - **Разворот — не устойчивая сортировка по убыванию.** `reversed()`
   переворачивает весь массив, вместе с равными: «от медленных к быстрым»
-  ставит Cy раньше Bo. Когда порядок равных элементов важен, убывающий ключ
-  пишут отдельным объектом, чей `order` сравнивает в обратную сторону.
+  ставит Cy раньше Bo. Когда порядок равных элементов важен, есть
+  `Descending(key)` из `compare`, перевёрнутый ключ: `SortedBy(runners,
+  (r is Runner) is Descending<int> { Descending(r.minutes()); })` ставит
+  самых медленных первыми, а Bo раньше Cy.
 - **Сравнение может отказать, и сортировка останавливается.** `ByRank`
   бросает ошибку для клуба, у которого нет рейтинга, и первое такое
   сравнение заканчивает сортировку этой ошибкой. Наполовину отсортированного
@@ -30615,7 +30619,7 @@ is a role`, раздел 4.7).
 | `cell` | A mutable value for synchronous code. |
 | `checksum` | Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32. |
 | `cli` | Command-line tools: a command is declared as data, reads the arguments and writes its own help. |
-| `compare` | A three-way intrinsic ordering contract. |
+| `compare` | The order of values: which of two comes first. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |

@@ -15,7 +15,9 @@ drains what it waits for.
 - `OrderedSet` and `Frequencies` need a T that can be a map key; `LinearSet` and `LinearFrequencies` take any T with
   equality. A quietly linear set was the slowest thing in `collections`.
 - A view takes each position of its source once and never reads past the last item it gives (#1700, #1704).
-- The runtime knows `collections.ordering::Ranked` by name and compares its natural keys itself.
+- The runtime knows `collections.ordering::Ranked` by name and compares its natural keys itself; since #1707 also
+  `compare::Descending` and `compare::Keys`, nested in any way up to eight natural keys (`key_parts` in `intrinsics.rs`).
+  Their field names are part of that: rename them there too. One key with an `order` of its own, and the actions run.
 
 ## A slice of a buffer is a view from a quarter of its room (#1703, 2026-12-25)
 

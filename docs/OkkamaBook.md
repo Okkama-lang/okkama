@@ -5331,7 +5331,8 @@ reads `.int(signedness)` or `.float(width)`, and `IntegerBytes` and
 `collections` are persistent: a change returns a new value. A `Deque` reads
 and changes its own ends (`first()`, `last()`, `prefix(x)`, `suffix(x)`,
 `tail()`, `body()`), and a set answers `membership(x)`. `Sorted(xs)` and
-`SortedBy(origin:, key:)` order stably; `LowerBound`, `UpperBound` and
+`SortedBy(xs, key)` order stably, and `Descending(key)` and `Keys(first, second)`
+from `compare` make a descending key and a key of two; `LowerBound`, `UpperBound` and
 `PositionOf` answer `index()`. Views (`Mapped`, `Filtered`, `Taken`,
 `Chunked`, `Windowed`, `Pairwise`, `GroupedRuns`, `GroupedRunsBy`, `Reversed`, `Sliced`, …) are lazy and walked with
 `for`, and `Reduced(…).total()` folds. `SplitWhile(origin:, condition:)` gives

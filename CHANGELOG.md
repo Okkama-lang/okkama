@@ -24,6 +24,18 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`compare` has a descending key and a key of two: `Descending(key)` and `Keys(first, second)` (#1707).** By club, the
+  slowest of a club first:
+
+  ```okkama
+  SortedBy(runners, (r is Runner) is Keys<string, Descending<int>> {
+      Keys(r.club(), Descending(r.minutes()));
+  });
+  ```
+
+  Before, each such order was an object of its own with an `order` action. They nest, keep the places of equal items and
+  work in `SortedBy`, `ExtremesBy`, `Heap` and with `<`. Keys made of numbers and texts are compared by the runtime:
+  10 000 items by two integers take 0.5 ms, with the object written by hand 3.1 ms.
 - **`archive` is one module with one way to use it (#1675).** Making and reading an archive takes what it says and
   nothing more, and TAR and ZIP have the same actions:
 

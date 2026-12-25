@@ -20,9 +20,11 @@ import "size" take Sizing;
 // O(log n). first() and tail() of an empty heap throw EmptySequence.
 //
 // Items are compared by their own Comparing<T>. For another order put the item
-// in a Ranked with its key:
+// in a Ranked with its key, and for the greatest first turn it around with
+// Descending from compare:
 //
 //     Heap(tasks.map() -> task { Ranked(item: task, key: task.deadline()); });
+//     Heap(sizes.map() -> size { Descending(size); }).first().key();
 
 // Items of which the least comes first.
 object Heap<T: Comparing<T>> does Iterating<T>, Sizing, Adding<T, Heap<T>> {

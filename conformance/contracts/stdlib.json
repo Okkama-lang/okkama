@@ -102,7 +102,7 @@
     },
     {
       "id": "STD.COMPARE",
-      "title": "std compare public contract (Comparing, Order)",
+      "title": "std compare public contract (Comparing, Descending, Keys, Order)",
       "family": "Standard library: compare",
       "spec_refs": [
         "std/compare.ok"

@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-388 of 434 non-runtime module files have an explicitly declared measured action.
+389 of 434 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -39,7 +39,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `collections/sequence` | http-static-indexes, imap-metadata-uids, http-cookie-jar-store |
 | `collections/set` | keyed-set, ordered-set-union, collections-set-union, collections-set-difference, collections-set-edits |
 | `collections/views` | views-filtered-chunked, collections-views-bounds, collections-views-transform, collections-views-reversed |
-| `compare` | — |
+| `compare` | compare-keys |
 | `compression/brotli` | brotli-round-trip |
 | `compression/deflate` | deflate-round-trip |
 | `compression/gzip` | gzip-round-trip, http-body-coding-contained |

@@ -28,7 +28,7 @@
    ],
    [
     "compare",
-    "A three-way intrinsic ordering contract."
+    "The order of values: which of two comes first."
    ],
    [
     "csv",

@@ -59,7 +59,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `checksum` | 3 | 333 | #1691 | done 2026-12-25 |
 | `cli` | 2 | 2229 | #1695 | done 2026-12-25 |
 | `collections` | 13 | 5032 | #1702 | done 2026-12-25 |
-| `compare` | 1 | 34 |  |  |
+| `compare` | 1 | 34 | #1707 | done 2026-12-25 |
 | `compression` | 8 | 2283 |  |  |
 | `config` | 6 | 2907 |  |  |
 | `crypto` | 21 | 4827 |  |  |

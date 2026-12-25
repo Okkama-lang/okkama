@@ -1166,24 +1166,98 @@ fn natural_order(program: &okkama_sparrow::Program, ty: okkama_sparrow::TypeRef)
     }
 }
 
-/// The order of the keys of `collections.ordering::Ranked<T, K>`, whose `order` compares them alone, when K has a
-/// natural one (#1702): `SortedBy` by a number or a text then runs no action for a comparison.
-fn ranked_order(program: &okkama_sparrow::Program, element: okkama_sparrow::TypeRef) -> Option<NaturalOrder> {
-    let Type::Object(object) = program.ty(element)? else { return None };
-    let declared = &program.objects[object.0 as usize];
-    let [_, (name, key)] = &declared.fields[..] else { return None };
-    (declared.name.starts_with("collections.ordering::Ranked<") && name == "ranking")
-        .then(|| natural_order(program, *key))?
+/// One natural key of an element: the fields that lead to it, its order, and whether the order is turned around.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KeyPart {
+    path: Vec<usize>,
+    order: NaturalOrder,
+    descending: bool,
 }
 
-/// Ranked items by their keys, stably; a long sort stops as [`sort_natural`] does.
-fn sort_ranked(runtime: &Runtime, items: &mut [Word], order: NaturalOrder) -> Result<(), crate::budget::Exhausted> {
-    let mut keyed: Vec<(Word, Word)> = items.iter().map(|&item| (runtime.heap.field(item, 1), item)).collect();
-    if order == NaturalOrder::Int && !runtime.polled() && keyed.iter().all(|&(key, _)| key & 1 == 1) {
-        keyed.sort_by_key(|&(key, _)| key as i64);
+/// How many natural keys one element may be sorted by without its `order` action.
+const KEY_PARTS: usize = 8;
+
+/// The natural keys that decide the order of `element`, first to last, when the objects of std it is made of compare
+/// nothing else (#1702, #1707): the key of a `Ranked`, the reverse of a `Descending`, the two of a `Keys`. Sorting by
+/// them then runs no action for a comparison. None when a key has an order of its own.
+fn key_parts(program: &okkama_sparrow::Program, element: okkama_sparrow::TypeRef) -> Option<Vec<KeyPart>> {
+    fn collect(
+        program: &okkama_sparrow::Program,
+        ty: okkama_sparrow::TypeRef,
+        path: &mut Vec<usize>,
+        descending: bool,
+        parts: &mut Vec<KeyPart>,
+    ) -> Option<()> {
+        if let Some(order) = natural_order(program, ty) {
+            parts.push(KeyPart { path: path.clone(), order, descending });
+            return (parts.len() <= KEY_PARTS).then_some(());
+        }
+        let Type::Object(object) = program.ty(ty)? else { return None };
+        let declared = &program.objects[object.0 as usize];
+        let mut inner = |index: usize, descending: bool| {
+            path.push(index);
+            let found = collect(program, declared.fields[index].1, path, descending, parts);
+            path.pop();
+            found
+        };
+        let fields: Vec<&str> = declared.fields.iter().map(|(name, _)| name.as_str()).collect();
+        match (declared.name.split('<').next()?, &fields[..]) {
+            ("collections.ordering::Ranked", ["origin", "ranking"]) => inner(1, descending),
+            ("compare::Descending", ["key"]) => inner(0, !descending),
+            ("compare::Keys", ["first", "second"]) => {
+                inner(0, descending)?;
+                inner(1, descending)
+            }
+            _ => None,
+        }
+    }
+    let mut parts = Vec::new();
+    collect(program, element, &mut Vec::new(), false, &mut parts)?;
+    Some(parts)
+}
+
+/// Items by their natural keys, stably; a long sort stops as [`sort_natural`] does.
+fn sort_keyed(runtime: &Runtime, items: &mut [Word], parts: &[KeyPart]) -> Result<(), crate::budget::Exhausted> {
+    let key = |item: Word, part: &KeyPart| part.path.iter().fold(item, |at, &index| runtime.heap.field(at, index));
+    let width = parts.len();
+    let mut keys: Vec<Word> = Vec::with_capacity(items.len() * width);
+    for &item in items.iter() {
+        keys.extend(parts.iter().map(|part| key(item, part)));
+    }
+    // Small ints order as their tagged words, and the complement of a word turns the order around.
+    let smalls = !runtime.polled()
+        && parts.iter().all(|part| part.order == NaturalOrder::Int)
+        && keys.iter().all(|&word| word & 1 == 1);
+    if smalls {
+        for row in keys.chunks_exact_mut(width) {
+            for (word, part) in row.iter_mut().zip(parts) {
+                if part.descending {
+                    *word = !*word;
+                }
+            }
+        }
+    }
+    let sorted: Vec<Word> = if smalls && width == 1 {
+        let mut keyed: Vec<(i64, Word)> = keys.iter().map(|&word| word as i64).zip(items.iter().copied()).collect();
+        keyed.sort_by_key(|&(word, _)| word);
+        keyed.into_iter().map(|(_, item)| item).collect()
+    } else if smalls && width == 2 {
+        let mut keyed: Vec<(i64, i64, Word)> =
+            keys.as_chunks().0.iter().zip(items.iter()).map(|(&[a, b], &item)| (a as i64, b as i64, item)).collect();
+        keyed.sort_by_key(|&(first, second, _)| (first, second));
+        keyed.into_iter().map(|(_, _, item)| item).collect()
     } else {
+        // The first key beside the row: most comparisons end with it.
+        let mut rows: Vec<(Word, usize)> = keys.chunks_exact(width).map(|row| row[0]).zip(0..).collect();
         let mut compared = 0u32;
-        sort_or_stop(&mut keyed, |&(a, _), &(b, _)| {
+        let ordered = |part: &KeyPart, left: Word, right: Word| {
+            if smalls {
+                return (left as i64).cmp(&(right as i64));
+            }
+            let order = natural_compare(runtime, part.order, left, right);
+            if part.descending { order.reverse() } else { order }
+        };
+        sort_or_stop(&mut rows, |&(left, a), &(right, b)| {
             compared = compared.wrapping_add(1);
             if compared.is_multiple_of(SORT_POLL)
                 && runtime.polled()
@@ -1191,12 +1265,14 @@ fn sort_ranked(runtime: &Runtime, items: &mut [Word], order: NaturalOrder) -> Re
             {
                 return Err(what);
             }
-            Ok(natural_compare(runtime, order, a, b))
+            let first = ordered(&parts[0], left, right);
+            Ok(parts[1..].iter().zip(1..).fold(first, |order, (part, at)| {
+                order.then_with(|| ordered(part, keys[a * width + at], keys[b * width + at]))
+            }))
         })?;
-    }
-    for (slot, (_, item)) in items.iter_mut().zip(keyed) {
-        *slot = item;
-    }
+        rows.into_iter().map(|(_, row)| items[row]).collect()
+    };
+    items.copy_from_slice(&sorted);
     Ok(())
 }
 
@@ -1235,8 +1311,8 @@ pub(crate) fn merge_order(mut items: Vec<Word>, mut greater: impl FnMut(Word, Wo
 }
 
 /// Stable ordering of an array: natural order for scalars and text, otherwise
-/// a bottom-up merge sort over `compare::Comparing<T>.order`; items ranked by
-/// a scalar or a text go by those keys.
+/// a bottom-up merge sort over `compare::Comparing<T>.order`; items ordered by
+/// keys that are scalars or texts go by those keys.
 fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word) -> Word {
     let program = &runtime.loaded.program;
     let f = &program.functions[function];
@@ -1246,7 +1322,7 @@ fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word)
     let kind = Kind::of(program, element);
     let mut items = runtime.heap.elements(source).to_vec();
     let natural = natural_order(program, element);
-    let ranked = ranked_order(program, element);
+    let keyed = if natural.is_none() { key_parts(program, element) } else { None };
     let repr = kind.repr();
     if let Some(natural) = natural {
         let smalls = match sort_natural(runtime, &mut items, natural) {
@@ -1264,8 +1340,8 @@ fn ordering(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, source: Word)
         }
         return array;
     }
-    if let Some(keys) = ranked {
-        return match sort_ranked(runtime, &mut items, keys) {
+    if let Some(parts) = keyed {
+        return match sort_keyed(runtime, &mut items, &parts) {
             Ok(()) => runtime.heap.allocate_array(repr, &items),
             Err(what) => runtime.exhaust(unsafe { &mut *ctx }, what),
         };

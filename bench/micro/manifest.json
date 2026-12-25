@@ -12963,5 +12963,24 @@
       "template:HtmlTemplate.write"
     ],
     "interpretation": "Cached HTML rendering with repeated nested includes and shared keys. Includes checksum, binding construction and loop overhead."
+  },
+  "compare-keys": {
+    "path": "std/compare-keys.ok",
+    "unit": "iteration",
+    "scale": 1,
+    "allocation_sensitive": false,
+    "targets": [
+      "compare"
+    ],
+    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
+    "actions": [
+      "compare:Descending.key",
+      "compare:Descending.new",
+      "compare:Descending.order",
+      "compare:Keys.first",
+      "compare:Keys.new",
+      "compare:Keys.order",
+      "compare:Keys.second"
+    ]
   }
 }

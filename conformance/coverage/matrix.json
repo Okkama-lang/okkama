@@ -14083,7 +14083,7 @@
     "std/compare.ok"
    ],
    "status": "mandatory",
-   "title": "std compare public contract (Comparing, Order)"
+   "title": "std compare public contract (Comparing, Descending, Keys, Order)"
   },
   {
    "aspects": {
@@ -36846,5 +36846,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "f83542532d3972f31d0e41f4574f05b62a426ad753fa3196f51d0eef25475089"
+ "suite_tree_sha256": "47374d15b49f2f1db09b7fd61608408540555ad2faab8e39e8b9e18794943ede"
 }

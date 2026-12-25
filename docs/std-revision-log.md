@@ -8,6 +8,32 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `compare`: #1707. Done 2026-12-25
+
+**What was wrong.** A descending order that keeps equal items in place, and an order by two keys, had to be written as an
+object each time. The module had no tests and its comment did not mention `<`.
+
+**API.** `Comparing<T>` and `Order` are as they were. New:
+
+| Was | Is |
+|---|---|
+| an object with `order` of its own | `Descending(key)`: the reverse order; `key()` |
+| an object with `order` of its own, or two sorts | `Keys(first, second)`: the second decides between equal first ones; nests |
+
+**Speed**, release build, 10 000 items by two keys, ms.
+
+| | By hand | `Keys` | Python |
+|---|---|---|---|
+| two integers, the second descending | 3.1 | 0.5 | 2.7 |
+| a text and a descending integer | 6.4 | 2.2 | 3.8 |
+
+**Decisions.** The runtime sorts by such keys itself when they are made of numbers and texts; with a key that has an
+`order` of its own the actions run. In an `order` action of an object in std two keys stay a plain `if`: `Keys` would make
+two objects for every comparison (4.3 ms against 3.1). `Pair` is not `Comparing`: it takes types without an order.
+
+**Left for the modules' own turn.** Many places in `http`, `mail`, `i18n`, `config` and `message` write
+`a.order(b) == Order.equal`, `!= Order.greater` and the like where `==` or `<=` says it.
+
 ## `collections`: #1702, with #1698, #1703, #1704. Done 2026-12-25
 
 **What was wrong.** A set compared a value with every other one, and `addition()` wrapped the set in one more object, so ten

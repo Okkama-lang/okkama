@@ -1174,7 +1174,8 @@ text literally; patterns are regexes (4.1). Long text is built with `strings/buf
 **Arrays `@T`:** `size()`, `xs[i]` (fails out of range; `xs[i] else v`),
 `first()`, `last()`, `slice`, `take(n)`, `drop(n)`, `reversed()`,
 `replaced(i, v)`, `removed_at(i)`, `contains(v)`, `index_of(v)`, `join(sep)`,
-`ordering()` (stable sort; import `compare`'s `Comparing`), `+`
+`ordering()` (stable sort; import `compare`'s `Comparing`; by a key
+`SortedBy(xs, key)`, with `Descending(k)` and `Keys(a, b)` of `compare`), `+`
 (concatenate), `-` (remove equal elements). A range inside a literal is
 spread: `[0, 2..=4]` has four elements. An empty literal needs a declared
 type, `let empty is @string = [];`, and a mixed one an `@any` boundary.
