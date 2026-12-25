@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Standard library
+
+- `Taken`, `Sliced` and `Zipped` (`collections/views`, `collections/combining`) stop at their last item. They used to ask
+  the source for one more, so `Taken(origin: Filtered(…), count: 3)` over an endless source gave three items and hung,
+  and a mapping ran once more than its results were used (#1700).
+
 ## [0.12.2] — 2026-12-23
 
 A fix release of the stable line. Nothing changes for a program that compiled with 0.12.1.

@@ -3,7 +3,7 @@ module collections/views v1.0.0;
 import "collections/iteration" take Cursor, CursorItems, Iterating, IterationEnded;
 import "collections/enumeration" take Enumerated;
 import "collections/sequence" take Sequencing, EmptySequence;
-import "collections/combining" take Chained, Pair;
+import "collections/combining" take Chained, Pair, Zipped;
 import "error" take InvalidArgument, OutOfRange;
 import "size" take Sizing;
 
@@ -300,9 +300,15 @@ object Taken<T> does Iterating<T> {
         amount = count;
     }
 
-    // Walks the items.
+    // Walks the items; origin is not read past the last of them.
     cursor() is Cursor<T> {
-        TakenCursor(origin: origin.cursor(), remaining: amount);
+        if amount == 0 {
+            let nothing is @T = [];
+            nothing.cursor();
+        }
+        else {
+            TakenCursor(origin: origin.cursor(), remaining: amount);
+        }
     }
 }
 
@@ -328,7 +334,13 @@ hidden object TakenCursor<T> does Cursor<T> {
 
     successor() is Cursor<T> {
         confirm self.available() else throw IterationEnded.ended;
-        TakenCursor(origin: origin.successor(), remaining: remaining - 1);
+        // The last item is the end: the source may have to search for the next.
+        if remaining == 1 {
+            TakenCursor(origin: origin, remaining: 0);
+        }
+        else {
+            TakenCursor(origin: origin.successor(), remaining: remaining - 1);
+        }
     }
 }
 
@@ -1008,14 +1020,20 @@ object Sliced<T> does Iterating<T> {
         self.step = step;
     }
 
-    // Walks the items.
+    // Walks the items; origin is not read past the last of them.
     cursor() is Cursor<T> {
-        SlicedCursor(
-            origin: Dropped(origin: origin, count: start).cursor(),
-            position: start,
-            stop: stop,
-            step: step,
-        );
+        if start >= stop {
+            let nothing is @T = [];
+            nothing.cursor();
+        }
+        else {
+            SlicedCursor(
+                origin: Dropped(origin: origin, count: start).cursor(),
+                position: start,
+                stop: stop,
+                step: step,
+            );
+        }
     }
 }
 
@@ -1047,21 +1065,20 @@ hidden object SlicedCursor<T> does Cursor<T> {
 
     successor() is Cursor<T> {
         confirm self.available() else throw IterationEnded.ended;
-        let distance = stop - position;
-        SlicedCursor(
-            origin: Dropped(
-                origin: CursorItems(cursor: origin),
-                count: step,
-            ).cursor(),
-            position: if step >= distance {
-                stop;
-            }
-            else {
-                position + step;
-            },
-            stop: stop,
-            step: step,
-        );
+        if step >= stop - position {
+            SlicedCursor(origin: origin, position: stop, stop: stop, step: step);
+        }
+        else {
+            SlicedCursor(
+                origin: Dropped(
+                    origin: CursorItems(cursor: origin),
+                    count: step,
+                ).cursor(),
+                position: position + step,
+                stop: stop,
+                step: step,
+            );
+        }
     }
 }
 
@@ -1254,5 +1271,49 @@ test "cursor steps expose each position and the one after it" {
             };
         }.join(","),
         "xy,y."
+    );
+}
+
+test "a view that has given its items does not read its source again" {
+    let guarded = Mapped(
+        origin: (0..10).map() -> n {
+            n;
+        },
+        mapping: (n is int) is int {
+            confirm n < 3 else throw OutOfRange.because("read past the end");
+            n;
+        },
+    );
+    let texts = (numbers is Iterating<int>) is string {
+        numbers.map() -> n {
+            n.string();
+        }.join(",");
+    };
+    test.is(texts(Taken(origin: guarded, count: 3)), "0,1,2");
+    test.is(texts(Sliced(origin: guarded, start: 0, stop: 3, step: 1)), "0,1,2");
+    test.is(texts(Sliced(origin: guarded, start: 1, stop: 3, step: 5)), "1");
+    let refusing = Mapped(
+        origin: [1],
+        mapping: (n is int) is int {
+            throw OutOfRange.because("read at all");
+        },
+    );
+    test.is(texts(Taken(origin: refusing, count: 0)), "");
+    test.is(texts(Sliced(origin: refusing, start: 0, stop: 0, step: 1)), "");
+}
+
+test "zipped leaves the right side alone when the left one ends" {
+    let right = Mapped(
+        origin: [1, 2, 3],
+        mapping: (n is int) is int {
+            confirm n < 3 else throw OutOfRange.because("read past the end");
+            n;
+        },
+    );
+    test.is(
+        Zipped(left: ["a", "b"], right: right).map() -> pair {
+            pair.first() + pair.second().string();
+        }.join(","),
+        "a1,b2"
     );
 }

@@ -85,7 +85,17 @@ hidden object ZippedCursor<A, B> does Cursor<Pair<A, B>> {
 
     successor() is Cursor<Pair<A, B>> {
         confirm self.available() else throw IterationEnded.ended;
-        ZippedCursor(left: left.successor(), right: right.successor());
+        let following = left.successor();
+        // The pairs end with left: right may have to search for its next item.
+        ZippedCursor(
+            left: following,
+            right: if following.available() {
+                right.successor();
+            }
+            else {
+                right;
+            },
+        );
     }
 }
 
