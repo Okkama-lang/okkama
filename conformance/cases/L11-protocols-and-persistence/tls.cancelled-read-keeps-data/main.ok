@@ -7,7 +7,7 @@ import "net/tcp" take TcpConnecting;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsConnection;
-import "crypto/x509/trust" take PemTrustStore, IpCertificateIdentity;
+import "crypto/x509" take CertificateIdentity, TrustedCertificates;
 import "cli/arguments" take ProcessArguments;
 import "strings/parse" take Number;
 import "encoding/utf" take Utf8Decoded;
@@ -28,8 +28,8 @@ async main() is int {
     let out = Stdout();
     let port = Number(ProcessArguments().strings()[0]).int();
     let tcp = await TcpConnecting(IpEndpoint(address: IpAddress("127.0.0.1"), port: port)).connection();
-    let policy = TlsClientPolicy(PemTrustStore(TEST_CERTIFICATE));
-    let connection = await TlsClientHandshake(origin: tcp, server: IpCertificateIdentity(IpAddress("127.0.0.1")), policy: policy).connection();
+    let policy = TlsClientPolicy(TrustedCertificates(TEST_CERTIFICATE));
+    let connection = await TlsClientHandshake(origin: tcp, server: CertificateIdentity(IpAddress("127.0.0.1")), policy: policy).connection();
     defer connection.close();
     let timed = try {
         await Within(origin: Reader(connection: connection).bytes(), limit: Duration(seconds: rat(1, 10)), clock: SystemClock()).outcome();

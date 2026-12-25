@@ -17,7 +17,7 @@ import "net/tcp" take TcpConnection, TcpOptions;
 import "net/tcp_racing" take TcpRacing;
 import "net/tls" take TlsClientPolicy, TlsClientHandshake, TlsConnection;
 import "url/value" take UrlHostKind;
-import "crypto/x509/trust" take CertificateIdentity, DnsCertificateIdentity, IpCertificateIdentity;
+import "crypto/x509" take CertificateError, CertificateIdentity, TrustedCertificates;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "async/atomic" take Atomic;
@@ -27,11 +27,9 @@ import "http/endpoint" take AllEndpoints;
 import "net/dns" take FixedResolution;
 import "url/value" take ParsedUrl;
 import "net/tls" take TlsVersion;
-import "crypto/x509/trust" take TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
 import "net/tcp" take TcpListening, TcpListener;
 import "net/tls" take TlsServerHandshake, TlsServerPolicy, TlsIdentity;
-import "crypto/x509/trust" take PemTrustStore, CertificateVerificationFailed, CertificateFailure;
 import "testing/time" take ManualClock;
 
 // How to open an HTTP/2 connection to a route.
@@ -112,11 +110,11 @@ object Http2Connecting {
         let route_url = route.url();
         if route_url::Parts::scheme == "https" {
             let host = route.url();
-            let identity is CertificateIdentity = if host.host_kind() == UrlHostKind.name {
-                DnsCertificateIdentity(host.host_name());
+            let identity = if host.host_kind() == UrlHostKind.name {
+                CertificateIdentity(host.host_name());
             }
             else {
-                IpCertificateIdentity(host.host_address());
+                CertificateIdentity(host.host_address());
             };
             let tls_group is FutureGroup<TlsConnection> = FutureGroup();
             let empty_tls is @Future<TlsConnection> = [];
@@ -269,7 +267,7 @@ async test "an HTTP2 opener checks the certificate's dates on the clock it is gi
         let session = await Http2Connecting(
             route: route,
             policy: TlsClientPolicy(
-                trust: PemTrustStore(HTTP2_TLS_TEST_CA),
+                trust: TrustedCertificates(HTTP2_TLS_TEST_CA),
                 versions: versions,
                 protocols: ["h2"]
             ),
@@ -278,10 +276,11 @@ async test "an HTTP2 opener checks the certificate's dates on the clock it is gi
         session.close();
         "accepted";
     }
-    catch failure is CertificateVerificationFailed {
+    catch failure is CertificateError {
         match failure {
-            case CertificateVerificationFailed.because(reason) {
-                if reason == CertificateFailure.expired: "expired" else: "refused";
+            case CertificateError.expired: "expired";
+            else {
+                "refused";
             }
         }
     };

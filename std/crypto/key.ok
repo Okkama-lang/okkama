@@ -114,7 +114,7 @@ object ParsedPrivateKey {
 }
 
 // A public key from a file or a certificate, of any algorithm; CryptoError.invalid when it is not one.
-object ParsedPublicKey {
+object ParsedPublicKey does PublicKey {
     has key is @byte;
 
     // From a `PUBLIC KEY` PEM text.
@@ -133,8 +133,13 @@ object ParsedPublicKey {
     }
 
     // The key as DER SubjectPublicKeyInfo.
-    spki() is @byte {
+    bytes() is @byte {
         key;
+    }
+
+    // The key as a `PUBLIC KEY` PEM text.
+    pem() is string {
+        PemEncoded("PUBLIC KEY", key).string();
     }
 
     // The key, ready to check; an RSA key checks PKCS#1 v1.5 signatures with SHA-256. CryptoError.unsupported for an algorithm
@@ -942,7 +947,7 @@ test "OpenSSL Ed25519 and P-256 keys and signatures interoperate" {
         "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg+lDbqcGuZXqERDIH\n4LlloV5sT9St+iLgqSCMyxFGCSWhRANCAASi3XzxiJw6X+LL4maZPX5Pdm0PDA3B\n7VpG/8cesHzfMo2gXwe3fzxvsaH+FLHNOhAnsI1wDoc0c5/r1XXEGEnS\n-----END PRIVATE KEY-----\n"
     ).signing_key();
     test.ok(ec.verifying_key().verified(message, ec_key.signature(message)));
-    test.is(ec_key.public_key().bytes(), ec.spki());
+    test.is(ec_key.public_key().bytes(), ec.bytes());
 }
 
 test "OpenSSL RSA keys, PKCS#1 v1.5, PSS and OAEP interoperate" {

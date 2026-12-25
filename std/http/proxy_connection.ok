@@ -38,7 +38,7 @@ import "net/tls" take TlsClientPolicy;
 import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
 import "net/stream" take ConnectionEndpoints;
-import "crypto/x509/trust" take TrustedCertificates;
+import "crypto/x509" take TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
 import "time/clock" take SystemClock;
 import "url/value" take ParsedUrl;

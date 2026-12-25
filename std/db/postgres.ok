@@ -60,10 +60,10 @@ import "db/error" take DbFailure, DbFailureKind, DbOperation, DbClosed, DbBusy, 
 import "net/tcp" take TcpConnecting, TcpConnection, TcpOptions;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy;
 import "time/clock" take Timing, SystemClock;
-import "net/endpoint" take IpEndpoint, HostName;
+import "net/endpoint" take IpEndpoint;
 import "net/ip" take IpAddress;
-import "crypto/x509/trust" take CertificateIdentity, DnsCertificateIdentity, IpCertificateIdentity,
-    SystemTrustStore;
+import "crypto/x509" take CertificateError, CertificateIdentity, SystemTrustStore,
+    TrustedCertificates;
 import "crypto" take SecretBytes, Entropy, SystemEntropy;
 import "url/value" take ParsedUrl, UrlParts, UrlHostKind, InvalidUrl;
 import "url/percent" take PercentDecoded;
@@ -83,7 +83,6 @@ import "db/read" take DbPage;
 import "cell" take Cell;
 import "net/tcp" take TcpListening, TcpListener;
 import "net/tls" take TlsServerHandshake, TlsServerPolicy, TlsIdentity;
-import "crypto/x509/trust" take PemTrustStore, CertificateVerificationFailed, CertificateFailure;
 import "testing/time" take ManualClock;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
@@ -466,17 +465,9 @@ hidden object PgHostTransport does PostgresTransporting {
         };
         let remote = tcp.endpoints().remote_endpoint();
         if secure {
-            let server is CertificateIdentity = match address {
-                case Maybe.some(literal) {
-                    IpCertificateIdentity(literal);
-                }
-                else {
-                    DnsCertificateIdentity(HostName(host));
-                }
-            };
             return await PgTlsStart(
                 tcp: tcp,
-                server: server,
+                server: CertificateIdentity(host),
                 policy: TlsClientPolicy(SystemTrustStore()),
                 cancel: remote,
                 clock: clock
@@ -2968,16 +2959,17 @@ hidden object PgTlsTestServer {
 
 // Why a certificate was refused, as a word.
 hidden object PgTestRefusal {
-    has failure is CertificateVerificationFailed;
+    has failure is CertificateError;
 
-    PgTestRefusal(failure is CertificateVerificationFailed) {
+    PgTestRefusal(failure is CertificateError) {
         self.failure = failure;
     }
 
     word() is string {
         match failure {
-            case CertificateVerificationFailed.because(reason) {
-                if reason == CertificateFailure.expired: "expired" else: "refused";
+            case CertificateError.expired: "expired";
+            else {
+                "refused";
             }
         }
     }
@@ -2993,8 +2985,8 @@ async test "a TLS transport checks the certificate's dates on the clock it is gi
     let serving = spawn serve();
     let transport = PostgresTls(
         endpoint: IpEndpoint(address: IpAddress("127.0.0.1"), port: listener::Local::port),
-        server: IpCertificateIdentity(IpAddress("127.0.0.1")),
-        policy: TlsClientPolicy(trust: PemTrustStore(PG_TLS_TEST_CA)),
+        server: CertificateIdentity(IpAddress("127.0.0.1")),
+        policy: TlsClientPolicy(trust: TrustedCertificates(PG_TLS_TEST_CA)),
         clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
     );
     let outcome = try {
@@ -3002,7 +2994,7 @@ async test "a TLS transport checks the certificate's dates on the clock it is gi
         channel.close();
         "accepted";
     }
-    catch failure is CertificateVerificationFailed {
+    catch failure is CertificateError {
         PgTestRefusal(failure).word();
     };
     test.is(outcome, "expired");
@@ -3035,7 +3027,7 @@ async test "a database by URL checks the certificate's dates on the clock it is 
         connection.close();
         "accepted";
     }
-    catch failure is CertificateVerificationFailed {
+    catch failure is CertificateError {
         PgTestRefusal(failure).word();
     };
     test.is(outcome, "expired");

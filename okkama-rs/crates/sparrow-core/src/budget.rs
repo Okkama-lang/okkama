@@ -638,7 +638,7 @@ mod tests {
         let refused = |symbol: &str| limits.permits(native(symbol)).unwrap_err();
         assert_eq!(refused("runtime/fs@1::"), format!("Native {} is not available in the playground", native("runtime/fs@1::").symbol()));
         assert!(refused("runtime/collation@1::").ends_with("is not available in the playground"));
-        assert!(refused("runtime/x509@1::certificate_facts").ends_with("is not available in the playground"));
+        assert!(refused("runtime/x509@1::certificate_period").ends_with("is not available in the playground"));
         assert!(refused("runtime/system@1::system_host_name").ends_with("is not available in the playground"));
         assert!(refused("runtime/application@").ends_with("is not available in the playground"));
         assert!(refused("runtime/network@1::").ends_with("is not available in the playground"));

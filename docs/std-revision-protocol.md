@@ -65,7 +65,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `compare` | 1 | 34 | #1707 | done 2026-12-25 |
 | `compression` | 8 | 2283 | #1708 | done 2026-12-25 |
 | `config` | 6 | 2907 | #1709 | done 2026-12-25 |
-| `crypto` | 21 | 4827 | #1711, `crypto/x509` #1712 | in progress |
+| `crypto` | 21 | 4827 | #1711, `crypto/x509` #1712 | done 2026-12-25 |
 | `csv` | 3 | 3502 |  |  |
 | `db` | 18 | 11750 |  |  |
 | `debug` | 1 | 230 |  |  |

@@ -94,7 +94,7 @@ import "async/internal/discarding" take DiscardingFutureGroup;
 import "io/stream" take Closing, InvalidReadLimit, AsyncReading;
 import "url/value" take UrlParts;
 import "net/dns" take FixedResolution;
-import "crypto/x509/trust" take TrustedCertificates, TrustStore, SystemTrustStore;
+import "crypto/x509" take TrustStore, SystemTrustStore, TrustedCertificates;
 import "time/clock" take SystemClock;
 import "http/target" take AbsoluteTarget, RequestTargetKind, InvalidRequestTarget;
 import "http/method" take Method;

@@ -14817,78 +14817,6 @@
   {
    "aspects": {
     "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.X509.CERTIFICATE",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/x509/certificate.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/x509/certificate public contract (Certificate, CertificateBackendUnavailable, CertificateChain, CertificateExtension, CertificateExtensions, CertificateKeyUsage, CertificateLimitExceeded, CertificateNames, CertificatePurpose, MissingCertificateExtension, ParsedCertificate, UnsupportedCertificateName)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.X509.NAME",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/x509/name.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/x509/name public contract (DistinguishedName, InvalidDistinguishedName, NameAttribute, RelativeDistinguishedName)"
-  },
-  {
-   "aspects": {
-    "boundary": {
      "cases": [
       "L12.x509-path-search-budget"
      ],
@@ -14921,51 +14849,15 @@
      "requirement": "required"
     }
    },
-   "contract": "STD.CRYPTO.X509.TRUST",
+   "contract": "STD.CRYPTO.X509",
    "discrepancies": [],
    "family": "Standard library: crypto",
    "scope": "stdlib",
    "spec_refs": [
-    "std/crypto/x509/trust.ok"
+    "std/crypto/x509.ok"
    ],
    "status": "mandatory",
-   "title": "std crypto/x509/trust public contract (CertificateFailure, CertificateFailureCode, CertificateIdentity, CertificateIdentityKind, CertificateVerificationFailed, DnsCertificateIdentity, InvalidTrustStore, IpCertificateIdentity, PemTrustStore, SystemTrustStore, SystemTrustUnavailable, TrustStore, TrustStoreLimitExceeded, TrustedCertificates, UnsupportedCertificatePurpose, VerifiedCertificateChain)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CRYPTO.X509.VALUE",
-   "discrepancies": [],
-   "family": "Standard library: crypto",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/crypto/x509/value.ok"
-   ],
-   "status": "mandatory",
-   "title": "std crypto/x509/value public contract (CertificateConstraints, CertificateValidity, InvalidCertificate, MissingCertificateDepth)"
+   "title": "std crypto/x509 public contract (Certificate, CertificateChain, CertificateError, CertificateExtension, CertificateIdentity, CertificateIdentityKind, CertificateKeyUsage, CertificateName, CertificateNameAttribute, CertificatePurpose, CertificateRefusal, SystemTrustStore, TrustStore, TrustedCertificates, VerifiedCertificateChain)"
   },
   {
    "aspects": {
@@ -35140,15 +35032,6 @@
    "STD.CRYPTO.X25519 [normal]",
    "STD.CRYPTO.X25519 [boundary]",
    "STD.CRYPTO.X25519 [invalid]",
-   "STD.CRYPTO.X509.CERTIFICATE [normal]",
-   "STD.CRYPTO.X509.CERTIFICATE [boundary]",
-   "STD.CRYPTO.X509.CERTIFICATE [invalid]",
-   "STD.CRYPTO.X509.NAME [normal]",
-   "STD.CRYPTO.X509.NAME [boundary]",
-   "STD.CRYPTO.X509.NAME [invalid]",
-   "STD.CRYPTO.X509.VALUE [normal]",
-   "STD.CRYPTO.X509.VALUE [boundary]",
-   "STD.CRYPTO.X509.VALUE [invalid]",
    "STD.CSV.INPUT [normal]",
    "STD.CSV.INPUT [boundary]",
    "STD.CSV.INPUT [invalid]",
@@ -36104,9 +35987,6 @@
    "STD.CRYPTO.KEY",
    "STD.CRYPTO.PASSWORD",
    "STD.CRYPTO.X25519",
-   "STD.CRYPTO.X509.CERTIFICATE",
-   "STD.CRYPTO.X509.NAME",
-   "STD.CRYPTO.X509.VALUE",
    "STD.CSV.INPUT",
    "STD.CSV.STREAM",
    "STD.DB.ACQUISITION",
@@ -36406,5 +36286,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "ad975edb12e61d18168bd54a4091c71da11f4f4c02a4b4c76852fccc4ae70abd"
+ "suite_tree_sha256": "3800ebd96aec909703ce423f69da63fac0ae91f605d6d4e605b904414764e297"
 }

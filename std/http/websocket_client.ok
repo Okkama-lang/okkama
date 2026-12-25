@@ -28,8 +28,7 @@ import "net/tcp" take TcpConnection, TcpOptions, TcpListening;
 import "net/tcp_racing" take TcpRacing;
 import "net/dns" take Resolving, FixedResolution, SystemResolution;
 import "net/tls" take TlsClientPolicy, TlsClientHandshake, TlsConnection;
-import "crypto/x509/trust" take CertificateIdentity, DnsCertificateIdentity, IpCertificateIdentity,
-    TrustStore, SystemTrustStore;
+import "crypto/x509" take CertificateIdentity, TrustStore, SystemTrustStore;
 import "url/value" take UrlParts, UrlHostKind, ParsedUrl;
 import "random/source" take SecureRandom;
 import "time/clock" take Timing, SystemClock;
@@ -299,11 +298,11 @@ object WebSocketOpening {
         defer anchor.close();
         if url::Parts::scheme == "wss" {
             let host = url;
-            let identity is CertificateIdentity = if host.host_kind() == UrlHostKind.name {
-                DnsCertificateIdentity(host.host_name());
+            let identity = if host.host_kind() == UrlHostKind.name {
+                CertificateIdentity(host.host_name());
             }
             else {
-                IpCertificateIdentity(host.host_address());
+                CertificateIdentity(host.host_address());
             };
             let group is FutureGroup<TlsConnection> = FutureGroup();
             let empty is @Future<TlsConnection> = [];

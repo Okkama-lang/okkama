@@ -3946,14 +3946,14 @@
       "http/client_protocols",
       "http/client_policy",
       "net/tls",
-      "crypto/x509/trust"
+      "crypto/x509"
     ],
     "actions": [
       "http/client_protocols:HttpClientProtocols.selected",
       "http/client_protocols:HttpClientProtocols.new",
       "http/client_policy:ClientPolicy.new",
       "net/tls:TlsClientPolicy.new",
-      "crypto/x509/trust:TrustedCertificates.new"
+      "crypto/x509:TrustedCertificates.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -5417,22 +5417,16 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/x509/certificate",
-      "crypto/x509/name",
-      "crypto/x509/value"
+      "crypto/x509"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/x509/certificate:Certificate.issuer",
-      "crypto/x509/certificate:Certificate.names",
-      "crypto/x509/certificate:Certificate.new",
-      "crypto/x509/certificate:Certificate.subject",
-      "crypto/x509/certificate:Certificate.validity",
-      "crypto/x509/certificate:CertificateNames.dns",
-      "crypto/x509/name:DistinguishedName.relative_names",
-      "crypto/x509/name:NameAttribute.value",
-      "crypto/x509/name:RelativeDistinguishedName.attributes",
-      "crypto/x509/value:CertificateValidity.ends"
+      "crypto/x509:Certificate.ends",
+      "crypto/x509:Certificate.issuer",
+      "crypto/x509:Certificate.names",
+      "crypto/x509:Certificate.new",
+      "crypto/x509:Certificate.subject",
+      "crypto/x509:CertificateName.values"
     ]
   },
   "ecdsa-sign-verify": {
@@ -5962,14 +5956,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/x509/trust"
+      "crypto/x509"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/x509/trust:DnsCertificateIdentity.new",
-      "crypto/x509/trust:PemTrustStore.new",
-      "crypto/x509/trust:VerifiedCertificateChain.leaf",
-      "crypto/x509/trust:VerifiedCertificateChain.new"
+      "crypto/x509:Certificate.new",
+      "crypto/x509:CertificateChain.new",
+      "crypto/x509:TrustedCertificates.new",
+      "crypto/x509:VerifiedCertificateChain.leaf",
+      "crypto/x509:VerifiedCertificateChain.new"
     ]
   },
   "gettext-catalog": {
@@ -10737,7 +10732,7 @@
       "crypto/key:ParsedPrivateKey.algorithm",
       "crypto/key:ParsedPrivateKey.pkcs8",
       "crypto/key:ParsedPrivateKey.signing_key",
-      "crypto/key:ParsedPublicKey.spki",
+      "crypto/key:ParsedPublicKey.bytes",
       "crypto/key:ParsedPublicKey.verifying_key",
       "crypto/key:PublicKey.pem",
       "crypto/key:RsaPublicKey.pem",
@@ -10790,20 +10785,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/x509/certificate",
-      "crypto/x509/name",
-      "crypto/x509/value"
+      "crypto/x509"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/x509/certificate:CertificateExtension.new",
-      "crypto/x509/certificate:CertificatePurpose.new",
-      "crypto/x509/name:DistinguishedName.new",
-      "crypto/x509/name:NameAttribute.new",
-      "crypto/x509/name:RelativeDistinguishedName.new",
-      "crypto/x509/value:CertificateConstraints.maximum_depth",
-      "crypto/x509/value:CertificateConstraints.new",
-      "crypto/x509/value:CertificateValidity.new"
+      "crypto/x509:CertificateExtension.critical",
+      "crypto/x509:CertificateExtension.new",
+      "crypto/x509:CertificateName.common_name",
+      "crypto/x509:CertificateName.groups",
+      "crypto/x509:CertificateName.new",
+      "crypto/x509:CertificateName.string",
+      "crypto/x509:CertificateName.values",
+      "crypto/x509:CertificateNameAttribute.new"
     ]
   },
   "crypto-x509-extensions": {
@@ -10812,18 +10805,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/x509/certificate"
+      "crypto/x509"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/x509/certificate:Certificate.public_key",
-      "crypto/x509/certificate:CertificateExtensions.constraints",
-      "crypto/x509/certificate:CertificateExtensions.critical",
-      "crypto/x509/certificate:CertificateExtensions.extension",
-      "crypto/x509/certificate:CertificateExtensions.items",
-      "crypto/x509/certificate:CertificateExtensions.key_usages",
-      "crypto/x509/certificate:CertificateExtensions.purposes",
-      "crypto/x509/certificate:CertificateNames.new"
+      "crypto/x509:Certificate.authority",
+      "crypto/x509:Certificate.extension",
+      "crypto/x509:Certificate.extensions",
+      "crypto/x509:Certificate.key_usages",
+      "crypto/x509:Certificate.names",
+      "crypto/x509:Certificate.public_key",
+      "crypto/x509:Certificate.purposes",
+      "crypto/x509:CertificateExtension.critical"
     ]
   },
   "crypto-x509-chain": {
@@ -10832,14 +10825,15 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "crypto/x509/certificate",
-      "crypto/x509/trust"
+      "crypto/x509"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "crypto/x509/certificate:CertificateChain.new",
-      "crypto/x509/trust:CertificateFailureCode.failure",
-      "crypto/x509/trust:VerifiedCertificateChain.path"
+      "crypto/x509:CertificateChain.certificates",
+      "crypto/x509:CertificateChain.new",
+      "crypto/x509:CertificateIdentity.new",
+      "crypto/x509:VerifiedCertificateChain.certificates",
+      "crypto/x509:VerifiedCertificateChain.new"
     ]
   },
   "fs-path-forms": {

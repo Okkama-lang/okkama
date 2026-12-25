@@ -409,15 +409,6 @@ natives! {
     UnicodeCharacterDisplayInvalidIndex = 507, "runtime/unicode_character@1::display_invalid_index/1", "(string) -> int";
     UnicodeNormalizationNormalizedText = 508, "runtime/unicode_normalization@1::normalized_text/2", "(string, string) -> string";
     UuidUuidNamed = 516, "runtime/uuid@1::uuid_named/3", "(@byte, @byte, int) -> @byte";
-    X509CertificateFacts = 518, "runtime/x509@1::certificate_facts/1", "(@byte) -> string";
-    X509CertificateTimes = 519, "runtime/x509@1::certificate_times/1", "(string) -> @string";
-    X509CertificateSpki = 520, "runtime/x509@1::certificate_spki/1", "(string) -> @byte";
-    X509CertificateNames = 521, "runtime/x509@1::certificate_names/2", "(string, bool) -> @@@string";
-    X509CertificateSan = 522, "runtime/x509@1::certificate_san/1", "(string) -> @@string";
-    X509CertificateConstraints = 523, "runtime/x509@1::certificate_constraints/1", "(string) -> @string";
-    X509CertificateKeyUsages = 524, "runtime/x509@1::certificate_key_usages/1", "(string) -> @int";
-    X509CertificatePurposes = 525, "runtime/x509@1::certificate_purposes/1", "(string) -> @string";
-    X509CertificateExtensions = 526, "runtime/x509@1::certificate_extensions/1", "(string) -> @@string";
     X509SystemCertificates = 527, "runtime/x509@1::system_certificates/0", "() -> @@byte";
     X509VerifyChain = 528, "runtime/x509@1::verify_chain/6", "(@@byte, @@byte, string, string, string, string) -> @@byte";
     DebugDataKind = 529, "runtime/debug@1::data_kind/1", "(any) -> string";
@@ -615,5 +606,15 @@ natives! {
     CborCborMemberText = 743, "runtime/cbor@1::cbor_member_text/2", "(runtime.cbor::CborNodeState, string) -> string";
     CborCborMemberBoolean = 744, "runtime/cbor@1::cbor_member_boolean/2", "(runtime.cbor::CborNodeState, string) -> bool";
     CborCborPointer = 745, "runtime/cbor@1::cbor_pointer/2", "(runtime.cbor::CborNodeState, runtime.cbor::CborNodeState) -> string";
+    X509CertificatePeriod = 746, "runtime/x509@1::certificate_period/1", "(@byte) -> @int";
+    X509CertificateKey = 747, "runtime/x509@1::certificate_key/1", "(@byte) -> @byte";
+    X509CertificateName = 748, "runtime/x509@1::certificate_name/2", "(@byte, bool) -> @@@string";
+    X509CertificateAlternativeNames = 749, "runtime/x509@1::certificate_alternative_names/2", "(@byte, string) -> @string";
+    X509CertificateAuthority = 750, "runtime/x509@1::certificate_authority/1", "(@byte) -> @int";
+    X509CertificateUsages = 751, "runtime/x509@1::certificate_usages/1", "(@byte) -> @int";
+    X509CertificateExtendedUsages = 752, "runtime/x509@1::certificate_extended_usages/1", "(@byte) -> @string";
+    X509CertificateExtensionMarks = 753, "runtime/x509@1::certificate_extension_marks/1", "(@byte) -> @@string";
+    X509CertificateExtensionValues = 754, "runtime/x509@1::certificate_extension_values/1", "(@byte) -> @@byte";
+    X509PemCertificates = 755, "runtime/x509@1::pem_certificates/1", "(string) -> @@byte";
 }
-// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 539, 540, 541, 542, 543, 544, 545, 546, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 518, 519, 520, 521, 522, 523, 524, 525, 526, 539, 540, 541, 542, 543, 544, 545, 546, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668

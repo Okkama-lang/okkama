@@ -50,7 +50,7 @@ import "net/tls" take TlsIdentity, TlsServerPolicy;
 import "http/version" take HttpVersion;
 import "collections/set" take Set, OrderedSet;
 import "async/scope" take FutureGroup;
-import "crypto/x509/trust" take PemTrustStore;
+import "crypto/x509" take TrustedCertificates;
 
 // Binds a route table to a listener: HTTP/1.1 in cleartext, or HTTPS with
 // HTTP/2 and HTTP/1.1 offered by ALPN (#80).
@@ -841,7 +841,7 @@ async test "a web application serves HTTPS with HTTP/2 and HTTP/1.1 by ALPN" {
     let base = "https://127.0.0.1:" + server::Local::port.string();
     let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let modern = HttpClient(
-        trust: PemTrustStore(HTTPS_TEST_CA),
+        trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
         protocols: both
     );
@@ -849,7 +849,10 @@ async test "a web application serves HTTPS with HTTP/2 and HTTP/1.1 by ALPN" {
     test.is(page::Head::version == HttpVersion.http_2, true);
     test.is(await page.text(), "Hello, Ada!");
     modern.close();
-    let older = HttpClient(trust: PemTrustStore(HTTPS_TEST_CA), endpoints: LoopbackEndpoints());
+    let older = HttpClient(
+        trust: TrustedCertificates(HTTPS_TEST_CA),
+        endpoints: LoopbackEndpoints()
+    );
     let plain = await older.get(base + "/hello/Bo");
     test.is(plain::Head::version == HttpVersion.http_1_1, true);
     test.is(await plain.text(), "Hello, Bo!");
@@ -888,7 +891,7 @@ async test "a request log line carries the status the server answers (#1270)" {
     let secure = (await app.server("127.0.0.1", 0, identity)).started();
     let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let modern = HttpClient(
-        trust: PemTrustStore(HTTPS_TEST_CA),
+        trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
         protocols: both
     );

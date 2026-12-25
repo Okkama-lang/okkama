@@ -8,6 +8,78 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `crypto/x509`: #1712. Done 2026-12-25
+
+**What was wrong.** To ask whether a certificate is good for a host took five modules, an OID written by hand and four objects
+made only to be given to a fifth. The names of a certificate were three levels of objects deep. Twelve error enums. A
+certificate file went through `PemBlock`. Four modules of HTTP, the mail and Postgres each chose between a DNS and an IP
+identity. Below, the runtime wrote what it had read as JSON with hex inside, and read that JSON again at every question; the
+roots of the system were read, checked and written twice; and every TLS connection checked the signatures of all 120 to 150
+roots of the system to use one.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `crypto/x509/certificate`, `name`, `trust`, `value` | `crypto/x509` |
+| `ParsedCertificate(der).certificate()` | `Certificate(der)`, `Certificate(pem)` |
+| `der()` | `bytes()`; `pem()` |
+| `validity().starts()`, `ends()`; `CertificateValidity` | `starts()`, `ends()` |
+| `names().dns()`, `names().ips()`; `CertificateNames` | `names()`, `addresses()`, arrays |
+| `subject().relative_names().first().attributes().first().value()` | `subject().common_name()`, a `Maybe` |
+| `DistinguishedName`, `RelativeDistinguishedName` | `CertificateName`: `common_name()`, `values(oid)`, `string()`, `groups()` |
+| `NameAttribute(identifier:, value:)`, `identifier()` | `CertificateNameAttribute(oid, value)`, `oid()` |
+| `extensions().items()`; `CertificateExtensions` | `extensions()`, an array |
+| `extensions().extension(oid)`, `MissingCertificateExtension` | `extension(oid)`, a `Maybe` |
+| `extensions().critical()` | `extensions()` and `critical()` of each |
+| `extensions().constraints().authority()` | `authority()` |
+| `constraints().limited()`, `maximum_depth()`, `MissingCertificateDepth` | `path_limit()`, a `Maybe` |
+| `extensions().key_usages()`, `purposes()` | `key_usages()`, `purposes()` |
+| `CertificateExtension.identifier()` | `oid()` |
+| `CertificatePurpose("1.3.6.1.5.5.7.3.1")` | `CertificatePurpose.server`; an enum with `other(oid)` |
+| `PemTrustStore(pem)` | `TrustedCertificates(pem)` |
+| `TrustStore.certificates()`: `Sequencing<Certificate>` | `@Certificate`; the same in `CertificateChain` |
+| | `CertificateChain(pem)`, `leaf()` |
+| `DnsCertificateIdentity(HostName(h))`, `IpCertificateIdentity(address)`, the role `CertificateIdentity` | the object `CertificateIdentity(text)`, or of a `HostName` or an `IpAddress` |
+| `VerifiedCertificateChain(chain:, trust:, host:, at:, purpose:)`, `path()` | `VerifiedCertificateChain(chain, "example.com", trust, purpose, at)`, the last three have defaults; `certificates()` |
+| `CertificateVerificationFailed.because(CertificateFailure.x)` | `CertificateError.x`; `invalid_name`, `invalid_purpose`, `invalid_signature` are `wrong_name`, `wrong_purpose`, `wrong_signature` |
+| `CertificateFailureCode(message).failure()` | `CertificateRefusal(failure).error()` |
+| `InvalidCertificate`, `InvalidDistinguishedName`, `InvalidTrustStore` | `CertificateError.invalid(reason)` |
+| `CertificateLimitExceeded`, `TrustStoreLimitExceeded` | `CertificateError.over_limit(reason)` |
+| `CertificateBackendUnavailable`, `UnsupportedCertificateName`, `UnsupportedCertificatePurpose` | `CertificateError.unsupported(reason)` |
+| `SystemTrustUnavailable` | `CertificateError.no_system_roots(reason)` |
+| `ParsedPublicKey.spki()` of `crypto/key` | `bytes()`, and `pem()`: it is a `PublicKey` |
+
+**Behaves differently.** The rule that a chain breaks is in the error itself, not only in its cause. A name made by a program
+is taken as it is; its OIDs were checked. A verified chain is checked once.
+
+**Speed**, release build, µs, one P-256 certificate; the system is macOS with 120 to 150 roots.
+
+| | Before | After |
+|---|---|---|
+| read a certificate, PEM; DER | 40.9; 21.3 | 9.3; 2.3 |
+| the common name of the subject | 7.1 | 2.3 |
+| the end of its validity | 6.4 | 0.05 |
+| its DNS names | 7.1 | 1.9 |
+| all its extensions; one | 11.2; 8.6 | 5.1; 5.1 |
+| key usages; purposes; the public key | 6.6; 8.1; 6.2 | 2.0; 2.2; 1.7 |
+| check a chain against one authority | 153 | 102 |
+| read the roots of the system | 15 350 | 1 220 |
+| check a server's chain against roots already read, as every TLS connection does | 9 060 | 390 |
+
+**Decided.**
+- A certificate is its bytes: the runtime reads them again at every question instead of keeping a record of them.
+- `Certificate(pem)` refuses a text with several certificates; a file with a chain is a `CertificateChain`.
+- `names()` are the DNS names of subjectAltName only. The common name is not a host name, and browsers stopped reading it as
+  one.
+- `SystemTrustStore` reads the roots at every `certificates()`, because the system may change them; a client that holds a
+  `TlsClientPolicy` has read them once.
+- `at` is a moment and not a clock: a check is about one moment.
+
+**Left for later.** A TLS server that asks its clients for certificates: a client is checked for a host too, which few of them
+name. `encoding/pem` reads its text into characters, for `encoding`. The choice between a name and an address of a URL is still
+made in four modules of `http`, for `url`.
+
 ## `crypto`: #1711. Done 2026-12-25
 
 `crypto/x509` is #1712 and has an entry of its own.

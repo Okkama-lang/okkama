@@ -53,7 +53,7 @@ import "http/internal/failure_response" take FailureResponse, Http1FailureStatus
 import "net/tcp" take TcpListener, TcpConnection, TcpListening, TcpConnecting;
 import "net/tls" take TlsServerPolicy, TlsServerHandshake, TlsConnection, TlsIdentity, TlsFailure,
     TlsPhase;
-import "crypto/x509/trust" take PemTrustStore;
+import "crypto/x509" take TrustedCertificates;
 import "net/endpoint" take IpEndpoint, HostEndpoint, HostName;
 import "net/dns" take Resolving;
 import "collections/sequence" take Sequencing;
@@ -2023,7 +2023,7 @@ async test "a server speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN" {
     ).started();
     let base = "https://127.0.0.1:" + server::Local::port.string();
     let modern = HttpClient(
-        trust: PemTrustStore(HTTPS_TEST_CA),
+        trust: TrustedCertificates(HTTPS_TEST_CA),
         endpoints: LoopbackEndpoints(),
         protocols: both
     );
@@ -2033,7 +2033,10 @@ async test "a server speaks HTTPS and offers HTTP/2 and HTTP/1.1 by ALPN" {
     let posted = await modern.post(url: base + "/notes", body: TextBody(text: "over tls"));
     test.is(await posted.text(), "POST /notes over tls");
     modern.close();
-    let older = HttpClient(trust: PemTrustStore(HTTPS_TEST_CA), endpoints: LoopbackEndpoints());
+    let older = HttpClient(
+        trust: TrustedCertificates(HTTPS_TEST_CA),
+        endpoints: LoopbackEndpoints()
+    );
     let plain = await older.get(base + "/two");
     test.is(plain::Head::version == HttpVersion.http_1_1, true);
     test.is(await plain.text(), "GET /two ");
@@ -2103,7 +2106,10 @@ async test "a TLS client that never speaks delays nobody else's handshake" {
     // keep the next client waiting as long.
     let silent = await TcpConnecting(address: IpAddress("127.0.0.1"), port: server::Local::port)
         .connection();
-    let client = HttpClient(trust: PemTrustStore(HTTPS_TEST_CA), endpoints: LoopbackEndpoints());
+    let client = HttpClient(
+        trust: TrustedCertificates(HTTPS_TEST_CA),
+        endpoints: LoopbackEndpoints()
+    );
     let page is Within<ClientResponse> = Within(
         origin: client.get("https://127.0.0.1:" + server::Local::port.string() + "/next"),
         limit: Duration(seconds: 10.rat()),

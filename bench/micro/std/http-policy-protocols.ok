@@ -7,7 +7,7 @@ import "http/client_policy" take ClientPolicy, ClientTimeouts, Http1ClientProtoc
 import "http/client_protocols" take HttpClientProtocols;
 import "http/server_policy" take ServerPolicy;
 import "net/tls" take TlsClientPolicy;
-import "crypto/x509/trust" take TrustedCertificates;
+import "crypto/x509" take TrustedCertificates;
 import "http/version" take HttpVersion;
 import "http/endpoint" take HttpEndpointSelection, ListedNetworks, PublicEndpoints, AllEndpoints;
 import "net/dns" take FixedResolution;

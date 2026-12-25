@@ -54,7 +54,11 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   miniz_oxide deflates) and `compression/zstd_codec.rs`. Benchmarks `compressed-reading`, `compression-*`.
 - `crypto` (#1711): `std/crypto.ok` (`SecretBytes`, `Entropy`, `CryptoError`), `crypto/cipher.ok`, `crypto/key.ok` (Ed25519,
   ECDSA, RSA, PEM), `hmac`, `kdf`, `password`, `x25519`, `jwt`; the host behind `crypto/internal/host.ok`; the nonce in front is
-  the host operation `aead-seal-front:` of okkama-native. `crypto/x509` is next (#1712).
+  the host operation `aead-seal-front:` of okkama-native.
+- `crypto/x509` (#1712): `std/crypto/x509.ok` over `okkama-runtime-core/src/native/x509.rs`, which answers from the DER each
+  time (`Facts` borrow its bytes); `named_roots` reads only the names of roots that the chain does not name. `net/tls` checks
+  through `tls.authorize` and gives the refusal to `CertificateRefusal`. Benchmarks `x509-certificate`, `crypto-x509-*`,
+  `verified-chain`.
 - `config` (#1709): `std/config.ok` (`Setting`, `Settings`, role `SettingSource`, `SettingError`; `SettingMerge` reads the
   sources once), `config/document.ok`, `config/environment.ok`, `config/ini.ok`; `cli` gives its settings as such a source.
   Conformance `ini.native-equivalence`. Benchmarks `config-*`, `layered-settings`, `ini-parse`.
@@ -4209,7 +4213,7 @@ CompressionLimitExceeded; identity chunked → Http1LimitExceeded after 1048576 
 Http1LimitExceeded at the head. So the limit is cumulative for every body (contract), not only compressed ones (the
 issue's "uncompressed reads to the end" does not hold on 0.7.3 HTTP/1.1). Behaviour options wait for the owner.
 #1299: native x509 refusals carry the rule (`invalid_chain: the leaf has no authorityKeyIdentifier …`), shown under
-"Caused by"; trust.ok documents the strict profile, CertificateFailureCode reads the code before ':'. Fixtures
+"Caused by" (since #1712 in `CertificateError.invalid_chain(rule)`); std/crypto/x509.ok documents the strict profile. Fixtures
 okkama-runtime-core/tests/x509-search/strict (gen.sh). Tests: x509 `a_strict_refusal_names_the_rule_it_broke`
 (+ 5 module tests), trust.ok `a verifier's code is read …`; conformance L12.x509-path-search-budget output identical.
 Mutants caught: AKI check off, plain message, no prefix parsing. Verification policy unchanged (owner).

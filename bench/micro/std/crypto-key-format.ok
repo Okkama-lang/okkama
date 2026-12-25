@@ -17,7 +17,7 @@ object Bench {
         let message = "m" + i.string();
         let signing = private.signing_key();
         let ok = if public.verifying_key().verified(message, signing.signature(message)) { 1; } else { 0; };
-        let key is PublicKey = if which == 0 { EcdsaPublicKey(public.spki()); } else { RsaPublicKey(public.spki()); };
+        let key is PublicKey = if which == 0 { EcdsaPublicKey(public.bytes()); } else { RsaPublicKey(public.bytes()); };
         let named = private.algorithm();
         let total = ok + 2 * (if named == KeyAlgorithm.ed25519 { 1; } else if named == KeyAlgorithm.ecdsa_p256 { 2; } else if named == KeyAlgorithm.rsa { 3; } else { 4; })
             + 10 * signing.pem().length() + 100000 * key.pem().length();

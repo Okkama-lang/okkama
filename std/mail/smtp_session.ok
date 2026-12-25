@@ -30,7 +30,7 @@ module mail/smtp_session v1.0.0;
 //   credentials, so a password never crosses an unverified connection.
 // The certificate is checked against trust (the system's roots by default) and
 // against host, a name or an IP address. A failed handshake or check ends the
-// connection (TlsFailure, CertificateVerificationFailed); nothing falls back
+// connection (TlsFailure, CertificateError); nothing falls back
 // to plaintext.
 //
 // Authentication is AUTH PLAIN only, after TLS, when credentials are given.
@@ -81,8 +81,8 @@ import "mail/smtp_reading" take SmtpReplyReading, SmtpReplyRead;
 import "mail/smtp_data" take PreparedSmtpData, SmtpBodyMode, MissingSmtpExtension;
 import "message/header" take MessageHeader, MessageHeaderName;
 import "crypto" take SecretBytes;
-import "crypto/x509/trust" take TrustStore, SystemTrustStore, CertificateIdentity,
-    DnsCertificateIdentity, IpCertificateIdentity;
+import "crypto/x509" take CertificateError, CertificateIdentity, TrustStore, SystemTrustStore,
+    TrustedCertificates;
 import "net/tcp" take TcpConnecting, TcpConnection;
 import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsConnection, TlsFailure;
 import "net/failure" take NetworkFailure, NetworkClosed;
@@ -107,8 +107,6 @@ import "mail/message" as fixtures take ParsedMail;
 import "net/tcp" as test_tcp take TcpListening, TcpListener;
 import "net/tls" as test_tls take TlsServerHandshake, TlsServerPolicy, TlsIdentity;
 import "net/dns" as test_dns take FixedResolution, HostAddresses;
-import "crypto/x509/trust" as test_trust take PemTrustStore, CertificateVerificationFailed,
-    CertificateFailure;
 import "encoding/utf" as test_utf take Utf8Decoded;
 
 // How the connection is protected.
@@ -712,17 +710,10 @@ hidden object SmtpOpening {
     }
 
     hidden async handshake(tcp is TcpConnection) is TlsConnection {
-        let address = SmtpHostAddress(settings.host()).address();
-        let identity is CertificateIdentity = if address.size() == 1 {
-            IpCertificateIdentity(address[0]);
-        }
-        else {
-            DnsCertificateIdentity(HostName(settings.host()));
-        };
         let bounded is Within<TlsConnection> = Within(
             origin: TlsClientHandshake(
                 origin: tcp,
-                server: identity,
+                server: CertificateIdentity(settings.host()),
                 policy: TlsClientPolicy(trust: settings.trust()),
                 clock: settings.clock()
             ).connection(),
@@ -1602,7 +1593,7 @@ async test "STARTTLS: verified TLS, a fresh EHLO whose capabilities replace the 
         host: "127.0.0.1",
         credentials: SmtpCredentials(user: "ada", password: SecretBytes("secret")),
         port: listener::Local::port,
-        trust: test_trust.PemTrustStore(SMTP_TEST_CA)
+        trust: TrustedCertificates(SMTP_TEST_CA)
     ).session();
     let offered = session.capabilities().features();
     test.ok(offered.membership(SmtpFeature.eight_bit_mime));
@@ -1648,7 +1639,7 @@ async test "implicit TLS: a refused login closes the connection and the error ho
             credentials: SmtpCredentials(user: "ada", password: SecretBytes("secret")),
             port: listener::Local::port,
             security: SmtpSecurity.implicit_tls,
-            trust: test_trust.PemTrustStore(SMTP_TEST_CA)
+            trust: TrustedCertificates(SMTP_TEST_CA)
         ).session();
         "connected";
     }
@@ -1678,7 +1669,7 @@ async test "implicit TLS checks the certificate's dates on the clock it is given
             host: "127.0.0.1",
             port: listener::Local::port,
             security: SmtpSecurity.implicit_tls,
-            trust: test_trust.PemTrustStore(SMTP_TEST_CA),
+            trust: TrustedCertificates(SMTP_TEST_CA),
             clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
         ).session();
         "connected";
@@ -1686,10 +1677,11 @@ async test "implicit TLS checks the certificate's dates on the clock it is given
     catch failure is SmtpFailure {
         failure.text();
     }
-    catch failure is test_trust.CertificateVerificationFailed {
+    catch failure is CertificateError {
         match failure {
-            case test_trust.CertificateVerificationFailed.because(reason) {
-                if reason == test_trust.CertificateFailure.expired: "expired" else: "refused";
+            case CertificateError.expired: "expired";
+            else {
+                "refused";
             }
         }
     };
@@ -1742,7 +1734,7 @@ async test "TLS is never skipped: no STARTTLS offered, no PLAIN offered, a wrong
                 host: host,
                 credentials: SmtpCredentials(user: "ada", password: SecretBytes("secret")),
                 port: listener::Local::port,
-                trust: test_trust.PemTrustStore(SMTP_TEST_CA),
+                trust: TrustedCertificates(SMTP_TEST_CA),
                 resolver: names
             ).session();
             "connected";
@@ -1750,7 +1742,7 @@ async test "TLS is never skipped: no STARTTLS offered, no PLAIN offered, a wrong
         catch MissingSmtpExtension.name(name) {
             name;
         }
-        catch failure is test_trust.CertificateVerificationFailed, TlsFailure {
+        catch failure is CertificateError, TlsFailure {
             "certificate";
         }
         catch failure is InvalidSmtpReply {

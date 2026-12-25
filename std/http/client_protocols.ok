@@ -9,7 +9,7 @@ import "net/tls" take TlsClientPolicy;
 import "http/client_policy" take HttpLimits, ClientTimeouts;
 import "http/endpoint" take PublicEndpoints;
 import "collections/set" take Set, OrderedSet;
-import "crypto/x509/trust" take TrustedCertificates;
+import "crypto/x509" take TrustedCertificates;
 import "net/tls" take TlsVersion;
 
 // Agreement is checked without route/transport effects. Actual ALPN remains

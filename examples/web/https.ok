@@ -9,7 +9,7 @@ import "http/client" take HttpClient;
 import "http/endpoint" take LoopbackEndpoints;
 import "http/version" take HttpVersion;
 import "net/tls" take TlsIdentity;
-import "crypto/x509/trust" take PemTrustStore;
+import "crypto/x509" take TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
 import "time/duration" take Duration;
 import "io/stdout" take Stdout;
@@ -39,11 +39,11 @@ async main() is int {
     let base = "https://127.0.0.1:" + server::Local::port.string();
     let both is Set<HttpVersion> = OrderedSet([HttpVersion.http_1_1, HttpVersion.http_2]);
     let modern = HttpClient(
-        trust: PemTrustStore(AUTHORITY),
+        trust: TrustedCertificates(AUTHORITY),
         endpoints: LoopbackEndpoints(),
         protocols: both
     );
-    let older = HttpClient(trust: PemTrustStore(AUTHORITY), endpoints: LoopbackEndpoints());
+    let older = HttpClient(trust: TrustedCertificates(AUTHORITY), endpoints: LoopbackEndpoints());
     for [modern, older] -> client {
         let page = await client.get(base + "/hello/Ada");
         let version = if page::Head::version == HttpVersion.http_2 {

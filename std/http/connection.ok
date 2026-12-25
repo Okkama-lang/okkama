@@ -15,7 +15,7 @@ import "net/tcp" take TcpConnection, TcpOptions;
 import "net/tcp_racing" take TcpRacing;
 import "net/tls" take TlsClientPolicy, TlsClientHandshake, TlsConnection;
 import "url/value" take UrlHostKind;
-import "crypto/x509/trust" take CertificateIdentity, DnsCertificateIdentity, IpCertificateIdentity;
+import "crypto/x509" take CertificateIdentity, TrustedCertificates;
 import "time/clock" take Timing, SystemClock, Instant;
 import "time/duration" take Duration;
 import "async/atomic" take Atomic;
@@ -25,7 +25,6 @@ import "http/endpoint" take AllEndpoints;
 import "net/dns" take FixedResolution;
 import "url/value" take ParsedUrl;
 import "net/tls" take TlsVersion;
-import "crypto/x509/trust" take TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
 import "net/tcp" take TcpListening, TcpListener;
 import "http/http1_session" take Http1Exchange;
@@ -110,11 +109,11 @@ object Http1Connecting {
         let route_url = route.url();
         if route_url::Parts::scheme == "https" {
             let host = route.url();
-            let identity is CertificateIdentity = if host.host_kind() == UrlHostKind.name {
-                DnsCertificateIdentity(host.host_name());
+            let identity = if host.host_kind() == UrlHostKind.name {
+                CertificateIdentity(host.host_name());
             }
             else {
-                IpCertificateIdentity(host.host_address());
+                CertificateIdentity(host.host_address());
             };
             let tls_group is FutureGroup<TlsConnection> = FutureGroup();
             let empty_tls is @Future<TlsConnection> = [];

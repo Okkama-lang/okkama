@@ -2,28 +2,19 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "crypto/x509/name" take NameAttribute, RelativeDistinguishedName, DistinguishedName;
-import "crypto/x509/value" take CertificateConstraints, CertificateValidity, InvalidCertificate;
-import "crypto/x509/certificate" take CertificatePurpose, CertificateExtension;
-import "time/clock" take Instant;
-import "time/duration" take Duration;
+import "crypto/x509" take CertificateName, CertificateNameAttribute, CertificateExtension;
 
-// X.509 values built in code: names of two relative names, path constraints, a validity (reversed every third time), a purpose and an extension.
+// A name built in code and read by its parts and as a text, and an extension.
 object Bench {
     Bench();
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let v = i % 9 + 1;
-        let x = v.string();
-        let name = DistinguishedName(RelativeDistinguishedName(NameAttribute(identifier: "2.5.4.3", value: "host" + x)),
-            RelativeDistinguishedName(NameAttribute(identifier: "2.5.4.10", value: "Org"), NameAttribute(identifier: "2.5.4.11", value: "Unit")));
-        let starts = Instant(origin: Duration(seconds: (1000 * v).rat()));
-        let ends = Instant(origin: Duration(seconds: (if i % 3 == 0 { 10; } else { 100000; }).rat()));
-        let validity = try { CertificateValidity(starts: starts, ends: ends); 1; } catch e is InvalidCertificate { 2; };
-        let total = name.relative_names().size() + 10 * name.relative_names().item(1).attributes().size()
-            + 100 * CertificateConstraints(authority: true, maximum_depth: v).maximum_depth() + 1000 * validity
-            + 10000 * CertificatePurpose("1.3.6.1.5.5.7.3." + x).identifier().length()
-            + (if CertificateExtension(identifier: "2.5.29.19", critical: i % 2 == 0, origin: [byte(48), byte(0)]).critical() { 100000; } else { 0; });
+        let name = CertificateName([[CertificateNameAttribute("2.5.4.3", "host" + v.string())],
+            [CertificateNameAttribute("2.5.4.10", "Org"), CertificateNameAttribute("2.5.4.11", "Unit, " + v.string())]]);
+        let common = match name.common_name() { case Maybe.some(text): text.length(); case Maybe.none: 0; };
+        let total = common + 10 * name.groups()[1].size() + 100 * name.string().length() + 1000 * name.values("2.5.4.11")[0].length()
+            + (if CertificateExtension("2.5.29.19", i % 2 == 0, [48.byte(), 0.byte()]).critical() { 100000; } else { 0; });
         self.run(i + 1, n, acc + total % 7);
     }
 }

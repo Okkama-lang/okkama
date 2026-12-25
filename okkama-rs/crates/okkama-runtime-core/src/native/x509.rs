@@ -1,10 +1,9 @@
-//! `runtime/x509`: строгий DER-конверт и снимок
-//! фактов сертификата, наблюдатели расширений, системные корни и проверка
-//! цепочки. Декодирование ключа (`CertificateFactory` JDK) и построение пути
+//! `runtime/x509`: строгий DER-конверт и факты сертификата, прочитанные
+//! прямо из его байтов, расширения, системные корни и проверка цепочки. Декодирование ключа (`CertificateFactory` JDK) и построение пути
 //! PKIX (`CertPathBuilder` JDK) — здесь же, подписи проверяет okkama-native.
 use super::idna::{hostname_ascii, suffix_parts};
 use super::net::{format as ip_text, parse_ipv4, parse_ipv6};
-use super::support::{array, byte_array, bytes, failure, items, string, string_array, text};
+use super::support::{array, byte_array, bytes, failure, int_value, items, string, string_array};
 use super::Error;
 use crate::integer;
 use crate::{IntValue, Value, abi::Native};
@@ -92,7 +91,61 @@ fn integer_bytes(s: &[u8]) -> Result<(), Bad> {
     Ok(())
 }
 
+/// The dotted text of an OID's DER content.
 fn oid(s: &[u8]) -> Result<String, Bad> {
+    use std::fmt::Write;
+    if s.len() > SHORT_OID {
+        return long_oid(s);
+    }
+    oid_shape(s)?;
+    let mut out = String::with_capacity(4 * s.len());
+    let mut value = 0u64;
+    for &octet in s {
+        if value >> 57 != 0 {
+            return long_oid(s);
+        }
+        value = (value << 7) | u64::from(octet & 127);
+        if octet & 128 != 0 {
+            continue;
+        }
+        if out.is_empty() {
+            let root = (value / 40).min(2);
+            let _ = write!(out, "{root}.{}", value - 40 * root);
+        } else {
+            let _ = write!(out, ".{value}");
+        }
+        value = 0;
+    }
+    Ok(out)
+}
+
+/// An OID up to this many bytes cannot spell more than 1024 characters: a byte adds at most four.
+const SHORT_OID: usize = 255;
+
+/// Whether the bytes are an OID, without spelling it: every node of a certificate is checked, few are read.
+fn oid_shape(s: &[u8]) -> Result<(), Bad> {
+    if s.len() > SHORT_OID {
+        return long_oid(s).map(|_| ());
+    }
+    let mut starting = true;
+    let mut arcs = 0;
+    for &octet in s {
+        if starting && octet == 128 {
+            return bad();
+        }
+        starting = octet & 128 == 0;
+        if starting {
+            arcs += 1;
+        }
+    }
+    if s.is_empty() || !starting {
+        return bad();
+    }
+    if arcs > 127 { limit() } else { Ok(()) }
+}
+
+/// An OID with arcs of any size.
+fn long_oid(s: &[u8]) -> Result<String, Bad> {
     if s.is_empty() {
         return bad();
     }
@@ -250,7 +303,7 @@ fn node(source: &[u8], mut offset: usize, end: usize, depth: usize, budget: &mut
             return bad();
         }
         if number == 6 {
-            oid(s)?;
+            oid_shape(s)?;
         }
     }
     Ok(result)
@@ -293,20 +346,20 @@ fn algorithm(node: &Node) -> Result<(), Bad> {
 }
 
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(2 * bytes.len());
+    for byte in bytes {
+        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        out.push(char::from(DIGITS[usize::from(byte & 15)]));
+    }
+    out
 }
 
-fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2)
-        .map(|index| u8::from_str_radix(&text[2 * index..2 * index + 2], 16).unwrap_or(0))
-        .collect()
-}
+/// A name's attribute: its OID, the tag of its value and the value's bytes.
+type Attribute<'a> = (String, u8, &'a [u8]);
+type Name<'a> = Vec<Vec<Attribute<'a>>>;
 
-/// Атрибут имени: OID, тег значения, hex значения.
-type Attribute = (String, u8, String);
-type Name = Vec<Vec<Attribute>>;
-
-fn name(source: &[u8], node: &Node) -> Result<Name, Bad> {
+fn name<'a>(source: &'a [u8], node: &Node) -> Result<Name<'a>, Bad> {
     let groups = sequence(node, None)?;
     if groups.len() > 128 {
         return limit();
@@ -327,7 +380,7 @@ fn name(source: &[u8], node: &Node) -> Result<Name, Bad> {
             if parts[1].constructed {
                 return bad();
             }
-            attributes.push((oid(content(source, &parts[0]))?, parts[1].tag, hex(content(source, &parts[1]))));
+            attributes.push((oid(content(source, &parts[0]))?, parts[1].tag, content(source, &parts[1])));
         }
         result.push(attributes);
     }
@@ -343,7 +396,8 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-fn time(source: &[u8], node: &Node) -> Result<String, Bad> {
+/// A time of the validity, in seconds since 1970.
+fn time(source: &[u8], node: &Node) -> Result<i64, Bad> {
     let text = content(source, node);
     let digits = |range: std::ops::Range<usize>| -> i64 {
         text[range].iter().fold(0i64, |acc, b| acc * 10 + i64::from(b - b'0'))
@@ -371,32 +425,68 @@ fn time(source: &[u8], node: &Node) -> Result<String, Bad> {
     if day > days[(month - 1) as usize] {
         return bad();
     }
-    let epoch = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
-    Ok(epoch.to_string())
+    Ok(days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second)
 }
 
-/// Снимок фактов сертификата.
+/// Where the content of the field at `at` starts and where the field ends.
+fn field(source: &[u8], at: usize, end: usize) -> Result<(usize, usize), Bad> {
+    let first = usize::from(octet(source, at + 1, end)?);
+    let mut from = at + 2;
+    let mut length = first;
+    if first & 128 != 0 {
+        let width = first & 127;
+        if width == 0 || width > 4 {
+            return bad();
+        }
+        length = 0;
+        for _ in 0..width {
+            length = (length << 8) | usize::from(octet(source, from, end)?);
+            from += 1;
+        }
+    }
+    if length > end - from.min(end) {
+        return bad();
+    }
+    Ok((from, from + length))
+}
+
+/// The subject of a certificate that was read before, without reading the rest of it again.
+fn subject(source: &[u8]) -> Result<Name<'_>, Bad> {
+    let (tbs, end) = field(source, 0, source.len())?;
+    let (mut at, end) = field(source, tbs, end)?;
+    if octet(source, at, end)? == 0xa0 {
+        at = field(source, at, end)?.1;
+    }
+    // serialNumber, signature, issuer, validity.
+    for _ in 0..4 {
+        at = field(source, at, end)?.1;
+    }
+    name(source, &node(source, at, end, 0, &mut 0)?)
+}
+
+/// Факты сертификата; байты остаются в его DER.
 #[derive(Debug, Clone)]
-struct Facts {
-    subject: Name,
-    issuer: Name,
-    times: [String; 2],
-    spki: String,
-    /// OID, critical (0/1), hex значения.
-    extensions: Vec<(String, u8, String)>,
+struct Facts<'a> {
+    subject: Name<'a>,
+    issuer: Name<'a>,
+    /// notBefore и notAfter, секунды с 1970 года.
+    times: [i64; 2],
+    spki: &'a [u8],
+    /// OID, critical, значение.
+    extensions: Vec<(String, bool, &'a [u8])>,
 }
 
 /// Разобранный сертификат: факты и части для проверки подписи.
 #[derive(Debug, Clone)]
-struct Parsed {
-    facts: Facts,
+struct Parsed<'a> {
+    facts: Facts<'a>,
     version: u8,
-    tbs: Vec<u8>,
-    algorithm: Vec<u8>,
-    signature: Vec<u8>,
+    tbs: &'a [u8],
+    algorithm: &'a [u8],
+    signature: &'a [u8],
 }
 
-fn certificate(source: &[u8]) -> Result<Parsed, Bad> {
+fn certificate(source: &[u8]) -> Result<Parsed<'_>, Bad> {
     let root = parse(source)?;
     let top = sequence(&root, Some(3))?;
     let (tbs, outer, signature) = (&top[0], &top[1], &top[2]);
@@ -436,7 +526,7 @@ fn certificate(source: &[u8]) -> Result<Parsed, Bad> {
     let subject = name(source, subject)?;
     let period = sequence(validity, Some(2))?;
     let times = [time(source, &period[0])?, time(source, &period[1])?];
-    if times[0].parse::<i64>().unwrap_or(0) > times[1].parse::<i64>().unwrap_or(0) {
+    if times[0] > times[1] {
         return bad();
     }
     let key = sequence(spki, Some(2))?;
@@ -490,17 +580,17 @@ fn certificate(source: &[u8]) -> Result<Parsed, Bad> {
             if !seen.insert(identifier.clone()) {
                 return bad();
             }
-            let mut critical = 0;
+            let mut critical = false;
             if parts.len() == 2 {
                 let flag = parts.remove(0);
                 tag(Some(flag), 1)?;
                 if content(source, flag)[0] != 0xff {
                     return bad();
                 }
-                critical = 1;
+                critical = true;
             }
             tag(parts.first().copied(), 4)?;
-            extensions.push((identifier, critical, hex(content(source, parts[0]))));
+            extensions.push((identifier, critical, content(source, parts[0])));
         }
     }
     Ok(Parsed {
@@ -508,347 +598,26 @@ fn certificate(source: &[u8]) -> Result<Parsed, Bad> {
             subject,
             issuer,
             times,
-            spki: hex(encoded(source, spki)),
+            spki: encoded(source, spki),
             extensions,
         },
         version,
-        tbs: encoded(source, tbs).to_vec(),
-        algorithm: encoded(source, outer).to_vec(),
-        signature: sig[1..].to_vec(),
+        tbs: encoded(source, tbs),
+        algorithm: encoded(source, outer),
+        signature: &sig[1..],
     })
-}
-
-// ---- снимок: канонический JSON ----
-
-fn names_json(out: &mut String, groups: &Name) {
-    out.push('[');
-    for (index, group) in groups.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push('[');
-        for (member, (oid, tag, value)) in group.iter().enumerate() {
-            if member > 0 {
-                out.push(',');
-            }
-            out.push_str(&format!("[\"{oid}\",{tag},\"{value}\"]"));
-        }
-        out.push(']');
-    }
-    out.push(']');
-}
-
-fn json(facts: &Facts) -> String {
-    let mut out = String::from("{\"extensions\":[");
-    for (index, (oid, critical, value)) in facts.extensions.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!("[\"{oid}\",{critical},\"{value}\"]"));
-    }
-    out.push_str("],\"issuer\":");
-    names_json(&mut out, &facts.issuer);
-    out.push_str(&format!(",\"spki\":\"{}\",\"subject\":", facts.spki));
-    names_json(&mut out, &facts.subject);
-    out.push_str(&format!(",\"times\":[{},{}],\"version\":1}}", facts.times[0], facts.times[1]));
-    out
-}
-
-/// Значение минимального JSON снимка.
-#[derive(Debug, Clone)]
-enum Json {
-    List(Vec<Json>),
-    Map(HashMap<String, Json>),
-    Text(String),
-    Number(String),
-}
-
-struct Reader<'a> {
-    text: &'a [char],
-    at: usize,
-    /// Nesting of the value being read: a snapshot is a few levels deep, and
-    /// an unbounded recursion overflowed the stack (#1014).
-    depth: usize,
-}
-
-/// The deepest nesting a certificate snapshot may have.
-const SNAPSHOT_DEPTH: usize = 32;
-
-impl Reader<'_> {
-    fn skip(&mut self) {
-        while self.at < self.text.len() && self.text[self.at].is_whitespace() {
-            self.at += 1;
-        }
-    }
-
-    fn peek(&self) -> Result<char, Bad> {
-        self.text.get(self.at).copied().ok_or(Bad("invalid"))
-    }
-
-    fn take(&mut self) -> Result<char, Bad> {
-        let c = self.peek()?;
-        self.at += 1;
-        Ok(c)
-    }
-
-    fn value(&mut self) -> Result<Json, Bad> {
-        if self.depth >= SNAPSHOT_DEPTH {
-            return Err(Bad("invalid"));
-        }
-        self.depth += 1;
-        let value = self.nested_value();
-        self.depth -= 1;
-        value
-    }
-
-    fn nested_value(&mut self) -> Result<Json, Bad> {
-        self.skip();
-        let c = self.peek()?;
-        if c == '[' {
-            self.at += 1;
-            let mut items = Vec::new();
-            self.skip();
-            if self.peek()? == ']' {
-                self.at += 1;
-                return Ok(Json::List(items));
-            }
-            loop {
-                items.push(self.value()?);
-                self.skip();
-                match self.take()? {
-                    ']' => return Ok(Json::List(items)),
-                    ',' => {}
-                    _ => return bad(),
-                }
-            }
-        }
-        if c == '{' {
-            self.at += 1;
-            let mut entries = HashMap::new();
-            self.skip();
-            if self.peek()? == '}' {
-                self.at += 1;
-                return Ok(Json::Map(entries));
-            }
-            loop {
-                let Json::Text(key) = self.value()? else {
-                    return bad();
-                };
-                self.skip();
-                if self.take()? != ':' {
-                    return bad();
-                }
-                let value = self.value()?;
-                // The canonical snapshot names each key once (#1014).
-                if entries.insert(key, value).is_some() {
-                    return bad();
-                }
-                self.skip();
-                match self.take()? {
-                    '}' => return Ok(Json::Map(entries)),
-                    ',' => {}
-                    _ => return bad(),
-                }
-            }
-        }
-        if c == '"' {
-            self.at += 1;
-            let mut out: Vec<u16> = Vec::new();
-            loop {
-                let next = self.take()?;
-                if next == '"' {
-                    return Ok(Json::Text(String::from_utf16_lossy(&out)));
-                }
-                if next == '\\' {
-                    let escape = self.take()?;
-                    match escape {
-                        'u' => {
-                            // Exactly four ASCII hex digits (#1014): from_str_radix
-                            // alone also takes a leading `+`.
-                            let digits = self.text.get(self.at..self.at + 4).ok_or(Bad("invalid"))?;
-                            if !digits.iter().all(char::is_ascii_hexdigit) {
-                                return bad();
-                            }
-                            let digits: String = digits.iter().collect();
-                            out.push(u16::from_str_radix(&digits, 16).map_err(|_| Bad("invalid"))?);
-                            self.at += 4;
-                        }
-                        'n' => out.push(10),
-                        't' => out.push(9),
-                        'r' => out.push(13),
-                        'b' => out.push(8),
-                        'f' => out.push(12),
-                        '"' | '\\' | '/' => out.push(escape as u16),
-                        // Any other escape is not JSON (#1014).
-                        _ => return bad(),
-                    }
-                } else {
-                    let mut buffer = [0u16; 2];
-                    out.extend_from_slice(next.encode_utf16(&mut buffer));
-                }
-            }
-        }
-        let start = self.at;
-        if c == '-' {
-            self.at += 1;
-        }
-        // ASCII digits only: the canonical snapshot is written so (#1014).
-        while self.at < self.text.len() && self.text[self.at].is_ascii_digit() {
-            self.at += 1;
-        }
-        if self.at == start || (self.at == start + 1 && c == '-') {
-            return bad();
-        }
-        let ascii: String = self.text[start..self.at].iter().collect();
-        let value = IntValue::parse(&ascii).ok_or(Bad("invalid"))?;
-        Ok(Json::Number(value.to_string()))
-    }
-}
-
-fn is_oid(text: &str) -> bool {
-    let mut parts = text.split('.');
-    matches!(parts.next(), Some("0" | "1" | "2"))
-        && text.contains('.')
-        && parts.all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-}
-
-fn is_hexes(text: &str) -> bool {
-    text.len().is_multiple_of(2) && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-fn small_number(value: &Json, maximum: i64) -> Option<u8> {
-    match value {
-        Json::Number(text) => text.parse::<i64>().ok().filter(|v| (0..=maximum).contains(v)).map(|v| v as u8),
-        _ => None,
-    }
-}
-
-fn snapshot_name(value: Option<&Json>) -> Result<Name, Bad> {
-    let Some(Json::List(groups)) = value else {
-        return bad();
-    };
-    if groups.len() > 128 {
-        return bad();
-    }
-    let mut out = Vec::new();
-    for group in groups {
-        let Json::List(members) = group else {
-            return bad();
-        };
-        if members.is_empty() || members.len() > 32 {
-            return bad();
-        }
-        let mut attributes = Vec::new();
-        for attribute in members {
-            let Json::List(parts) = attribute else {
-                return bad();
-            };
-            if parts.len() != 3 {
-                return bad();
-            }
-            let (Json::Text(identifier), Some(tag), Json::Text(value)) = (&parts[0], small_number(&parts[1], 255), &parts[2]) else {
-                return bad();
-            };
-            if !(is_oid(identifier) && identifier.chars().count() <= 1024 && is_hexes(value)) {
-                return bad();
-            }
-            attributes.push((identifier.clone(), tag, value.clone()));
-        }
-        out.push(attributes);
-    }
-    Ok(out)
-}
-
-fn read_facts(source: &str) -> Result<Facts, Bad> {
-    let text: Vec<char> = source.chars().collect();
-    if source.encode_utf16().count() > 4_194_304 {
-        return bad();
-    }
-    let mut reader = Reader { text: &text, at: 0, depth: 0 };
-    let Json::Map(map) = reader.value()? else {
-        return bad();
-    };
-    let version_ok = match map.get("version") {
-        Some(Json::Number(n)) => n == "1",
-        Some(Json::Text(t)) => t == "1",
-        _ => false,
-    };
-    let Some(Json::List(times)) = map.get("times") else {
-        return bad();
-    };
-    let spki = match map.get("spki") {
-        Some(Json::Text(spki)) if !spki.is_empty() && is_hexes(spki) => spki.clone(),
-        _ => return bad(),
-    };
-    if !version_ok || times.len() != 2 {
-        return bad();
-    }
-    let mut spelled = [String::new(), String::new()];
-    for (index, time) in times.iter().enumerate() {
-        let value = match time {
-            Json::Number(n) => n.clone(),
-            Json::Text(t) => t.clone(),
-            _ => String::new(),
-        };
-        let digits = value.strip_prefix('-').unwrap_or(&value);
-        if !((1..=12).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())) {
-            return bad();
-        }
-        spelled[index] = value;
-    }
-    let subject = snapshot_name(map.get("subject"))?;
-    let issuer = snapshot_name(map.get("issuer"))?;
-    let Some(Json::List(list)) = map.get("extensions") else {
-        return bad();
-    };
-    if list.len() > 128 {
-        return bad();
-    }
-    let mut extensions = Vec::new();
-    for extension in list {
-        let Json::List(parts) = extension else {
-            return bad();
-        };
-        if parts.len() != 3 {
-            return bad();
-        }
-        let (Json::Text(identifier), Some(critical), Json::Text(value)) = (&parts[0], small_number(&parts[1], 1), &parts[2]) else {
-            return bad();
-        };
-        if !(is_oid(identifier) && identifier.chars().count() <= 1024 && is_hexes(value)) {
-            return bad();
-        }
-        extensions.push((identifier.clone(), critical, value.clone()));
-    }
-    if reader.at != text.len() {
-        reader.skip();
-        if reader.at != text.len() {
-            return bad();
-        }
-    }
-    Ok(Facts {
-        subject,
-        issuer,
-        times: spelled,
-        spki,
-        extensions,
-    })
-}
-
-fn facts(native: Native, source: &str) -> Result<Facts, Error> {
-    read_facts(source).map_err(|_| failure(DOMAIN, "invalid_input", native, "invalid private certificate snapshot"))
 }
 
 // ---- наблюдатели расширений ----
 
-fn extension(facts: &Facts, oid: &str) -> Result<Option<Vec<u8>>, Bad> {
+fn extension<'a>(facts: &Facts<'a>, oid: &str) -> Result<Option<&'a [u8]>, Bad> {
     let mut found = None;
     for (identifier, _, value) in &facts.extensions {
         if identifier == oid {
             if found.is_some() {
                 return bad();
             }
-            found = Some(unhex(value));
+            found = Some(*value);
         }
     }
     Ok(found)
@@ -859,7 +628,7 @@ fn san(facts: &Facts) -> Result<Vec<(String, String)>, Bad> {
     let Some(source) = extension(facts, "2.5.29.17")? else {
         return Ok(names);
     };
-    let node = parse(&source)?;
+    let node = parse(source)?;
     if node.tag != 48 || node.children.is_empty() {
         return bad();
     }
@@ -875,7 +644,7 @@ fn san(facts: &Facts) -> Result<Vec<(String, String)>, Bad> {
         if name.constructed != constructed {
             return bad();
         }
-        let value = content(&source, name);
+        let value = content(source, name);
         if number == 2 {
             if value.is_empty() || value.iter().any(|b| !(0x20..=0x7e).contains(b)) {
                 return bad();
@@ -894,12 +663,12 @@ fn san(facts: &Facts) -> Result<Vec<(String, String)>, Bad> {
     Ok(names)
 }
 
-/// [ca "0"/"1", глубина или ""].
+/// CA ли это и предел глубины пути.
 fn constraints(facts: &Facts) -> Result<(bool, Option<i64>), Bad> {
     let Some(source) = extension(facts, "2.5.29.19")? else {
         return Ok((false, None));
     };
-    let node = parse(&source)?;
+    let node = parse(source)?;
     if node.tag != 48 {
         return bad();
     }
@@ -908,7 +677,7 @@ fn constraints(facts: &Facts) -> Result<(bool, Option<i64>), Bad> {
     let mut depth = None;
     if fields.first().is_some_and(|field| field.tag == 1) {
         let flag = fields.remove(0);
-        if content(&source, flag)[0] != 0xff {
+        if content(source, flag)[0] != 0xff {
             return bad();
         }
         ca = true;
@@ -917,7 +686,7 @@ fn constraints(facts: &Facts) -> Result<(bool, Option<i64>), Bad> {
         if !(fields.len() == 1 && fields[0].tag == 2 && ca) {
             return bad();
         }
-        let encoded = content(&source, fields[0]);
+        let encoded = content(source, fields[0]);
         if encoded[0] & 128 != 0 {
             return bad();
         }
@@ -936,11 +705,11 @@ fn constraints(facts: &Facts) -> Result<(bool, Option<i64>), Bad> {
 fn usages(facts: &Facts) -> Result<Vec<u32>, Bad> {
     let mut bits = Vec::new();
     if let Some(source) = extension(facts, "2.5.29.15")? {
-        let node = parse(&source)?;
+        let node = parse(source)?;
         if node.tag != 3 {
             return bad();
         }
-        let value = content(&source, &node);
+        let value = content(source, &node);
         let unused = u32::from(value[0]);
         let count = (value.len() as i64 - 1) * 8 - i64::from(unused);
         if !(count > 0 && count <= 9 && (value[value.len() - 1] & (1u8 << unused)) != 0) {
@@ -960,7 +729,7 @@ fn purposes(facts: &Facts) -> Result<Vec<String>, Bad> {
     let Some(source) = extension(facts, "2.5.29.37")? else {
         return Ok(oids);
     };
-    let node = parse(&source)?;
+    let node = parse(source)?;
     if node.tag != 48 || node.children.is_empty() {
         return bad();
     }
@@ -971,13 +740,9 @@ fn purposes(facts: &Facts) -> Result<Vec<String>, Bad> {
         if child.tag != 6 {
             return bad();
         }
-        oids.push(oid(content(&source, child))?);
+        oids.push(oid(content(source, child))?);
     }
     Ok(oids)
-}
-
-fn observation(native: Native, error: Bad, message: &str) -> Error {
-    failure(DOMAIN, if error.0 == "limit" { "resource_exhausted" } else { "invalid_data" }, native, message)
 }
 
 fn units(bytes: &[u8], width: usize) -> Vec<u32> {
@@ -1036,7 +801,7 @@ fn decoded_name(groups: &Name) -> Result<Value, Bad> {
     for group in groups {
         let mut members = Vec::new();
         for (identifier, tag, value) in group {
-            let text = attribute_text(*tag, &unhex(value))?;
+            let text = attribute_text(*tag, value)?;
             let length = text.chars().count();
             if length > 4096 {
                 return limit();
@@ -1054,17 +819,9 @@ fn decoded_name(groups: &Name) -> Result<Value, Bad> {
 
 // ---- декодирование ключа (`CertificateFactory` + `getPublicKey` JDK) ----
 
-fn host_check(native: Native, der: &[u8]) -> Result<(), Error> {
-    let parsed = certificate(der).map_err(|_| failure(DOMAIN, "invalid_data", native, "certificate or public key rejected by backend"))?;
-    key_info(&parsed.facts)
-        .map(|_| ())
-        .map_err(|_| failure(DOMAIN, "invalid_data", native, "certificate or public key rejected by backend"))
-}
-
 /// Ключ сертификата: `rsa <bits>`, `ec <bits>`, `ed25519`, …
 fn key_info(facts: &Facts) -> Result<String, ()> {
-    let spki = unhex(&facts.spki);
-    okkama_native::call("x509-key", &[&spki])
+    okkama_native::call("x509-key", &[facts.spki])
         .map(|text| String::from_utf8_lossy(&text).into_owned())
         .map_err(|_| ())
 }
@@ -1132,38 +889,55 @@ fn root_files(native: Native) -> Result<Vec<String>, Error> {
     Ok(files)
 }
 
-const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// The value of every standard Base64 digit, 255 for any other byte.
+const DIGITS: [u8; 256] = {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut table = [255; 256];
+    let mut at = 0;
+    while at < 64 {
+        table[alphabet[at] as usize] = at as u8;
+        at += 1;
+    }
+    table
+};
 
-fn base64_encode(bytes: &[u8]) -> String {
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let value = chunk.iter().enumerate().fold(0u32, |acc, (i, b)| acc | (u32::from(*b) << (16 - 8 * i)));
-        for index in 0..4 {
-            if index <= chunk.len() {
-                out.push(char::from(BASE64[((value >> (18 - 6 * index)) & 63) as usize]));
-            } else {
-                out.push('=');
+/// The bytes of canonical padded Base64, with ASCII white space between its digits; what is wrong otherwise.
+fn base64_decode(source: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let mut out = Vec::with_capacity(source.len() / 4 * 3 + 3);
+    let (mut buffer, mut digits, mut padding) = (0u32, 0usize, 0usize);
+    for &byte in source {
+        let digit = DIGITS[usize::from(byte)];
+        if digit == 255 {
+            match byte {
+                b' ' | b'\t' | b'\r' | b'\n' | 0x0c => continue,
+                b'=' => padding += 1,
+                _ => return Err("invalid"),
             }
+            continue;
+        }
+        if padding > 0 {
+            return Err("invalid");
+        }
+        buffer = (buffer << 6) | u32::from(digit);
+        digits += 1;
+        if digits.is_multiple_of(4) {
+            out.extend_from_slice(&buffer.to_be_bytes()[1..]);
+            buffer = 0;
         }
     }
-    out
-}
-
-fn base64_decode(text: &str) -> Option<Vec<u8>> {
-    let trimmed = text.trim_end_matches('=');
-    let mut out = Vec::new();
-    let mut buffer = 0u32;
-    let mut bits = 0;
-    for byte in trimmed.bytes() {
-        let value = BASE64.iter().position(|b| *b == byte)? as u32;
-        buffer = (buffer << 6) | value;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buffer >> bits) as u8);
-        }
+    let left = digits % 4;
+    if digits == 0 || padding > 2 || !(digits + padding).is_multiple_of(4) {
+        return Err("invalid");
     }
-    Some(out)
+    if left > 0 {
+        let unused = if left == 2 { 4 } else { 2 };
+        if buffer & ((1 << unused) - 1) != 0 {
+            return Err("noncanonical");
+        }
+        let value = (buffer >> unused).to_be_bytes();
+        out.extend_from_slice(&value[5 - left..]);
+    }
+    Ok(out)
 }
 
 /// `-----BEGIN ([A-Z0-9 -]+)-----` с позиции `from`: начало, метка, конец.
@@ -1194,6 +968,7 @@ fn find(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     (from..=haystack.len().saturating_sub(needle.len())).find(|&at| haystack[at..].starts_with(needle))
 }
 
+/// The DER of each root of the system, once; whoever makes a certificate of it checks it.
 fn system_certificates(native: Native) -> Result<Value, Error> {
     let files = root_files(native)?;
     let mut roots = Vec::new();
@@ -1222,23 +997,10 @@ fn system_certificates(native: Native) -> Result<Value, Error> {
             if kind != "CERTIFICATE" && kind != "X509 CERTIFICATE" {
                 continue;
             }
-            let encoded: String = raw[end..close]
-                .iter()
-                .filter(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n' | 0x0c))
-                .map(|b| char::from(*b))
-                .collect();
-            let body = encoded.trim_end_matches('=');
-            let valid = !encoded.is_empty()
-                && encoded.len().is_multiple_of(4)
-                && encoded.len() - body.len() <= 2
-                && body.bytes().all(|b| BASE64.contains(&b));
-            if !valid {
-                return Err(failure(DOMAIN, "invalid_data", native, "invalid default CA base64"));
-            }
-            let der = base64_decode(&encoded).unwrap_or_default();
-            if base64_encode(&der) != encoded {
-                return Err(failure(DOMAIN, "invalid_data", native, "noncanonical default CA base64"));
-            }
+            let der = base64_decode(&raw[end..close]).map_err(|wrong| {
+                let message = if wrong == "invalid" { "invalid default CA base64" } else { "noncanonical default CA base64" };
+                failure(DOMAIN, "invalid_data", native, message)
+            })?;
             if der.len() > 1_048_576 {
                 return Err(failure(DOMAIN, "resource_exhausted", native, "CA certificate byte limit"));
             }
@@ -1248,11 +1010,6 @@ fn system_certificates(native: Native) -> Result<Value, Error> {
             if roots.len() >= 1024 {
                 return Err(failure(DOMAIN, "resource_exhausted", native, "CA certificate count limit"));
             }
-            if let Err(error) = certificate(&der) {
-                let code = if error.0 == "limit" { "resource_exhausted" } else { "invalid_data" };
-                return Err(failure(DOMAIN, code, native, "invalid bounded default CA certificate"));
-            }
-            host_check(native, &der)?;
             roots.push(byte_array(der));
         }
     }
@@ -1265,8 +1022,8 @@ fn system_certificates(native: Native) -> Result<Value, Error> {
 // ---- проверка цепочки ----
 
 /// Исход проверки, не связанный с данными: `permission_denied`. Сообщение
-/// отказа — код причины (`CertificateFailure`), за ним может идти `: ` и
-/// нарушенное правило (#1299); код читает `CertificateFailureCode`.
+/// отказа — код причины, за ним может идти `: ` и нарушенное правило (#1299);
+/// в `CertificateError` его переводит `CertificateRefusal` из `crypto/x509`.
 enum Stop {
     Rejected(&'static str),
     Bad(Bad),
@@ -1299,11 +1056,11 @@ fn rational(time: &str) -> (IntValue, IntValue) {
 }
 
 fn time_failure(facts: &Facts, at: &(IntValue, IntValue)) -> Option<&'static str> {
-    let seconds = |text: &str| integer::multiply(&IntValue::parse(text).unwrap_or_else(|| IntValue::from_i64(0)), &at.1);
-    if integer::compare(&at.0, &seconds(&facts.times[0])).is_lt() {
+    let seconds = |time: i64| integer::multiply(&IntValue::from_i64(time), &at.1);
+    if integer::compare(&at.0, &seconds(facts.times[0])).is_lt() {
         return Some("not_yet_valid");
     }
-    if integer::compare(&at.0, &seconds(&facts.times[1])).is_gt() {
+    if integer::compare(&at.0, &seconds(facts.times[1])).is_gt() {
         return Some("expired");
     }
     None
@@ -1346,7 +1103,7 @@ const KNOWN_CRITICAL: [&str; 11] = [
 ];
 
 fn critical(facts: &Facts) -> bool {
-    facts.extensions.iter().any(|(oid, critical, _)| *critical == 1 && !KNOWN_CRITICAL.contains(&oid.as_str()))
+    facts.extensions.iter().any(|(oid, critical, _)| *critical && !KNOWN_CRITICAL.contains(&oid.as_str()))
 }
 
 fn present(facts: &Facts, oid: &str) -> bool {
@@ -1358,7 +1115,7 @@ fn critical_extension(facts: &Facts, oid: &str) -> bool {
         .extensions
         .iter()
         .find(|(identifier, _, _)| identifier == oid)
-        .is_some_and(|(_, critical, _)| *critical == 1)
+        .is_some_and(|(_, critical, _)| *critical)
 }
 
 /// Каноническое имя X500Principal (RFC 2253 canonical JDK): группы как
@@ -1369,11 +1126,14 @@ fn canonical(name: &Name) -> Vec<Vec<String>> {
             let mut members: Vec<String> = group
                 .iter()
                 .map(|(identifier, tag, value)| {
-                    let raw = unhex(value);
-                    let text = attribute_text(*tag, &raw).ok();
+                    let raw: &[u8] = value;
+                    let text = attribute_text(*tag, raw).ok();
                     match text {
                         Some(text) => {
                             let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                            if collapsed.is_ascii() {
+                                return format!("{identifier}={}", collapsed.to_ascii_lowercase());
+                            }
                             let lowered = collapsed.to_uppercase().to_lowercase();
                             format!("{identifier}={}", lowered.nfkd().collect::<String>())
                         }
@@ -1387,7 +1147,7 @@ fn canonical(name: &Name) -> Vec<Vec<String>> {
                                 der.push(0x80 | (4 - skip) as u8);
                                 der.extend(&length[skip..]);
                             }
-                            der.extend(&raw);
+                            der.extend(raw);
                             format!("{identifier}=#{}", hex(&der))
                         }
                     }
@@ -1399,52 +1159,62 @@ fn canonical(name: &Name) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Каноническое имя, по которому сертификаты находят издателей.
+type Canonical = Vec<Vec<String>>;
+
 /// Сертификат пути со всем, что нужно построителю.
-struct Candidate {
-    der: Vec<u8>,
-    parsed: Parsed,
-    subject: Vec<Vec<String>>,
-    issuer: Vec<Vec<String>>,
+struct Candidate<'a> {
+    der: &'a [u8],
+    parsed: Parsed<'a>,
+    /// Ключ, как его называет `key_info`.
+    key: String,
+    subject: Canonical,
+    issuer: Canonical,
     ski: Option<Vec<u8>>,
     aki: Option<Vec<u8>>,
 }
 
-impl Candidate {
-    fn new(der: Vec<u8>, parsed: Parsed) -> Self {
+impl<'a> Candidate<'a> {
+    /// `invalid`, когда ключ сертификата не читается (`CertificateFactory` JDK).
+    fn new(der: &'a [u8], parsed: Parsed<'a>) -> Result<Self, Bad> {
+        let key = key_info(&parsed.facts).map_err(|()| Bad("invalid"))?;
         let subject = canonical(&parsed.facts.subject);
         let issuer = canonical(&parsed.facts.issuer);
         let ski = extension(&parsed.facts, "2.5.29.14")
             .ok()
             .flatten()
-            .and_then(|source| parse(&source).ok().filter(|node| node.tag == 4).map(|node| content(&source, &node).to_vec()));
+            .and_then(|source| parse(source).ok().filter(|node| node.tag == 4).map(|node| content(source, &node).to_vec()));
         let aki = extension(&parsed.facts, "2.5.29.35").ok().flatten().and_then(|source| {
-            let node = parse(&source).ok()?;
+            let node = parse(source).ok()?;
             let key = node.children.iter().find(|child| child.tag == 0x80)?;
-            Some(content(&source, key).to_vec())
+            Some(content(source, key).to_vec())
         });
-        Self {
+        Ok(Self {
             der,
             parsed,
+            key,
             subject,
             issuer,
             ski,
             aki,
-        }
+        })
     }
 
     fn self_issued(&self) -> bool {
         self.subject == self.issuer
     }
 
-    fn facts(&self) -> &Facts {
+    fn facts(&self) -> &Facts<'a> {
         &self.parsed.facts
     }
 
     /// Подпись этого сертификата ключом `issuer` (`X509Certificate.verify`).
     fn signed_by(&self, issuer: &Candidate) -> bool {
-        let spki = unhex(&issuer.parsed.facts.spki);
         matches!(
-            okkama_native::call("x509-verify", &[&spki, &self.parsed.algorithm, &self.parsed.tbs, &self.parsed.signature]),
+            okkama_native::call(
+                "x509-verify",
+                &[issuer.parsed.facts.spki, self.parsed.algorithm, self.parsed.tbs, self.parsed.signature]
+            ),
             Ok(result) if result == [1]
         )
     }
@@ -1456,7 +1226,7 @@ fn self_signed(candidate: &Candidate) -> bool {
 
 /// Ограничения AlgorithmChecker JDK (`jdk.certpath.disabledAlgorithms`).
 fn algorithm_permitted(candidate: &Candidate) -> bool {
-    let algorithm = signature_algorithm(&candidate.parsed.algorithm);
+    let algorithm = signature_algorithm(candidate.parsed.algorithm);
     if matches!(algorithm.as_str(), "1.2.840.113549.1.1.2" | "1.2.840.113549.1.1.4") {
         return false;
     }
@@ -1464,10 +1234,7 @@ fn algorithm_permitted(candidate: &Candidate) -> bool {
 }
 
 fn key_permitted(candidate: &Candidate) -> bool {
-    let Ok(info) = key_info(candidate.facts()) else {
-        return false;
-    };
-    let bits = |prefix: &str| info.strip_prefix(prefix).and_then(|bits| bits.parse::<u32>().ok());
+    let bits = |prefix: &str| candidate.key.strip_prefix(prefix).and_then(|bits| bits.parse::<u32>().ok());
     if let Some(size) = bits("rsa ") {
         return size >= 1024;
     }
@@ -1549,14 +1316,14 @@ fn name_constraints(facts: &Facts) -> Result<Option<Subtrees>, Bad> {
     let Some(source) = extension(facts, "2.5.29.30")? else {
         return Ok(None);
     };
-    let node = parse(&source)?;
+    let node = parse(source)?;
     let mut trees = Subtrees::default();
     for part in &node.children {
         for subtree in &part.children {
             let Some(base) = subtree.children.first() else {
                 return bad();
             };
-            let general = general_name(&source, base);
+            let general = general_name(source, base);
             if part.tag == 0xa0 {
                 trees.permitted_kinds.insert(base.number);
                 if let Some(general) = general {
@@ -1627,9 +1394,9 @@ fn names_for_constraints(candidate: &Candidate) -> Vec<General> {
     }
     let mut has_dns = false;
     if let Ok(Some(source)) = extension(candidate.facts(), "2.5.29.17")
-        && let Ok(node) = parse(&source) {
+        && let Ok(node) = parse(source) {
             for child in &node.children {
-                if let Some(general) = general_name(&source, child) {
+                if let Some(general) = general_name(source, child) {
                     has_dns |= matches!(general, General::Dns(_));
                     out.push(general);
                 }
@@ -1637,7 +1404,7 @@ fn names_for_constraints(candidate: &Candidate) -> Vec<General> {
         }
     for group in &candidate.facts().subject {
         for (identifier, tag, value) in group {
-            let Ok(text) = attribute_text(*tag, &unhex(value)) else {
+            let Ok(text) = attribute_text(*tag, value) else {
                 continue;
             };
             if identifier == "1.2.840.113549.1.9.1" {
@@ -1694,7 +1461,7 @@ const PATH_STEPS: usize = 1024;
 /// Отсечения не меняют найденный путь: ветка без достижимого якоря или со
 /// звеном, подпись которого не сходится, не даёт верного пути.
 struct Builder<'a> {
-    pool: &'a [Candidate],
+    pool: &'a [Candidate<'a>],
     anchor: Vec<bool>,
     /// Издатели-кандидаты: имя издателя и AKI/SKI, якоря первыми.
     issuers: Vec<Vec<usize>>,
@@ -1705,7 +1472,7 @@ struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    fn new(pool: &'a [Candidate], anchors: &[usize], intermediates: &[usize]) -> Self {
+    fn new(pool: &'a [Candidate<'a>], anchors: &[usize], intermediates: &[usize]) -> Self {
         let mut anchor = vec![false; pool.len()];
         for &index in anchors {
             anchor[index] = true;
@@ -1868,7 +1635,7 @@ impl<'a> Builder<'a> {
             let unresolved = facts
                 .extensions
                 .iter()
-                .any(|(oid, critical, _)| *critical == 1 && !PKIX_SUPPORTED.contains(&oid.as_str()));
+                .any(|(oid, critical, _)| *critical && !PKIX_SUPPORTED.contains(&oid.as_str()));
             if unresolved {
                 return Ok(false);
             }
@@ -1982,8 +1749,9 @@ fn time_shape(time: &str) -> bool {
 }
 
 fn verify_chain(native: Native, args: &[Value]) -> Result<Value, Error> {
-    let chain: Vec<Vec<u8>> = items(&args[0])?.iter().map(|der| Ok(bytes(der)?.into_owned())).collect::<Result<_, Error>>()?;
-    let roots: Vec<Vec<u8>> = items(&args[1])?.iter().map(|der| Ok(bytes(der)?.into_owned())).collect::<Result<_, Error>>()?;
+    let (chain, roots) = (items(&args[0])?, items(&args[1])?);
+    let chain = chain.iter().map(bytes).collect::<Result<Vec<_>, Error>>()?;
+    let roots = roots.iter().map(bytes).collect::<Result<Vec<_>, Error>>()?;
     let (kind, host, time, wanted) = (string(&args[2])?, string(&args[3])?, string(&args[4])?, string(&args[5])?);
     if chain.len() > 32 || roots.len() > 1024 {
         return Err(verify_failure(native, "resource_exhausted", "verification certificate count limit"));
@@ -2025,8 +1793,10 @@ fn verify_chain(native: Native, args: &[Value]) -> Result<Value, Error> {
         address = parsed.ok_or_else(|| verify_failure(native, "invalid_input", "invalid IP reference identity"))?;
     }
     let at = rational(time);
+    let chain: Vec<&[u8]> = chain.iter().map(AsRef::as_ref).collect();
+    let roots: Vec<&[u8]> = roots.iter().map(AsRef::as_ref).collect();
     match verified(&chain, &roots, kind, &reference, &address, &at, wanted) {
-        Ok(path) => Ok(array(path.into_iter().map(byte_array).collect())),
+        Ok(path) => Ok(array(path.into_iter().map(|der| byte_array(der.iter().copied())).collect())),
         Err(Stop::Rejected(reason)) => Err(verify_failure(native, "permission_denied", reason)),
         Err(Stop::Bad(error)) if error.0 == "limit" => Err(verify_failure(native, "resource_exhausted", "verification limit")),
         Err(Stop::Bad(_)) => Err(verify_failure(native, "invalid_data", "invalid certificate verification data")),
@@ -2034,67 +1804,98 @@ fn verify_chain(native: Native, args: &[Value]) -> Result<Value, Error> {
     }
 }
 
-fn verified(
-    chain: &[Vec<u8>],
-    roots: &[Vec<u8>],
+/// The roots that may end or extend a path of `pool`: those named as an issuer by a certificate of the chain, or by a root
+/// so named, and valid at the moment. Only the names of the rest of a system's hundred roots are read. The second list is
+/// the rest.
+#[allow(clippy::type_complexity)]
+fn named_roots<'a>(
+    pool: &[Candidate],
+    roots: &[&'a [u8]],
+    at: &(IntValue, IntValue),
+) -> Result<(Vec<(&'a [u8], Parsed<'a>)>, Vec<&'a [u8]>), Bad> {
+    let mut subjects: HashMap<Canonical, Vec<usize>> = HashMap::new();
+    for (index, der) in roots.iter().enumerate() {
+        subjects.entry(canonical(&subject(der)?)).or_default().push(index);
+    }
+    let mut named: Vec<Option<Parsed>> = vec![None; roots.len()];
+    let mut wanted: Vec<Canonical> = pool.iter().map(|candidate| candidate.issuer.clone()).collect();
+    while let Some(name) = wanted.pop() {
+        // A name is followed once: its roots leave the map.
+        for index in subjects.remove(&name).unwrap_or_default() {
+            let parsed = certificate(roots[index])?;
+            if time_failure(&parsed.facts, at).is_none() {
+                wanted.push(canonical(&parsed.facts.issuer));
+                named[index] = Some(parsed);
+            }
+        }
+    }
+    let (mut found, mut rest) = (Vec::new(), Vec::new());
+    for (der, parsed) in roots.iter().zip(named) {
+        match parsed {
+            Some(parsed) => found.push((*der, parsed)),
+            None => rest.push(*der),
+        }
+    }
+    Ok((found, rest))
+}
+
+fn verified<'a>(
+    chain: &[&'a [u8]],
+    roots: &[&'a [u8]],
     kind: &str,
     host: &str,
     address: &[u8],
     at: &(IntValue, IntValue),
     wanted: &str,
-) -> Result<Vec<Vec<u8>>, Stop> {
+) -> Result<Vec<&'a [u8]>, Stop> {
     let mut pool: Vec<Candidate> = Vec::new();
-    let mut leaf = None;
     let mut intermediates = Vec::new();
-    let mut anchors = Vec::new();
-    let mut seen = HashSet::new();
-    for (group, items) in [chain, roots].into_iter().enumerate() {
-        for (index, der) in items.iter().enumerate() {
-            let parsed = certificate(der)?;
-            if let Some(failed) = time_failure(&parsed.facts, at) {
-                if group == 0 && index == 0 {
-                    return Err(Stop::Rejected(failed));
-                }
-                continue;
-            }
-            // CertificateFactory JDK: ключ должен декодироваться.
-            if key_info(&parsed.facts).is_err() {
-                return Err(Stop::Bad(Bad("invalid")));
-            }
-            let candidate = Candidate::new(der.clone(), parsed);
-            let position = pool.len();
-            if group == 1 {
-                // OpenSSL без PARTIAL_CHAIN: якорь — самоподписанный корень;
-                // прочие корни лишь достраивают путь.
-                if seen.insert(der.clone()) {
-                    if self_signed(&candidate) {
-                        anchors.push(position);
-                    } else {
-                        intermediates.push(position);
-                    }
-                    pool.push(candidate);
-                }
-                continue;
-            }
+    for (index, der) in chain.iter().enumerate() {
+        let parsed = certificate(der)?;
+        if let Some(failed) = time_failure(&parsed.facts, at) {
             if index == 0 {
-                let matched = if kind == "DNS" { dns_matches(candidate.facts(), host)? } else { ip_matches(candidate.facts(), address)? };
-                if !matched {
-                    return Err(Stop::Rejected("invalid_name"));
-                }
-                if critical(candidate.facts()) {
-                    return Err(Stop::Rejected("unknown_critical_extension"));
-                }
-                leaf = Some(position);
-            } else {
-                intermediates.push(position);
+                return Err(Stop::Rejected(failed));
             }
-            pool.push(candidate);
+            continue;
         }
+        let candidate = Candidate::new(der, parsed)?;
+        if index == 0 {
+            let matched = if kind == "DNS" { dns_matches(candidate.facts(), host)? } else { ip_matches(candidate.facts(), address)? };
+            if !matched {
+                return Err(Stop::Rejected("invalid_name"));
+            }
+            if critical(candidate.facts()) {
+                return Err(Stop::Rejected("unknown_critical_extension"));
+            }
+        } else {
+            intermediates.push(pool.len());
+        }
+        pool.push(candidate);
     }
-    let Some(leaf) = leaf else {
+    if pool.is_empty() {
         return Err(Stop::Unexpected);
+    }
+    let leaf = 0;
+    let mut seen = HashSet::new();
+    let roots: Vec<&[u8]> = roots.iter().copied().filter(|der| seen.insert(*der)).collect();
+    let (named, others) = named_roots(&pool, &roots, at)?;
+    let mut anchors = Vec::new();
+    for (der, parsed) in named {
+        let candidate = Candidate::new(der, parsed)?;
+        // OpenSSL без PARTIAL_CHAIN: якорь — самоподписанный корень; прочие корни лишь достраивают путь.
+        if self_signed(&candidate) {
+            anchors.push(pool.len());
+        } else {
+            intermediates.push(pool.len());
+        }
+        pool.push(candidate);
+    }
+    let trusts = |der| {
+        certificate(der)
+            .and_then(|parsed| if time_failure(&parsed.facts, at).is_none() { Candidate::new(der, parsed) } else { bad() })
+            .is_ok_and(|root| self_signed(&root))
     };
-    if anchors.is_empty() {
+    if anchors.is_empty() && !others.into_iter().any(trusts) {
         return Err(Stop::Rejected("untrusted"));
     }
     let mut path: Vec<usize> = Vec::new();
@@ -2137,73 +1938,77 @@ fn verified(
             strict(candidate, index == 0)?;
             purpose(facts, wanted, index == 0)?;
         }
-        out.push(candidate.der.clone());
+        out.push(candidate.der);
     }
     Ok(out)
 }
 
+/// What a question about a part of a certificate answers when the part is not readable.
+fn part<T>(native: Native, answer: Result<T, Bad>, message: &str) -> Result<T, Error> {
+    answer.map_err(|error| {
+        let code = match error.0 {
+            "unsupported" => "unsupported",
+            "limit" => "resource_exhausted",
+            _ => "invalid_data",
+        };
+        failure(DOMAIN, code, native, message)
+    })
+}
+
+/// The DER of every certificate of strict PEM text, which holds nothing else.
+fn pem_certificates(native: Native, source: &str) -> Result<Value, Error> {
+    let refused = |message: String| failure(DOMAIN, "invalid_data", native, message);
+    if source.len() > 8_388_608 {
+        return Err(failure(DOMAIN, "resource_exhausted", native, "the PEM text is larger than 8 MiB"));
+    }
+    let blocks = super::formats::pem_blocks(source).map_err(|offset| refused(format!("the text is not PEM at {offset}")))?;
+    let mut out = Vec::with_capacity(blocks.len());
+    for (kind, base64) in blocks {
+        if kind != "CERTIFICATE" {
+            return Err(refused(format!("a PEM block is {kind}, not CERTIFICATE")));
+        }
+        out.push(byte_array(base64_decode(base64.as_bytes()).map_err(|_| refused("a PEM block holds no certificate".into()))?));
+    }
+    Ok(array(out))
+}
+
 pub fn execute(native: Native, args: &[Value]) -> Result<Value, Error> {
-    let name = native.name();
-    match name {
-        "certificate_facts" => {
-            let origin = items(&args[0])?;
-            if origin.len() > 1_048_576 {
-                return Err(failure(DOMAIN, "resource_exhausted", native, "certificate byte limit"));
-            }
-            let der = bytes(&args[0])?;
-            let parsed = certificate(&der).map_err(|error| observation(native, error, "invalid bounded DER certificate"))?;
-            host_check(native, &der)?;
-            Ok(text(json(&parsed.facts)))
+    match native.name() {
+        "system_certificates" => return system_certificates(native),
+        "verify_chain" => return verify_chain(native, args),
+        "pem_certificates" => return pem_certificates(native, string(&args[0])?),
+        _ => {}
+    }
+    let der = bytes(&args[0])?;
+    let parsed = part(native, certificate(&der), "the bytes are not a DER certificate")?;
+    let facts = &parsed.facts;
+    match native.name() {
+        "certificate_period" => {
+            key_info(facts).map_err(|()| failure(DOMAIN, "invalid_data", native, "the certificate's public key is not valid"))?;
+            Ok(array(facts.times.map(int_value).into()))
         }
-        "certificate_times" => {
-            let facts = facts(native, string(&args[0])?)?;
-            Ok(string_array(facts.times))
-        }
-        "certificate_spki" => Ok(byte_array(unhex(&facts(native, string(&args[0])?)?.spki))),
-        "certificate_names" => {
-            let facts = facts(native, string(&args[0])?)?;
+        "certificate_key" => Ok(byte_array(facts.spki.iter().copied())),
+        "certificate_name" => {
             let groups = if args[1].as_bool()? { &facts.issuer } else { &facts.subject };
-            decoded_name(groups).map_err(|error| {
-                let code = match error.0 {
-                    "unsupported" => "unsupported",
-                    "limit" => "resource_exhausted",
-                    _ => "invalid_data",
-                };
-                failure(DOMAIN, code, native, "certificate name cannot be decoded")
-            })
+            part(native, decoded_name(groups), "the certificate's name cannot be decoded")
         }
-        "certificate_san" => {
-            let facts = facts(native, string(&args[0])?)?;
-            let names = san(&facts).map_err(|error| observation(native, error, "invalid bounded certificate subjectAltName"))?;
-            Ok(array(names.into_iter().map(|(kind, value)| string_array([kind, value])).collect()))
+        "certificate_alternative_names" => {
+            let (kind, names) = (string(&args[1])?, part(native, san(facts), "the certificate's subjectAltName is not valid")?);
+            Ok(string_array(names.into_iter().filter(|name| name.0 == kind).map(|name| name.1)))
         }
-        "certificate_constraints" => {
-            let facts = facts(native, string(&args[0])?)?;
-            let (ca, depth) = constraints(&facts).map_err(|error| observation(native, error, "invalid bounded certificate extension"))?;
-            Ok(string_array([if ca { "1" } else { "0" }.to_string(), depth.map(|d| d.to_string()).unwrap_or_default()]))
+        "certificate_authority" => {
+            let (ca, depth) = part(native, constraints(facts), "the certificate's basicConstraints is not valid")?;
+            Ok(array([i64::from(ca)].into_iter().chain(depth).map(int_value).collect()))
         }
-        "certificate_key_usages" => {
-            let facts = facts(native, string(&args[0])?)?;
-            let bits = usages(&facts).map_err(|error| observation(native, error, "invalid bounded certificate extension"))?;
-            Ok(array(bits.into_iter().map(|bit| Value::Int(IntValue::from_i64(i64::from(bit)))).collect()))
+        "certificate_usages" => {
+            let bits = part(native, usages(facts), "the certificate's keyUsage is not valid")?;
+            Ok(array(bits.into_iter().map(|bit| int_value(i64::from(bit))).collect()))
         }
-        "certificate_purposes" => {
-            let facts = facts(native, string(&args[0])?)?;
-            let oids = purposes(&facts).map_err(|error| observation(native, error, "invalid bounded certificate extension"))?;
-            Ok(string_array(oids))
+        "certificate_extended_usages" => Ok(string_array(part(native, purposes(facts), "the certificate's extendedKeyUsage is not valid")?)),
+        "certificate_extension_marks" => {
+            Ok(array(facts.extensions.iter().map(|(oid, critical, _)| string_array([oid.as_str(), if *critical { "1" } else { "0" }])).collect()))
         }
-        "certificate_extensions" => {
-            let facts = facts(native, string(&args[0])?)?;
-            Ok(array(
-                facts
-                    .extensions
-                    .into_iter()
-                    .map(|(oid, critical, value)| string_array([oid, critical.to_string(), value]))
-                    .collect(),
-            ))
-        }
-        "system_certificates" => system_certificates(native),
-        "verify_chain" => verify_chain(native, args),
+        "certificate_extension_values" => Ok(array(facts.extensions.iter().map(|(_, _, value)| byte_array(value.iter().copied())).collect())),
         _ => Err(Error::Unsupported(format!("native provider is not implemented: {}", native.symbol()))),
     }
 }
@@ -2227,18 +2032,8 @@ mod tests {
         (0..count).map(|index| format!("{prefix}{index:02}")).collect()
     }
 
-    /// #1014: a deeply nested snapshot is refused, not recursed into until the
-    /// stack overflows.
-    #[test]
-    fn a_deeply_nested_snapshot_is_refused() {
-        let deep = format!("{}{}", "[".repeat(500_000), "]".repeat(500_000));
-        assert!(read_facts(&deep).is_err());
-        let shallow = format!("{}{}", "[".repeat(8), "]".repeat(8));
-        assert!(read_facts(&shallow).is_err(), "not a map, but read without overflow");
-    }
-
     /// Проверка на сервер `host` в момент `at` с якорем `root`; отказ — его код
-    /// (`CertificateFailure`), без нарушенного правила.
+    /// без нарушенного правила.
     fn verify(chain: &[String], root: &str, host: &str, at: &str) -> (Result<Vec<String>, &'static str>, Duration) {
         let (result, spent) = explained(chain, root, host, at);
         (result.map_err(|message| message.split(':').next().unwrap_or(message)), spent)
@@ -2250,8 +2045,9 @@ mod tests {
         let all = ders(chain);
         let roots = ders(&[root.to_string()]);
         let names: Vec<(Vec<u8>, String)> = all.iter().cloned().zip(chain.iter().cloned()).chain([(roots[0].clone(), root.to_string())]).collect();
-        let result = match verified(&all, &roots, "DNS", host, &[], &rational(at), "1.3.6.1.5.5.7.3.1") {
-            Ok(path) => Ok(path.iter().map(|der| names.iter().find(|(known, _)| known == der).expect("known").1.clone()).collect()),
+        let chained: Vec<&[u8]> = all.iter().map(Vec::as_slice).collect();
+        let result = match verified(&chained, &[&roots[0]], "DNS", host, &[], &rational(at), "1.3.6.1.5.5.7.3.1") {
+            Ok(path) => Ok(path.iter().map(|der| names.iter().find(|(known, _)| known.as_slice() == *der).expect("known").1.clone()).collect()),
             Err(Stop::Rejected(reason)) => Err(reason),
             Err(Stop::Bad(Bad(kind))) => Err(kind),
             Err(Stop::Unexpected) => Err("unexpected"),
@@ -2265,17 +2061,73 @@ mod tests {
 
     const AT: &str = "1893456000";
 
-    /// #1014: the canonical snapshot is strict JSON — no unknown escapes, four
-    /// ASCII hex digits after `\u`, ASCII digits, each key once.
+    /// #1014: TeletexString reads as Latin-1, as names are compared.
     #[test]
-    fn the_snapshot_reader_is_strict_json() {
-        let read = |text: &str| Reader { text: &text.chars().collect::<Vec<_>>(), at: 0, depth: 0 }.value().is_ok();
-        assert!(read(r#"{"a": [1, -2, "x\n\u0041\/"]}"#));
-        assert!(!read(r#""vers\ion""#));
-        assert!(!read(r#""\u+076""#));
-        assert!(!read("\u{0661}"));
-        assert!(!read("{\"a\": 1, \"a\": 2}"));
+    fn teletex_names_read_as_latin_1() {
         assert_eq!(attribute_text(20, b"caf\xe9").ok().as_deref(), Some("caf\u{e9}"));
+    }
+
+    /// The quick spelling of an OID and its shape agree with the one that takes arcs of any size.
+    #[test]
+    fn an_oid_is_spelled_the_same_however_large_its_arcs() {
+        let samples: [&[u8]; 9] = [
+            &[0x55, 4, 3], &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 9, 1], &[0], &[39], &[79], &[80], &[0x88, 0x37],
+            &[0x2a, 0x81, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f],
+            &[0x2a, 0x83, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 5],
+        ];
+        for sample in samples {
+            assert_eq!(oid(sample).unwrap(), long_oid(sample).unwrap());
+            assert!(oid_shape(sample).is_ok());
+        }
+        assert_eq!(oid(&[0x88, 0x37]).unwrap(), "2.999");
+        for wrong in [&[][..], &[0x80, 1], &[0x2a, 0x86], &[0x2a, 0x80, 1]] {
+            assert!(oid(wrong).is_err() && long_oid(wrong).is_err() && oid_shape(wrong).is_err(), "{wrong:?}");
+        }
+        assert!(matches!(oid_shape(&[1; 128]), Err(Bad("limit"))) && matches!(long_oid(&[1; 128]), Err(Bad("limit"))));
+    }
+
+    #[test]
+    fn base64_is_canonical_and_padded() {
+        let read = |text: &str| base64_decode(text.as_bytes());
+        assert_eq!(read("QUJD\r\nREU=\n").unwrap(), b"ABCDE");
+        assert_eq!(read("QQ==").unwrap(), b"A");
+        assert_eq!(read("+/8=").unwrap(), [0xfb, 0xff]);
+        for wrong in ["", "=", "QUJ", "QQ=", "Q===", "QQ==QQ==", "QU!D", "QUJD===="] {
+            assert_eq!(read(wrong), Err("invalid"), "{wrong}");
+        }
+        assert_eq!(read("QR=="), Err("noncanonical"));
+        assert_eq!(read("QUF="), Err("noncanonical"));
+    }
+
+    /// The quick reading of a subject agrees with the whole one.
+    #[test]
+    fn a_subject_is_read_alone_as_with_the_rest() {
+        for name in ["ca-leaf", "ca", "strict/root", "nc/root", "root", "audit/leaf"] {
+            let source = der(name);
+            let whole = certificate(&source).expect(name).facts.subject;
+            assert_eq!(canonical(&subject(&source).expect(name)), canonical(&whole), "{name}");
+            for end in 0..source.len().min(400) {
+                let _ = subject(&source[..end]);
+            }
+        }
+    }
+
+    /// The roots no certificate names change nothing: neither the path nor why there is none.
+    #[test]
+    fn unrelated_roots_do_not_change_the_answer() {
+        let files = [der("ca-leaf"), der("ca"), der("strict/root"), der("nc/root"), der("root")];
+        let [leaf, ca, strict, constrained, root] = &files;
+        let ask = |roots: &[&Vec<u8>]| {
+            let roots: Vec<&[u8]> = roots.iter().map(|root| root.as_slice()).collect();
+            match verified(&[leaf, ca], &roots, "DNS", "search.invalid", &[], &rational(AT), "1.3.6.1.5.5.7.3.1") {
+                Ok(path) => Ok(path.len()),
+                Err(Stop::Rejected(reason)) => Err(reason),
+                Err(_) => Err("other"),
+            }
+        };
+        assert_eq!(ask(&[strict, constrained, root, root]), Ok(3));
+        assert_eq!(ask(&[strict, constrained]), Err("untrusted"));
+        assert_eq!(ask(&[]), Err("untrusted"));
     }
 
     /// #1014: a URI under a URI constraint is compared by its host, and a name

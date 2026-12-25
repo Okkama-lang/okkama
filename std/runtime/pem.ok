@@ -1,8 +1,8 @@
 module runtime/pem v1.0.0;
 
-// The native layer under crypto/x509/trust, encoding/pem: the calls those
-// modules make into the host runtime. Programs use those modules instead; these
-// declarations may change with the runtime.
+// The native layer under encoding/pem: the calls that module makes into the host
+// runtime. Programs use encoding/pem instead; these declarations may change with
+// the runtime.
 //
 // Portable strict textual PEM boundary for encoding/pem.
 

@@ -7,9 +7,7 @@ module app v1.0.0;
 // the 1024-step budget decides between 4 peers (refusal) and 5 (limit).
 import "io/stdout" take Stdout;
 import "encoding/hex" take HexDecoded;
-import "crypto/x509/certificate" take Certificate, CertificateChain, CertificatePurpose, CertificateLimitExceeded;
-import "crypto/x509/trust" take TrustedCertificates, VerifiedCertificateChain, DnsCertificateIdentity, CertificateVerificationFailed;
-import "net/endpoint" take HostName;
+import "crypto/x509" take Certificate, CertificateChain, CertificateError, TrustedCertificates, VerifiedCertificateChain;
 import "time/clock" take Instant;
 import "time/duration" take Duration;
 
@@ -53,18 +51,18 @@ object Search {
     outcome(names is @string) is string {
         let chain is @Certificate = names.map()->name{ self.certificate(name); };
         let at = Instant(Duration(seconds: 1893456000.rat()));
-        let request = VerifiedCertificateChain(chain: CertificateChain(chain), trust: TrustedCertificates(self.certificate("root")),
-            host: DnsCertificateIdentity(HostName("search.invalid")), at: at, purpose: CertificatePurpose("1.3.6.1.5.5.7.3.1"));
+        let request = VerifiedCertificateChain(chain: CertificateChain(chain), host: "search.invalid",
+            trust: TrustedCertificates(self.certificate("root")), at: at);
         try {
-            let path = request.path().certificates();
-            (0..path.size()).map()->index{
-                let der = path.item(index).der();
-                if self.certificate("root").der() == der { "root"; }
-                else { names.filter()->name{ self.certificate(name).der() == der; }.first(); }
+            request.certificates().map()->certificate{
+                let der = certificate.bytes();
+                if self.certificate("root").bytes() == der { "root"; }
+                else { names.filter()->name{ self.certificate(name).bytes() == der; }.first(); }
             }.reduce("path")->text,name{ text + " " + name; };
         }
-        catch e is CertificateVerificationFailed { e.text(); }
-        catch CertificateLimitExceeded.exceeded { "limit exceeded"; }
+        catch CertificateError.over_limit(_reason) { "over the limit"; }
+        catch CertificateError.invalid_chain(rule) { "invalid chain, " + rule.split(" ").take(4).join(" "); }
+        catch CertificateError.wrong_signature { "wrong signature"; }
     }
 }
 

@@ -27,7 +27,7 @@ import "http/proxy" take Proxied;
 import "http/auth" take BasicCredentials;
 import "crypto" take SecretBytes;
 import "net/tls" take TlsClientPolicy;
-import "crypto/x509/trust" take TrustedCertificates;
+import "crypto/x509" take TrustedCertificates;
 import "net/dns" take FixedResolution;
 import "http/endpoint" take HttpEndpointSelection, AllEndpoints;
 import "url/value" take ParsedUrl;

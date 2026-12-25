@@ -18,7 +18,7 @@ import "net/tls" take TlsClientHandshake, TlsClientPolicy, TlsServerHandshake, T
     TlsIdentity;
 import "net/tcp" take TcpListening, TcpConnecting, TcpListener;
 import "net/ip" take IpAddress;
-import "crypto/x509/trust" take PemTrustStore, IpCertificateIdentity;
+import "crypto/x509" take CertificateIdentity, TrustedCertificates;
 import "http/http1_head" take ParsedHttp1RequestHead;
 import "http/body" take ByteBody;
 
@@ -159,8 +159,8 @@ async test "an HTTP1 TLS session waits for a 100 on the clock it is given" {
     ).connection();
     let secure = await TlsClientHandshake(
         origin: plain,
-        server: IpCertificateIdentity(IpAddress("127.0.0.1")),
-        policy: TlsClientPolicy(trust: PemTrustStore(HTTP1_TLS_TEST_CA))
+        server: CertificateIdentity(IpAddress("127.0.0.1")),
+        policy: TlsClientPolicy(trust: TrustedCertificates(HTTP1_TLS_TEST_CA))
     ).connection();
     let clock = ManualClock(Instant(Duration(seconds: 0.rat())));
     let session = Http1TlsSession(connection: secure, clock: clock);

@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-378 of 423 non-runtime module files have an explicitly declared measured action.
+375 of 420 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -60,10 +60,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `crypto/key` | ed25519-sign-verify, ecdsa-sign-verify, parsed-key-algorithm, rsa-pkcs1-sign, crypto-ed25519-x25519, crypto-ecdsa-keys, crypto-rsa-keys, crypto-rsa-pss-oaep, crypto-key-format, crypto-host-nonce |
 | `crypto/password` | argon2-password, crypto-hmac-secret, crypto-host-nonce |
 | `crypto/x25519` | x25519-public-key, crypto-ed25519-x25519 |
-| `crypto/x509/certificate` | x509-certificate, crypto-x509-values, crypto-x509-extensions, crypto-x509-chain |
-| `crypto/x509/name` | x509-certificate, crypto-x509-values |
-| `crypto/x509/trust` | http-client-protocols-selected, verified-chain, crypto-x509-chain |
-| `crypto/x509/value` | x509-certificate, crypto-x509-values |
+| `crypto/x509` | http-client-protocols-selected, x509-certificate, verified-chain, crypto-x509-values, crypto-x509-extensions, crypto-x509-chain |
 | `csv` | csv-round-trip, csv-record-values, csv-record-next, csv-field-render, csv-dialect-work |
 | `csv/input` | csv-input |
 | `csv/stream` | csv-stream, csv-stream-row |

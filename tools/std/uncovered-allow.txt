@@ -203,13 +203,6 @@ compression/internal/codec/NativeDecompressed
 compression/internal/codec/NativeDecompressor
 crypto/key/PublicKey
 crypto/key/VerifyingKey
-crypto/x509/certificate/Certificate
-crypto/x509/certificate/CertificateExtension
-crypto/x509/certificate/CertificateExtensions
-crypto/x509/certificate/CertificateNames
-crypto/x509/trust/CertificateIdentity
-crypto/x509/trust/VerifiedCertificateChain
-crypto/x509/value/CertificateValidity
 csv/CsvMaybeValue
 diff/DiffEdit
 digest/read/AsyncReadDigest

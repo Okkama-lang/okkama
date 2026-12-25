@@ -2422,7 +2422,8 @@ def _w244_crypto_host_nonce(i):
 def _w244_crypto_x509_values(i):
     """crypto-x509-values"""
     v = i % 9 + 1
-    return 2 + 10 * 2 + 100 * v + 1000 * (2 if i % 3 == 0 else 1) + 10000 * len("1.3.6.1.5.5.7.3." + str(v)) + (100000 if i % 2 == 0 else 0)
+    text = "CN=host" + str(v) + ", O=Org + OU=Unit\\, " + str(v)
+    return len("host" + str(v)) + 10 * 2 + 100 * len(text) + 1000 * len("Unit, " + str(v)) + (100000 if i % 2 == 0 else 0)
 
 
 def _w244_crypto_x509_extensions(i):
@@ -2440,7 +2441,7 @@ def _w244_crypto_x509_chain(i):
     """crypto-x509-chain"""
     # localhost is the leaf's DNS name; example.org is not, so the name check fails.
     path = 2 if i % 2 == 0 else 100
-    return path + 1000 * (i % 4 + 1) + 10 * 2
+    return path + 10 * 2
 
 
 def _w244_fs_path_forms(i):

@@ -24,6 +24,38 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`crypto/x509`: one module, a certificate from its PEM text, a check in one line (#1712).**
+
+  ```okkama
+  let certificate = Certificate(pem);
+  certificate.names();                      // ["example.com", "www.example.com"]
+  certificate.ends();
+  certificate.subject().string();           // "C=US, O=Example, CN=example.com"
+
+  VerifiedCertificateChain(CertificateChain(pem), "example.com").leaf();      // CertificateError says why not
+  ```
+
+  Before, the check took a `CertificateChain`, a `TrustStore`, a `DnsCertificateIdentity(HostName("example.com"))`, an
+  `Instant` and a `CertificatePurpose("1.3.6.1.5.5.7.3.1")`, from five modules. Breaking:
+  - `crypto/x509/certificate`, `name`, `trust` and `value` are `crypto/x509`;
+  - `ParsedCertificate(der).certificate()` is `Certificate(der)`, or `Certificate(pem)`; `der()` is `bytes()`, and there is
+    `pem()`; `validity().starts()` and `ends()` are `starts()` and `ends()`; `names().dns()` and `ips()` are `names()` and
+    `addresses()`;
+  - what `extensions()` answered the certificate answers itself: `key_usages()`, `purposes()`, `authority()`,
+    `path_limit()` as a `Maybe`, `extension(oid)` as a `Maybe`; `extensions()` is an array of `CertificateExtension`;
+  - `DistinguishedName`, `RelativeDistinguishedName` and `NameAttribute` are `CertificateName` and
+    `CertificateNameAttribute`: `common_name()`, `values(oid)`, `string()`, `groups()`;
+  - `PemTrustStore(pem)` is `TrustedCertificates(pem)`; `DnsCertificateIdentity` and `IpCertificateIdentity` are
+    `CertificateIdentity`, from a text, a `HostName` or an `IpAddress`; `CertificatePurpose` is an enum: `server`, `client`;
+  - `VerifiedCertificateChain(chain, host, trust, purpose, at)`: the system's roots, a server and now unless told; `path()` is
+    `certificates()`;
+  - `CertificateVerificationFailed`, `CertificateFailure` and ten other errors are `CertificateError`; `invalid_chain(rule)`
+    says which rule a chain breaks;
+  - `ParsedPublicKey` of `crypto/key`, which `public_key()` answers, is a `PublicKey`: `spki()` is `bytes()`.
+
+  A certificate is read 9 times faster and the roots of the system 12 times. A TLS client that trusts the system spent
+  9 ms of every new connection on checking the signatures of all the roots; now it checks those that the server's chain
+  names, in 0.4 ms.
 - **`crypto`: a cipher that keeps its own nonce, keys from PEM files, one error (#1711).**
 
   ```okkama

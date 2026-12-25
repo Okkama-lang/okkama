@@ -5,7 +5,7 @@ module net/tls v1.0.0;
 //     let plain = await TcpConnecting(address: address, port: 443).connection();
 //     let secure = await TlsClientHandshake(
 //         origin: plain,
-//         server: DnsCertificateIdentity(HostName("example.org")),
+//         server: CertificateIdentity("example.org"),
 //         policy: TlsClientPolicy(trust: SystemTrustStore()),
 //     ).connection();
 //     defer secure.close();
@@ -14,7 +14,8 @@ module net/tls v1.0.0;
 // A server takes a TlsIdentity (PEM certificates and key) in a TlsServerPolicy.
 // ALPN protocols are offered in the policy; details() tells what was agreed.
 
-import "crypto/x509/trust" take TrustStore, TrustedCertificates;
+import "crypto/x509" take Certificate, CertificateChain, CertificateError, CertificateRefusal,
+    CertificateIdentity, CertificateIdentityKind, TrustStore, TrustedCertificates;
 import "collections/set" take Set, OrderedSet;
 import "collections/sequence" take Sequencing;
 import "encoding/single_byte" take Latin1Encoded, UnrepresentableLatin1Character;
@@ -22,9 +23,6 @@ import "runtime/tls_transport" as tls;
 import "net/tcp" take TcpConnection;
 import "net/stream" take TlsTcpOrigin, ConnectionEndpoints, StreamWriteCleanup;
 import "net/endpoint" take IpEndpoint;
-import "crypto/x509/trust" take CertificateIdentity, CertificateIdentityKind,
-    CertificateFailureCode, CertificateVerificationFailed;
-import "crypto/x509/certificate" take Certificate, CertificateChain;
 import "time/clock" take Timing, SystemClock, Instant;
 import "async/event" take Event;
 import "async/atomic" take Atomic;
@@ -34,15 +32,12 @@ import "io/stream" take AsyncReading, AsyncWriting, Closing, ByteSource, Invalid
 import "error" take InvalidState;
 import "encoding/pem" take PemBlocks, PemBlock, InvalidPem;
 import "crypto" take SecretBytes;
-import "crypto/x509/value" take InvalidCertificate;
-import "crypto/x509/trust" as roots take PemTrustStore, IpCertificateIdentity;
 import "net/tcp" as tcp take TcpListening, TcpConnecting, TcpListener;
 import "net/ip" take IpAddress;
 import "io/decorators" take ByteSnapshot;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
 import "testing/time" take ManualClock;
 import "time/duration" take Duration;
-import "crypto/x509/trust" take CertificateFailure;
 
 // TLS 1.2 or 1.3.
 enum TlsVersion = (tls1_2, tls1_3);
@@ -376,7 +371,7 @@ object TlsClientHandshake {
             throw TlsFailure.detailed(TlsPhase.handshaking, e.code());
         }
         let roots is @@byte = policy.trust().certificates().map() -> certificate {
-            certificate.der();
+            certificate.bytes();
         };
         try {
             tls.authorize(
@@ -389,9 +384,7 @@ object TlsClientHandshake {
         }
         catch e is NativeFailure {
             if e.domain() == "core.x509.verify" && e.code() == "permission_denied" {
-                throw CertificateVerificationFailed.because(
-                    CertificateFailureCode(e.message()).failure()
-                );
+                throw CertificateRefusal(e).error();
             }
             throw TlsFailure.detailed(TlsPhase.verifying, e.code());
         }
@@ -590,11 +583,11 @@ object TlsDetails {
         ends;
     }
 
-    // The chain the peer presented; InvalidCertificate when it presented none,
+    // The chain the peer presented; CertificateError when it presented none,
     // as a client of a server that asks for none.
     peer() is CertificateChain {
         confirm certificates.size() == 1
-            else throw InvalidCertificate.because("the peer presented no certificate");
+            else throw CertificateError.invalid("the peer presented no certificate");
         certificates[0];
     }
 
@@ -739,9 +732,9 @@ async test "a TLS server answers a client that trusts its CA" {
     let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_2, TlsVersion.tls1_3]);
     let client = await TlsClientHandshake(
         origin: plain,
-        server: roots.IpCertificateIdentity(IpAddress("127.0.0.1")),
+        server: CertificateIdentity(IpAddress("127.0.0.1")),
         policy: TlsClientPolicy(
-            trust: roots.PemTrustStore(TLS_TEST_CA),
+            trust: TrustedCertificates(TLS_TEST_CA),
             versions: versions,
             protocols: ["http/1.1"]
         )
@@ -769,17 +762,18 @@ async test "a TLS client checks the certificate's dates on the clock it is given
     let outcome = try {
         let client = await TlsClientHandshake(
             origin: plain,
-            server: roots.IpCertificateIdentity(IpAddress("127.0.0.1")),
-            policy: TlsClientPolicy(trust: roots.PemTrustStore(TLS_TEST_CA)),
+            server: CertificateIdentity(IpAddress("127.0.0.1")),
+            policy: TlsClientPolicy(trust: TrustedCertificates(TLS_TEST_CA)),
             clock: ManualClock(Instant(Duration(seconds: 4102444800.rat())))
         ).connection();
         client.close();
         "accepted";
     }
-    catch failure is CertificateVerificationFailed {
+    catch failure is CertificateError {
         match failure {
-            case CertificateVerificationFailed.because(reason) {
-                if reason == CertificateFailure.expired: "expired" else: "refused";
+            case CertificateError.expired: "expired";
+            else {
+                "refused";
             }
         }
     };
@@ -832,9 +826,9 @@ async test "a handshake gives a connection whose reading, writing and details ca
     let versions is Set<TlsVersion> = OrderedSet([TlsVersion.tls1_3]);
     let client is TlsConnection = await TlsClientHandshake(
         origin: plain,
-        server: roots.IpCertificateIdentity(IpAddress("127.0.0.1")),
+        server: CertificateIdentity(IpAddress("127.0.0.1")),
         policy: TlsClientPolicy(
-            trust: roots.PemTrustStore(TLS_TEST_CA),
+            trust: TrustedCertificates(TLS_TEST_CA),
             versions: versions,
             protocols: ["http/1.1"]
         )
@@ -848,7 +842,7 @@ async test "a handshake gives a connection whose reading, writing and details ca
     test.ok(details::Session::version == TlsVersion.tls1_3);
     test.is(details::Session::protocol, "http/1.1");
     test.ok(details.endpoints().remote_endpoint()::Parts::port > 0);
-    test.throws(InvalidCertificate) {
+    test.throws(CertificateError) {
         server.details().peer();
     };
     test.ok(!client.closed());

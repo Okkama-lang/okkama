@@ -29763,10 +29763,7 @@ documented.
 | `crypto/key` | Signatures: a private key signs, its public key checks. |
 | `crypto/password` | The passwords of users: stored as a hash that is slow to guess, Argon2id (RFC 9106), and checked against it. |
 | `crypto/x25519` | Agreeing on a key over an open line, X25519 (RFC 7748): each side sends its public key, and both reach the same secret. |
-| `crypto/x509/certificate` | X.509 certificates read from DER: subject, issuer, validity, key, names and extensions. |
-| `crypto/x509/name` | Distinguished names: the subject and issuer of a certificate, kept as their RDN groups in DER order. |
-| `crypto/x509/trust` | Verifying certificate chains against trusted roots. |
-| `crypto/x509/value` | Values of certificates: validity periods and basic constraints. |
+| `crypto/x509` | X.509 certificates: who somebody is, signed by somebody whom others trust. |
 
 ### `csv`
 
@@ -30185,7 +30182,7 @@ documented.
 | `runtime/network` | The native layer under net/dns, net/multicast, net/stream, net/tcp: the calls those modules make into the host runtime. |
 | `runtime/number_text` | The native layer under json, math/decimal, numbers/bigint, strings/parse: the calls those modules make into the host runtime. |
 | `runtime/ordering` | The low-level bulk ordering boundary used by collections/ordering. |
-| `runtime/pem` | The native layer under crypto/x509/trust, encoding/pem: the calls those modules make into the host runtime. |
+| `runtime/pem` | The native layer under encoding/pem: the calls that module makes into the host runtime. |
 | `runtime/postgres` | The native layer under db/postgres: the calls those modules make into the host runtime. |
 | `runtime/process` | The native layer under cli/arguments, logging/named, os/command_capture, os/pipeline_capture: the calls those modules make into the host runtime. |
 | `runtime/public_suffix` | The native layer under net/public_suffix: the calls those modules make into the host runtime. |
@@ -30209,7 +30206,7 @@ documented.
 | `runtime/unicode_normalization` | The native layer under unicode/normalization: the calls those modules make into the host runtime. |
 | `runtime/utf` | The native layer under encoding/utf, http/sse, io/stdin, json: the calls those modules make into the host runtime. |
 | `runtime/uuid` | The native layer under uuid/generation: the calls that module makes into the host runtime. |
-| `runtime/x509` | The native layer under crypto/x509/certificate, crypto/x509/trust: the calls those modules make into the host runtime. |
+| `runtime/x509` | The native layer under crypto/x509: the calls that module makes into the host runtime. |
 
 ### `strings`
 

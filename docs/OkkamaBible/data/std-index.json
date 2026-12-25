@@ -261,20 +261,8 @@
     "Agreeing on a key over an open line, X25519 (RFC 7748): each side sends its public key, and both reach the same secret."
    ],
    [
-    "crypto/x509/certificate",
-    "X.509 certificates read from DER: subject, issuer, validity, key, names and extensions."
-   ],
-   [
-    "crypto/x509/name",
-    "Distinguished names: the subject and issuer of a certificate, kept as their RDN groups in DER order."
-   ],
-   [
-    "crypto/x509/trust",
-    "Verifying certificate chains against trusted roots."
-   ],
-   [
-    "crypto/x509/value",
-    "Values of certificates: validity periods and basic constraints."
+    "crypto/x509",
+    "X.509 certificates: who somebody is, signed by somebody whom others trust."
    ]
   ],
   "csv": [
@@ -1500,7 +1488,7 @@
    ],
    [
     "runtime/pem",
-    "The native layer under crypto/x509/trust, encoding/pem: the calls those modules make into the host runtime."
+    "The native layer under encoding/pem: the calls that module makes into the host runtime."
    ],
    [
     "runtime/postgres",
@@ -1596,7 +1584,7 @@
    ],
    [
     "runtime/x509",
-    "The native layer under crypto/x509/certificate, crypto/x509/trust: the calls those modules make into the host runtime."
+    "The native layer under crypto/x509: the calls that module makes into the host runtime."
    ]
   ],
   "strings": [

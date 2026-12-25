@@ -5152,8 +5152,9 @@ implementations.
 - `crypto/key` signs with Ed25519, ECDSA and RSA keys from PEM files, and
   `crypto/jwt` makes and checks tokens: `JwtToken(claims, key).string()`,
   `JwtVerified(token, key).claims()`.
-- `ParsedCertificate(der).certificate()` reads X.509, and the trust module
-  verifies chains.
+- `Certificate(pem)` from `crypto/x509` says for whom a certificate is and until
+  when; `VerifiedCertificateChain(chain, "example.com").leaf()` checks whether to
+  trust it.
 
 `examples/digest/` and `examples/crypto/` show each task.
 

@@ -5353,8 +5353,9 @@ summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
 - `crypto/key` подписывает ключами Ed25519, ECDSA и RSA из файлов PEM, а
   `crypto/jwt` выпускает и проверяет токены: `JwtToken(claims, key).string()`,
   `JwtVerified(token, key).claims()`.
-- `ParsedCertificate(der).certificate()` читает X.509, а модуль доверия
-  проверяет цепочки.
+- `Certificate(pem)` из `crypto/x509` говорит, на кого выдан сертификат и до
+  какого времени; `VerifiedCertificateChain(chain, "example.com").leaf()`
+  проверяет, можно ли ему доверять.
 
 `examples/digest/` и `examples/crypto/` показывают каждую задачу.
 

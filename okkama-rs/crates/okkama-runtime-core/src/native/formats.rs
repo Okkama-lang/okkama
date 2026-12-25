@@ -243,6 +243,15 @@ fn pem_parsed(origin: &str) -> (i64, Vec<PemBlock>) {
     (-1, blocks)
 }
 
+/// The label and Base64 of every block, or the offset of the first error.
+pub(super) fn pem_blocks(origin: &str) -> Result<Vec<(String, String)>, i64> {
+    let (offset, blocks) = pem_parsed(origin);
+    if offset != -1 {
+        return Err(offset);
+    }
+    Ok(blocks.into_iter().map(|block| (block.kind, block.base64)).collect())
+}
+
 fn pem_block(native: Native, origin: &str, index: &IntValue) -> Result<PemBlock, Error> {
     let (offset, mut blocks) = pem_parsed(origin);
     if offset != -1 {

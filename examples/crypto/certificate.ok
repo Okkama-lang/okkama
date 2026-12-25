@@ -1,0 +1,47 @@
+module examples/crypto/certificate v1.0.0;
+
+// What a certificate says, and whether to trust it.
+
+import "crypto/x509" take Certificate, CertificateChain, CertificateError, TrustedCertificates,
+    VerifiedCertificateChain;
+import "io/stdout" take Stdout;
+
+// Made for this example by openssl: a company's own authority, and a server's certificate that it signed.
+const AUTHORITY = "-----BEGIN CERTIFICATE-----\nMIIBdjCCARygAwIBAgIUZys025uW0l2NKLRJhlj/e/NZtfIwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAZMRcwFQYDVQQDDA5Pa2thbWEgVGVzdCBDQTBZMBMGByqGSM49\nAgEGCCqGSM49AwEHA0IABBFw/aXocscUbo6jObHs1PCN29BcRR+2K50QaEkwFdOx\nkiif5hQH5S72ksR2gL1PtbmPVLJv9kGhSjylkFnWMFujQjBAMA8GA1UdEwEB/wQF\nMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBR73vV9mqv7stVB91GaNnLI\n3GuydzAKBggqhkjOPQQDAgNIADBFAiAufmQhdmE0TO2RfIcZRNt/ucAEPVLBW03q\nIRbruIX6KgIhAJsOnAIaGBgywbvntzwVyjTtIurUqVEB8oy03JNCKmNx\n-----END CERTIFICATE-----\n";
+
+const SERVER = "-----BEGIN CERTIFICATE-----\nMIIBwzCCAWigAwIBAgIUG8NUjoqvvLFxqO/t7iv/3Auy2PgwCgYIKoZIzj0EAwIw\nGTEXMBUGA1UEAwwOT2trYW1hIFRlc3QgQ0EwHhcNMjYxMTEyMTE0MjA0WhcNNDgx\nMDA3MTE0MjA0WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggq\nhkjOPQMBBwNCAAQaMDVadj3Njz0QDGkIC6mwMvsIrcKEgNpBpZ4p9lZl/U7IZOja\nGwl/oQS67X/YHf5rcfdxvcb70003NsmoexTLo4GSMIGPMBoGA1UdEQQTMBGCCWxv\nY2FsaG9zdIcEfwAAATAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDATBgNV\nHSUEDDAKBggrBgEFBQcDATAdBgNVHQ4EFgQU/R0ad9cojv2dRtb8rSPoG2ncsPsw\nHwYDVR0jBBgwFoAUe971fZqr+7LVQfdRmjZyyNxrsncwCgYIKoZIzj0EAwIDSQAw\nRgIhANTVp7yf3QQovicpuurIeJL4z3SWS68504anbBieM2edAiEA7ypMFNH5e/jc\nmX+bVt3dCMxTaQwVY8/loOQTp0PWQLg=\n-----END CERTIFICATE-----\n";
+
+object Trust {
+    has chain is CertificateChain;
+    has authorities is TrustedCertificates;
+
+    Trust(chain is CertificateChain, authorities is TrustedCertificates) {
+        self.chain = chain;
+        self.authorities = authorities;
+    }
+
+    in(host is string) is string {
+        try {
+            VerifiedCertificateChain(chain, host, authorities).leaf();
+            host + ": trusted";
+        }
+        catch failure is CertificateError {
+            host + ": " + failure.text();
+        }
+    }
+}
+
+main() is int {
+    let out = Stdout();
+    let certificate = Certificate(SERVER);
+    out.writeln("for ", certificate.names().join(", "));
+    out.writeln("from ", certificate.issuer().string());
+    out.writeln("until ", certificate.ends().string());
+
+    let chain = CertificateChain(SERVER);
+    let company = Trust(chain, TrustedCertificates(AUTHORITY));
+    out.writeln(company.in("localhost"));
+    out.writeln(company.in("example.com"));
+    out.writeln(Trust(chain, TrustedCertificates()).in("localhost"));
+    0;
+}

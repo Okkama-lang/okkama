@@ -1013,75 +1013,27 @@
       }
     },
     {
+      "id": "STD.CRYPTO.X509",
+      "title": "std crypto/x509 public contract (Certificate, CertificateChain, CertificateError, CertificateExtension, CertificateIdentity, CertificateIdentityKind, CertificateKeyUsage, CertificateName, CertificateNameAttribute, CertificatePurpose, CertificateRefusal, SystemTrustStore, TrustStore, TrustedCertificates, VerifiedCertificateChain)",
+      "family": "Standard library: crypto",
+      "spec_refs": [
+        "std/crypto/x509.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.CRYPTO.INTERNAL.HOST",
       "title": "std crypto/internal/host public contract (HostFailure, HostHash, HostInt, HostOperation)",
       "family": "Standard library: crypto",
       "spec_refs": [
         "std/crypto/internal/host.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.X509.CERTIFICATE",
-      "title": "std crypto/x509/certificate public contract (Certificate, CertificateBackendUnavailable, CertificateChain, CertificateExtension, CertificateExtensions, CertificateKeyUsage, CertificateLimitExceeded, CertificateNames, CertificatePurpose, MissingCertificateExtension, ParsedCertificate, UnsupportedCertificateName)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/x509/certificate.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.X509.NAME",
-      "title": "std crypto/x509/name public contract (DistinguishedName, InvalidDistinguishedName, NameAttribute, RelativeDistinguishedName)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/x509/name.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.X509.TRUST",
-      "title": "std crypto/x509/trust public contract (CertificateFailure, CertificateFailureCode, CertificateIdentity, CertificateIdentityKind, CertificateVerificationFailed, DnsCertificateIdentity, InvalidTrustStore, IpCertificateIdentity, PemTrustStore, SystemTrustStore, SystemTrustUnavailable, TrustStore, TrustStoreLimitExceeded, TrustedCertificates, UnsupportedCertificatePurpose, VerifiedCertificateChain)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/x509/trust.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CRYPTO.X509.VALUE",
-      "title": "std crypto/x509/value public contract (CertificateConstraints, CertificateValidity, InvalidCertificate, MissingCertificateDepth)",
-      "family": "Standard library: crypto",
-      "spec_refs": [
-        "std/crypto/x509/value.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

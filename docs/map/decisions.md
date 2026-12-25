@@ -4,6 +4,16 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A certificate is its bytes (#1712, 2026-12-25)
+
+- No decoded record travels between Okkama and the runtime: every question gives the DER and the runtime reads it again,
+  about 1.5 µs. The JSON snapshot that did travel took 6 µs to read back at each question.
+- A check of a chain reads of a root only its subject until some certificate names it. A root that nobody names cannot change
+  the path or the reason of a refusal; the test `unrelated_roots_do_not_change_the_answer` holds it.
+- `runtime/x509` has one native with an effect, `system_certificates`; the others compute, and `once let` may keep them
+  (`analysis/once.rs` `EFFECTFUL_NATIVES`).
+- `CertificateError.invalid_chain(rule)` carries the rule of #1299 itself, so a program can print it.
+
 ## A cipher keeps its nonce, a key its algorithm (#1711, 2026-12-25)
 
 - `AesGcm(key)` draws a nonce for every message and puts it in front; `AesGcm(key, nonce)` is for protocols and adds nothing.

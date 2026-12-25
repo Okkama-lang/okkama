@@ -21,7 +21,7 @@ import "async/atomic" take Atomic;
 import "http/auth" take BasicCredentials;
 import "http/endpoint" take LoopbackEndpoints;
 import "net/tcp" take TcpListening, TcpConnection;
-import "crypto/x509/trust" take TrustedCertificates;
+import "crypto/x509" take TrustedCertificates;
 import "url/value" take ParsedUrl;
 import "collections/set" take Set, OrderedSet;
 import "http/version" take HttpVersion;
