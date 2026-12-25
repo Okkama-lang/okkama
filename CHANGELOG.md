@@ -11,6 +11,10 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - `Taken`, `Sliced` and `Zipped` (`collections/views`, `collections/combining`) stop at their last item. They used to ask
   the source for one more, so `Taken(origin: Filtered(…), count: 3)` over an endless source gave three items and hung,
   and a mapping ran once more than its results were used (#1700).
+- Views over views take time in proportion to their number. `Filtered`, `Dropped` and `DroppedWhile` asked their source
+  twice for every item they skipped, `Pairwise` up to four times and `Chunked` twice for every chunk, so each layer
+  multiplied the work, and a mapping under a filter ran twice. Sixteen nested `Filtered` over 100 numbers took 310 ms and
+  take 0.4 (#1704).
 
 ## [0.12.2] — 2026-12-23
 

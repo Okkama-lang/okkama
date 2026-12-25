@@ -1,7 +1,6 @@
 module collections/views v1.0.0;
 
 import "collections/iteration" take Cursor, CursorItems, Iterating, IterationEnded;
-import "collections/enumeration" take Enumerated;
 import "collections/sequence" take Sequencing, EmptySequence;
 import "collections/combining" take Chained, Pair, Zipped;
 import "error" take InvalidArgument, OutOfRange;
@@ -83,57 +82,57 @@ import "size" take Sizing;
 //     let sample = Sliced(origin: events, start: 10, stop: 100, step: 5);
 //     let newest_first = Reversed(origin: stored_events);
 
-hidden object CursorStep<T> {
-    has origin is Cursor<T>;
-    has rest is Cursor<T>;
+// A place in a walk that moves on: every position of the source is taken once,
+// so views over views stay linear (#1704).
+hidden object Place<T> {
+    has at is Cursor<T>;
 
-    CursorStep(current is Cursor<T>, following is Cursor<T>) {
-        origin = current;
-        rest = following;
+    Place(:at);
+
+    at() is Cursor<T> {
+        at;
     }
 
-    current() is Cursor<T> {
-        origin;
-    }
-
-    following() is Cursor<T> {
-        rest;
-    }
-
-    item() is T {
-        origin.item();
+    moved() is ^Place<T> {
+        ^at = at.successor();
     }
 }
 
-hidden object CursorSteps<T> does Iterating<CursorStep<T>> {
+// The first place from a cursor on whose item condition accepts, or the end.
+hidden object Search<T> {
     has origin is Cursor<T>;
+    has condition is (T) is bool;
 
-    CursorSteps(cursor is Cursor<T>) {
-        origin = cursor;
-    }
+    Search(:origin, :condition);
 
-    cursor() is Cursor<CursorStep<T>> {
-        CursorStepCursor(origin: origin);
+    found() is Cursor<T> {
+        let place = Place(at: origin);
+        loop {
+            last if !place.at().available();
+            last if condition(place.at().item());
+            place = place.moved();
+        }
+        place.at();
     }
 }
 
-hidden object CursorStepCursor<T> does Cursor<CursorStep<T>> {
+// The place count items after a cursor, or the end.
+hidden object Ahead<T> {
     has origin is Cursor<T>;
+    has amount is int;
 
-    CursorStepCursor(:origin);
-
-    available() is bool {
-        origin.available();
+    Ahead(origin is Cursor<T>, count is int) {
+        self.origin = origin;
+        amount = count;
     }
 
-    item() is CursorStep<T> {
-        confirm self.available() else throw IterationEnded.ended;
-        CursorStep(current: origin, following: origin.successor());
-    }
-
-    successor() is Cursor<CursorStep<T>> {
-        confirm self.available() else throw IterationEnded.ended;
-        CursorStepCursor(origin: origin.successor());
+    found() is Cursor<T> {
+        let place = Place(at: origin);
+        for (0..amount) -> step {
+            last if !place.at().available();
+            place = place.moved();
+        }
+        place.at();
     }
 }
 
@@ -224,32 +223,14 @@ object Filtered<T> does Iterating<T> {
 
     // Walks the items.
     cursor() is Cursor<T> {
-        FilteredCursorSearch(origin: origin.cursor(), condition: condition).cursor();
+        FilteredCursor(
+            origin: Search(origin: origin.cursor(), condition: condition).found(),
+            condition: condition,
+        );
     }
 }
 
-hidden object FilteredCursorSearch<T> {
-    has origin is Cursor<T>;
-    has condition is (T) is bool;
-
-    FilteredCursorSearch(:origin, :condition);
-
-    cursor() is Cursor<T> {
-        if !origin.available() {
-            EmptyFilteredCursor(origin: origin, condition: condition);
-        }
-        else {
-            for CursorSteps(cursor: origin) -> step {
-                last FilteredCursor(
-                    origin: step.current(),
-                    condition: condition,
-                ) if condition(step.item());
-                EmptyFilteredCursor(origin: step.following(), condition: condition);
-            }
-        }
-    }
-}
-
+// Stands on an item condition accepts, or at the end.
 hidden object FilteredCursor<T> does Cursor<T> {
     has origin is Cursor<T>;
     has condition is (T) is bool;
@@ -257,7 +238,7 @@ hidden object FilteredCursor<T> does Cursor<T> {
     FilteredCursor(:origin, :condition);
 
     available() is bool {
-        true;
+        origin.available();
     }
 
     item() is T {
@@ -265,26 +246,10 @@ hidden object FilteredCursor<T> does Cursor<T> {
     }
 
     successor() is Cursor<T> {
-        FilteredCursorSearch(origin: origin.successor(), condition: condition).cursor();
-    }
-}
-
-hidden object EmptyFilteredCursor<T> does Cursor<T> {
-    has origin is Cursor<T>;
-    has condition is (T) is bool;
-
-    EmptyFilteredCursor(:origin, :condition);
-
-    available() is bool {
-        false;
-    }
-
-    item() is T {
-        throw IterationEnded.ended;
-    }
-
-    successor() is Cursor<T> {
-        throw IterationEnded.ended;
+        FilteredCursor(
+            origin: Search(origin: origin.successor(), condition: condition).found(),
+            condition: condition,
+        );
     }
 }
 
@@ -358,31 +323,7 @@ object Dropped<T> does Iterating<T> {
 
     // Walks the items.
     cursor() is Cursor<T> {
-        DroppedCursorSearch(origin: origin.cursor(), count: amount).cursor();
-    }
-}
-
-hidden object DroppedCursorSearch<T> {
-    has origin is Cursor<T>;
-    has amount is int;
-
-    DroppedCursorSearch(origin is Cursor<T>, count is int) {
-        confirm count >= 0 else throw InvalidArgument.because("drop count cannot be negative");
-        self.origin = origin;
-        amount = count;
-    }
-
-    cursor() is Cursor<T> {
-        if amount == 0 || !origin.available() {
-            origin;
-        }
-        else {
-            for Enumerated(origin: CursorSteps(cursor: origin)) -> indexed {
-                let step = indexed.item();
-                last step.following() if indexed.index() == amount - 1;
-                step.following();
-            }
-        }
+        Ahead(origin: origin.cursor(), count: amount).found();
     }
 }
 
@@ -464,26 +405,12 @@ object DroppedWhile<T> does Iterating<T> {
 
     // Walks the items.
     cursor() is Cursor<T> {
-        DroppedWhileCursorSearch(origin: origin.cursor(), condition: condition).cursor();
-    }
-}
-
-hidden object DroppedWhileCursorSearch<T> {
-    has origin is Cursor<T>;
-    has condition is (T) is bool;
-
-    DroppedWhileCursorSearch(:origin, :condition);
-
-    cursor() is Cursor<T> {
-        if !origin.available() {
-            origin;
-        }
-        else {
-            for CursorSteps(cursor: origin) -> step {
-                last step.current() if !condition(step.item());
-                step.following();
-            }
-        }
+        Search(
+            origin: origin.cursor(),
+            condition: (item is T) is bool {
+                !condition(item);
+            },
+        ).found();
     }
 }
 
@@ -706,7 +633,55 @@ object Chunked<T> does Iterating<@T> {
 
     // Walks the items.
     cursor() is Cursor<@T> {
-        ChunkedCursor(origin: origin.cursor(), size: amount);
+        ChunkedCursor(origin: origin.cursor(), amount: amount);
+    }
+}
+
+// The items gathered so far and the place the walk has come to.
+hidden object Gathered<T> {
+    has at is Cursor<T>;
+    has items is @T;
+
+    Gathered(:at, :items);
+
+    at() is Cursor<T> {
+        at;
+    }
+
+    items() is @T {
+        items;
+    }
+
+    joined(item is T) is ^Gathered<T> {
+        ^items = items + [item];
+    }
+
+    moved() is ^Gathered<T> {
+        ^at = at.successor();
+    }
+}
+
+// Up to count items from a cursor on. The walk stays on the last of them, or
+// at the end when there are fewer: what follows is not read yet.
+hidden object Portion<T> {
+    has origin is Cursor<T>;
+    has amount is int;
+
+    Portion(origin is Cursor<T>, count is int) {
+        self.origin = origin;
+        amount = count;
+    }
+
+    gathered() is Gathered<T> {
+        let nothing is @T = [];
+        let found = Gathered(at: origin, items: nothing);
+        loop {
+            last if !found.at().available();
+            found = found.joined(found.at().item());
+            last if found.items().size() == amount;
+            found = found.moved();
+        }
+        found;
     }
 }
 
@@ -714,32 +689,35 @@ hidden object ChunkedCursor<T> does Cursor<@T> {
     has origin is Cursor<T>;
     has amount is int;
 
-    ChunkedCursor(origin is Cursor<T>, size is int) {
-        confirm size > 0 else throw InvalidArgument.because("chunk size must be positive");
-        self.origin = origin;
-        amount = size;
-    }
+    ChunkedCursor(:origin, :amount);
 
     available() is bool {
         origin.available();
     }
 
     item() is @T {
-        confirm self.available() else throw IterationEnded.ended;
-        Taken(origin: CursorItems(cursor: origin), count: amount).map() -> value {
-            value;
-        };
+        confirm origin.available() else throw IterationEnded.ended;
+        self.chunk().items();
     }
 
     successor() is Cursor<@T> {
-        confirm self.available() else throw IterationEnded.ended;
+        confirm origin.available() else throw IterationEnded.ended;
+        let edge = self.chunk().at();
         ChunkedCursor(
-            origin: Dropped(
-                origin: CursorItems(cursor: origin),
-                count: amount,
-            ).cursor(),
-            size: amount,
+            origin: if edge.available() {
+                edge.successor();
+            }
+            else {
+                edge;
+            },
+            amount: amount,
         );
+    }
+
+    // The chunk, walked once for item() and successor().
+    hidden chunk() is Gathered<T> {
+        once let found = Portion(origin: origin, count: amount).gathered();
+        found;
     }
 }
 
@@ -828,28 +806,36 @@ object Pairwise<T> does Iterating<Pair<T, T>> {
 
     // Walks the items.
     cursor() is Cursor<Pair<T, T>> {
-        PairwiseCursor(origin: origin.cursor());
+        let first = origin.cursor();
+        PairwiseCursor(
+            left: first,
+            right: if first.available() {
+                first.successor();
+            }
+            else {
+                first;
+            },
+        );
     }
 }
 
 hidden object PairwiseCursor<T> does Cursor<Pair<T, T>> {
-    has origin is Cursor<T>;
+    has left is Cursor<T>;
+    has right is Cursor<T>;
 
-    PairwiseCursor(:origin);
+    PairwiseCursor(:left, :right);
 
     available() is bool {
-        origin.available() && origin.successor().available();
+        right.available();
     }
 
     item() is Pair<T, T> {
-        confirm self.available() else throw IterationEnded.ended;
-        let following = origin.successor();
-        Pair(first: origin.item(), second: following.item());
+        confirm right.available() else throw IterationEnded.ended;
+        Pair(first: left.item(), second: right.item());
     }
 
     successor() is Cursor<Pair<T, T>> {
-        confirm self.available() else throw IterationEnded.ended;
-        PairwiseCursor(origin: origin.successor());
+        PairwiseCursor(left: right, right: right.successor());
     }
 }
 
@@ -1259,21 +1245,6 @@ test "reversed, sliced and flattened views" {
     );
 }
 
-test "cursor steps expose each position and the one after it" {
-    let steps = CursorSteps(cursor: ["x", "y"].cursor());
-    test.is(
-        steps.map() -> step {
-            step.item() + if step.following().available() {
-                step.following().item();
-            }
-            else {
-                ".";
-            };
-        }.join(","),
-        "xy,y."
-    );
-}
-
 test "a view that has given its items does not read its source again" {
     let guarded = Mapped(
         origin: (0..10).map() -> n {
@@ -1315,5 +1286,51 @@ test "zipped leaves the right side alone when the left one ends" {
             pair.first() + pair.second().string();
         }.join(","),
         "a1,b2"
+    );
+}
+
+test "views over views ask their source once for every position" {
+    let numbers = (0..40).map() -> n {
+        n;
+    };
+    let deep is Iterating<int> = (0..24)
+        .reduce(Dropped(origin: numbers, count: 0)) -> found, level {
+            Filtered(
+                origin: found,
+                condition: (n is int) is bool {
+                    n > level;
+                },
+            );
+        };
+    test.is(
+        deep.reduce(0) -> total, n {
+            total + n;
+        },
+        504
+    );
+    let ones = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    let pairs is Iterating<int> = (0..12).reduce(Dropped(origin: ones, count: 0)) -> found, level {
+        Mapped(
+            origin: Pairwise(origin: found),
+            mapping: (pair is Pair<int, int>) is int {
+                pair.first() + pair.second();
+            },
+        );
+    };
+    test.is(pairs.cursor().item(), 1);
+    let chunks is Iterating<int> = (0..6)
+        .reduce(Dropped(origin: numbers, count: 0)) -> found, level {
+            Mapped(
+                origin: Chunked(origin: found, size: 1),
+                mapping: (chunk is @int) is int {
+                    chunk[0];
+                },
+            );
+        };
+    test.is(
+        chunks.reduce(0) -> total, n {
+            total + n;
+        },
+        780
     );
 }
