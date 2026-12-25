@@ -6,6 +6,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `Dumper` and the interactive session show a value of an enum with data and a range: `Status.sent(3) (Status)`,
+  `Maybe.none`, `1..5 (range)`, alone and inside arrays, maps and objects. They were `<native>` (#1716).
+
 ## [0.12.3] — 2026-12-25
 
 A fix release of the stable line. A program that compiled with 0.12.2 compiles with 0.12.3. One kind of program now stops

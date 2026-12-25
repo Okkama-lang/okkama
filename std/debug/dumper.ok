@@ -25,6 +25,7 @@ module debug/dumper v1.0.0;
 //         status: Status.paid
 //     }
 //
+// An enum with data and what it carries stand on one line: `Status.sent(3)`.
 // Types are runtime types: an empty collection has element type `?`, a
 // collection of different types `(A | B)`. Actions, futures and native
 // objects are not looked into. The format is for people, not for parsing.
@@ -61,7 +62,7 @@ object Dumper {
     }
 
     // Category: int, float, rat, bool, byte, char, string, enum, array, map,
-    // object, action, future, failure, native.
+    // object, range, action, future, failure, native.
     kind() is string {
         data_kind(value);
     }
@@ -227,4 +228,28 @@ test "depth and item limits shorten big values" {
         "@@int (2) [\n    [0] @int (1) [...],\n    [1] @int (1) [...]\n]"
     );
     test.is(Dumper([1, 2, 3]).max_items(1).all(), "@int (3) [\n    [0] 1,\n    ... 2 more\n]");
+}
+
+hidden object Line {
+    has sku is string;
+    has codes is @int;
+
+    Line(:sku, :codes);
+}
+
+hidden enum Status = (paid, sent(line is Line, days is int));
+
+test "an enum with data and a range are shown as they are written" {
+    // #1716: they were <native>.
+    let sent = Status.sent(Line(sku: "A\n1", codes: [1, 2]), 3);
+    test.is(Dumper(sent).all(), "Status.sent(Line {sku: \"A\\n1\", codes: [1, 2]}, 3) (Status)");
+    test.is(Dumper(sent).kind(), "enum");
+    test.is(Dumper(Status.paid).all(), "Status.paid (Status)");
+    test.is(Dumper(Maybe.some(1 / 2)).all(), "Maybe.some(1/2) (Maybe)");
+    test.is(
+        Dumper([Maybe<int>.none, Maybe.some(3)]).all(),
+        "@Maybe (2) [\n    [0] Maybe.none,\n    [1] Maybe.some(3)\n]"
+    );
+    test.is(Dumper(1..5).all(), "1..5 (range)");
+    test.is(Dumper(1..=5).all(), "1..=5 (range)");
 }
