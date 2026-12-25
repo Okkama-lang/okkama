@@ -210,6 +210,17 @@ fn owns(root: &Path, generator: &str, input: &str) -> Result<bool, String> {
 
 const RECORD: &str = "target/blade-generate.json";
 
+/// Where the project's own generator of step `index` is built. The map beside it lists the files the generator is
+/// made of, its imports included (#1625).
+fn program(index: usize) -> String {
+    format!("target/blade-generator-{index}.spb")
+}
+
+/// What the generator built at `program` was read from, if every file still has the text it was built from.
+fn read_from(root: &Path, program: &str) -> Option<String> {
+    project::read_by_map_in(root, &root.join(format!("{program}.map")), Some(&root.join("target")))
+}
+
 fn write_record(root: &Path, records: &[serde_json::Value]) -> Result<(), String> {
     use std::io::Write;
     safe_path(root, RECORD)?;
@@ -335,7 +346,18 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
         let digest =
             crate::install::checksum_of(&root, &inputs.iter().cloned().collect::<Vec<_>>())?;
         use sha2::{Digest, Sha256};
-        let signature = format!("{tools}{step:?}\n{digest}\n{:?}", Sha256::digest(source));
+        let mut signature = format!("{tools}{step:?}\n{digest}\n{:?}", Sha256::digest(source));
+        // A std generator's modules are the toolchain's part. The project's own is built, not run from source, for
+        // its map: a change to a module it imports runs it again (#1625).
+        let built = (!step.generator.starts_with("std:") && !inputs.is_empty()).then(|| program(index));
+        let base = signature.clone();
+        if let Some(built) = &built {
+            safe_path(&root, built)?;
+            safe_path(&root, &format!("{built}.map"))?;
+            // `None`, a changed or missing file, never matches a record.
+            let read = read_from(&root, built).unwrap_or_else(|| "changed".to_string());
+            signature = format!("{base}\n{read}");
+        }
         let mut owned_inputs = inputs.clone();
         if step.generator == "std:template2/generate" && !inputs.is_empty() {
             owned_inputs.insert("template2".to_string());
@@ -366,13 +388,22 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
         recovery.push(record.clone());
         write_record(&root, &recovery)?;
         if !inputs.is_empty() {
+            let failed = |error: &dyn std::fmt::Display| format!("generate: {} failed: {error}", step.generator);
             let mut command = Command::new(&okkama);
-            command
-                .current_dir(&root)
-                .arg("run")
-                .arg(&generator)
-                .arg("--")
-                .arg(&root);
+            command.current_dir(&root);
+            if let Some(built) = &built {
+                let status = Command::new(&okkama)
+                    .current_dir(&root)
+                    .args(["build", &step.generator, "-o", built])
+                    .status()
+                    .map_err(|e| failed(&e))?;
+                if !status.success() {
+                    return Err(format!("generate: {} failed", step.generator));
+                }
+                command.arg("exec").arg(built).arg(&root);
+            } else {
+                command.arg("run").arg(&generator).arg("--").arg(&root);
+            }
             if step.generator == "std:template2/generate" {
                 command.env("OKKAMA_TEMPLATE2_ROOT", template_root(step));
             }
@@ -382,9 +413,7 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
                     .map_err(|e| e.to_string())?;
                 command.arg(input).arg(output(&step.generator, input));
             }
-            let status = command
-                .status()
-                .map_err(|e| format!("generate: {} failed: {e}", step.generator))?;
+            let status = command.status().map_err(|e| failed(&e))?;
             if !status.success() {
                 return Err(format!("generate: {} failed", step.generator));
             }
@@ -398,7 +427,11 @@ pub(crate) fn run(root: &Path, cache: &Path, steps: &[Generate]) -> Result<(), S
                 }
             }
         }
-        record["signature"] = signature.into();
+        // By the map of this build. A file edited while the generator ran matches no digest: the step runs again.
+        record["signature"] = match &built {
+            Some(built) => read_from(&root, built).map(|read| format!("{base}\n{read}")).into(),
+            None => signature.into(),
+        };
         records.push(record);
     }
     write_record(&root, &records)

@@ -107,6 +107,52 @@ fn generation_is_incremental_and_builds_ordinary_modules() {
     assert_eq!(p.read("target/generated/data/value.ok"), "module handwritten;\n");
 }
 
+/// #1625: a step runs again when a module its generator imports changes, directly, through another module or as a
+/// name of a folder imported whole, and not when any other source does.
+#[test]
+fn a_change_to_a_module_of_the_generator_runs_it_again() {
+    let p = Package::new("modules");
+    std::fs::create_dir_all(p.0.join("tools/forms")).unwrap();
+    p.write("tools/number.ok", "module tools/number;\nobject Number { has text is string; Number(:text); shown() is string { text; } }\n");
+    p.write(
+        "tools/line.ok",
+        "module tools/line;\nimport \"tools/number\" take Number;\nobject Line { has text is string; Line(:text); shown() is string { Number(:text).shown(); } }\n",
+    );
+    p.write("tools/forms/plain.ok", "module tools/forms/plain;\nobject Plain { has text is string; Plain(:text); shown() is string { text; } }\n");
+    p.write(
+        "generate.ok",
+        &p.read("generate.ok")
+            .replace("main() is int {", "import \"tools/line\" take Line;\nimport \"tools/forms/*\" take Plain;\n\nmain() is int {")
+            .replace("source.text().content();", "Plain(text: Line(text: source.text().content()).shown()).shown();"),
+    );
+    let runs = || p.read("runs.txt").lines().count();
+    p.ok(&["generate"]);
+    p.ok(&["generate"]);
+    assert_eq!((p.ok(&["run"]).trim(), runs()), ("42", 1));
+    // A module of a module.
+    p.write("tools/number.ok", &p.read("tools/number.ok").replace("{ text; }", "{ text + \" + 1\"; }"));
+    assert_eq!((p.ok(&["run"]).trim(), runs()), ("43", 2));
+    p.write("tools/line.ok", &(p.read("tools/line.ok") + "// A comment is a change of the source too.\n"));
+    p.ok(&["generate"]);
+    p.ok(&["generate"]);
+    assert_eq!(runs(), 3);
+    p.write("tools/forms/plain.ok", &p.read("tools/forms/plain.ok").replace("{ text; }", "{ text + \" + 2\"; }"));
+    assert_eq!((p.ok(&["run"]).trim(), runs()), ("45", 4));
+    // A module the generator does not read.
+    p.write("tools/other.ok", "module tools/other;\nobject Other { Other(); }\n");
+    p.write("main.ok", &(p.read("main.ok") + "// Changed.\n"));
+    p.ok(&["generate"]);
+    assert_eq!(runs(), 4);
+    // A module that no longer compiles stops the step, and the repaired one runs it.
+    let sound = p.read("tools/line.ok");
+    p.write("tools/line.ok", "module tools/line;\nobject Line {\n");
+    p.fails(&["generate"], "generate: generate.ok failed");
+    p.write("tools/line.ok", &sound);
+    p.ok(&["generate"]);
+    p.ok(&["generate"]);
+    assert_eq!(runs(), 5);
+}
+
 #[test]
 fn failures_and_missing_headers_stop_compilation() {
     let p = Package::new("failure");

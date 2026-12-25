@@ -348,10 +348,14 @@ fn check_installed(project: &Project) -> Result<(), String> {
 /// sorted: every `.ok` file outside the output's directory and hidden
 /// directories, `blade.toml` and `blade.lock`.
 fn inputs(project: &Project) -> Result<Vec<String>, String> {
-    let skip = project.output_path().parent().map(Path::to_path_buf);
+    inputs_in(&project.root, project.output_path().parent())
+}
+
+/// [`inputs`] of the project at `root` without the directory `skip`.
+fn inputs_in(root: &Path, skip: Option<&Path>) -> Result<Vec<String>, String> {
     let mut found = Vec::new();
-    let mut stack = vec![project.root.clone()];
-    let generated = project.root.join("target/generated");
+    let mut stack = vec![root.to_path_buf()];
+    let generated = root.join("target/generated");
     // Generated sources remain inputs even when the build output directory is skipped.
     if generated.is_dir() {
         stack.push(generated.clone());
@@ -365,13 +369,13 @@ fn inputs(project: &Project) -> Result<Vec<String>, String> {
             let name = entry.file_name();
             if kind.is_dir() {
                 if !name.to_string_lossy().starts_with('.') && path != generated
-                    && (Some(&path) != skip.as_ref() || path.starts_with(&generated)) {
+                    && (Some(path.as_path()) != skip || path.starts_with(&generated)) {
                     stack.push(path);
                 }
                 continue;
             }
             if path.extension().is_some_and(|e| e == "ok") || name == MANIFEST || name == LOCK {
-                let relative = path.strip_prefix(&project.root).unwrap_or(&path);
+                let relative = path.strip_prefix(root).unwrap_or(&path);
                 let parts: Vec<String> =
                     relative.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
                 found.push(parts.join("/"));
@@ -417,14 +421,19 @@ fn tree(project: &Project) -> Result<String, String> {
 /// What the last build read: `map DIGEST` when its map lists the files, each still with the text that was read;
 /// `None` when a file has changed since or there is no map.
 fn read_by_map(project: &Project) -> Option<String> {
-    let text = std::fs::read_to_string(project.map_path()).ok()?;
+    read_by_map_in(&project.root, &project.map_path(), project.output_path().parent())
+}
+
+/// [`read_by_map`] of the program built in `root` with the map `map`; `skip` is the directory of its output.
+pub(crate) fn read_by_map_in(root: &Path, map: &Path, skip: Option<&Path>) -> Option<String> {
+    let text = std::fs::read_to_string(map).ok()?;
     let map = okkama_compiler::commands::locations::Locations::parse(&text).ok()?;
     let mut folders = std::collections::BTreeSet::new();
     for (kind, path, digest) in map.files() {
         if kind == okkama_compiler::commands::locations::FileKind::Std {
             continue; // the toolchain's part of the stamp
         }
-        let bytes = std::fs::read(project.root.join(path)).ok()?;
+        let bytes = std::fs::read(root.join(path)).ok()?;
         if digest_bytes(&bytes) != digest {
             return None;
         }
@@ -434,7 +443,7 @@ fn read_by_map(project: &Project) -> Option<String> {
     if folders.is_empty() {
         return Some(read);
     }
-    Some(format!("{read}\nfolders {}", folder_names(project, &folders)?))
+    Some(format!("{read}\nfolders {}", folder_names(root, skip, &folders)?))
 }
 
 /// The folders that a source imports whole (`"DIR/*"`, okkama #1534), without the `.` and `..` of their paths.
@@ -451,15 +460,15 @@ fn imported_folders(source: &[u8]) -> Vec<Vec<String>> {
 
 /// The digest of the names that the files of `folders` declare. A build reads only the files whose names it uses, but
 /// the name it uses may come to be declared in another file of the folder too.
-fn folder_names(project: &Project, folders: &std::collections::BTreeSet<Vec<String>>) -> Option<String> {
+fn folder_names(root: &Path, skip: Option<&Path>, folders: &std::collections::BTreeSet<Vec<String>>) -> Option<String> {
     let mut found = String::new();
-    for file in inputs(project).ok()?.iter().filter(|file| file.ends_with(".ok")) {
+    for file in inputs_in(root, skip).ok()?.iter().filter(|file| file.ends_with(".ok")) {
         let dir: Vec<&str> = file.split('/').collect();
         let dir = &dir[..dir.len() - 1];
         if !folders.iter().any(|folder| dir.len() >= folder.len() && dir[dir.len() - folder.len()..].iter().eq(folder.iter())) {
             continue;
         }
-        let names = okkama_compiler::lowering::Names::of(&std::fs::read_to_string(project.root.join(file)).ok()?);
+        let names = okkama_compiler::lowering::Names::of(&std::fs::read_to_string(root.join(file)).ok()?);
         let mut hidden: Vec<&String> = names.hidden.iter().collect();
         hidden.sort_unstable();
         found.push_str(&format!("{file} {:?} {hidden:?}\n", names.public));
