@@ -1799,6 +1799,27 @@ test "options, flags and operands are read back by name" {
     test.is(empty.operands(), []);
 }
 
+test "a command reads as many arguments as a process has" {
+    let tool = CliCommand(
+        name: "tool",
+        options: [Option(name: "tag", repeated: true)],
+        operands: [Operand(name: "FILE", count: OperandCount.repeated)]
+    );
+    let files is @string = (0..4096).map() -> index {
+        index.string();
+    };
+    test.is(tool.invocation(files).operands(), files);
+    let tags is @string = (0..4096).map() -> index {
+        if index % 2 == 0 {
+            "--tag";
+        }
+        else {
+            index.string();
+        };
+    };
+    test.is(tool.invocation(tags).texts("tag").size(), 2048);
+}
+
 test "typed readers name the option when a value is malformed" {
     let tool = CliCommand(
         name: "tool",

@@ -17,6 +17,12 @@ UTF-8. New `okkama-build-info/src/arguments.rs`: `text()` for the tool's own opt
 `bytes_as_given` / `as_given` for the program's arguments, which are always the last ones of the command line. Tests in
 `okkama-cli/tests/cli.rs`, `sparrow-cli/tests/cli.rs`, `blade/tests/apps.rs`.
 
+## Hotfix for 0.12.3: more than 1024 arguments (2026-12-25; #1694)
+
+`cli/command` keeps what it read as `SettingEntry` values, and an entry held at most 1024: `tool *` over 1025 files
+ended in `SettingLimitExceeded`. The entry holds 4096 now, the default limit of `ProcessArguments()`. Test in
+`std/cli/command.ok`. In 0.13 the limits on the process's own arguments go away with the revision of `cli` (#1695).
+
 ## 0.12.2: fix release, regex diagnostic and three std fixes (2026-12-23; #1648, #1650–#1652)
 
 Owner 2026-12-23: the scheduled Fuzz on main failed three days running (`analyze`, `ir_verify`): a regex match or

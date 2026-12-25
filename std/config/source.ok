@@ -53,10 +53,10 @@ object SettingEntry {
     has origin is @string;
     has provenance is SettingSource;
 
-    // key with values (at most 1024) from source.
+    // key with values (at most 4096, as many as a command line has arguments) from source.
     SettingEntry(key is SettingKey, values is Sequencing<string>, source is SettingSource) {
         let size = values.size();
-        confirm size >= 0 && size <= 1024 else throw SettingLimitExceeded.exceeded;
+        confirm size >= 0 && size <= 4096 else throw SettingLimitExceeded.exceeded;
         let snapshot is @string = (0..size).map() -> index {
             values.item(index);
         };

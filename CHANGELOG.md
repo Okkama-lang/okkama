@@ -26,6 +26,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   bytes it was given: `ProcessArguments()` holds them and `strings()` throws `InvalidArgumentEncoding`. The command
   used to panic with exit status 101 before the program started. A file name or an option of the tool itself that is
   not UTF-8 is an ordinary error (#1692).
+- A command line of `cli/command` reads as many files or values of a repeated option as `ProcessArguments()` accepts,
+  4096 by default. More than 1024 used to stop the program with `SettingLimitExceeded`: a `SettingEntry` now holds
+  4096 values (#1694).
 
 ## [0.12.2] — 2026-12-23
 
