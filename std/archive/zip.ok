@@ -37,7 +37,7 @@ import "archive" take ArchiveBudget, ArchiveDevice, ArchiveDirectory, ArchiveEnt
 import "async/atomic" take Atomic;
 import "checksum" take Crc32;
 import "compression/deflate" take DeflateCompressed, DeflateDecompressed;
-import "compression/state" take CompressionLimitExceeded, InvalidCompressedData;
+import "compression" take CompressionError;
 import "encoding/base64" take Base64Decoded;
 import "encoding/bytes" take ByteSearch;
 import "encoding/utf" take InvalidUtf8, Utf8Decoded, Utf8Encoded;
@@ -282,17 +282,17 @@ hidden object ZipMember does ArchiveEntry {
             }
             case ZipMethod.deflated {
                 try {
-                    DeflateDecompressed(origin: stored, limit: if expanded > 0 {
+                    DeflateDecompressed(stored, if expanded > 0 {
                         expanded;
                     }
                     else {
                         1;
                     }).bytes();
                 }
-                catch failure is CompressionLimitExceeded {
+                catch CompressionError.over_limit(maximum) {
                     throw ArchiveError.damaged(place, "it expands beyond its declared size");
                 }
-                catch failure is InvalidCompressedData {
+                catch failure is CompressionError {
                     throw ArchiveError.damaged(place, "invalid deflate data");
                 }
             }
@@ -789,7 +789,7 @@ hidden object ZipRecord {
             case ZipCompression.deflated(level) {
                 confirm level >= 0 && level <= 9
                     else throw InvalidArgument.because("a deflate level is from 0 to 9");
-                DeflateCompressed(origin: content, level: level).bytes();
+                DeflateCompressed(content, level).bytes();
             }
             case ZipCompression.smallest {
                 let packed = DeflateCompressed(content).bytes();

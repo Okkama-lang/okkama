@@ -6,8 +6,7 @@ import "http/header" take Headers;
 import "compression/gzip" take GzipCompressor, GzipDecompressor, GzipCompressed, GzipDecompressed;
 import "compression/brotli" take BrotliCompressor, BrotliDecompressor, BrotliCompressed,
     BrotliDecompressed;
-import "compression/state" take Compressing, Decompressing, CompressionLimitExceeded,
-    UnsupportedCompression;
+import "compression" take Coding, CompressionError;
 import "io/stream" take InvalidReadLimit;
 import "async/atomic" take Atomic;
 import "encoding/utf" take Utf8Encoded, Utf8Decoded;
@@ -49,12 +48,7 @@ object GzipEncodedBody does BodyOpening {
     // Starts reading; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
         confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
-        let codec is Compressing = GzipCompressor(level: level);
-        CodedReading(
-            origin: origin.reading(),
-            compressor: Maybe.some(codec),
-            decompressor: Maybe<Decompressing>.none
-        );
+        CodedBodyReading(origin.reading(), GzipCompressor(level: level));
     }
 
     // The whole body compressed at once, when origin is in memory; none
@@ -62,7 +56,7 @@ object GzipEncodedBody does BodyOpening {
     contained() is Maybe<@byte> {
         match origin.contained() {
             case Maybe.some(bytes) {
-                Maybe.some(GzipCompressed(origin: bytes, level: level).bytes());
+                Maybe.some(GzipCompressed(bytes, level).bytes());
             }
             else {
                 Maybe<@byte>.none;
@@ -72,15 +66,15 @@ object GzipEncodedBody does BodyOpening {
 }
 
 // The origin, a gzip stream, decompressed while it is read, at most limit
-// bytes in all (CompressionLimitExceeded past them). A damaged or cut stream is
-// InvalidCompressedData when it is read.
+// bytes in all. More of them, and a damaged or cut stream, are a
+// CompressionError when it is read.
 object GzipDecodedBody does BodyOpening {
     has origin is BodyOpening;
     has limit is int;
     has opened is Atomic<bool>;
 
     // origin decompressed from gzip as it is read, at most limit bytes;
-    // CompressionLimitExceeded beyond.
+    // CompressionError.over_limit beyond.
     GzipDecodedBody(origin is BodyOpening, limit is int) {
         self.origin = origin;
         self.limit = limit;
@@ -100,12 +94,7 @@ object GzipDecodedBody does BodyOpening {
     // Starts reading; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
         confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
-        let codec is Decompressing = GzipDecompressor(limit: limit);
-        CodedReading(
-            origin: origin.reading(),
-            compressor: Maybe<Compressing>.none,
-            decompressor: Maybe.some(codec)
-        );
+        CodedBodyReading(origin.reading(), GzipDecompressor(limit: limit));
     }
 
     // None: a decoded body is always streamed.
@@ -141,12 +130,7 @@ object BrotliEncodedBody does BodyOpening {
     // Starts reading; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
         confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
-        let codec is Compressing = BrotliCompressor(level: level);
-        CodedReading(
-            origin: origin.reading(),
-            compressor: Maybe.some(codec),
-            decompressor: Maybe<Decompressing>.none
-        );
+        CodedBodyReading(origin.reading(), BrotliCompressor(level: level));
     }
 
     // The whole body compressed at once, when origin is in memory; none
@@ -154,7 +138,7 @@ object BrotliEncodedBody does BodyOpening {
     contained() is Maybe<@byte> {
         match origin.contained() {
             case Maybe.some(bytes) {
-                Maybe.some(BrotliCompressed(origin: bytes, level: level).bytes());
+                Maybe.some(BrotliCompressed(bytes, level).bytes());
             }
             else {
                 Maybe<@byte>.none;
@@ -164,15 +148,15 @@ object BrotliEncodedBody does BodyOpening {
 }
 
 // The origin, a Brotli stream, decompressed while it is read, at most limit
-// bytes in all (CompressionLimitExceeded past them). A damaged or cut stream is
-// InvalidCompressedData when it is read.
+// bytes in all. More of them, and a damaged or cut stream, are a
+// CompressionError when it is read.
 object BrotliDecodedBody does BodyOpening {
     has origin is BodyOpening;
     has limit is int;
     has opened is Atomic<bool>;
 
     // origin decompressed from Brotli as it is read, at most limit bytes;
-    // CompressionLimitExceeded beyond.
+    // CompressionError.over_limit beyond.
     BrotliDecodedBody(origin is BodyOpening, limit is int) {
         self.origin = origin;
         self.limit = limit;
@@ -192,12 +176,7 @@ object BrotliDecodedBody does BodyOpening {
     // Starts reading; a second call is BodyAlreadyOpened.
     reading() is BodyReading {
         confirm opened.compare_and_replace(false, true) else throw BodyAlreadyOpened.opened;
-        let codec is Decompressing = BrotliDecompressor(limit: limit);
-        CodedReading(
-            origin: origin.reading(),
-            compressor: Maybe<Compressing>.none,
-            decompressor: Maybe.some(codec)
-        );
+        CodedBodyReading(origin.reading(), BrotliDecompressor(limit: limit));
     }
 
     // None: a decoded body is always streamed.
@@ -207,21 +186,15 @@ object BrotliDecodedBody does BodyOpening {
 }
 
 // Reads the origin in 64 KiB pieces through one codec and hands out its output.
-hidden object CodedReading does BodyReading {
+hidden object CodedBodyReading does BodyReading {
     has origin is BodyReading;
-    has compressor is Maybe<Compressing>;
-    has decompressor is Maybe<Decompressing>;
+    has codec is Coding;
     has ready is Atomic<@byte>;
     has ended, shut is Atomic<bool>;
 
-    CodedReading(
-        origin is BodyReading,
-        compressor is Maybe<Compressing>,
-        decompressor is Maybe<Decompressing>
-    ) {
+    CodedBodyReading(origin is BodyReading, codec is Coding) {
         self.origin = origin;
-        self.compressor = compressor;
-        self.decompressor = decompressor;
+        self.codec = codec;
         let empty is @byte = [];
         ready = Atomic(empty);
         ended = Atomic(false);
@@ -248,9 +221,12 @@ hidden object CodedReading does BodyReading {
                 return empty;
             }
             let chunk = await origin.bytes(65536);
-            ready.replace(self.coded(chunk));
             if chunk.size() == 0 {
+                ready.replace(codec.finish());
                 ended.replace(true);
+            }
+            else {
+                ready.replace(codec.write(chunk));
             }
         }
     }
@@ -267,50 +243,7 @@ hidden object CodedReading does BodyReading {
         if !shut.value() {
             shut.replace(true);
             origin.close();
-            match compressor {
-                case Maybe.some(codec) {
-                    codec.close();
-                }
-                else {}
-            }
-            match decompressor {
-                case Maybe.some(codec) {
-                    codec.close();
-                }
-                else {}
-            }
         }
-    }
-
-    // The codec's output for a piece of input; an empty piece finishes it.
-    hidden coded(chunk is @byte) is @byte {
-        match compressor {
-            case Maybe.some(codec) {
-                if chunk.size() == 0 {
-                    codec.finish();
-                }
-                else {
-                    codec.write(chunk);
-                }
-                codec.output().bytes(1073741824);
-            }
-            else {
-                match decompressor {
-                    case Maybe.some(codec) {
-                        if chunk.size() == 0 {
-                            codec.finish();
-                        }
-                        else {
-                            codec.write(chunk);
-                        }
-                        codec.output().bytes(1073741824);
-                    }
-                    else {
-                        chunk;
-                    }
-                };
-            }
-        };
     }
 }
 
@@ -331,7 +264,7 @@ async test "a body is gzipped and gunzipped while it is read" {
     reading.close();
     test.ok(packed.value().size() * 10 < plain.size());
     test.is(
-        Utf8Decoded(GzipDecompressed(origin: packed.value(), limit: plain.size()).bytes()).string(),
+        GzipDecompressed(packed.value()).text(),
         text
     );
     let decoded = GzipDecodedBody(origin: ByteBody(packed.value()), limit: plain.size()).reading();
@@ -352,7 +285,7 @@ async test "a body is gzipped and gunzipped while it is read" {
         plain
     );
     let small = GzipDecodedBody(origin: ByteBody(packed.value()), limit: 100).reading();
-    test.throws(CompressionLimitExceeded) {
+    test.throws(CompressionError) {
         await small.bytes(4096);
     };
 }
@@ -364,7 +297,7 @@ async test "a body is compressed and decompressed as Brotli while it is read" {
         BrotliCompressor();
         true;
     }
-    catch failure is UnsupportedCompression {
+    catch failure is CompressionError {
         false;
     };
     if available {
@@ -380,7 +313,7 @@ async test "a body is compressed and decompressed as Brotli while it is read" {
         }
         reading.close();
         test.ok(packed.value().size() * 10 < plain.size());
-        test.is(BrotliDecompressed(origin: packed.value(), limit: plain.size()).bytes(), plain);
+        test.is(BrotliDecompressed(packed.value()).bytes(), plain);
         let decoded = BrotliDecodedBody(origin: ByteBody(packed.value()), limit: plain.size())
             .reading();
         let unpacked = Atomic(empty);
@@ -400,12 +333,12 @@ async test "a body is compressed and decompressed as Brotli while it is read" {
             plain
         );
         let small = BrotliDecodedBody(origin: ByteBody(packed.value()), limit: 100).reading();
-        test.throws(CompressionLimitExceeded) {
+        test.throws(CompressionError) {
             await small.bytes(4096);
         };
     }
     else {
-        test.throws(UnsupportedCompression) {
+        test.throws(CompressionError) {
             BrotliEncodedBody(origin: ByteBody(plain)).reading();
         };
     }

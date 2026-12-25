@@ -697,9 +697,12 @@ opening verifies the tag before releasing plaintext, so a single changed byte is
 
 {{example:22-packing}}
 
-Every decompressor takes a `limit` on what it may produce, so a small input
-cannot unfold into gigabytes (a decompression bomb): going over the limit is
-`CompressionLimitExceeded`, without returning output beyond the limit. This
+Every decompressor has a `limit` on what it may produce, 1 GiB unless told
+another, so a small input cannot unfold without end (a decompression bomb): going
+over the limit is `CompressionError.over_limit`, without returning output beyond
+it. Text goes in as it is, `GzipCompressed("tea")`, and comes out with `text()`. A
+stream goes through a codec: `CodedReading(file, GzipDecompressor())` reads what a
+`.gz` file holds, and `CodedWriting(file, GzipCompressor())` writes one. The limit
 bounds output size, not all codec working memory. What goes into an archive
 is an entry, `ArchiveFile`, `ArchiveDirectory` or `ArchiveLink`, the same for ZIP and TAR:
 `ZipArchive(entries).bytes()` makes the whole archive at once, and the example writes

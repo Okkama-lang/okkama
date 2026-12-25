@@ -3,7 +3,7 @@ module bible/packing v1.0.0;
 // Compression with a limit on what comes back out, and a ZIP archive written
 // into memory and read again; an entry's path cannot climb out of the archive.
 import "compression/gzip" take GzipCompressed, GzipDecompressed;
-import "compression/state" take CompressionLimitExceeded;
+import "compression" take CompressionError;
 import "archive" take ArchiveError, ArchiveFile;
 import "archive/zip" take ParsedZip, ZipWriting;
 import "io/buffer" take ByteBuffer;
@@ -15,9 +15,9 @@ main() is int {
     let text = Utf8Encoded("tea ".repeat(250)).bytes();
     let packed = GzipCompressed(text).bytes();
     out.writeln(text.size().string() + " bytes packed into " + packed.size().string());
-    out.writeln("back: " + (GzipDecompressed(origin: packed, limit: 4096).bytes() == text).string());
+    out.writeln("back: " + (GzipDecompressed(packed).bytes() == text).string());
     out.writeln(try { GzipDecompressed(origin: packed, limit: 100).bytes().size().string(); }
-        catch e is CompressionLimitExceeded { "over the limit: refused"; });
+        catch CompressionError.over_limit(maximum) { "over " + maximum.string() + " bytes: refused"; });
     let buffer = ByteBuffer();
     let zip = ZipWriting(buffer.writing());
     zip.add(ArchiveFile("notes/a.txt", "first"));

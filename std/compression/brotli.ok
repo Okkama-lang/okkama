@@ -1,146 +1,113 @@
 module compression/brotli v1.0.0;
 
+import "compression" take Coding, CodedReading, CodedWriting, CompressionError;
 import "compression/internal/codec" take NativeCompressor, NativeDecompressor, NativeCompressed,
     NativeDecompressed;
-import "compression/state" take Compressing, Decompressing, CompressionLimitExceeded,
-    InvalidCompressedData, UnsupportedCompression;
-import "compression/read" take CompressedReading, DecompressedReading;
-import "io/stream" take Reading;
+import "error" take InvalidArgument, InvalidState;
 import "io/buffer" take ByteBuffer;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "async/atomic" take Atomic;
-import "error" take InvalidArgument;
+import "runtime/utf" take utf8_encode;
 
 // Brotli (RFC 7932): what browsers ask for as Content-Encoding: br (#184).
 // Smaller than gzip on text, slower to compress at the high levels.
 //
-//     let packed = BrotliCompressed(data).bytes();
-//     let data = BrotliDecompressed(origin: packed, limit: 10485760).bytes();
+//     let packed = BrotliCompressed(text).bytes();
+//     let text = BrotliDecompressed(packed).text();
 //
-// A stream goes through the Compressing and Decompressing roles, for example
-// with compression/read:
+// Bytes go in and come out in the same way. A stream goes through a codec with
+// CodedReading and CodedWriting of compression:
 //
-//     let packed = CompressedReading(origin: input, compressor: BrotliCompressor());
+//     let input = CodedReading(packed_file, BrotliDecompressor());
+//     let output = CodedWriting(file, BrotliCompressor());
 //
-// Decompression is bounded: limit is the most bytes it may produce, past which
-// it throws CompressionLimitExceeded; damaged data is InvalidCompressedData.
+// Decompressing stops at a limit, 1 GiB unless told another. What goes wrong is
+// a CompressionError.
 
-// Bytes compressed whole; level 0 (fastest) to 11 (smallest and slowest), 11
-// unless told, as in the reference library. Web servers compressing on the fly
-// usually take 4 to 6.
+// Bytes or text compressed whole.
 object BrotliCompressed {
     has origin is @byte;
     has level is int;
 
-    // Compresses origin whole as Brotli, at level 0 to 11 (11 unless told).
+    // Compresses these bytes, at level 0 (fastest) to 11 (smallest and slowest), 11
+    // unless told, as in the
+    // reference library. Web servers compressing on the fly usually take 4 to 6.
     BrotliCompressed(origin is @byte, level is int = 11) {
         self.origin = origin;
         self.level = level;
     }
 
+    // Compresses text, as UTF-8.
+    BrotliCompressed(text is string, level is int = 11) {
+        origin = utf8_encode(text);
+        self.level = level;
+    }
+
     // The compressed bytes.
     bytes() is @byte {
-        NativeCompressed(origin: origin, format: "brotli", level: level).bytes();
+        NativeCompressed(origin, "brotli", level).bytes();
     }
 }
 
-// Compressed bytes decompressed whole, at most limit bytes of them. Bytes after
-// the end of the compressed stream are InvalidCompressedData.
+// Compressed bytes decompressed whole.
 object BrotliDecompressed {
     has origin is @byte;
     has limit is int;
 
-    // Decompresses origin whole, producing at most limit bytes.
-    BrotliDecompressed(origin is @byte, limit is int) {
+    // Decompresses origin into at most limit bytes, 1 GiB unless told.
+    BrotliDecompressed(origin is @byte, limit is int = 1073741824) {
         self.origin = origin;
         self.limit = limit;
     }
 
-    // The decompressed bytes; more than limit is CompressionLimitExceeded,
-    // damaged data InvalidCompressedData.
+    // The decompressed bytes. CompressionError.over_limit when there are more
+    // than the limit, CompressionError.damaged when origin is not Brotli, is
+    // damaged or cut short, or has something else after its end.
     bytes() is @byte {
-        NativeDecompressed(origin: origin, format: "brotli", limit: limit).bytes();
+        NativeDecompressed(origin, "brotli", limit).bytes();
+    }
+
+    // The same as text; CompressionError.not_text when it is not UTF-8.
+    text() is string {
+        NativeDecompressed(origin, "brotli", limit).text();
     }
 }
 
-// A stream compressor: write, then finish; output() takes what is ready.
-object BrotliCompressor does Compressing {
+// Compresses a stream piece by piece.
+object BrotliCompressor does Coding {
     has codec is NativeCompressor;
 
-    // A Brotli stream compressor at level 0 to 11 (11 unless told).
+    // A compressor at level 0 to 11, 11 unless told.
     BrotliCompressor(level is int = 11) {
-        codec = NativeCompressor(format: "brotli", level: level);
+        codec = NativeCompressor("brotli", level);
     }
 
-    // Feeds origin to the codec; output may come now or later.
-    write(origin is @byte) is void {
-        codec.write(origin);
+    // Takes the next piece and gives the output that is ready, maybe none.
+    write(piece is @byte) is @byte {
+        codec.write(piece);
     }
 
-    // The output ready so far, taken out of the codec.
-    output() is Reading {
-        codec.output();
-    }
-
-    // Ends the input; the rest of the output becomes ready.
-    finish() is void {
+    // Ends the input and gives the last of the output.
+    finish() is @byte {
         codec.finish();
-    }
-
-    // Whether finish() was called.
-    finished() is bool {
-        codec.finished();
-    }
-
-    // Drops the codec and any output not taken.
-    close() is void {
-        codec.close();
-    }
-
-    // Whether it is closed.
-    closed() is bool {
-        codec.closed();
     }
 }
 
-// A stream decompressor of at most limit bytes; remainder() gives the bytes
-// after the end of the stream.
-object BrotliDecompressor does Decompressing {
+// Decompresses a stream piece by piece.
+object BrotliDecompressor does Coding {
     has codec is NativeDecompressor;
 
-    // A Brotli stream decompressor producing at most limit bytes in all.
-    BrotliDecompressor(limit is int) {
-        codec = NativeDecompressor(format: "brotli", limit: limit);
+    // A decompressor into at most limit bytes in all, 1 GiB unless told.
+    BrotliDecompressor(limit is int = 1073741824) {
+        codec = NativeDecompressor("brotli", limit);
     }
 
-    // Feeds origin to the codec; output may come now or later.
-    write(origin is @byte) is void {
-        codec.write(origin);
+    // Takes the next piece and gives the output that is ready, maybe none.
+    write(piece is @byte) is @byte {
+        codec.write(piece);
     }
 
-    // The output ready so far, taken out of the codec.
-    output() is Reading {
-        codec.output();
-    }
-
-    // Ends the input; the rest of the output becomes ready.
-    finish() is void {
+    // Ends the input; CompressionError.damaged when the stream is cut short.
+    finish() is @byte {
         codec.finish();
-    }
-
-    // Whether finish() was called.
-    finished() is bool {
-        codec.finished();
-    }
-
-    // Drops the codec and any output not taken.
-    close() is void {
-        codec.close();
-    }
-
-    // Whether it is closed.
-    closed() is bool {
-        codec.closed();
     }
 
     // The bytes that came after the end of the compressed stream.
@@ -149,119 +116,149 @@ object BrotliDecompressor does Decompressing {
     }
 }
 
-// Whether this engine has a Brotli codec, for the tests below.
-hidden object BrotliTestEngine {
-    BrotliTestEngine() {}
+// Whether this runtime has a Brotli codec, for the tests below.
+hidden object BrotliTestRuntime {
+    BrotliTestRuntime() {}
 
     codec() is bool {
         try {
             BrotliCompressor();
             true;
         }
-        catch failure is UnsupportedCompression {
-            false;
+        catch CompressionError.unsupported(format) {
+            format != "brotli";
         };
     }
 }
 
-test "brotli round-trips text whole and by pieces" {
-    let text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(200);
-    let data = Utf8Encoded(text).bytes();
-    if BrotliTestEngine().codec() {
-        let packed = BrotliCompressed(data).bytes();
-        test.ok(packed.size() * 4 < data.size());
-        test.is(
-            Utf8Decoded(BrotliDecompressed(origin: packed, limit: data.size()).bytes()).string(),
-            text
-        );
-        test.is(
-            BrotliDecompressed(origin: BrotliCompressed([]).bytes(), limit: 1).bytes().size(),
-            0
-        );
-        let codec = BrotliDecompressor(limit: data.size());
-        let half = (packed.size() / 2).int();
-        codec.write(packed.slice(0, half));
-        codec.write(packed.slice(half, packed.size()) + Utf8Encoded("after").bytes());
-        codec.finish();
-        test.is(Utf8Decoded(codec.output().bytes(data.size() + 1)).string(), text);
-        test.is(Utf8Decoded(codec.remainder()).string(), "after");
-        codec.close();
-        let stream = DecompressedReading(
-            origin: CompressedReading(
-                origin: ByteBuffer(data).reading(),
-                compressor: BrotliCompressor(level: 11)
-            ),
-            decompressor: BrotliDecompressor(limit: data.size())
-        );
-        let empty is @byte = [];
-        let unpacked = Atomic(empty);
-        loop {
-            let chunk = stream.bytes(4096);
-            if chunk.size() == 0 {
-                last;
-            }
-            unpacked.replace(unpacked.value() + chunk);
-        }
-        test.is(Utf8Decoded(unpacked.value()).string(), text);
+test "brotli packs text and bytes whole and gives them back" {
+    if BrotliTestRuntime().codec() {
+        let text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(200);
+        let packed = BrotliCompressed(text).bytes();
+        test.ok(packed.size() * 4 < text.length());
+        test.is(BrotliDecompressed(packed).text(), text);
+        test.is(BrotliDecompressed(packed, text.length()).text(), text);
+        let bytes = [byte(0), byte(255), byte(128)];
+        test.is(BrotliDecompressed(BrotliCompressed(bytes, 0).bytes()).bytes(), bytes);
+        test.is(BrotliDecompressed(BrotliCompressed("").bytes(), 1).text(), "");
     }
     else {
-        test.throws(UnsupportedCompression) {
-            BrotliCompressed(data).bytes();
-        };
-        test.throws(UnsupportedCompression) {
-            BrotliDecompressor(limit: 10);
-        };
+        test.ok(try {
+            BrotliCompressed("tea").bytes();
+            false;
+        }
+        catch CompressionError.unsupported(format) {
+            format == "brotli";
+        });
     }
 }
 
-test "brotli refuses damaged data, output past its limit and a level out of range" {
+test "brotli goes through a codec by pieces" {
+    if BrotliTestRuntime().codec() {
+        let text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(200);
+        let packed = BrotliCompressed(text).bytes();
+        let codec = BrotliDecompressor(limit: text.length());
+        let half = (packed.size() / 2).int();
+        let head = codec.write(packed.slice(0, half));
+        let rest = codec.write(packed.slice(half, packed.size()) + utf8_encode("after"));
+        test.is(head + rest + codec.finish(), utf8_encode(text));
+        test.is(codec.remainder(), utf8_encode("after"));
+        test.throws(InvalidState) {
+            codec.write(packed);
+        };
+        let file = ByteBuffer();
+        let output = CodedWriting(file.writing(), BrotliCompressor(level: 11));
+        output.write(utf8_encode(text));
+        output.write(utf8_encode("end"));
+        output.close();
+        let input = CodedReading(file.reading(), BrotliDecompressor(), 100);
+        test.is(input.bytes(5), utf8_encode("Lorem"));
+        let left = ByteBuffer();
+        loop {
+            let piece = input.bytes(4096);
+            last if piece.size() == 0;
+            left.writing().write(piece);
+        }
+        test.is(left.content().bytes(), utf8_encode(text.slice(5, text.length()) + "end"));
+    }
+}
+
+test "brotli refuses damage, output past its limit and wrong arguments" {
     test.throws(InvalidArgument) {
-        BrotliCompressed(origin: [], level: 12).bytes();
+        BrotliCompressed("tea", 12).bytes();
     };
-    if BrotliTestEngine().codec() {
-        let data = Utf8Encoded("tea ".repeat(1000)).bytes();
-        let packed = BrotliCompressed(data).bytes();
-        test.throws(CompressionLimitExceeded) {
-            BrotliDecompressed(origin: packed, limit: 100).bytes();
+    test.throws(InvalidArgument) {
+        BrotliCompressed("tea", -1).bytes();
+    };
+    test.throws(InvalidArgument) {
+        BrotliDecompressor(limit: 0);
+    };
+    if BrotliTestRuntime().codec() {
+        let packed = BrotliCompressed("tea ".repeat(1000)).bytes();
+        test.is(
+            try {
+                BrotliDecompressed(packed, 3999).bytes().size();
+            }
+            catch CompressionError.over_limit(maximum) {
+                maximum;
+            },
+            3999
+        );
+        let broken = [
+            packed.slice(0, packed.size() - 3),
+            packed + [byte(0)],
+            utf8_encode("not Brotli at all"),
+            []
+        ];
+        for broken -> bytes {
+            test.ok(try {
+                BrotliDecompressed(bytes).bytes();
+                false;
+            }
+            catch CompressionError.damaged(reason) {
+                reason.length() > 0;
+            });
+        }
+        test.ok(try {
+            BrotliDecompressed(BrotliCompressed([byte(255)]).bytes()).text();
+            false;
+        }
+        catch CompressionError.not_text {
+            true;
+        });
+        let codec = BrotliDecompressor(limit: 10);
+        test.throws(CompressionError) {
+            codec.write(packed);
         };
-        test.throws(InvalidCompressedData) {
-            BrotliDecompressed(origin: packed.slice(0, packed.size() - 3), limit: data.size())
-                .bytes();
-        };
-        test.throws(InvalidCompressedData) {
-            BrotliDecompressed(origin: packed + [0.byte()], limit: data.size()).bytes();
-        };
-        test.throws(InvalidCompressedData) {
-            BrotliDecompressed(origin: Utf8Encoded("not brotli at all").bytes(), limit: 100)
-                .bytes();
+        test.throws(InvalidState) {
+            codec.finish();
         };
     }
 }
 
 test "brotli reads what the reference tool wrote" {
-    if BrotliTestEngine().codec() {
+    if BrotliTestRuntime().codec() {
         // `printf 'hello, world' | brotli` (brotli 1.2.1).
-        let packed is @byte = [
-            143.byte(),
-            5.byte(),
-            128.byte(),
-            104.byte(),
-            101.byte(),
-            108.byte(),
-            108.byte(),
-            111.byte(),
-            44.byte(),
-            32.byte(),
-            119.byte(),
-            111.byte(),
-            114.byte(),
-            108.byte(),
-            100.byte(),
-            3.byte()
-        ];
-        test.is(
-            Utf8Decoded(BrotliDecompressed(origin: packed, limit: 64).bytes()).string(),
-            "hello, world"
-        );
+        let packed = [
+            143,
+            5,
+            128,
+            104,
+            101,
+            108,
+            108,
+            111,
+            44,
+            32,
+            119,
+            111,
+            114,
+            108,
+            100,
+            3
+        ].map() -> value {
+            value.byte();
+        };
+        test.is(BrotliDecompressed(packed, 64).text(), "hello, world");
     }
 }

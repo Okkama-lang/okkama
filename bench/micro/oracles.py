@@ -2902,7 +2902,6 @@ TAIL244_ORACLES = {
     'archive-zip-compression': lambda i, v, x: 5+len(x),
     'compression-native-write': lambda i, v, x: v+256,
     'compression-native-read': lambda i, v, x: v+256,
-    'compression-output-work': lambda i, v, x: v+256,
     'compression-failure-work': lambda i, v, x: v,
     'net-failure-work': lambda i, v, x: 2*v+2,
     'net-ip-work': lambda i, v, x: 513+v,

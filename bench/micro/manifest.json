@@ -5772,19 +5772,17 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "compression/read",
-      "compression/state"
+      "compression"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "compression/read:CompressedReading.bytes",
-      "compression/read:CompressedReading.new",
-      "compression/read:DecompressedReading.bytes",
-      "compression/read:DecompressedReading.new",
-      "compression/state:CompressionOutput.new",
-      "compression/state:DecompressionBudget.new",
-      "compression/state:DecompressionBudget.remaining",
-      "compression/state:DecompressionBudget.spent"
+      "compression:CodedReading.bytes",
+      "compression:CodedReading.new",
+      "compression:CodedWriting.close",
+      "compression:CodedWriting.closed",
+      "compression:CodedWriting.flush",
+      "compression:CodedWriting.new",
+      "compression:CodedWriting.write"
     ]
   },
   "native-codec": {
@@ -12206,10 +12204,7 @@
     "actions": [
       "compression/internal/codec:NativeCompressor.new",
       "compression/internal/codec:NativeCompressor.write",
-      "compression/internal/codec:NativeCompressor.finish",
-      "compression/internal/codec:NativeCompressor.finished",
-      "compression/internal/codec:NativeCompressor.output",
-      "compression/internal/codec:NativeCompressor.close"
+      "compression/internal/codec:NativeCompressor.finish"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12225,24 +12220,7 @@
       "compression/internal/codec:NativeDecompressor.new",
       "compression/internal/codec:NativeDecompressor.write",
       "compression/internal/codec:NativeDecompressor.finish",
-      "compression/internal/codec:NativeDecompressor.finished",
-      "compression/internal/codec:NativeDecompressor.output",
-      "compression/internal/codec:NativeDecompressor.close"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "compression-output-work": {
-    "path": "std/compression-output-work.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "compression/state"
-    ],
-    "actions": [
-      "compression/state:CompressionOutput.bytes",
-      "compression/state:CompressionOutput.close",
-      "compression/state:CompressionOutput.closed"
+      "compression/internal/codec:NativeDecompressor.remainder"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12253,7 +12231,7 @@
     "allocation_sensitive": true,
     "targets": [
       "compression/internal/codec",
-      "compression/state"
+      "compression"
     ],
     "actions": [
       "compression/internal/codec:CodecFailure.error"

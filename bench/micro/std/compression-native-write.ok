@@ -13,16 +13,8 @@ object Bench {
         }
         let v = i % 23 + 1;
         let compressor = NativeCompressor("zlib", 6);
-        compressor.write([byte(v), byte(255)]);
-        compressor.finish();
-        let finished = if compressor.finished() {
-            1;
-        }
-        else {
-            0;
-        };
-        let packed = compressor.output().bytes(128);
-        compressor.close();
+        let packed = compressor.write([byte(v), byte(255)]) + compressor.finish();
+        let finished = if packed.size() > 0 { 1; } else { 0; };
         let data = NativeDecompressed(packed, "zlib", 64).bytes();
         let result = data[0].int() + data[1].int() + finished;
         self.run(i + 1, n, acc + result);

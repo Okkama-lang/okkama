@@ -5255,10 +5255,17 @@ event`), а `event.dispatch(handler)` отдаёт каждое в его `handl
 читает поток. Каждый читатель держится в `ArchiveLimits`, у которых есть значения
 по умолчанию (`limits: ArchiveLimits(entry_size: 10485760)`), и бросает одну ошибку,
 `ArchiveError`. `ArchivePath` отказывает `..`,
-абсолютным и прочим опасным путям. `compression` оборачивает кодек
-`Compressing` или `Decompressing` в читающий поток:
-`CompressedReading(origin:, compressor:)`. `examples/archive/` показывает
-путь туда и обратно.
+абсолютным и прочим опасным путям. `examples/archive/` показывает путь туда
+и обратно.
+
+`compression/gzip`, `/zlib`, `/deflate`, `/zstd` и `/brotli` устроены одинаково:
+`GzipCompressed(text).bytes()` сжимает текст или байты, `GzipDecompressed(packed)`
+отвечает на `bytes()` и `text()` и останавливается на 1 ГиБ или на заданном `limit`.
+`CodedReading(input, GzipDecompressor())` и `CodedWriting(sink, GzipCompressor())`
+из `compression` ставят кодек на поток, так что `.tar.gz` — это
+`TarWriting(CodedWriting(file, GzipCompressor()))`. Кодек вручную отвечает на
+каждый `write(piece)` готовыми байтами, а на `finish()` — последними. Всё, что
+идёт не так, — это `CompressionError`.
 
 `statistics` описывает числа с плавающей точкой. `Sample(values:)`
 отвечает на `mean()`, `median()`, `median_low()`, `median_high()`,

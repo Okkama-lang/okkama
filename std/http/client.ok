@@ -28,7 +28,7 @@ module http/client v1.0.0;
 // `Accept-Encoding: br, gzip` (gzip alone where Brotli is unavailable), and a
 // compressed answer comes back decoded, without Content-Encoding and
 // Content-Length. The body limit then counts the decoded bytes, reading()
-// included (CompressionLimitExceeded past it), so a small hostile answer
+// included (CompressionError.over_limit past it), so a small hostile answer
 // cannot fill the memory. A request that names its own Accept-Encoding gets
 // the answer as sent.
 //
@@ -78,7 +78,7 @@ import "http/body" take BodyOpening, BodyReading, BodyClosed, BodyAlreadyOpened,
 import "http/header" take Headers, Header, HeaderName, HeadersWithout;
 import "http/body_coding" take GzipDecodedBody, BrotliDecodedBody;
 import "compression/brotli" take BrotliDecompressor;
-import "compression/state" take UnsupportedCompression;
+import "compression" take CompressionError;
 import "strings/parse" take Number;
 import "net/dns" take Resolving, SystemResolution;
 import "net/tls" take TlsClientPolicy, TlsVersion;
@@ -306,7 +306,7 @@ hidden object DecodingExchanging does Exchanging {
             BrotliDecompressor(limit: 1);
             true;
         }
-        catch failure is UnsupportedCompression {
+        catch failure is CompressionError {
             false;
         };
     }

@@ -47,6 +47,11 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `collections` (#1702, #1704): `std/collections/*.ok`. Views share `Place`, `Search`, `Ahead`, `Gathered`; combinatorics
   one `SelectionCursor` and a rule for each kind. `SortedBy` natively: `sparrow-core/src/intrinsics.rs` `ranked_order`,
   `sort_ranked`. Tests: `t/op/sort-keys.ok`.
+- `compare` (#1707): `std/compare.ok` `Descending`, `Keys`; sorted natively: `sparrow-core/src/intrinsics.rs` `key_parts`,
+  `sort_keyed`, which know both by name and field names. Tests: `t/op/sort-keys.ok`. Benchmark `compare-keys`.
+- `compression` (#1708): `std/compression.ok` (`Coding`, `CodedReading`, `CodedWriting`, `CompressionError`) and the five
+  formats over `std/compression/internal/codec.ok`; `okkama-runtime-core/src/native/compression.rs` (zlib-rs inflates,
+  miniz_oxide deflates) and `compression/zstd_codec.rs`. Benchmarks `compressed-reading`, `compression-*`.
 - #1698: a map accumulator read by its `reduce` block stays a builder: `analysis/thir.rs` `Mentions`, `lowering/body/`
   `collections.rs` `linear_accumulator`, `matching.rs` `grow_builder`, `ir/verify.rs` `check_builders` (reads apart). Tests:
   `t/op/map-accumulator.ok`, `reduce_accumulators_grow_in_place_when_nothing_else_sees_them`.

@@ -1,0 +1,242 @@
+module compression v1.0.0;
+
+// Compression: what the formats share. The formats are compression/gzip,
+// compression/zlib, compression/deflate, compression/zstd and
+// compression/brotli, and all of them are used in the same way.
+//
+// ```okkama,run
+// import "io/stdout" take Stdout;
+// import "compression/gzip" take GzipCompressed, GzipDecompressed;
+// let packed = GzipCompressed("tea ".repeat(1000)).bytes();
+// Stdout().writeln(packed.size().string() + " bytes");
+// Stdout().writeln(GzipDecompressed(packed).text().slice(0, 7));
+// ```
+// ```output
+// 46 bytes
+// tea tea
+// ```
+//
+// A stream goes through a codec, here from one file into another:
+//
+//     let input = CodedReading(packed_file, GzipDecompressor());
+//     let output = CodedWriting(file, GzipCompressor(level: 9));
+//     output.write(input.bytes(65536));
+//     output.close();                    // the end of the compressed stream
+//
+// A small input may hold a very large output, so everything that decompresses
+// stops at a limit, 1 GiB unless told another. Damaged data, a stream cut
+// short and output past the limit are a CompressionError; a level or a limit
+// that cannot be is an InvalidArgument.
+
+import "async/atomic" take Atomic;
+import "error" take InvalidArgument, InvalidState;
+import "io/buffer" take ByteBuffer;
+import "io/decorators" take ByteSnapshot;
+import "io/stream" take ByteSource, Closing, InvalidReadLimit, Reading, Writing;
+
+// What goes wrong with compressed data.
+//
+// - `damaged`: The data is not of this format, is damaged or is cut short; reason says which.
+// - `over_limit`: The output would be larger than the limit.
+// - `not_text`: The output is not UTF-8, and text was asked for.
+// - `unsupported`: This runtime has no codec for the format.
+enum CompressionError is Error = (
+    damaged(reason is string),
+    over_limit(maximum is int),
+    not_text,
+    unsupported(format is string)
+);
+
+// A codec that takes one stream piece by piece: a compressor or a
+// decompressor of a format. All the pieces that come out, joined, are the
+// whole output.
+//
+//     let codec = GzipCompressor();
+//     let packed = codec.write(head) + codec.write(rest) + codec.finish();
+role Coding {
+    // Takes the next piece and gives the output that is ready. There may be
+    // none: a codec keeps some for later.
+    write(piece is @byte) is @byte;
+    // Ends the input and gives the last of the output. After it, and after a
+    // failure, the codec takes nothing more: InvalidState.
+    finish() is @byte;
+
+    // A codec that changes nothing and gives it all at the end.
+    fake {
+        has kept is Atomic<@byte> = Atomic(@byte());
+        has done is Atomic<bool> = Atomic(false);
+
+        write(piece is @byte) is @byte {
+            confirm !done.value() else throw InvalidState.because("the codec has finished");
+            kept.replace(kept.value() + piece);
+            [];
+        }
+
+        finish() is @byte {
+            confirm !done.value() else throw InvalidState.because("the codec has finished");
+            done.replace(true);
+            kept.value();
+        }
+    }
+}
+
+// What is read from origin, through a codec: `CodedReading(file,
+// GzipDecompressor())` reads what a .gz file holds. Origin is read as far as
+// the answers need, a portion at a time, and stays open.
+object CodedReading does Reading {
+    has origin is Reading;
+    has codec is Coding;
+    has portion is int;
+    has ready is Atomic<@byte>;
+    has given is Atomic<int>;
+    has ended is Atomic<bool>;
+
+    // Reads origin, portion bytes at a time, through codec.
+    CodedReading(origin is Reading, codec is Coding, portion is int = 65536) {
+        confirm portion > 0
+            else throw InvalidArgument.because("the portion to read must be positive");
+        self.origin = origin;
+        self.codec = codec;
+        self.portion = portion;
+        ready = Atomic(@byte());
+        given = Atomic(0);
+        ended = Atomic(false);
+    }
+
+    // At most limit bytes of the output (limit > 0); [] at its end. The
+    // codec's failure is thrown as it is.
+    bytes(limit is int) is @byte {
+        confirm limit > 0 else throw InvalidReadLimit.limit(limit);
+        loop {
+            last if given.value() < ready.value().size() || ended.value();
+            let piece = origin.bytes(portion);
+            let coded = if piece.size() == 0 {
+                codec.finish();
+            }
+            else {
+                codec.write(piece);
+            };
+            ended.replace(piece.size() == 0);
+            ready.replace(coded);
+            given.replace(0);
+        }
+        let output = ready.value();
+        let start = given.value();
+        let left = output.size() - start;
+        if left <= limit {
+            ready.replace(@byte());
+            given.replace(0);
+            if start == 0 {
+                output;
+            }
+            else {
+                output.slice(start, output.size());
+            }
+        }
+        else {
+            given.replace(start + limit);
+            output.slice(start, start + limit);
+        }
+    }
+}
+
+// Writes to sink through a codec: `CodedWriting(file, GzipCompressor())`
+// makes a .gz file. A stream has an end, which close() writes.
+object CodedWriting does Writing, Closing {
+    has sink is Writing;
+    has codec is Coding;
+    has shut is Atomic<bool>;
+
+    // Writes what codec makes of the bytes to sink.
+    CodedWriting(sink is Writing, codec is Coding) {
+        self.sink = sink;
+        self.codec = codec;
+        shut = Atomic(false);
+    }
+
+    // Writes bytes through the codec, which may keep some of them for later.
+    write(bytes is @byte) is void {
+        confirm !shut.value() else throw InvalidState.because("the coded output is closed");
+        let coded = codec.write(bytes);
+        if coded.size() > 0 {
+            sink.write(coded);
+        }
+    }
+
+    // Writes the bytes of source through the codec.
+    write(source is ByteSource) is void {
+        self.write(source.bytes());
+    }
+
+    // Sends on what sink holds; what the codec keeps goes out with close().
+    flush() is void {
+        sink.flush();
+    }
+
+    // Whether the end is written.
+    closed() is bool {
+        shut.value();
+    }
+
+    // Writes the end of the stream. Sink stays open; closing again does
+    // nothing.
+    close() is void {
+        if !shut.value() {
+            shut.replace(true);
+            sink.write(codec.finish());
+            sink.flush();
+        }
+    }
+}
+
+test "a reading gives the output in portions and leaves the origin alone" {
+    let input = ByteBuffer([byte(1), byte(2), byte(255)]);
+    let reading = CodedReading(input.reading(), Coding.fake(), 2);
+    test.is(reading.bytes(1), [byte(1)]);
+    test.is(reading.bytes(1), [byte(2)]);
+    test.is(reading.bytes(8), [byte(255)]);
+    test.is(reading.bytes(8).size(), 0);
+    test.is(reading.bytes(8).size(), 0);
+    test.ok(!input.closing().closed());
+    test.is(CodedReading(ByteBuffer().reading(), Coding.fake()).bytes(1).size(), 0);
+}
+
+test "a reading refuses a limit and a portion below one" {
+    let reading = CodedReading(ByteBuffer([byte(7)]).reading(), Coding.fake());
+    test.throws(InvalidReadLimit) {
+        reading.bytes(0);
+    };
+    test.is(reading.bytes(1), [byte(7)]);
+    test.throws(InvalidArgument) {
+        CodedReading(ByteBuffer().reading(), Coding.fake(), 0);
+    };
+}
+
+test "a writing gives the end of the stream when it closes" {
+    let sink = ByteBuffer();
+    let writing = CodedWriting(sink.writing(), Coding.fake());
+    writing.write([byte(1)]);
+    writing.write(ByteSnapshot([byte(2)]));
+    writing.flush();
+    test.is(sink.content().bytes().size(), 0);
+    writing.close();
+    writing.close();
+    test.ok(writing.closed());
+    test.is(sink.content().bytes(), [byte(1), byte(2)]);
+    test.ok(!sink.closing().closed());
+    test.throws(InvalidState) {
+        writing.write([byte(3)]);
+    };
+}
+
+test "a finished codec takes nothing more" {
+    let codec = Coding.fake();
+    test.is(codec.write([byte(1)]).size(), 0);
+    test.is(codec.finish(), [byte(1)]);
+    test.throws(InvalidState) {
+        codec.write([]);
+    };
+    test.throws(InvalidState) {
+        codec.finish();
+    };
+}

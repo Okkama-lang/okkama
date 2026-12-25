@@ -23842,7 +23842,7 @@ module bible/packing v1.0.0;
 // Compression with a limit on what comes back out, and a ZIP archive written
 // into memory and read again; an entry's path cannot climb out of the archive.
 import "compression/gzip" take GzipCompressed, GzipDecompressed;
-import "compression/state" take CompressionLimitExceeded;
+import "compression" take CompressionError;
 import "archive" take ArchiveError, ArchiveFile;
 import "archive/zip" take ParsedZip, ZipWriting;
 import "io/buffer" take ByteBuffer;
@@ -23854,9 +23854,9 @@ main() is int {
     let text = Utf8Encoded("tea ".repeat(250)).bytes();
     let packed = GzipCompressed(text).bytes();
     out.writeln(text.size().string() + " bytes packed into " + packed.size().string());
-    out.writeln("back: " + (GzipDecompressed(origin: packed, limit: 4096).bytes() == text).string());
+    out.writeln("back: " + (GzipDecompressed(packed).bytes() == text).string());
     out.writeln(try { GzipDecompressed(origin: packed, limit: 100).bytes().size().string(); }
-        catch e is CompressionLimitExceeded { "over the limit: refused"; });
+        catch CompressionError.over_limit(maximum) { "over " + maximum.string() + " bytes: refused"; });
     let buffer = ByteBuffer();
     let zip = ZipWriting(buffer.writing());
     zip.add(ArchiveFile("notes/a.txt", "first"));
@@ -23876,15 +23876,18 @@ Output:
 ```text
 1000 bytes packed into 42
 back: true
-over the limit: refused
+over 100 bytes: refused
 ../escape.txt: parent segment
 notes/a.txt: 5 bytes
 notes/b.txt: 1000 bytes
 ```
 
-Every decompressor takes a `limit` on what it may produce, so a small input
-cannot unfold into gigabytes (a decompression bomb): going over the limit is
-`CompressionLimitExceeded`, without returning output beyond the limit. This
+Every decompressor has a `limit` on what it may produce, 1 GiB unless told
+another, so a small input cannot unfold without end (a decompression bomb): going
+over the limit is `CompressionError.over_limit`, without returning output beyond
+it. Text goes in as it is, `GzipCompressed("tea")`, and comes out with `text()`. A
+stream goes through a codec: `CodedReading(file, GzipDecompressor())` reads what a
+`.gz` file holds, and `CodedWriting(file, GzipCompressor())` writes one. The limit
 bounds output size, not all codec working memory. What goes into an archive
 is an entry, `ArchiveFile`, `ArchiveDirectory` or `ArchiveLink`, the same for ZIP and TAR:
 `ZipArchive(entries).bytes()` makes the whole archive at once, and the example writes
@@ -29723,11 +29726,9 @@ documented.
 | Module | What it is for |
 |---|---|
 | `compression/brotli` | Brotli (RFC 7932): what browsers ask for as Content-Encoding: br (#184). |
-| `compression/deflate` | raw DEFLATE (RFC 1951) without a header or checksum, as inside ZIP entries (#183). |
+| `compression/deflate` | Raw DEFLATE (RFC 1951), without a header or a checksum, as inside ZIP entries (#183). |
 | `compression/gzip` | gzip (RFC 1952): DEFLATE with a header, a CRC-32 and the length; what .gz files and Content-Encoding: gzip hold (#183). |
-| `compression/read` | Consuming byte streams over caller-owned input and codecs. |
-| `compression/state` | Stateful streaming codecs: writes may produce no output until a later write or finish(). |
-| `compression/zlib` | zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what Content-Encoding: deflate holds (#183). |
+| `compression/zlib` | zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what Content-Encoding: deflate and PNG hold (#183). |
 | `compression/zstd` | zstd (RFC 8878): fast compression with ratios near gzip's best, or better, as in .zst files and Content-Encoding: zstd (#184). |
 
 ### `config`
@@ -30346,6 +30347,7 @@ documented.
 | `checksum` | Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32. |
 | `cli` | Command-line tools: a command is declared as data, reads the arguments and writes its own help. |
 | `compare` | The order of values: which of two comes first. |
+| `compression` | Compression: what the formats share. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |

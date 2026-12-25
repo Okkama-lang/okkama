@@ -819,7 +819,7 @@ async test "a compressed reply reaches the client decoded" {
     );
     test.is(raw::Head::headers.text("Content-Encoding"), "gzip");
     test.is(
-        Utf8Decoded(GzipDecompressed(origin: await raw.bytes(), limit: 100000).bytes()).string(),
+        GzipDecompressed(await raw.bytes()).text(),
         "tea ".repeat(2000)
     );
     client.close();

@@ -117,6 +117,22 @@
       }
     },
     {
+      "id": "STD.COMPRESSION",
+      "title": "std compression public contract (CodedReading, CodedWriting, Coding, CompressionError)",
+      "family": "Standard library: compression",
+      "spec_refs": [
+        "std/compression.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.CSV",
       "title": "std csv public contract (AsyncCsvOrigin, CsvDialect, CsvField, CsvLimit, CsvLimitExceeded, CsvMaybeValue, CsvRecord, CsvRecords, CsvRows, CsvString, CsvSymbol, EmptyCsvRecord, InvalidCsv, InvalidCsvDialect, InvalidCsvLimits, InvalidCsvValue, MissingCsvColumn, MissingCsvValue)",
       "family": "Standard library: csv",
@@ -746,38 +762,6 @@
       "family": "Standard library: compression",
       "spec_refs": [
         "std/compression/gzip.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.COMPRESSION.READ",
-      "title": "std compression/read public contract (CompressedReading, CompressionFlow, DecompressedReading)",
-      "family": "Standard library: compression",
-      "spec_refs": [
-        "std/compression/read.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.COMPRESSION.STATE",
-      "title": "std compression/state public contract (Compressing, CompressionLimitExceeded, CompressionOutput, Decompressing, DecompressionBudget, InvalidCompressedData, InvalidCompressionLimit, UnsupportedCompression)",
-      "family": "Standard library: compression",
-      "spec_refs": [
-        "std/compression/state.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

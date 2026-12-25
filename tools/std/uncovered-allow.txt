@@ -201,8 +201,6 @@ compression/internal/codec/NativeCompressed
 compression/internal/codec/NativeCompressor
 compression/internal/codec/NativeDecompressed
 compression/internal/codec/NativeDecompressor
-compression/read/CompressedReading
-compression/read/DecompressedReading
 config/document/IniSettings
 config/document/TomlSettings
 config/ini/IniContent

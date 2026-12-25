@@ -10,7 +10,7 @@ import "http/negotiation" take AcceptedContentCodings;
 import "http/content_coding" take ContentCoding;
 import "compression/gzip" take GzipCompressed, GzipDecompressed;
 import "compression/brotli" take BrotliCompressor, BrotliCompressed, BrotliDecompressed;
-import "compression/state" take UnsupportedCompression;
+import "compression" take CompressionError;
 import "http/handler" take Handling, HandlingResult, ResponseHandling;
 import "web/request" take WebRequest;
 import "web/internal/request_log" take RequestLog, WrittenExchange;
@@ -346,7 +346,7 @@ object Compression does Surrounding {
         match body.contained() {
             case Maybe.some(bytes) {
                 let packed = if coding == "br" {
-                    BrotliCompressed(origin: bytes, level: 5).bytes();
+                    BrotliCompressed(bytes, 5).bytes();
                 }
                 else {
                     GzipCompressed(bytes).bytes();
@@ -427,7 +427,7 @@ hidden object CompressionCodecs {
             BrotliCompressor(level: 0);
             true;
         }
-        catch failure is UnsupportedCompression {
+        catch failure is CompressionError {
             false;
         };
     }
@@ -768,7 +768,7 @@ async test "replies are compressed for clients that accept it" {
     let packed = long.body().contained() else [];
     test.is(long::Head::headers.int("Content-Length"), packed.size());
     test.is(
-        Utf8Decoded(GzipDecompressed(origin: packed, limit: 10000).bytes()).string(),
+        GzipDecompressed(packed).text(),
         "tea ".repeat(1000)
     );
     let plain = (await routes.handling(
@@ -811,7 +811,7 @@ async test "replies are compressed for clients that accept it" {
         let squeezed = packed_long.body().contained() else [];
         test.is(packed_long::Head::headers.int("Content-Length"), squeezed.size());
         test.is(
-            Utf8Decoded(BrotliDecompressed(origin: squeezed, limit: 10000).bytes()).string(),
+            BrotliDecompressed(squeezed).text(),
             "tea ".repeat(1000)
         );
     }
@@ -834,8 +834,7 @@ async test "replies are compressed for clients that accept it" {
             gathered.replace(gathered.value() + chunk);
         }
         test.is(
-            Utf8Decoded(BrotliDecompressed(origin: gathered.value(), limit: 10000).bytes())
-                .string(),
+            BrotliDecompressed(gathered.value()).text(),
             "{\"tea\": 1}".repeat(300)
         );
     }

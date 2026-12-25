@@ -1,142 +1,112 @@
 module compression/zlib v1.0.0;
 
+import "compression" take Coding, CodedReading, CodedWriting, CompressionError;
 import "compression/internal/codec" take NativeCompressor, NativeDecompressor, NativeCompressed,
     NativeDecompressed;
-import "compression/state" take Compressing, Decompressing, CompressionLimitExceeded,
-    InvalidCompressedData;
-import "compression/read" take CompressedReading, DecompressedReading;
-import "io/stream" take Reading;
+import "error" take InvalidArgument, InvalidState;
 import "io/buffer" take ByteBuffer;
-import "encoding/utf" take Utf8Encoded, Utf8Decoded;
-import "async/atomic" take Atomic;
+import "runtime/utf" take utf8_encode;
 
-// zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what Content-Encoding: deflate holds (#183).
+// zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what
+// Content-Encoding: deflate and PNG hold (#183).
 //
-//     let packed = ZlibCompressed(data).bytes();
-//     let data = ZlibDecompressed(origin: packed, limit: 10485760).bytes();
+//     let packed = ZlibCompressed(text).bytes();
+//     let text = ZlibDecompressed(packed).text();
 //
-// A stream goes through the Compressing and Decompressing roles, for example
-// with compression/read:
+// Bytes go in and come out in the same way. A stream goes through a codec with
+// CodedReading and CodedWriting of compression:
 //
-//     let packed = CompressedReading(origin: input, compressor: ZlibCompressor());
+//     let input = CodedReading(packed_file, ZlibDecompressor());
+//     let output = CodedWriting(file, ZlibCompressor());
 //
-// Decompression is bounded: limit is the most bytes it may produce, past which
-// it throws CompressionLimitExceeded; damaged data is InvalidCompressedData.
+// Decompressing stops at a limit, 1 GiB unless told another. What goes wrong is
+// a CompressionError.
 
-// Bytes compressed whole; level 0 (store) to 9 (smallest), 6 unless told.
+// Bytes or text compressed whole.
 object ZlibCompressed {
     has origin is @byte;
     has level is int;
 
-    // Compresses origin whole as zlib, at level 0 to 9 (6 unless told).
+    // Compresses these bytes, at level 0 (store) to 9 (smallest), 6
+    // unless told.
     ZlibCompressed(origin is @byte, level is int = 6) {
         self.origin = origin;
         self.level = level;
     }
 
+    // Compresses text, as UTF-8.
+    ZlibCompressed(text is string, level is int = 6) {
+        origin = utf8_encode(text);
+        self.level = level;
+    }
+
     // The compressed bytes.
     bytes() is @byte {
-        NativeCompressed(origin: origin, format: "zlib", level: level).bytes();
+        NativeCompressed(origin, "zlib", level).bytes();
     }
 }
 
-// Compressed bytes decompressed whole, at most limit bytes of them. Bytes after
-// the end of the compressed stream are InvalidCompressedData.
+// Compressed bytes decompressed whole.
 object ZlibDecompressed {
     has origin is @byte;
     has limit is int;
 
-    // Decompresses origin whole, producing at most limit bytes.
-    ZlibDecompressed(origin is @byte, limit is int) {
+    // Decompresses origin into at most limit bytes, 1 GiB unless told.
+    ZlibDecompressed(origin is @byte, limit is int = 1073741824) {
         self.origin = origin;
         self.limit = limit;
     }
 
-    // The decompressed bytes; more than limit is CompressionLimitExceeded,
-    // damaged data InvalidCompressedData.
+    // The decompressed bytes. CompressionError.over_limit when there are more
+    // than the limit, CompressionError.damaged when origin is not zlib, is
+    // damaged or cut short, or has something else after its end.
     bytes() is @byte {
-        NativeDecompressed(origin: origin, format: "zlib", limit: limit).bytes();
+        NativeDecompressed(origin, "zlib", limit).bytes();
+    }
+
+    // The same as text; CompressionError.not_text when it is not UTF-8.
+    text() is string {
+        NativeDecompressed(origin, "zlib", limit).text();
     }
 }
 
-// A stream compressor: write, then finish; output() takes what is ready.
-object ZlibCompressor does Compressing {
+// Compresses a stream piece by piece.
+object ZlibCompressor does Coding {
     has codec is NativeCompressor;
 
-    // A zlib stream compressor at level 0 to 9 (6 unless told).
+    // A compressor at level 0 to 9, 6 unless told.
     ZlibCompressor(level is int = 6) {
-        codec = NativeCompressor(format: "zlib", level: level);
+        codec = NativeCompressor("zlib", level);
     }
 
-    // Feeds origin to the codec; output may come now or later.
-    write(origin is @byte) is void {
-        codec.write(origin);
+    // Takes the next piece and gives the output that is ready, maybe none.
+    write(piece is @byte) is @byte {
+        codec.write(piece);
     }
 
-    // The output ready so far, taken out of the codec.
-    output() is Reading {
-        codec.output();
-    }
-
-    // Ends the input; the rest of the output becomes ready.
-    finish() is void {
+    // Ends the input and gives the last of the output.
+    finish() is @byte {
         codec.finish();
-    }
-
-    // Whether finish() was called.
-    finished() is bool {
-        codec.finished();
-    }
-
-    // Drops the codec and any output not taken.
-    close() is void {
-        codec.close();
-    }
-
-    // Whether it is closed.
-    closed() is bool {
-        codec.closed();
     }
 }
 
-// A stream decompressor of at most limit bytes; remainder() gives the bytes
-// after the end of the stream.
-object ZlibDecompressor does Decompressing {
+// Decompresses a stream piece by piece.
+object ZlibDecompressor does Coding {
     has codec is NativeDecompressor;
 
-    // A zlib stream decompressor producing at most limit bytes in all.
-    ZlibDecompressor(limit is int) {
-        codec = NativeDecompressor(format: "zlib", limit: limit);
+    // A decompressor into at most limit bytes in all, 1 GiB unless told.
+    ZlibDecompressor(limit is int = 1073741824) {
+        codec = NativeDecompressor("zlib", limit);
     }
 
-    // Feeds origin to the codec; output may come now or later.
-    write(origin is @byte) is void {
-        codec.write(origin);
+    // Takes the next piece and gives the output that is ready, maybe none.
+    write(piece is @byte) is @byte {
+        codec.write(piece);
     }
 
-    // The output ready so far, taken out of the codec.
-    output() is Reading {
-        codec.output();
-    }
-
-    // Ends the input; the rest of the output becomes ready.
-    finish() is void {
+    // Ends the input; CompressionError.damaged when the stream is cut short.
+    finish() is @byte {
         codec.finish();
-    }
-
-    // Whether finish() was called.
-    finished() is bool {
-        codec.finished();
-    }
-
-    // Drops the codec and any output not taken.
-    close() is void {
-        codec.close();
-    }
-
-    // Whether it is closed.
-    closed() is bool {
-        codec.closed();
     }
 
     // The bytes that came after the end of the compressed stream.
@@ -145,83 +115,121 @@ object ZlibDecompressor does Decompressing {
     }
 }
 
-test "zlib round-trips text whole and by pieces" {
+test "zlib packs text and bytes whole and gives them back" {
     let text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(200);
-    let data = Utf8Encoded(text).bytes();
-    let packed = ZlibCompressed(data).bytes();
-    test.ok(packed.size() * 4 < data.size());
-    test.is(
-        Utf8Decoded(ZlibDecompressed(origin: packed, limit: data.size()).bytes()).string(),
-        text
-    );
-    test.is(ZlibDecompressed(origin: ZlibCompressed([]).bytes(), limit: 1).bytes().size(), 0);
-    let codec = ZlibDecompressor(limit: data.size());
-    let half = (packed.size() / 2).int();
-    codec.write(packed.slice(0, half));
-    codec.write(packed.slice(half, packed.size()) + Utf8Encoded("after").bytes());
-    codec.finish();
-    test.is(Utf8Decoded(codec.output().bytes(data.size() + 1)).string(), text);
-    test.is(Utf8Decoded(codec.remainder()).string(), "after");
-    codec.close();
-    let stream = DecompressedReading(
-        origin: CompressedReading(
-            origin: ByteBuffer(data).reading(),
-            compressor: ZlibCompressor(level: 9)
-        ),
-        decompressor: ZlibDecompressor(limit: data.size())
-    );
-    let empty is @byte = [];
-    let unpacked = Atomic(empty);
-    loop {
-        let chunk = stream.bytes(4096);
-        if chunk.size() == 0 {
-            last;
-        }
-        unpacked.replace(unpacked.value() + chunk);
-    }
-    test.is(Utf8Decoded(unpacked.value()).string(), text);
+    let packed = ZlibCompressed(text).bytes();
+    test.ok(packed.size() * 4 < text.length());
+    test.is(ZlibDecompressed(packed).text(), text);
+    test.is(ZlibDecompressed(packed, text.length()).text(), text);
+    let bytes = [byte(0), byte(255), byte(128)];
+    test.is(ZlibDecompressed(ZlibCompressed(bytes, 0).bytes()).bytes(), bytes);
+    test.is(ZlibDecompressed(ZlibCompressed("").bytes(), 1).text(), "");
 }
 
-test "zlib refuses damaged data and output past its limit" {
-    let data = Utf8Encoded("tea ".repeat(1000)).bytes();
-    let packed = ZlibCompressed(data).bytes();
-    test.throws(CompressionLimitExceeded) {
-        ZlibDecompressed(origin: packed, limit: 100).bytes();
+test "zlib goes through a codec by pieces" {
+    let text = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(200);
+    let packed = ZlibCompressed(text).bytes();
+    let codec = ZlibDecompressor(limit: text.length());
+    let half = (packed.size() / 2).int();
+    let head = codec.write(packed.slice(0, half));
+    let rest = codec.write(packed.slice(half, packed.size()) + utf8_encode("after"));
+    test.is(head + rest + codec.finish(), utf8_encode(text));
+    test.is(codec.remainder(), utf8_encode("after"));
+    test.throws(InvalidState) {
+        codec.write(packed);
     };
-    test.throws(InvalidCompressedData) {
-        ZlibDecompressed(origin: packed.slice(0, packed.size() - 3), limit: data.size()).bytes();
+    let file = ByteBuffer();
+    let output = CodedWriting(file.writing(), ZlibCompressor(level: 9));
+    output.write(utf8_encode(text));
+    output.write(utf8_encode("end"));
+    output.close();
+    let input = CodedReading(file.reading(), ZlibDecompressor(), 100);
+    test.is(input.bytes(5), utf8_encode("Lorem"));
+    let left = ByteBuffer();
+    loop {
+        let piece = input.bytes(4096);
+        last if piece.size() == 0;
+        left.writing().write(piece);
+    }
+    test.is(left.content().bytes(), utf8_encode(text.slice(5, text.length()) + "end"));
+}
+
+test "zlib refuses damage, output past its limit and wrong arguments" {
+    test.throws(InvalidArgument) {
+        ZlibCompressed("tea", 10).bytes();
     };
-    test.throws(InvalidCompressedData) {
-        ZlibDecompressed(origin: packed + [0.byte()], limit: data.size()).bytes();
+    test.throws(InvalidArgument) {
+        ZlibCompressed("tea", -1).bytes();
+    };
+    test.throws(InvalidArgument) {
+        ZlibDecompressor(limit: 0);
+    };
+    let packed = ZlibCompressed("tea ".repeat(1000)).bytes();
+    test.is(
+        try {
+            ZlibDecompressed(packed, 3999).bytes().size();
+        }
+        catch CompressionError.over_limit(maximum) {
+            maximum;
+        },
+        3999
+    );
+    let broken = [
+        packed.slice(0, packed.size() - 3),
+        packed + [byte(0)],
+        utf8_encode("not zlib at all"),
+        []
+    ];
+    for broken -> bytes {
+        test.ok(try {
+            ZlibDecompressed(bytes).bytes();
+            false;
+        }
+        catch CompressionError.damaged(reason) {
+            reason.length() > 0;
+        });
+    }
+    test.ok(try {
+        ZlibDecompressed(ZlibCompressed([byte(255)]).bytes()).text();
+        false;
+    }
+    catch CompressionError.not_text {
+        true;
+    });
+    let codec = ZlibDecompressor(limit: 10);
+    test.throws(CompressionError) {
+        codec.write(packed);
+    };
+    test.throws(InvalidState) {
+        codec.finish();
     };
 }
 
 test "zlib reads what another implementation wrote" {
     // Python's zlib module, "hello, world".
-    let packed is @byte = [
-        120.byte(),
-        156.byte(),
-        203.byte(),
-        72.byte(),
-        205.byte(),
-        201.byte(),
-        201.byte(),
-        215.byte(),
-        81.byte(),
-        40.byte(),
-        207.byte(),
-        47.byte(),
-        202.byte(),
-        73.byte(),
-        1.byte(),
-        0.byte(),
-        29.byte(),
-        84.byte(),
-        4.byte(),
-        137.byte()
-    ];
-    test.is(
-        Utf8Decoded(ZlibDecompressed(origin: packed, limit: 64).bytes()).string(),
-        "hello, world"
-    );
+    let packed = [
+        120,
+        156,
+        203,
+        72,
+        205,
+        201,
+        201,
+        215,
+        81,
+        40,
+        207,
+        47,
+        202,
+        73,
+        1,
+        0,
+        29,
+        84,
+        4,
+        137
+    ].map() -> value {
+        value.byte();
+    };
+    test.is(ZlibDecompressed(packed, 64).text(), "hello, world");
 }

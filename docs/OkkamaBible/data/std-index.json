@@ -31,6 +31,10 @@
     "The order of values: which of two comes first."
    ],
    [
+    "compression",
+    "Compression: what the formats share."
+   ],
+   [
     "csv",
     "In-memory Unicode CSV representations; defaults are comma / double quote / CRLF."
    ],
@@ -190,23 +194,15 @@
    ],
    [
     "compression/deflate",
-    "raw DEFLATE (RFC 1951) without a header or checksum, as inside ZIP entries (#183)."
+    "Raw DEFLATE (RFC 1951), without a header or a checksum, as inside ZIP entries (#183)."
    ],
    [
     "compression/gzip",
     "gzip (RFC 1952): DEFLATE with a header, a CRC-32 and the length; what .gz files and Content-Encoding: gzip hold (#183)."
    ],
    [
-    "compression/read",
-    "Consuming byte streams over caller-owned input and codecs."
-   ],
-   [
-    "compression/state",
-    "Stateful streaming codecs: writes may produce no output until a later write or finish()."
-   ],
-   [
     "compression/zlib",
-    "zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what Content-Encoding: deflate holds (#183)."
+    "zlib (RFC 1950): DEFLATE with a two-byte header and an Adler-32; what Content-Encoding: deflate and PNG hold (#183)."
    ],
    [
     "compression/zstd",

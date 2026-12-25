@@ -69,9 +69,26 @@ impl Stream for ZstdCompressor {
     }
 }
 
+/// Whether `bytes` begin a frame, compressed or skippable (RFC 8878 §3.1); None when there are too few to tell.
+fn begins_frame(bytes: &[u8]) -> Option<bool> {
+    let skippable = [0x50, 0x2a, 0x4d, 0x18];
+    let frame = [0x28, 0xb5, 0x2f, 0xfd];
+    let like = |magic: [u8; 4], mask: u8| {
+        bytes.iter().zip(magic).enumerate().all(|(at, (&byte, expected))| {
+            (if at == 0 { byte & mask } else { byte }) == expected
+        })
+    };
+    match like(frame, 0xff) || like(skippable, 0xf0) {
+        true if bytes.len() < 4 => None,
+        found => Some(found),
+    }
+}
+
 pub(super) struct ZstdDecompressor {
     engine: Decoder<'static>,
     ended: bool,
+    /// After a frame, when another may follow (#1708), with the bytes too few to tell.
+    between: Option<Vec<u8>>,
     produced: u64,
     limit: u64,
     remainder: Vec<u8>,
@@ -82,6 +99,7 @@ impl ZstdDecompressor {
         Ok(Self {
             engine: Decoder::new().map_err(broken)?,
             ended: false,
+            between: None,
             produced: 0,
             limit,
             remainder: Vec::new(),
@@ -95,9 +113,35 @@ impl Stream for ZstdDecompressor {
             self.remainder.extend_from_slice(source);
             return Ok(Vec::new());
         }
+        let joined;
+        let source = match self.between.as_mut().filter(|held| !held.is_empty()) {
+            Some(held) => {
+                let mut held = std::mem::take(held);
+                held.extend_from_slice(source);
+                joined = held;
+                &joined
+            }
+            None => source,
+        };
         let mut input = InBuffer::around(source);
         let mut out = Vec::new();
         loop {
+            if self.between.is_some() {
+                let rest = &source[input.pos()..];
+                match begins_frame(rest) {
+                    Some(true) => self.between = None,
+                    None => {
+                        self.between = Some(rest.to_vec());
+                        return Ok(out);
+                    }
+                    Some(false) => {
+                        self.ended = true;
+                        self.between = None;
+                        self.remainder.extend_from_slice(rest);
+                        return Ok(out);
+                    }
+                }
+            }
             out.reserve(CHUNK);
             let start = out.len();
             let mut output = OutBuffer::around_pos(&mut out, start);
@@ -112,9 +156,8 @@ impl Stream for ZstdDecompressor {
                 return Err(exceeded(self.limit));
             }
             if hint == 0 {
-                self.ended = true;
-                self.remainder.extend_from_slice(&source[input.pos()..]);
-                return Ok(out);
+                self.between = Some(Vec::new());
+                continue;
             }
             if input.pos() == source.len() && !full {
                 return Ok(out);
@@ -123,6 +166,10 @@ impl Stream for ZstdDecompressor {
     }
 
     fn finish(&mut self) -> Result<Vec<u8>, Fail> {
+        if let Some(held) = self.between.take() {
+            self.remainder = held;
+            self.ended = true;
+        }
         if !self.ended {
             return Err(invalid("The compressed stream is truncated"));
         }
@@ -130,7 +177,7 @@ impl Stream for ZstdDecompressor {
     }
 
     fn ended(&self) -> bool {
-        self.ended
+        self.ended || self.between.is_some()
     }
 
     fn remainder(&self) -> Vec<u8> {

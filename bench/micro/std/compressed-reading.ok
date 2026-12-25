@@ -2,8 +2,8 @@ module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
 
-import "compression/read" take CompressedReading, DecompressedReading;
-import "compression/state" take CompressionOutput, DecompressionBudget;
+import "compression" take CodedReading, CodedWriting;
+import "io/buffer" take ByteBuffer;
 import "compression/deflate" take DeflateCompressor, DeflateDecompressor;
 import "cell" take Cell;
 
@@ -12,15 +12,20 @@ object Bench {
     run(i is int, n is int, acc is int) is int {
         if i == n { return acc; }
         let data is @byte = (0..64).map() -> k { byte((i + k % 5) % 256); };
-        let reading = CompressedReading(origin: CompressionOutput(data), compressor: DeflateCompressor(level: 6));
+        let reading = CodedReading(ByteBuffer(data).reading(), DeflateCompressor(level: 6));
         let packed = Cell([byte(0)].slice(0, 0));
         loop {
             let chunk = reading.bytes(4096);
             last if chunk.size() == 0;
             packed.replace(packed.value() + chunk);
         }
-        let unpacked = DecompressedReading(origin: CompressionOutput(packed.value()), decompressor: DeflateDecompressor(limit: 4096)).bytes(4096);
-        let budget = DecompressionBudget(maximum: 100).spent(unpacked.size()).remaining();
+        let sink = ByteBuffer();
+        let writing = CodedWriting(sink.writing(), DeflateDecompressor(limit: 4096));
+        writing.write(packed.value());
+        writing.flush();
+        writing.close();
+        let unpacked = sink.content().bytes();
+        let budget = if writing.closed() { 100 - unpacked.size(); } else { 0; };
         self.run(i + 1, n, acc + (unpacked[0].int() + unpacked.size() + budget) % 7);
     }
 }

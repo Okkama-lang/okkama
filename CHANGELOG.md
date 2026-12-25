@@ -24,6 +24,28 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`compression`: text in and out, one kind of codec, writing through it (#1708).** The five formats are used alike:
+
+  ```okkama
+  let packed = GzipCompressed("tea ".repeat(1000)).bytes();
+  GzipDecompressed(packed).text();
+  let tar = TarWriting(CodedWriting(file, GzipCompressor()));        // a .tar.gz
+  for TarReading(CodedReading(file, GzipDecompressor())) -> entry { … }
+  ```
+
+  Before, text went through `Utf8Encoded(text).bytes()` and back through `Utf8Decoded(…).string()`, a limit was required,
+  and nothing wrote through a codec. Breaking:
+  - `Compressing` and `Decompressing` are the role `Coding`: `write(piece)` gives the bytes that are ready and `finish()`
+    the last ones. `output()`, `finished()`, `close()` and `closed()` are gone, and so is what stood behind them,
+    `CompressionOutput` and `DecompressionBudget`;
+  - `CompressedReading(origin:, compressor:)` and `DecompressedReading(origin:, decompressor:)` are
+    `CodedReading(origin, codec)`; new is `CodedWriting(sink, codec)`, whose `close()` writes the end of the stream;
+  - `compression/state` and `compression/read` are `compression`;
+  - `CompressionLimitExceeded`, `InvalidCompressedData` and `UnsupportedCompression` are `CompressionError.over_limit`,
+    `damaged` and `unsupported`, beside `not_text`; `InvalidCompressionLimit` is `InvalidArgument`.
+
+  A limit is 1 GiB unless told another. Unpacking gzip, zlib and deflate takes less than half the time: 883 KB of log lines
+  0.46 ms instead of 1.10, a JSON text of 85 bytes 1.5 µs instead of 4.0.
 - **`compare` has a descending key and a key of two: `Descending(key)` and `Keys(first, second)` (#1707).** By club, the
   slowest of a club first:
 
@@ -249,6 +271,8 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
+- A `.gz` file made of several streams (`cat a.gz b.gz`, `pigz`, `bgzip`) and a `.zst` file of several frames were
+  "damaged": what followed the first one was an error. They are read as one, as RFC 1952 and RFC 8878 have it (#1708).
 - A queue made of a plain array, `queue + [job]` and `queue.drop(1)`, takes the same time a step at any length. Every
   step copied the whole array: two in and one out took 72 µs a step at 100 000 items and take 0.12 (#1703).
 - Counting with a map takes time per word that does not grow with the text: `found + [word: (found[word] else 0) + 1]` in a

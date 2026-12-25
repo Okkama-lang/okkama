@@ -31,14 +31,22 @@ module archive/tar v1.0.0;
 // header before it. TarFormat.ustar allows the plain header only. What is read is PAX, USTAR and GNU, as tar, bsdtar,
 // git and Python write them, within ArchiveLimits; sparse files and the headers of 1979 are refused.
 //
-// A tar.gz is a TAR archive that went through compression/gzip.
+// A tar.gz is a TAR archive that goes through compression/gzip, both ways:
+//
+//     let packed = CodedWriting(file, GzipCompressor());
+//     let tar = TarWriting(packed);
+//     tar.add(entry);
+//     tar.close();
+//     packed.close();
+//     for TarReading(CodedReading(file, GzipDecompressor())) -> entry { … }
 
 import "archive" take ArchiveDevice, ArchiveDirectory, ArchiveEntry, ArchiveError, ArchiveFifo,
     ArchiveFile, ArchiveKind, ArchiveBudget, ArchiveLimits, ArchiveLink, ArchiveMetadata,
     ArchiveOwner, ArchiveWriting;
 import "async/atomic" take Atomic;
 import "collections/iteration" take Batching;
-import "compression/gzip" take GzipDecompressed;
+import "compression" take CodedReading, CodedWriting;
+import "compression/gzip" take GzipCompressor, GzipDecompressed, GzipDecompressor;
 import "encoding/base64" take Base64Decoded;
 import "encoding/bytes" take ByteRange, ByteSearch, InvalidByteDecimal;
 import "encoding/utf" take InvalidUtf8, Utf8Encoded;
@@ -1306,8 +1314,7 @@ hidden object ReadTar {
 
 test "what Python writes is read with everything in it" {
     for [TAR_PAX, TAR_GNU] -> fixture {
-        let bytes = GzipDecompressed(origin: Base64Decoded(origin: fixture).bytes(), limit: 65536)
-            .bytes();
+        let bytes = GzipDecompressed(Base64Decoded(origin: fixture).bytes()).bytes();
         let tar = ParsedTar(bytes);
         let long = "имя".repeat(40) + ".txt";
         test.is(
@@ -1346,10 +1353,10 @@ test "what Python writes is read with everything in it" {
     }
     let long = "имя".repeat(40) + ".txt";
     let pax = ParsedTar(
-        GzipDecompressed(origin: Base64Decoded(origin: TAR_PAX).bytes(), limit: 65536).bytes()
+        GzipDecompressed(Base64Decoded(origin: TAR_PAX).bytes()).bytes()
     ).get(long);
     let gnu = ParsedTar(
-        GzipDecompressed(origin: Base64Decoded(origin: TAR_GNU).bytes(), limit: 65536).bytes()
+        GzipDecompressed(Base64Decoded(origin: TAR_GNU).bytes()).bytes()
     ).get(long);
     test.is(pax.metadata().modified().unix_duration()::Span::seconds, rat(-3, 2));
     test.is(pax.metadata().comment(), "чай");
@@ -1718,4 +1725,19 @@ test "a TAR archive whose sink failed does not pass for a whole one" {
         }).string(),
         "malformed"
     );
+}
+
+test "a tar.gz goes through a codec both ways" {
+    let file = ByteBuffer();
+    let packed = CodedWriting(file.writing(), GzipCompressor());
+    let tar = TarWriting(packed);
+    tar.add(ArchiveFile("a.txt", "tea ".repeat(5000)));
+    tar.add(ArchiveFile("b.txt", "second"));
+    tar.close();
+    packed.close();
+    test.ok(file.content().size() < 1000);
+    let seen = TarReading(CodedReading(file.reading(), GzipDecompressor())).map() -> entry {
+        entry.path() + " " + entry.size().string();
+    };
+    test.is(seen.join(", "), "a.txt 20000, b.txt 6");
 }

@@ -1,6 +1,8 @@
 //! `runtime/compression`: потоковые DEFLATE (RFC 1951), zlib (RFC 1950) и
-//! gzip (RFC 1952) на miniz_oxide. Заголовок и хвост gzip (CRC-32, ISIZE)
-//! строятся и проверяются здесь; Adler-32 zlib проверяет miniz_oxide. Один
+//! gzip (RFC 1952). Сжимает miniz_oxide: на уровне 6 он не медленнее zlib-rs и
+//! пишет на пятую часть меньше; распаковывает zlib-rs, он быстрее (#1708).
+//! Заголовок и хвост gzip (CRC-32, ISIZE) строятся и проверяются здесь;
+//! Adler-32 zlib проверяет zlib-rs. Один
 //! объект сжимает или распаковывает один поток; Sparrow берёт эти natives
 //! через мост синхронных natives (`native_origin`). zstd и Brotli (#184)
 //! живут в подмодулях за теми же natives.
@@ -18,10 +20,12 @@ use crate::{Value, abi::Native, abi::NativeFailure, heap::ArrayHeap};
 use miniz_oxide::deflate::core::{
     CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
 };
-use miniz_oxide::inflate::stream::{InflateState, inflate};
-use miniz_oxide::{DataFormat, MZError, MZFlush, MZStatus};
+use miniz_oxide::DataFormat;
+use zlib_rs::{Inflate, InflateFlush, Status};
 
 const CHUNK: usize = 64 * 1024;
+/// The most that is reserved for the output of a piece before any of it is there.
+const FIRST_OUTPUT: usize = 1024 * 1024;
 /// The first output buffer for an input of `size` bytes; it grows to CHUNK
 /// when filled, so a small value does not zero a whole CHUNK (#943).
 fn first_buffer(size: usize) -> Vec<u8> {
@@ -35,15 +39,15 @@ fn grown(buffer: &mut Vec<u8>) {
     }
 }
 
-/// Engines kept for the next codec on this thread. miniz builds hundreds of
-/// KiB of tables per engine, and fresh ones are page-faulted in on every
+/// Engines kept for the next codec on this thread. An engine is hundreds of
+/// KiB of tables, and fresh ones are page-faulted in on every
 /// one-shot value (#943): a finished codec hands its engine back, and a pooled
 /// engine is reset to the state a new one starts in.
 const POOLED: usize = 4;
 
 thread_local! {
     static DEFLATERS: RefCell<Vec<Box<CompressorOxide>>> = const { RefCell::new(Vec::new()) };
-    static INFLATERS: RefCell<Vec<Box<InflateState>>> = const { RefCell::new(Vec::new()) };
+    static INFLATERS: RefCell<Vec<Inflate>> = const { RefCell::new(Vec::new()) };
 }
 
 fn deflater(format: DataFormat, level: u8) -> Box<CompressorOxide> {
@@ -61,19 +65,21 @@ fn deflater(format: DataFormat, level: u8) -> Box<CompressorOxide> {
     }
 }
 
-fn inflater(format: DataFormat) -> Box<InflateState> {
+/// An engine for a zlib stream, or for the bare DEFLATE one inside gzip.
+fn inflater(format: Format) -> Inflate {
+    let header = format == Format::Zlib;
     match INFLATERS.with(|pool| pool.borrow_mut().pop()) {
         Some(mut engine) => {
-            engine.reset(format);
+            engine.reset(header);
             engine
         }
-        None => InflateState::new_boxed(format),
+        None => Inflate::new(header, 15),
     }
 }
 
 /// Keeps `engine` for the next codec, unless the pool is full or already gone
 /// (a codec dropped while the thread's locals are destroyed).
-fn give_back<T>(pool: &'static std::thread::LocalKey<RefCell<Vec<Box<T>>>>, engine: Box<T>) {
+fn give_back<T>(pool: &'static std::thread::LocalKey<RefCell<Vec<T>>>, engine: T) {
     let _ = pool.try_with(|pool| {
         if let Ok(mut pool) = pool.try_borrow_mut()
             && pool.len() < POOLED
@@ -98,6 +104,8 @@ enum Stage {
     Header,
     Body,
     Trailer,
+    /// After a gzip stream: another may follow it at once (RFC 1952 §2.2, #1708).
+    Between,
     Ended,
 }
 
@@ -281,7 +289,7 @@ fn gzip_header(bytes: &[u8]) -> Result<Option<usize>, Fail> {
 
 struct Decompressor {
     /// Held until the stream ends, then given back to the pool.
-    engine: Option<Box<InflateState>>,
+    engine: Option<Inflate>,
     format: Format,
     stage: Stage,
     /// Начало заголовка или хвоста, пришедшее не целиком.
@@ -295,9 +303,8 @@ struct Decompressor {
 
 impl Decompressor {
     fn new(format: Format, limit: u64) -> Self {
-        let data = if format == Format::Zlib { DataFormat::Zlib } else { DataFormat::Raw };
         Self {
-            engine: Some(inflater(data)),
+            engine: Some(inflater(format)),
             format,
             stage: if format == Format::Gzip { Stage::Header } else { Stage::Body },
             held: Vec::new(),
@@ -310,11 +317,17 @@ impl Decompressor {
     }
 
     fn write(&mut self, source: &[u8]) -> Result<Vec<u8>, Fail> {
-        let mut input = std::mem::take(&mut self.held);
-        input.extend_from_slice(source);
-        let mut out = Vec::new();
+        let joined;
+        let input = if self.held.is_empty() {
+            source
+        } else {
+            let mut held = std::mem::take(&mut self.held);
+            held.extend_from_slice(source);
+            joined = held;
+            &joined
+        };
+        let mut out: Vec<u8> = Vec::new();
         let mut at = 0usize;
-        let mut buffer = first_buffer(input.len().saturating_mul(4));
         loop {
             match self.stage {
                 Stage::Ended => {
@@ -346,39 +359,56 @@ impl Decompressor {
                         return Err(invalid("The gzip trailer does not match the data"));
                     }
                     at += 8;
-                    self.stage = Stage::Ended;
+                    (self.crc, self.size) = (0, 0);
+                    self.stage = Stage::Between;
                 }
+                Stage::Between => match &input[at..] {
+                    [0x1f, 0x8b, ..] => {
+                        self.engine = Some(inflater(self.format));
+                        self.stage = Stage::Header;
+                    }
+                    rest @ ([] | [0x1f]) => {
+                        self.held = rest.to_vec();
+                        return Ok(out);
+                    }
+                    _ => self.stage = Stage::Ended,
+                },
                 Stage::Body => {
                     let Some(engine) = self.engine.as_mut() else {
                         return Err(invalid("The compressed stream has ended"));
                     };
-                    let result = inflate(engine, &input[at..], &mut buffer, MZFlush::None);
-                    at += result.bytes_consumed;
-                    let produced = &buffer[..result.bytes_written];
-                    self.produced += produced.len() as u64;
+                    // One byte past the limit is enough to know that the stream goes over it.
+                    let allowed = usize::try_from(self.limit - self.produced).unwrap_or(usize::MAX).saturating_add(1);
+                    // Room for this step: four times the input at first, then as much again as there is.
+                    let start = out.len();
+                    let first = input.len().saturating_mul(4).saturating_add(1024).min(FIRST_OUTPUT);
+                    let size = first.max(start).min(allowed);
+                    out.resize(start + size, 0);
+                    let (read, written) = (engine.total_in(), engine.total_out());
+                    let status = engine.decompress(&input[at..], &mut out[start..], InflateFlush::NoFlush);
+                    let read = (engine.total_in() - read) as usize;
+                    let written = (engine.total_out() - written) as usize;
+                    out.truncate(start + written);
+                    at += read;
+                    self.produced += written as u64;
                     if self.produced > self.limit {
                         return Err(exceeded(self.limit));
                     }
                     if self.format == Format::Gzip {
-                        self.crc = crc32(self.crc, produced);
-                        self.size = self.size.wrapping_add(produced.len() as u32);
+                        self.crc = crc32(self.crc, &out[start..]);
+                        self.size = self.size.wrapping_add(written as u32);
                     }
-                    out.extend_from_slice(produced);
-                    let filled = result.bytes_written == buffer.len();
-                    match result.status {
-                        Ok(MZStatus::StreamEnd) => {
+                    match status {
+                        Ok(Status::StreamEnd) => {
                             self.stage = if self.format == Format::Gzip { Stage::Trailer } else { Stage::Ended };
                             if let Some(engine) = self.engine.take() {
                                 give_back(&INFLATERS, engine);
                             }
                         }
-                        Ok(_) | Err(MZError::Buf) => {
-                            let stuck = result.bytes_consumed == 0 && result.bytes_written == 0;
-                            if stuck || (at >= input.len() && !filled) {
+                        Ok(_) => {
+                            let stuck = read == 0 && written == 0;
+                            if stuck || (at >= input.len() && written < size) {
                                 return Ok(out);
-                            }
-                            if filled {
-                                grown(&mut buffer);
                             }
                         }
                         Err(_) => return Err(invalid("The compressed data is damaged")),
@@ -389,6 +419,10 @@ impl Decompressor {
     }
 
     fn finish(&mut self) -> Result<Vec<u8>, Fail> {
+        if self.stage == Stage::Between {
+            self.remainder = std::mem::take(&mut self.held);
+            self.stage = Stage::Ended;
+        }
         if self.stage != Stage::Ended {
             return Err(invalid("The compressed stream is truncated"));
         }
@@ -409,6 +443,47 @@ enum Codec {
     Decompress(Decompressor),
     #[cfg(any(feature = "zstd", feature = "brotli"))]
     Other(Box<dyn Stream>),
+}
+
+/// Whether a codec still takes input: not after its end, nor after a failure.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Open,
+    Finished,
+    Failed,
+}
+
+/// What a program holds.
+struct Coded {
+    codec: Codec,
+    phase: Phase,
+}
+
+impl Coded {
+    /// One step of the codec; `last` ends its input.
+    fn step(&mut self, input: &[u8], last: bool) -> Result<Vec<u8>, Fail> {
+        match self.phase {
+            Phase::Open => {}
+            Phase::Finished => return Err(Fail("invalid_state", "the codec has finished".into())),
+            Phase::Failed => return Err(Fail("invalid_state", "the codec has failed".into())),
+        }
+        let result = match (&mut self.codec, last) {
+            (Codec::Compress(codec), false) => codec.write(input),
+            (Codec::Compress(codec), true) => codec.finish(),
+            (Codec::Decompress(codec), false) => codec.write(input),
+            (Codec::Decompress(codec), true) => codec.finish(),
+            #[cfg(any(feature = "zstd", feature = "brotli"))]
+            (Codec::Other(codec), false) => codec.write(input),
+            #[cfg(any(feature = "zstd", feature = "brotli"))]
+            (Codec::Other(codec), true) => codec.finish(),
+        };
+        if result.is_err() {
+            self.phase = Phase::Failed;
+        } else if last {
+            self.phase = Phase::Finished;
+        }
+        result
+    }
 }
 
 /// The levels a format takes: 0..9 for DEFLATE, 1..22 for zstd, 0..11 for
@@ -474,8 +549,8 @@ fn failure(native: Native, Fail(code, message): Fail) -> Error {
     })
 }
 
-fn state(value: &Value) -> Result<&RefCell<Codec>, Error> {
-    super::support::handle::<RefCell<Codec>>(value)
+fn state(value: &Value) -> Result<&RefCell<Coded>, Error> {
+    super::support::handle::<RefCell<Coded>>(value)
 }
 
 fn array(arrays: &mut ArrayHeap, out: Vec<u8>) -> Value {
@@ -532,41 +607,29 @@ pub fn execute(native: Native, args: &[Value], arrays: &mut ArrayHeap) -> Result
                 (0, limit as u64)
             };
             let codec = open(format, compressing, level, limit).map_err(|fail| failure(native, fail))?;
-            Ok(Value::Handle(Rc::new(RefCell::new(codec))))
+            Ok(Value::Handle(Rc::new(RefCell::new(Coded { codec, phase: Phase::Open }))))
         }
         CompressionCodecWrite => {
             let input = super::support::bytes(&args[1])?;
-            let out = match &mut *state(&args[0])?.borrow_mut() {
-                Codec::Compress(codec) => codec.write(&input),
-                Codec::Decompress(codec) => codec.write(&input),
-                #[cfg(any(feature = "zstd", feature = "brotli"))]
-            Codec::Other(codec) => codec.write(&input),
-            }
-            .map_err(|fail| failure(native, fail))?;
+            let out = state(&args[0])?.borrow_mut().step(&input, false).map_err(|fail| failure(native, fail))?;
             Ok(array(arrays, out))
         }
         CompressionCodecFinish => {
-            let out = match &mut *state(&args[0])?.borrow_mut() {
-                Codec::Compress(codec) => codec.finish(),
-                Codec::Decompress(codec) => codec.finish(),
-                #[cfg(any(feature = "zstd", feature = "brotli"))]
-            Codec::Other(codec) => codec.finish(),
-            }
-            .map_err(|fail| failure(native, fail))?;
+            let out = state(&args[0])?.borrow_mut().step(&[], true).map_err(|fail| failure(native, fail))?;
             Ok(array(arrays, out))
         }
-        CompressionCodecEnded => Ok(Value::Bool(match &*state(&args[0])?.borrow() {
+        CompressionCodecEnded => Ok(Value::Bool(match &state(&args[0])?.borrow().codec {
             Codec::Compress(codec) => codec.finished,
-            Codec::Decompress(codec) => codec.stage == Stage::Ended,
+            Codec::Decompress(codec) => matches!(codec.stage, Stage::Between | Stage::Ended),
             #[cfg(any(feature = "zstd", feature = "brotli"))]
             Codec::Other(codec) => codec.ended(),
         })),
         CompressionCodecRemainder => {
-            let out = match &*state(&args[0])?.borrow() {
+            let out = match &state(&args[0])?.borrow().codec {
                 Codec::Compress(_) => Vec::new(),
                 Codec::Decompress(codec) => codec.remainder.clone(),
-                #[cfg(any(feature = "zstd", feature = "brotli"))]
-            Codec::Other(codec) => codec.remainder(),
+                    #[cfg(any(feature = "zstd", feature = "brotli"))]
+                Codec::Other(codec) => codec.remainder(),
             };
             Ok(array(arrays, out))
         }
@@ -733,6 +796,43 @@ mod tests {
         }
     }
 
+    /// #1708: gzip streams and zstd frames that follow one another are one stream, however the input is cut; what is
+    /// neither goes to the remainder.
+    #[test]
+    fn streams_that_follow_one_another_are_read_as_one() {
+        for format in ["gzip", "zstd"] {
+            let pack = |data: &[u8]| {
+                let mut coded = Coded { codec: open(format, true, 3, UNKNOWN_SIZE).ok()?, phase: Phase::Open };
+                let mut out = coded.step(data, false).ok()?;
+                out.extend(coded.step(&[], true).ok()?);
+                Some(out)
+            };
+            // A build without zstd.
+            let Some(mut input) = pack(b"one, ") else { continue };
+            input.extend(pack(b"").unwrap());
+            input.extend(pack(b"two").unwrap());
+            for rest in [&b""[..], b"\x1f", b"\x28\xb5", b"rest"] {
+                let whole = [&input[..], rest].concat();
+                for size in [1, 2, 7, whole.len()] {
+                    let mut coded = Coded { codec: open(format, false, 0, 8).ok().unwrap(), phase: Phase::Open };
+                    let mut out = Vec::new();
+                    for piece in whole.chunks(size) {
+                        out.extend(coded.step(piece, false).ok().expect("a piece"));
+                    }
+                    assert!(coded.step(&[], true).is_ok());
+                    assert_eq!(out, b"one, two", "{format} by {size}");
+                    let left = match &coded.codec {
+                        Codec::Decompress(codec) => codec.remainder.clone(),
+                        #[cfg(any(feature = "zstd", feature = "brotli"))]
+                        Codec::Other(codec) => codec.remainder(),
+                        Codec::Compress(_) => unreachable!(),
+                    };
+                    assert_eq!(left, rest, "{format} by {size}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn crc16_and_adler32_reference_checks() {
         assert_eq!(crc16(0xFFFF, b"123456789"), 10673);
@@ -767,6 +867,31 @@ mod tests {
         assert!(broken.write(&packed).is_err());
         let mut small = Decompressor::new(Format::Gzip, 3);
         assert!(small.write(&tail).is_err());
+    }
+
+    /// #1708: the limit holds to the byte, and a codec that has failed or finished takes nothing more.
+    #[test]
+    fn a_limit_is_exact_and_a_failed_codec_takes_no_more() {
+        let data: Vec<u8> = b"tea and biscuits ".repeat(9000);
+        for format in [Format::Deflate, Format::Zlib, Format::Gzip] {
+            let squeezed = packed(&mut Compressor::new(format, 6), &data);
+            let coded = |limit: usize| Coded {
+                codec: Codec::Decompress(Decompressor::new(format, limit as u64)),
+                phase: Phase::Open,
+            };
+            let mut exact = coded(data.len());
+            assert!(exact.step(&squeezed, false).ok().expect("all of it") == data);
+            assert!(exact.step(&[], true).is_ok());
+            assert!(matches!(exact.step(&[], false), Err(Fail("invalid_state", _))));
+            let mut short = coded(data.len() - 1);
+            assert!(matches!(short.step(&squeezed, false), Err(Fail("resource_exhausted", _))));
+            assert!(matches!(short.step(&squeezed, false), Err(Fail("invalid_state", _))));
+            for cut in [0, 1, squeezed.len() / 2, squeezed.len() - 1] {
+                let mut part = coded(data.len());
+                assert!(part.step(&squeezed[..cut], false).is_ok());
+                assert!(matches!(part.step(&[], true), Err(Fail("invalid_input", _))), "cut at {cut}");
+            }
+        }
     }
 
     fn packed(compressor: &mut Compressor, data: &[u8]) -> Vec<u8> {

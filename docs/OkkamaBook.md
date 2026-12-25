@@ -5057,9 +5057,16 @@ entry by entry; `ParsedTar(bytes)` and `ParsedZip(bytes)` answer `entries()`, `h
 `get(path)`, and `for TarReading(input) -> entry` reads a stream. Every reader stays within
 `ArchiveLimits`, which have defaults (`limits: ArchiveLimits(entry_size: 10485760)`), and
 throws one error, `ArchiveError`. `ArchivePath` refuses `..`, absolute and other
-unsafe paths. `compression` wraps a `Compressing` or `Decompressing` codec as
-a reading stream: `CompressedReading(origin:, compressor:)`.
-`examples/archive/` shows a round trip.
+unsafe paths. `examples/archive/` shows a round trip.
+
+`compression/gzip`, `/zlib`, `/deflate`, `/zstd` and `/brotli` are used alike:
+`GzipCompressed(text).bytes()` packs text or bytes, `GzipDecompressed(packed)`
+answers `bytes()` and `text()` and stops at 1 GiB or at the `limit` it is given.
+`CodedReading(input, GzipDecompressor())` and `CodedWriting(sink, GzipCompressor())`
+of `compression` put a codec on a stream, so a `.tar.gz` is
+`TarWriting(CodedWriting(file, GzipCompressor()))`. A codec by hand answers each
+`write(piece)` with the bytes that are ready and `finish()` with the last ones.
+Everything that goes wrong is a `CompressionError`.
 
 `statistics` describes floats. `Sample(values:)` answers `mean()`,
 `median()`, `median_low()`, `median_high()`, `geometric_mean()`,

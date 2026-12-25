@@ -8,6 +8,61 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `compression`: #1708. Done 2026-12-25
+
+**What was wrong.** Text had to be encoded and decoded by the caller. A codec by hand was a machine of six actions whose
+output was a `Reading` to be read with a guessed limit. Two roles differed in one action, so everything over them existed
+twice. Nothing wrote through a codec, so a `.tar.gz` could only be made in memory. Four enums. A `.gz` file of several
+streams was "damaged". Inflating took 3.4 times as long as in Python.
+
+**API.** The five formats have the same four objects, here gzip.
+
+| Was | Is |
+|---|---|
+| `compression/state`, `compression/read` | `compression` |
+| `GzipCompressed(Utf8Encoded(text).bytes())` | `GzipCompressed(text)`; bytes as before |
+| `GzipDecompressed(origin:, limit:)`, the limit required | `GzipDecompressed(packed)`, 1 GiB unless told; `text()` beside `bytes()` |
+| roles `Compressing`, `Decompressing` | role `Coding` |
+| `codec.write(piece)`, then `codec.output().bytes(n)` | `codec.write(piece)` gives the bytes |
+| `codec.finish()`, then `codec.output().bytes(n)` | `codec.finish()` gives the last bytes |
+| `finished()`, `close()`, `closed()` of a codec | gone: a codec holds only memory |
+| `CompressedReading(origin:, compressor:)`, `DecompressedReading(origin:, decompressor:)` | `CodedReading(origin, codec, portion)` |
+| | `CodedWriting(sink, codec)`; `close()` writes the end, the sink stays open |
+| `CompressionOutput`, `DecompressionBudget` | gone: they were insides |
+| `CompressionLimitExceeded.maximum(n)` | `CompressionError.over_limit(n)` |
+| `InvalidCompressedData.because(reason)` | `CompressionError.damaged(reason)` |
+| `UnsupportedCompression.format(name)` | `CompressionError.unsupported(name)` |
+| `InvalidCompressionLimit.maximum(n)` | `InvalidArgument` |
+| | `CompressionError.not_text` |
+
+`remainder()` of a decompressor stays.
+
+**Behaves differently.** Gzip streams and zstd frames that follow one another are read as one; the limit is for all of them.
+What follows and is neither is damage in `GzipDecompressed` and the `remainder()` of a decompressor. After a failure and
+after `finish()` a codec throws `InvalidState`; the runtime keeps count of it.
+
+**Speed**, release build, 883 KB of log lines and a JSON text of 85 bytes, µs.
+
+| | Before | After | Python |
+|---|---|---|---|
+| gunzip | 1099 | 460 | 320 |
+| gunzip through a stream | 1382 | 550 | |
+| gunzip, 85 bytes | 4.0 | 1.5 | 1.4 |
+| gzip | 9033 | 9056 | 8365 |
+| gzip through a stream | 9807 | 9192 | |
+| gzip, 85 bytes | 5.8 | 5.8 | 4.0 |
+
+zstd and Brotli as before.
+
+**Decided.**
+- `zlib-rs` inflates, `miniz_oxide` deflates. At level 6 both deflate in the same time, and `miniz_oxide` makes 119 KB where
+  `zlib-rs` makes 146 KB.
+- One `CodedReading`, not a reading for each direction: the codec's name says the direction.
+- The default limit is the one `archive` has for an entry.
+- `CodedWriting.flush()` sends on what the sink holds. The codec has no flush of its own: nobody needed it yet.
+
+**Left for later.** For `http`: `GzipEncodedBody`, `GzipDecodedBody` and the two of Brotli are one object with a codec.
+
 ## `compare`: #1707. Done 2026-12-25
 
 **What was wrong.** A descending order that keeps equal items in place, and an order by two keys, had to be written as an

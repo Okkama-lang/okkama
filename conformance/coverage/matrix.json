@@ -14111,6 +14111,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.COMPRESSION",
+   "discrepancies": [],
+   "family": "Standard library: compression",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/compression.ok"
+   ],
+   "status": "mandatory",
+   "title": "std compression public contract (CodedReading, CodedWriting, Coding, CompressionError)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.COMPRESSION.BROTLI",
    "discrepancies": [],
    "family": "Standard library: compression",
@@ -14228,78 +14264,6 @@
    ],
    "status": "mandatory",
    "title": "std compression/internal/codec public contract (CodecFailure, NativeCompressed, NativeCompressor, NativeDecompressed, NativeDecompressor)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.COMPRESSION.READ",
-   "discrepancies": [],
-   "family": "Standard library: compression",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/compression/read.ok"
-   ],
-   "status": "mandatory",
-   "title": "std compression/read public contract (CompressedReading, CompressionFlow, DecompressedReading)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.COMPRESSION.STATE",
-   "discrepancies": [],
-   "family": "Standard library: compression",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/compression/state.ok"
-   ],
-   "status": "mandatory",
-   "title": "std compression/state public contract (Compressing, CompressionLimitExceeded, CompressionOutput, Decompressing, DecompressionBudget, InvalidCompressedData, InvalidCompressionLimit, UnsupportedCompression)"
   },
   {
    "aspects": {
@@ -35479,6 +35443,9 @@
    "STD.COLLECTIONS.SEQUENCE [invalid]",
    "STD.COLLECTIONS.SET [invalid]",
    "STD.COLLECTIONS.VIEWS [invalid]",
+   "STD.COMPRESSION [normal]",
+   "STD.COMPRESSION [boundary]",
+   "STD.COMPRESSION [invalid]",
    "STD.COMPRESSION.BROTLI [normal]",
    "STD.COMPRESSION.BROTLI [boundary]",
    "STD.COMPRESSION.BROTLI [invalid]",
@@ -35491,12 +35458,6 @@
    "STD.COMPRESSION.INTERNAL.CODEC [normal]",
    "STD.COMPRESSION.INTERNAL.CODEC [boundary]",
    "STD.COMPRESSION.INTERNAL.CODEC [invalid]",
-   "STD.COMPRESSION.READ [normal]",
-   "STD.COMPRESSION.READ [boundary]",
-   "STD.COMPRESSION.READ [invalid]",
-   "STD.COMPRESSION.STATE [normal]",
-   "STD.COMPRESSION.STATE [boundary]",
-   "STD.COMPRESSION.STATE [invalid]",
    "STD.COMPRESSION.ZLIB [normal]",
    "STD.COMPRESSION.ZLIB [boundary]",
    "STD.COMPRESSION.ZLIB [invalid]",
@@ -36514,12 +36475,11 @@
    "STD.COLLECTIONS.ORDERING",
    "STD.COLLECTIONS.REPETITION",
    "STD.COLLECTIONS.SEQUENCE",
+   "STD.COMPRESSION",
    "STD.COMPRESSION.BROTLI",
    "STD.COMPRESSION.DEFLATE",
    "STD.COMPRESSION.GZIP",
    "STD.COMPRESSION.INTERNAL.CODEC",
-   "STD.COMPRESSION.READ",
-   "STD.COMPRESSION.STATE",
    "STD.COMPRESSION.ZLIB",
    "STD.COMPRESSION.ZSTD",
    "STD.CONFIG.DOCUMENT",
@@ -36846,5 +36806,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "47374d15b49f2f1db09b7fd61608408540555ad2faab8e39e8b9e18794943ede"
+ "suite_tree_sha256": "0faf105b569af59a7b2a140f74d5fca1a0cef76473ed1b4e4a3bb752ec0f9e50"
 }
