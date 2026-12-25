@@ -83,13 +83,14 @@ fn with_one_cpu_nothing_spins() {
 }
 
 /// Told to spin where the worker shares its CPU, the scheduler gets most answers during a spin: it lets the worker
-/// run. A spin that kept the CPU would last to its end and sleep, every time.
+/// run. A spin that kept the CPU would last to its end and sleep, every time. Each of the 50 leases asks the worker
+/// once (#1715); an answer that is already there needs no spin.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_spin_gives_way_to_the_thread_that_has_work() {
     let output = on_one_cpu("way").env("SPARROW_CORE_SPIN", "1").output().unwrap();
     let (spins, sleeps) = (count(&output, "scheduler spin"), count(&output, "scheduler idle wait"));
-    assert!(spins >= 50 && sleeps * 2 < spins, "{sleeps} sleeps in {spins} spins");
+    assert!(spins >= 25 && sleeps * 2 < spins, "{sleeps} sleeps in {spins} spins");
 }
 
 #[cfg(not(target_os = "linux"))]
