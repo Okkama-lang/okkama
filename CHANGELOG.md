@@ -58,7 +58,8 @@ where it went on before: a `reduce` whose map literal repeats a key (#1697).
   used to panic with exit status 101 before the program started. A file name or an option of the tool itself that is
   not UTF-8 is an ordinary error (#1692).
 - SQLite on a machine with one CPU: Sparrow and the SQLite worker no longer spin while the other needs the only core.
-  A short query takes about a fifth of the time it took. Machines with more CPUs behave as before (#1666).
+  A short query takes about a fifth of the time it took. Machines with more CPUs, and
+  containers whose CPU time is limited on such a machine, behave as before (#1666).
 - Busy tasks no longer keep sockets, child processes and timers waiting. Sparrow looked at them only when no task was
   ready to run, so tasks that kept each other ready delayed a timeout or a connection for as long as they went on. It
   now looks about every millisecond, between two tasks' turns; one long computation still delays them (#1667).

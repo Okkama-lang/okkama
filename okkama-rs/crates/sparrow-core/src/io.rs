@@ -25,17 +25,25 @@ const SPIN_MICROS: u64 = 50;
 /// Whether a thread waiting for another one's answer spins before it sleeps (#1666): the scheduler for a native reply
 /// (`wait_tokio`), a SQLite worker for its next job (`host/native_sqlite.rs`). A spin saves the sleep and the wake-up
 /// only where the other thread runs meanwhile: with one CPU it holds the core the answer needs, so every hand-off
-/// would last the whole spin. `available_parallelism` counts the CPUs the process may use (its affinity and, on
-/// Linux, its cgroup quota); a count it cannot tell keeps the spin. Read once per process; `SPARROW_CORE_SPIN`
-/// overrides it for measurements and tests.
+/// would last the whole spin. Read once per process; `SPARROW_CORE_SPIN` overrides it for measurements and tests.
 #[cfg(feature = "host")]
 pub(crate) fn spins() -> bool {
     static SPINS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *SPINS.get_or_init(|| {
-        let several = std::thread::available_parallelism().map_or(true, |cores| cores.get() > 1);
-        crate::env_switch::enabled_or("SPARROW_CORE_SPIN", several)
-    })
+    *SPINS.get_or_init(|| crate::env_switch::enabled_or("SPARROW_CORE_SPIN", cores().is_none_or(|cores| cores > 1)))
 }
+
+/// The CPUs the threads of this process may run on at the same time; `None` when the system does not tell. On Linux
+/// its affinity, not `available_parallelism`, which also counts the cgroup quota: `docker --cpus 1` on a machine with
+/// several CPUs still runs both threads at once, and a query without the spin takes half as long again there.
+#[cfg(feature = "host")]
+fn cores() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    if let Ok(cpus) = rustix::thread::sched_getaffinity(None) {
+        return Some(cpus.count() as usize);
+    }
+    std::thread::available_parallelism().ok().map(std::num::NonZero::get)
+}
+
 /// The longest a spinning scheduler goes without turning the reactor when
 /// every waiting request is answered by a provider thread (#943): local
 /// tasks (process reapers, capture pipes) still progress. Also the longest a
