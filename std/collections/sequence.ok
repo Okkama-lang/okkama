@@ -21,7 +21,11 @@ module collections/sequence v1.0.0;
 // directly, `values[i]`, stays a program error), and other implementations are
 // expected to do the same.
 
-import "collections/iteration" take Cursor;
+// An array played as a Sequencing throws OutOfRange and is an Iterating and a
+// Sizing: the compiler needs these modules loaded beside this one.
+import "collections/iteration" take Cursor, Iterating;
+import "error" take OutOfRange;
+import "size" take Sizing;
 
 // A collection with a size and an item at each index.
 role Sequencing<T> {
