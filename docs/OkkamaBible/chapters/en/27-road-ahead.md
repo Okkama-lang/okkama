@@ -13,7 +13,7 @@ them by kind, because the kinds call for different answers:
 
 Each item appears in one group only. Items with an issue are cited by its
 number, so a reader can check the state after December 2026, when this
-chapter was last checked against release 0.12.2; items without one point to
+chapter was last checked against release 0.12.3; items without one point to
 the section that argues them.
 
 ## 27.1 Closed while this book was written
@@ -101,7 +101,7 @@ Chapter 9 and Sections 6.11 and 16.3 describe them.
 Interpreters, parsers and compilers are the classic programs written with
 recursive types and nested patterns, and both are now declared and matched
 directly (Section 16.3). With them, no language feature that the design
-intends is missing in 0.12.2; what remains open about the language are the
+intends is missing in 0.12.3; what remains open about the language are the
 questions of Section 27.4.
 
 ## 27.3 The library and the tools
