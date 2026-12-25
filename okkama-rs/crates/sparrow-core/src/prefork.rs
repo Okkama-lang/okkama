@@ -1,15 +1,15 @@
-//! One server in several processes (#1670): `okkama exec --processes N FILE.spb`.
+//! One server in several processes (#1670), for `Prefork` of `std/web/app`.
 //!
-//! The command becomes a supervisor (`supervise`): it runs no program, starts N ordinary runs of it and keeps their
-//! number. A worker's standard input is a socket to the supervisor (`become_worker`); over it the worker asks for the
-//! listener of an address (`listener`), which the supervisor binds once. The supervisor accepts the connections and
-//! passes each to the worker that has the fewest open. Workers that accepted from the listener themselves did not
-//! share: whichever woke first took every connection of a burst, and a proxy keeps the few it opens. The socket's end
-//! tells a worker that the supervisor is gone.
+//! A program that asks for N processes (`supervise`) keeps running and becomes their supervisor: a thread of its own
+//! starts N more runs of the same command and keeps their number. A worker's standard input is a socket to the
+//! supervisor (`enter`); over it the worker asks for the listener of an address (`listener`), which the supervisor binds
+//! once. The supervisor accepts the connections and passes each to the worker that has the fewest open. Workers that
+//! accepted from the listener themselves did not share: whichever woke first took every connection of a burst, and a
+//! proxy keeps the few it opens. The socket's end tells a worker that the supervisor is gone.
 //!
 //! The bounds that keep a machine alive: a place starts its next process only after the last one was reaped, a worker
-//! and what it starts are refused `--processes`, a place whose processes keep dying young stops everything, and a
-//! worker without a supervisor ends within `GRACE`.
+//! and what it starts cannot start workers, a place whose processes keep dying young stops everything, and a worker
+//! without a supervisor ends within `GRACE`.
 use crate::Error;
 use crate::host::BIND_STAGES;
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags};
@@ -25,13 +25,16 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::process::ExitStatus;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak, mpsc};
 use std::task::{Poll, Waker};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, watch};
 
-/// The number of a worker, 1 to N, in its environment. What a worker starts inherits it, and is refused `--processes`.
-pub const WORKER: &str = "OKKAMA_WORKER";
+/// The number of a worker, 1 to N, in its environment. What a worker starts inherits it, and cannot start workers.
+const WORKER: &str = "OKKAMA_WORKER";
+/// The process id of a worker's supervisor, in its environment: only that one's own child is the worker.
+const SUPERVISOR: &str = "OKKAMA_SUPERVISOR";
 /// More processes than this for each CPU only take memory from one another.
 const PER_CPU: usize = 4;
 /// How long a worker may take to stop: `WebApplication.listen` gives its requests 10 seconds and its logger 2.
@@ -44,79 +47,133 @@ const YOUNG_DEATHS: u32 = 10;
 /// burst at once, too few for a busy one to collect them.
 const AHEAD: usize = 2;
 
-/// The number `--processes` asks for: 1 to `PER_CPU` for each CPU, or `auto`, one for each.
-pub fn processes(text: &str) -> Result<usize, String> {
-    let cpus = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    count(text, cpus)
+/// What a supervisor starts: this process's executable and arguments. Unset where no workers can be started.
+static COMMAND: OnceLock<Vec<OsString>> = OnceLock::new();
+/// The workers of this process while it is a supervisor.
+static GROUP: Mutex<Weak<Group>> = Mutex::new(Weak::new());
+
+/// The processes one or more calls of `supervise` wait for. They stop when nobody waits any more.
+struct Group {
+    processes: usize,
+    stop: watch::Sender<bool>,
+    ended: watch::Receiver<Option<Result<(), String>>>,
+}
+impl Drop for Group {
+    fn drop(&mut self) {
+        self.stop.send_replace(true);
+    }
 }
 
-fn count(text: &str, cpus: usize) -> Result<usize, String> {
-    if text == "auto" {
-        return Ok(cpus);
+/// Before a process runs the program its command line names: become a worker if a supervisor started this process as
+/// one, or else let the program start workers, which run the same command line.
+pub fn enter() -> Result<(), Error> {
+    let variable = |name| std::env::var(name).ok().and_then(|text| text.parse::<i32>().ok());
+    if let Some(number) = variable(WORKER) {
+        let parent = rustix::process::getppid().map(Pid::as_raw_pid);
+        return if variable(SUPERVISOR).is_some_and(|id| Some(id) == parent) { become_worker(number) } else { Ok(()) };
     }
+    if let Ok(executable) = std::env::current_exe() {
+        COMMAND.get_or_init(|| std::iter::once(executable.into_os_string()).chain(std::env::args_os().skip(1)).collect());
+    }
+    Ok(())
+}
+
+/// The number of this worker, from 1; 0 in any other process.
+pub(crate) fn worker() -> i32 {
+    CONTROL.get().map_or(0, |control| control.number)
+}
+
+fn checked(processes: i64, cpus: usize) -> Result<usize, String> {
     let most = cpus * PER_CPU;
-    text.parse().ok().filter(|count| (1..=most).contains(count)).ok_or_else(|| {
-        format!("--processes needs `auto` or a number from 1 to {most} ({PER_CPU} for each CPU), not `{text}`")
+    usize::try_from(processes).ok().filter(|count| (1..=most).contains(count)).ok_or_else(|| {
+        format!("{processes} processes: this machine takes 1 to {most}, {PER_CPU} for each CPU")
     })
 }
 
-/// Run `command` (an executable and its arguments, which make it call `become_worker`) in `processes` processes until
-/// a signal stops them; the exit status.
-pub fn supervise(command: Vec<OsString>, processes: usize) -> Result<u8, Error> {
-    let failed = |error: std::io::Error| Error(format!("cannot start worker processes: {error}"));
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(failed)?;
-    let supervisor = Rc::new(Supervisor {
-        command,
-        shared: RefCell::default(),
-        listening: watch::channel(false).0,
-        stop: watch::channel(Stop::No).0,
-    });
-    runtime.block_on(tokio::task::LocalSet::new().run_until(supervisor.run(processes))).map_err(failed)
+/// Run this program in `processes` more processes until `stop`; the reason if they ended otherwise. Two servers of one
+/// program share them: its workers run both.
+pub(crate) fn supervise(processes: i64) -> Result<impl Future<Output = Result<(), String>> + 'static, String> {
+    let processes = checked(processes, std::thread::available_parallelism().map_or(1, std::num::NonZero::get))?;
+    let Some(command) = COMMAND.get() else {
+        return Err(if std::env::var_os(WORKER).is_some() {
+            "a process that a worker started cannot start workers".into()
+        } else {
+            "only a program that `okkama run` or `okkama exec` runs can start workers".into()
+        });
+    };
+    let mut current = held(&GROUP);
+    let running = current.upgrade().filter(|group| group.ended.borrow().is_none());
+    let group = match running {
+        Some(group) if group.processes == processes => group,
+        Some(group) => return Err(format!("the program already runs in {} processes, not {processes}", group.processes)),
+        None => {
+            let (stop, (end, ended)) = (watch::channel(false).0, watch::channel(None));
+            let stopping = stop.clone();
+            std::thread::Builder::new().name("okkama-prefork".into()).spawn(move || {
+                end.send_replace(Some(supervised(command, processes, stopping)));
+            }).map_err(|error| format!("cannot start worker processes: {error}"))?;
+            Arc::new(Group { processes, stop, ended })
+        }
+    };
+    *current = Arc::downgrade(&group);
+    Ok(async move {
+        let mut ended = group.ended.clone();
+        let result = ended.wait_for(Option::is_some).await.ok().and_then(|ended| ended.clone());
+        result.unwrap_or_else(|| Err("the supervisor failed".into()))
+    })
 }
 
-/// What the workers are told.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Stop {
-    No,
-    /// SIGTERM, and SIGKILL after `GRACE`.
-    Drain,
-    /// SIGKILL.
-    Now,
+/// Let the workers of this process finish.
+pub(crate) fn stop() {
+    if let Some(group) = held(&GROUP).upgrade() {
+        group.stop.send_replace(true);
+    }
+}
+
+fn supervised(command: &'static [OsString], processes: usize, stop: watch::Sender<bool>) -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+        .map_err(|error| format!("cannot start worker processes: {error}"))?;
+    okkama_runtime_core::log::share_destination();
+    let supervisor = Rc::new(Supervisor { command, shared: RefCell::default(), listening: watch::channel(false).0, stop });
+    runtime.block_on(tokio::task::LocalSet::new().run_until(supervisor.run(processes)))
 }
 
 /// How a place ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum End {
-    /// Its worker stopped when told to: by itself, or it had to be killed.
-    Stopped { clean: bool },
-    /// The first worker ended before it listened; its status.
-    Finished(u8),
-    /// Its workers kept dying young.
-    GaveUp,
+    /// It was told to stop, and why it did not do so cleanly.
+    Stopped(Result<(), String>),
+    /// Its program ended by itself before any listened, or its processes kept dying.
+    Failed(String),
 }
 
 struct Supervisor {
-    command: Vec<OsString>,
+    command: &'static [OsString],
     /// Bound for the workers, by what they asked for; the place in it is the number they know it by. A closed one
     /// leaves its place empty, so that a number never means another listener.
     shared: RefCell<Vec<Option<Rc<Shared>>>>,
     /// Some worker has asked for a connection.
     listening: watch::Sender<bool>,
-    stop: watch::Sender<Stop>,
+    /// The workers are to finish.
+    stop: watch::Sender<bool>,
 }
 
 impl Supervisor {
-    async fn run(self: Rc<Self>, processes: usize) -> std::io::Result<u8> {
-        use tokio::signal::unix::{SignalKind, signal};
-        let (mut interrupt, mut terminate) = (signal(SignalKind::interrupt())?, signal(SignalKind::terminate())?);
-        let mut listening = self.listening.subscribe();
+    async fn run(self: Rc<Self>, processes: usize) -> Result<(), String> {
+        let (mut listening, mut stop) = (self.listening.subscribe(), self.stop.subscribe());
         let mut places = tokio::task::JoinSet::new();
         places.spawn_local(self.clone().place(1));
-        let (mut started, mut code) = (1, 0);
+        let (mut started, mut closed, mut result) = (1, false, Ok(()));
         loop {
             tokio::select! {
-                _ = interrupt.recv() => self.stop_further(),
-                _ = terminate.recv() => self.stop_further(),
+                // Nothing connects any more once the workers have closed theirs.
+                Ok(_) = stop.wait_for(|&stop| stop), if !closed => {
+                    closed = true;
+                    for place in self.shared.borrow_mut().iter_mut() {
+                        if let Some(shared) = place.take() {
+                            shared.stop();
+                        }
+                    }
+                }
                 // The others start once the first one serves: an error of the program is reported once, and what its
                 // main prepares is there.
                 Ok(_) = listening.wait_for(|&listening| listening), if started < processes => {
@@ -125,32 +182,24 @@ impl Supervisor {
                         places.spawn_local(self.clone().place(number));
                     }
                 }
-                ended = places.join_next() => match ended {
-                    None => return Ok(code),
-                    Some(Ok(End::Stopped { clean: true })) => {}
-                    Some(Ok(End::Finished(status))) => return Ok(status),
-                    Some(Ok(End::Stopped { clean: false } | End::GaveUp) | Err(_)) => {
-                        code = 1;
-                        self.stop.send_if_modified(|stop| std::mem::replace(stop, (*stop).max(Stop::Drain)) == Stop::No);
+                ended = places.join_next() => {
+                    let failed = match ended {
+                        None => return result,
+                        Some(Ok(End::Stopped(ended))) => ended,
+                        Some(Ok(End::Failed(why))) => Err(why),
+                        Some(Err(error)) => Err(format!("the supervisor failed: {error}")),
+                    };
+                    if failed.is_err() {
+                        result = result.and(failed);
+                        self.stop.send_replace(true);
                     }
-                },
+                }
             }
         }
-    }
-
-    /// A signal came: the first one lets the workers finish, the next one does not.
-    fn stop_further(&self) {
-        // Nothing connects any more once the workers have closed theirs.
-        for place in self.shared.borrow_mut().iter_mut() {
-            if let Some(shared) = place.take() {
-                shared.stop();
-            }
-        }
-        self.stop.send_modify(|stop| *stop = if *stop == Stop::No { Stop::Drain } else { Stop::Now });
     }
 
     fn stopping(&self) -> bool {
-        *self.stop.borrow() != Stop::No
+        *self.stop.borrow()
     }
 
     /// One of the N places: a worker, and after its death the next one.
@@ -159,15 +208,19 @@ impl Supervisor {
         let mut young = 0;
         loop {
             if self.stopping() {
-                return End::Stopped { clean: true };
+                return End::Stopped(Ok(()));
             }
             let started = Instant::now();
             let ended = self.worker(number).await;
             if self.stopping() {
-                return End::Stopped { clean: ended.is_ok_and(stopped_cleanly) };
+                return End::Stopped(match ended {
+                    Ok(status) if stopped_cleanly(status) => Ok(()),
+                    Ok(status) => Err(format!("worker {number} did not stop cleanly ({status})")),
+                    Err(error) => Err(format!("worker {number} did not start ({error})")),
+                });
             }
             if let Ok(status) = &ended && !*self.listening.borrow() {
-                return End::Finished(exit_code(*status));
+                return End::Failed(format!("worker {number} ended before it listened ({status})"));
             }
             young = if started.elapsed() >= STEADY { 0 } else { young + 1 };
             let what = match ended {
@@ -175,14 +228,13 @@ impl Supervisor {
                 Err(error) => format!("worker {number} did not start ({error})"),
             };
             if young == YOUNG_DEATHS {
-                say(&format!("{what}, {young} times in a row; stopping"));
-                return End::GaveUp;
+                return End::Failed(format!("{what}, {young} times in a row"));
             }
             let pause = Duration::from_secs(young.into());
             say(&format!("{what}; starting another{}", if young == 0 { String::new() } else { format!(" in {young} s") }));
             tokio::select! {
                 () = tokio::time::sleep(pause) => {}
-                _ = stop.wait_for(|&stop| stop != Stop::No) => {}
+                _ = stop.wait_for(|&stop| stop) => {}
             }
         }
     }
@@ -198,13 +250,14 @@ impl Supervisor {
         let mut child = tokio::process::Command::new(executable)
             .args(arguments)
             .env(WORKER, number.to_string())
+            .env(SUPERVISOR, std::process::id().to_string())
             .stdin(OwnedFd::from(theirs))
-            // Ctrl-C goes to the supervisor alone, and what a worker started can be killed with it.
+            // Ctrl-C goes to the supervisor's program alone, and what a worker started can be killed with it.
             .process_group(0)
             .spawn()?;
         let pid = child.id().and_then(|id| Pid::from_raw(id.cast_signed())).ok_or(std::io::ErrorKind::NotFound)?;
         let mut messages = Some(Messages::default());
-        let mut told = Stop::No;
+        let mut told = false;
         let mut deadline = None;
         loop {
             tokio::select! {
@@ -223,17 +276,13 @@ impl Supervisor {
                     Some(message) => self.answer(&link, message).await,
                     None => messages = None,
                 },
-                Ok(now) = stop.wait_for(|&now| now > told) => {
-                    told = *now;
-                    match told {
-                        Stop::No => {}
-                        // The child is not reaped yet, so the numbers are still its own.
-                        Stop::Drain => {
-                            let _ = rustix::process::kill_process(pid, Signal::TERM);
-                            deadline = Some(tokio::time::Instant::now() + GRACE);
-                        }
-                        Stop::Now => { let _ = rustix::process::kill_process_group(pid, Signal::KILL); }
-                    }
+                Ok(_) = stop.wait_for(|&stop| stop), if !told => {
+                    told = true;
+                    // From now on it does not outlive the supervisor (`orphaned`).
+                    let _ = send(&link, Reply::Stop, None);
+                    // The child is not reaped yet, so the number is still its own.
+                    let _ = rustix::process::kill_process(pid, Signal::TERM);
+                    deadline = Some(tokio::time::Instant::now() + GRACE);
                 }
                 () = async { tokio::time::sleep_until(deadline.expect("a deadline")).await }, if deadline.is_some() => {
                     say(&format!("worker {number} did not stop in {} s; killing it", GRACE.as_secs()));
@@ -290,7 +339,7 @@ impl Supervisor {
             Message::Gone(_) => owners[at].open = owners[at].open.saturating_sub(1),
             Message::Close(_) => {
                 let owner = owners.swap_remove(at);
-                // The program closed it: a client is refused, as without --processes. A worker that died does not
+                // The program closed it: a client is refused, as with one process. A worker that died does not
                 // count, since the next one opens it again.
                 if owners.is_empty() {
                     self.shared.borrow_mut()[number] = None;
@@ -460,13 +509,6 @@ fn stopped_cleanly(status: ExitStatus) -> bool {
     status.success() || matches!(status.signal(), Some(libc::SIGTERM | libc::SIGINT))
 }
 
-/// As a shell reports it.
-fn exit_code(status: ExitStatus) -> u8 {
-    use std::os::unix::process::ExitStatusExt;
-    let code = status.code().or_else(|| status.signal().map(|signal| 128 + signal));
-    code.and_then(|code| u8::try_from(code).ok()).unwrap_or(1)
-}
-
 /// The TCP listener a worker wants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Address {
@@ -576,6 +618,8 @@ enum Reply {
     Refused { stage: i32, errno: i32 },
     /// With a connection of the listener.
     Connection { number: i32 },
+    /// Finish.
+    Stop,
 }
 
 impl Reply {
@@ -586,6 +630,7 @@ impl Reply {
             Self::Bound { number } => [0, number, 0],
             Self::Refused { stage, errno } => [1, stage, errno],
             Self::Connection { number } => [2, number, 0],
+            Self::Stop => [3, 0, 0],
         };
         let mut bytes = [0; Self::BYTES];
         for (place, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(words) {
@@ -599,7 +644,8 @@ impl Reply {
         match word(0) {
             0 => Self::Bound { number: word(1) },
             1 => Self::Refused { stage: word(1), errno: word(2) },
-            _ => Self::Connection { number: word(1) },
+            2 => Self::Connection { number: word(1) },
+            _ => Self::Stop,
         }
     }
 }
@@ -653,11 +699,14 @@ fn receive(control: &UnixStream) -> Option<(Reply, Option<OwnedFd>)> {
 
 /// A worker's side of the socket.
 struct Control {
+    number: i32,
     socket: Mutex<UnixStream>,
     /// The answers to `Message::Bind`.
     answers: Mutex<mpsc::Receiver<(Reply, Option<OwnedFd>)>>,
 }
 static CONTROL: OnceLock<Control> = OnceLock::new();
+/// The supervisor has told this worker to finish.
+static STOPPING: AtomicBool = AtomicBool::new(false);
 /// What came for each listener this worker ever opened, by its number.
 static ARRIVALS: Mutex<BTreeMap<i32, Arc<Mutex<Arrivals>>>> = Mutex::new(BTreeMap::new());
 
@@ -767,7 +816,7 @@ fn deliver(number: i32, connection: std::io::Result<OwnedFd>) {
 
 /// Make this process a worker of the supervisor that started it, before it runs its program: take the socket from the
 /// standard input, which is then empty.
-pub fn become_worker() -> Result<(), Error> {
+fn become_worker(number: i32) -> Result<(), Error> {
     let failed = |error: std::io::Error| Error(format!("not a worker process: {error}"));
     let socket = UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned().map_err(failed)?);
     // Any other standard input has no peer.
@@ -783,20 +832,25 @@ pub fn become_worker() -> Result<(), Error> {
                 (Reply::Connection { number }, connection) => {
                     deliver(number, connection.ok_or_else(|| std::io::Error::from_raw_os_error(libc::EMFILE)));
                 }
+                (Reply::Stop, _) => STOPPING.store(true, Ordering::Relaxed),
                 next => { let _ = answer.send(next); }
             }
         }
         drop(answer);
         orphaned();
     }).map_err(failed)?;
-    CONTROL.set(Control { socket: Mutex::new(socket), answers: Mutex::new(answers) }).map_err(|_| Error("already a worker process".into()))?;
+    CONTROL.set(Control { number, socket: Mutex::new(socket), answers: Mutex::new(answers) }).map_err(|_| Error("already a worker process".into()))?;
     okkama_runtime_core::log::share_destination();
     okkama_runtime_core::native::keep_signals();
     Ok(())
 }
 
-/// The supervisor is gone, whatever ended it: stop as if it had asked, and do not outlive `GRACE`.
+/// The supervisor is gone, whatever ended it: stop as if it had asked, and do not outlive `GRACE`. If it had asked, a
+/// second signal has ended it, and that ends the workers too, with what they started.
 fn orphaned() {
+    if STOPPING.load(Ordering::Relaxed) {
+        let _ = rustix::process::kill_process_group(rustix::process::getpid(), Signal::KILL);
+    }
     let _ = rustix::process::kill_process(rustix::process::getpid(), Signal::TERM);
     std::thread::sleep(GRACE);
     std::process::exit(1);
@@ -842,12 +896,19 @@ mod tests {
 
     #[test]
     fn the_number_of_processes_is_bounded_by_the_cpus() {
-        assert_eq!(count("auto", 8), Ok(8));
-        assert_eq!((count("1", 2), count("8", 2)), (Ok(1), Ok(8)));
-        for refused in ["0", "9", "-1", "", "x", "99999999999999999999"] {
-            let message = count(refused, 2).unwrap_err();
-            assert!(message.contains("from 1 to 8") && message.contains(&format!("`{refused}`")), "{message}");
+        assert_eq!((checked(1, 2), checked(8, 2)), (Ok(1), Ok(8)));
+        for refused in [0, -1, 9, i64::MAX] {
+            let message = checked(refused, 2).unwrap_err();
+            assert!(message.contains("1 to 8") && message.starts_with(&format!("{refused} ")), "{message}");
         }
+    }
+
+    /// Outside of `okkama run` and `okkama exec` the command line does not name a program to start again.
+    #[test]
+    fn only_a_program_that_was_run_starts_workers() {
+        let refused = supervise(1).err().unwrap();
+        assert!(refused.contains("can start workers"), "{refused}");
+        assert_eq!(worker(), 0);
     }
 
     #[test]
@@ -877,6 +938,8 @@ mod tests {
         assert_eq!(std::net::TcpListener::from(socket).local_addr().unwrap(), listener.local_addr().unwrap());
         let (reply, socket) = receive(&theirs).unwrap();
         assert_eq!((reply, socket.is_none()), (refused, true));
+        send(&ours, Reply::Stop, None).unwrap();
+        assert_eq!(receive(&theirs).unwrap().0, Reply::Stop);
         drop(ours);
         assert!(receive(&theirs).is_none());
     }
@@ -888,8 +951,8 @@ mod tests {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         tokio::task::LocalSet::new().block_on(&runtime, async {
             let supervisor = Supervisor {
-                command: Vec::new(), shared: RefCell::default(), listening: watch::channel(false).0,
-                stop: watch::channel(Stop::No).0,
+                command: &[], shared: RefCell::default(), listening: watch::channel(false).0,
+                stop: watch::channel(false).0,
             };
             let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let endpoint = probe.local_addr().unwrap();
@@ -956,10 +1019,9 @@ mod tests {
     }
 
     #[test]
-    fn a_status_is_reported_as_a_shell_does() {
+    fn a_worker_stops_cleanly_by_itself_or_by_the_signal() {
         use std::os::unix::process::ExitStatusExt;
         let (exited, killed) = (ExitStatus::from_raw(3 << 8), ExitStatus::from_raw(libc::SIGKILL));
-        assert_eq!((exit_code(exited), exit_code(killed)), (3, 137));
         assert!(!stopped_cleanly(exited) && !stopped_cleanly(killed));
         assert!(stopped_cleanly(ExitStatus::from_raw(0)) && stopped_cleanly(ExitStatus::from_raw(libc::SIGTERM)));
     }

@@ -133,6 +133,9 @@ fn watchdog(flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
 }
 
 fn execute(path: &Path, arguments: &[String], stats: bool, limits: sparrow_core::budget::Limits) -> Result<u8, Failure> {
+    // A server may run in several processes (`Prefork` of `std/web/app`), and this may be one.
+    #[cfg(unix)]
+    sparrow_core::prefork::enter().map_err(|error| (2, error.0))?;
     let bytes = read(path)?;
     let on_verified = limits.interrupt.as_ref().map(|flag| {
         let flag = flag.clone();

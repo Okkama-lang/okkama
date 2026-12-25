@@ -211,7 +211,7 @@ fn leave(registry: &mut Registry, id: u64) {
 /// Whether signals keep their handlers once one has come (`keep`).
 static KEPT: AtomicBool = AtomicBool::new(false);
 
-/// In a worker of `okkama exec --processes` (#1670) a second signal does not end the process: systemd signals the whole
+/// In a worker process of a server (`Prefork`, #1670) a second signal does not end the process: systemd signals the whole
 /// group, so a worker gets one from it and one from its supervisor, which also ends a worker that does not stop.
 pub fn keep() {
     KEPT.store(true, Ordering::Relaxed);

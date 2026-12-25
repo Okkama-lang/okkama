@@ -273,6 +273,15 @@ impl Heap {
         let yes = Slot::boolean(true);
         match n {
             ProcessProcessCurrentId => return Ok(Slot::small(i64::from(std::process::id()))),
+            ProcessPreforkWorker => return Ok(Slot::small(i64::from(crate::prefork::worker()))),
+            ProcessPreforkStop => {
+                crate::prefork::stop();
+                return Ok(yes);
+            }
+            ProcessPreforkSupervise => {
+                let ended = crate::prefork::supervise(self.int64(a[0])?.unwrap_or(i64::MAX)).map_err(|why| fail(n, "refused", &why))?;
+                return Ok(self.native_io(async move { ended.await.map(|()| true).map_err(|why| failure(n, "failed", &why)) })?);
+            }
             ProcessProcessArguments => {
                 let args = self.arguments.clone();
                 let values = args

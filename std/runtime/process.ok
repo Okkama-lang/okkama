@@ -26,6 +26,17 @@ native process_arguments() is @@byte;
 // Existing process provider observation; no logging-specific native state.
 native process_current_id() is int;
 
+// Which of a server's processes this is (#1670): the number of a worker, from
+// 1, or 0 in every other process.
+native prefork_worker() is int;
+
+// Runs this program in so many more processes, which share the TCP ports they
+// listen on, until prefork_stop; fails when they ended otherwise.
+native async prefork_supervise(processes is int) is bool;
+
+// Lets the processes of prefork_supervise finish.
+native prefork_stop() is bool;
+
 // A process not yet started.
 native process_state_create() is ProcessState;
 

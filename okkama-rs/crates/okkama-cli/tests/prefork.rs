@@ -1,5 +1,6 @@
-//! One server in several processes (#1670): `okkama exec --processes N` starts N workers that share the port, keeps
-//! their number, lets them finish on SIGTERM, and leaves none behind, whatever ends it. Runs `tests/prefork/serve.ok`.
+//! One server in several processes (#1670): a program whose `WebApplication` has `Prefork(processes: N)` starts N
+//! workers that share the port, keeps their number, lets them finish on SIGTERM, and leaves none behind, whatever ends
+//! it. Runs `tests/prefork/serve.ok`.
 #![cfg(unix)]
 mod tree;
 
@@ -78,6 +79,17 @@ fn children(parent: u32) -> Vec<u32> {
     }).collect()
 }
 
+/// The program with `arguments` after the port, until it ends by itself.
+fn run(arguments: &[&str], worker: Option<&str>) -> Output {
+    let mut command = tree::okkama();
+    command.arg("exec").arg(bytecode()).arg(free_port().to_string()).args(arguments).stdin(Stdio::null());
+    if let Some(number) = worker {
+        command.env("OKKAMA_WORKER", number);
+    }
+    let child = spawned(command.stdout(Stdio::piped()).stderr(Stdio::piped()));
+    Server { child: Some(child), port: 0 }.ended()
+}
+
 /// A supervisor with its workers; dropped while running, it is killed, and its workers end by themselves.
 struct Server {
     child: Option<Child>,
@@ -87,9 +99,13 @@ struct Server {
 impl Server {
     /// `processes` workers, each of which has answered.
     fn start(processes: usize) -> Self {
+        Self::started(tree::okkama().arg("exec").arg(bytecode()), processes)
+    }
+
+    fn started(program: &mut Command, processes: usize) -> Self {
         let port = free_port();
-        let child = spawned(tree::okkama().args(["exec", "--processes", &processes.to_string()]).arg(bytecode())
-            .arg(port.to_string()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()));
+        let child = spawned(program.args([port.to_string(), processes.to_string()])
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()));
         let server = Self { child: Some(child), port };
         server.wait_for_workers(&(1..=processes).map(|number| number.to_string()).collect());
         server
@@ -164,8 +180,8 @@ fn workers_share_the_port_and_stop_together() {
     assert_eq!(output.status.code(), Some(0), "{output:?}");
     let mut said: Vec<_> = text(&output.stdout).lines().map(str::to_owned).collect();
     said.sort();
-    assert_eq!(said, ["stopped 1", "stopped 2", "stopped 3"]);
-    assert!(text(&output.stderr).starts_with("main 1\n"), "{output:?}");
+    assert_eq!(said, ["stopped 1", "stopped 2", "stopped 3", "stopped first"]);
+    assert!(text(&output.stderr).starts_with("main first\nmain 1\n"), "{output:?}");
     assert!(!workers.into_iter().any(alive));
 }
 
@@ -233,9 +249,11 @@ fn a_second_signal_ends_everything_at_once() {
     sleep(Duration::from_millis(200));
     signal("TERM", &[server.id()]);
     let output = server.ended();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(output.status.code(), None, "ended by the signal: {output:?}");
     assert!(!slow.join().unwrap().is_some_and(|answer| answer.ends_with("slow and done")));
-    assert!(!workers.into_iter().any(alive));
+    let ended = Instant::now();
+    wait_for("the end of every worker", || (!workers.iter().any(|&worker| alive(worker))).then_some(()));
+    assert!(ended.elapsed() < Duration::from_secs(1), "at once, not after the request");
 }
 
 #[test]
@@ -249,24 +267,42 @@ fn workers_do_not_outlive_a_killed_supervisor() {
 
 #[test]
 fn a_program_that_ends_before_it_listens_runs_once() {
-    let output = tree::okkama().args(["exec", "--processes", "3"]).arg(bytecode()).args(["0", "broken"]).output().unwrap();
-    assert_eq!((output.status.code(), text(&output.stderr).as_str()), (Some(7), "main 1\n"));
+    let output = run(&["3", "broken"], None);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let said = text(&output.stderr);
+    assert!(said.starts_with("main first\nmain 1\n") && said.lines().filter(|line| line.starts_with("main ")).count() == 2, "{said}");
+    assert!(said.contains("worker 1 ended before it listened (exit status: 7)"), "{said}");
 }
 
 #[test]
 fn the_number_of_processes_is_bounded() {
-    for (arguments, message) in [
-        (&["exec", "--processes", "0", "x.spb"][..], "--processes needs `auto` or a number from 1 to"),
-        (&["exec", "--processes", "100000", "x.spb"], "--processes needs `auto` or a number from 1 to"),
-        (&["exec", "--processes"], "--processes needs a number or `auto`"),
-        (&["exec", "--processes", "1", "--processes", "1", "x.spb"], "--processes is given twice"),
-        (&["exec", "--prefork-worker", "x.spb"], "not a worker process"),
+    for (arguments, inherited, message) in [
+        (&["100000"][..], None, "100000 processes: this machine takes 1 to"),
+        // What a worker started has its number, but is not the supervisor's child.
+        (&["2"], Some("1"), "a process that a worker started cannot start workers"),
     ] {
-        let output = tree::okkama().args(arguments).stdin(Stdio::null()).output().unwrap();
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let output = run(arguments, inherited);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
         assert!(text(&output.stderr).contains(message), "{output:?}");
     }
-    let nested = tree::okkama().args(["exec", "--processes", "1", "x.spb"]).env("OKKAMA_WORKER", "1").output().unwrap();
-    assert_eq!(nested.status.code(), Some(2));
-    assert!(text(&nested.stderr).contains("--processes is refused in a worker process"), "{nested:?}");
+}
+
+/// From its source, without a file of bytecode.
+#[test]
+fn okkama_run_starts_workers_too() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/prefork/serve.ok");
+    let server = Server::started(tree::okkama().arg("run").arg(source), 2);
+    assert_eq!(children(server.id()).len(), 2);
+    signal("TERM", &[server.id()]);
+    let output = server.ended();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+/// Prefork is a setting of a program, not of the language's command (the owner's decision).
+#[test]
+fn the_command_says_nothing_of_processes() {
+    for arguments in [&["help"][..], &["help", "exec"], &["help", "run"]] {
+        let output = tree::okkama().args(arguments).output().unwrap();
+        assert!(!text(&output.stdout).contains("--processes"), "{output:?}");
+    }
 }

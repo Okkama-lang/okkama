@@ -17,7 +17,7 @@ use std::{
     task::Poll,
 };
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
-/// A TCP stream and, for one that a worker of `okkama exec --processes` accepted, what tells the supervisor of its end.
+/// A TCP stream and, for one that a worker process (`prefork`) accepted, what tells the supervisor of its end.
 #[derive(Debug)]
 pub(crate) struct Tcp {
     stream: TcpStream,
@@ -162,7 +162,7 @@ impl Stream {
 #[derive(Debug)]
 pub(crate) enum Acceptor {
     Own(TcpListener),
-    /// In a worker of `okkama exec --processes` (#1670).
+    /// In a worker process (`prefork`, #1670).
     #[cfg(unix)]
     Shared(crate::prefork::Listener),
 }
@@ -407,7 +407,7 @@ where
     })
     .await
 }
-/// The steps of `bound_listener` that can fail, as its errors name them; a worker of `--processes` gets the number of
+/// The steps of `bound_listener` that can fail, as its errors name them; a worker process gets the number of
 /// one from its supervisor (`prefork`).
 pub(crate) const BIND_STAGES: [&str; 4] = [
     "Cannot create TCP socket", "Cannot apply TCP listener dual stack", "Cannot apply TCP listener address reuse",

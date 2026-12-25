@@ -44,6 +44,8 @@ import "http/body" take TextBody;
 import "http/status" take Status, StatusCode;
 import "time/duration" take Duration;
 import "os/signal" take Interruption, CaughtSignal;
+import "os/platform" take Host;
+import "runtime/process" take prefork_worker, prefork_supervise, prefork_stop;
 import "net/tls" take TlsIdentity, TlsServerPolicy;
 import "http/version" take HttpVersion;
 import "collections/set" take Set, OrderedSet;
@@ -65,6 +67,58 @@ import "crypto/x509/trust" take PemTrustStore;
 // here. server() binds and returns the std HttpServer without serving, for
 // callers that own the lifetime themselves: port 0 picks a free port,
 // local_endpoint() reports it, and server.drain(limit:) drains it.
+//
+// One process runs Okkama code on one CPU. prefork: lets listen() serve from
+// several (#1670):
+//
+//     await WebApplication(routes: routes, prefork: Prefork(processes: 4))
+//         .listen(address: "127.0.0.1", port: 8000);
+
+// In how many processes WebApplication.listen() serves: Prefork() is one for
+// each CPU.
+//
+// With more than one, the process that called listen() answers no request. It
+// starts the program again that many times, and each copy runs main from the
+// start and serves when it comes to listen(). New connections go to the copy
+// that has the fewest open; a copy that dies is replaced. SIGTERM or SIGINT to
+// the first process lets all of them finish, 30 seconds at most, and then its
+// listen() returns; a second signal ends them all at once.
+//
+// The copies share no memory: sessions, limits and caches kept in it belong to
+// one copy, so state that every request must see goes into a database. What
+// main does before listen() happens in the first process and in each copy; a
+// copy has its number, from 1, in the environment variable OKKAMA_WORKER.
+// Applications of one program that listen at the same time take the same
+// Prefork. More than one process needs Linux or macOS and a program run by
+// `okkama run` or `okkama exec`; the machine takes at most four for each CPU.
+object Prefork {
+    has count is int;
+
+    // So many processes, at least one.
+    Prefork(processes is int = Host().cpu_count()) {
+        confirm processes > 0
+            else throw InvalidPrefork.because("a server needs at least one process");
+        count = processes;
+    }
+
+    // How many processes answer requests.
+    processes() is int {
+        count;
+    }
+}
+
+// The number of processes makes no sense; reason says why.
+enum InvalidPrefork is Error = (
+    // Why.
+    because(reason is string)
+);
+
+// The processes of a server could not start, or ended by themselves; reason
+// says why.
+enum PreforkFailure is Error = (
+    // Why.
+    because(reason is string)
+);
 
 // A route table served on an address and port. Pass logger: to log every
 // request, including 404s and fallbacks; the default logs nothing. The line
@@ -83,21 +137,25 @@ object WebApplication does Handling {
     has policy is ServerPolicy;
     has clock is Timing;
     has logger is Logger;
+    has prefork is Prefork;
 
     // Serves routes with policy (the default unless given), timing requests
     // on clock (the system's unless given). logger logs completed requests at
     // info, or unhandled errors at error with their cause; omitted, it is silent.
     // Lines are "GET /notes?limit=5 200 0.412 ms", with an address field.
+    // listen() serves from the processes of prefork, one unless given.
     WebApplication(
         routes is WebRoutes,
         policy is ServerPolicy = ServerPolicy(),
         logger is Logger = Logger(name: "web", destination: DiscardingLogs()),
-        clock is Timing = SystemClock()
+        clock is Timing = SystemClock(),
+        prefork is Prefork = Prefork(processes: 1)
     ) {
         self.routes = routes;
         self.policy = policy;
         self.clock = clock;
         self.logger = logger;
+        self.prefork = prefork;
     }
 
     // The server knows its own URL, so a WebSocket route can check the Origin
@@ -126,14 +184,30 @@ object WebApplication does Handling {
     async listen(address is string, port is int) is void {
         let stopping = AppStopping();
         defer await stopping.close();
-        await AppLogging(logger).settle(stopping.serve(await self.server(address, port)));
+        await AppLogging(logger).settle(if self.supervises() {
+            stopping.supervise(prefork);
+        }
+        else {
+            stopping.serve(await self.server(address, port));
+        });
     }
 
     // HTTPS: the identity's certificate and key, HTTP/2 and HTTP/1.1 by ALPN.
     async listen(address is string, port is int, tls is TlsIdentity) is void {
         let stopping = AppStopping();
         defer await stopping.close();
-        await AppLogging(logger).settle(stopping.serve(await self.server(address, port, tls)));
+        await AppLogging(logger).settle(if self.supervises() {
+            stopping.supervise(prefork);
+        }
+        else {
+            stopping.serve(await self.server(address, port, tls));
+        });
+    }
+
+    // Whether listen() leaves the serving to other processes; in those it
+    // serves.
+    hidden supervises() is bool {
+        prefork.processes() > 1 && prefork_worker() == 0;
     }
 
     // The HTTPS server, bound and not serving; its own URL is https.
@@ -385,6 +459,25 @@ object WebApplication does Handling {
     }
 }
 
+test "a server runs in at least one process" {
+    test.is(Prefork(processes: 3).processes(), 3);
+    test.is(Prefork().processes(), Host().cpu_count());
+    for [0, -1] -> processes {
+        test.throws(InvalidPrefork) {
+            Prefork(processes: processes);
+        };
+    }
+}
+
+// The command line of a test run names no program to start again, so this
+// starts nothing.
+async test "a process that cannot start others says so" {
+    let app = WebApplication(routes: WebRoutes(), prefork: Prefork(processes: 2));
+    test.throws(PreforkFailure) {
+        await app.listen(address: "127.0.0.1", port: 0);
+    };
+}
+
 // Both listen paths finish here. AppStopping.serve has closed and settled
 // the server before the logger drains, even when serving throws.
 hidden object AppLogging {
@@ -429,6 +522,25 @@ hidden object AppStopping {
         defer server.close();
         await server.serve();
         true;
+    }
+
+    // Runs the processes of prefork until a signal, which lets them finish. A
+    // second one ends this process, and they end with it.
+    async supervise(prefork is Prefork) is bool {
+        try {
+            let running = prefork_supervise(prefork.processes());
+            draining.start(self.released());
+            await running;
+        }
+        catch failure is NativeFailure {
+            throw PreforkFailure.because(failure.message());
+        }
+        true;
+    }
+
+    async released() is bool {
+        await signals.wait();
+        prefork_stop();
     }
 
     async drained(server is HttpServer) is bool {

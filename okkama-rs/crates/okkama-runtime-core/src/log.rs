@@ -46,7 +46,7 @@ pub fn write(bytes: &[u8]) {
 }
 
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
-/// Other processes write to this standard error too (`okkama exec --processes`, #1670).
+/// Other processes write to this standard error too (`Prefork` of `std/web/app`, #1670).
 static SHARED_DESTINATION: AtomicBool = AtomicBool::new(false);
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 /// What a pipe takes in one piece on Linux (PIPE_BUF): writes up to it from several processes do not mix.

@@ -510,20 +510,22 @@ and then offers HTTP/2 and HTTP/1.1 to clients.
 
 ### More than one CPU
 
-The code of one process runs on one CPU, however many the machine has. Compiled
-to bytecode, the same service runs as several processes behind one port:
+The code of one process runs on one CPU, however many the machine has. The
+application can serve from several processes behind one port:
 
-```sh
-okkama build notes.ok -o notes.spb
-okkama exec --processes 4 notes.spb      # or auto: one for each CPU
+```ok ignore
+let app = WebApplication(routes: routes, prefork: Prefork(processes: 4));
+await app.listen(address: "127.0.0.1", port: 8000);
 ```
 
-The command starts four processes and hands each new connection to the one
-that has the fewest open. Each runs `main` from the start; the first
+`Prefork()` without a number is one process for each CPU. The process that
+called `listen` then answers no request itself: it starts the program four more
+times and hands each new connection to the copy that has the fewest open. Each
+copy runs `main` from the start and serves when it comes to `listen`; the first
 starts alone and the others once it listens, so a wrong setting is reported
-once, and tables that `main` creates are there. A process that dies is
-replaced. SIGTERM to the command lets all of them finish as above, within
-thirty seconds, and none outlives it.
+once, and tables that `main` creates are there. A copy that dies is replaced.
+SIGTERM to the first process lets all of them finish as above, within thirty
+seconds, and none outlives it.
 
 What the processes do not share is memory. `MemoryStore` would become four
 stores with a quarter of the notes in each, and the same holds for sessions,

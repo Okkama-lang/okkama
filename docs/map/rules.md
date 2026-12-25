@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (162)
+## Tags in one layer (163)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -73,6 +73,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_SQLITE_COUNTER_CHILD — sparrow: `host/native_sqlite.rs`
 - OKKAMA_STDLIB_DIR — cli: `lsp/template.rs`, `main.rs`
 - OKKAMA_STRINGS — sparrow: `ops.rs`
+- OKKAMA_SUPERVISOR — sparrow: `prefork.rs`
 - OKKAMA_TEMPLATE2_ROOT — other: `generate.rs`
 - OKKAMA_TEST_CONTRACT_CELLS_CHILD — sparrow: `contracts.rs`
 - OKKAMA_TEST_CPU_CHILD — other: `native/host.rs`

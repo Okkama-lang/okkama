@@ -55,16 +55,17 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   captures, streaming `write`, `.html()` and source maps remain available.
   Blade owns generation and regeneration; editor completion, signatures,
   definitions, typo fixes and “Add key” work with source templates (#1622, #1626, #1629).
+- `std/web/app`: `WebApplication(routes: routes, prefork: Prefork(processes: 4))` lets `listen()` serve from four
+  processes that share the port, so a server uses more than one CPU: a blog page with SQLite, 4 CPUs, 60 connections went
+  from 3800 to 14800 requests a second. `Prefork()` is one process for each CPU; without it nothing changes. The
+  processes share no memory: sessions, limits and caches kept in it are each process's own. `OKKAMA_WORKER` is a
+  process's number. Dead processes are replaced, with a limit; SIGTERM lets requests finish; none outlives the first
+  process. Linux and macOS; TCP only (#1670).
 - `std/web/reply`: `HtmlReply` takes a template2 page (`HtmlReply(Template2().render(=> "feedback/form", …))`) or `Html` as well as a string, with status and headers (#1627).
 - `std/template`: quoted URL attributes (`href`, `src`, `action`, …) accept http, https, mailto and relative references and refuse other schemes, including concealed ones; `title` and `textarea` take escaped text; common form attributes accept values. Names are also found in enclosing contexts. `HtmlTemplate` takes `TemplatePartials` for layouts (#1623).
 
 ### Tools
 
-- `okkama exec --processes N FILE.spb` runs a TCP server in N processes that share its ports, so it uses more than one
-  CPU: a blog page with SQLite, 4 CPUs, 60 connections went from 3800 to 14800 requests a second. The program does not
-  change, but the processes share no memory: sessions, limits and caches kept in it are each process's own. `N` is at
-  most four per CPU, or `auto`; `OKKAMA_WORKER` is a process's number. Dead processes are replaced, with a limit;
-  SIGTERM lets requests finish; nothing outlives the command. Not on Windows; TCP listeners only (#1670).
 - VS Code extension 0.15.3 highlights `[+] xs` and the other bracketed metaoperators (#1661).
 - VS Code extension 0.15.2 highlights `% filter name = …` in `.tok` templates (#1647).
 - Stack traces and compiler diagnostics name a keyed action as declared, `Box.at(=> K)`: `okkama run`, `okkama exec` (with or without the map), `OKKAMA_TRACE=vm`, infinite recursion, endless specialization and an action called before its object is built (#1643).

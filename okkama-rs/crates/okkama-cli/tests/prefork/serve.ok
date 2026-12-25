@@ -1,11 +1,12 @@
 module app v1.0.0;
 
 // Run by tests/prefork.rs (#1670). Serves on the port named by the first
-// argument: / answers the number of the worker, /slow the same after two
-// seconds; it says "slow started" on stderr when it begins. "main N" on stderr
-// tells when main of worker N starts. With a second argument main returns 7
-// before it listens.
-import "web/app" take WebApplication;
+// argument from as many processes as the second one says: / answers the number
+// of the worker, /slow the same after two seconds; it says "slow started" on
+// stderr when it begins. "main N" on stderr tells when main of worker N starts,
+// "main first" that of the process that starts them. With a third argument main
+// of a worker returns 7 before it listens.
+import "web/app" take WebApplication, Prefork;
 import "web/routing" take WebRoutes, Get;
 import "web/request" take WebRequest;
 import "web/reply" take TextReply;
@@ -37,9 +38,15 @@ object Pages {
 
 async main() is int {
     let arguments = ProcessArguments().strings();
-    let worker = Environment().text("OKKAMA_WORKER");
+    let environment = Environment();
+    let worker = if environment.membership("OKKAMA_WORKER") {
+        environment.text("OKKAMA_WORKER");
+    }
+    else {
+        "first";
+    };
     Stderr().writeln("main " + worker);
-    if arguments.size() > 1 {
+    if arguments.size() > 2 && worker != "first" {
         return 7;
     }
     let pages = Pages(worker);
@@ -47,7 +54,9 @@ async main() is int {
         Get(path: "/", endpoint: pages.who),
         Get(path: "/slow", endpoint: pages.slow)
     );
-    await WebApplication(routes).listen(address: "127.0.0.1", port: Number(arguments[0]).int());
+    let prefork = Prefork(processes: Number(arguments[1]).int());
+    await WebApplication(routes: routes, :prefork)
+        .listen(address: "127.0.0.1", port: Number(arguments[0]).int());
     Stdout().writeln("stopped " + worker);
     0;
 }
