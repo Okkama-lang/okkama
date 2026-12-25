@@ -941,10 +941,17 @@ fn linear_value(expr: &Expr, acc: LocalId, map: bool, allowed: &mut usize) -> bo
             flatten_concat(*op, expr, &mut parts);
             let starts_with_acc = matches!(&parts[0].kind, ExprKind::Local(local) if *local == acc);
             // A map grows by literal entries: a builder has no merge. A
-            // guarded entry (#1569) keeps the literal whole.
+            // guarded entry (#1569) keeps the literal whole, and so does one
+            // that may repeat a key (#1697): the literal fails then (#954),
+            // while a builder would take the later value. One entry repeats
+            // nothing, and the checker has compared constant keys.
+            let distinct = |entries: &[MapEntry]| {
+                entries.len() <= 1 || entries.iter().all(|entry| matches!(entry.key.kind, ExprKind::Constant(_)))
+            };
             let literals = !map
                 || parts[1..].iter().all(|part| {
-                    matches!(&part.kind, ExprKind::Map(entries) if entries.iter().all(|entry| entry.guard.is_none()))
+                    matches!(&part.kind, ExprKind::Map(entries)
+                        if entries.iter().all(|entry| entry.guard.is_none()) && distinct(entries))
                 });
             if starts_with_acc && literals {
                 *allowed += 1;

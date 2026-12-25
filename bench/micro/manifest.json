@@ -10346,7 +10346,6 @@
       "db/pool:DbPoolState.acquire",
       "db/pool:DbPoolState.connection",
       "db/pool:DbPoolState.new",
-      "db/pool:DbPoolState.recycle",
       "db/pool:DbPoolState.release",
       "db/pool:DbPoolState.snapshot",
       "db/pool:DbPoolState.stopping",
@@ -10364,12 +10363,7 @@
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "db/pool:DbPoolState.close",
-      "db/pool:DbPoolState.close_physical",
-      "db/pool:DbPoolState.discard",
       "db/pool:DbPoolState.failed",
-      "db/pool:DbPoolState.forget",
-      "db/pool:DbPoolState.join",
-      "db/pool:DbPoolState.retire",
       "db/pool:DbPoolState.settled"
     ]
   },

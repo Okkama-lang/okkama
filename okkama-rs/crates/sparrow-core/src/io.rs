@@ -21,10 +21,33 @@ use std::task::{Wake, Waker};
 /// How long the scheduler spins for a pending native reply before sleeping.
 #[cfg(feature = "host")]
 const SPIN_MICROS: u64 = 50;
+
+/// Whether a thread waiting for another one's answer spins before it sleeps (#1666): the scheduler for a native reply
+/// (`wait_tokio`), a SQLite worker for its next job (`host/native_sqlite.rs`). A spin saves the sleep and the wake-up
+/// only where the other thread runs meanwhile: with one CPU it holds the core the answer needs, so every hand-off
+/// would last the whole spin. Read once per process; `SPARROW_CORE_SPIN` overrides it for measurements and tests.
+#[cfg(feature = "host")]
+pub(crate) fn spins() -> bool {
+    static SPINS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SPINS.get_or_init(|| crate::env_switch::enabled_or("SPARROW_CORE_SPIN", cores().is_none_or(|cores| cores > 1)))
+}
+
+/// The CPUs the threads of this process may run on at the same time; `None` when the system does not tell. On Linux
+/// its affinity, not `available_parallelism`, which also counts the cgroup quota: `docker --cpus 1` on a machine with
+/// several CPUs still runs both threads at once, and a query without the spin takes half as long again there.
+#[cfg(feature = "host")]
+fn cores() -> Option<usize> {
+    #[cfg(target_os = "linux")]
+    if let Ok(cpus) = rustix::thread::sched_getaffinity(None) {
+        return Some(cpus.count() as usize);
+    }
+    std::thread::available_parallelism().ok().map(std::num::NonZero::get)
+}
+
 /// The longest a spinning scheduler goes without turning the reactor when
 /// every waiting request is answered by a provider thread (#943): local
-/// tasks (process reapers, capture pipes) still progress.
-#[cfg(feature = "host")]
+/// tasks (process reapers, capture pipes) still progress. Also the longest a
+/// scheduler with ready frames leaves sockets and timers alone (#1667).
 const REACTOR_AT_LEAST: std::time::Duration = std::time::Duration::from_millis(1);
 /// How often a waiting scheduler looks at the interrupt flag.
 #[cfg(not(target_family = "wasm"))]
@@ -96,12 +119,54 @@ pub struct Io {
     /// The waiting frames of `requests` that only a provider thread wakes
     /// (`Request::off_reactor`); a subset of `requests`.
     pub off_reactor: HashSet<Word>,
-    /// When the scheduler last turned the reactor while waiting.
-    #[cfg(feature = "host")]
+    /// When the scheduler last turned the reactor; without the host, when a
+    /// busy one last fired timers.
     last_turn: Option<Instant>,
     /// The buffer the last poll emptied, kept for the next one (#442), so a
     /// busy server does not allocate a vector of woken frames per poll.
     spare: Vec<Word>,
+}
+
+/// When a scheduler with ready frames next looks at the clock (#1667): after `every` of them. A look costs more than
+/// a short frame, so `every` grows while frames are short, and shrinks to one while they are long: `REACTOR_AT_LEAST`
+/// then holds up to one frame, which nothing interrupts.
+#[derive(Debug)]
+pub(crate) struct Looks {
+    every: u32,
+    left: u32,
+    /// The last look; none after a wait, whose time is no frame's.
+    seen: Option<Instant>,
+}
+
+impl Looks {
+    const MOST: u32 = 64;
+
+    pub(crate) fn new() -> Self {
+        Self { every: 1, left: 1, seen: None }
+    }
+
+    /// Counts a frame about to run; whether to look first.
+    #[inline]
+    pub(crate) fn due(&mut self) -> bool {
+        self.left -= 1;
+        self.left == 0
+    }
+
+    pub(crate) fn waited(&mut self) {
+        self.seen = None;
+    }
+
+    fn looked(&mut self, now: Instant) {
+        if let Some(seen) = self.seen.replace(now) {
+            let took = now.duration_since(seen);
+            if took > REACTOR_AT_LEAST / 2 {
+                self.every = (self.every / 2).max(1);
+            } else if took < REACTOR_AT_LEAST / 4 {
+                self.every = (self.every * 2).min(Self::MOST);
+            }
+        }
+        self.left = self.every;
+    }
 }
 
 #[cfg(feature = "host")]
@@ -189,7 +254,36 @@ impl Runtime {
             return false;
         }
         self.poll_io();
+        self.fire_timers(Instant::now());
+        true
+    }
+
+    /// Between frames of a busy scheduler (#1667): when neither has happened for `REACTOR_AT_LEAST`, turn the reactor
+    /// without blocking and fire the due timers. Ready frames alone would keep `wait_external` from being called, and
+    /// sockets and timers waiting, for as long as they make each other ready.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn look(&mut self, looks: &mut Looks) {
         let now = Instant::now();
+        looks.looked(now);
+        if (self.io.requests.is_empty() && self.timers.is_empty())
+            || self.io.last_turn.is_some_and(|last| now.duration_since(last) < REACTOR_AT_LEAST)
+        {
+            return;
+        }
+        self.count(|_| "scheduler look while busy".into());
+        // Timers are the scheduler's own: they need no turn of the reactor.
+        #[cfg(feature = "host")]
+        if !self.io.requests.is_empty() {
+            self.io.block_on(tokio::task::yield_now());
+        }
+        self.io.last_turn = Some(now);
+        self.poll_io();
+        self.fire_timers(now);
+    }
+
+    /// Wake the frames whose timers are due at `now`, the earliest first.
+    fn fire_timers(&mut self, now: Instant) {
         let mut due = Vec::new();
         self.timers.retain(|&(deadline, frame)| {
             let fired = deadline <= now;
@@ -206,7 +300,6 @@ impl Runtime {
         for (_, frame) in due {
             self.wake(frame);
         }
-        true
     }
 
     /// The earliest moment a waiting scheduler wakes: the earliest timer, and,
@@ -231,8 +324,9 @@ impl Runtime {
         // the spin also polls it without blocking. A turn costs a kevent
         // (about 12 microseconds on macOS, #943), so a spin for requests that
         // only provider threads wake turns it only when it has not turned
-        // for REACTOR_AT_LEAST.
-        if !self.io.requests.is_empty() {
+        // for REACTOR_AT_LEAST. With one CPU nothing answers during a spin (`spins`).
+        if !self.io.requests.is_empty() && spins() {
+            self.count(|_| "scheduler spin".into());
             let spin = Instant::now();
             let turn = self.io.spin_turns_reactor(spin);
             let mut turns = 0u32;
@@ -365,6 +459,36 @@ mod woken_tests {
         assert!(io.spin_turns_reactor(now + Duration::from_micros(10)), "frame 2 waits on the reactor");
         io.off_reactor.insert(2);
         assert!(!io.spin_turns_reactor(now + Duration::from_micros(10)));
+    }
+
+    /// #1667: short frames are looked past in dozens, long ones one at a time.
+    #[test]
+    fn a_busy_scheduler_looks_as_often_as_its_frames_are_long() {
+        use super::Looks;
+        let mut looks = Looks::new();
+        let mut now = std::time::Instant::now();
+        let mut run = |looks: &mut Looks, frame: std::time::Duration, looked: usize| {
+            let mut frames = 0;
+            for _ in 0..looked {
+                while !looks.due() {
+                    frames += 1;
+                    now += frame;
+                }
+                frames += 1;
+                now += frame;
+                looks.looked(now);
+            }
+            frames
+        };
+        run(&mut looks, std::time::Duration::from_nanos(200), 10);
+        assert_eq!(run(&mut looks, std::time::Duration::from_nanos(200), 1), 64);
+        run(&mut looks, std::time::Duration::from_millis(5), 10);
+        assert_eq!(run(&mut looks, std::time::Duration::from_millis(5), 1), 1);
+        // The time of a wait says nothing about the frames.
+        run(&mut looks, std::time::Duration::from_nanos(200), 10);
+        looks.waited();
+        looks.looked(now + std::time::Duration::from_secs(1));
+        assert_eq!(looks.every, 64);
     }
 
     #[test]

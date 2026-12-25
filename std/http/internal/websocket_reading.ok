@@ -9,7 +9,6 @@ import "http/internal/websocket_frame" take ParsedWebSocketFrameHeader, WebSocke
 import "http/websocket" take WebSocketFailure, WebSocketClosed;
 
 import "io/stream" take AsyncReading;
-import "async/scope" take FutureGroup;
 import "io/buffer" take ByteBuffer;
 import "io/decorators" take InvalidReading;
 import "http/internal/wire_bytes" take HttpWireBytes;
@@ -30,10 +29,6 @@ object WebSocketFrameReading {
 
     // The frame, unmasked; WebSocketFailure for an invalid one.
     async frame() is WebSocketFrame {
-        let group is FutureGroup<WebSocketFrame> = FutureGroup();
-        let cleanup = WebSocketFrameSettlement(group);
-        defer await cleanup.close();
-        group.start(waiting);
         await waiting;
     }
 }
@@ -116,21 +111,6 @@ hidden object WebSocketFrameInput {
             bytes;
         };
         WebSocketFrame(opcode: header.opcode(), final: header.final(), payload: payload);
-    }
-}
-
-hidden object WebSocketFrameSettlement {
-    has group is FutureGroup<WebSocketFrame>;
-
-    WebSocketFrameSettlement(group is FutureGroup<WebSocketFrame>) {
-        self.group = group;
-    }
-
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            await group.wait();
-        }
     }
 }
 

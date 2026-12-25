@@ -318,12 +318,7 @@ object WebSocketOutputTicket {
 
     // Waits for it; true when written, WebSocketOutputCancelled otherwise.
     async delivered() is bool {
-        let group is FutureGroup<bool> = FutureGroup();
-        let cleanup = WebSocketOutputSettlement(group);
-        defer await cleanup.close();
-        let task = self.operation();
-        group.start(task);
-        await task;
+        await self.operation();
     }
 
     hidden operation() is Future<bool> {

@@ -2159,6 +2159,34 @@ fn positional_calls_of_shorthand_constructors_name_the_named_form() {
 }
 
 #[test]
+fn a_left_out_default_takes_part_in_the_inference_of_a_generic_object() {
+    // #1681: the arguments given are evidence for `T`; a parameter with a default value may be left out.
+    let decls = "object Box<T> { has v is T; has n is int; Box(v is T, n is int = 1) { self.v = v; self.n = n; } get() is T { v; } } \
+                 object Pair<A, B> { has a is A; has b is Maybe<B>; \
+                     Pair(a is A, b is Maybe<B> = Maybe<B>.none) { self.a = a; self.b = b; } } \
+                 object Bag<T> { has v is T; has n is int; Bag(v is T) { self.v = v; self.n = 0; } \
+                     Bag(v is T, n is int = 1) { self.v = v; self.n = n; } \
+                     Bag(first is T, rest is ...T) { let others is @T = rest...; self.v = first; self.n = others.size(); } get() is T { v; } }";
+    let check = |body: &str| messages(&format!("{decls} main() is int {{ {body} 0; }}"));
+    for body in [
+        "let b = Box(3); let n is int = b.get();",
+        "let b = Box(v: \"x\"); let s is string = b.get();",
+        "let b = Box(n: 2, v: 3); let n is int = b.get();",
+        "let b is Box<float> = Box(v: 1.5);",
+        "let p is Pair<int, string> = Pair(1);",
+        "let p = Pair(1, Maybe.some(\"b\"));",
+        "let g = Bag(1); let n is int = g.get();",
+        "let g = Bag(v: \"a\"); let s is string = g.get();",
+        "let g = Bag(1, 2, 3); let n is int = g.get();",
+    ] {
+        assert!(check(body).is_empty(), "{body}: {:?}", check(body));
+    }
+    // Nothing given says what `B` is, and a parameter without a default is still required.
+    assert_eq!(check("let p = Pair(1);"), ["Cannot infer generic parameter \"B\" for object \"Pair\""]);
+    assert_eq!(check("let b = Box(n: 2);").len(), 1);
+}
+
+#[test]
 fn arrays_of_payload_enums_have_searches_and_errors_name_the_full_type() {
     // #300: contains/index_of take the equality of `==`, variants included.
     let decls = "enum Reading = (empty, value(item is int)); enum Slot<T> = (vacant, full(item is T));";

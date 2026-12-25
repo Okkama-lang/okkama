@@ -4,6 +4,59 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A group is for work that runs beside its caller (#1684, 2026-12-25)
+
+A future that is only awaited is awaited, not started in a `FutureGroup` first. The group makes it a task: if it fails
+in the turn its awaiter is cancelled, nobody takes the failure and the run ends with it. A plain `await` cancels and
+drains what it waits for.
+
+## A busy scheduler gives sockets and timers their turn (#1667, 2026-12-24)
+
+- `schedule_until` calls `Runtime::look` between frames: when the reactor has not been turned for `REACTOR_AT_LEAST`
+  (1 ms), turn it once without blocking and fire the due timers. Before, only `wait_external` did, when nothing was ready.
+- `io::Looks` decides how many frames pass between two looks at the clock: up to 64 while frames are short, one while
+  they are long. A frame is never interrupted, so the bound is 1 ms and a frame, or up to 64 frames once when they
+  turn long.
+- Frames woken by a look go to the back of `ready`: the order of ready frames is unchanged. The end of the program
+  keeps its rule (#1391, #1411): a given-up task's frame that a timer wakes is skipped as before.
+- All builds. Without the host there is only the timers' part; on wasm32 a look never skips time.
+
+## A pool's connection belongs to a task of the pool (#1665, 2026-12-24)
+
+- Each connection of `DbPoolState` has a `DbKeeper`: a task in the pool's `DiscardingFutureGroup` that receives the
+  acquisition through a channel (a fresh message moves into its frame), keeps it, runs the lease's `reset()` after
+  `close()` and closes the connection. Before, `records` and `idle`, both `Atomic`, only named the connections
+  (Bible 11), and the lease carried them to the caller's scope.
+- Nothing that outlives a lease's scope is started for it: the reset ran as a detached task, which took the whole lease
+  to the root until the program ended (Bible 20.9, unchanged). That is also what kept SQLite's connections open.
+- The keeper reaches only its own state and the connection, never the pool, the connector or the clock (as #1309, #1313):
+  the request's task opens the connection, the pool reads the keeper's state and passes it times.
+- `close()` of a lease gives its permit back at once. The maximum still holds: a request that finds every connection
+  made and none idle waits for one that is being reset or closed.
+- Public API unchanged for `DbPool`, `DbPreparedPool`, `PoolOptions`, `PoolSnapshot`, `DbChecking` and the lease. Gone
+  from `DbPoolState` ("used inside db/pool"): `forget`, `discard`, `join`, `retire`, `recycle`, `close_physical`.
+  `PooledConnection.reset()` now only resets; its answer decides whether the connection is used again.
+
+## No spin with one CPU (#1666, 2026-12-24)
+
+- One rule (`io::spins()`) for the scheduler and the SQLite worker: spin only
+  when the process may use more than one CPU. It narrows #1447's and #7's "keep both 50 µs spins" to those machines,
+  where they stay as they were (with four CPUs a query is about 2.5 times faster with them); worker-first stands.
+- 0.12.3 counts the CPUs of the process's affinity, not of its cgroup quota (2026-12-25, found by the release A/B): under
+  `docker --cpus 1` on several CPUs the two threads do run at once, and a query without the spin took 1.55 times as
+  long. Develop also has a budget for spins under a quota (#1672).
+- `SPARROW_CORE_SPIN` overrides it for measurements and tests.
+
+## The VM thread takes the largest stack the system grants (#1664, 2026-12-24)
+
+- `vm_thread::spawn` asks for `STACK_BYTES` and, refused, for a half of it, down to 16 MiB. Linux's heuristic overcommit
+  refuses a private writable mapping larger than RAM and swap together, so 1 GiB stopped every program on a small server.
+- Every run takes its limit from `stack_bytes()`, the size its thread has: "Stack overflow" stays a failure of the
+  program at a smaller depth. `STACK_BYTES` is only the size asked for first; on a thread `spawn` did not start,
+  `stack_bytes()` is `STACK_BYTES`, as before.
+- Not `MAP_NORESERVE` on a stack of our own: it needs a raw pthread instead of std's thread, strict overcommit ignores
+  it, and a machine that refuses 1 GiB cannot fill it: deep recursion would meet the OOM killer, not the limit.
+
 ## Found bugs are 0.12.x hotfixes from main (owner 2026-12-23)
 
 Every found bug whose fix changes neither the language nor the public std API goes from main into the current 0.12.x

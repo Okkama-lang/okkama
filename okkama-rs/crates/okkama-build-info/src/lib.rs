@@ -2,6 +2,7 @@
 //! profile and the compiler. `build.rs` records the facts when the binary is built; a fact it cannot find is
 //! `unknown`. No build time, user name or path of the build machine is recorded.
 
+pub mod arguments;
 #[cfg(test)]
 mod probe;
 

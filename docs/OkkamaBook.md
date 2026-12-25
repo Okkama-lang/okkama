@@ -3,7 +3,7 @@
 
 **A complete guide to the Okkama programming language**
 
-Edition: Okkama 0.12.2, the third stable line. An even minor version (0.8,
+Edition: Okkama 0.12.3, the third stable line. An even minor version (0.8,
 0.10, …) is stable and an odd one unstable; the patch number is for small fixes.
 
 This book is a textbook. It teaches the language from first principles,

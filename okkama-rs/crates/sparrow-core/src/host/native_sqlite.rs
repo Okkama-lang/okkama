@@ -1668,8 +1668,12 @@ impl Pool {
     }
 }
 
-/// What arrives on queue within about 50 µs of spinning, if anything.
+/// What arrives on queue within about 50 µs of spinning, if anything; without
+/// a spin (`crate::io::spins`), what is there already.
 fn spin_for<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
+    if !crate::io::spins() {
+        return queue.try_recv().ok();
+    }
     let spin = std::time::Instant::now();
     let mut turns = 0u32;
     loop {
@@ -1701,7 +1705,9 @@ fn next_job<T>(queue: &mpsc::Receiver<T>) -> Option<T> {
                 std::hint::spin_loop();
                 turns += 1;
                 // Reading the clock costs more than a turn; look every 64.
-                if turns.is_multiple_of(64) && spin.elapsed() >= std::time::Duration::from_micros(50) {
+                if !crate::io::spins()
+                    || (turns.is_multiple_of(64) && spin.elapsed() >= std::time::Duration::from_micros(50))
+                {
                     okkama_devtrace::count!("runtime", "sqlite recv entered");
                     let job = queue.recv().ok();
                     if job.is_some() {

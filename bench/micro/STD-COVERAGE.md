@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-401 of 436 non-runtime module files have an explicitly declared measured action.
+401 of 443 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -19,11 +19,13 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `async/channel` | async-channel-items, channel-next |
 | `async/collect` | async-all-futures |
 | `async/event` | async-event |
+| `async/internal/discarding` | — |
 | `async/lock` | async-lock-guard |
 | `async/scope` | async-future-group, queued-logs |
 | `async/semaphore` | async-semaphore |
 | `async/timeout` | async-within |
 | `calendar` | calendar-month, calendar-month-items, calendar-iso-week |
+| `cbor` | — |
 | `cell` | cell-replace |
 | `checksum/adler32` | adler32, checksum-state-work |
 | `checksum/crc` | crc32, checksum-state-work |
@@ -183,6 +185,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `http/http2_session` | http2-session-response, http2-session-exchange |
 | `http/http2_settings` | http2-settings-bytes, http2-preface-settings, http2-input-run |
 | `http/http2_tls` | http2-tls-version |
+| `http/internal/failure_response` | — |
 | `http/internal/hpack` | hpack-decoded, http2-headers-frames, http2-header-blocks |
 | `http/internal/hpack_primitives` | hpack-primitives-bytes, hpack-primitives-parse |
 | `http/internal/hpack_static` | hpack-static-names |
@@ -275,6 +278,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `locale/number` | locale-decimal, locale-number-print, locale-number-data, locale-number-magnitude, locale-number-printing, locale-number-zeroes |
 | `locale/system` | language-preferences, locale-preferred |
 | `locale/tag` | locale-case, plural-ru, locale-decimal, locale-list, locale-subtag-shapes, locale-subtag-keys, locale-extensions, locale-fields |
+| `logging` | — |
 | `logging/enrichment` | log-pipeline |
 | `logging/field` | json-log-line, logging-names-fields |
 | `logging/file` | log-file, logging-files |
@@ -354,6 +358,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `os/environment` | http-environment-proxy, environment-values, fs-temporary-tree, os-environment-read, os-search-path |
 | `os/pipeline_capture` | process-capture |
 | `os/platform` | host-facts, os-environment-read, os-search-path |
+| `os/port` | — |
 | `os/process` | process-exit, os-process-pipe, os-process-readers, os-process-streams, os-process-misc |
 | `os/run` | process-capture, os-process-misc |
 | `os/signal` | — |
@@ -377,6 +382,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `strings/format` | formatted |
 | `strings/join` | joined, strings-parts-work |
 | `strings/parse` | int-parse, hex-number-parse, strings-number-work |
+| `strings/split` | — |
 | `template/compile` | text-template, text-template-library, template-write-work, template-program-parts |
 | `template/engine` | template-render, template-write-work, template-program-parts |
 | `template/html` | html-template, html-template-library, template-write-work |
@@ -432,6 +438,7 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `web/around` | web-around-routes, web-around-auth, web-routing-dispatch |
 | `web/exception` | web-exception-response, web-routing-dispatch |
 | `web/internal/reply` | web-internal-reply-response, web-reply-fields |
+| `web/internal/request_log` | — |
 | `web/reply` | web-reply-response, web-testing-get, web-reply-html, web-reply-json, web-reply-created, web-reply-bytes, web-reply-stream, web-reply-empty, http-sse-body |
 | `web/request` | web-request-link, web-json-readers, web-json-optionals, web-request-values, web-request-bodies |
 | `web/routing` | web-routing-routes, web-testing-get, web-routing-methods, http-static-files, web-routing-dispatch |

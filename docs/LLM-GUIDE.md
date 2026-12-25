@@ -159,7 +159,7 @@ okkama-new/
 │   │   ├── okkama-sparrow      SPB format: Program, Instruction, encode/decode, assembler
 │   │   ├── sparrow-core        Sparrow, THE runtime (version Tweed): JIT (Cranelift), heap, GC, async, natives
 │   │   ├── sparrow-cli         binary `sparrow` (Tweed)
-│   │   ├── okkama-build-info   what a binary was built from (commit, tree, profile, rustc): `--version`
+│   │   ├── okkama-build-info   what a binary was built from (commit, tree, profile, rustc): `--version`; how the tools read arguments
 │   │   ├── okkama-native       host cryptography (Rust API, built into Sparrow)
 │   │   └── blade, blade-cli    project manager: new/add/sync/update/remove/build/run;
 │   │                           git packages, minimum versions, blade.lock (install.rs)
@@ -647,7 +647,7 @@ not needed (#292).
 
 | File | Role |
 |---|---|
-| `lib.rs` | entry points: `run_configured`, `run_reported` (OCS: `Uncaught`), `run_tests`, `run_worker`, `default_environment`; VM thread with a 1 GiB stack (wasm32: the caller's stack, #1124) |
+| `lib.rs` | entry points: `run_configured`, `run_reported` (OCS: `Uncaught`), `run_tests`, `run_worker`, `default_environment`; VM thread with a 1 GiB stack, or the largest half of it the system grants (`vm_thread.rs`, #1664; wasm32: the caller's stack, #1124) |
 | `program.rs` | loaded program facts: machine representation (`Kind`) of every type; Atomic and Event cells (descriptors their constructor intrinsics name) |
 | `budget.rs` | execution budgets and embedding policy (`Limits`: steps, memory, output, interrupt, native groups `NativeGroup` — checked in `natives::call` and the async native driver): fuel cell polled at entries and back-edges only when a budget is set (fixed at a runtime's first run for the JIT and the interpreter alike, `Runtime::polled`; a later run that would change it is refused, #1129), `EXHAUSTED` status, memory probe set by the embedder (CLIs: mimalloc committed), or `MemoryScope::Runtime`: the runtime's own heap (`Heap::held_bytes`, #269) |
 | `contracts.rs` | load-time intrinsic contracts: arity, kinds, receiver layouts, related objects, timeout helpers (`sparrow check` runs them too) |
@@ -658,7 +658,7 @@ not needed (#292).
 | `runtime.rs` | runtime state shared with machine code, helpers (`rt_*`), `run_function_with`, stats; the engine seam (#1120): every entry from Rust into Okkama code (a synchronous entry, a closure's helper, an async body, an intrinsic's callback, a destroy, `Error.text`) goes through `Runtime::invoke`/`Runtime::resume`, which read the published code first and take a cold branch (the interpreter, or the JIT's compile) only without it; `safepoint` asks the same engine for its frames' roots |
 | `interp.rs` | the interpreter (#1120), where every run starts (`Tier`, #1515; alone with `SPARROW_CORE_INTERPRET=1`): a `match` over decoded instructions, frames on a register stack of fixed chunks (a call of an Okkama body is a new activation, not a Rust call), a plan per function made at its first call; every instruction the JIT runs through a helper (`program::generic`, `program::failure_or_region`, natives, intrinsics, closures, Futures) calls that helper, the rest are its own branches with the JIT's texts (`texts.rs`); every register is a root by its kind; a failure follows the JIT's `check` (trace, then the first covering handler). A new instruction needs a rule in `okkama-sparrow` `typing.rs`, a branch in `jit.rs`, a branch here and a program in `sparrow-core/tests/mnemonics/` (`interp::tests::every_mnemonic_runs_on_both_engines` fails until one executes it) |
 | `tasks.rs`, `drivers.rs` | stackless async: an async call's heap frame is its Future; drivers are bodies of async natives/intrinsics |
-| `io.rs` | external waits: native I/O requests (Rust futures), timers; `wait_external` waits in one of three bodies (#1124): the single-thread Tokio reactor polled while spinning (`host`), a sleep on a condition variable (natively without the host), a skip of the clock to the earliest timer (wasm32) |
+| `io.rs` | external waits: native I/O requests (Rust futures), timers; `wait_external` waits in one of three bodies (#1124): the single-thread Tokio reactor polled while spinning (`host`), a sleep on a condition variable (natively without the host), a skip of the clock to the earliest timer (wasm32); `look` turns the reactor and fires timers about every millisecond while frames are ready (#1667) |
 | `clock.rs` | `Instant`, the wall and monotonic clocks of the time natives, the clock domain's process number; `std::time` natively, a virtual timeline on wasm32 (`install`, `skip_to`, #1124) |
 | `failures.rs` | failures, cleanup regions, resource identities and graph walks (`descriptor_flags`: closed-world reachability of `destroy`), failure reports |
 | `intrinsics.rs`, `primitives.rs` | runtime-provided functions; Atomic, Event, Lock, channels, groups |

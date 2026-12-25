@@ -24,6 +24,7 @@
 //! ```
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -572,10 +573,15 @@ fn build_bytecode(project: &Project, force: bool) -> Result<bool, String> {
 
 /// The bytecode command without extensions, with `extra` after configured arguments.
 pub fn run_command(project: &Project, extra: &[String]) -> Command {
-    execution_command(project, extra, &[], false)
+    execution_command(project, &given(extra), &[], false)
 }
 
-fn execution_command(project: &Project, extra: &[String], libraries: &[PathBuf], no_native: bool) -> Command {
+fn given(extra: &[String]) -> Vec<OsString> {
+    extra.iter().map(OsString::from).collect()
+}
+
+/// `extra` may hold arguments that are not UTF-8: they go to the program as they came (#1692).
+fn execution_command(project: &Project, extra: &[OsString], libraries: &[PathBuf], no_native: bool) -> Command {
     let mut command = Command::new(okkama());
     command.arg("exec");
     if no_native {
@@ -592,10 +598,10 @@ fn execution_command(project: &Project, extra: &[String], libraries: &[PathBuf],
 
 /// Build when needed, run, and return the program's exit status.
 pub fn run(project: &Project, extra: &[String]) -> Result<i32, String> {
-    run_with_native(project, extra, false)
+    run_with_native(project, &given(extra), false)
 }
 
-pub(crate) fn run_with_native(project: &Project, extra: &[String], no_native: bool) -> Result<i32, String> {
+pub(crate) fn run_with_native(project: &Project, extra: &[OsString], no_native: bool) -> Result<i32, String> {
     let libraries = prepare(project, no_native)?;
     let mut command = execution_command(project, extra, &libraries, no_native);
     let status = command
@@ -636,7 +642,7 @@ mod tests {
         let project = Project::parse(Path::new("/p"), "[run]\nargs = [\"configured\"]").unwrap();
         let libraries = [PathBuf::from("/p/first.so"), PathBuf::from("/p/second.so")];
         let args = ["--no-native".to_string()];
-        let command = execution_command(&project, &args, &libraries, false);
+        let command = execution_command(&project, &given(&args), &libraries, false);
         assert_eq!(command.get_args().collect::<Vec<_>>(), [
             "exec", "--ext", "/p/first.so", "--ext", "/p/second.so", "/p/target/app.spb", "configured", "--no-native",
         ]);

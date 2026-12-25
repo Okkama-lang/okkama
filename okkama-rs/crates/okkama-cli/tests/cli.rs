@@ -41,6 +41,35 @@ fn stderr(output: &Output) -> String {
     String::from_utf8(output.stderr.clone()).unwrap()
 }
 
+/// #1692: an argument is bytes. The program gets them as given; the tool itself reports an option or a file it cannot
+/// read as text like any other unknown one.
+#[cfg(unix)]
+#[test]
+fn arguments_that_are_not_utf8_reach_the_program_as_bytes() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let source = TempFile::new("raw-arguments.ok", b"module app v1.0.0;\n\n\
+        import \"cli/arguments\" take ProcessArguments;\nimport \"io/stdout\" take Stdout;\n\n\
+        main() is int {\n    let arguments = ProcessArguments();\n    Stdout().write(arguments.first());\n    \
+        Stdout().write(arguments.last());\n    return arguments.size();\n}\n");
+    let bytecode = TempFile::absent("raw-arguments.spb");
+    let built = run(&["build", source.path(), "-o", bytecode.path()]);
+    assert!(built.status.success(), "{}", stderr(&built));
+    let raw = OsStr::from_bytes(b"\xff\xfe=1");
+    for command in [&["run", source.path()][..], &["run", source.path(), "--"], &["exec", bytecode.path()]] {
+        let output = okkama().args(command).arg(raw).arg("\u{e9}").output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{command:?}: {}", stderr(&output));
+        assert_eq!(output.stdout, b"\xff\xfe=1\xc3\xa9", "{command:?}");
+    }
+    let missing = OsStr::from_bytes(b"/nonexistent/\xff.ok");
+    assert_eq!(okkama().arg(raw).output().unwrap().status.code(), Some(2));
+    for command in [&[][..], &["run"], &["exec"], &["check"]] {
+        let output = okkama().args(command).arg(missing).output().unwrap();
+        assert_eq!(output.status.code(), Some(3), "{command:?}: {}", stderr(&output));
+        assert!(stderr(&output).contains('\u{fffd}'), "{command:?}: {}", stderr(&output));
+    }
+}
+
 /// A temporary file that is removed when dropped.
 struct TempFile(PathBuf);
 
@@ -3076,6 +3105,18 @@ fn http_clients_leave_nothing_to_the_root() {
     }
 }
 
+/// #1684: a connection's reader cancelled in the very turn its input ends: the end of the frames belongs to the reader
+/// and is not a failure of the program, whichever turn the cancellation takes.
+#[test]
+fn a_reader_cancelled_as_its_input_ends_leaves_no_failure() {
+    let program = TempFile::new("frames-end.ok", FRAMES_END.as_bytes());
+    let output = okkama().args(["run", program.path()]).output().unwrap();
+    assert!(output.status.success(), "{}{}", stdout(&output), stderr(&output));
+    let printed = stdout(&output);
+    // Early turns cancel the reading, late ones come after its end.
+    assert!(printed.starts_with("0: cancelled\n") && printed.ends_with("5: the end\nmain ends\n"), "{printed}");
+}
+
 /// #1309: a client's own clock and resolver (here with a destroy) are destroyed with the client's scope, closed or
 /// left: no connection's task keeps them to the end of the program.
 #[test]
@@ -3590,6 +3631,98 @@ async main() is int {
     Stdout().writeln("next: " + (await Asking(base: base).text("/next")));
     await serving.drain(limit: Duration(seconds: 2.rat()));
     Stdout().writeln("drained");
+    0;
+}
+"#;
+
+/// The program of `a_reader_cancelled_as_its_input_ends_leaves_no_failure` (#1684).
+const FRAMES_END: &str = r#"module app v1.0.0;
+
+import "http/internal/http2_reading" take Http2FrameReading, EndOfHttp2Frames;
+import "http/internal/http2_frame" take Http2Frame;
+import "io/stream" take AsyncReading;
+import "async/event" take Event;
+import "async/scope" take FutureGroup;
+import "io/stdout" take Stdout;
+
+// Ends when its gate opens.
+object Closing does AsyncReading {
+    has gate is Event;
+
+    Closing(:gate);
+
+    async bytes(limit is int) is @byte {
+        await gate.wait();
+        let empty is @byte = [];
+        empty;
+    }
+}
+
+// Cancels the readers some turns after the gate opens.
+object Closer {
+    has gate is Event;
+    has readers is FutureGroup<Http2Frame>;
+
+    Closer(:gate, :readers);
+
+    async run() is int {
+        await gate.wait();
+        readers.cancel();
+        0;
+    }
+}
+
+// Opens the next gate one turn after its own.
+object Relay {
+    has gate is Event;
+    has next_gate is Event;
+
+    Relay(:gate, :next_gate);
+
+    async run() is int {
+        await gate.wait();
+        next_gate.set();
+        0;
+    }
+}
+
+object Round {
+    has turns is int;
+
+    Round(turns is int) {
+        self.turns = turns;
+    }
+
+    async run() is string {
+        let gate = Event();
+        let readers is FutureGroup<Http2Frame> = FutureGroup();
+        let closers is FutureGroup<int> = FutureGroup();
+        let gates = [gate] + (0..turns).map() -> turn {
+            Event();
+        };
+        for (0..turns) -> turn {
+            closers.start(Relay(gate: gates[turn], next_gate: gates[turn + 1]).run());
+        }
+        closers.start(Closer(gate: gates[turns], readers: readers).run());
+        readers.start(Http2FrameReading(Closing(gate: gate)).frame());
+        gate.set();
+        await closers.wait();
+        try {
+            await readers.wait();
+            "cancelled";
+        }
+        catch failure is EndOfHttp2Frames {
+            "the end";
+        };
+    }
+}
+
+async main() is int {
+    for (0..6) -> turns {
+        let outcome = await Round(turns).run();
+        Stdout().writeln(turns.string() + ": " + outcome);
+    }
+    Stdout().writeln("main ends");
     0;
 }
 "#;

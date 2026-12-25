@@ -263,6 +263,14 @@ fn a_project_without_apps_builds_and_runs_as_before() {
     );
     assert_eq!(ok(project.blade(&["build"])), "built target/tool.spb\n");
     assert_eq!(ok(project.blade(&["run", "--", "more"])), "configured more\n");
+    #[cfg(unix)]
+    {
+        // The program gets the bytes, and it is the program that refuses to read them as text (#1692).
+        use std::os::unix::ffi::OsStrExt;
+        let raw = project.command(&["run", "--"]).arg(std::ffi::OsStr::from_bytes(b"\xff")).output().unwrap();
+        assert_eq!(raw.status.code(), Some(1), "{}", err(&raw));
+        assert!(err(&raw).contains("InvalidArgumentEncoding"), "{}", err(&raw));
+    }
     let named = project.blade(&["run", "cmd/web"]);
     assert_eq!(named.status.code(), Some(2));
     assert!(err(&named).contains("names no apps"), "{}", err(&named));
