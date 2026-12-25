@@ -5299,20 +5299,24 @@ right:)` отвечает на `unified()` или `unified(context)`, `contextua
 
 `cli` объявляет командную строку и читает её. `CliCommand(name:,
 summary:, options: [Option(name: "name", short: "n", value: "NAME", help:
-"…")], flags: [Flag(name: "help", short: "h")], operands: [Operand(name:
+"…")], flags: [Flag(name: "loud", short: "l")], operands: [Operand(name:
 "FILE", count: OperandCount.repeated)], commands: [ … ])` — это данные, без
-колбэков. `command.invocation(ProcessArguments().strings())` читает
-аргументы, а плохой аргумент бросает `CliFailure.detailed(index, token,
-message)`. `Invocation` отвечает по имени:
+колбэков. `command.invocation()` читает аргументы процесса,
+`command.invocation(arguments)` — данный список. Неверная командная строка
+бросает `CliFailure.mistake(report, index)` с отчётом, готовым к печати, а
+`--help`, на который отвечает каждая команда, — `CliFailure.help(usage)`.
+`Invocation` отвечает по имени опции или операнда:
 - `call.text("name") else "world"` (отсутствие — `Maybe.none`);
 - `call.int("count")`, `float` и `bool`, где кривое значение бросает
-  `CliFailure` с именем опции;
-- `call.texts("tag")`, `call.flag("help")` и `call.operands()`;
+  `CliFailure` с этим именем;
+- `call.texts("tag")`, `call.flag("loud")` и `call.operands()`;
+- `call.mistake("count", "expected a positive number")` — собственный отказ
+  программы в тех же словах;
 - `call.command()` — выбранная подкоманда, которую сравнивают как
   объявленный объект: `if call.command() == add`.
 
-`command.usage(program:)` и `command.completion(program:, shell:)` пишут
-справку и автодополнение для bash/zsh/fish. `call.settings()` кладёт
+`command.usage()` и `command.completion(shell)` пишут справку и
+автодополнение для bash/zsh/fish. `call.settings()` кладёт
 командную строку поверх конфигурации. `examples/cli/` показывает утилиту с
 подкомандами.
 

@@ -85,6 +85,22 @@
       }
     },
     {
+      "id": "STD.CLI",
+      "title": "std cli public contract (CliCommand, CliFailure, CompletionShell, Flag, Invocation, Operand, OperandCount, Option)",
+      "family": "Standard library: cli",
+      "spec_refs": [
+        "std/cli.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.COMPARE",
       "title": "std compare public contract (Comparing, Order)",
       "family": "Standard library: compare",
@@ -470,26 +486,10 @@
     },
     {
       "id": "STD.CLI.ARGUMENTS",
-      "title": "std cli/arguments public contract (ArgumentLimitExceeded, InvalidArgumentEncoding, ProcessArguments)",
+      "title": "std cli/arguments public contract (ArgumentFailure, ProcessArguments)",
       "family": "Standard library: cli",
       "spec_refs": [
         "std/cli/arguments.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CLI.COMMAND",
-      "title": "std cli/command public contract (CliCommand, CliFailure, CompletionShell, Flag, InvalidCommandSyntax, InvalidHelpWidth, Invocation, Operand, OperandCount, Option, UndeclaredCliName)",
-      "family": "Standard library: cli",
-      "spec_refs": [
-        "std/cli/command.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

@@ -5270,18 +5270,18 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
-      "cli/command"
+      "cli"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "cli/command:CliCommand.invocation",
-      "cli/command:CliCommand.new",
-      "cli/command:Flag.new",
-      "cli/command:Invocation.flag",
-      "cli/command:Invocation.int",
-      "cli/command:Invocation.operands",
-      "cli/command:Operand.new",
-      "cli/command:Option.new"
+      "cli:CliCommand.invocation",
+      "cli:CliCommand.new",
+      "cli:Flag.new",
+      "cli:Invocation.flag",
+      "cli:Invocation.int",
+      "cli:Invocation.operands",
+      "cli:Operand.new",
+      "cli:Option.new"
     ]
   },
   "dumper-shape": {
@@ -12480,14 +12480,14 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "cli/command"
+      "cli"
     ],
     "actions": [
-      "cli/command:Invocation.text",
-      "cli/command:Invocation.texts",
-      "cli/command:Invocation.float",
-      "cli/command:Invocation.bool",
-      "cli/command:Invocation.path"
+      "cli:Invocation.text",
+      "cli:Invocation.texts",
+      "cli:Invocation.float",
+      "cli:Invocation.bool",
+      "cli:Invocation.path"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -12497,11 +12497,11 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "cli/command"
+      "cli"
     ],
     "actions": [
-      "cli/command:CliCommand.usage",
-      "cli/command:CliCommand.completion"
+      "cli:CliCommand.usage",
+      "cli:CliCommand.completion"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

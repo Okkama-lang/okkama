@@ -41,13 +41,18 @@ test "a missing file is an error with status 1" {
 test "a bad argument is a usage error with status 2" {
     let outcome = Tool().outcome(["--top", "many"], Given(files: [:], typed: []));
     test.is(outcome.code(), 2);
-    test.is(outcome.err(), ["tally: many: --top: expected an integer", "Try 'tally --help'."]);
+    test.is(outcome.err(), ["tally: --top: expected an integer, not many", "Try 'tally --help'."]);
+}
+
+test "a negative count is refused in the same words" {
+    let outcome = Tool().outcome(["--top", "-1"], Given(files: [:], typed: []));
+    test.is(outcome.err(), ["tally: --top: expected 0 or more, not -1", "Try 'tally --help'."]);
 }
 
 test "a mistyped option is refused with the spelling it meant" {
     let outcome = Tool().outcome(["-top", "5"], Given(files: [:], typed: []));
     test.is(outcome.code(), 2);
-    test.is(outcome.err(), ["tally: -top: unknown short option; did you mean --top?", "Try 'tally --help'."]);
+    test.is(outcome.err(), ["tally: -top: unknown option; did you mean --top?", "Try 'tally --help'."]);
 }
 
 test "help goes to the standard output with status 0" {

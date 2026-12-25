@@ -5271,3 +5271,11 @@ are an error (#1638).
 
 An `@byte` of `okkama-runtime-core` may be `Repr::Bytes`, a `Vec<u8>`; the first thing that needs values unpacks it. Natives
 take bytes with `support::bytes` (a `Cow`) and give them back with `byte_array`, never as a `Vec<Value>`.
+
+## std `cli`: help and mistakes are failures of `invocation` (#1695, 2026-12-25)
+
+- `CliFailure.help(usage)` and `CliFailure.mistake(report, index)` carry finished text; the program prints it and chooses the
+  exit status. A `bool` for help can be forgotten, and then `drop --help` drops.
+- `--help` belongs to every command and cannot be declared; `-h` is help unless the command takes the letter.
+- The name of an option or an operand reads its value; a name nothing declares is `InvalidArgument`.
+- No limits on the process's own arguments: the system has already passed them.

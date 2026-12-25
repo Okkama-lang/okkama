@@ -57,7 +57,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `cbor` | 1 | 1449 | #1689 | done 2026-12-25 |
 | `cell` | 1 | 62 | #1690 | done 2026-12-25 |
 | `checksum` | 3 | 333 | #1691 | done 2026-12-25 |
-| `cli` | 2 | 2229 |  |  |
+| `cli` | 2 | 2229 | #1695 | done 2026-12-25 |
 | `collections` | 13 | 5032 |  |  |
 | `compare` | 1 | 34 |  |  |
 | `compression` | 8 | 2283 |  |  |

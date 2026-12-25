@@ -6,11 +6,8 @@ import "io/stdin" take Stdin, Utf8Input, EndOfInput;
 import "fs/path" take Path;
 import "fs/file" take File;
 import "fs/error" take FileError;
-import "cli/command" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
+import "cli" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
 import "compare" take Comparing, Order;
-
-// The tool's own refusal, beside the command line's CliFailure.
-enum TallyError is Error = (negative_top(value is int));
 
 // Where text comes from: the disk and the standard input in a real run,
 // prepared lines in a test.
@@ -107,10 +104,7 @@ object Tool {
             name: "tally",
             summary: "Count lines and words, and list the most frequent words",
             options: [Option(name: "top", short: "n", value: "N", help: "How many words to list (default 3)")],
-            flags: [
-                Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word"),
-                Flag(name: "help", short: "h", help: "Show this help"),
-            ],
+            flags: [Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word")],
             operands: [Operand(name: "FILE", count: OperandCount.repeated, help: "Files to read; none reads the input")],
         );
     }
@@ -118,24 +112,20 @@ object Tool {
     outcome(arguments is @string, sources is Sources) is Outcome {
         try {
             let call = command.invocation(arguments);
-            if call.flag("help") {
-                Outcome(out: command.usage(program: "tally").chomp().split("\n"));
-            } else {
-                let top = call.int("top") else 3;
-                confirm top >= 0 else throw TallyError.negative_top(top);
-                let files = call.operands();
-                let texts = if files.size() == 0 { [sources.input()]; } else { files.map() -> path { sources.file(path); }; };
-                let tally = texts.reduce(Tally(fold: call.flag("ignore-case"))) -> counts, text {
-                    text.reduce(counts) -> current, line { current.read(line); };
-                };
-                Outcome(out: [tally.summary()] + tally.top(top));
-            }
+            let top = call.int("top") else 3;
+            confirm top >= 0 else throw call.mistake("top", "expected 0 or more, not " + top.string());
+            let files = call.operands();
+            let texts = if files.size() == 0 { [sources.input()]; } else { files.map() -> path { sources.file(path); }; };
+            let tally = texts.reduce(Tally(fold: call.flag("ignore-case"))) -> counts, text {
+                text.reduce(counts) -> current, line { current.read(line); };
+            };
+            Outcome(out: [tally.summary()] + tally.top(top));
         }
-        catch CliFailure.detailed(_index, token, message) {
-            Outcome(err: ["tally: " + token + ": " + message, "Try 'tally --help'."], code: 2);
+        catch CliFailure.help(usage) {
+            Outcome(out: usage.chomp().split("\n"));
         }
-        catch e is TallyError {
-            Outcome(err: ["tally: " + e.text(), "Try 'tally --help'."], code: 2);
+        catch CliFailure.mistake(report, _) {
+            Outcome(err: report.chomp().split("\n"), code: 2);
         }
         catch e is FileError {
             Outcome(err: ["tally: " + e.text()], code: 1);

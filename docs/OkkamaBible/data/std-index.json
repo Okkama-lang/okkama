@@ -23,6 +23,10 @@
     "Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32."
    ],
    [
+    "cli",
+    "Command-line tools: a command is declared as data, reads the arguments and writes its own help."
+   ],
+   [
     "compare",
     "A three-way intrinsic ordering contract."
    ],
@@ -123,10 +127,6 @@
    [
     "cli/arguments",
     "The process's arguments, as bytes or text."
-   ],
-   [
-    "cli/command",
-    "Command lines: options, flags, operands and subcommands declared as data, read into an Invocation."
    ]
   ],
   "collections": [

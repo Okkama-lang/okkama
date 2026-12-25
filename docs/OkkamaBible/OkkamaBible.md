@@ -24385,7 +24385,7 @@ The usual way to read a command line is a loop over the arguments with a
 growing set of flags: a variable for each option, a branch for each
 spelling, a counter for operands, and a hand-written usage text that slowly
 drifts away from what the loop actually accepts. The standard library's
-`cli/command` module turns the command line into a declaration. A command is
+`cli` module turns the command line into a declaration. A command is
 an object that lists its options, flags, operands and subcommands; reading
 arguments is an action on that object; the usage text is another:
 
@@ -24394,10 +24394,7 @@ let command = CliCommand(
     name: "tally",
     summary: "Count lines and words, and list the most frequent words",
     options: [Option(name: "top", short: "n", value: "N", help: "How many words to list (default 3)")],
-    flags: [
-        Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word"),
-        Flag(name: "help", short: "h", help: "Show this help"),
-    ],
+    flags: [Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word")],
     operands: [Operand(name: "FILE", count: OperandCount.repeated, help: "Files to read; none reads the input")],
 );
 let call = command.invocation(arguments);
@@ -24407,30 +24404,31 @@ One declaration gives three things that the loop-and-flags style keeps in
 three places:
 
 - **Parsing.** `invocation(arguments)` reads an argument list into an
-  `Invocation`: the selected subcommand, the operands, and every value by
-  the name of its option. Reading is pure. It has no side effects, can be
+  `Invocation`: the selected subcommand and every value by the name of its
+  option or operand. Reading is pure. It has no side effects, can be
   repeated, and does not look at the process, so a test can call it with any
   list it likes.
-- **Help.** `usage(program:)` writes the usage text from the same
-  declaration, wrapped to a width. It cannot disagree with the parser.
-- **Completion.** `completion(program:, shell:)` writes a completion script
+- **Help.** Every command answers `--help` and `-h` with a usage text
+  written from the same declaration and wrapped to a width. It cannot
+  disagree with the parser.
+- **Completion.** `completion(shell)` writes a completion script
   for bash, zsh or fish, again from the same declaration.
 
 Values come out typed and with absence spelled out. `call.text("name")` is a
 `Maybe<string>`, so the default is written where the value is used,
 `call.int("top") else 3`, and a value that is present but malformed, such as
 `--top many`, is a `CliFailure` whose message names the option,
-`--top: expected an integer`. Flags are
+`--top: expected an integer, not many`. Flags are
 `bool`. Repeated options come back as an array. Asking for a name that no
-command declares, `call.flag("verbos")`, throws `UndeclaredCliName`: that is
+command declares, `call.flag("verbos")`, throws `InvalidArgument`: that is
 a mistake in the program, not in the user's arguments, and the module keeps
 the two kinds of error apart.
 
-The arguments themselves come from `cli/arguments`.
+`command.invocation()` without a list reads the arguments of the process. A
+program that takes them raw has `cli/arguments`:
 `ProcessArguments().strings()` is the process's argument list as text,
 without the program name, read as strict UTF-8. An argument that is not
-valid UTF-8 is refused with its index and byte offset rather than guessed
-at. Arguments are what the operating system passed, never shell text, so
+valid UTF-8 is refused with its index rather than guessed at. Arguments are what the operating system passed, never shell text, so
 there is no quoting to undo and no word splitting to worry about.
 
 ## 23.3 The tool
@@ -24447,11 +24445,8 @@ import "io/stdin" take Stdin, Utf8Input, EndOfInput;
 import "fs/path" take Path;
 import "fs/file" take File;
 import "fs/error" take FileError;
-import "cli/command" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
+import "cli" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
 import "compare" take Comparing, Order;
-
-// The tool's own refusal, beside the command line's CliFailure.
-enum TallyError is Error = (negative_top(value is int));
 
 // Where text comes from: the disk and the standard input in a real run,
 // prepared lines in a test.
@@ -24548,10 +24543,7 @@ object Tool {
             name: "tally",
             summary: "Count lines and words, and list the most frequent words",
             options: [Option(name: "top", short: "n", value: "N", help: "How many words to list (default 3)")],
-            flags: [
-                Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word"),
-                Flag(name: "help", short: "h", help: "Show this help"),
-            ],
+            flags: [Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word")],
             operands: [Operand(name: "FILE", count: OperandCount.repeated, help: "Files to read; none reads the input")],
         );
     }
@@ -24559,24 +24551,20 @@ object Tool {
     outcome(arguments is @string, sources is Sources) is Outcome {
         try {
             let call = command.invocation(arguments);
-            if call.flag("help") {
-                Outcome(out: command.usage(program: "tally").chomp().split("\n"));
-            } else {
-                let top = call.int("top") else 3;
-                confirm top >= 0 else throw TallyError.negative_top(top);
-                let files = call.operands();
-                let texts = if files.size() == 0 { [sources.input()]; } else { files.map() -> path { sources.file(path); }; };
-                let tally = texts.reduce(Tally(fold: call.flag("ignore-case"))) -> counts, text {
-                    text.reduce(counts) -> current, line { current.read(line); };
-                };
-                Outcome(out: [tally.summary()] + tally.top(top));
-            }
+            let top = call.int("top") else 3;
+            confirm top >= 0 else throw call.mistake("top", "expected 0 or more, not " + top.string());
+            let files = call.operands();
+            let texts = if files.size() == 0 { [sources.input()]; } else { files.map() -> path { sources.file(path); }; };
+            let tally = texts.reduce(Tally(fold: call.flag("ignore-case"))) -> counts, text {
+                text.reduce(counts) -> current, line { current.read(line); };
+            };
+            Outcome(out: [tally.summary()] + tally.top(top));
         }
-        catch CliFailure.detailed(_index, token, message) {
-            Outcome(err: ["tally: " + token + ": " + message, "Try 'tally --help'."], code: 2);
+        catch CliFailure.help(usage) {
+            Outcome(out: usage.chomp().split("\n"));
         }
-        catch e is TallyError {
-            Outcome(err: ["tally: " + e.text(), "Try 'tally --help'."], code: 2);
+        catch CliFailure.mistake(report, _) {
+            Outcome(err: report.chomp().split("\n"), code: 2);
         }
         catch e is FileError {
             Outcome(err: ["tally: " + e.text()], code: 1);
@@ -24696,18 +24684,22 @@ A tool meets three kinds of failure, and they deserve three different
 answers.
 
 **A wrong command line** is the user's mistake, made a moment ago and easy to
-fix. `cli/command` reports it as `CliFailure.detailed(index, token, message)`.
-`tally` adds one refusal of its own for a negative `--top`, as a case of its
-own `TallyError` enum (Chapter 10). Both are answered on the standard error
-with the reason and a hint, `Try 'tally --help'.`, and exit status 2. No
-trace is shown: the user needs to know what to type, not where the
-program was.
+fix. `cli` reports it as `CliFailure.mistake(report, index)`: the report is
+ready to print, the reason on one line and a hint, `Try 'tally --help'.`, on
+the next. `tally` adds one refusal of its own for a negative `--top`, and
+`call.mistake("top", "expected 0 or more, not -1")` puts it in the same
+words. Both are answered on the standard error with exit status 2. No trace
+is shown: the user needs to know what to type, not where the program was.
 
-The reason for a `CliFailure` is its token and its message, which is why
-`tally` takes the case apart instead of printing the error whole. When one
-declared name is clearly what the user meant, the message already ends with
+**A request for help** is not a mistake, but it too means that there is no
+work to do. `invocation` throws `CliFailure.help(usage)` with the usage text
+of the command that was asked, and `tally` prints it on the standard output
+with status 0. Because help arrives as a failure, a tool that forgets about
+it stops; it does not go on and do the work.
+
+When one declared name is clearly what the user meant, the report ends with
 it: `tally -top 5` is refused as
-`tally: -top: unknown short option; did you mean --top?`. Leading dashes do not
+`tally: -top: unknown option; did you mean --top?`. Leading dashes do not
 count, and otherwise a name a letter or two away is offered only when no other
 name is as close, so `--colour` is just an `unknown option`. The suggestion
 never changes what is accepted: `-top` is still refused.
@@ -24720,14 +24712,14 @@ read, is answered with the `FileError` case, which names the path
 the same on every platform.
 
 **A bug in the program** is not caught at all. An index out of range, a
-broken invariant or an `UndeclaredCliName` ends the run with the language's
+broken invariant or a name nothing declares ends the run with the language's
 failure report, and the exit status says the run failed. This is the
 argument of Section 10.4 applied to a tool. A `catch` broad enough to turn
 bugs into a friendly "something went wrong" would hide the one report that
 lets someone fix the program.
 
 The `try` in `Tool.outcome` therefore names exactly the failures the tool
-can answer, `CliFailure`, `TallyError` and `FileError`, and nothing else.
+can answer, `CliFailure` and `FileError`, and nothing else.
 Each `catch` produces an `Outcome`, so the error paths are values too and are
 tested the same way as the happy path.
 
@@ -24782,13 +24774,18 @@ test "a missing file is an error with status 1" {
 test "a bad argument is a usage error with status 2" {
     let outcome = Tool().outcome(["--top", "many"], Given(files: [:], typed: []));
     test.is(outcome.code(), 2);
-    test.is(outcome.err(), ["tally: many: --top: expected an integer", "Try 'tally --help'."]);
+    test.is(outcome.err(), ["tally: --top: expected an integer, not many", "Try 'tally --help'."]);
+}
+
+test "a negative count is refused in the same words" {
+    let outcome = Tool().outcome(["--top", "-1"], Given(files: [:], typed: []));
+    test.is(outcome.err(), ["tally: --top: expected 0 or more, not -1", "Try 'tally --help'."]);
 }
 
 test "a mistyped option is refused with the spelling it meant" {
     let outcome = Tool().outcome(["-top", "5"], Given(files: [:], typed: []));
     test.is(outcome.code(), 2);
-    test.is(outcome.err(), ["tally: -top: unknown short option; did you mean --top?", "Try 'tally --help'."]);
+    test.is(outcome.err(), ["tally: -top: unknown option; did you mean --top?", "Try 'tally --help'."]);
 }
 
 test "help goes to the standard output with status 0" {
@@ -24809,6 +24806,8 @@ Output:
 --- PASS: a missing file is an error with status 1
 === RUN   a bad argument is a usage error with status 2
 --- PASS: a bad argument is a usage error with status 2
+=== RUN   a negative count is refused in the same words
+--- PASS: a negative count is refused in the same words
 === RUN   a mistyped option is refused with the spelling it meant
 --- PASS: a mistyped option is refused with the spelling it meant
 === RUN   help goes to the standard output with status 0
@@ -24945,11 +24944,10 @@ status 1
   test it (`if tally-filter error log; then …`), so the convention is chosen
   once and documented in the help.
 
-`cli/arguments` sets its own limits. By default it reads at most 4,096
-arguments and 1 MiB of them, and refuses more with `ArgumentLimitExceeded`
-instead of growing without bound. A tool that is meant to take huge argument
-lists, for example from `xargs`, can set other limits through the
-constructor that takes them.
+The number of arguments has no limit of its own: a list as long as the system
+passes, for example from `xargs`, is read in one pass. A tool that wants a
+limit gives it to `ProcessArguments`, which refuses more with
+`ArgumentFailure.limit`.
 
 ## 23.8 Output for people and for programs
 
@@ -25201,7 +25199,7 @@ module bible/tally_settings v1.0.0;
 
 import "io/stdout" take Stdout;
 import "os/environment" take Environment;
-import "cli/command" take CliCommand, Option;
+import "cli" take CliCommand, Option;
 
 // The order of precedence: a flag, then the environment, then the default.
 // The environment is a value given to the object, never read behind its back.
@@ -25261,7 +25259,7 @@ option declared with an explicit `key` is stored under that key, which lets
 
 Tools grow by verbs. `git` has `commit` and `log`, `cargo` has `build` and
 `test`, and a tool that started with one job often gains a second. In
-`cli/command` a subcommand is a `CliCommand` listed in its parent's
+`cli` a subcommand is a `CliCommand` listed in its parent's
 `commands`. Each declares only the options it takes, and the root can
 declare options shared by all of them. Reading the arguments selects one
 command, and `call.command()` returns the declared object, so the program
@@ -25271,7 +25269,7 @@ compares objects rather than strings:
 module bible/tally_commands v1.0.0;
 
 import "io/stdout" take Stdout;
-import "cli/command" take CliCommand, Option, Flag, CliFailure;
+import "cli" take CliCommand, Option, CliFailure;
 
 // Two subcommands under one root. Each declares only what it takes.
 object Commands {
@@ -25290,7 +25288,6 @@ object Commands {
         top = ranking;
         root = CliCommand(
             name: "tally",
-            flags: [Flag(name: "help", short: "h", help: "Show this help")],
             commands: [counting, ranking],
         );
     }
@@ -25301,14 +25298,15 @@ object Commands {
             let call = root.invocation(arguments);
             if call.command() == top {
                 "top, n = " + (call.int("n") else 3).string();
-            } else if call.command() == count {
-                "count";
             } else {
-                "root only, path " + call.path().join(" ");
+                call.path().join(" ");
             }
         }
-        catch e is CliFailure {
-            "refused: " + e.text();
+        catch CliFailure.help(usage) {
+            usage.chomp();
+        }
+        catch CliFailure.mistake(report, _) {
+            report.chomp();
         };
     }
 }
@@ -25321,6 +25319,7 @@ main() is int {
     out.writeln(commands.selected(["top"]));
     out.writeln(commands.selected([]));
     out.writeln(commands.selected(["sort"]));
+    out.writeln(commands.selected(["top", "--help"]));
     0;
 }
 ```
@@ -25328,21 +25327,31 @@ main() is int {
 Output:
 
 ```text
-count
+tally count
 top, n = 5
 top, n = 3
-refused: CliFailure.detailed(0, "", "child command required")
-refused: CliFailure.detailed(0, "sort", "unknown child command")
+tally: a command is missing
+Try 'tally --help'.
+tally: sort: unknown command
+Try 'tally --help'.
+Usage: tally top [OPTIONS]
+
+List the most frequent words
+
+Options:
+      --n <N>  How many words
+  -h, --help   Show this help
 ```
 
 - `top --n 5` selects `top` and reads its own option. `top` alone takes
   the default with `else`.
 - A root with subcommands is a branch. It expects one of its children, so an
-  empty command line and an unknown verb are both a `CliFailure` naming the
-  argument, which the tool answers with status 2 as in Section 23.5.
-- `call.path()` gives the names from the root to the selected command, for
-  messages such as `tally top: …`. The usage text of a subcommand comes from
-  its own declaration, so `tally top --help` can show only what `top` takes.
+  empty command line and an unknown verb are both a `CliFailure.mistake`,
+  which the tool answers with status 2 as in Section 23.5.
+- `call.path()` gives the names from the root to the selected command, and
+  reports and usage texts begin with them. The usage text of a subcommand
+  comes from its own declaration, so `tally top --help` shows what `top`
+  takes.
 
 The objects in `Commands` are the same values the program later compares
 against. A subcommand is renamed in one place, and a typo in a comparison is
@@ -25351,11 +25360,11 @@ a compile error, not a branch that is never taken.
 ## 23.12 Shipping it
 
 A tool is used through its help text more than through its documentation.
-`tally --help` prints `command.usage(program: "tally")`: the summary, the
-usage line, and the options, flags and operands with their help, wrapped to
-80 columns or to the width given. Because it is generated from the
+`tally --help` prints the usage line, the summary, and the operands, options
+and flags with their help, wrapped to 80 columns. `command.usage(width)` is
+the same text for any width. Because it is generated from the
 declaration, adding an option to `CliCommand` adds it to the help.
-`command.completion(program: "tally", shell: CompletionShell.zsh)` gives a
+`command.completion(CompletionShell.zsh)` gives a
 completion script for the shell, and a tool often offers it as a hidden
 subcommand that users run once and save.
 
@@ -25426,7 +25435,7 @@ responses that keeps some state between them. The standard library's
 value:
 
 - **A route table** (`web/routing`) says which method and path reach which
-  endpoint. It is declared, like `cli/command`'s commands in Chapter 23, and
+  endpoint. It is declared, like `cli`'s commands in Chapter 23, and
   it is checked when it is built: two routes for the same method with the same shape are refused,
   a known path with the wrong method answers 405 with `Allow`, and `HEAD`
   falls back to `GET` when no `HEAD` route applies.
@@ -29686,7 +29695,6 @@ documented.
 | Module | What it is for |
 |---|---|
 | `cli/arguments` | The process's arguments, as bytes or text. |
-| `cli/command` | Command lines: options, flags, operands and subcommands declared as data, read into an Invocation. |
 
 ### `collections`
 
@@ -30332,6 +30340,7 @@ documented.
 | `cbor` | CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call. |
 | `cell` | A mutable value for synchronous code. |
 | `checksum` | Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32. |
+| `cli` | Command-line tools: a command is declared as data, reads the arguments and writes its own help. |
 | `compare` | A three-way intrinsic ordering contract. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |

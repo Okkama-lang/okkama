@@ -23,6 +23,8 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
   `jit.rs` and `interp.rs` `element`. Tests: `bytes_1690_tests.rs`, `t/lang/byte_chains.ok`. Benchmark `bytes-append`.
 - `checksum` (#1691): `std/checksum.ok`; `okkama-runtime-core/src/checksum.rs` (gzip uses it too); called in
   `sparrow-core/src/natives.rs` on the bytes where they are.
+- `cli` (#1695): `std/cli.ok`: `CliReader` is a fold over the arguments, `CliPath` writes every report, `CliUsage` the
+  text. `std/cli/arguments.ok` for raw arguments. Benchmarks `cli-*`, `bench/startup/cli.ok`.
 - #1686: `lowering/body/calls.rs` `whole_division`; `int.div` (opcode 166, SPB 22), beside `int.mod` in the interpreter
   and the JIT. Tests: `t/lang/whole_division.ok`, `whole_division_truncates_toward_zero_for_every_size`.
 - #1674: `okkama-runtime-core/src/heap.rs` `Repr::Bytes`, `Array::packed`, `ArrayHeap::bytes`; `native/support.rs` `bytes`,

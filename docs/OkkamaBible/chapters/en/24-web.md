@@ -29,7 +29,7 @@ responses that keeps some state between them. The standard library's
 value:
 
 - **A route table** (`web/routing`) says which method and path reach which
-  endpoint. It is declared, like `cli/command`'s commands in Chapter 23, and
+  endpoint. It is declared, like `cli`'s commands in Chapter 23, and
   it is checked when it is built: two routes for the same method with the same shape are refused,
   a known path with the wrong method answers 405 with `Allow`, and `HEAD`
   falls back to `GET` when no `HEAD` route applies.

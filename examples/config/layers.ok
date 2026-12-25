@@ -5,14 +5,14 @@ import "config/source" take Settings, SettingEntry, SettingSource, SettingSource
 import "config/document" take IniSettings;
 import "config/ini" take ParsedIni, InvalidIni;
 import "config/environment" take EnvironmentSettings, EnvironmentBinding;
-import "cli/command" take CliCommand, Option;
+import "cli" take CliCommand, Option;
 import "os/environment" take Environment;
 import "io/stdout" take Stdout;
 
 // Settings come in layers: built-in defaults, then a file, then environment
 // variables, then the command line. A later layer wins key by key, and every
 // value remembers where it came from. A real program reads Environment() and
-// ProcessArguments().strings(); this one fixes both.
+// command.invocation(); this one fixes both.
 
 main() is int {
     let out = Stdout();

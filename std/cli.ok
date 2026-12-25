@@ -1,0 +1,2012 @@
+module cli v1.0.0;
+
+// Command-line tools: a command is declared as data, reads the arguments and writes its own help.
+//
+//     let add = CliCommand(name: "add", summary: "Add an item",
+//         options: [Option(name: "priority", short: "p", value: "N", help: "1 is urgent")],
+//         operands: [Operand(name: "TEXT", count: OperandCount.repeated)]);
+//     let todo = CliCommand(name: "todo", summary: "A to-do list", commands: [add]);
+//
+//     main() is int {
+//         try {
+//             let call = todo.invocation();
+//             if call.command() == add {
+//                 let priority = call.int("priority") else 3;
+//                 let text = call.texts("TEXT").join(" ");
+//             }
+//             0;
+//         }
+//         catch CliFailure.help(usage) { Stdout().write(usage); 0; }
+//         catch CliFailure.mistake(report, _) { Stderr().write(report); 2; }
+//     }
+//
+// Every command answers --help and -h. Asked for help, invocation() throws CliFailure.help with the usage text of the
+// command it was asked of, so a program that has not thought of help never does the work instead. A wrong command line
+// is CliFailure.mistake with a report ready to print:
+//
+//     todo add: --prority: unknown option; did you mean --priority?
+//     Try 'todo add --help'.
+//
+// Reading changes nothing and may be repeated; a test gives invocation(arguments) its own list. A mistake in the
+// program, such as two options of one name or reading a name nothing declares, is InvalidArgument.
+
+import "cli/arguments" take ProcessArguments, ArgumentFailure;
+import "config/key" take SettingKey;
+import "config/source" take Settings, SettingEntry, SettingOverlay, SettingSource,
+    SettingSourceKind, SettingKeyIndex;
+import "error" take InvalidArgument;
+import "runtime/utf" take utf8_encode;
+import "strings/parse" take Number, Truth;
+import "terminal/width" take DisplayWidth;
+
+// Why there is no invocation.
+enum CliFailure is Error = (
+    // Help was asked for: the usage text of the command it was asked of.
+    help(usage is string),
+    // The command line is wrong: the report to print, two whole lines, and the index of the argument to blame. A
+    // missing argument has the index after the last one.
+    mistake(report is string, index is int)
+);
+
+// How many values an operand takes.
+enum OperandCount = (
+    // One, always.
+    required,
+    // One or none.
+    optional,
+    // All that are left, none included.
+    repeated
+);
+
+// An option that takes a value: `--name VALUE`, `--name=VALUE` or `-n VALUE`. Its name reads the value back from an
+// Invocation.
+object Option {
+    has long, letter, placeholder, text is string;
+    has many is bool;
+    has setting is Maybe<SettingKey>;
+
+    // An option named name, in small letters, digits and dashes; short is one more letter for it, value stands for the
+    // value in the usage text. A repeated option may be given many times.
+    Option(
+        name is string,
+        short is string = "",
+        value is string = "VALUE",
+        repeated is bool = false,
+        help is string = "",
+    ) {
+        confirm value != ""
+            else throw InvalidArgument.because("an option needs a word for its value");
+        long = CliName(name: name, short: short).checked();
+        letter = short;
+        placeholder = value;
+        many = repeated;
+        text = help;
+        setting = Maybe<SettingKey>.none;
+    }
+
+    // The same, kept under key in settings().
+    Option(
+        name is string,
+        key is SettingKey,
+        short is string = "",
+        value is string = "VALUE",
+        repeated is bool = false,
+        help is string = "",
+    ) {
+        confirm value != ""
+            else throw InvalidArgument.because("an option needs a word for its value");
+        long = CliName(name: name, short: short).checked();
+        letter = short;
+        placeholder = value;
+        many = repeated;
+        text = help;
+        setting = Maybe.some(key);
+    }
+
+    // The option as declared.
+    cap Spec {
+        // Its long name, without dashes.
+        name is string {
+            long;
+        }
+
+        // Its letter, "" when there is none.
+        short is string {
+            letter;
+        }
+
+        // The word for the value in the usage text.
+        value is string {
+            placeholder;
+        }
+
+        // Whether it may be given many times.
+        repeated is bool {
+            many;
+        }
+
+        // What the usage text says of it.
+        help is string {
+            text;
+        }
+    }
+
+    // Its key in settings(): the name unless another was given.
+    key() is SettingKey {
+        setting else SettingKey(long);
+    }
+
+    // Its spellings on the command line: "--name" and, if there is one, "-n".
+    names() is @string {
+        if letter == "" {
+            ["--" + long];
+        }
+        else {
+            ["--" + long, "-" + letter];
+        }
+    }
+}
+
+// An option without a value: `--name` or `-n`.
+object Flag {
+    has long, letter, text is string;
+    has setting is Maybe<SettingKey>;
+
+    // A flag named name, in small letters, digits and dashes; short is one more letter for it.
+    Flag(name is string, short is string = "", help is string = "") {
+        long = CliName(name: name, short: short).checked();
+        letter = short;
+        text = help;
+        setting = Maybe<SettingKey>.none;
+    }
+
+    // The same, kept under key in settings().
+    Flag(name is string, key is SettingKey, short is string = "", help is string = "") {
+        long = CliName(name: name, short: short).checked();
+        letter = short;
+        text = help;
+        setting = Maybe.some(key);
+    }
+
+    // The flag as declared.
+    cap Spec {
+        // Its long name, without dashes.
+        name is string {
+            long;
+        }
+
+        // Its letter, "" when there is none.
+        short is string {
+            letter;
+        }
+
+        // What the usage text says of it.
+        help is string {
+            text;
+        }
+    }
+
+    // Its key in settings(): the name unless another was given.
+    key() is SettingKey {
+        setting else SettingKey(long);
+    }
+
+    // Its spellings on the command line: "--name" and, if there is one, "-n".
+    names() is @string {
+        if letter == "" {
+            ["--" + long];
+        }
+        else {
+            ["--" + long, "-" + letter];
+        }
+    }
+}
+
+// An argument known by its place. Its name stands for it in the usage text and reads it back from an Invocation.
+object Operand {
+    has label, text is string;
+    has amount is OperandCount;
+    has setting is Maybe<SettingKey>;
+
+    // An operand named name that is required, optional or repeated: any number of them, none included.
+    Operand(name is string, count is OperandCount = OperandCount.required, help is string = "") {
+        confirm name != "" else throw InvalidArgument.because("an operand needs a name");
+        label = name;
+        amount = count;
+        text = help;
+        setting = Maybe<SettingKey>.none;
+    }
+
+    // The same, kept under key in settings().
+    Operand(
+        name is string,
+        key is SettingKey,
+        count is OperandCount = OperandCount.required,
+        help is string = "",
+    ) {
+        confirm name != "" else throw InvalidArgument.because("an operand needs a name");
+        label = name;
+        amount = count;
+        text = help;
+        setting = Maybe.some(key);
+    }
+
+    // The operand as declared.
+    cap Spec {
+        // Its name in the usage text.
+        name is string {
+            label;
+        }
+
+        // How many values it takes.
+        count is OperandCount {
+            amount;
+        }
+
+        // What the usage text says of it.
+        help is string {
+            text;
+        }
+    }
+
+    // Its key in settings(): the name unless another was given.
+    key() is SettingKey {
+        setting else SettingKey(label);
+    }
+}
+
+// A command: its options, flags and operands, or the subcommands it branches into.
+//
+//     let greet = CliCommand(
+//         name: "greet",
+//         summary: "Greet one person",
+//         options: [Option(name: "greeting", short: "g", value: "WORD", help: "Instead of hello")],
+//         operands: [Operand(name: "NAME")],
+//     );
+//     let call = greet.invocation(["-g", "hi", "Ada"]);
+//     (call.text("greeting") else "hello") + ", " + (call.text("NAME") else "");   // "hi, Ada"
+object CliCommand {
+    has label, text is string;
+    has declared_options is @Option;
+    has declared_flags is @Flag;
+    has declared_operands is @Operand;
+    has declared_commands is @CliCommand;
+
+    // A command as it is typed, with what it takes. A command with subcommands takes no operands of its own.
+    // Declarations that clash are InvalidArgument.
+    CliCommand(
+        name is string,
+        summary is string = "",
+        options is @Option = [],
+        flags is @Flag = [],
+        operands is @Operand = [],
+        commands is @CliCommand = [],
+    ) {
+        confirm name != ""
+            && !name.starts_with("-")
+            && utf8_encode(name).all() -> code {
+                code.int() > 32 && code.int() != 127;
+            }
+            else throw InvalidArgument.because("a command name is a word without a dash in front");
+        confirm commands.size() == 0 || operands.size() == 0
+            else throw InvalidArgument.because("a command with subcommands takes no operands");
+        CliSyntax(options: options, flags: flags);
+        if operands.size() > 0 {
+            CliOperands(operands: operands, options: options);
+        }
+        let nothing is %string:bool = [:];
+        commands.reduce(nothing) -> known, command {
+            let child = command::Spec::name;
+            confirm !known.has(child)
+                else throw InvalidArgument.because("two subcommands are named " + child);
+            known + [child: true];
+        };
+        label = name;
+        text = summary;
+        declared_options = options;
+        declared_flags = flags;
+        declared_operands = operands;
+        declared_commands = commands;
+    }
+
+    // The command as declared.
+    cap Spec {
+        // The word it is called by.
+        name is string {
+            label;
+        }
+
+        // What the usage text says of it.
+        summary is string {
+            text;
+        }
+    }
+
+    // Its options.
+    options() is @Option {
+        declared_options;
+    }
+
+    // Its flags, --help not among them.
+    flags() is @Flag {
+        declared_flags;
+    }
+
+    // Its operands.
+    operands() is @Operand {
+        declared_operands;
+    }
+
+    // Its subcommands.
+    commands() is @CliCommand {
+        declared_commands;
+    }
+
+    // What the arguments of this process ask for.
+    invocation() is Invocation {
+        let arguments = try {
+            ProcessArguments().strings();
+        }
+        catch ArgumentFailure.encoding(index, _) {
+            throw CliPath([self]).mistake(
+                "argument " + (index + 1).string() + " is not UTF-8 text",
+                index
+            );
+        };
+        self.invocation(arguments);
+    }
+
+    // What arguments ask for: the subcommand and the values by name. Options and operands may be mixed, and after `--`
+    // everything is an operand. A command with subcommands needs one of them, unless one of its own flags was given
+    // (`tool --version`): then the command itself is selected.
+    invocation(arguments is @string) is Invocation {
+        Invocation(command: self, arguments: arguments);
+    }
+
+    // The usage text, at most width columns wide unless a single word is wider.
+    usage(width is int = 80) is string {
+        CliUsage(command: self, program: label, width: width).string();
+    }
+
+    // The script that completes this command, its options and its subcommands in shell.
+    completion(shell is CompletionShell) is string {
+        ShellCompletion(command: self, shell: shell).string();
+    }
+}
+
+// The arguments as read: the selected command and every value by the name of its option, flag or operand.
+//
+//     let call = command.invocation();
+//     let person = call.text("name") else "world";     // Maybe: none when it was not given
+//     let count = call.int("count") else 1;            // a malformed number is CliFailure.mistake
+//     let tags = call.texts("tag");                    // every value of a repeated option
+//     if call.flag("verbose") { … }
+//     let files = call.operands();
+//     if call.command() == add { … }                   // the declared object
+//
+// Names are those of the selected command and of the commands above it. Reading a name none of them declares is
+// InvalidArgument: a mistake in the program, not in the arguments.
+object Invocation {
+    has selected is CliPath;
+    has readings is @CliReading;
+    has count is int;
+
+    // What arguments ask of command: command.invocation(arguments).
+    Invocation(command is CliCommand, arguments is @string) {
+        let read = (0..arguments.size()).reduce(CliReader(command)) -> reader, index {
+            reader.read(arguments[index], index);
+        };
+        selected = read.selected(arguments.size());
+        readings = read.readings();
+        count = arguments.size();
+    }
+
+    // The command the arguments selected: the root or a subcommand.
+    command() is CliCommand {
+        selected.command();
+    }
+
+    // The names of the commands from the root to the selected one.
+    path() is @string {
+        selected.names();
+    }
+
+    // The usage text of the selected command, under its whole path.
+    usage(width is int = 80) is string {
+        selected.usage(width);
+    }
+
+    // The value of an option or an operand, the last one if there are several.
+    text(name is string) is Maybe<string> {
+        match self.reading(name) {
+            case Maybe.some(reading) {
+                Maybe.some(reading.text());
+            }
+            else {
+                Maybe<string>.none;
+            }
+        }
+    }
+
+    // Every value of an option or an operand, in order.
+    texts(name is string) is @string {
+        let kind = self.kind(name);
+        readings.filter() -> reading {
+            reading.of(kind, name);
+        }.map() -> reading {
+            reading.text();
+        };
+    }
+
+    // The value as int; CliFailure.mistake when it is not one.
+    int(name is string) is Maybe<int> {
+        match self.reading(name) {
+            case Maybe.some(reading) {
+                Maybe.some(
+                    try {
+                        Number(reading.text()).int();
+                    }
+                    catch failure is Error {
+                        throw self.refusal(reading, "an integer");
+                    }
+                );
+            }
+            else {
+                Maybe<int>.none;
+            }
+        }
+    }
+
+    // The value as float; CliFailure.mistake when it is not one.
+    float(name is string) is Maybe<float> {
+        match self.reading(name) {
+            case Maybe.some(reading) {
+                Maybe.some(
+                    try {
+                        Number(reading.text()).float();
+                    }
+                    catch failure is Error {
+                        throw self.refusal(reading, "a number");
+                    }
+                );
+            }
+            else {
+                Maybe<float>.none;
+            }
+        }
+    }
+
+    // The value `true` or `false`; CliFailure.mistake when it is neither.
+    bool(name is string) is Maybe<bool> {
+        match self.reading(name) {
+            case Maybe.some(reading) {
+                Maybe.some(
+                    try {
+                        Truth(reading.text()).bool();
+                    }
+                    catch failure is Error {
+                        throw self.refusal(reading, "true or false");
+                    }
+                );
+            }
+            else {
+                Maybe<bool>.none;
+            }
+        }
+    }
+
+    // Whether a flag was given.
+    flag(name is string) is bool {
+        confirm selected.declares(CliKind.flag, name)
+            else throw InvalidArgument.because("the command line declares no flag " + name);
+        readings.any() -> reading {
+            reading.of(CliKind.flag, name);
+        };
+    }
+
+    // The program's own refusal of a value, reported like the others: name is an option, a flag or an operand.
+    //
+    //     confirm count > 0 else throw call.mistake("count", "expected a positive number");
+    mistake(name is string, message is string) is CliFailure {
+        let kind = if selected.declares(CliKind.flag, name) {
+            CliKind.flag;
+        }
+        else {
+            self.kind(name);
+        };
+        let given = readings.filter() -> reading {
+            reading.of(kind, name);
+        };
+        let reading = if given.size() > 0 {
+            given.last();
+        }
+        else {
+            CliReading(kind: kind, name: name, text: "", index: count);
+        };
+        selected.mistake(reading.label() + ": " + message, reading.index());
+    }
+
+    // The operands, all of them in order.
+    operands() is @string {
+        readings.filter() -> reading {
+            reading.operand();
+        }.map() -> reading {
+            reading.text();
+        };
+    }
+
+    // Everything that was given, to layer over configuration: a value under the key of its declaration, `true` for a
+    // flag. Two declarations of one command with the same key are DuplicateSetting.
+    settings() is Settings {
+        Settings(CliSettings(commands: selected.commands(), readings: readings).entries());
+    }
+
+    hidden reading(name is string) is Maybe<CliReading> {
+        let kind = self.kind(name);
+        let found = readings.filter() -> reading {
+            reading.of(kind, name);
+        };
+        if found.size() == 0 {
+            Maybe<CliReading>.none;
+        }
+        else {
+            Maybe.some(found.last());
+        }
+    }
+
+    hidden kind(name is string) is CliKind {
+        if selected.declares(CliKind.option, name) {
+            CliKind.option;
+        }
+        else {
+            confirm selected.declares(CliKind.operand, name)
+                else throw InvalidArgument.because(
+                    "the command line declares no option or operand " + name
+                );
+            CliKind.operand;
+        }
+    }
+
+    hidden refusal(reading is CliReading, expected is string) is CliFailure {
+        selected.mistake(
+            reading.label() + ": expected " + expected + ", not " + reading.text(),
+            reading.index()
+        );
+    }
+}
+
+hidden enum CliKind = (option, flag, operand);
+
+// One value of the command line: what it belongs to and where it stands.
+hidden object CliReading {
+    has kind is CliKind;
+    has name, text is string;
+    has index is int;
+
+    CliReading(kind is CliKind, name is string, text is string, index is int) {
+        self.kind = kind;
+        self.name = name;
+        self.text = text;
+        self.index = index;
+    }
+
+    of(kind is CliKind, name is string) is bool {
+        self.kind == kind && self.name == name;
+    }
+
+    operand() is bool {
+        kind == CliKind.operand;
+    }
+
+    label() is string {
+        if kind == CliKind.operand {
+            name;
+        }
+        else {
+            "--" + name;
+        }
+    }
+
+    text() is string {
+        text;
+    }
+
+    index() is int {
+        index;
+    }
+}
+
+// The commands from the root to the selected one.
+hidden object CliPath {
+    has origin is @CliCommand;
+
+    CliPath(origin is @CliCommand) {
+        self.origin = origin;
+    }
+
+    command() is CliCommand {
+        origin.last();
+    }
+
+    commands() is @CliCommand {
+        origin;
+    }
+
+    names() is @string {
+        origin.map() -> command {
+            command::Spec::name;
+        };
+    }
+
+    declares(kind is CliKind, name is string) is bool {
+        origin.any() -> command {
+            if kind == CliKind.option {
+                command.options().any() -> option {
+                    option::Spec::name == name;
+                };
+            }
+            else if kind == CliKind.flag {
+                command.flags().any() -> flag {
+                    flag::Spec::name == name;
+                };
+            }
+            else {
+                command.operands().any() -> operand {
+                    operand::Spec::name == name;
+                };
+            }
+        };
+    }
+
+    usage(width is int) is string {
+        CliUsage(command: origin.last(), program: self.names().join(" "), width: width).string();
+    }
+
+    mistake(message is string, index is int) is CliFailure {
+        let program = self.names().join(" ");
+        CliFailure.mistake(
+            program + ": " + message + "\nTry '" + program + " --help'.\n",
+            index
+        );
+    }
+}
+
+// The state of reading after some of the arguments. Each spelling has an action of its own: a run compiles only the
+// ones its arguments use (#1404).
+hidden object CliReader {
+    has path is CliPath;
+    has syntax is CliSyntax;
+    has readings is @CliReading;
+    // The first reading of the selected command, and how many operands it has so far.
+    has start, count is int;
+    // The option whose value comes next, "" when none does, and where it stands.
+    has awaited is string;
+    has asked is int;
+    has literal, flagged is bool;
+
+    CliReader(command is CliCommand) {
+        path = CliPath([command]);
+        syntax = CliSyntax(options: command.options(), flags: command.flags());
+        readings = [];
+        start = 0;
+        count = 0;
+        awaited = "";
+        asked = 0;
+        literal = false;
+        flagged = false;
+    }
+
+    read(token is string, index is int) is CliReader {
+        if awaited != "" {
+            self.valued(awaited, token, index);
+        }
+        else if literal || !token.starts_with("-") || token == "-" {
+            self.word(token, index);
+        }
+        else if token == "--" {
+            self.ended();
+        }
+        else if token.starts_with("--") {
+            self.long(token, index);
+        }
+        else {
+            self.short(token, index);
+        }
+    }
+
+    readings() is @CliReading {
+        readings;
+    }
+
+    // The way to the selected command, when nothing is missing after size arguments.
+    selected(size is int) is CliPath {
+        confirm awaited == "" else throw path.mistake("--" + awaited + ": needs a value", asked);
+        let command = path.command();
+        confirm command.commands().size() == 0 || flagged
+            else throw path.mistake("a command is missing", size);
+        let operands = command.operands();
+        if count < operands.size() {
+            let missing = operands[count];
+            confirm missing::Spec::count != OperandCount.required
+                else throw path.mistake(missing::Spec::name + " is missing", size);
+        }
+        path;
+    }
+
+    hidden long(token is string, index is int) is CliReader {
+        let equals = token.find("=") else token.length();
+        let name = token.slice(0, equals);
+        let position = syntax.position(name) else self.undeclared(name, token, index);
+        if syntax.valued(position) {
+            let option = syntax.option(position);
+            self.once(option, index);
+            if equals < token.length() {
+                self.valued(option::Spec::name, token.slice(equals + 1, token.length()), index);
+            }
+            else {
+                self.awaiting(option::Spec::name, index);
+            }
+        }
+        else {
+            confirm equals == token.length()
+                else throw path.mistake(name + ": takes no value", index);
+            self.set(syntax.flag(position)::Spec::name, index);
+        }
+    }
+
+    // One letter or several: `-v`, `-n VALUE`, `-xvn VALUE`.
+    hidden short(token is string, index is int) is CliReader {
+        if self.number(token) {
+            return self.word(token, index);
+        }
+        let size = token.length();
+        (1..size).reduce(self) -> reader, at {
+            let name = "-" + token.slice(at, at + 1);
+            let position = syntax.position(name) else self.undeclared(name, token, index);
+            if syntax.valued(position) {
+                let option = syntax.option(position);
+                confirm at == size - 1
+                    else throw path.mistake(
+                        token + ": " + name + " takes the next argument as its value" +
+                            self.option_hint(token, true),
+                        index
+                    );
+                self.once(option, index);
+                reader.awaiting(option::Spec::name, index);
+            }
+            else {
+                reader.set(syntax.flag(position)::Spec::name, index);
+            }
+        };
+    }
+
+    hidden word(token is string, index is int) is CliReader {
+        let command = path.command();
+        let children = command.commands();
+        if children.size() > 0 {
+            let child = children.find() -> child {
+                child::Spec::name == token;
+            } else throw path.mistake(
+                token + ": unknown command" + self.command_hint(token),
+                index
+            );
+            self.entered(child);
+        }
+        else {
+            self.placed(self.operand(command.operands(), token, index), token, index);
+        }
+    }
+
+    // The name of the operand the next word is: a repeated one takes all the rest.
+    hidden operand(operands is @Operand, token is string, index is int) is string {
+        if count < operands.size() {
+            return operands[count]::Spec::name;
+        }
+        confirm operands.size() > 0 && operands.last()::Spec::count == OperandCount.repeated
+            else throw path.mistake(token + ": unexpected argument", index);
+        operands.last()::Spec::name;
+    }
+
+    // -5 and -2.5 are numbers unless the digit is declared as a letter.
+    hidden number(token is string) is bool {
+        let second = utf8_encode(token)[1].int();
+        if second < 48 || second > 57 || syntax.declares(token.slice(0, 2)) {
+            return false;
+        }
+        try {
+            Number(token).float();
+            true;
+        }
+        catch failure is Error {
+            false;
+        };
+    }
+
+    hidden once(option is Option, index is int) is void {
+        let name = option::Spec::name;
+        if !option::Spec::repeated {
+            confirm !readings.drop(start).any() -> reading {
+                reading.of(CliKind.option, name);
+            }
+                else throw path.mistake("--" + name + ": given twice", index);
+        }
+    }
+
+    hidden undeclared(name is string, token is string, index is int) is int {
+        if name == "--help" || name == "-h" {
+            throw CliFailure.help(path.usage(80));
+        }
+        throw path.mistake(token + ": unknown option" + self.option_hint(token, false), index);
+    }
+
+    // "; did you mean --name?" when one declared option or flag is clearly what token meant (#1403), else "". exact:
+    // only the token with other dashes, as for -interface read as -i nterface.
+    hidden option_hint(token is string, exact is bool) is string {
+        let command = path.command();
+        let options = command.options().map() -> option {
+            option::Spec::name;
+        };
+        let flags = command.flags().map() -> flag {
+            flag::Spec::name;
+        };
+        let meant = CliSuggestion(names: options + flags + ["help"], exact: exact).meant(
+            token.split("=").first()
+        );
+        if meant == "" {
+            "";
+        }
+        else {
+            "; did you mean --" + meant + "?";
+        }
+    }
+
+    hidden command_hint(token is string) is string {
+        let names = path.command().commands().map() -> child {
+            child::Spec::name;
+        };
+        let meant = CliSuggestion(names: names, exact: false).meant(token);
+        if meant == "" {
+            "";
+        }
+        else {
+            "; did you mean " + meant + "?";
+        }
+    }
+
+    ended() is ^CliReader {
+        ^literal = true;
+    }
+
+    awaiting(name is string, index is int) is ^CliReader {
+        ^awaited = name;
+        ^asked = index;
+    }
+
+    valued(name is string, text is string, index is int) is ^CliReader {
+        ^readings = readings + [
+            CliReading(kind: CliKind.option, name: name, text: text, index: index)
+        ];
+        ^awaited = "";
+    }
+
+    set(name is string, index is int) is ^CliReader {
+        ^readings = readings + [
+            CliReading(kind: CliKind.flag, name: name, text: "true", index: index)
+        ];
+        ^flagged = true;
+    }
+
+    placed(name is string, text is string, index is int) is ^CliReader {
+        ^readings = readings + [
+            CliReading(kind: CliKind.operand, name: name, text: text, index: index)
+        ];
+        ^count = count + 1;
+    }
+
+    entered(child is CliCommand) is ^CliReader {
+        ^path = CliPath(path.commands() + [child]);
+        ^syntax = CliSyntax(options: child.options(), flags: child.flags());
+        ^start = readings.size();
+        ^flagged = false;
+    }
+}
+
+// A name on the command line and its letter.
+hidden object CliName {
+    has name, short is string;
+
+    CliName(name is string, short is string) {
+        self.name = name;
+        self.short = short;
+    }
+
+    checked() is string {
+        let codes = utf8_encode(name);
+        confirm codes.size() > 0
+            && codes[0].int() != 45
+            && codes.all() -> code {
+                let at = code.int();
+                at >= 97 && at <= 122 || at >= 48 && at <= 57 || at == 45;
+            }
+            else throw InvalidArgument.because(
+                "an option is named in small letters, digits and dashes, not \"" + name + "\""
+            );
+        if short != "" {
+            let letter = utf8_encode(short);
+            confirm letter.size() == 1
+                && letter[0].int() > 32
+                && letter[0].int() < 127
+                && letter[0].int() != 45
+                else throw InvalidArgument.because(
+                    "a short name is one visible ASCII character, not \"" + short + "\""
+                );
+        }
+        name;
+    }
+}
+
+// The options and flags of one command by their spellings.
+hidden object CliSyntax {
+    has options is @Option;
+    has flags is @Flag;
+    has positions is %string:int;
+
+    CliSyntax(options is @Option, flags is @Flag) {
+        let spellings is @@string = options.map() -> option {
+            option.names();
+        } + flags.map() -> flag {
+            flag.names();
+        };
+        let nothing is %string:int = [:];
+        let known = (0..spellings.size()).reduce(nothing) -> all, index {
+            spellings[index].reduce(all) -> some, spelling {
+                confirm !some.has(spelling)
+                    else throw InvalidArgument.because("two options are spelled " + spelling);
+                some + [spelling: index];
+            };
+        };
+        confirm !known.has("--help")
+            else throw InvalidArgument.because("--help is there without a declaration");
+        self.options = options;
+        self.flags = flags;
+        positions = known;
+    }
+
+    declares(spelling is string) is bool {
+        positions.has(spelling);
+    }
+
+    position(spelling is string) is Maybe<int> {
+        if positions.has(spelling) {
+            Maybe.some(positions[spelling]);
+        }
+        else {
+            Maybe<int>.none;
+        }
+    }
+
+    valued(position is int) is bool {
+        position < options.size();
+    }
+
+    option(position is int) is Option {
+        options[position];
+    }
+
+    flag(position is int) is Flag {
+        flags[position - options.size()];
+    }
+}
+
+// The rules of operands: each name is new, a repeated one is last, a required one does not follow an optional one.
+hidden object CliOperands {
+    CliOperands(operands is @Operand, options is @Option) {
+        let nothing is %string:bool = [:];
+        let taken = options.reduce(nothing) -> known, option {
+            known + [option::Spec::name: true];
+        };
+        (0..operands.size()).reduce(taken) -> known, index {
+            let operand = operands[index];
+            let name = operand::Spec::name;
+            confirm !known.has(name)
+                else throw InvalidArgument.because("two declarations are named " + name);
+            if index > 0 {
+                let before = operands[index - 1]::Spec::count;
+                confirm before != OperandCount.repeated
+                    else throw InvalidArgument.because("a repeated operand is the last one");
+                confirm before == OperandCount.required
+                    || operand::Spec::count != OperandCount.required
+                    else throw InvalidArgument.because(
+                        "the required operand " + name + " follows an optional one"
+                    );
+            }
+            known + [name: true];
+        };
+    }
+}
+
+// The values as entries of settings, a subcommand's over those of the commands above it.
+hidden object CliSettings {
+    has commands is @CliCommand;
+    has readings is @CliReading;
+
+    CliSettings(commands is @CliCommand, readings is @CliReading) {
+        self.commands = commands;
+        self.readings = readings;
+    }
+
+    entries() is @SettingEntry {
+        commands.reduce(SettingOverlay()) -> all, command {
+            let options = command.options();
+            let flags = command.flags();
+            let operands = command.operands();
+            SettingKeyIndex(options.map() -> option {
+                option.key();
+            } + flags.map() -> flag {
+                flag.key();
+            } + operands.map() -> operand {
+                operand.key();
+            }).valid();
+            let valued = options.reduce(all) -> overlay, option {
+                self.added(overlay, option.key(), CliKind.option, option::Spec::name);
+            };
+            let flagged = flags.reduce(valued) -> overlay, flag {
+                self.added(overlay, flag.key(), CliKind.flag, flag::Spec::name);
+            };
+            operands.reduce(flagged) -> overlay, operand {
+                self.added(overlay, operand.key(), CliKind.operand, operand::Spec::name);
+            };
+        }.entries();
+    }
+
+    hidden added(
+        overlay is SettingOverlay,
+        key is SettingKey,
+        kind is CliKind,
+        name is string
+    ) is SettingOverlay {
+        let given = readings.filter() -> reading {
+            reading.of(kind, name);
+        };
+        if given.size() == 0 {
+            return overlay;
+        }
+        // A flag is true once, however often it was given.
+        let kept = if kind == CliKind.flag {
+            given.take(1);
+        }
+        else {
+            given;
+        };
+        let values = kept.map() -> reading {
+            reading.text();
+        };
+        overlay.replaced(
+            SettingEntry(
+                key: key,
+                values: values,
+                source: SettingSource(kind: SettingSourceKind.command_line, name: "argv")
+            )
+        );
+    }
+}
+
+// The one declared name a mistyped word most likely meant (#1403). Leading dashes do not count, so -interface and
+// ---interface both mean interface; otherwise a name is near when at most two edits away, and at most one edit for a
+// name under six letters, none under three. The nearest name is the answer only when no other is as near; "" when none
+// is near. exact: only a name equal to the word without its dashes.
+hidden object CliSuggestion {
+    has names is @string;
+    has exact is bool;
+
+    CliSuggestion(:names, :exact);
+
+    meant(token is string) is string {
+        let word = utf8_encode(self.undashed(token));
+        if word.size() == 0 || word.size() > 128 {
+            return "";
+        }
+        let distances = names.map() -> name {
+            self.distance(word, utf8_encode(name));
+        };
+        let nearest = distances.reduce(3) -> least, distance {
+            if distance < least {
+                distance;
+            }
+            else {
+                least;
+            }
+        };
+        let near = (0..names.size()).filter() -> index {
+            nearest < 3 && distances[index] == nearest;
+        };
+        if near.size() == 1 {
+            names[near[0]];
+        }
+        else {
+            "";
+        }
+    }
+
+    hidden undashed(token is string) is string {
+        if token.starts_with("-") {
+            self.undashed(token.slice(1, token.length()));
+        }
+        else {
+            token;
+        }
+    }
+
+    // The edits from word to name, 3 when they are more than the name allows.
+    hidden distance(word is @byte, name is @byte) is int {
+        let bound = if exact || name.size() < 3 {
+            0;
+        }
+        else if name.size() < 6 {
+            1;
+        }
+        else {
+            2;
+        };
+        if name.size() > word.size() + bound || word.size() > name.size() + bound {
+            return 3;
+        }
+        let edits = self.edits(word, name);
+        if edits > bound {
+            3;
+        }
+        else {
+            edits;
+        }
+    }
+
+    // Levenshtein distance, one row at a time.
+    hidden edits(left is @byte, right is @byte) is int {
+        let first is @int = (0..=right.size()).map() -> index {
+            index;
+        };
+        (0..left.size()).reduce(first) -> above, row {
+            (0..right.size()).reduce([row + 1]) -> current, column {
+                let cost = if left[row] == right[column] {
+                    0;
+                }
+                else {
+                    1;
+                };
+                let either = self.least(above[column + 1], current[column]) + 1;
+                current + [self.least(either, above[column] + cost)];
+            };
+        }.last();
+    }
+
+    hidden least(left is int, right is int) is int {
+        if left < right {
+            left;
+        }
+        else {
+            right;
+        }
+    }
+}
+
+// The usage text of one command in two columns: what to type and what it does.
+hidden object CliUsage {
+    has command is CliCommand;
+    has program is string;
+    has width is int;
+
+    CliUsage(command is CliCommand, program is string, width is int) {
+        confirm width > 0
+            else throw InvalidArgument.because("the width of a usage text is positive");
+        self.command = command;
+        self.program = program;
+        self.width = width;
+    }
+
+    string() is string {
+        let commands = command.commands().map() -> child {
+            CliRow(left: child::Spec::name, text: child::Spec::summary);
+        };
+        let operands = command.operands().map() -> operand {
+            CliRow(left: self.named(operand), text: operand::Spec::help);
+        };
+        let options = self.options();
+        let column = (commands + operands + options).reduce(0) -> widest, row {
+            row.wider(widest);
+        } + 4;
+        let summary = if command::Spec::summary == "" {
+            "";
+        }
+        else {
+            "\n" + CliText(text: command::Spec::summary, width: width).lines().join("\n") + "\n";
+        };
+        CliText(text: self.line(), width: width).lines().join("\n    ") + "\n" + summary +
+            self.section("Commands", commands, column) + self.section(
+                "Arguments",
+                operands,
+                column
+            ) +
+            self.section("Options", options, column);
+    }
+
+    hidden line() is string {
+        let options = if command.options().size() + command.flags().size() > 0 {
+            " [OPTIONS]";
+        }
+        else {
+            "";
+        };
+        let operands = command.operands().map() -> operand {
+            if operand::Spec::count == OperandCount.required {
+                " <" + self.named(operand) + ">";
+            }
+            else {
+                " [" + self.named(operand) + "]";
+            };
+        };
+        let commands = if command.commands().size() > 0 {
+            " <COMMAND>";
+        }
+        else {
+            "";
+        };
+        "Usage: " + program + options + operands.join("") + commands;
+    }
+
+    hidden named(operand is Operand) is string {
+        if operand::Spec::count == OperandCount.repeated {
+            operand::Spec::name + "...";
+        }
+        else {
+            operand::Spec::name;
+        }
+    }
+
+    // Options, then flags, then --help; its letter is free unless the command took it.
+    hidden options() is @CliRow {
+        let valued = command.options().map() -> option {
+            let many = if option::Spec::repeated {
+                "...";
+            }
+            else {
+                "";
+            };
+            CliRow(
+                left: self.spelled(option::Spec::short, option::Spec::name) + " <" +
+                    option::Spec::value + ">" + many,
+                text: option::Spec::help
+            );
+        };
+        let flags = command.flags().map() -> flag {
+            CliRow(left: self.spelled(flag::Spec::short, flag::Spec::name), text: flag::Spec::help);
+        };
+        let taken = command.options().any() -> option {
+            option::Spec::short == "h";
+        }
+            || command.flags().any() -> flag {
+                flag::Spec::short == "h";
+            };
+        let letter = if taken {
+            "";
+        }
+        else {
+            "h";
+        };
+        valued + flags + [CliRow(left: self.spelled(letter, "help"), text: "Show this help")];
+    }
+
+    hidden spelled(short is string, long is string) is string {
+        if short == "" {
+            "    --" + long;
+        }
+        else {
+            "-" + short + ", --" + long;
+        }
+    }
+
+    hidden section(title is string, rows is @CliRow, column is int) is string {
+        if rows.size() == 0 {
+            return "";
+        }
+        "\n" + title + ":\n" + rows.map() -> row {
+            row.string(column, width);
+        }.join("");
+    }
+}
+
+// One line of a usage text: a spelling and its help beside it, or under it when the spelling is long or the text
+// narrow.
+hidden object CliRow {
+    has left, text is string;
+
+    CliRow(left is string, text is string) {
+        self.left = left;
+        self.text = text;
+    }
+
+    // The width of the first column when this row is in it too; a row over 28 columns or without help has no say.
+    wider(widest is int) is int {
+        if text == "" {
+            return widest;
+        }
+        let columns = DisplayWidth(left).columns();
+        if columns > widest && columns <= 28 {
+            columns;
+        }
+        else {
+            widest;
+        }
+    }
+
+    string(column is int, width is int) is string {
+        if text == "" {
+            return "  " + left + "\n";
+        }
+        let columns = DisplayWidth(left).columns();
+        let beside = width - column >= 20;
+        let indent = if beside {
+            column;
+        }
+        else {
+            6;
+        };
+        let lines = CliText(text: text, width: width - indent).lines();
+        let gap = if beside && columns + 4 <= column {
+            " ".repeat(column - columns - 2);
+        }
+        else {
+            "\n" + " ".repeat(indent);
+        };
+        "  " + left + gap + lines.join("\n" + " ".repeat(indent)) + "\n";
+    }
+}
+
+// Text wrapped at spaces; its own line breaks stay, and a word wider than the width stands on a line of its own.
+hidden object CliText {
+    has text is string;
+    has width is int;
+
+    CliText(text is string, width is int) {
+        self.text = text;
+        self.width = width;
+    }
+
+    lines() is @string {
+        let nothing is @string = [];
+        text.split("\n").reduce(nothing) -> lines, line {
+            lines + self.wrapped(line);
+        };
+    }
+
+    hidden wrapped(line is string) is @string {
+        let words = line.split(" ").filter() -> word {
+            word != "";
+        };
+        if words.size() == 0 {
+            return [""];
+        }
+        let start = CliLine(words[0], DisplayWidth(words[0]).columns());
+        words.drop(1).reduce(start) -> filled, word {
+            filled.added(word, DisplayWidth(word).columns(), width);
+        }.lines();
+    }
+}
+
+hidden object CliLine {
+    has before is @string;
+    has filled is string;
+    has columns is int;
+
+    CliLine(word is string, columns is int) {
+        before = [];
+        filled = word;
+        self.columns = columns;
+    }
+
+    added(word is string, size is int, width is int) is ^CliLine {
+        let fits = columns + 1 + size <= width;
+        ^before = if fits {
+            before;
+        }
+        else {
+            before + [filled];
+        };
+        ^filled = if fits {
+            filled + " " + word;
+        }
+        else {
+            word;
+        };
+        ^columns = if fits {
+            columns + 1 + size;
+        }
+        else {
+            size;
+        };
+    }
+
+    lines() is @string {
+        before + [filled];
+    }
+}
+
+// The shells a completion script is written for.
+enum CompletionShell = (
+    // bash: source the script from ~/.bashrc.
+    bash,
+    // zsh: source the script after compinit.
+    zsh,
+    // fish: put the script into ~/.config/fish/completions.
+    fish
+);
+
+// Every spelling and subcommand name of the command, whatever the place on the line: no callbacks and no guesses of
+// values.
+hidden object ShellCompletion {
+    has command is CliCommand;
+    has shell is CompletionShell;
+
+    ShellCompletion(command is CliCommand, shell is CompletionShell) {
+        self.command = command;
+        self.shell = shell;
+    }
+
+    string() is string {
+        let nothing is %string:bool = [:];
+        let words = self.words(command).reduce(nothing) -> known, word {
+            known + [word: true];
+        }.keys();
+        if shell == CompletionShell.fish {
+            return self.fish(words);
+        }
+        let program = self.quoted(command::Spec::name);
+        let function = "_okkama_" + utf8_encode(command::Spec::name).map() -> code {
+            code.int().string();
+        }.join("_");
+        let literals = words.map() -> word {
+            self.quoted(word);
+        }.join(" ");
+        if shell == CompletionShell.bash {
+            function +
+                "() {\n  local candidate cur=\"${COMP_WORDS[COMP_CWORD]}\"\n  COMPREPLY=()\n  for candidate in " +
+                literals +
+                "; do\n    if [[ \"$candidate\" == \"$cur\"* ]]; then COMPREPLY+=(\"$candidate\"); fi\n  done\n}\ncomplete -F " +
+                function + " -- " + program + "\n";
+        }
+        else {
+            function + "() {\n  compadd -- " + literals + "\n}\ncompdef " + function + " " +
+                program + "\n";
+        }
+    }
+
+    hidden words(origin is CliCommand) is @string {
+        let options = origin.options().reduce(["--help", "-h"]) -> all, option {
+            all + option.names();
+        };
+        let flags = origin.flags().reduce(options) -> all, flag {
+            all + flag.names();
+        };
+        origin.commands().reduce(flags) -> all, child {
+            all + [child::Spec::name] + self.words(child);
+        };
+    }
+
+    hidden fish(words is @string) is string {
+        let start = "complete -c " + self.escaped(command::Spec::name) + " -f";
+        words.map() -> word {
+            start + if word.starts_with("--") {
+                " -l " + self.escaped(word.slice(2, word.length()));
+            }
+            else if word.starts_with("-") {
+                " -s " + self.escaped(word.slice(1, word.length()));
+            }
+            else {
+                " -a " + self.escaped(self.escaped(word));
+            } + "\n";
+        }.join("");
+    }
+
+    hidden quoted(word is string) is string {
+        "'" + word.replace("'", "'\"'\"'") + "'";
+    }
+
+    hidden escaped(word is string) is string {
+        "'" + word.replace("\\", "\\\\").replace("'", "\\'") + "'";
+    }
+}
+
+test "options, flags and operands are read back by name" {
+    let greet = CliCommand(
+        name: "greet",
+        options: [
+            Option(name: "name", short: "n", value: "NAME"),
+            Option(name: "times", value: "N"),
+            Option(name: "tag", short: "t", repeated: true),
+        ],
+        flags: [Flag(name: "loud", short: "l"), Flag(name: "quiet", short: "q")],
+        operands: [Operand(name: "FILE", count: OperandCount.repeated)],
+    );
+    let call = greet.invocation(
+        ["-n", "Ada", "--times=3", "-lt", "x", "--tag", "y", "a.txt", "--", "-b.txt"]
+    );
+    test.is(call.text("name") else "world", "Ada");
+    test.is(call.int("times") else 1, 3);
+    test.ok(call.flag("loud"));
+    test.ok(!call.flag("quiet"));
+    test.is(call.texts("tag"), ["x", "y"]);
+    test.is(call.text("tag") else "", "y");
+    test.is(call.operands(), ["a.txt", "-b.txt"]);
+    test.is(call.texts("FILE"), ["a.txt", "-b.txt"]);
+    test.is(call.path(), ["greet"]);
+    test.ok(call.command() == greet);
+    let empty = greet.invocation([]);
+    test.ok(empty.text("name") == Maybe<string>.none);
+    test.ok(empty.int("times") == Maybe<int>.none);
+    test.is(empty.texts("tag"), []);
+    test.is(empty.operands(), []);
+    test.is(greet.invocation(["--name=", "-t", "--loud"]).texts("tag"), ["--loud"]);
+    test.is(greet.invocation(["--name=a=b"]).text("name") else "", "a=b");
+}
+
+test "operands are read by name and as numbers" {
+    let move = CliCommand(
+        name: "move",
+        operands: [
+            Operand(name: "X"),
+            Operand(name: "Y"),
+            Operand(name: "NOTE", count: OperandCount.optional),
+        ],
+    );
+    let call = move.invocation(["-5", "2.5"]);
+    test.is(call.int("X") else 0, -5);
+    test.is(call.float("Y") else 0.0, 2.5);
+    test.ok(call.text("NOTE") == Maybe<string>.none);
+    test.is(move.invocation(["-2.5", "-", "--", "--help"]).operands(), ["-2.5", "-", "--help"]);
+}
+
+// What the command says to arguments: "accepted", the usage text, or the index and the report.
+hidden object Answer {
+    has command is CliCommand;
+
+    Answer(command is CliCommand) {
+        self.command = command;
+    }
+
+    to(arguments is @string) is string {
+        try {
+            command.invocation(arguments);
+            "accepted";
+        }
+        catch CliFailure.help(usage) {
+            usage;
+        }
+        catch CliFailure.mistake(report, index) {
+            index.string() + " " + report;
+        };
+    }
+
+    // The first line of the answer.
+    line(arguments is @string) is string {
+        self.to(arguments).split("\n").first();
+    }
+}
+
+test "a malformed value is refused where it stands" {
+    let tool = CliCommand(
+        name: "tool",
+        options: [Option(name: "count"), Option(name: "ratio"), Option(name: "dry")],
+        operands: [Operand(name: "ID", count: OperandCount.optional)],
+    );
+    let call = tool.invocation(["--count", "x", "--ratio", "0.5", "--dry", "maybe", "seven"]);
+    let reports is @string = ["count", "ID"].map() -> name {
+        try {
+            call.int(name);
+            "read";
+        }
+        catch CliFailure.mistake(report, index) {
+            index.string() + " " + report;
+        };
+    };
+    test.is(reports, [
+        "1 tool: --count: expected an integer, not x\nTry 'tool --help'.\n",
+        "6 tool: ID: expected an integer, not seven\nTry 'tool --help'.\n",
+    ]);
+    test.is(call.float("ratio") else 0.0, 0.5);
+    test.throws(CliFailure) {
+        call.float("count");
+    };
+    test.throws(CliFailure) {
+        call.bool("dry");
+    };
+    test.is(tool.invocation(["--dry", "true"]).bool("dry") else false, true);
+}
+
+test "a program refuses a value in the same words" {
+    let tool = CliCommand(
+        name: "tool",
+        options: [Option(name: "top")],
+        flags: [Flag(name: "raw")],
+        operands: [Operand(name: "ID", count: OperandCount.optional)],
+    );
+    let call = tool.invocation(["--raw", "--top", "-1"]);
+    let reports is @string = ["top", "raw", "ID"].map() -> name {
+        try {
+            throw call.mistake(name, "no");
+        }
+        catch CliFailure.mistake(report, index) {
+            index.string() + " " + report.split("\n").first();
+        };
+    };
+    test.is(reports, ["2 tool: --top: no", "0 tool: --raw: no", "3 tool: ID: no"]);
+    test.throws(InvalidArgument) {
+        call.mistake("other", "no");
+    };
+}
+
+test "reading a name nothing declares is a mistake in the program" {
+    let tool = CliCommand(name: "tool", options: [Option(name: "a")], flags: [Flag(name: "b")]);
+    let call = tool.invocation([]);
+    for ["b", "c"] -> name {
+        test.throws(InvalidArgument) {
+            call.text(name);
+        };
+        test.throws(InvalidArgument) {
+            call.texts(name);
+        };
+    }
+    for ["a", "c"] -> name {
+        test.throws(InvalidArgument) {
+            call.flag(name);
+        };
+    }
+}
+
+test "a subcommand is the declared object; the options above stop at it" {
+    let add = CliCommand(name: "add", summary: "Add an item", operands: [Operand(name: "TEXT")]);
+    let list = CliCommand(name: "list", summary: "Show items", flags: [Flag(name: "all")]);
+    let todo = CliCommand(
+        name: "todo",
+        options: [Option(name: "file")],
+        flags: [Flag(name: "verbose", short: "v")],
+        commands: [add, list]
+    );
+    let call = todo.invocation(["-v", "--file", "home", "add", "buy milk"]);
+    test.ok(call.command() == add);
+    test.ok(call.command() != list);
+    test.is(call.path(), ["todo", "add"]);
+    test.is(call.text("TEXT") else "", "buy milk");
+    test.is(call.text("file") else "", "home");
+    test.ok(call.flag("verbose"));
+    test.ok(todo.invocation(["list", "--all"]).flag("all"));
+    let answer = Answer(todo);
+    test.is(
+        answer.to(["list", "-v"]),
+        "1 todo list: -v: unknown option\nTry 'todo list --help'.\n"
+    );
+    test.is(answer.line(["remove"]), "0 todo: remove: unknown command");
+    test.is(answer.line([]), "0 todo: a command is missing");
+    test.is(answer.line(["add"]), "1 todo add: TEXT is missing");
+}
+
+test "a subcommand may repeat an option of the command above it" {
+    let run = CliCommand(name: "run", options: [Option(name: "file")]);
+    let tool = CliCommand(name: "tool", options: [Option(name: "file")], commands: [run]);
+    let call = tool.invocation(["--file", "a", "run", "--file", "b"]);
+    test.is(call.text("file") else "", "b");
+    test.is(call.texts("file"), ["a", "b"]);
+}
+
+test "a command with subcommands may stop at its own flag" {
+    let show = CliCommand(name: "show", flags: [Flag(name: "raw")]);
+    let remote = CliCommand(name: "remote", commands: [show]);
+    let tally = CliCommand(
+        name: "tally",
+        options: [Option(name: "config")],
+        flags: [Flag(name: "version", short: "v")],
+        commands: [remote]
+    );
+    for [["--version"], ["-v"], ["-vv"]] -> arguments {
+        let call = tally.invocation(arguments);
+        test.ok(call.command() == tally);
+        test.ok(call.flag("version"));
+    }
+    test.ok(tally.invocation(["-v", "remote", "show", "--raw"]).command() == show);
+    let answer = Answer(tally);
+    test.is(answer.line(["--config", "x"]), "2 tally: a command is missing");
+    test.is(answer.line(["-v", "remote"]), "2 tally remote: a command is missing");
+}
+
+test "every command answers --help before anything is missing" {
+    let done = CliCommand(name: "done", summary: "Close an item", operands: [Operand(name: "ID")]);
+    let todo = CliCommand(name: "todo", flags: [Flag(name: "all", short: "a")], commands: [done]);
+    let answer = Answer(todo);
+    test.is(
+        answer.to(["done", "--help"]),
+        "Usage: todo done <ID>\n\nClose an item\n\nArguments:\n  ID\n\nOptions:\n  -h, --help  Show this help\n"
+    );
+    test.is(answer.to(["done", "--help"]), answer.to(["done", "7", "-h"]));
+    for [["--help"], ["-h"], ["-ah"], ["-a", "--help", "--wrong"]] -> arguments {
+        test.is(answer.line(arguments), "Usage: todo [OPTIONS] <COMMAND>");
+    }
+    // A value is a value, and a declared letter is not help.
+    let host = CliCommand(name: "db", options: [Option(name: "host", short: "h")]);
+    test.is(host.invocation(["-h", "--help"]).text("host") else "", "--help");
+    test.is(Answer(host).line(["--help"]), "Usage: db [OPTIONS]");
+}
+
+test "the arguments of the process" {
+    let tool = CliCommand(
+        name: "tool",
+        operands: [Operand(name: "A", count: OperandCount.repeated)]
+    );
+    test.is(tool.invocation().operands(), ProcessArguments().strings());
+    let given is Invocation = tool.invocation(["x"]);
+    test.is(given.operands(), ["x"]);
+}
+
+test "bad arguments are refused with their index" {
+    let copy = CliCommand(
+        name: "copy",
+        options: [Option(name: "mode", short: "m")],
+        flags: [Flag(name: "force")],
+        operands: [Operand(name: "FROM"), Operand(name: "TO")],
+    );
+    let answer = Answer(copy);
+    let lines is @string = [
+        ["--mode"],
+        ["a", "-m"],
+        ["--colour"],
+        ["--force=yes"],
+        ["a"],
+        ["a", "b", "c"],
+        ["--mode", "x", "--mode", "y", "a", "b"]
+    ].map() -> arguments {
+        answer.line(arguments);
+    };
+    test.is(lines, [
+        "0 copy: --mode: needs a value",
+        "1 copy: --mode: needs a value",
+        "0 copy: --colour: unknown option",
+        "0 copy: --force: takes no value",
+        "1 copy: TO is missing",
+        "2 copy: c: unexpected argument",
+        "2 copy: --mode: given twice",
+    ]);
+}
+
+test "a refusal names the declared spelling it clearly meant, and only then" {
+    let serve = CliCommand(
+        name: "serve",
+        options: [
+            Option(name: "interface"),
+            Option(name: "port", short: "p"),
+            Option(name: "ports")
+        ],
+        flags: [Flag(name: "verbose", short: "v")],
+    );
+    let answer = Answer(serve);
+    let lines is @string = [
+        ["-interface", "cli"],
+        ["---interface", "cli"],
+        ["--interfce", "cli"],
+        ["--interfase=cli"],
+        ["-verbose"],
+        ["--verbsoe"],
+        ["--colour"],
+        ["--port", "1", "--prt", "2"],
+        ["--portz", "1"],
+        ["-x"],
+        ["--hepl"],
+        ["-pinterface"],
+        ["-pinterfase"]
+    ].map() -> arguments {
+        answer.line(arguments);
+    };
+    test.is(lines, [
+        "0 serve: -interface: unknown option; did you mean --interface?",
+        "0 serve: ---interface: unknown option; did you mean --interface?",
+        "0 serve: --interfce: unknown option; did you mean --interface?",
+        "0 serve: --interfase=cli: unknown option; did you mean --interface?",
+        "0 serve: -verbose: unknown option; did you mean --verbose?",
+        "0 serve: --verbsoe: unknown option; did you mean --verbose?",
+        "0 serve: --colour: unknown option",
+        "2 serve: --prt: unknown option; did you mean --port?",
+        "0 serve: --portz: unknown option",
+        "0 serve: -x: unknown option",
+        "0 serve: --hepl: unknown option",
+        "0 serve: -pinterface: -p takes the next argument as its value",
+        "0 serve: -pinterfase: -p takes the next argument as its value",
+    ]);
+    let short = CliCommand(name: "serve", options: [Option(name: "interface", short: "i")]);
+    test.is(
+        Answer(short).line(["-interface", "cli"]),
+        "0 serve: -interface: -i takes the next argument as its value; did you mean --interface?"
+    );
+    let todo = CliCommand(
+        name: "todo",
+        commands: [CliCommand(name: "add"), CliCommand(name: "list"), CliCommand(name: "lint")]
+    );
+    let children is @string = [["ad"], ["lst"], ["lit"], ["remove"]].map() -> arguments {
+        Answer(todo).line(arguments);
+    };
+    test.is(children, [
+        "0 todo: ad: unknown command; did you mean add?",
+        "0 todo: lst: unknown command; did you mean list?",
+        "0 todo: lit: unknown command",
+        "0 todo: remove: unknown command",
+    ]);
+}
+
+test "what was given becomes settings under the keys of the declarations" {
+    let port = SettingKey("server", "port");
+    let run = CliCommand(
+        name: "run",
+        options: [Option(name: "port", key: port), Option(name: "tag", repeated: true)],
+        flags: [Flag(name: "quiet")],
+        operands: [Operand(name: "FILE", key: SettingKey("files"), count: OperandCount.repeated)],
+    );
+    let tool = CliCommand(name: "tool", options: [Option(name: "tag")], commands: [run]);
+    let settings = tool.invocation(
+        ["--tag", "a", "run", "--port", "80", "--quiet", "--quiet", "--tag", "b", "x", "y"]
+    ).settings();
+    test.is(settings.int("server.port") else 0, 80);
+    test.is(settings.texts("quiet"), ["true"]);
+    test.is(settings.texts("tag"), ["a", "b"]);
+    test.is(settings.texts("files"), ["x", "y"]);
+    test.is(run.invocation([]).settings().keys().size(), 0);
+}
+
+test "declarations are checked when made" {
+    let wrong = [
+        () is void {
+            CliCommand(name: "x", options: [Option(name: "a"), Option(name: "a")]);
+        },
+        () is void {
+            CliCommand(
+                name: "x",
+                options: [Option(name: "a", short: "a")],
+                flags: [Flag(name: "b", short: "a")]
+            );
+        },
+        () is void {
+            CliCommand(name: "x", flags: [Flag(name: "help")]);
+        },
+        () is void {
+            Flag(name: "Bad");
+        },
+        () is void {
+            Flag(name: "-bad");
+        },
+        () is void {
+            Flag(name: "");
+        },
+        () is void {
+            Flag(name: "a", short: "ab");
+        },
+        () is void {
+            Flag(name: "a", short: "-");
+        },
+        () is void {
+            Option(name: "a", value: "");
+        },
+        () is void {
+            Operand(name: "");
+        },
+        () is void {
+            CliCommand(
+                name: "x",
+                operands: [Operand(name: "A", count: OperandCount.repeated), Operand(name: "B")]
+            );
+        },
+        () is void {
+            CliCommand(
+                name: "x",
+                operands: [Operand(name: "A", count: OperandCount.optional), Operand(name: "B")]
+            );
+        },
+        () is void {
+            CliCommand(name: "x", operands: [Operand(name: "A"), Operand(name: "A")]);
+        },
+        () is void {
+            CliCommand(name: "x", options: [Option(name: "a")], operands: [Operand(name: "a")]);
+        },
+        () is void {
+            CliCommand(name: "-x");
+        },
+        () is void {
+            CliCommand(name: "x y");
+        },
+        () is void {
+            CliCommand(name: "");
+        },
+        () is void {
+            CliCommand(
+                name: "x",
+                operands: [Operand(name: "A")],
+                commands: [CliCommand(name: "y")]
+            );
+        },
+        () is void {
+            CliCommand(name: "x", commands: [CliCommand(name: "y"), CliCommand(name: "y")]);
+        },
+        () is void {
+            CliCommand(name: "x").usage(0);
+        },
+    ];
+    for wrong -> declare {
+        test.throws(InvalidArgument) {
+            declare();
+        };
+    }
+    let option = Option(name: "name", short: "n", value: "NAME", help: "Person");
+    test.is(option::Spec::name, "name");
+    test.is(option::Spec::short, "n");
+    test.is(option::Spec::value, "NAME");
+    test.is(option.names(), ["--name", "-n"]);
+    test.is(option.key().string(), "name");
+}
+
+test "usage stands in two columns wrapped at words" {
+    let greet = CliCommand(
+        name: "greet",
+        summary: "Greet one person",
+        options: [
+            Option(name: "name", short: "n", value: "NAME", help: "Person to greet"),
+            Option(name: "tag", repeated: true),
+        ],
+        flags: [Flag(name: "loud", help: "In capital letters")],
+        operands: [
+            Operand(name: "FILE", count: OperandCount.repeated, help: "Read more names from it")
+        ],
+    );
+    test.is(
+        greet.usage(),
+        "Usage: greet [OPTIONS] [FILE...]\n\nGreet one person\n\nArguments:\n  FILE...            Read more names from it\n\n" +
+            "Options:\n  -n, --name <NAME>  Person to greet\n      --tag <VALUE>...\n      --loud         In capital letters\n  -h, --help         Show this help\n",
+    );
+    test.is(
+        greet.usage(40).split("\n").slice(4, 7),
+        ["Arguments:", "  FILE...", "      Read more names from it"]
+    );
+    let long = CliCommand(
+        name: "tool",
+        flags: [
+            Flag(name: "a-name-that-is-far-too-long-for-a-column", help: "First"),
+            Flag(name: "b", help: "one two three four five six seven eight")
+        ]
+    );
+    test.is(
+        long.usage(38).split("\n").slice(3, 9),
+        [
+            "      --a-name-that-is-far-too-long-for-a-column",
+            "              First",
+            "      --b     one two three four five",
+            "              six seven eight",
+            "  -h, --help  Show this help",
+            "",
+        ]
+    );
+}
+
+test "completion holds every spelling and subcommand" {
+    let tool = CliCommand(
+        name: "it's",
+        options: [Option(name: "name", short: "n")],
+        commands: [CliCommand(name: "add", flags: [Flag(name: "all")])]
+    );
+    for [CompletionShell...] -> shell {
+        let script = tool.completion(shell);
+        for ["name", "n", "add", "all", "help"] -> word {
+            test.ok(script.contains(word));
+        }
+    }
+    test.ok(
+        tool.completion(CompletionShell.fish).starts_with("complete -c 'it\\'s' -f -l 'all'\n")
+    );
+    test.ok(tool.completion(CompletionShell.bash).ends_with(" -- 'it'\"'\"'s'\n"));
+    test.ok(
+        tool.completion(CompletionShell.zsh).contains(
+            "compadd -- '--all' '--help' '--name' '-h' '-n' 'add'\n"
+        )
+    );
+}

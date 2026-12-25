@@ -150,6 +150,31 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   `checksum/adler32` and `checksum/state` are `checksum`; a wrong initial value is `InvalidArgument` instead of
   `InvalidChecksumInitial`. CRC-16 takes 261 µs a megabyte instead of 2561, Adler-32 74 instead of 328, and a
   CRC-32 of 16 bytes 28 ns instead of 127.
+- **`cli`: help on every command and reports ready to print (#1695).**
+
+  ```okkama
+  import "cli" take CliCommand, CliFailure;
+
+  try {
+      let call = todo.invocation();                   // the arguments of the process
+      if call.command() == done { close(call.int("ID") else 0); }
+      0;
+  }
+  catch CliFailure.help(usage) { Stdout().write(usage); 0; }
+  catch CliFailure.mistake(report, _) { Stderr().write(report); 2; }
+  ```
+
+  Every command answers `--help` and `-h`, a subcommand with a required operand too; it used to answer "missing
+  required operand". A report names the whole command: `todo done: ID is missing`, then `Try 'todo done --help'.`
+  `call.text`, `int`, `float`, `bool` and `texts` read operands by name, and `call.mistake("top", "expected 0 or
+  more")` is the program's own refusal in the same words. Usage has two columns wrapped at words. Any number of
+  arguments is read; reading four takes 2.0 µs instead of 3.7.
+
+  Breaking: `cli/command` is `cli`; a declared `help` flag is refused, remove it; `CliFailure.detailed(index, token,
+  message)` is `CliFailure.mistake(report, index)`; `usage(program:, width:)` is `usage(width)` and
+  `completion(program:, shell:)` is `completion(shell)`; `InvalidCommandSyntax`, `UndeclaredCliName` and
+  `InvalidHelpWidth` are `InvalidArgument`; `InvalidArgumentEncoding` and `ArgumentLimitExceeded` are
+  `ArgumentFailure.encoding(index, offset)` and `ArgumentFailure.limit`.
 
 ### Tools
 

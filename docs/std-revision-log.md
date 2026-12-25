@@ -8,6 +8,56 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `cli`: #1695. Done 2026-12-25
+
+**What was wrong.** `todo done --help` answered "missing required operand: ID". Every program declared its help, read
+`ProcessArguments().strings()` and put the refusal together by hand, with the path of the subcommand if it knew it. An
+operand could not be read by its name. Six enums. More than 1024 files stopped the program with `SettingLimitExceeded`
+(#1694, fixed for 0.12.3), more than 4096 were refused. Usage broke lines inside words.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `cli/command` | `cli`; `cli/arguments` stays, for raw arguments |
+| `command.invocation(ProcessArguments().strings())` | `command.invocation()`; `invocation(arguments)` for a given list |
+| `Flag(name: "help", short: "h")`, `call.flag("help")`, `command.usage(program: …)` | every command answers `--help` and `-h`: `CliFailure.help(usage)` |
+| `CliFailure.detailed(index, token, message)` | `CliFailure.mistake(report, index)`, the report ready to print |
+| `call.operands()[0]` | `call.text("ID")`, `int`, `float`, `bool`, `texts` take operands too |
+| | `call.mistake("top", "expected 0 or more")`, the program's own refusal; `call.usage()` |
+| `usage(program:, width:)`, `completion(program:, shell:)` | `usage(width)`, `completion(shell)`; the name is the command's |
+| `InvalidCommandSyntax`, `UndeclaredCliName`, `InvalidHelpWidth` | `InvalidArgument` |
+| `InvalidArgumentEncoding.located`, `ArgumentLimitExceeded.exceeded` | `ArgumentFailure.encoding(index, offset)`, `ArgumentFailure.limit` |
+| `Invocation(command:, path:, settings:)` | `Invocation(command:, arguments:)` |
+
+**Behaves differently.** `ProcessArguments()` has no limits unless they are given. A declared `help` is `InvalidArgument`;
+a declared letter `h` is the command's own. An option of a subcommand may repeat one of the command above it, and the
+later value wins. Two declarations with one settings key are refused by `settings()`, not when the command is made. A
+repeated operand that was not given has no entry in `settings()`, so it no longer hides the configuration. Usage has two
+columns, the letter first, wrapped at words. Messages say "unknown option", "given twice", "a command is missing".
+
+**Speed**, release build.
+
+| | Before | After | Python |
+|---|---|---|---|
+| read four arguments | 3.7 µs | 2.0 µs | |
+| read six and convert two | 4.3 µs | 2.5 µs | |
+| usage and completion of a bare command | 15.5 µs | 15.1 µs | |
+| a whole program (`bench/startup/cli.ok`) | 6.7 ms | 5.8 ms | 28.5 ms |
+| an empty program | 4.3 ms | | |
+
+One pass, linear: 150 ns an argument at 100 000. The bytecode of a small tool is 41 KB instead of 69.
+
+**Decided.**
+- Help is a failure, not a `bool` on `Invocation`: a program that forgets the `bool` runs the command it was asked about.
+- The text is in the failure and the program prints it. `cli` writes nothing and ends no process: a command is data.
+- An error enum cannot hold an object, so the report is a string beside the index; the token is `arguments[index]`.
+- `-n5` stays refused: `-interface` with a letter `i` would silently read `nterface` (#1403).
+- Each spelling has an action of its own, so a run compiles only what its arguments use (#1404).
+
+**Left for later.** For `config`: the limits of `SettingEntry` and `Settings`; `SettingOverlay` is a tree for a handful of
+keys. For `terminal`: `WrappedDisplay` breaks words; `cli` has its own `CliText`.
+
 ## `checksum`: #1691. Done 2026-12-25
 
 **What was wrong.** Three modules for three objects and a role. Text had to be encoded by the caller, only an integer came

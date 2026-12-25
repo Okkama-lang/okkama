@@ -2185,8 +2185,8 @@ end of main
   (`semantic error: Program requires main() declaration`); `okkama check`
   accepts such a module, which is only imported, and `okkama run -t` runs its
   tests.
-- Arguments: `cli/arguments`'s `ProcessArguments().strings()` (without the
-  program name); `cli/command` parses options.
+- Arguments: `cli` declares options, operands and subcommands and reads them (`command.invocation()`);
+  `cli/arguments`'s `ProcessArguments().strings()` are the raw ones, without the program name.
 - Output: `io/stdout` has `Stdout` and `Stderr`, whose `write(…)` and
   `writeln(…)` take any number of values with `string()`, and the stream
   operator `Stdout() <- "text" <- endl`.

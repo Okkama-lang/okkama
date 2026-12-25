@@ -5096,20 +5096,24 @@ as `2026-W53` and shows `week::Calendar::year` and `::week`.
 
 `cli` declares a command line and reads it.
 `CliCommand(name:, summary:, options: [Option(name: "name", short: "n", value:
-"NAME", help: "…")], flags: [Flag(name: "help", short: "h")], operands:
+"NAME", help: "…")], flags: [Flag(name: "loud", short: "l")], operands:
 [Operand(name: "FILE", count: OperandCount.repeated)], commands: [ … ])` is
-data, with no callbacks. `command.invocation(ProcessArguments().strings())`
-reads the arguments, and a bad one throws `CliFailure.detailed(index, token,
-message)`. The `Invocation` answers by name:
+data, with no callbacks. `command.invocation()` reads the arguments of the
+process, `command.invocation(arguments)` a given list. A wrong command line
+throws `CliFailure.mistake(report, index)` with a report ready to print, and
+`--help`, which every command answers, `CliFailure.help(usage)`. The
+`Invocation` answers by the name of an option or an operand:
 - `call.text("name") else "world"` (absent is `Maybe.none`);
 - `call.int("count")`, `float` and `bool`, where a malformed value throws a
-  `CliFailure` that names the option;
-- `call.texts("tag")`, `call.flag("help")` and `call.operands()`;
+  `CliFailure` that names it;
+- `call.texts("tag")`, `call.flag("loud")` and `call.operands()`;
+- `call.mistake("count", "expected a positive number")`, the program's own
+  refusal in the same words;
 - `call.command()`, the selected subcommand, compared as the declared
   object: `if call.command() == add`.
 
-`command.usage(program:)` and `command.completion(program:, shell:)` write
-the help text and bash/zsh/fish completion. `call.settings()` layers the
+`command.usage()` and `command.completion(shell)` write the help text and
+bash/zsh/fish completion. `call.settings()` layers the
 command line over configuration. `examples/cli/` shows a tool with
 subcommands.
 

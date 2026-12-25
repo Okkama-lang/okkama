@@ -2910,7 +2910,7 @@ TAIL244_ORACLES = {
     'message-header-work': lambda i, v, x: len(x)+4+sum(("X-Count: "+x+"\r\nx-count: next\r\n").encode()),
     'cli-argument-items': lambda i, v, x: 2*v+1,
     'cli-invocation-values': lambda i, v, x: len(x)+v+7,
-    'cli-command-help': lambda i, v, x: len("Usage: tool"+x+"\nA tool\n")+len("complete -c 'tool"+x+"' -f\n"),
+    'cli-command-help': lambda i, v, x: len("Usage: tool\n\nA tool\n\nOptions:\n  -h, --help  Show this help\n")+len("complete -c 'tool' -f -l 'help'\ncomplete -c 'tool' -f -s 'h'\n"),
     'csv-stream-row': lambda i, v, x: len(x)+3,
     'i18n-catalog-entries': lambda i, v, x: len(x)+2,
     'i18n-fallback-plural': lambda i, v, x: (3 if v==1 else 4)+1,

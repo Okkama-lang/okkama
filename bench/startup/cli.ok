@@ -1,7 +1,6 @@
 module startup_cli;
 
-import "cli/arguments" take ProcessArguments;
-import "cli/command" take CliCommand, Option;
+import "cli" take CliCommand, Option;
 import "fs/file" take File;
 import "fs/path" take Path;
 import "io/stdout" take Stdout;
@@ -12,7 +11,7 @@ main() is int {
         Option(name: "interface"),
         Option(name: "mode"),
     ]);
-    let call = cli.invocation(ProcessArguments().strings());
+    let call = cli.invocation();
     let mode = call.text("mode") else "dev";
     let interface = call.text("interface") else "cli";
     let file = File(path: Path("config-" + mode + ".json"));

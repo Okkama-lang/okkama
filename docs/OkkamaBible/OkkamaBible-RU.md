@@ -24624,7 +24624,7 @@ Interface Guidelines* Прасада и соавторов пересказыв�
 набором флагов: переменная на каждую опцию, ветка на каждое написание,
 счётчик операндов и написанный руками текст справки, который постепенно
 расходится с тем, что цикл действительно принимает. Модуль стандартной
-библиотеки `cli/command` превращает командную строку в объявление. Команда —
+библиотеки `cli` превращает командную строку в объявление. Команда —
 это объект, перечисляющий свои опции, флаги, операнды и подкоманды; чтение
 аргументов — действие этого объекта; текст справки — другое его действие:
 
@@ -24633,10 +24633,7 @@ let command = CliCommand(
     name: "tally",
     summary: "Count lines and words, and list the most frequent words",
     options: [Option(name: "top", short: "n", value: "N", help: "How many words to list (default 3)")],
-    flags: [
-        Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word"),
-        Flag(name: "help", short: "h", help: "Show this help"),
-    ],
+    flags: [Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word")],
     operands: [Operand(name: "FILE", count: OperandCount.repeated, help: "Files to read; none reads the input")],
 );
 let call = command.invocation(arguments);
@@ -24646,28 +24643,29 @@ let call = command.invocation(arguments);
 местах:
 
 - **Разбор.** `invocation(arguments)` читает список аргументов в
-  `Invocation`: выбранную подкоманду, операнды и каждое значение по имени его
-  опции. Чтение чистое: без побочных эффектов, повторяемое и не смотрит на
+  `Invocation`: выбранную подкоманду и каждое значение по имени его опции
+  или операнда. Чтение чистое: без побочных эффектов, повторяемое и не смотрит на
   процесс, так что тест может вызвать его с любым списком.
-- **Справка.** `usage(program:)` пишет текст справки из того же объявления,
-  перенося строки по ширине. Разойтись с разбором он не может.
-- **Дополнение.** `completion(program:, shell:)` пишет скрипт автодополнения
+- **Справка.** Каждая команда отвечает на `--help` и `-h` текстом справки,
+  написанным из того же объявления и перенесённым по ширине. Разойтись с
+  разбором он не может.
+- **Дополнение.** `completion(shell)` пишет скрипт автодополнения
   для bash, zsh или fish — снова из того же объявления.
 
 Значения выходят типизированными, а отсутствие названо явно.
 `call.text("name")` — это `Maybe<string>`, поэтому значение по умолчанию
 пишется там, где значение используется: `call.int("top") else 3`. Значение,
 которое есть, но испорчено, как `--top many`, даёт `CliFailure`, сообщение
-которого называет опцию: `--top: expected an integer`. Флаги — это `bool`. Повторяемые опции возвращаются массивом.
+которого называет опцию: `--top: expected an integer, not many`. Флаги — это `bool`. Повторяемые опции возвращаются массивом.
 Запрос имени, которого не объявляет ни одна команда, `call.flag("verbos")`,
-бросает `UndeclaredCliName`: это ошибка программы, а не аргументов
+бросает `InvalidArgument`: это ошибка программы, а не аргументов
 пользователя, и модуль держит эти два рода ошибок раздельно.
 
-Сами аргументы приходят из `cli/arguments`.
+`command.invocation()` без списка читает аргументы процесса. Программе,
+которой они нужны как есть, служит `cli/arguments`:
 `ProcessArguments().strings()` — список аргументов процесса как текст, без
 имени программы, прочитанный как строгий UTF-8. Аргумент, который не
-является корректным UTF-8, отвергается с его индексом и смещением байта,
-а не угадывается. Аргументы — это то, что передала операционная система, а не
+является корректным UTF-8, отвергается с его индексом, а не угадывается. Аргументы — это то, что передала операционная система, а не
 текст оболочки, так что нет кавычек, которые надо снимать, и разбиения на
 слова, о котором надо беспокоиться.
 
@@ -24684,11 +24682,8 @@ import "io/stdin" take Stdin, Utf8Input, EndOfInput;
 import "fs/path" take Path;
 import "fs/file" take File;
 import "fs/error" take FileError;
-import "cli/command" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
+import "cli" take CliCommand, Option, Flag, Operand, OperandCount, CliFailure;
 import "compare" take Comparing, Order;
-
-// The tool's own refusal, beside the command line's CliFailure.
-enum TallyError is Error = (negative_top(value is int));
 
 // Where text comes from: the disk and the standard input in a real run,
 // prepared lines in a test.
@@ -24785,10 +24780,7 @@ object Tool {
             name: "tally",
             summary: "Count lines and words, and list the most frequent words",
             options: [Option(name: "top", short: "n", value: "N", help: "How many words to list (default 3)")],
-            flags: [
-                Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word"),
-                Flag(name: "help", short: "h", help: "Show this help"),
-            ],
+            flags: [Flag(name: "ignore-case", short: "i", help: "Count Word and word as one word")],
             operands: [Operand(name: "FILE", count: OperandCount.repeated, help: "Files to read; none reads the input")],
         );
     }
@@ -24796,24 +24788,20 @@ object Tool {
     outcome(arguments is @string, sources is Sources) is Outcome {
         try {
             let call = command.invocation(arguments);
-            if call.flag("help") {
-                Outcome(out: command.usage(program: "tally").chomp().split("\n"));
-            } else {
-                let top = call.int("top") else 3;
-                confirm top >= 0 else throw TallyError.negative_top(top);
-                let files = call.operands();
-                let texts = if files.size() == 0 { [sources.input()]; } else { files.map() -> path { sources.file(path); }; };
-                let tally = texts.reduce(Tally(fold: call.flag("ignore-case"))) -> counts, text {
-                    text.reduce(counts) -> current, line { current.read(line); };
-                };
-                Outcome(out: [tally.summary()] + tally.top(top));
-            }
+            let top = call.int("top") else 3;
+            confirm top >= 0 else throw call.mistake("top", "expected 0 or more, not " + top.string());
+            let files = call.operands();
+            let texts = if files.size() == 0 { [sources.input()]; } else { files.map() -> path { sources.file(path); }; };
+            let tally = texts.reduce(Tally(fold: call.flag("ignore-case"))) -> counts, text {
+                text.reduce(counts) -> current, line { current.read(line); };
+            };
+            Outcome(out: [tally.summary()] + tally.top(top));
         }
-        catch CliFailure.detailed(_index, token, message) {
-            Outcome(err: ["tally: " + token + ": " + message, "Try 'tally --help'."], code: 2);
+        catch CliFailure.help(usage) {
+            Outcome(out: usage.chomp().split("\n"));
         }
-        catch e is TallyError {
-            Outcome(err: ["tally: " + e.text(), "Try 'tally --help'."], code: 2);
+        catch CliFailure.mistake(report, _) {
+            Outcome(err: report.chomp().split("\n"), code: 2);
         }
         catch e is FileError {
             Outcome(err: ["tally: " + e.text()], code: 1);
@@ -24933,18 +24921,23 @@ exit 0
 Утилита встречает три рода отказов, и они заслуживают трёх разных ответов.
 
 **Неверная командная строка** — ошибка пользователя, сделанная только что и
-легко исправимая. `cli/command` сообщает о ней как
-`CliFailure.detailed(index, token, message)`. `tally` добавляет один
-собственный отказ для отрицательного `--top` — вариант своего перечисления
-`TallyError` (глава 10). На оба отвечают в поток ошибок причиной и
-подсказкой `Try 'tally --help'.` с кодом 2. Трассировки нет: пользователю
-нужно знать, что набрать, а не где была программа.
+легко исправимая. `cli` сообщает о ней как
+`CliFailure.mistake(report, index)`: отчёт готов к печати, в первой строке
+причина, во второй подсказка `Try 'tally --help'.` `tally` добавляет один
+собственный отказ для отрицательного `--top`, и
+`call.mistake("top", "expected 0 or more, not -1")` облекает его в те же
+слова. На оба отвечают в поток ошибок с кодом 2. Трассировки нет:
+пользователю нужно знать, что набрать, а не где была программа.
 
-Причина `CliFailure` — его токен и сообщение, поэтому `tally` разбирает
-вариант на части, а не печатает ошибку целиком. Когда одно объявленное имя
-явно и есть то, что имел в виду пользователь, сообщение уже заканчивается им:
-`tally -top 5` получает отказ
-`tally: -top: unknown short option; did you mean --top?`. Ведущие дефисы не
+**Просьба о справке** — не ошибка, но и она означает, что работы нет.
+`invocation` бросает `CliFailure.help(usage)` с текстом справки той команды,
+у которой её спросили, и `tally` печатает его в стандартный вывод с кодом 0.
+Справка приходит отказом, поэтому утилита, которая о ней забыла,
+останавливается, а не принимается за работу.
+
+Когда одно объявленное имя явно и есть то, что имел в виду пользователь,
+отчёт заканчивается им: `tally -top 5` получает отказ
+`tally: -top: unknown option; did you mean --top?`. Ведущие дефисы не
 считаются, а имя, отличающееся на одну-две буквы, предлагается, только если
 никакое другое имя не так же близко, поэтому `--colour` — просто
 `unknown option`. Подсказка не меняет того, что принимается: `-top` по-прежнему
@@ -24958,14 +24951,14 @@ exit 0
 платформе.
 
 **Ошибка в программе** не ловится вообще. Индекс за границей, нарушенный
-инвариант или `UndeclaredCliName` завершают запуск отчётом языка об отказе, и
+инвариант или имя, которого никто не объявил, завершают запуск отчётом языка об отказе, и
 код завершения говорит, что запуск не удался. Это довод раздела 10.4,
 применённый к утилите. `catch`, достаточно широкий, чтобы превратить ошибки
 в дружелюбное «что-то пошло не так», спрятал бы единственный отчёт, по
 которому программу можно исправить.
 
 Поэтому `try` в `Tool.outcome` называет ровно те отказы, на которые утилита
-может ответить, — `CliFailure`, `TallyError` и `FileError` — и ничего больше.
+может ответить, — `CliFailure` и `FileError` — и ничего больше.
 Каждый `catch` даёт `Outcome`, так что пути ошибок — тоже значения и
 проверяются так же, как успешный путь.
 
@@ -25020,13 +25013,18 @@ test "a missing file is an error with status 1" {
 test "a bad argument is a usage error with status 2" {
     let outcome = Tool().outcome(["--top", "many"], Given(files: [:], typed: []));
     test.is(outcome.code(), 2);
-    test.is(outcome.err(), ["tally: many: --top: expected an integer", "Try 'tally --help'."]);
+    test.is(outcome.err(), ["tally: --top: expected an integer, not many", "Try 'tally --help'."]);
+}
+
+test "a negative count is refused in the same words" {
+    let outcome = Tool().outcome(["--top", "-1"], Given(files: [:], typed: []));
+    test.is(outcome.err(), ["tally: --top: expected 0 or more, not -1", "Try 'tally --help'."]);
 }
 
 test "a mistyped option is refused with the spelling it meant" {
     let outcome = Tool().outcome(["-top", "5"], Given(files: [:], typed: []));
     test.is(outcome.code(), 2);
-    test.is(outcome.err(), ["tally: -top: unknown short option; did you mean --top?", "Try 'tally --help'."]);
+    test.is(outcome.err(), ["tally: -top: unknown option; did you mean --top?", "Try 'tally --help'."]);
 }
 
 test "help goes to the standard output with status 0" {
@@ -25047,6 +25045,8 @@ test "help goes to the standard output with status 0" {
 --- PASS: a missing file is an error with status 1
 === RUN   a bad argument is a usage error with status 2
 --- PASS: a bad argument is a usage error with status 2
+=== RUN   a negative count is refused in the same words
+--- PASS: a negative count is refused in the same words
 === RUN   a mistyped option is refused with the spelling it meant
 --- PASS: a mistyped option is refused with the spelling it meant
 === RUN   help goes to the standard output with status 0
@@ -25184,11 +25184,10 @@ status 1
   (`if tally-filter error log; then …`), поэтому соглашение выбирают один раз
   и описывают в справке.
 
-У `cli/arguments` свои пределы. По умолчанию он читает не больше 4096
-аргументов и 1 МиБ их общего объёма и отказывает за этими пределами с
-`ArgumentLimitExceeded`, а не растёт без границ. Утилита, которой положено
-принимать огромные списки аргументов, например от `xargs`, может задать
-другие пределы через конструктор, принимающий их.
+Своего предела у числа аргументов нет: список любой длины, какую передаёт
+система, например от `xargs`, читается за один проход. Утилита, которой нужен
+предел, задаёт его в `ProcessArguments`, и тот отказывает сверх него с
+`ArgumentFailure.limit`.
 
 ## 23.8 Вывод для людей и для программ
 
@@ -25443,7 +25442,7 @@ module bible/tally_settings v1.0.0;
 
 import "io/stdout" take Stdout;
 import "os/environment" take Environment;
-import "cli/command" take CliCommand, Option;
+import "cli" take CliCommand, Option;
 
 // The order of precedence: a flag, then the environment, then the default.
 // The environment is a value given to the object, never read behind its back.
@@ -25504,7 +25503,7 @@ flag: 2
 
 Утилиты растут глаголами. У `git` есть `commit` и `log`, у `cargo` — `build`
 и `test`, а утилита, начавшая с одной работы, часто обзаводится второй. В
-`cli/command` подкоманда — это `CliCommand`, перечисленный в `commands`
+`cli` подкоманда — это `CliCommand`, перечисленный в `commands`
 родителя. Каждая объявляет только свои опции, а корень может объявить общие
 для всех. Чтение аргументов выбирает одну команду, и `call.command()`
 возвращает объявленный объект, так что программа сравнивает объекты, а не
@@ -25514,7 +25513,7 @@ flag: 2
 module bible/tally_commands v1.0.0;
 
 import "io/stdout" take Stdout;
-import "cli/command" take CliCommand, Option, Flag, CliFailure;
+import "cli" take CliCommand, Option, CliFailure;
 
 // Two subcommands under one root. Each declares only what it takes.
 object Commands {
@@ -25533,7 +25532,6 @@ object Commands {
         top = ranking;
         root = CliCommand(
             name: "tally",
-            flags: [Flag(name: "help", short: "h", help: "Show this help")],
             commands: [counting, ranking],
         );
     }
@@ -25544,14 +25542,15 @@ object Commands {
             let call = root.invocation(arguments);
             if call.command() == top {
                 "top, n = " + (call.int("n") else 3).string();
-            } else if call.command() == count {
-                "count";
             } else {
-                "root only, path " + call.path().join(" ");
+                call.path().join(" ");
             }
         }
-        catch e is CliFailure {
-            "refused: " + e.text();
+        catch CliFailure.help(usage) {
+            usage.chomp();
+        }
+        catch CliFailure.mistake(report, _) {
+            report.chomp();
         };
     }
 }
@@ -25564,6 +25563,7 @@ main() is int {
     out.writeln(commands.selected(["top"]));
     out.writeln(commands.selected([]));
     out.writeln(commands.selected(["sort"]));
+    out.writeln(commands.selected(["top", "--help"]));
     0;
 }
 ```
@@ -25571,22 +25571,30 @@ main() is int {
 Вывод:
 
 ```text
-count
+tally count
 top, n = 5
 top, n = 3
-refused: CliFailure.detailed(0, "", "child command required")
-refused: CliFailure.detailed(0, "sort", "unknown child command")
+tally: a command is missing
+Try 'tally --help'.
+tally: sort: unknown command
+Try 'tally --help'.
+Usage: tally top [OPTIONS]
+
+List the most frequent words
+
+Options:
+      --n <N>  How many words
+  -h, --help   Show this help
 ```
 
 - `top --n 5` выбирает `top` и читает его собственную опцию. `top` без
   опции берёт значение по умолчанию через `else`.
 - Корень с подкомандами — ветвь. Он ждёт одного из своих детей, поэтому
-  пустая командная строка и неизвестный глагол — оба `CliFailure` с номером
-  аргумента, и утилита отвечает на них кодом 2, как в разделе 23.5.
-- `call.path()` даёт имена от корня до выбранной команды — для сообщений
-  вида `tally top: …`. Текст справки подкоманды строится из её собственного
-  объявления, так что `tally top --help` может показать только то, что
-  принимает `top`.
+  пустая командная строка и неизвестный глагол — оба `CliFailure.mistake`,
+  и утилита отвечает на них кодом 2, как в разделе 23.5.
+- `call.path()` даёт имена от корня до выбранной команды, и с них начинаются
+  отчёты и тексты справки. Справка подкоманды строится из её собственного
+  объявления, так что `tally top --help` показывает то, что принимает `top`.
 
 Объекты в `Commands` — те же значения, с которыми программа потом
 сравнивает. Подкоманда переименовывается в одном месте, а опечатка в
@@ -25595,11 +25603,11 @@ refused: CliFailure.detailed(0, "sort", "unknown child command")
 ## 23.12 Как это отдать пользователям
 
 Утилитой пользуются через её справку чаще, чем через документацию.
-`tally --help` печатает `command.usage(program: "tally")`: краткое описание,
-строку использования и опции, флаги и операнды с их справкой, перенесённые по
-80 колонкам или по заданной ширине. Раз справка порождается из объявления,
+`tally --help` печатает строку использования, краткое описание и операнды,
+опции и флаги с их справкой, перенесённые по 80 колонкам.
+`command.usage(width)` даёт тот же текст для любой ширины. Раз справка порождается из объявления,
 опция, добавленная в `CliCommand`, появляется и в справке.
-`command.completion(program: "tally", shell: CompletionShell.zsh)` даёт
+`command.completion(CompletionShell.zsh)` даёт
 скрипт автодополнения для оболочки, и утилита часто предлагает его скрытой
 подкомандой, которую пользователь запускает один раз и сохраняет.
 
@@ -25669,7 +25677,7 @@ HTTP — протокол сообщений. Запрос несёт метод
 форму из четырёх частей, и каждая — значение:
 
 - **Таблица маршрутов** (`web/routing`) говорит, какой метод и путь ведут к
-  какому endpoint. Она объявляется, как команды `cli/command` в главе 23, и
+  какому endpoint. Она объявляется, как команды `cli` в главе 23, и
   проверяется при построении: два маршрута одного метода и одной формы
   отвергаются, известный путь с неверным методом отвечает 405 с `Allow`, а
   `HEAD` использует `GET`, когда подходящего маршрута `HEAD` нет.
@@ -29960,7 +29968,6 @@ is a role`, раздел 4.7).
 | Модуль | Для чего |
 |---|---|
 | `cli/arguments` | The process's arguments, as bytes or text. |
-| `cli/command` | Command lines: options, flags, operands and subcommands declared as data, read into an Invocation. |
 
 ### `collections`
 
@@ -30606,6 +30613,7 @@ is a role`, раздел 4.7).
 | `cbor` | CBOR (RFC 8949) values: one immutable Cbor, decoded or built in code, read without casts and encoded by the runtime in one call. |
 | `cell` | A mutable value for synchronous code. |
 | `checksum` | Checksums that find a damaged file or message: CRC-32, CRC-16/CCITT and Adler-32. |
+| `cli` | Command-line tools: a command is declared as data, reads the arguments and writes its own help. |
 | `compare` | A three-way intrinsic ordering contract. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |

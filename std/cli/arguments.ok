@@ -5,49 +5,40 @@ module cli/arguments v1.0.0;
 //     let arguments = ProcessArguments().strings();      // without the program name
 //     ProcessArguments().first();                        // the first argument's bytes
 //
-// Arguments are the bytes the system passed, never shell text. At most 4096
-// arguments and 1 MiB are read by default.
+// Arguments are the bytes the system passed, already split: never shell text, and not always UTF-8. A program with
+// options and subcommands reads them through cli instead.
 
 import "collections/sequence" take Sequencing, EmptySequence;
 import "collections/iteration" take Cursor, Iterating;
-import "error" take OutOfRange;
+import "error" take InvalidArgument, OutOfRange;
 import "runtime/process" take process_arguments;
 import "encoding/utf" take Utf8Decoded, InvalidUtf8;
 
-// Explicit argv bytes; never shell text. The host supplies the already split
-// sequence. Bounded snapshots can outlive a borrowed argument provider.
+// The arguments without the program name.
 object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
     has origin is @@byte;
 
-    // The arguments of this process, at most 4096 and 1 MiB.
+    // The arguments of this process.
     ProcessArguments() {
-        origin = ArgumentSnapshot(
-            arguments: process_arguments(),
-            maximum_arguments: 4096,
-            maximum_bytes: 1048576
-        ).items();
+        origin = process_arguments();
     }
 
     // These arguments, for tests.
-    ProcessArguments(arguments is Sequencing<@byte>) {
-        origin = ArgumentSnapshot(
-            arguments: arguments,
-            maximum_arguments: 4096,
-            maximum_bytes: 1048576
-        ).items();
+    ProcessArguments(arguments is @@byte) {
+        origin = arguments;
     }
 
-    // These arguments within the limits; ArgumentLimitExceeded beyond.
-    ProcessArguments(
-        arguments is Sequencing<@byte>,
-        maximum_arguments is int,
-        maximum_bytes is int
-    ) {
-        origin = ArgumentSnapshot(
-            arguments: arguments,
-            maximum_arguments: maximum_arguments,
-            maximum_bytes: maximum_bytes
-        ).items();
+    // These arguments when there are at most maximum_arguments of them with maximum_bytes in all, else
+    // ArgumentFailure.limit.
+    ProcessArguments(arguments is @@byte, maximum_arguments is int, maximum_bytes is int) {
+        confirm maximum_arguments >= 0 && maximum_bytes >= 0
+            else throw InvalidArgument.because("a limit of arguments is not negative");
+        let bytes = arguments.reduce(0) -> sum, argument {
+            sum + argument.size();
+        };
+        confirm arguments.size() <= maximum_arguments && bytes <= maximum_bytes
+            else throw ArgumentFailure.limit;
+        origin = arguments;
     }
 
     // Walks the arguments.
@@ -78,69 +69,26 @@ object ProcessArguments does Sequencing<@byte>, Iterating<@byte> {
         origin[origin.size() - 1];
     }
 
-    // The arguments as text, read as strict UTF-8. A bad one throws
-    // InvalidArgumentEncoding with its index and byte offset.
+    // The arguments as text; ArgumentFailure.encoding for one that is not UTF-8.
     strings() is @string {
         (0..origin.size()).map() -> index {
             try {
                 Utf8Decoded(origin[index]).string();
             }
             catch InvalidUtf8.at(offset) {
-                throw InvalidArgumentEncoding.located(index, offset);
+                throw ArgumentFailure.encoding(index, offset);
             }
         };
     }
 }
 
-hidden object ArgumentSnapshot {
-    has origin is @@byte;
-
-    ArgumentSnapshot(
-        arguments is Sequencing<@byte>,
-        maximum_arguments is int,
-        maximum_bytes is int
-    ) {
-        confirm maximum_arguments >= 0 && maximum_bytes >= 0
-            else throw ArgumentLimitExceeded.exceeded;
-        let size = arguments.size();
-        confirm size >= 0 && size <= maximum_arguments else throw ArgumentLimitExceeded.exceeded;
-        let result = (0..size).reduce(ArgumentParts(maximum_bytes)) -> old, index {
-            old.added(arguments.item(index));
-        };
-        origin = result.items();
-    }
-
-    items() is @@byte {
-        origin;
-    }
-}
-
-hidden object ArgumentParts {
-    has origin is @@byte;
-    has remaining is int;
-
-    ArgumentParts(maximum is int) {
-        origin = [];
-        remaining = maximum;
-    }
-
-    added(argument is @byte) is ^ArgumentParts {
-        confirm argument.size() <= remaining else throw ArgumentLimitExceeded.exceeded;
-        let revised is @@byte = origin + [argument];
-        ^origin = revised;
-        ^remaining = remaining - argument.size();
-    }
-
-    items() is @@byte {
-        origin;
-    }
-}
-
-// An argument that is not UTF-8; index and offset say where.
-enum InvalidArgumentEncoding is Error = (located(index is int, offset is int));
-
-// More arguments or bytes than the limits.
-enum ArgumentLimitExceeded is Error = (exceeded);
+// Arguments that cannot be read.
+enum ArgumentFailure is Error = (
+    // The argument at index is not UTF-8 from the byte at offset.
+    encoding(index is int, offset is int),
+    // There are more arguments or bytes than the limits given.
+    limit
+);
 
 test "argument boundaries do not reinterpret shell text" {
     let result = ProcessArguments([[97.byte(), 32.byte(), 98.byte()], []]).strings();
@@ -148,18 +96,30 @@ test "argument boundaries do not reinterpret shell text" {
 }
 
 test "an argument that is not UTF-8 is refused with its place" {
-    test.ok(try {
-        ProcessArguments([[97.byte()], [98.byte(), 255.byte()]]).strings();
-        false;
-    }
-    catch InvalidArgumentEncoding.located(index, offset) {
-        index == 1 && offset == 1;
-    });
-    test.throws(ArgumentLimitExceeded) {
-        ProcessArguments(
-            arguments: [[97.byte()], [98.byte()]],
-            maximum_arguments: 1,
-            maximum_bytes: 10
-        );
+    let arguments = ProcessArguments([[97.byte()], [98.byte(), 255.byte()]]);
+    test.is(arguments.size(), 2);
+    test.is(arguments.last(), [98.byte(), 255.byte()]);
+    test.is(
+        try {
+            arguments.strings().join(" ");
+        }
+        catch ArgumentFailure.encoding(index, offset) {
+            index.string() + ":" + offset.string();
+        },
+        "1:1"
+    );
+}
+
+test "limits are checked when they are given" {
+    let two is @@byte = [[97.byte()], [98.byte()]];
+    test.is(ProcessArguments(arguments: two, maximum_arguments: 2, maximum_bytes: 2).size(), 2);
+    test.throws(ArgumentFailure) {
+        ProcessArguments(arguments: two, maximum_arguments: 1, maximum_bytes: 10);
+    };
+    test.throws(ArgumentFailure) {
+        ProcessArguments(arguments: two, maximum_arguments: 2, maximum_bytes: 1);
+    };
+    test.throws(InvalidArgument) {
+        ProcessArguments(arguments: two, maximum_arguments: -1, maximum_bytes: 1);
     };
 }

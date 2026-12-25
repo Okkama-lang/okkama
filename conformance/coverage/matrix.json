@@ -13443,6 +13443,42 @@
   {
    "aspects": {
     "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
+   "contract": "STD.CLI",
+   "discrepancies": [],
+   "family": "Standard library: cli",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/cli.ok"
+   ],
+   "status": "mandatory",
+   "title": "std cli public contract (CliCommand, CliFailure, CompletionShell, Flag, Invocation, Operand, OperandCount, Option)"
+  },
+  {
+   "aspects": {
+    "boundary": {
      "cases": [
       "L10.args.utf8-arguments"
      ],
@@ -13480,43 +13516,7 @@
     "std/cli/arguments.ok"
    ],
    "status": "mandatory",
-   "title": "std cli/arguments public contract (ArgumentLimitExceeded, InvalidArgumentEncoding, ProcessArguments)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CLI.COMMAND",
-   "discrepancies": [],
-   "family": "Standard library: cli",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/cli/command.ok"
-   ],
-   "status": "mandatory",
-   "title": "std cli/command public contract (CliCommand, CliFailure, CompletionShell, Flag, InvalidCommandSyntax, InvalidHelpWidth, Invocation, Operand, OperandCount, Option, UndeclaredCliName)"
+   "title": "std cli/arguments public contract (ArgumentFailure, ProcessArguments)"
   },
   {
    "aspects": {
@@ -35442,10 +35442,10 @@
    "STD.CBOR [boundary]",
    "STD.CBOR [invalid]",
    "STD.CELL [boundary]",
+   "STD.CLI [normal]",
+   "STD.CLI [boundary]",
+   "STD.CLI [invalid]",
    "STD.CLI.ARGUMENTS [invalid]",
-   "STD.CLI.COMMAND [normal]",
-   "STD.CLI.COMMAND [boundary]",
-   "STD.CLI.COMMAND [invalid]",
    "STD.COLLECTIONS.COMBINATORICS [normal]",
    "STD.COLLECTIONS.COMBINATORICS [boundary]",
    "STD.COLLECTIONS.COMBINATORICS [invalid]",
@@ -36500,7 +36500,7 @@
    "STD.ASYNC.SEMAPHORE",
    "STD.CALENDAR",
    "STD.CBOR",
-   "STD.CLI.COMMAND",
+   "STD.CLI",
    "STD.COLLECTIONS.COMBINATORICS",
    "STD.COLLECTIONS.COMBINING",
    "STD.COLLECTIONS.ENUMERATION",
@@ -36840,5 +36840,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "15451fa807f4e676a2c278bf5bd17eedfb6ee122b388329e8e8b0d1131943cb8"
+ "suite_tree_sha256": "661f0c1ca7de1093f5001b03da1407fc5470bde8e08603c7655e700b6737452a"
 }

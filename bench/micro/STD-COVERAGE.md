@@ -24,8 +24,8 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `cbor` | cbor-round-trip |
 | `cell` | cell-replace |
 | `checksum` | crc32, adler32, checksum-state-work, checksum-state-work |
+| `cli` | cli-invocation, cli-invocation-values, cli-command-help |
 | `cli/arguments` | process-arguments, cli-argument-items |
-| `cli/command` | cli-invocation, cli-invocation-values, cli-command-help |
 | `collections/combinatorics` | combinations-count, collections-combinatorics |
 | `collections/combining` | zipped-chained, collections-views-reversed |
 | `collections/deque` | deque-ends, collections-heap-deque |
