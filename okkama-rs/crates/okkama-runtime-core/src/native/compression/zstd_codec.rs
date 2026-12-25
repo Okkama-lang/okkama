@@ -60,10 +60,6 @@ impl Stream for ZstdCompressor {
         Ok(out)
     }
 
-    fn ended(&self) -> bool {
-        self.finished
-    }
-
     fn remainder(&self) -> Vec<u8> {
         Vec::new()
     }
@@ -174,10 +170,6 @@ impl Stream for ZstdDecompressor {
             return Err(invalid("The compressed stream is truncated"));
         }
         Ok(Vec::new())
-    }
-
-    fn ended(&self) -> bool {
-        self.ended || self.between.is_some()
     }
 
     fn remainder(&self) -> Vec<u8> {

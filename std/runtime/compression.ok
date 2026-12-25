@@ -25,8 +25,5 @@ native codec_write(state is CodecState, source is @byte) is @byte;
 // output, and a failure unless the stream has ended.
 native codec_finish(state is CodecState) is @byte;
 
-// Whether a decompressor has met the end of its stream.
-native codec_ended(state is CodecState) is bool;
-
 // The bytes a decompressor received after the end of its stream.
 native codec_remainder(state is CodecState) is @byte;

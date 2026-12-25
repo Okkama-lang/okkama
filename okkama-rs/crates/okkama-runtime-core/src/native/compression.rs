@@ -126,8 +126,6 @@ fn exceeded(limit: u64) -> Fail {
 trait Stream {
     fn write(&mut self, input: &[u8]) -> Result<Vec<u8>, Fail>;
     fn finish(&mut self) -> Result<Vec<u8>, Fail>;
-    /// A compressor has finished; a decompressor has met the end of its stream.
-    fn ended(&self) -> bool;
     fn remainder(&self) -> Vec<u8>;
 }
 
@@ -564,7 +562,6 @@ pub fn handles(native: Native) -> bool {
         CompressionCodecOpen
             | CompressionCodecWrite
             | CompressionCodecFinish
-            | CompressionCodecEnded
             | CompressionCodecRemainder
             | ChecksumChecksumCrc32
             | ChecksumChecksumCrc16
@@ -618,17 +615,11 @@ pub fn execute(native: Native, args: &[Value], arrays: &mut ArrayHeap) -> Result
             let out = state(&args[0])?.borrow_mut().step(&[], true).map_err(|fail| failure(native, fail))?;
             Ok(array(arrays, out))
         }
-        CompressionCodecEnded => Ok(Value::Bool(match &state(&args[0])?.borrow().codec {
-            Codec::Compress(codec) => codec.finished,
-            Codec::Decompress(codec) => matches!(codec.stage, Stage::Between | Stage::Ended),
-            #[cfg(any(feature = "zstd", feature = "brotli"))]
-            Codec::Other(codec) => codec.ended(),
-        })),
         CompressionCodecRemainder => {
             let out = match &state(&args[0])?.borrow().codec {
                 Codec::Compress(_) => Vec::new(),
                 Codec::Decompress(codec) => codec.remainder.clone(),
-                    #[cfg(any(feature = "zstd", feature = "brotli"))]
+                #[cfg(any(feature = "zstd", feature = "brotli"))]
                 Codec::Other(codec) => codec.remainder(),
             };
             Ok(array(arrays, out))
@@ -695,7 +686,6 @@ mod tests {
             packed.extend(compressor.write(chunk).ok().expect("write"));
         }
         packed.extend(compressor.finish().ok().expect("finish"));
-        assert!(compressor.ended());
         assert!(compressor.finish().is_err());
         let size = packed.len();
         packed.extend_from_slice(b"rest");
@@ -705,7 +695,6 @@ mod tests {
             plain.extend(decompressor.write(chunk).ok().expect("decompress"));
         }
         assert!(decompressor.finish().is_ok());
-        assert!(decompressor.ended());
         assert_eq!(decompressor.remainder(), b"rest");
         (plain, size)
     }

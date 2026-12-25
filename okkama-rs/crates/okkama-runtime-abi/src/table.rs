@@ -511,7 +511,6 @@ natives! {
     CompressionCodecOpen = 626, "runtime/compression@1::codec_open/4", "(string, bool, int, int) -> runtime.compression::CodecState";
     CompressionCodecWrite = 627, "runtime/compression@1::codec_write/2", "(runtime.compression::CodecState, @byte) -> @byte";
     CompressionCodecFinish = 628, "runtime/compression@1::codec_finish/1", "(runtime.compression::CodecState) -> @byte";
-    CompressionCodecEnded = 629, "runtime/compression@1::codec_ended/1", "(runtime.compression::CodecState) -> bool";
     CompressionCodecRemainder = 630, "runtime/compression@1::codec_remainder/1", "(runtime.compression::CodecState) -> @byte";
     TlsTransportServer = 631, "runtime/tls_transport@1::server/5", "(runtime.network::SocketState, int, @string, @@byte, @byte) -> runtime.tls_transport::TlsState";
     FsRootRootedEntryPiece = 633, "runtime/fs_root@1::rooted_entry_piece/3", "async (runtime.fs_root::RootedEntryState, int, int) -> @byte";
@@ -617,4 +616,4 @@ natives! {
     CborCborMemberBoolean = 744, "runtime/cbor@1::cbor_member_boolean/2", "(runtime.cbor::CborNodeState, string) -> bool";
     CborCborPointer = 745, "runtime/cbor@1::cbor_pointer/2", "(runtime.cbor::CborNodeState, runtime.cbor::CborNodeState) -> string";
 }
-// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 539, 540, 541, 542, 543, 544, 545, 546, 616, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
+// retired: 41, 42, 44, 45, 46, 47, 48, 49, 50, 51, 52, 99, 100, 101, 102, 103, 104, 105, 106, 149, 150, 151, 152, 161, 163, 165, 167, 168, 169, 171, 211, 213, 214, 215, 216, 217, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 289, 291, 386, 387, 388, 407, 441, 442, 443, 444, 445, 446, 447, 448, 449, 460, 461, 462, 463, 464, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499, 509, 510, 511, 512, 513, 514, 515, 517, 539, 540, 541, 542, 543, 544, 545, 546, 616, 629, 632, 658, 659, 660, 661, 662, 663, 664, 665, 666, 667, 668
