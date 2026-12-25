@@ -346,7 +346,9 @@ object Json {
     maybe(name is string) is JsonMaybeReader {
         JsonMaybeReader(
             origin: self.presence(name),
-            location: self.pointer() + "/" + JsonPointerToken(name).string()
+            owner: Maybe.some(self),
+            location: "",
+            names: [name]
         );
     }
 
@@ -801,11 +803,34 @@ object JsonPresenceReader {
 // The same readers with missing and JSON null folded into Maybe.none.
 object JsonMaybeReader {
     has origin is JsonPresenceReader;
-    // RFC 6901 pointer of the member, also while it is absent.
+    // The value the member was asked of; its pointer is a search of the
+    // document, made only when pointer() asks (#1687).
+    has owner is Maybe<Json>;
+    // Where the names below begin when there is no owner.
     has location is string;
+    // The names from there to the member.
+    has names is @string;
 
     // Made by Json.maybe(name); not constructed directly.
-    JsonMaybeReader(:origin, :location);
+    JsonMaybeReader(origin is JsonPresenceReader, location is string) {
+        self.origin = origin;
+        self.location = location;
+        owner = Maybe<Json>.none;
+        names = [];
+    }
+
+    // The member that names lead to from owner, or from location without one.
+    JsonMaybeReader(
+        origin is JsonPresenceReader,
+        owner is Maybe<Json>,
+        location is string,
+        names is @string
+    ) {
+        self.origin = origin;
+        self.owner = owner;
+        self.location = location;
+        self.names = names;
+    }
 
     // There and not null.
     present() is bool {
@@ -824,7 +849,14 @@ object JsonMaybeReader {
 
     // The pointer of the member, for errors.
     pointer() is string {
-        location;
+        let start = match owner {
+            case Maybe.some(value): value.pointer();
+            case Maybe.none: location;
+        };
+        let steps is @string = names.map() -> name {
+            "/" + JsonPointerToken(name).string();
+        };
+        start + steps.join("");
     }
 
     // A member of this member; absent whenever this one is absent or null.
@@ -886,7 +918,9 @@ object JsonMaybeReader {
         let nothing is Presence<Json> = Presence.missing;
         JsonMaybeReader(
             origin: JsonPresenceReader(origin: nothing),
-            location: location + "/" + JsonPointerToken(name).string()
+            owner: owner,
+            location: location,
+            names: names + [name]
         );
     }
 }
@@ -1437,6 +1471,20 @@ test "maybe members read as the given fallback when absent or null" {
     test.is(doc.maybe("empty").maybe("city").text() else "nowhere", "nowhere");
     test.is(doc.maybe("missing").maybe("city").maybe("x").pointer(), "/missing/city/x");
     test.is(doc.maybe("address").maybe("city").pointer(), "/address/city");
+    // #1687: found only when asked for, from the member's place in the document.
+    let orders = ParsedJson("{\"orders\": [{}, {\"note\": 7, \"to\": {}}]}").root().list("orders");
+    test.is(orders[1].maybe("note").pointer(), "/orders/1/note");
+    test.is(orders[1].maybe("to").maybe("a/b").pointer(), "/orders/1/to/a~1b");
+    test.is(orders[0].maybe("to").maybe("a/b").pointer(), "/orders/0/to/a~1b");
+    test.is(
+        try {
+            orders[1].maybe("note").text() else "";
+        }
+        catch JsonError.wrong_kind(pointer, _, _) {
+            pointer;
+        },
+        "/orders/1/note"
+    );
     let tags is @Json = doc.maybe("tags").list() else [];
     let labels is @Json = doc.maybe("labels").list() else [];
     test.is(tags.size(), 1);
