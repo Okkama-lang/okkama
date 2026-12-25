@@ -8,50 +8,111 @@ Reports every compile-time error of the program and its imports, one per line:
 
     app.ok:2:32: semantic error: Cannot initialize variable "x" of type int with string
 
-The place is `file:line:column`; the kind is `syntax error`, `semantic error` or `import error`. Fix them in order:
-a later error is often a consequence of an earlier one. Exit status 0 means the program compiles.
+The place is `file:line:column`; the kind is `lexical error`, `syntax error` or `semantic error` (an import that
+cannot be resolved is a `semantic error`). Fix them in order: a later error is often a consequence of an earlier
+one. A message that ends with `Write: …` gives the text to write; take it. Exit status 0 means the program compiles,
+1 that it does not, 3 that a file could not be read.
+
+`check` takes the files of **one** module: for a module in several files, name them all
+(`okkama check src/main.ok src/part.ok`). Imported modules are checked with it; a module that nothing imports needs
+a `check` of its own.
 
 Without errors it prints its warnings, which keep exit status 0. One of them is check's own: a string literal given
 to `Regex(expression)` that is not Regex Dialect 1, at the place the constructor's `InvalidRegex` would name:
 
-    app.ok:6:15: warning: Regex throws InvalidRegex at offset 3: invalid regex expression
+    app.ok:4:23: warning: Regex throws InvalidRegex at offset 3: invalid regex expression
 
-A regex literal (`m/…/`, `s/…/…/`, `qr/…/`) has no such warning: a mistake in it is a compile error, and the message
-ends with the text to write (`Write: …`). Take that text. A pattern built at run time is validated when the regex is
-first used, as before.
+A regex literal (`m/…/`, `s/…/…/`, `qr/…/`) has no such warning: a mistake in it is a compile error. A pattern built
+at run time is validated when the regex is first used.
 
-## 2. `okkama fmt -w FILE.ok`
+## 2. `okkama fmt -w FILE.ok…`
 
-Rewrites the file in the one canonical layout (4-space indentation, one statement or member per line, `else` and
+Rewrites the files in the one canonical layout (4-space indentation, one statement or member per line, `else` and
 `catch` on their own line). Only whitespace changes. Always run it; `okkama fmt --check FILE.ok` changes nothing
 and prints a unified diff of what `-w` would change (exit status 1 if anything would).
 
-## 3. `okkama lint FILE.ok`
+## 3. `okkama lint FILE.ok…`
 
-The checks of `check` plus lint rules: unused imports, lets and hidden members, unreachable code, snake_case
-names, non-exhaustive `match`, missing doc comments on public declarations, unresolved doc links; and, as a note,
-accessors (a public action without parameters whose body only returns a field, style guide 1.2). Output is
-`file:line:column: severity[rule]: message` (severity `error`, `warning` or `note`); exit status 1 if an error or a
-warning was reported. A note is a review aid and never fails the run. A `let` whose name starts with
-`_` is never reported as unused.
+The checks of `check` plus lint rules. Output is `file:line:column: severity[rule]: message` (severity `error`,
+`warning` or `note`; a compile error keeps no rule name, a syntax error is `error[syntax]`). Exit status 1 if an
+error or a warning was reported. A rule that checks an idiom adds a line `= idiom OI-NNN (title): URL`.
+
+The warnings: `unused-import`, `unused-let`, `unused-hidden`, `unreachable`, `snake-case`, `hidden-error`,
+`non-exhaustive-match`, `doc-note`, `missing-docs`, `unresolved-doc-link`, `word-list-comma`, `word-list-quotes`.
+The notes, review aids that never fail the run: `accessor` (a public action without parameters whose body only
+returns a field, style guide 1.2) and `keyed-forwarding` (keys that only pick another object's action, 5.8). A
+`let` whose name starts with `_` is never reported as unused. Style guide section 12 has the details.
 
 ## 4. `okkama run -t FILE.ok`
 
-Runs the module's `test` blocks (they live next to the code they test) and its documentation examples: fenced
-`okkama` blocks in doc comments compile, `okkama,run` blocks run and must print exactly the adjacent `output` block.
-`--filter TEXT` runs only matching tests; `--seed N` fixes the order. Options go before the file
-(`okkama run -t --filter TEXT FILE.ok`); after it, the CLI refuses them. A failure prints the test, the failure and a
-trace in Okkama terms.
+Runs the `test` blocks **of the files named on the command line** (they live next to the code they test) and their
+documentation examples: fenced `okkama` blocks in doc comments compile, `okkama,run` blocks run and must print
+exactly the adjacent `output` block. Tests of imported modules do **not** run. `--filter TEXT` runs only matching
+tests; `--seed N` fixes the order. Options go before the file (`okkama run -t --filter TEXT FILE.ok`); after it, the
+CLI refuses them. A failure prints the test, the failure and a trace in Okkama terms.
+
+See what actually ran: each test is listed as `=== RUN name`; `--report json` gives names and totals. Exit status
+0: they passed; 1: a test failed; 4: no verdict, because the source has an error or there is no test to run (`Test
+run requires at least one test`).
 
 ## 5. `okkama run FILE.ok [ARGS]`
 
 Runs `main`. Its `int` result in 0..255 becomes the exit status; an uncaught failure is reported on stderr with
 the call stack (exit 1). Several files of one module: `okkama run a.ok b.ok`.
 
+## Blade projects
+
+`blade new NAME` makes `blade.toml` and `src/main.ok`. `blade.toml` names the entry (`[build] entry`, one file or
+the list of the files of the entry module), or several programs as `[apps.…]`. `blade --help` shows every key.
+
+| Command | Does |
+|---|---|
+| `blade check [APP\|--all]` | generate, then check the entry module and what it imports |
+| `blade test [APP\|--all]` | generate, then run the tests of the entry module's files only |
+| `blade build`, `blade run [-- ARGS…]` | compile to `target/`, run |
+| `blade generate` | run the `[[generate]]` steps alone |
+| `blade add`, `blade sync`, `blade update` | dependencies, installed into `pkg/` |
+
+A generated file starts with `// Generated by GENERATOR from INPUT. Do not edit.`: change the input or the generator
+and run `blade generate`. A project has no `blade fmt` or `blade lint`: run `okkama fmt` and `okkama lint` on the
+files.
+
+A file in a subdirectory imports another directory from the project root, the directory of `blade.toml`:
+`import "src/stock/count" take Count;` (`okkama agents language`, section 2).
+
+## All the tests of a project
+
+`blade test` does not run the tests of imported modules, so a project needs one command that does. Put this script
+into the repository (as `test.sh`), run it from the project root, and use it in CI:
+
+```sh
+#!/bin/sh
+# The tests of the entry, then of every other module under src/.
+# List the other files of the entry module here too: they cannot run alone.
+status=0
+blade test || status=1
+for file in $(find src -name '*.ok' ! -path src/main.ok | sort); do
+    if output=$(okkama run -t "$file" 2>&1); then
+        printf '== %s\n%s\n' "$file" "$output"
+    else
+        case $output in
+            *"Test run requires at least one test"*) ;;
+            *) printf '== %s\n%s\n' "$file" "$output"; status=1 ;;
+        esac
+    fi
+done
+exit $status
+```
+
+With `[apps.…]` use `blade test --all` and leave out each entry file. `blade test` itself fails when the entry has
+no test, so keep one there. After moving code or tests, compare the `=== RUN` names before and after: a test that
+silently stopped running looks like a passing one.
+
 ## Looking things up
 
-- `okkama man` — every std module with its one-line summary; `okkama agents std` prints the same as Markdown.
+- `okkama man` — every std module with its one-line summary; `okkama agents std` is the public ones as Markdown.
 - `okkama man MODULE` — a module's page; `okkama man MODULE NAME` — one declaration; `NAME.ACTION` — one action.
+  MODULE may also be a file of your own (`okkama man ./src/stock/count.ok`).
 - `okkama man string` (`char`, `int`, `float`, `rat`, `byte`, `bool`, `@T`, `%K:V`, `Future`, `range`) — a builtin
   type's actions with their signatures and the forms with a block; `okkama man string slice` — one of them. A call of
   an action a type does not have is refused with the close names or the type's whole list.
@@ -59,11 +120,14 @@ the call stack (exit 1). Several files of one module: `okkama run a.ok b.ok`.
 - `okkama env` — the version, the binary, the std directory, and what else a build depends on.
 - `okkama --version` — what the binary was built from (commit, profile, compiler) and the digest of its std; `okkama -v`
   — the version alone.
-- `okkama repl` — try an expression or a declaration live (`:help` inside).
+- `okkama help COMMAND` — a command's options; `okkama repl` — try an expression or a declaration live (`:help` inside).
 
 ## When something fails
 
 - **A compile error you do not understand:** read the declaration involved with `okkama man`, and the rule with
-  `okkama agents language`; Okkama is not Java, Rust or Python, and guessing from them misleads.
-- **A runtime failure:** the trace names the actions in order; the first line is the failure itself.
+  `okkama agents language` (search its text for the words of the message); Okkama is not Java, Rust or Python, and
+  guessing from them misleads.
+- **`Import "…" not found`:** the path is looked up from the importing file's directory, then from the directory of
+  `blade.toml`.
+- **A runtime failure:** the first line is the failure itself, then the source line and the actions on the stack.
 - **A test you cannot make pass:** run it alone with `--filter`, and print values with `io/stdout`'s `Stdout`.

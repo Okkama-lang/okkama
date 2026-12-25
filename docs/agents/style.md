@@ -1,9 +1,15 @@
 # Okkama style guide (draft 1)
 
 How Okkama code is written: what is allowed, what is not, and why. Draft 1
-(2026-11-28, ticket #1189), not yet reviewed by the language's owner; the
-rules may still change. Read `okkama agents language` first: this guide
-assumes the syntax.
+(ticket #1189), revised for 0.13 against the accepted idioms of the
+[Okkama idiom catalogue](https://github.com/Okkama-lang/okkama-idioms/blob/main/idioms/README.md).
+The draft has not been reviewed by the language's owner and its rules may
+still change; an accepted idiom (marked `OI-NNN` below) wins over the draft.
+Read `okkama agents language` first: this guide assumes the syntax.
+
+This guide is about single constructs. How objects work together and which
+guarantees they give is `okkama agents design`; where the code lives is
+`okkama agents layout`.
 
 **How to read it.** Every rule has a reason, a bad example (**Avoid**) and a
 good one (**Prefer**). Each rule is marked by who enforces it:
@@ -24,10 +30,10 @@ Section 13 is the whole guide as a one-screen checklist.
 
 **Where this comes from.** The rules are the principles the standard
 library is written by, and the Okkama Bible's chapters on objects, roles,
-tests, async and patterns (12–15, 20, 25), applied to application code. The spirit is that
-of *Elegant Objects* (Yegor Bugayenko, 2016–2017): objects are living
+tests, async and patterns (12–15, 20, 25), applied to application code. The spirit is close to
+*Elegant Objects* (Yegor Bugayenko, 2016–2017): objects are living
 mechanisms, not data with procedures around them; no getters, no setters,
-no mutation, small objects, decorators. Okkama's compiler already enforces
+no mutation, decorators. Okkama's compiler already enforces
 much of that, so this guide spends its words on the rest. It is milder
 than Elegant Objects: records at the boundaries, hot loops and interop are
 listed exceptions (section 11), an enum with a `match` is fine for a closed
@@ -81,6 +87,8 @@ example.ok:10:23: semantic error: Field "cents" of object "Price" is private; ca
 
 ### 1.2 Tell, don't ask: no getters of internals (lint, review)
 
+Idioms: OI-001, OI-002.
+
 **Why.** A getter turns the object into a record and moves its logic into
 every caller; the next caller repeats it, or gets it wrong. An action whose
 body only returns a field (`cents() is int { cents; }`) is an accessor.
@@ -88,6 +96,11 @@ Before writing one, ask what the caller wants to do with the value, and give
 the object that action instead. `okkama lint` reports that plain form as
 `accessor`; a getter that dresses the field up a little is the reviewer's
 to catch.
+
+A *semantic query* is not a getter: `user.accepts_notifications()` is a
+legitimate question even when the answer is a stored field. What decides is
+what the object promises and what the caller needs, not the name, the result
+type or the amount of work.
 
 **Avoid**
 
@@ -329,17 +342,25 @@ Good day, Dr. Ada
 
 ### 1.5 When callers must see parts, grant a cap (review)
 
-**Why.** Sometimes a part really is the answer: a date's year, a URL's
-host, a status code. Then the object grants a *cap*, a named read-only view
-of computed scalar fields, instead of a getter per field. A cap holds what
-is already computed or trivially computable, does no work and calls no
-other object; anything that needs work stays an action. Prefer an action
-when the caller's real question can be answered by the object (1.2).
+Idioms: OI-009, OI-002.
+
+**Why.** Sometimes what a consumer needs is a representation: a date's year
+for a calendar, the fields of a payment for a report. Then the object grants
+a *cap*, a named read-only view, instead of a getter per field. A cap says
+what its consumer needs to see, not what the object contains. Its fields may
+be stored values or computed ones (a full name, a total, formatted text), and
+may use effect-free actions of composed objects. Reading a cap must not do
+anything to the outside world: no I/O, clock, query or state change. The
+compiler does not check that, so the reviewer does. Grant several narrow caps
+rather than one that shows everything. A cap is not a way around behaviour:
+when the caller's real question can be answered by the object, give the
+object that action (1.2), and do not rebuild its rules from its cap.
 
 Fields are private per instance: inside `order(other is Money)` the code
-cannot read `other.amount` either. Comparing two instances is the usual
-reason for a cap: `order()` reads `other::Amount::cents`, as std's calendar
-dates do (`other::Calendar::year`), and no getter appears.
+cannot read `other.amount` either. Comparing two instances is one reason for
+a cap: `order()` reads `other::Amount::cents`, as std's calendar dates do
+(`other::Calendar::year`), and no getter appears. A cap is taken from a
+reference to the object itself, not through a role.
 
 **Avoid**
 
@@ -483,6 +504,8 @@ main() is int {
 
 ### 2.2 Name the event, not the field (compiler, review)
 
+Idiom: OI-014.
+
 **Why.** A successor that replaces one field (`set_total`, `with_total`) is
 a setter in disguise: the caller does the thinking and the object only
 stores it. Name the successor after what happened (`deposited`, `shipped`,
@@ -624,6 +647,140 @@ object Words {
 Shared mutable state between objects or tasks is an `Atomic` or a task that
 owns the state (7.4).
 
+### 2.4 A successor keeps the object valid (review)
+
+Idioms: OI-003, OI-014.
+
+**Why.** A successor does not run the constructor again: it copies the object
+and replaces the staged fields. Every invariant that the constructor checks
+must therefore hold by the successor action's own checks, or the action
+creates an object that the constructor would have refused.
+
+**Avoid**
+
+```typescript okkama
+module unchecked_successor;
+
+// Avoid: the constructor refuses a negative level; the successor creates one.
+enum TankError is Error = (negative(level is int));
+
+object Tank {
+    has level is int;
+
+    Tank(level is int) {
+        confirm level >= 0 else throw TankError.negative(level);
+        self.level = level;
+    }
+
+    drained(amount is int) is ^Tank {
+        ^level = level - amount;
+    }
+}
+```
+
+**Prefer**
+
+```typescript okkama,run
+module tank;
+
+import "io/stdout" take Stdout;
+
+// Water in a tank, in litres.
+object Tank {
+    has level is int;
+
+    // A tank holding level litres.
+    Tank(level is int) {
+        confirm level >= 0 else throw TankError.negative(level);
+        self.level = level;
+    }
+
+    // The tank after amount litres were drawn off.
+    drained(amount is int) is ^Tank {
+        confirm amount <= level else throw TankError.negative(level - amount);
+        ^level = level - amount;
+    }
+
+    // The level as the gauge shows it: "3 l".
+    string() is string {
+        level.string() + " l";
+    }
+}
+
+// Why a tank refused.
+//
+// - `negative`: the level would be `level`, below zero.
+enum TankError is Error = (negative(level is int));
+
+main() is int {
+    Stdout().writeln(Tank(5).drained(2));
+    0;
+}
+```
+```output
+3 l
+```
+
+### 2.5 The object is immutable; its resource may change (review)
+
+Idiom: OI-055.
+
+**Why.** An object that stands for a file, a table or a connection does not
+change when the thing behind it does, and writing to that thing is not a
+successor. Keep the difference visible: a *resource* object acts on the live
+thing each time it is asked, and a *snapshot* object holds what was read once
+and answers the same from then on. Name which one the caller gets. Two
+single operations that are each atomic are not one atomic operation. How to
+decide who commits a change is `okkama agents design`, section 4.
+
+**Avoid**
+
+```typescript okkama
+module hidden_live;
+
+// Avoid: each call reads the live stock again; the two answers may disagree.
+role Stock {
+    count() is int;
+}
+
+object Shelf {
+    has stock is Stock;
+
+    Shelf(:stock);
+
+    label() is string {
+        stock.count().string() + " left of " + stock.count().string();
+    }
+}
+```
+
+**Prefer**
+
+```typescript okkama
+module shelf;
+
+// The stock of an article; it changes while we look.
+role Stock {
+    // How many are in stock now.
+    count() is int;
+}
+
+// The label of a shelf: one observation of the stock.
+object Label {
+    has count is int;
+
+    // A label for what stock holds now.
+    Label(stock is Stock) {
+        self.count = stock.count();
+    }
+
+    // The label's text, the same every time.
+    string() is string {
+        count.string() + " left of " + count.string();
+    }
+}
+```
+
 ## 3. Small objects
 
 ### 3.1 One responsibility, named for what it does (review)
@@ -697,14 +854,19 @@ main() is int {
 total 410, large 2
 ```
 
-### 3.2 Constructors bind; actions compute (compiler, review)
+### 3.2 Constructors establish; actions behave (compiler, review)
 
-**Why.** A constructor that parses, sorts, counts or calls other objects
-does work that nobody may need, every time, and hides effects in a place
-that cannot be replaced. A constructor binds its fields and checks them
-with `confirm`; nothing else. Work moves into an action, and `once let`
-keeps its answer for the life of the object. The compiler already refuses
-a constructor that calls the object's own actions.
+Idioms: OI-003, OI-004, OI-007.
+
+**Why.** A constructor establishes the conditions under which the object may
+exist, and nothing more. It may compute, normalize, check and ask composed
+objects for whatever a valid object needs, however long that takes. It does
+not do the object's future behaviour, run a business process, produce effects
+or check passing external conditions: that work may never be asked for, and a
+constructor cannot be replaced. Put it into an action; `once let` keeps an
+answer that is stable and worth keeping (expensive and asked repeatedly),
+not merely one that the compiler allows to be kept. The compiler already
+refuses a constructor that calls the object's own actions.
 
 ```typescript okkama,fail
 module eager;
@@ -787,18 +949,23 @@ object Scores {
 }
 ```
 
-Three things do stay in a constructor, in std as everywhere: `confirm` checks
-of the arguments, the object's own runtime state (a buffer, an `Atomic`),
-and a canonical form that `==` depends on (a reduced fraction), because
-`once` slots are not part of equality.
+What does belong in a constructor: `confirm` checks, the object's own runtime
+state (a buffer, an `Atomic`), and a canonical form that `==` depends on (a
+reduced fraction), because `once` slots are not part of equality.
 
 ### 3.3 An invalid object never exists (review)
+
+Idiom: OI-003.
 
 **Why.** If a constructor accepts anything and a later `valid()` says
 whether the object is usable, every caller must remember to ask, and the
 object can travel far before anyone does. Check the arguments in the
 constructor with `confirm … else throw`: a refused construction produces no
-object, so every object that exists is valid.
+object, so every object that exists is valid. Only what the object's meaning
+requires is checked there. A condition of one operation (enough money for
+this payment) or of the outside world (the server answers) is checked by the
+action that needs it. Every overload and every way of restoring the object
+must give the same guarantees.
 
 **Avoid**
 
@@ -930,16 +1097,80 @@ object Cart {
 }
 ```
 
+### 3.5 An object earns its place (review)
+
+Idioms: OI-060, OI-065.
+
+**Why.** An object that only forwards or renames what another already offers
+is a layer that every reader has to walk through. Remove it in your head and
+connect its users to what it wraps: if no promise, rule or mandatory order of
+steps is lost, delete it. If users would then have to coordinate several
+objects themselves, that coordination is a responsibility and the object
+stays, even with no state of its own. `okkama agents design`, section 5,
+is the full test.
+
+**Avoid**
+
+```typescript okkama
+module service_layer;
+
+// Avoid: the service adds nothing to the catalog it forwards to.
+object Catalog {
+    has titles is @string;
+
+    Catalog(:titles);
+
+    size() is int {
+        titles.size();
+    }
+}
+
+object CatalogService {
+    has catalog is Catalog;
+
+    CatalogService(:catalog);
+
+    size() is int uses catalog;
+}
+```
+
+**Prefer**
+
+```typescript okkama
+module catalog;
+
+// The titles on offer.
+object Catalog {
+    has titles is @string;
+
+    // A catalog of titles.
+    Catalog(:titles);
+
+    // How many titles there are.
+    size() is int {
+        titles.size();
+    }
+}
+```
+
 ## 4. Roles and composition
 
-### 4.1 A parameter takes the role it needs (review)
+### 4.1 A parameter asks for no more than it needs (review)
 
-**Why.** A role describes behaviour: what can be asked, not how it is
-done. A parameter typed by a concrete object ties the caller to one
-implementation and makes tests replace the world around it. Type each
-parameter and field by the smallest role that covers what the code calls.
-std is full of them: `WritingText` (done by `Stdout` and `TextBuffer`),
-`Timing` (the clock), `Sequencing`, `Iterating`.
+Idioms: OI-013, OI-064.
+
+**Why.** A role describes behaviour: what can be asked, not how it is done,
+and a role-typed reference cannot reach anything else. Use one when it
+narrows what the consumer can do, when several implementations share a
+meaning, or when the consumer must be independent of the concrete object (to
+test it, to replace it). A concrete type is right when its whole public
+behaviour is what the consumer needs: a role that only repeats it adds
+nothing. One implementation is enough for a role that narrows. Matching
+signatures are not a shared meaning. Keep the boundary through results too:
+a narrow parameter that returns an unrestricted object widens it again. A
+local of a role type cannot be rebound, so bind the successor to a new name.
+std is full of small roles: `WritingText` (done by `Stdout` and
+`TextBuffer`), `Timing` (the clock), `Iterating`.
 
 **Avoid**
 
@@ -1102,7 +1333,8 @@ object (5.1): give the common combination a name of its own.
 cannot be tested without the real one, and nothing global can be patched
 in Okkama (there are no globals). Take the dependency in the constructor,
 typed by a role (4.1). A default for the common case is fine:
-`Now(clock is Timing = SystemClock())` in std does exactly that.
+`Now(clock is Timing = SystemClock())` in std does exactly that. A fake is
+never the silent default for a production dependency that failed.
 
 **Avoid**
 
@@ -1313,14 +1545,19 @@ Lovelace, Ada
 
 ### 5.3 Named arguments, with defaults for the common case (compiler, review)
 
+Idiom: OI-004.
+
 **Why.** At the call site, `Fetch(url: u, retries: 3)` reads; `Fetch(u, 3,
-false, 30)` does not. Constructors take named arguments; positional ones are
-for actions and for a constructor of one value (`Path("notes.txt")`,
-`Port(8080)`). Every part with a sensible default has one, so the plain
-construction works and a special case names only what differs. One
-constructor with defaults beats a family of overloads. A shorthand
-constructor (`Name(:a, :b)`) accepts only named arguments, and no call may
-mix the two kinds.
+false, 30)` does not. Prefer named arguments. Positional ones are fine for up
+to three arguments whose meaning is obvious (`Path("notes.txt")`,
+`Port(8080)`); more than three, or several of one primitive type or booleans,
+are named. Parameter names are part of the contract: keep them when the
+fields are renamed. A default states a meaningful common case and is part of
+the contract too. Overloads are alternative ways to make the same object, all
+with the same guarantees; prefer a default to an overload that only drops an
+argument. A shorthand constructor (`Name(:a, :b)`) accepts only named
+arguments and ties the parameters to the fields, so use it when that
+correspondence is meant. No call may mix the two kinds.
 
 ```typescript okkama,fail
 module mixed;
@@ -1401,12 +1638,15 @@ https://example.org (10 retries)
 
 ### 5.4 One name, one meaning, one type (review)
 
+Idiom: OI-001.
+
 **Why.** Once a reader learns what `lines()` gives, that knowledge must hold
 in every object. The same action name never returns an iterator here and an
 array there, text in one object and bytes in another. Use the words std
 uses: `string()` for text, `content()` for a whole text, `lines()` for its
 lines, `size()` for a count of items, `length()` for code points, `close()`
-for early release.
+for early release. The other way round, one behaviour has one name: overload
+`add` for dollars and euros instead of writing `add_usd` and `add_eur`.
 
 **Avoid**
 
@@ -1578,6 +1818,8 @@ object Distance {
 
 ### 5.7 A closed set is an enum (review)
 
+Idiom: OI-028.
+
 **Why.** A state, a kind or a command spelled as a string (`"open"`,
 `"closed"`) or a magic number (`200`, `404`) compiles for any value,
 including the misspelled one. An enum names the cases, carries their data
@@ -1632,9 +1874,106 @@ object Ticket {
 }
 ```
 
+### 5.8 A static key names one behaviour (lint, review)
+
+Idioms: OI-001, OI-060.
+
+**Why.** A family of keyed actions (`render(=> "login", …)`) says that every
+key asks for the same behaviour with a different contract: it renders a
+template, it executes a command under one protocol of authorization and
+receipts. When the keys only pick which other object to call, they hide the
+actions the caller wants; call those. `okkama lint` notes (`keyed-forwarding`)
+a family of three or more variants that only hand their parameters to other
+objects' actions; it is a question to answer, not an error.
+
+**Avoid**
+
+```typescript okkama
+module key_relay;
+
+// Avoid: the keys are only names for three other objects' actions.
+object Users {
+    Users();
+
+    removed(id is int) is string {
+        "user " + id.string();
+    }
+}
+
+object Payments {
+    Payments();
+
+    refunded(id is int) is string {
+        "payment " + id.string();
+    }
+}
+
+object Reports {
+    Reports();
+
+    monthly() is string {
+        "report";
+    }
+}
+
+object App {
+    has users is Users;
+    has payments is Payments;
+    has reports is Reports;
+
+    App(:users, :payments, :reports);
+
+    execute(=> "users/remove", id is int) is string {
+        users.removed(id);
+    }
+
+    execute(=> "payments/refund", id is int) is string {
+        payments.refunded(id);
+    }
+
+    execute(=> "reports/monthly") is string {
+        reports.monthly();
+    }
+}
+```
+
+**Prefer**
+
+```typescript okkama,run
+module pages;
+
+import "io/stdout" take Stdout;
+
+// Pages of the site: each key renders its own page to HTML.
+object Pages {
+    // The pages.
+    Pages();
+
+    // The home page.
+    render(=> "home") is string {
+        "<h1>Home</h1>";
+    }
+
+    // The page of a user.
+    render(=> "user", name is string) is string {
+        "<h1>" + name + "</h1>";
+    }
+}
+
+main() is int {
+    Stdout().writeln(Pages().render(=> "user", name: "Ada"));
+    0;
+}
+```
+```output
+<h1>Ada</h1>
+```
+
 ## 6. Errors
 
 ### 6.1 One error enum per domain; its cases carry what the caller needs (compiler, review)
+
+Idiom: OI-036.
 
 **Why.** A caller that wants to react to a failure needs to know which one
 it is and the data to act on, not a sentence to parse. In Okkama only an
@@ -1642,6 +1981,9 @@ error enum (`enum E is Error = (…)`) is thrown; there is no `Exception`
 class and an object cannot be an error. Give each domain one enum, in a
 module below everything that throws it, with cases that name what went
 wrong and payloads that carry the path, the value or the limit involved.
+Refuse as early as the information allows, in the object whose contract is
+broken, before any dependent work or effect. A result that is only partly
+meaningful is not an answer.
 
 ```typescript okkama,fail
 module error_object;
@@ -1684,12 +2026,18 @@ enum TransferError is Error = (
 
 ### 6.2 No sentinel values (review)
 
+Idiom: OI-029.
+
 **Why.** `-1` for "not found", `""` for "no name" and `0` for "unknown"
 look like real answers, so the caller forgets to check, and the wrong value
 travels on. When absence is a legitimate answer, the type says so:
 `Maybe<T>`. When the caller cannot go on without a value, the action
 refuses with a typed error. Decide absence once, at the edge where the
 data comes in, and let the objects inside hold values that are there.
+Where leaving a value alone, setting it and clearing it differ (a patch),
+use `Presence<T>`. A value that could not be obtained is not an absent value:
+report the failure. A default is a policy that somebody decided, not a way to
+make the type check.
 
 **Avoid**
 
@@ -1753,11 +2101,15 @@ decision, made where it is visible, not a value hidden in a signature.
 
 ### 6.3 Catch what you can answer, by name (compiler, review)
 
+Idiom: OI-038.
+
 **Why.** A catch-all around a loop turns every failure, bugs included,
 into a skipped iteration. Okkama has no catch-all and no `finally`
 (cleanup is `defer` and `destroy`), and panics and runtime errors cannot be
 caught at all. Catch only the refusals you can answer, by type or by case,
-and let the rest go up. `catch e is Error` exists for the top of a program
+and let the rest go up. Retry or compensate only when the operation's meaning
+makes that safe; an unknown outcome of an effect is not a failure to repeat.
+`catch e is Error` exists for the top of a program
 or a request; inside the logic it is the catch-all by another name, and so
 is `try? e`, which turns every error into `Maybe.none`: use it only where
 any refusal means the same thing.
@@ -1846,12 +2198,14 @@ main() is int {
 
 ### 6.4 Refusals change their names at a boundary (review)
 
-**Why.** If a module lets the errors of the layer below escape, its callers
-must know that layer and change when it is replaced. A layer catches the
-refusals of the layer below that it understands and refuses in its own
-terms, with what its caller needs to act on. A host failure
-(`NativeFailure`) is wrapped into the domain's error at the module
-boundary.
+Idiom: OI-038.
+
+**Why.** If a module lets the errors of the contract below escape, its callers
+must know that contract and change when it is replaced. Translate where the
+meaning of the contract changes, not at every layer: catch the refusals you
+understand and refuse in your own terms, with what the caller needs to act on
+and the cause kept in the payload. A host failure (`NativeFailure`) is wrapped
+into the domain's error at the module boundary.
 
 **Avoid**
 
@@ -2013,6 +2367,44 @@ object SignedIn does Event {
         "signed in: " + user;
     }
 }
+```
+
+### 6.7 Equality compares values; meaning is an action (compiler, review)
+
+Idiom: OI-033.
+
+**Why.** `==` is always structural and needs one comparable type: roles do not
+compare, and different concrete types are a compile error. "The same user",
+"the same amount in another currency" or "the same file" are questions of the
+domain, so give them an action named for them. That one observation matches
+does not make two objects equal.
+
+```typescript okkama,fail
+module role_equality;
+
+role Shape {
+    area() is int;
+}
+
+object Square does Shape {
+    has side is int;
+
+    Square(:side);
+
+    area() is int {
+        side * side;
+    }
+}
+
+main() is int {
+    let a is Shape = Square(side: 2);
+    let b is Shape = Square(side: 2);
+    let same = a == b;
+    0;
+}
+```
+```error
+example.ok:20:16: semantic error: Cannot compare Shape and Shape: Shape is a role
 ```
 
 ## 7. Async
@@ -2226,7 +2618,7 @@ most expensive bug of concurrent code. In Okkama a `Cell` cannot enter
 async code and an object cannot hold one, so state that tasks share is
 either a small `Atomic` (a counter, a flag) or, for anything larger, the
 local state of one task, the *owner*, that the others talk to over a
-channel (`async/channel`; Bible 25.9). Between two `await`s a task runs
+channel (`okkama man async/channel`). Between two `await`s a task runs
 alone, so a read-then-write with no `await` in between is safe.
 
 ```typescript okkama,fail
@@ -2377,11 +2769,17 @@ end two
 
 ### 9.1 Tests live next to the code (review)
 
+Idiom: OI-061.
+
 **Why.** A test beside the code it tests is read, run and changed with it.
 Write `test "…" { … }` blocks in the module, at module scope or inside the
-object they test; `okkama run -t file.ok` runs them, and the code's doc
-examples too. Test what an object promises through its actions, with
-`test.is` on whole values: a failure then prints both values.
+object they test. `okkama run -t FILE.ok` runs those of the files you name,
+and their doc examples, but not those of imported modules (`okkama agents
+workflow`). Test what an object promises through its actions, with `test.is`
+on whole values: a failure then prints both values. A test has no `self` and
+cannot call a `hidden` action: test behaviour, and do not widen a public
+contract for a test. Where keys or implementations share a signature, make
+the test tell them apart by what they produce.
 
 **Avoid**
 
@@ -2441,14 +2839,21 @@ test "a whole fraction is an integer" {
 PASS
 ```
 
-### 9.2 Fakes, not mocks of internals (review)
+### 9.2 A fake where the collaboration needs isolation (review)
 
-**Why.** A mock that records which calls were made, in which order, tests
-how the code works today; the next refactoring breaks it although nothing
-the user sees changed. A *fake* is a small working implementation of the
-role, declared in the role's own `fake { … }` block and made with
-`Role.fake()`. The test uses it and then asks it what happened, or checks
-the outcome. Its changing state lives in an `Atomic`.
+Idioms: OI-061, OI-064.
+
+**Why.** Use the real implementation in a test when it is cheap and isolated.
+If a fixed answer is enough, a local `hidden object` with a constructor gives
+it. When the next answer must follow from what happened before, or the real
+thing costs infrastructure, write a *fake*: a small working implementation of
+the role that keeps the role's rules, declared in the role's `fake { … }`
+block and made with `Role.fake()`; its changing state lives in an `Atomic`.
+Do not add a role or a fake only so that something can be faked. A mock that
+records which calls were made, in which order, tests how the code works
+today: the next refactoring breaks it although nothing the user sees changed.
+Use the fake and then ask it what happened, or check the outcome.
+`okkama agents design`, section 6, separates fakes from fixtures.
 
 **Avoid**
 
@@ -2541,9 +2946,8 @@ with named fields, and check every row in one loop. A failed check does
 not stop the test, so every wrong row is reported; compare whole rows, so
 the report names the row that failed and not only the wrong number. Choose
 rows at the edges: the first and last value of each tier, and one on each
-side outside the range. (`test.case(name) { … }` gives each row a name of
-its own in the report, but `okkama fmt` cannot format a file that uses it
-yet, #1192.)
+side outside the range. `test.case(name) { … }` gives each row a name of its
+own in the report.
 
 **Avoid**
 
@@ -2646,6 +3050,8 @@ rule above; the ones without get one here.
 | Sentinel values | `Maybe` or a typed refusal | 6.2 |
 | Catching everything to continue | catch the refusal you can answer | 6.3 |
 | `any` with a kind string | a role or an enum | 6.6 |
+| A layer that only forwards | call what it wraps | 3.5 |
+| Keys that only pick another object | call that object's action | 5.8 |
 | Spawn and forget | await, or an owner (`AllFutures`, `FutureScope`) | 7.2 |
 | Close-later protocols | `destroy` | 8.1 |
 | Mocks that pin call sequences | a fake in the role | 9.2 |
@@ -3002,7 +3408,7 @@ Run them after every change (`okkama agents workflow`):
 - `okkama fmt -w FILE.ok`: the one layout (4-space indentation, one member
   or statement per line, a blank line between members). Never format by
   hand.
-- `okkama lint FILE.ok` reports:
+- `okkama lint FILE.ok` reports everything `check` reports and:
   - `missing-docs`: a public declaration without a doc comment (objects,
     roles, enums with their cases, constructors, actions, caps). Write one
     line saying what it is or does, as in the examples above.
@@ -3010,17 +3416,28 @@ Run them after every change (`okkama agents workflow`):
   - `unused-import`, `unused-let`, `unused-hidden`, `unreachable`.
   - `hidden-error`: a public action throws a `hidden` error enum, which
     callers cannot catch by type.
-  - `non-exhaustive-match`, `doc-note`, `unresolved-doc-link`.
-  - `accessor`: a public action of a public object, without parameters,
-    whose body is only one of the object's fields (`cents;`,
-    `self.cents;` or `return cents;`), as it is (1.2). Not reported:
-    hidden and async actions, caps, a role's fake, an action that answers
-    a role the object does (the role asks the question: a composite's
-    leaf, a decorator chain's base, a fixed clock), and `string()`, the
-    text form (1.3). It is a `note`, not a warning: lint prints it, the
-    editor shows it as information, and it never makes lint's exit
-    status 1, so an accessor that is the right answer (11.4) can stay;
-    the note marks the decision for the reviewer.
+  - `non-exhaustive-match`: a `match` over a payload-free enum misses cases.
+  - `doc-note`, `unresolved-doc-link`: a comment that documents nothing, a
+    doc link that resolves to nothing.
+  - `word-list-comma`, `word-list-quotes`: commas or quotes inside a
+    `qw/…/` word list, which become part of the words.
+  - `accessor` (note): a public action of a public object, without
+    parameters, whose body is only one of the object's fields (`cents;`,
+    `self.cents;` or `return cents;`), as it is (1.2). Not reported: hidden
+    and async actions, caps, a role's fake, an action that answers a role the
+    object does (the role asks the question: a composite's leaf, a decorator
+    chain's base, a fixed clock), and `string()`, the text form (1.3).
+  - `keyed-forwarding` (note): every public variant of a keyed family of three
+    or more only hands its parameters unchanged to ordinary public actions of
+    other objects, three or more of them (5.8).
+
+  Severity is `error`, `warning` or `note`; all the rules above except the two
+  notes are warnings (`missing-docs` is an error in std's documented areas).
+  An error or a warning makes the exit status 1. A note is a review aid: lint
+  prints it, the editor shows it as information, and it never fails the run,
+  so an answer that is right (11.4) stays. The findings of `accessor`,
+  `hidden-error`, `non-exhaustive-match` and `keyed-forwarding` end with the
+  idiom they check.
 - `okkama check` enforces what this guide marks **compiler**: private and
   immutable fields, no `with…` actions, typed errors, no catch-all, named
   arguments for shorthand constructors, no mixed calls, no `Cell` in fields
@@ -3032,25 +3449,34 @@ Run them after every change (`okkama agents workflow`):
 
 Before calling the work done:
 
-- [ ] `okkama check`, `okkama fmt --check`, `okkama lint` and `okkama run -t`
-      are clean.
-- [ ] No object hands out its fields; callers ask for results (1.2).
+- [ ] `okkama check`, `okkama fmt --check`, `okkama lint` and the tests of every
+      module are clean (`okkama agents workflow`).
+- [ ] No object hands out its fields; callers ask for results or take a
+      narrow cap (1.2, 1.5).
 - [ ] Objects answer in the form callers use; no formatter fences (1.3).
 - [ ] Helpers are `hidden`; implementations hide behind roles (1.4).
-- [ ] Changes are successors named for events; no setters (2.1, 2.2).
+- [ ] Changes are successors named for events, and keep the invariants; no
+      setters (2.1, 2.2, 2.4).
+- [ ] A live resource and a snapshot are not confused (2.5).
 - [ ] Each object has one job and a name that says it; constructors only
-      bind and `confirm` (3.1–3.3).
+      establish validity; no layer only forwards (3.1–3.5).
 - [ ] Answers are nouns, yes/no are adjectives, effects are verbs (3.4).
-- [ ] Parameters and fields are typed by roles; dependencies come in (4.1, 4.3).
-- [ ] Constructors take named arguments; no arrays of parts; no
-      matryoshkas (5.1–5.3).
-- [ ] No `each(fn)`, no `value()`, no strings for closed sets (5.5–5.7).
-- [ ] Failures are typed, specific, translated at boundaries; no sentinel
-      values (6).
+- [ ] Parameters and fields expose only the behaviour that is used;
+      dependencies come in (4.1, 4.3).
+- [ ] Arguments are named where the meaning is not obvious; no arrays of
+      parts; no matryoshkas (5.1–5.3).
+- [ ] No `each(fn)`, no `value()`, no strings for closed sets; keys name one
+      behaviour (5.5–5.8).
+- [ ] Failures are typed, specific, translated at contract boundaries; no
+      sentinel values; equality and domain sameness are told apart (6).
 - [ ] Every started task is awaited or owned; nothing heavy runs inside a
       task (7.2, 7.3).
 - [ ] Cleanup is in `destroy`; resources live in the narrowest scope (8.1).
-- [ ] Every public object has a `test` next to it; dependencies are faked
-      through their roles (9).
+- [ ] Significant behaviour has a test through public actions; fakes only
+      where isolation needs them (9).
 - [ ] Any exception to these rules is one of section 11, and says so in a
       comment.
+
+A change of behaviour also goes through the checklists of
+`okkama agents design --checklist`, a change of files or modules through
+`okkama agents layout --checklist`.
