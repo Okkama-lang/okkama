@@ -237,9 +237,6 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Fixed
 
-- Views over views take time in proportion to their number. `Filtered` and `Dropped` asked their source twice for every
-  item they skipped and `Pairwise` up to four times, so each layer doubled the work: sixteen nested `Filtered` over 100
-  numbers took 310 ms and take 0.4 (#1704).
 - A queue made of a plain array, `queue + [job]` and `queue.drop(1)`, takes the same time a step at any length. Every
   step copied the whole array: two in and one out took 72 µs a step at 100 000 items and take 0.12 (#1703).
 - Counting with a map takes time per word that does not grow with the text: `found + [word: (found[word] else 0) + 1]` in a
@@ -248,23 +245,6 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - Bytes gathered with `+` one part at a time take linear time, as arrays and strings do; every step copied all of them.
   Gathering 200 KB two bytes at a time takes 26 ns a step instead of 6979. A slice that keeps at least half of a long
   `@byte` shares its bytes, so taking heads off a buffer is linear too (#1690).
-- `Json.maybe(name)` no longer searches the whole document for the pointer of its error message at every read (#1687):
-  two reads in each of 2000 orders took 650 µs an order and take 0.8, at any size. `pointer()` finds it when asked.
-- Programs, workers and the REPL start on Linux machines with less than 1 GiB of RAM and swap together. The system
-  refused the 1 GiB stack Sparrow reserves for a run, and `okkama` ended with "VM thread: Resource temporarily
-  unavailable" before the program began. Sparrow now takes the largest stack the system grants (512 MiB, 256 MiB, …
-  down to 16 MiB); recursion deeper than that is "Stack overflow", as before. If even 16 MiB is refused, the message
-  says that memory or a limit is the likely reason (#1664).
-- `db/pool` keeps its connections. A connection belonged to the scope that took the lease and closed with it, so a pool
-  over PostgreSQL opened a new connection for every lease; over SQLite the pool did reuse them, but every lease stayed in
-  memory until the program ended (about 1 KB each, and longer and longer collections). `minimum` above 1 reopened
-  connections on every lease with either. Now each connection belongs to a task of the pool. A connection that has just
-  been opened is lent even when `lifetime` is shorter than its opening, instead of being replaced for ever (#1665).
-- SQLite on a machine with one CPU: Sparrow and the SQLite worker no longer spin while the other needs the only core.
-  A short query takes about a fifth of the time it took. Machines with more CPUs behave as before (#1666).
-- Busy tasks no longer keep sockets, child processes and timers waiting. Sparrow looked at them only when no task was
-  ready to run, so tasks that kept each other ready delayed a timeout or a connection for as long as they went on. It
-  now looks about every millisecond, between two tasks' turns; one long computation still delays them (#1667).
 - `Instant.string()` takes about a fourteenth of the time it took: it went through `LocalDateTime` arithmetic in big
   rationals, and now asks the runtime for the text, as `Rfc3339` has done since #1180. The text and the errors are the
   same (#1668).
@@ -274,6 +254,63 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A server under a CPU quota (`docker --cpus`, a Kubernetes CPU limit) is no longer stopped for the time it spins. Spins
   now take only what the program's work leaves of the quota. With two CPUs of quota on a machine with four, a blog page
   with SQLite answers about a fifth more requests at 8 and 60 connections, and as many as before at one (#1672).
+
+## [0.12.3] — 2026-12-25
+
+A fix release of the stable line. A program that compiled with 0.12.2 compiles with 0.12.3. One kind of program now stops
+where it went on before: a `reduce` whose map literal repeats a key (#1697).
+
+### Language
+
+- A generic object is inferred when a constructor's default argument is left out: with
+  `Box(v is T, n is int = 1)`, `Box(3)` and `Box(v: 3)` are `Box<int>`. It used to be
+  `Cannot infer generic parameter "T"` unless every parameter was given (#1681).
+- A map literal that repeats a key fails inside `reduce` too. `keys.reduce([:]) -> found, k { found + [k: 1, "a": 2]; }`
+  used to keep the last value when `k` was `"a"`; it now stops with `Duplicate key in map literal: "a"`, as the same
+  literal does everywhere else (#1697).
+
+### Standard library
+
+- `archive/tar` reads archives made by `tar` on macOS and by `tar -C dir -c .` (#1677). The first have binary attributes
+  and were refused with "invalid UTF-8"; the names of the second start with `./` and were refused as a dot segment.
+  Attributes no entry is made from are skipped, and a leading `./` is dropped. `../a` is refused as before.
+- `Json.maybe(name)` no longer searches the whole document for the pointer of its error message at every read (#1687):
+  two reads in each of 2000 orders took 650 µs an order and take 0.8, at any size. `pointer()` finds it when asked.
+- A command line of `cli/command` reads as many files or values of a repeated option as `ProcessArguments()` accepts,
+  4096 by default. More than 1024 used to stop the program with `SettingLimitExceeded`: a `SettingEntry` now holds
+  4096 values (#1694).
+- `Taken`, `Sliced` and `Zipped` (`collections/views`, `collections/combining`) stop at their last item. They used to ask
+  the source for one more, so `Taken(origin: Filtered(…), count: 3)` over an endless source gave three items and hung,
+  and a mapping ran once more than its results were used (#1700).
+- Views over views take time in proportion to their number. `Filtered`, `Dropped` and `DroppedWhile` asked their source
+  twice for every item they skipped, `Pairwise` up to four times and `Chunked` twice for every chunk, so each layer
+  multiplied the work, and a mapping under a filter ran twice. Sixteen nested `Filtered` over 100 numbers took 310 ms and
+  take 0.4 (#1704).
+- A program that uses an HTTP/2 or WebSocket connection no longer fails after its last line because the connection was
+  closing. When the other side closed the connection at the very moment its reader was stopped, the end of the input
+  belonged to nobody and the finished program exited with `EndOfHttp2Frames.reached` (#1684).
+- `db/pool` keeps its connections. A connection belonged to the scope that took the lease and closed with it, so a pool
+  over PostgreSQL opened a new connection for every lease; over SQLite the pool did reuse them, but every lease stayed in
+  memory until the program ended (about 1 KB each, and longer and longer collections). `minimum` above 1 reopened
+  connections on every lease with either. Now each connection belongs to a task of the pool. A connection that has just
+  been opened is lent even when `lifetime` is shorter than its opening, instead of being replaced for ever (#1665).
+
+### Runtime and tools
+
+- Programs, workers and the REPL start on Linux machines with less than 1 GiB of RAM and swap together. The system
+  refused the 1 GiB stack Sparrow reserves for a run, and `okkama` ended with "VM thread: Resource temporarily
+  unavailable" before the program began. Sparrow now takes the largest stack the system grants (512 MiB, 256 MiB, …
+  down to 16 MiB); recursion deeper than that is "Stack overflow", as before. If even 16 MiB is refused, the message
+  says that memory or a limit is the likely reason (#1664).
+- A program started by `okkama run`, `okkama exec`, `sparrow` or `blade run` gets an argument that is not UTF-8 as the
+  bytes it was given: `ProcessArguments()` holds them and `strings()` throws `InvalidArgumentEncoding`. The command
+  used to panic with exit status 101 before the program started. A file name or an option of the tool itself that is
+  not UTF-8 is an ordinary error (#1692).
+- SQLite on a machine with one CPU: Sparrow and the SQLite worker no longer spin while the other needs the only core.
+  A short query takes about a fifth of the time it took. Machines with more CPUs behave as before (#1666).
+- Busy tasks no longer keep sockets, child processes and timers waiting. Sparrow looked at them only when no task was
+  ready to run, so tasks that kept each other ready delayed a timeout or a connection for as long as they went on. It
+  now looks about every millisecond, between two tasks' turns; one long computation still delays them (#1667).
 
 ## [0.12.2] — 2026-12-23
 
@@ -774,7 +811,6 @@ Nothing a program may write changes; one default behaves as it was documented to
   seconds, as documented: the request is cut off and the program goes on. Before, the drain's `TimedOut` escaped
   `listen()`, and with a request logger the cut-off request's cancellation was reported after `main` returned, so the
   process ended with 1 (#1509).
-
 
 ## [0.8.1] — 2026-12-13
 
@@ -2126,7 +2162,6 @@ failure path closed the wrong regions, and a `return`, `next` or `last` inside a
   programs byte-identical). Not in this release, each with its own error: literals and payload-free enum cases
   inside a variant pattern (#1241), case guards (`Case guards are not supported`, #1242), nested patterns in `catch`;
   a match too large to check is refused with `Match is too complex to check; split it into nested matches`.
-
 
 ### Fixed
 
@@ -5864,7 +5899,6 @@ fake fields; role fakes and their ordinary typed fields remain available.
   Independent audits found no unsound acceptance; their findings are fixed
   or ticketed (#653–#656, #666–#670).
 
-
 - **Champ coverage, wave 4 (#601, #622, #676, #689, #692, #695–#700, #711, #712).**
   On Champ the conformance suite rose from 673 to 908 of 1040 cases (CI on
   616048635), and no case fails on either engine.
@@ -8821,7 +8855,6 @@ suite 50 630 checks per configuration (68 new).
   100 000) and 4–10% faster in the micro programs; integer keys do not
   change. The key's type is borrowed instead of copied on every map
   instruction.
-
 
 ## [0.5.1] — 2026-11-10
 

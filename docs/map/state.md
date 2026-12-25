@@ -1,5 +1,24 @@
 # State (update at the end of every task)
 
+## 0.12.3: fix release (2026-12-25; #1664–#1667, #1677, #1681, #1684, #1687, #1692, #1694, #1697, #1700, #1704)
+
+Branch `release/0123` from main: the seven fix branches of milestone v0.12.3 and, cherry-picked from develop, #1664–#1667.
+
+- #1684: `Http2FrameReading.frame()` and ten more std actions started one future in a `FutureGroup` only to await it. The
+  group made it a task of its own, so a failure that settled in the turn its awaiter was cancelled was undelivered and
+  became the run's. They `await` it now; a cancelled `await` cancels and drains what it waits for (#147). Test
+  `a_reader_cancelled_as_its_input_ends_leaves_no_failure` in `okkama-cli/tests/cli.rs`.
+- #1687: `Json.maybe` finds the pointer of its message when asked.
+- #1697: `reduce` takes the in-place path for a map literal only when its keys cannot repeat one another.
+- #1700, #1704: a view of `collections/views` takes every position of its source once and none past its end.
+
+## Hotfix for 0.12.3: arguments that are not UTF-8 (2026-12-25; #1692)
+
+`okkama`, `sparrow` and `blade` read their arguments with `std::env::args()`, which panics on a byte that is not
+UTF-8. New `okkama-build-info/src/arguments.rs`: `text()` for the tool's own options and file names (lossy),
+`bytes_as_given` / `as_given` for the program's arguments, which are always the last ones of the command line. Tests in
+`okkama-cli/tests/cli.rs`, `sparrow-cli/tests/cli.rs`, `blade/tests/apps.rs`.
+
 ## #1680 — `okkama agents`: audit, `design`, `layout` (2026-12-25)
 
 Branch `feature/1680-agents-guides`. `docs/agents/{design,layout}.md`; `okkama-cli/src/agents.rs` reads the

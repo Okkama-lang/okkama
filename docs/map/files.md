@@ -261,21 +261,22 @@ Lines of code (no blank or comment lines) and the first line of each file's `//!
 - `okkama-cli/src/lsp/source_set.rs` 108 — The files `okkama lsp` and `okkama lint` analyse with a file as one module (#1399, #1640).
 - `okkama-cli/src/lsp/template.rs` 702 — Virtual template modules and the generator's scalar source map (#1624).
 
-## other — 97 files, 32580 lines
+## other — 98 files, 32624 lines
 
 - `blade/src/generate.rs` 462 — Trusted, incremental package code generators (#1621).
 - `blade/src/install.rs` 1421 — Installing the dependencies of a project into its `pkg/`.
-- `blade/src/lib.rs` 441 — Core library for the Blade command-line tool.
+- `blade/src/lib.rs` 440 — Core library for the Blade command-line tool.
 - `blade/src/lock.rs` 149 — `blade.lock` — the exact versions a project was installed with.
 - `blade/src/manifest.rs` 460 — `blade.toml` — the manifest of a Blade project or package, and the project
 - `blade/src/native.rs` 180 — Root consent and source builds for native packages. Installation never runs Cargo.
-- `blade/src/project.rs` 843 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
+- `blade/src/project.rs` 847 — `blade build` and `blade run`: the `[build]` and `[run]` sections of
 - `blade/src/supervise.rs` 253 — `blade run --all` (#1406): one process per app, started together and watched until they end.
 - `blade/src/toolchain.rs` 578 — The toolchain behind a build (#1080, #1087): the `okkama` Blade runs, its
 - `blade/src/version.rs` 119 — Package versions and version requirements.
 - `blade-cli/src/main.rs` 7
 - `okkama-build-info/build.rs` 19 — Records what the binaries are built from (#1500); `src/probe.rs` says how each fact is found.
-- `okkama-build-info/src/lib.rs` 126 — What a toolchain binary was built from (#1500): the commit, whether its sources were as committed, the cargo
+- `okkama-build-info/src/arguments.rs` 40 — The arguments of a toolchain command (#1692). The tool reads its own options and file names as text; what the
+- `okkama-build-info/src/lib.rs` 127 — What a toolchain binary was built from (#1500): the commit, whether its sources were as committed, the cargo
 - `okkama-build-info/src/probe.rs` 75 — How the facts of a build are found. The build script runs it, and the tests of this crate too.
 - `okkama-ext/src/__private.rs` 353 — Macro support, not an independent extension API.
 - `okkama-ext/src/bytes.rs` 200 — #1300: large `@byte` values without a copy on the VM thread, over the extras' revision 2.

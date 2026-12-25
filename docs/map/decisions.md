@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A group is for work that runs beside its caller (#1684, 2026-12-25)
+
+A future that is only awaited is awaited, not started in a `FutureGroup` first. The group makes it a task: if it fails
+in the turn its awaiter is cancelled, nobody takes the failure and the run ends with it. A plain `await` cancels and
+drains what it waits for.
+
 ## Sets and counts: map keys by default, `Linear…` for the rest (#1702, 2026-12-25)
 
 - `OrderedSet` and `Frequencies` need a T that can be a map key; `LinearSet` and `LinearFrequencies` take any T with

@@ -3036,6 +3036,7 @@
       "L05.map.key-cycle-through-object",
       "L05.map.key-types",
       "L05.map.literal-duplicate-dynamic-keys",
+      "L05.map.literal-duplicate-keys-in-reduce",
       "L05.map.literal-signed-zero-keys",
       "L05.map.rat-keys",
       "L05.map.variant-keys"
@@ -3048,6 +3049,7 @@
       "L05.map.key-cycle-through-object",
       "L05.map.key-types",
       "L05.map.literal-duplicate-dynamic-keys",
+      "L05.map.literal-duplicate-keys-in-reduce",
       "L05.map.literal-signed-zero-keys",
       "L05.map.rat-keys",
       "L05.map.variant-keys"
@@ -3081,6 +3083,7 @@
       "L05.map.key-holds-itself-fails",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-duplicate-int-keys",
+      "L05.map.literal-duplicate-keys-in-reduce",
       "L05.map.literal-duplicate-string-keys",
       "L05.map.literal-equivalent-constant-keys",
       "L05.map.literal-equivalent-object-keys",
@@ -3097,6 +3100,7 @@
       "L05.map.key-holds-itself-fails",
       "L05.map.literal-duplicate-dynamic-keys",
       "L05.map.literal-duplicate-int-keys",
+      "L05.map.literal-duplicate-keys-in-reduce",
       "L05.map.literal-duplicate-string-keys",
       "L05.map.literal-equivalent-constant-keys",
       "L05.map.literal-equivalent-object-keys",
@@ -6696,6 +6700,7 @@
     },
     "normal": {
      "cases": [
+      "L04.ctor.default-left-out-inference",
       "L04.variadic-ctor.calls",
       "L04.variadic-ctor.inferred-tail-stays-exact.control",
       "L04.variadic-ctor.known-string-tail",
@@ -6705,6 +6710,7 @@
       "L05.generic.inference"
      ],
      "mandatory_cases": [
+      "L04.ctor.default-left-out-inference",
       "L04.variadic-ctor.calls",
       "L04.variadic-ctor.inferred-tail-stays-exact.control",
       "L04.variadic-ctor.known-string-tail",
@@ -36840,5 +36846,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "d747695c18012be90e38cd41a31cc28d3feb1f5912f4d815a150d0f3a924275c"
+ "suite_tree_sha256": "f83542532d3972f31d0e41f4574f05b62a426ad753fa3196f51d0eef25475089"
 }

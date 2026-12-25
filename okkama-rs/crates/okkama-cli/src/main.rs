@@ -353,7 +353,7 @@ fn sparrow_exec_command(args: &[String]) -> Outcome {
     {
         return Outcome::failure(format!("okkama: cannot read `{path}`: {error}\n"), EXIT_IO);
     }
-    let arguments = arguments.iter().map(|a| a.clone().into_bytes()).collect();
+    let arguments = okkama_build_info::arguments::bytes_as_given(arguments);
     let trace = crate::env_switch::enabled_or("OKKAMA_TRACE", true);
     match sparrow_core::run_executable(
         bytes, arguments, core::worker_command(Path::new(path), &limits), limits,
@@ -509,7 +509,7 @@ fn main() -> ExitCode {
     let _allocation_report = allocation_stats::Report;
     #[cfg(not(feature = "allocation-stats"))]
     sparrow_core::budget::set_memory_probe(sparrow_core::budget::mimalloc_committed);
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args = okkama_build_info::arguments::text();
     // Сервер языка владеет stdin/stdout сам.
     if args.len() == 1 && args[0] == "lsp" {
         return lsp::run();
@@ -1940,7 +1940,7 @@ fn run_command(args: &[String]) -> Outcome {
         Ok(workers) => workers,
         Err(message) => return Outcome::failure(format!("okkama: {message}\n"), EXIT_IO),
     };
-    let arguments = program_args.iter().map(|a| a.clone().into_bytes()).collect();
+    let arguments = okkama_build_info::arguments::bytes_as_given(program_args);
     if let Some(flag) = &limits.interrupt {
         watchdog(flag.clone());
     }

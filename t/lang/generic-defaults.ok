@@ -24,6 +24,24 @@ object Box<T> {
     }
 }
 
+object Counted<T> {
+    has value is T;
+    has count is int;
+
+    Counted(value is T, count is int = 1) {
+        self.value = value;
+        self.count = count;
+    }
+
+    value() is T {
+        value;
+    }
+
+    count() is int {
+        count;
+    }
+}
+
 object Show<T> {
     has seen is Maybe<T>;
 
@@ -123,7 +141,7 @@ object Outer<U> {
 }
 
 main() is int {
-    let t = Tap(32);
+    let t = Tap(35);
     let words is Show<string> = Show(Maybe.some("x"));
     let numbers is Show<int> = Show();
     t = t.ok(words.pick(), "an action's default over Maybe<T>, T = string");
@@ -180,5 +198,11 @@ main() is int {
     t = t.ok(words_shelf.built(), "another module's default: Blank<T> built in an anonymous action");
     t = t.is(numbers_shelf.concrete(), 2, "another module's default: Blank<int> and Slot<int>");
     t = t.ok(words_shelf.built() && numbers_shelf.built(), "both specializations");
+    // #1681: T comes from the arguments given when a default is left out.
+    let counted = Counted(3);
+    t = t.is(counted.value() + counted.count(), 4, "T inferred by position, the default left out");
+    let named_count = Counted(value: "x");
+    t = t.is(named_count.value() + named_count.count().string(), "x1", "T inferred by name");
+    t = t.is(Counted(count: 5, value: 2).count(), 5, "both given by name");
     t.done();
 }

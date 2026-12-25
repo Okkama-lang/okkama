@@ -141,7 +141,7 @@ fn execute(path: &Path, arguments: &[String], stats: bool, limits: sparrow_core:
         let flag = flag.clone();
         Box::new(move || watchdog(flag)) as Box<dyn FnOnce() + Send>
     });
-    let arguments = arguments.iter().map(|a| a.clone().into_bytes()).collect();
+    let arguments = okkama_build_info::arguments::bytes_as_given(arguments);
     let trace = crate::env_switch::enabled_or("OKKAMA_TRACE", true);
     let options = sparrow_core::ExecutionOptions { stats, trace, on_verified, ..Default::default() };
     let result = sparrow_core::run_executable(bytes, arguments, worker_command(path, &limits), limits, options);
@@ -210,7 +210,7 @@ fn runtime_options(mut args: &[String]) -> Result<(&[String], sparrow_core::budg
 }
 
 fn run() -> Result<u8, Failure> {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args = okkama_build_info::arguments::text();
     if args.first().is_some_and(|a| a == "--test") { args[0] = "test".into(); }
     if args.first().is_some_and(|a| matches!(a.as_str(), "--ext" | "--no-native" | "--stats" | "--cold") || a.starts_with("--max-") || a == "--timeout") {
         args.insert(0, "run".into());

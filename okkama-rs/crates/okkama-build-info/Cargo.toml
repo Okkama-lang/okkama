@@ -1,6 +1,6 @@
 [package]
 name = "okkama-build-info"
-description = "What a toolchain binary was built from: commit, source tree, profile, compiler"
+description = "What the toolchain binaries share: what they were built from (commit, source tree, profile, compiler) and how they read arguments"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

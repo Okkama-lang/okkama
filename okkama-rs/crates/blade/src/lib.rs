@@ -10,7 +10,7 @@ mod supervise;
 mod toolchain;
 pub mod version;
 
-use std::{env::Args, io::Write, process::ExitCode};
+use std::{io::Write, process::ExitCode};
 use std::path::PathBuf;
 
 use install::Report;
@@ -106,7 +106,7 @@ pub trait Command {
 
 #[derive(Debug)]
 pub struct Cli {
-    args: Args,
+    args: Vec<String>,
 }
 
 struct CommandNew {
@@ -428,7 +428,7 @@ impl Command for CommandRun {
             Ok(programs) => programs[0],
             Err(e) => return failure(&e),
         };
-        match project::run_with_native(project, extra, no_native) {
+        match project::run_with_native(project, &okkama_build_info::arguments::as_given(extra), no_native) {
             // The program's status, clamped to what a process can return.
             Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
             Err(e) => failure(&e),
@@ -475,13 +475,13 @@ impl  CommandVersion {
 }
 
 impl Cli {
-    pub fn new(args: Args) -> Self {
+    /// `args`: the arguments after the program name.
+    pub fn new(args: Vec<String>) -> Self {
         Self { args }
     }
 
     pub fn command(self) -> Box<dyn Command> {
-        let mut args = self.args;
-        args.next();
+        let mut args = self.args.into_iter();
         let command = args.next();
         let args: Vec<String> = args.collect();
         // After `--` the arguments belong to the program (`blade run -- --help`).

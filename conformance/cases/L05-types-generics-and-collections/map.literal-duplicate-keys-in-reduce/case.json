@@ -1,0 +1,54 @@
+{
+  "schema": "ocs-case/2",
+  "id": "L05.map.literal-duplicate-keys-in-reduce",
+  "title": "A map literal added to a reduce accumulator repeats no key",
+  "purpose": "The literal fails on a repeated computed key also when the accumulator grows in place.",
+  "level": "L05",
+  "contracts": [
+    {
+      "contract": "COLL.MAP",
+      "aspects": [
+        "invalid",
+        "boundary"
+      ]
+    }
+  ],
+  "mode": "run",
+  "sources": [
+    "main.ok"
+  ],
+  "entry": "main.ok",
+  "requires": {
+    "environment": [
+      "stdout"
+    ]
+  },
+  "expect": {
+    "outcome": "failure",
+    "failure": {
+      "stages": [
+        "runtime"
+      ],
+      "categories": [
+        "runtime"
+      ],
+      "exit_status": 1
+    },
+    "stdout": {
+      "text": "distinct 3\n"
+    }
+  },
+  "spec_refs": [
+    "docs/agents/language.md#4",
+    "docs/OkkamaBible/chapters/en/08-collections.md#8.3",
+    "docs/OkkamaBible/chapters/en/b-builtins.md#B.5"
+  ],
+  "budget": {
+    "timeout_s": 30
+  },
+  "provenance": {
+    "origin": "authored for #1697",
+    "expected_basis": "#954: a map literal whose computed keys are equal fails when it is built; how reduce keeps its accumulator does not change that."
+  },
+  "status": "mandatory"
+}

@@ -9,11 +9,11 @@ import "http/internal/http2_frame" take ParsedHttp2FrameHeader, Http2Frame, Http
 
 import "io/stream" take AsyncReading, InvalidReadLimit;
 import "async/atomic" take Atomic;
-import "async/scope" take FutureGroup;
 import "io/buffer" take ByteBuffer;
 import "io/decorators" take InvalidReading;
 
-// One lazy memoized frame; borrows transport and drains cancelled source work.
+// One lazy memoized frame; borrows the transport. Cancelling who awaits it
+// cancels the read and waits for it.
 object Http2FrameReading {
     has waiting is Future<Http2Frame>;
 
@@ -31,10 +31,6 @@ object Http2FrameReading {
 
     // The frame; EndOfHttp2Frames at a clean end of input.
     async frame() is Http2Frame {
-        let group is FutureGroup<Http2Frame> = FutureGroup();
-        let cleanup = Http2FrameSettlement(group);
-        defer await cleanup.close();
-        group.start(waiting);
         await waiting;
     }
 }
@@ -237,21 +233,6 @@ object Http2BufferedInput does AsyncReading, Http2BufferedFrames {
         held.replace(chunk);
         offset.replace(0);
         self.take(limit);
-    }
-}
-
-hidden object Http2FrameSettlement {
-    has group is FutureGroup<Http2Frame>;
-
-    Http2FrameSettlement(group is FutureGroup<Http2Frame>) {
-        self.group = group;
-    }
-
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            await group.wait();
-        }
     }
 }
 
