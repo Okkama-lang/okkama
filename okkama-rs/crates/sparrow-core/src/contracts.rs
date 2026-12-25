@@ -605,7 +605,7 @@ mod cells_tests {
     /// An `Atomic<int>` cell (made by its `new_value` intrinsic) read as a plain object, and a plain object read:
     /// the cell is refused, found once from the program's intrinsics (#1404) as by the per-use scan.
     const CELL: &str = r#"
-sparrow 21
+sparrow 22
 module "cells" "1.0.0"
 type t0 int
 type t1 object obj0

@@ -779,7 +779,8 @@ fn small_arithmetic(op: u64, left: Word, right: Word) -> Option<Word> {
         runtime::INT_MUL => a.checked_mul(b).and_then(word::small),
         // Divisors 0 and -1 go to the exact path.
         _ if b == 0 || b == -1 => None,
-        _ => word::small(a % b),
+        runtime::INT_MOD => word::small(a % b),
+        _ => word::small(a / b),
     }
 }
 
@@ -1183,12 +1184,14 @@ fn run(ctx: *mut Ctx, interp: *mut Interp, base: usize, start: usize) -> Word {
             I::IntAdd { dst, left, right }
             | I::IntSub { dst, left, right }
             | I::IntMul { dst, left, right }
-            | I::IntMod { dst, left, right } => {
+            | I::IntMod { dst, left, right }
+            | I::IntDiv { dst, left, right } => {
                 let op = match instruction {
                     I::IntAdd { .. } => runtime::INT_ADD,
                     I::IntSub { .. } => runtime::INT_SUB,
                     I::IntMul { .. } => runtime::INT_MUL,
-                    _ => runtime::INT_MOD,
+                    I::IntMod { .. } => runtime::INT_MOD,
+                    _ => runtime::INT_DIV,
                 };
                 let (l, r) = (get!(left), get!(right));
                 let value = match small_arithmetic(op, l, r) {

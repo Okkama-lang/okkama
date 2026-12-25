@@ -80,8 +80,11 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   New: `shifted`, `contains` and text for months and weeks, `Month(date)`, `Year(date)`, `Week(date)`, `IsoWeek(date)`,
   a year walks its months and an ISO week its dates. Breaking: `YearMonth` and `MonthDates` are `Month`; `CalendarMonth`
   is `month.weeks(first)`; `CalendarWeek(start)` is `Week(date, first)`, which begins on Monday unless told otherwise;
-  `InvalidYearMonth`, `InvalidCalendarMonth` and `InvalidIsoWeek` are `InvalidDate`. Walking a month's rows takes 4.9 µs
+  `InvalidYearMonth`, `InvalidCalendarMonth` and `InvalidIsoWeek` are `InvalidDate`. Walking a month's rows takes 1.5 µs
   instead of 59, its dates 0.6 instead of 1.0.
+- Whole division `(a / b).int()` and `int(a / b)` of integers is one machine operation (#1686), not a rational that is
+  then truncated: 3 ns instead of 49. The result and the error of a zero divisor are the same. Dates gain most: the date
+  of a day number took 583 ns and takes 49. Bytecode is SPB 22 (`int.div`): rebuild `.spb` files.
 - `fs/stat`: `PermissionMode.bits()` gives the number back (#1675).
 - Bytes go to and from the natives of compression, checksums, digests, HPACK and JSON lines as one copy of memory, not one
   value at a time (#1674). For 9 MB: CRC-32 67 → 0.35 ms, deflate 56 → 8, inflate 39 → 7.

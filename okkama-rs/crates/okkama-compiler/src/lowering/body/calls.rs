@@ -6,7 +6,7 @@
 
 use super::matching::compare_inst;
 use super::{BodyLowerer, Out, Typed, unsupported};
-use crate::analysis::thir::{self, Builtin, Callee, CastTarget, CompareOp, ExprKind};
+use crate::analysis::thir::{self, ArithOp, BinaryOp, Builtin, Callee, CastTarget, CompareOp, ExprKind, NumericKind};
 use crate::analysis::ty::Ty;
 use crate::ir::{
     self, BitOp, CompareOp as IrCompare, Constant, InstKind, IntBinaryOp, IntUnaryOp, IntValue, RatOp, StrOp, Target,
@@ -379,6 +379,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
         expr: &'r thir::Expr,
         span: Span,
     ) -> Result<Out> {
+        if *op == Builtin::Convert(CastTarget::Int)
+            && let Some(out) = self.whole_division(receiver)?
+        {
+            return Ok(out);
+        }
         let Some(target) = self.value(receiver)? else {
             return Ok(Out::Diverged);
         };
@@ -765,6 +770,29 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
             ),
         };
         Ok(Out::Value(self.emit(kind, ty, span)))
+    }
+
+    /// `(a / b).int()` and `int(a / b)` of integers are one `int.div`, not a `rat` to truncate (#1686). `quotient` is
+    /// what is converted; `None` when it is no such division. A zero divisor fails at the division, as `rat.new` does.
+    pub(super) fn whole_division(&mut self, quotient: &'r thir::Expr) -> Result<Option<Out>> {
+        let ExprKind::Binary { op: BinaryOp::Arith(kind @ (NumericKind::Int | NumericKind::Byte), ArithOp::Div), left, right } =
+            &quotient.kind
+        else {
+            return Ok(None);
+        };
+        let span = quotient.span;
+        let Some(left) = self.value(left)? else {
+            return Ok(Some(Out::Diverged));
+        };
+        let Some(right) = self.value(right)? else {
+            return Ok(Some(Out::Diverged));
+        };
+        let mut whole = |value: Typed| match kind {
+            NumericKind::Byte => self.emit(InstKind::Cvt(value.value), Type::Int, span).value,
+            _ => value.value,
+        };
+        let (left, right) = (whole(left), whole(right));
+        Ok(Some(Out::Value(self.emit(InstKind::IntBinary { op: IntBinaryOp::Div, left, right }, Type::Int, span))))
     }
 
     /// Явное приведение одного значения (`T(x)`, `x.T()`, элемент `@T(...)`).

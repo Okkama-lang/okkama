@@ -5,7 +5,7 @@ Sparrow — байткод Okkama: его пишет `okkama build`, а рант
 Sparrow (`sparrow`, `okkama exec`; его текущая версия — Tweed) проверяет его и исполняет
 машинным кодом или на своём интерпретаторе (глава 17). Книга учит текстовой форме
 байткода — ассемблеру Sparrow (`.spa`) — настолько, чтобы читать то, что выдаёт
-компилятор, и писать программы вручную. Описана версия SPB 21, формат Okkama
+компилятор, и писать программы вручную. Описана версия SPB 22, формат Okkama
 от 0.7.9 до 0.10.0.
 
 Все примеры лежат в [examples/](examples/); при сборке книги каждый из них
@@ -62,7 +62,7 @@ got 300`). `run` и `test` принимают ещё бюджеты (`--max-step
 
 ```text
 ; Hello from Sparrow assembly: a native writes the UTF-8 bytes of a string.
-sparrow 21
+sparrow 22
 module "hello" "1.0.0"
 type t0 int
 type t1 str
@@ -104,7 +104,7 @@ Hello, Sparrow!
 ## 3. Устройство файла
 
 ```text
-sparrow 21                      ; версия формата
+sparrow 22                      ; версия формата
 module "name" "version"         ; имя и версия модуля (можно "")
 type t0 …                       ; таблица типов по порядку
 enum enum0 "Name" ["a", "b"]    ; enum и его варианты
@@ -199,7 +199,7 @@ function f2 "Lab.total" {
 
 ```text
 ; 30! with a loop: exact integers grow into BigInt transparently.
-sparrow 21
+sparrow 22
 module "factorial" "1.0.0"
 type t0 int
 type t1 bool
@@ -246,9 +246,9 @@ $ sparrow run factorial.spb
 
 `int.cmp le, r4, r0, r3` пишет `bool`; сравнения — `eq ne lt le gt ge`. У
 каждого вида чисел свои инструкции — `int.*`, `float.*`, `rat.*`, `byte.*`, а
-`cvt` преобразует к типу назначения (выше — `int` в `str`). `int.mod` —
-остаток усечённого деления; нулевой делитель — отказ, как и нулевой
-знаменатель у `rat.new`. Операция над `float` отказывает, если результат не
+`cvt` преобразует к типу назначения (выше — `int` в `str`). `int.div` —
+частное, усечённое к нулю, `int.mod` — его остаток; нулевой делитель — отказ,
+как и нулевой знаменатель у `rat.new`. Операция над `float` отказывает, если результат не
 конечен (`Float value must contain a finite number`), при нулевом делителе и
 при квадратном корне из отрицательного числа.
 
@@ -270,7 +270,7 @@ outside signed-64 range`), счётчик сдвига — в 0..63, а сдви
 
 ```text
 ; Fibonacci with edge moves: the jump back writes both loop registers at once.
-sparrow 21
+sparrow 22
 module "fibonacci" "1.0.0"
 type t0 int
 type t1 bool
@@ -320,7 +320,7 @@ $ sparrow run fibonacci.spb; echo $?
 ```text
 ; Objects, a role with two implementations, dispatch through role slots and
 ; a successor (a changed copy of an immutable object).
-sparrow 21
+sparrow 22
 module "shapes" "1.0.0"
 type t0 int
 type t1 object obj0
@@ -410,7 +410,7 @@ $ sparrow run shapes.spb; echo $?
 ```text
 ; Arrays are built through a linear builder; `arr.lookup` and `map.lookup`
 ; branch on whether the element exists.
-sparrow 21
+sparrow 22
 module "collections" "1.0.0"
 type t0 int
 type t1 array t0
@@ -484,7 +484,7 @@ $ sparrow run collections.spb; echo $?
 ```text
 ; A closure value: `fn.closure` fills the leading parameters of its function
 ; with captures; `call.fn` passes the rest.
-sparrow 21
+sparrow 22
 module "closures" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0
@@ -529,7 +529,7 @@ $ sparrow run closures.spb; echo $?
 ```text
 ; Throwing and catching: an object that does the builtin Error role is
 ; thrown; a handler range sends failures to a `catch`, which matches the type.
-sparrow 21
+sparrow 22
 module "errors" "1.0.0"
 type t0 int
 type t1 str
@@ -617,7 +617,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: register r2 may b
 ; Ownership regions: an object with `destroy` is tracked and adopted by the
 ; region of its scope; leaving the region runs `destroy`, on the failure path
 ; too (`region.unwind`).
-sparrow 21
+sparrow 22
 module "resources" "1.0.0"
 type t0 int
 type t1 str
@@ -691,7 +691,7 @@ closing data.txt
 ```text
 ; Async functions: a call makes a cold future, `await` runs it to its value,
 ; `fut.spawn` starts one now so it runs while the caller goes on.
-sparrow 21
+sparrow 22
 module "tasks" "1.0.0"
 type t0 int
 type t1 future t0
@@ -739,7 +739,7 @@ async.
 ```text
 ; A test profile: `tests` lists parameterless functions; `sparrow test` runs
 ; each on a fresh runtime and reports it. A failure fails the test.
-sparrow 21
+sparrow 22
 module "testing" "1.0.0"
 type t0 int
 type t1 bool
@@ -852,6 +852,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: r1 has type str, 
 | 11 | `int.sub rD, rX, rX` | точная разность |
 | 12 | `int.mul rD, rX, rX` | точное произведение |
 | 13 | `int.mod rD, rX, rX` | остаток усечённого деления; 0 — отказ |
+| 166 | `int.div rD, rX, rX` | частное, усечённое к нулю; 0 — отказ |
 | 14 | `int.and rD, rX, rX` | побитовое и 64-битных слов в дополнительном коде; операнд вне их — отказ |
 | 15 | `int.or rD, rX, rX` | побитовое или |
 | 16 | `int.xor rD, rX, rX` | побитовое исключающее или |

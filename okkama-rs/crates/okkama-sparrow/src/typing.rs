@@ -336,6 +336,7 @@ impl<'a> Typing<'a> {
             | I::IntSub { dst, left, right }
             | I::IntMul { dst, left, right }
             | I::IntMod { dst, left, right }
+            | I::IntDiv { dst, left, right }
             | I::IntAnd { dst, left, right }
             | I::IntOr { dst, left, right }
             | I::IntXor { dst, left, right }
@@ -1356,7 +1357,7 @@ mod abi_tests {
     fn native_abi_types_match_by_one_contract_with_two_handle_rules() {
         use crate::abi::{Signature, Type as A};
         let program = crate::assemble_unverified(
-            r#"sparrow 21
+            r#"sparrow 22
 module "abi-1223" "1.0.0"
 type t0 int
 type t1 float

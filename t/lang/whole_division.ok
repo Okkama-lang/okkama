@@ -1,0 +1,111 @@
+module t/lang/whole_division;
+
+import "async/atomic" take Atomic;
+
+// #1686: `(a / b).int()` is one integer operation. The same quotient through a
+// named rational is not, so each is checked against the other.
+object Halves {
+    Halves();
+
+    whole(a is int, b is int) is int {
+        (a / b).int();
+    }
+
+    cast(a is int, b is int) is int {
+        int(a / b);
+    }
+
+    exact(a is int, b is int) is int {
+        let quotient = a / b;
+        quotient.int();
+    }
+
+    // A recursive sum: the machine code of small integers.
+    sum(i is int, n is int, by is int, total is int) is int {
+        if i == n {
+            return total;
+        }
+        self.sum(i + 1, n, by, total + (i / by).int());
+    }
+
+    exact_sum(i is int, n is int, by is int, total is int) is int {
+        if i == n {
+            return total;
+        }
+        let quotient = i / by;
+        self.exact_sum(i + 1, n, by, total + quotient.int());
+    }
+}
+
+test "a whole quotient is truncated toward zero, whatever the size of the numbers" {
+    let halves = Halves();
+    let edge = 4611686018427387904;
+    let word = 9223372036854775808;
+    let huge = 170141183460469231731687303715884105729;
+    let numbers = [
+        0,
+        1,
+        -1,
+        2,
+        -2,
+        3,
+        7,
+        -7,
+        12,
+        -146097,
+        1000003,
+        edge - 1,
+        edge,
+        -edge,
+        -edge - 1,
+        word - 1,
+        word,
+        -word,
+        -word - 1,
+        huge,
+        -huge
+    ];
+    for numbers -> a {
+        for numbers -> b {
+            next if b == 0;
+            let quotient = halves.whole(a, b);
+            test.is(quotient, halves.exact(a, b));
+            test.is(quotient, halves.cast(a, b));
+            test.is(quotient * b + a % b, a);
+        }
+    }
+    test.is(halves.whole(7, 2), 3);
+    test.is(halves.whole(-7, 2), -3);
+    test.is(halves.whole(7, -2), -3);
+    test.is(halves.whole(-7, -2), 3);
+}
+
+test "loops divide as single calls do" {
+    let halves = Halves();
+    for [1, -1, 2, 7, -7, 365, 5000] -> by {
+        test.is(halves.sum(-3000, 3000, by, 0), halves.exact_sum(-3000, 3000, by, 0));
+    }
+    // The dividend outgrows the small integers on the way.
+    let edge = 4611686018427387904;
+    test.is(halves.sum(edge - 50, edge + 50, 3, 0), halves.exact_sum(edge - 50, edge + 50, 3, 0));
+    test.is(
+        halves.sum(-edge - 50, -edge + 50, -1, 0),
+        halves.exact_sum(-edge - 50, -edge + 50, -1, 0)
+    );
+}
+
+test "bytes divide as integers, operands run once and in order" {
+    let left = byte(200);
+    let right = byte(7);
+    test.is((left / right).int(), 28);
+    let trace = Atomic("");
+    let noted = (name is string, value is int) is int {
+        trace.replace(trace.value() + name);
+        value;
+    };
+    test.is((noted("a", 17) / noted("b", 5)).int(), 3);
+    test.is(trace.value(), "ab");
+    let half = 7 / 2;
+    test.is(half.int(), 3);
+    test.is(half * 2.rat(), 7.rat());
+}

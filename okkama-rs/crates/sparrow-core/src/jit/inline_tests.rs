@@ -4,7 +4,7 @@ use super::*;
 use cranelift_codegen::ir::{ExternalName, InstructionData, Opcode};
 
 const PROGRAM: &str = r#"
-sparrow 21
+sparrow 22
 module "inline" "1.0.0"
 type t0 int
 type t1 bool
@@ -128,7 +128,7 @@ fn a_callee_with_a_loop_keeps_its_call() {
 /// #1528: a module of `objects` implementers of one role and a loop that calls it on its parameter; `body` is the
 /// method, whose receiver is r0.
 fn shapes(objects: usize, body: &str, looped: bool) -> String {
-    let mut text = String::from("sparrow 21\nmodule \"roles\" \"1.0.0\"\ntype t0 int\ntype t1 bool\ntype t2 role role0\n");
+    let mut text = String::from("sparrow 22\nmodule \"roles\" \"1.0.0\"\ntype t0 int\ntype t1 bool\ntype t2 role role0\n");
     (0..objects).for_each(|i| text.push_str(&format!("type t{} object obj{i}\n", i + 3)));
     (0..objects).for_each(|i| text.push_str(&format!("object obj{i} \"Shape{i}\" {{\n field \"side\" t0\n does role0 [f{i}]\n}}\n")));
     text.push_str("role role0 \"Shape\" {\n method \"area\" [] -> t0\n}\n");

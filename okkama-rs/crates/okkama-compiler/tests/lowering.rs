@@ -273,6 +273,18 @@ fn every_operator_maps_to_one_instruction_family() {
     }
 }
 
+/// #1686: `(a / b).int()` and `int(a / b)` are one integer operation; a quotient with a name stays a `rat`.
+#[test]
+fn whole_division_makes_no_rational() {
+    for whole in ["(a / b).int();", "int(a / b);", "(byte(200) / byte(7)).int();"] {
+        let text = main_listing(&format!("let a = \"666666\".length(); let b = \"333\".length(); {whole}"));
+        assert_eq!(text.matches("= int.div ").count(), 1, "{whole}\n{text}");
+        assert!(!text.contains("rat.new"), "{whole}\n{text}");
+    }
+    let named = main_listing("let a = \"666666\".length(); let b = \"333\".length(); let q = a / b; q.int();");
+    assert!(named.contains("rat.new") && !named.contains("int.div"), "{named}");
+}
+
 #[test]
 fn semantic_errors_are_reported_with_okkama_messages() {
     for (body, expected) in [

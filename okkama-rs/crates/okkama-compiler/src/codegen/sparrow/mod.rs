@@ -186,6 +186,7 @@ impl FunctionGen<'_> {
                     ir::IntBinaryOp::Sub => I::IntSub { dst, left, right },
                     ir::IntBinaryOp::Mul => I::IntMul { dst, left, right },
                     ir::IntBinaryOp::Mod => I::IntMod { dst, left, right },
+                    ir::IntBinaryOp::Div => I::IntDiv { dst, left, right },
                     ir::IntBinaryOp::And => I::IntAnd { dst, left, right },
                     ir::IntBinaryOp::Or => I::IntOr { dst, left, right },
                     ir::IntBinaryOp::Xor => I::IntXor { dst, left, right },

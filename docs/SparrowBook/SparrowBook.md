@@ -5,7 +5,7 @@ Sparrow is the bytecode of Okkama: `okkama build` writes it,
 the Sparrow runtime (`sparrow`, `okkama exec`; its current version is Tweed) verifies it
 and runs it, as machine code or on its interpreter (chapter 17). This book teaches its
 text form, Sparrow assembly (`.spa`), well enough to read what the compiler produces
-and to write programs by hand. It describes SPB version 21, the format of Okkama
+and to write programs by hand. It describes SPB version 22, the format of Okkama
 0.7.9 to 0.10.0.
 
 Every example lives in [examples/](examples/) and is assembled, checked and
@@ -61,7 +61,7 @@ got 300`). `run` and `test` also take budgets (`--max-steps`, `--max-memory`,
 
 ```text
 ; Hello from Sparrow assembly: a native writes the UTF-8 bytes of a string.
-sparrow 21
+sparrow 22
 module "hello" "1.0.0"
 type t0 int
 type t1 str
@@ -103,7 +103,7 @@ result. Comments start with `;`.
 ## 3. The shape of a file
 
 ```text
-sparrow 21                      ; format version
+sparrow 22                      ; format version
 module "name" "version"         ; the module's name and version (may be "")
 type t0 …                       ; the type table, in order
 enum enum0 "Name" ["a", "b"]    ; enums with their cases
@@ -197,7 +197,7 @@ Integer arithmetic never overflows: results that leave 64 bits become BigInt.
 
 ```text
 ; 30! with a loop: exact integers grow into BigInt transparently.
-sparrow 21
+sparrow 22
 module "factorial" "1.0.0"
 type t0 int
 type t1 bool
@@ -245,8 +245,9 @@ $ sparrow run factorial.spb
 `int.cmp le, r4, r0, r3` writes a `bool`; the comparisons are `eq ne lt le gt
 ge`. Each numeric kind has its own instructions — `int.*`, `float.*`, `rat.*`,
 `byte.*` — and `cvt` converts between kinds, to the type of its destination
-(`int` to `str` above). `int.mod` is the remainder of truncated division and
-fails on a zero divisor, like `rat.new` with a zero denominator. A `float`
+(`int` to `str` above). `int.div` is the quotient truncated toward zero
+and `int.mod` its remainder; both fail on a zero divisor, like `rat.new` with a
+zero denominator. A `float`
 operation fails when its result is not finite (`Float value must contain a
 finite number`), on a zero divisor and on the square root of a negative number.
 
@@ -267,7 +268,7 @@ taken, all at once — every source is read before any destination is written.
 
 ```text
 ; Fibonacci with edge moves: the jump back writes both loop registers at once.
-sparrow 21
+sparrow 22
 module "fibonacci" "1.0.0"
 type t0 int
 type t1 bool
@@ -317,7 +318,7 @@ constants use `\n`, `\r`, `\t`, `\"`, `\\` and `\u{…}`.
 ```text
 ; Objects, a role with two implementations, dispatch through role slots and
 ; a successor (a changed copy of an immutable object).
-sparrow 21
+sparrow 22
 module "shapes" "1.0.0"
 type t0 int
 type t1 object obj0
@@ -407,7 +408,7 @@ $ sparrow run shapes.spb; echo $?
 ```text
 ; Arrays are built through a linear builder; `arr.lookup` and `map.lookup`
 ; branch on whether the element exists.
-sparrow 21
+sparrow 22
 module "collections" "1.0.0"
 type t0 int
 type t1 array t0
@@ -482,7 +483,7 @@ version 14).
 ```text
 ; A closure value: `fn.closure` fills the leading parameters of its function
 ; with captures; `call.fn` passes the rest.
-sparrow 21
+sparrow 22
 module "closures" "1.0.0"
 type t0 int
 type t1 fn [t0] -> t0
@@ -528,7 +529,7 @@ $ sparrow run closures.spb; echo $?
 ```text
 ; Throwing and catching: an object that does the builtin Error role is
 ; thrown; a handler range sends failures to a `catch`, which matches the type.
-sparrow 21
+sparrow 22
 module "errors" "1.0.0"
 type t0 int
 type t1 str
@@ -615,7 +616,7 @@ sparrow: Sparrow assembly line 0: Sparrow @main instruction 2: register r2 may b
 ; Ownership regions: an object with `destroy` is tracked and adopted by the
 ; region of its scope; leaving the region runs `destroy`, on the failure path
 ; too (`region.unwind`).
-sparrow 21
+sparrow 22
 module "resources" "1.0.0"
 type t0 int
 type t1 str
@@ -689,7 +690,7 @@ keeps what is reachable from `rK` (a value being returned).
 ```text
 ; Async functions: a call makes a cold future, `await` runs it to its value,
 ; `fut.spawn` starts one now so it runs while the caller goes on.
-sparrow 21
+sparrow 22
 module "tasks" "1.0.0"
 type t0 int
 type t1 future t0
@@ -736,7 +737,7 @@ or observes one. An async function is compiled as a resumable state machine;
 ```text
 ; A test profile: `tests` lists parameterless functions; `sparrow test` runs
 ; each on a fresh runtime and reports it. A failure fails the test.
-sparrow 21
+sparrow 22
 module "testing" "1.0.0"
 type t0 int
 type t1 bool
@@ -849,6 +850,7 @@ edge moves; `[…]` a list.
 | 11 | `int.sub rD, rX, rX` | exact difference |
 | 12 | `int.mul rD, rX, rX` | exact product |
 | 13 | `int.mod rD, rX, rX` | remainder of truncated division; fails on 0 |
+| 166 | `int.div rD, rX, rX` | quotient truncated toward zero; fails on 0 |
 | 14 | `int.and rD, rX, rX` | bitwise and of the 64-bit two's complement words; an operand outside them fails |
 | 15 | `int.or rD, rX, rX` | bitwise or |
 | 16 | `int.xor rD, rX, rX` | bitwise exclusive or |

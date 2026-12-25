@@ -46,7 +46,7 @@ fn shape(loaded: &Loaded, function: usize) -> bool {
 }
 
 fn is_arithmetic(instruction: &I) -> bool {
-    matches!(instruction, I::IntAdd { .. } | I::IntSub { .. } | I::IntMul { .. } | I::IntMod { .. } | I::IntCmp { .. })
+    matches!(instruction, I::IntAdd { .. } | I::IntSub { .. } | I::IntMul { .. } | I::IntMod { .. } | I::IntDiv { .. } | I::IntCmp { .. })
 }
 
 fn plain_instruction(instruction: &I) -> bool {

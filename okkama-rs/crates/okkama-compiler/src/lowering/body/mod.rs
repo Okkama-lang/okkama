@@ -2539,6 +2539,11 @@ impl<'r> BodyLowerer<'_, 'r, '_> {
                     && let Ok(byte) = text.parse::<u8>() {
                         return Ok(Out::Value(self.constant(Constant::Byte(byte), span)));
                     }
+                if *target == thir::CastTarget::Int
+                    && let Some(out) = self.whole_division(value)?
+                {
+                    return Ok(out);
+                }
                 let Some(typed) = self.value(value)? else {
                     return Ok(Out::Diverged);
                 };

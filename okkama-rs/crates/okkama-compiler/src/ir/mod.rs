@@ -965,6 +965,8 @@ pub enum IntBinaryOp {
     Mul,
     /// Остаток усечённого деления (знак делимого, как `%` Go; D-031).
     Mod,
+    /// The quotient truncated toward zero: `(a / b).int()` without the `rat` (#1686).
+    Div,
     And,
     Or,
     Xor,
@@ -980,6 +982,7 @@ impl IntBinaryOp {
             IntBinaryOp::Sub => "int.sub",
             IntBinaryOp::Mul => "int.mul",
             IntBinaryOp::Mod => "int.mod",
+            IntBinaryOp::Div => "int.div",
             IntBinaryOp::And => "int.and",
             IntBinaryOp::Or => "int.or",
             IntBinaryOp::Xor => "int.xor",

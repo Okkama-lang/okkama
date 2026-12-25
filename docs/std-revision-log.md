@@ -33,10 +33,11 @@ the usual question. Three enums said "no such date". The rows computed every dat
 | | Before | After | Python |
 |---|---|---|---|
 | walk the dates of a month | 1037 | 580 | 3045 |
-| walk the rows of a month | 58995 | 4877 | 5493 |
-| `IsoWeek(year, week).first()` | 720 | 733 | 123 |
+| walk the rows of a month | 58995 | 1539 | 5493 |
+| `IsoWeek(year, week).first()` | 720 | 60 | 123 |
 
-A week makes its dates from its first one and the length of the month, not seven times from a day number.
+A week makes its dates from its first one and the length of the month, not seven times from a day number. Whole division
+is one machine operation since #1686: `GregorianDay.date()` of `time/date` went from 583 ns to 49 (Python 114).
 
 **Decided.**
 - A week that would leave years 1 to 9999 is refused as a whole, so `weeks()` of 9999-12 and `Week` of 9999-12-31 are
@@ -44,9 +45,8 @@ A week makes its dates from its first one and the length of the month, not seven
 - `Week` and `IsoWeek` are two objects: a week that begins on Sunday has no ISO number.
 - Text is ISO 8601: `2026-08`, `2026-W33`; a week is its first and last day, `2026-08-10/2026-08-16`.
 
-**Left for later.** What is left of an ISO week is a dozen whole divisions, 49 ns each: `(a / b).int()` makes a rational
-first. That is the engine's work, for all of std. For `time/date`: the leap rule and the length of a month are written
-there and here; `Weekday` has no number.
+**Left for later.** For `time/date`: the leap rule and the length of a month are written there and here; `Weekday` has no
+number.
 
 ## `async`: #1679. Done 2026-12-25
 

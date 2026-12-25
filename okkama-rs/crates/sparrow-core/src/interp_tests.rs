@@ -106,7 +106,7 @@ fn engines(source: &str) -> Outcome {
 /// functions (from t5 and f4).
 fn program(types: &str, declarations: &str, functions: &str) -> String {
     format!(
-        r#"sparrow 21
+        r#"sparrow 22
 module "interp" "1.0.0"
 type t0 int
 type t1 str
@@ -579,6 +579,9 @@ entry f6
     let modulo = engines(&failing("    0: const r1, int 0\n    1: int.mod r2, r0, r1\n    2: ret r2"));
     assert!(modulo.result.as_ref().unwrap_err().contains("Modulo by zero"), "{modulo:?}");
     assert_eq!(sites(&modulo), vec![(4, 1), (5, 0), (6, 1)]);
+    let whole = engines(&failing("    0: const r1, int 0\n    1: int.div r2, r0, r1\n    2: ret r2"));
+    assert!(whole.result.as_ref().unwrap_err().contains("Division by zero"), "{whole:?}");
+    assert_eq!(sites(&whole), vec![(4, 1), (5, 0), (6, 1)]);
     let float = engines(&failing("    0: const r3, float 0x7fefffffffffffff\n    1: float.add r4, r3, r3\n    2: ret r0"));
     assert!(float.result.as_ref().unwrap_err().contains("finite"), "{float:?}");
     assert_eq!(sites(&float), vec![(4, 1), (5, 0), (6, 1)]);
@@ -1103,6 +1106,32 @@ function f4 "main" {
 entry f4
 "#));
     assert!(outside.result.as_ref().unwrap_err().contains("Modulo by zero"), "{outside:?}");
+}
+
+/// #1686: `int.div` truncates toward zero on both engines, for inline and big operands and the divisors 0 and -1 that
+/// machine code leaves to the runtime.
+#[test]
+fn whole_division_truncates_toward_zero_for_every_size() {
+    let small = i128::from(crate::word::SMALL_MAX);
+    let numbers = [0, 1, -1, 2, -2, 7, -7, 146097, small, small + 1, -small - 1, -small - 2, 1 << 63, -(1 << 63), 1 << 100];
+    let mut code = String::new();
+    let mut expected = String::new();
+    let mut pc = 0;
+    for left in numbers {
+        for right in numbers.into_iter().filter(|right| *right != 0) {
+            code.push_str(&format!(
+                "    {pc}: const r0, int {left}\n    {}: const r1, int {right}\n    {}: int.div r2, r0, r1\n    {}: call _, f1, [r2]\n",
+                pc + 1, pc + 2, pc + 3
+            ));
+            expected.push_str(&format!("{}\n", left / right));
+            pc += 4;
+        }
+    }
+    let outcome = engines(&program("", "", &format!(
+        "\nfunction f4 \"main\" {{\n    registers [t0, t0, t0]\n    params []\n    result t0\n{code}    {pc}: const r0, int 0\n    {}: ret r0\n}}\nentry f4\n",
+        pc + 1
+    )));
+    assert_eq!(outcome.output, expected);
 }
 
 /// #1121: a handler in a caller takes a callee's failure, the callee's activation left; raised again outside every
@@ -1633,7 +1662,7 @@ entry f5
 /// a traced kind (design #1079 §2.4: the oracle does not rest on the analysis it checks); the JIT's keeps the proofs.
 #[test]
 fn the_interpreter_loads_without_pointer_free_proofs() {
-    let source = "sparrow 21\nmodule \"ranges\" \"1\"\ntype t0 int\nfunction f0 \"rest\" async {\n registers [t0, t0, t0]\n \
+    let source = "sparrow 22\nmodule \"ranges\" \"1\"\ntype t0 int\nfunction f0 \"rest\" async {\n registers [t0, t0, t0]\n \
         params [r0]\n result t0\n 0: const r1, int 3\n 1: int.mod r2, r0, r1\n 2: ret r2\n}\n";
     let program = okkama_sparrow::assemble(source).unwrap();
     let mut runtime = Box::new(Runtime::new(Loaded::verified(program).unwrap()).unwrap());

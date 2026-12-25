@@ -3661,6 +3661,7 @@ impl Emitter<'_, '_> {
             | I::IntSub { dst, left, right }
             | I::IntMul { dst, left, right }
             | I::IntMod { dst, left, right }
+            | I::IntDiv { dst, left, right }
                 if self.small.is_some() =>
             {
                 // #1113: the small-int version's ints are untagged machine words in −2^62..2^62−1; a result
@@ -3684,10 +3685,15 @@ impl Emitter<'_, '_> {
                         let next = self.builder.create_block();
                         self.builder.ins().brif(special, restart, &[], next, &[]);
                         self.builder.switch_to_block(next);
-                        self.builder.ins().srem(l, r)
+                        if matches!(instruction, I::IntMod { .. }) {
+                            self.builder.ins().srem(l, r)
+                        } else {
+                            self.builder.ins().sdiv(l, r)
+                        }
                     }
                 };
-                if !proven && !matches!(instruction, I::IntMod { .. }) {
+                // A remainder and a quotient are no further from zero than the dividend.
+                if !proven && !matches!(instruction, I::IntMod { .. } | I::IntDiv { .. }) {
                     // In range when dropping the top bit keeps the value. (#1525: `value ^ value << 1 < 0` is as many
                     // instructions and 40% slower in a bare loop on Apple M2.)
                     let doubled = self.builder.ins().ishl_imm_u(value, 1);
@@ -3702,7 +3708,8 @@ impl Emitter<'_, '_> {
             I::IntAdd { dst, left, right }
             | I::IntSub { dst, left, right }
             | I::IntMul { dst, left, right }
-            | I::IntMod { dst, left, right } => {
+            | I::IntMod { dst, left, right }
+            | I::IntDiv { dst, left, right } => {
                 let (l, r) = (self.get(left), self.get(right));
                 let both = self.builder.ins().band(l, r);
                 let small = self.builder.ins().band_imm_u(both, 1);
@@ -3717,9 +3724,11 @@ impl Emitter<'_, '_> {
                     I::IntAdd { .. } => runtime::INT_ADD,
                     I::IntSub { .. } => runtime::INT_SUB,
                     I::IntMul { .. } => runtime::INT_MUL,
-                    _ => runtime::INT_MOD,
+                    I::IntMod { .. } => runtime::INT_MOD,
+                    _ => runtime::INT_DIV,
                 };
-                if op == runtime::INT_MOD {
+                let divides = op == runtime::INT_MOD || op == runtime::INT_DIV;
+                if divides {
                     // Divisors 0 and -1 go to the exact path.
                     let divisor = self.builder.ins().sshr_imm_u(r, 1);
                     let shifted = self.builder.ins().iadd_imm_s(divisor, 1);
@@ -3728,8 +3737,12 @@ impl Emitter<'_, '_> {
                     self.builder.ins().brif(special, slow, &[], commit, &[]);
                     self.builder.switch_to_block(commit);
                     let dividend = self.builder.ins().sshr_imm_u(l, 1);
-                    let remainder = self.builder.ins().srem(dividend, divisor);
-                    let doubled = self.builder.ins().ishl_imm_u(remainder, 1);
+                    let result = if op == runtime::INT_MOD {
+                        self.builder.ins().srem(dividend, divisor)
+                    } else {
+                        self.builder.ins().sdiv(dividend, divisor)
+                    };
+                    let doubled = self.builder.ins().ishl_imm_u(result, 1);
                     let tagged = self.builder.ins().bor_imm_u(doubled, 1);
                     self.builder.ins().jump(done, &[tagged.into()]);
                 } else {
@@ -3749,7 +3762,7 @@ impl Emitter<'_, '_> {
                     self.builder.ins().jump(done, &[value.into()]);
                 }
                 self.builder.switch_to_block(slow);
-                let fails = op == runtime::INT_MOD || self.refusable || self.polled;
+                let fails = divides || self.refusable || self.polled;
                 let op = self.iconst(op as i64);
                 let result = self.helper(|h| h.int, &[ctx, op, l, r]).expect("result");
                 // #1147 (A4): add, subtract and multiply fail only by a memory budget or a stop.
@@ -5702,7 +5715,7 @@ fn short_leaf(function: &okkama_sparrow::Function) -> bool {
             matches!(
                 instruction,
                 I::Const { .. } | I::Move { .. } | I::ObjGet { .. }
-                    | I::IntAdd { .. } | I::IntSub { .. } | I::IntMul { .. } | I::IntMod { .. } | I::IntCmp { .. }
+                    | I::IntAdd { .. } | I::IntSub { .. } | I::IntMul { .. } | I::IntMod { .. } | I::IntDiv { .. } | I::IntCmp { .. }
                     | I::FloatAdd { .. } | I::FloatSub { .. } | I::FloatMul { .. } | I::FloatDiv { .. } | I::FloatCmp { .. }
                     | I::BoolNot { .. } | I::BoolCmp { .. } | I::Jump { .. } | I::Branch { .. } | I::Return { .. }
             )
@@ -5785,7 +5798,7 @@ mod profile_tests {
         ]);
         crate::on_vm_thread(|| {
             let program = okkama_sparrow::assemble(
-                "sparrow 21\nmodule \"profile\" \"v1.0.0\"\ntype t0 int\n\
+                "sparrow 22\nmodule \"profile\" \"v1.0.0\"\ntype t0 int\n\
                  function f0 \"main\" {\n registers [t0]\n params []\n result t0\n\
                  0: const r0, int 7\n 1: ret r0\n}\nentry f0\n"
             ).unwrap();
