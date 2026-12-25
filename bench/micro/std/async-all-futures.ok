@@ -16,9 +16,9 @@ object Bench {
     async run(n is int) is int {
         let sum = Sum(total: 0);
         for 0..n -> i {
-            let pending is @Future<int> = [Job(value: i).result(), Job(value: i + 1).result(), Job(value: 2 * i).result()];
-            let values = await AllFutures(origins: pending).results();
-            sum = sum.add((values.first() + values.item(1) + values.last()) % 7);
+            let all = AllFutures(Job(value: i).result(), Job(value: i + 1).result(), Job(value: 2 * i).result());
+            let values = await all.results();
+            sum = sum.add((values[0] + values[1] + values[2]) % 7);
         }
         sum.total();
     }

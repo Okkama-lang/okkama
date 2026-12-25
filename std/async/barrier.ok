@@ -1,5 +1,7 @@
 module async/barrier v1.0.0;
 
+import "error" take InvalidArgument;
+
 // Cyclic cooperative rendezvous for a fixed number of parties.
 //
 // Synopsis.
@@ -36,9 +38,10 @@ module async/barrier v1.0.0;
 object Barrier {
     has amount is int;
 
-    // A barrier for parties tasks, at least one.
+    // A barrier for parties tasks; fewer than one is InvalidArgument.
     Barrier(parties is int) {
-        confirm parties > 0 else throw InvalidPartyCount.parties(parties);
+        confirm parties > 0
+            else throw InvalidArgument.because("a barrier needs at least one party");
         amount = parties;
     }
 
@@ -87,10 +90,9 @@ object BarrierState {
     }
 }
 
-// A barrier for fewer than one task.
-enum InvalidPartyCount is Error = (parties(parties is int));
-
 // The barrier was aborted, or a waiter was cancelled.
+//
+// - `broken`: this generation will not complete; `reset()` starts a new one.
 enum BrokenBarrier is Error = (broken);
 
 async test "a barrier releases every party with its arrival index" {
@@ -118,12 +120,12 @@ async test "a barrier releases every party with its arrival index" {
     test.ok(!barrier.state().broken());
     test.is(
         try {
-            Barrier(parties: 0).state().parties();
+            Barrier(parties: 0).state().parties().string();
         }
-        catch InvalidPartyCount.parties(parties) {
-            parties - 1;
+        catch InvalidArgument.because(reason) {
+            reason;
         },
-        -1
+        "a barrier needs at least one party"
     );
 }
 

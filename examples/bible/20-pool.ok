@@ -4,7 +4,6 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/semaphore" take Semaphore, Permit;
 import "async/collect" take AllFutures;
-import "collections/sequence" take Sequencing;
 
 object Connection {
     has permit is Permit;
@@ -48,11 +47,10 @@ object Job {
 async main() is int {
     let pool = Pool(2);
     let go = Event();
-    let jobs is @Future<int> = [1, 2, 3, 4].map() -> id { spawn Job(:pool, :go, :id).run(); };
+    let jobs is @Future<int> = [1, 2, 3, 4].map() -> id { spawn Job(pool: pool, go: go, id: id).run(); };
     Stdout().writeln("main: four jobs started");
     go.set();
-    let all is AllFutures<int> = AllFutures(origins: jobs);
-    let results is Sequencing<int> = await all.results();
+    let results = await AllFutures(jobs...).results();
     Stdout().writeln("main: " + results.size().string() + " results");
     0;
 }

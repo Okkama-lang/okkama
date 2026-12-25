@@ -412,20 +412,19 @@ of one element type:
 
 {{example:20-select}}
 
-- **One message per `item()`.** `await orders.item()` commits to exactly
-  one receive and answers a `SelectedItem`: `source()` is the position of
+- **One message per step.** Each step of `for await` commits to exactly
+  one receive and gives a `SelectedItem`: `source()` is the position of
   the winning receiver in the array, `value()` the message.
 - **Fair by rotation.** When several sources are ready, the first in the
   array wins the first tie, and the next tie starts from the source after
   the previous winner. Neither source starves the other, and the order of
   the output above is the same on every run.
 - **Closed means exhausted.** A closed channel's buffered messages are still
-  delivered. `item()` throws `ChannelClosed` only when every source is
-  closed and empty, which is how the loop above ends.
-- **Mistakes are typed errors.** An empty array of receivers is
-  `EmptyChannelSelection`, the same channel twice is
-  `DuplicateChannelReceiver`, and a second `item()` while one is pending is
-  `ConcurrentChannelSelection`.
+  delivered. The loop above ends when every source is closed and empty;
+  `item()`, one step by itself, throws `ChannelClosed` then.
+- **Mistakes are typed errors.** No receivers at all, or the same channel
+  twice, is `InvalidArgument`, and a second `item()` while one is pending is
+  `InvalidState`.
 - **Cancellation withdraws every alternative.** A task cancelled while it
   waits takes nothing from any channel; a receive that already committed is
   delivered. `Within` and `Before` (Section 20.7) put a deadline on `item()`.
@@ -442,11 +441,12 @@ owns them all. `async/collect` and `async/timeout` provide them:
 
 {{example:20-fanout}}
 
-- `AllFutures(origins: quotes).results()` starts all three quotes and waits
-  for all of them. The results come back in the order of the inputs, not the
+- `AllFutures(first, second, …).results()` starts all three quotes and waits
+  for all of them. Futures that are already in an array are spread:
+  `AllFutures(quotes...)`. The results are an array in the order of the inputs, not the
   order of completion. If one fails, the others are cancelled and their
   cleanup awaited before the failure is thrown.
-- `Within(origin:, limit:, clock:).outcome()` gives the courier 20 milliseconds.
+- `Within(origin:, limit:).outcome()` gives the courier 20 milliseconds.
   When the limit passes, the courier's request is cancelled, and `Within`
   waits for what the courier actually does. Here the cancellation stops it:
   its cleanup runs (`courier: request withdrawn`), and then `TimedOut` is
@@ -490,7 +490,7 @@ is, as with any other `Within`. By the same inference `Raced`,
 `outcome()` are then void actions, and a completion is a `Future<void>`), and a
 `FutureScope` may have a body that returns nothing. The children of a
 `FutureGroup` or a `FutureScope` still refuse void, and so does `AllFutures`,
-whose `results()` is a sequence of values.
+whose `results()` is an array of values.
 
 The other collectors and the two owners of a changing set of children
 follow.
@@ -499,11 +499,11 @@ follow.
 
 {{example:20-race}}
 
-- `Raced(origins:).winner()` starts every origin and returns the first
+- `Raced(…).winner()` starts every origin and returns the first
   outcome to settle, a success or a failure. The waiter that never wakes is
   cancelled, and its `defer` runs (`waiter 1 ends`) before `winner 2` is
   printed: the race is over only when no origin is still running.
-- `FirstSuccessful(origins:).outcome()` passes over failures while a success
+- `FirstSuccessful(…).outcome()` passes over failures while a success
   is still possible. When every origin fails, the first failure is thrown,
   and the later ones travel with it as secondary failures (Section 20.13).
 - With no origins at all, both throw `NoFutures`. `AllFutures` of nothing is
@@ -529,11 +529,11 @@ follow.
 
 {{example:20-completions}}
 
-`FutureCompletions(origins:)` hands back the futures in the order they
-settle, not the order they were given. Each `completion()` gives the next
-one, already settled, so awaiting it costs nothing. `remaining_count()` says
-how many have not been handed out. After the last one, `completion()`
-throws `NoFutures`. This is the shape of a crawler that handles each page as
+`FutureCompletions(…)` hands back the futures in the order they settle, not
+the order they were given. Each step of `for await` gives the next one,
+already settled, so awaiting it costs nothing. `remaining_count()` says how
+many have not been handed out. `completion()` is one step by itself; after
+the last one it throws `NoFutures`. This is the shape of a crawler that handles each page as
 it arrives, or a server that answers whichever backend replies first and
 keeps the rest.
 
@@ -576,8 +576,8 @@ so the body cannot finish the scope it runs in.
 
 Each of these objects follows the rule of Section 20.5: a child it cancels is
 waited for, so when its `results()`, `winner()`, `outcome()` or `wait()`
-returns or throws, no child it started is still running. The deadline uses a monotonic clock that the program passes in
-(`SystemClock()` here, a manual clock in a test); a civil `Instant` is not
+returns or throws, no child it started is still running. The deadline uses a monotonic clock: the system's, unless the
+program passes one in as `clock:` (a manual clock in a test); a civil `Instant` is not
 accepted as a deadline, so a change of the wall clock cannot fire or hold
 back a timeout.
 

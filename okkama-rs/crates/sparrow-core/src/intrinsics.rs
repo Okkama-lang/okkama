@@ -280,6 +280,12 @@ pub(crate) fn thrown(runtime: &mut Runtime, function: usize, index: usize, field
     FailureKind::Thrown(runtime.heap.object_new(descriptor, fields))
 }
 
+/// The std error `index` of the function, whose payload is the text of the reason (`InvalidArgument.because`).
+pub(crate) fn refused(runtime: &mut Runtime, function: usize, index: usize, reason: &str) -> FailureKind {
+    let reason = runtime.heap.allocate_text(reason);
+    thrown(runtime, function, index, &[reason])
+}
+
 /// A float result of #192, or the failure of a result that is not finite.
 fn float_result(result: Result<f64, String>) -> Outcome {
     match result {
@@ -481,12 +487,12 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
         ChannelNew => {
             let Some(capacity) = runtime.small_or_big(args[0]).filter(|&n| n >= 0) else {
                 if runtime.big_value(args[0]).sign() == num_bigint::Sign::Minus {
-                    return Fail(thrown(runtime, function, 1, &[args[0]]));
+                    return Fail(refused(runtime, function, 1, "channel capacity cannot be negative"));
                 }
-                return program_failure("Channel capacity is too large");
+                return Fail(refused(runtime, function, 1, "channel capacity is too large"));
             };
             if capacity > i64::from(i32::MAX) {
-                return program_failure("Channel capacity is too large");
+                return Fail(refused(runtime, function, 1, "channel capacity is too large"));
             }
             let object = new(runtime, &[]);
             let channel = primitives::Channel {
@@ -519,7 +525,7 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
         SelectionNew => {
             let endpoints = runtime.heap.elements(args[0]).into_owned();
             if endpoints.is_empty() {
-                return Fail(thrown(runtime, function, 1, &[]));
+                return Fail(refused(runtime, function, 1, "a selection needs at least one receiver"));
             }
             let mut seen = crate::word::FastSet::default();
             let mut channels = Vec::with_capacity(endpoints.len());
@@ -528,7 +534,7 @@ fn call(ctx: *mut Ctx, runtime: &mut Runtime, function: usize, intrinsic: Intrin
                     return program_failure("Invalid channel endpoint");
                 };
                 if !seen.insert(Rc::as_ptr(&channel) as usize) {
-                    return Fail(thrown(runtime, function, 2, &[]));
+                    return Fail(refused(runtime, function, 1, "two receivers of a selection share one channel"));
                 }
                 channels.push(channel);
             }

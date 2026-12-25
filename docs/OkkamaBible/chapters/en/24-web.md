@@ -464,7 +464,7 @@ routes, their arounds and exception scopes, and comes back as the same
 The last test is about concurrency. `Poster` is one client creating one note,
 and `spawn Poster(…).run()` starts it as a task of the current run
 (Section 20.4); four of them run concurrently against one service, and
-`AllFutures(origins:).results()` waits for all four. The test then reads the
+`AllFutures(posting...).results()` waits for all four. The test then reads the
 list and expects identifiers 1 to 4. A lost update would show here: notes
 are keyed by identifier, so two creations that got the same one would leave
 three notes, not four.

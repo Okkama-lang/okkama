@@ -104,10 +104,9 @@ fn related(intrinsic: Intrinsic) -> &'static [Related] {
         AtomicValue | AtomicReplace | AtomicCompareReplace => &[Thrown("")],
         CancellationNew | TokenNew | Cancelling | LockNew | LockGuard | SemaphorePermit | BarrierState
         | ChannelEndpoint | EndpointNew | GroupNew | DiscardingGroupNew | ScopeResult => &[New("")],
-        ChannelNew => &[New(""), Thrown("I")],
-        SelectionNew => &[New("P"), Thrown(""), Thrown("")],
-        SelectionItem => &[New(""), Thrown(""), Thrown("")],
-        CollectAll => &[New("P")],
+        ChannelNew => &[New(""), Thrown("P")],
+        SelectionNew => &[New("P"), Thrown("P")],
+        SelectionItem => &[New(""), Thrown(""), Thrown("P")],
         BarrierWait | Send | Receive | GroupStart | CollectRace | CollectFirst | StreamCompletion | TimeoutBefore
         | TimeoutWithin => &[Thrown("")],
         _ => &[],
@@ -343,6 +342,15 @@ impl Check<'_> {
         if intrinsic == Intrinsic::GroupStart && self.future(params[1]).is_none() {
             return Err("starts a value that is not a future".into());
         }
+        if intrinsic == Intrinsic::CollectAll {
+            let element = match result.and_then(|r| self.program.ty(r)) {
+                Some(Type::Array(element)) => Some(*element),
+                _ => None,
+            };
+            if !element.zip(value.flatten()).is_some_and(|(element, waited)| self.program.same_type(element, waited)) {
+                return Err("must return an array of the futures' results".into());
+            }
+        }
         if intrinsic == Intrinsic::ScopeResult {
             self.scope_action(params[0], declared.objects.first().map(|o| o.0 as usize), result)?;
         }
@@ -379,8 +387,6 @@ impl Check<'_> {
             let ok = match rule {
                 Related::New(fields) => {
                     let fields = match intrinsic {
-                        // `[results]`: an array of the waited futures' results.
-                        Intrinsic::CollectAll => self.collected(object, value.flatten()),
                         Intrinsic::SelectionItem => self.selected_payload(object).is_some(),
                         _ => self.fields(object) == *fields,
                     };
@@ -517,17 +523,6 @@ impl Check<'_> {
     fn selected_payload(&self, object: usize) -> Option<TypeRef> {
         let [(_, index), (_, payload)] = self.program.objects[object].fields[..] else { return None };
         matches!(self.program.ty(index), Some(Type::Int)).then_some(payload)
-    }
-
-    /// CollectAll's result object: one array of the futures' results.
-    fn collected(&self, object: usize, waited: Option<TypeRef>) -> bool {
-        match (&self.program.objects[object].fields[..], waited) {
-            ([(_, items)], Some(waited)) => match self.program.ty(*items) {
-                Some(Type::Array(element)) => self.program.same_type(*element, waited),
-                _ => false,
-            },
-            _ => false,
-        }
     }
 
     /// Does any `obj.new` construct `object`?

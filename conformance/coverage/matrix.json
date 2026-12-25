@@ -12858,7 +12858,7 @@
     "std/async/barrier.ok"
    ],
    "status": "mandatory",
-   "title": "std async/barrier public contract (Barrier, BarrierState, BrokenBarrier, InvalidPartyCount)"
+   "title": "std async/barrier public contract (Barrier, BarrierState, BrokenBarrier)"
   },
   {
    "aspects": {
@@ -12955,7 +12955,7 @@
     "std/async/channel.ok"
    ],
    "status": "mandatory",
-   "title": "std async/channel public contract (Channel, ChannelClosed, ConcurrentChannelSelection, DuplicateChannelReceiver, EmptyChannelSelection, InvalidChannelCapacity, Receiving, SelectedItem, SelectedReceiving, Sending)"
+   "title": "std async/channel public contract (Channel, ChannelClosed, Receiving, SelectedItem, SelectedReceiving, Sending)"
   },
   {
    "aspects": {
@@ -13212,7 +13212,7 @@
     "std/async/semaphore.ok"
    ],
    "status": "mandatory",
-   "title": "std async/semaphore public contract (InvalidPermitCount, Permit, Semaphore)"
+   "title": "std async/semaphore public contract (Permit, Semaphore)"
   },
   {
    "aspects": {
@@ -36919,5 +36919,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "5e12a75058f58f096cce313a90a24a8374d187b0262c05f7867b392a123cd091"
+ "suite_tree_sha256": "06d956ff95cab3f3d8b8d565868390a273b2d721e85ad9e12ea7a9af7065b782"
 }

@@ -97,7 +97,7 @@ async test "concurrent creations all land, each with its own id" {
         spawn Poster(client: client, title: "three").run(),
         spawn Poster(client: client, title: "four").run(),
     ];
-    await AllFutures(origins: posting).results();
+    await AllFutures(posting...).results();
     let page = await (await client.get("/api/notes")).json();
     let ids = page.get("items").items().map() -> item { item.int("id"); };
     test.is(ids, [1, 2, 3, 4]);

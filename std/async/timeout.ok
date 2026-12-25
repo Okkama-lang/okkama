@@ -12,9 +12,10 @@ import "async/event" take Event;
 //     let request is Within<Response> = Within(
 //         origin: client.request(),
 //         limit: Duration(seconds: 5.rat()),
-//         clock: SystemClock(),
 //     );
 //     let response = await request.outcome();
+//
+// Time is the system's unless a `clock` is given, such as a test's own.
 //
 // `Before<T>` uses an already computed `MonotonicInstant`. This is useful when
 // several operations must share one deadline without each receiving a fresh
@@ -24,7 +25,6 @@ import "async/event" take Event;
 //     let bounded is Before<Response> = Before(
 //         origin: client.request(),
 //         deadline: deadline,
-//         clock: clock,
 //     );
 //     let response = await bounded.outcome();
 //
@@ -72,7 +72,7 @@ object Within<T> {
     has clock is Timing;
 
     // origin limited to limit on clock; limit must not be negative.
-    Within(origin is Future<T>, limit is Duration, clock is Timing) {
+    Within(origin is Future<T>, limit is Duration, clock is Timing = SystemClock()) {
         confirm limit::Span::seconds >= 0.rat()
             else throw InvalidArgument.because("timeout duration cannot be negative");
         self.origin = origin;
@@ -94,7 +94,11 @@ object Before<T> {
     has clock is Timing;
 
     // origin with a monotonic deadline on clock.
-    Before(:origin, :deadline, :clock);
+    Before(origin is Future<T>, deadline is MonotonicInstant, clock is Timing = SystemClock()) {
+        self.origin = origin;
+        self.deadline = deadline;
+        self.clock = clock;
+    }
 
     // origin's outcome, or TimedOut when the deadline stopped it.
     async outcome() is T {
@@ -103,12 +107,14 @@ object Before<T> {
 }
 
 // Time ran out first.
+//
+// - `elapsed`: the limit or the deadline passed and stopped the future.
 enum TimedOut is Error = (elapsed);
 
 async test "time wins over a future that never settles" {
     let clock = SystemClock();
     let short = Duration(seconds: rat(20, 1000));
-    let within is Within<Event> = Within(origin: Event().wait(), limit: short, clock: clock);
+    let within is Within<Event> = Within(origin: Event().wait(), limit: short);
     test.is(
         try {
             await within.outcome();
@@ -121,8 +127,7 @@ async test "time wins over a future that never settles" {
     );
     let before is Before<Event> = Before(
         origin: Event().wait(),
-        deadline: clock.monotonic_instant() + short,
-        clock: clock
+        deadline: clock.monotonic_instant() + short
     );
     test.is(
         try {
@@ -143,7 +148,7 @@ async test "a settled future wins and a negative limit is refused" {
         .ready());
     test.is(
         try {
-            let refused is Within<Event> = Within(
+            let _refused is Within<Event> = Within(
                 origin: Event(ready: true).wait(),
                 limit: Duration(seconds: -1.rat()),
                 clock: clock

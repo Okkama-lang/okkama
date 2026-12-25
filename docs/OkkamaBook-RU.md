@@ -5565,9 +5565,9 @@ UTC. Чтения отвечают тем, что прочитали, а каж�
 zone:)` показывает момент в зоне: `local_datetime()`, `offset()`,
 `abbreviation()`.
 
-`async` собирает futures: `await Within(origin:, limit:, clock:).outcome()` и
+`async` собирает futures: `await Within(origin:, limit:).outcome()` и
 `Before(…)` ограничивают одну временем и бросают `TimedOut`;
-`AllFutures(origins:).results()`, `Raced(origins:).winner()`,
+`AllFutures(first, second).results()`, `Raced(first, second).winner()`,
 `FirstSuccessful(origins:).outcome()` и `FutureCompletions` комбинируют
 несколько; `FutureGroup` и `FutureScope(action:).outcome()` держат дочерние
 задачи внутри одного времени жизни. Каналы, события, блокировки, семафоры,
@@ -6676,7 +6676,7 @@ POSIX-семантика `fork` в язык не выставляется.
 ### 31.5.2 Ограниченные типизированные каналы
 
 Модуль `async/channel` экспортирует инвариантные `Channel<T>`, `Sending<T>` и
-`Receiving<T>`, а также ошибки `ChannelClosed` и `InvalidChannelCapacity`.
+`Receiving<T>`, а также ошибку `ChannelClosed`.
 `Sending` и `Receiving` — узкие capability над одним общим состоянием канала:
 
 <!-- check: body async -->
@@ -6695,7 +6695,7 @@ answer;
 
 Положительная ёмкость буферизует столько значений; ёмкость 0 — рандеву без
 буфера: `send` завершается, только когда получатель забрал значение;
-отрицательная ёмкость бросает `InvalidChannelCapacity`. Сообщения,
+отрицательная ёмкость бросает `InvalidArgument`. Сообщения,
 заблокированные отправители и ожидающие получатели обслуживаются FIFO.
 `close()` явный, идемпотентный и может быть вызван через любой endpoint:
 новые и заблокированные отправки бросают `ChannelClosed`, буферизованные
@@ -6703,13 +6703,14 @@ answer;
 `ChannelClosed`. Отмена заблокированной операции снимает её из очереди
 ожидающих; состоявшаяся передача не отменяется и не повторяется.
 
-`SelectedReceiving(receivers: [a.receiving(), b.receiving()])` ждёт одно
+`SelectedReceiving(a.receiving(), b.receiving())` ждёт одно
 сообщение из нескольких каналов одного типа элементов: `await selected.item()`
 даёт `SelectedItem<T>` с нулевым индексом победителя `source()` и его
 `value()`. Получатели должны быть непустыми и различными, и у одного
 селектора одновременно ожидает не больше одного запроса. Готовая ничья
 переходит по кругу с индекса после прошлого победителя; закрытые буферы
 сначала дочитываются, а `ChannelClosed` означает, что исчерпаны все источники.
+Селектор и `Receiving` обходятся циклом `for await`, который на этом кончается.
 Отмена до фиксации сообщения снимает все альтернативы; зафиксированный приём
 побеждает позднюю отмену, а `Within`/`Before` сочетаются с ним для таймаутов.
 

@@ -49,6 +49,23 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   New: ZIP entries keep permissions, times, comments and symbolic links; archives made by `tar` on macOS and by
   `tar -C dir -c .` are read, they were refused. A TAR archive of 4000 small files is written in 24 ms instead of 415
   and read in 15 instead of 318. Every changed name: `docs/std-revision-log.md`.
+- **`async` takes futures as they are and is walked by `for await` (#1679).**
+
+  ```okkama
+  let pages = await AllFutures(first.page(), second.page()).results();   // pages[0]
+  for await FutureCompletions(jobs...) -> done { … }
+  for await SelectedReceiving(shop.receiving(), phone.receiving()) -> order { … }
+  await Within(origin: client.request(), limit: limit).outcome();
+  ```
+
+  Before, the futures had to be in an array of a declared type, `AllFutures(origins: pending)`, the results were a
+  `Sequencing<T>` read with `item(1)`, and every deadline named `clock: SystemClock()`. `origins:`, `receivers:` and
+  `clock:` still work. Breaking: `AllFutures.results()` is `@T`; a wrong argument of `Channel`, `SelectedReceiving`,
+  `Semaphore` and `Barrier` is `InvalidArgument` and a second `item()` of a selection `InvalidState`, instead of
+  `InvalidChannelCapacity`, `EmptyChannelSelection`, `DuplicateChannelReceiver`, `InvalidPermitCount`,
+  `InvalidPartyCount` and `ConcurrentChannelSelection`.
+- Groups and queues of many tasks are linear (#1679): starting 80 000 tasks that wait for one `Event` took 7463 ns a task
+  and takes 195; cancelling 40 000 that wait for a `Lock`, 28042 and 262, for a `Channel`, 28330 and 370.
 - `fs/stat`: `PermissionMode.bits()` gives the number back (#1675).
 - Bytes go to and from the natives of compression, checksums, digests, HPACK and JSON lines as one copy of memory, not one
   value at a time (#1674). For 9 MB: CRC-32 67 → 0.35 ms, deflate 56 → 8, inflate 39 → 7.

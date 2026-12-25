@@ -34,14 +34,14 @@ object Source {
 async main() is int {
     let out = Stdout();
     let never = Event();
-    let race is @Future<int> = [Waiter(event: never).value(1), Source().value("fast", 2)];
-    out.writeln("winner " + (await Raced(origins: race).winner()).string());
-    let mixed is @Future<int> = [Source().broken(1), Source().value("ok", 3)];
-    out.writeln("first success " + (await FirstSuccessful(origins: mixed).outcome()).string());
-    let failing is @Future<int> = [Source().broken(1), Source().broken(2)];
-    out.writeln(try { (await FirstSuccessful(origins: failing).outcome()).string(); }
+    let race = Raced(Waiter(event: never).value(1), Source().value("fast", 2));
+    out.writeln("winner " + (await race.winner()).string());
+    let mixed = FirstSuccessful(Source().broken(1), Source().value("ok", 3));
+    out.writeln("first success " + (await mixed.outcome()).string());
+    let failing = FirstSuccessful(Source().broken(1), Source().broken(2));
+    out.writeln(try { (await failing.outcome()).string(); }
         catch Broken.broken { "first failure: broken"; } catch Broken.again { "first failure: again"; });
     let nothing is @Future<int> = [];
-    out.writeln(try { (await Raced(origins: nothing).winner()).string(); } catch e is NoFutures { "no futures"; });
+    out.writeln(try { (await Raced(nothing...).winner()).string(); } catch e is NoFutures { "no futures"; });
     0;
 }

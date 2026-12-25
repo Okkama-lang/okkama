@@ -755,7 +755,7 @@
         "std/async/channel.ok (capacity zero is an unbuffered rendezvous; negative throws)"
       ],
       "observed": "okkama-pl (Perl) at git f1ad6d43: capacity zero works as a rendezvous.",
-      "intended_contract": "Capacity zero is valid; negative capacities throw InvalidChannelCapacity.",
+      "intended_contract": "Capacity zero is valid; negative capacities throw InvalidArgument.",
       "authority": "The active std/ module.",
       "conformance_expectation": "Mandatory rendezvous and negative-capacity cases.",
       "resolution": "resolved",

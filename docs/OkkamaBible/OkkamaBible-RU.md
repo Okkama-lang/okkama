@@ -20186,7 +20186,7 @@ final: 42
 module bible/select v1.0.0;
 
 import "io/stdout" take Stdout;
-import "async/channel" take Channel, Sending, SelectedReceiving, SelectedItem, ChannelClosed;
+import "async/channel" take Channel, Sending, SelectedReceiving;
 
 // Two sources of one kind of message: orders from the shop, orders by phone.
 object Source {
@@ -20209,15 +20209,8 @@ async main() is int {
     let a = spawn Source(output: shop.sending(), prefix: "shop", count: 3).run();
     let b = spawn Source(output: phone.sending(), prefix: "phone", count: 2).run();
     let names = ["shop", "phone"];
-    let orders is SelectedReceiving<string> =
-        SelectedReceiving(receivers: [shop.receiving(), phone.receiving()]);
-    loop {
-        let got = try { Maybe.some(await orders.item()); }
-                  catch e is ChannelClosed { Maybe<SelectedItem<string>>.none; };
-        match got {
-            case Maybe.some(item) { out.writeln(names[item.source()] + ": " + item.value()); }
-            case Maybe.none { last; }
-        }
+    for await SelectedReceiving(shop.receiving(), phone.receiving()) -> order {
+        out.writeln(names[order.source()] + ": " + order.value());
     }
     await a;
     await b;
@@ -20237,20 +20230,19 @@ shop: shop 3
 both sources closed
 ```
 
-- **Одно сообщение на `item()`.** `await orders.item()` фиксирует ровно одно
-  получение и отвечает `SelectedItem`: `source()` — позиция победившего
+- **Одно сообщение за шаг.** Каждый шаг `for await` фиксирует ровно одно
+  получение и даёт `SelectedItem`: `source()` — позиция победившего
   получателя в массиве, `value()` — сообщение.
 - **Справедливость по кругу.** Когда готовы несколько источников, первую
   ничью выигрывает первый в массиве, а следующая ничья начинается с
   источника после прошлого победителя. Ни один источник не морит другой
   голодом, и порядок вывода выше одинаков при каждом запуске.
 - **Закрыт — значит исчерпан.** Сообщения из буфера закрытого канала всё
-  равно доставляются. `item()` бросает `ChannelClosed`, только когда каждый
-  источник закрыт и пуст, — так и заканчивается цикл выше.
-- **Ошибки — типизированные.** Пустой массив получателей —
-  `EmptyChannelSelection`, один и тот же канал дважды —
-  `DuplicateChannelReceiver`, второй `item()`, пока первый ждёт, —
-  `ConcurrentChannelSelection`.
+  равно доставляются. Цикл выше заканчивается, когда каждый источник закрыт
+  и пуст; `item()`, один отдельный шаг, бросает тогда `ChannelClosed`.
+- **Ошибки — типизированные.** Ни одного получателя или один и тот же
+  канал дважды — `InvalidArgument`, второй `item()`, пока первый ждёт, —
+  `InvalidState`.
 - **Отмена снимает все альтернативы.** Задача, отменённая во время ожидания,
   ничего не забирает ни из одного канала; уже зафиксированное получение
   доставляется. `Within` и `Before` (раздел 20.7) ставят `item()` срок.
@@ -20272,9 +20264,7 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/collect" take AllFutures;
 import "async/timeout" take Within, TimedOut;
-import "time/clock" take SystemClock;
 import "time/duration" take Duration;
-import "collections/sequence" take Sequencing;
 
 object Supplier {
     has name is string;
@@ -20300,18 +20290,15 @@ object Courier {
 }
 
 async main() is int {
-    let quotes is @Future<int> = [
+    let prices = await AllFutures(
         Supplier(name: "mill", price: 40).quote(),
         Supplier(name: "farm", price: 35).quote(),
         Supplier(name: "port", price: 52).quote(),
-    ];
-    let all is AllFutures<int> = AllFutures(origins: quotes);
-    let prices is Sequencing<int> = await all.results();
+    ).results();
     Stdout().writeln("quotes: " + prices.size().string());
     let bounded is Within<int> = Within(
         origin: Courier(never: Event()).eta(),
         limit: Duration(seconds: rat(20, 1000)),
-        clock: SystemClock(),
     );
     let eta = try {
         await bounded.outcome();
@@ -20332,11 +20319,12 @@ courier: request withdrawn
 eta: -1
 ```
 
-- `AllFutures(origins: quotes).results()` запускает все три котировки и ждёт
-  всех. Результаты возвращаются в порядке входов, а не в порядке завершения.
+- `AllFutures(first, second, …).results()` запускает все три котировки и ждёт
+  всех. Future, которые уже лежат в массиве, разворачиваются:
+  `AllFutures(quotes...)`. Результаты — массив в порядке входов, а не в порядке завершения.
   Если одна падает, остальные отменяются и их очистку дожидаются, прежде чем
   бросить отказ.
-- `Within(origin:, limit:, clock:).outcome()` даёт курьеру 20 миллисекунд. Когда
+- `Within(origin:, limit:).outcome()` даёт курьеру 20 миллисекунд. Когда
   срок проходит, запрос курьера отменяется, и `Within` ждёт, чем курьер
   закончит на самом деле. Здесь отмена его останавливает: его очистка
   выполняется (`courier: request withdrawn`), и только потом бросается
@@ -20391,12 +20379,11 @@ object Journal {
 }
 
 async main() is int {
-    let clock = SystemClock();
     let limit = Duration(seconds: rat(20, 1000));
     let journal = Journal();
-    await Within(origin: journal.flush(), limit: limit, clock: clock).outcome();
+    await Within(origin: journal.flush(), limit: limit).outcome();
     let second = try {
-        await Within(origin: journal.stall(), limit: limit, clock: clock).outcome();
+        await Within(origin: journal.stall(), limit: limit).outcome();
         "flushed";
     }
     catch error is TimedOut {
@@ -20422,8 +20409,7 @@ second flush: timed out
 `FutureCompletions` принимать void-будущие (`winner()` и `outcome()` тогда
 void-действия, а завершение — `Future<void>`), а `FutureScope` — иметь тело,
 которое ничего не возвращает. Потомки `FutureGroup` и `FutureScope` по-прежнему
-не бывают void, как и `AllFutures`, чей `results()` — последовательность
-значений.
+не бывают void, как и `AllFutures`, чей `results()` — массив значений.
 
 Дальше — остальные сборщики и два владельца меняющегося набора потомков.
 
@@ -20466,15 +20452,15 @@ object Source {
 async main() is int {
     let out = Stdout();
     let never = Event();
-    let race is @Future<int> = [Waiter(event: never).value(1), Source().value("fast", 2)];
-    out.writeln("winner " + (await Raced(origins: race).winner()).string());
-    let mixed is @Future<int> = [Source().broken(1), Source().value("ok", 3)];
-    out.writeln("first success " + (await FirstSuccessful(origins: mixed).outcome()).string());
-    let failing is @Future<int> = [Source().broken(1), Source().broken(2)];
-    out.writeln(try { (await FirstSuccessful(origins: failing).outcome()).string(); }
+    let race = Raced(Waiter(event: never).value(1), Source().value("fast", 2));
+    out.writeln("winner " + (await race.winner()).string());
+    let mixed = FirstSuccessful(Source().broken(1), Source().value("ok", 3));
+    out.writeln("first success " + (await mixed.outcome()).string());
+    let failing = FirstSuccessful(Source().broken(1), Source().broken(2));
+    out.writeln(try { (await failing.outcome()).string(); }
         catch Broken.broken { "first failure: broken"; } catch Broken.again { "first failure: again"; });
     let nothing is @Future<int> = [];
-    out.writeln(try { (await Raced(origins: nothing).winner()).string(); } catch e is NoFutures { "no futures"; });
+    out.writeln(try { (await Raced(nothing...).winner()).string(); } catch e is NoFutures { "no futures"; });
     0;
 }
 ```
@@ -20494,11 +20480,11 @@ first failure: broken
 no futures
 ```
 
-- `Raced(origins:).winner()` запускает все источники и возвращает первый
+- `Raced(…).winner()` запускает все источники и возвращает первый
   исход, успех или отказ. Ожидающий, который так и не проснётся, отменяется,
   и его `defer` выполняется (`waiter 1 ends`) до того, как печатается
   `winner 2`: гонка кончается, только когда ни один источник уже не работает.
-- `FirstSuccessful(origins:).outcome()` пропускает отказы, пока успех ещё
+- `FirstSuccessful(…).outcome()` пропускает отказы, пока успех ещё
   возможен. Когда отказывают все источники, бросается первый отказ, а
   остальные идут с ним как вторичные (раздел 20.13).
 - Без источников оба бросают `NoFutures`. `AllFutures` от пустого набора даёт
@@ -20528,7 +20514,7 @@ module bible/completions v1.0.0;
 
 // FutureCompletions hands the futures back in the order they finish, not
 // the order they were given.
-import "async/collect" take FutureCompletions, NoFutures;
+import "async/collect" take FutureCompletions;
 import "async/event" take Event;
 import "io/stdout" take Stdout;
 
@@ -20550,17 +20536,16 @@ async main() is int {
     let out = Stdout();
     let first = Event();
     let second = Event();
-    let futures is @Future<string> = [Gate(event: second).named("slow"), Now().named("quick"),
-        Gate(event: first).named("middle")];
-    let completions is FutureCompletions<string> = FutureCompletions(origins: futures);
+    let completions = FutureCompletions(Gate(event: second).named("slow"), Now().named("quick"),
+        Gate(event: first).named("middle"));
     out.writeln("remaining " + completions.remaining_count().string());
     first.set();
-    out.writeln(await (await completions.completion()));
-    out.writeln(await (await completions.completion()));
-    second.set();
-    out.writeln(await (await completions.completion()));
-    out.writeln("remaining " + completions.remaining_count().string());
-    out.writeln(try { await (await completions.completion()); } catch e is NoFutures { "none left"; });
+    for await completions -> completed {
+        let name = await completed;
+        out.writeln(name + ", remaining " + completions.remaining_count().string());
+        if name == "middle" { second.set(); }
+    }
+    out.writeln("none left");
     0;
 }
 ```
@@ -20569,18 +20554,17 @@ async main() is int {
 
 ```text
 remaining 3
-quick
-middle
-slow
-remaining 0
+quick, remaining 2
+middle, remaining 1
+slow, remaining 0
 none left
 ```
 
-`FutureCompletions(origins:)` отдаёт Future в порядке, в котором они
-завершаются, а не в котором были даны. Каждый `completion()` даёт
-следующий, уже завершённый, поэтому его ожидание ничего не стоит.
-`remaining_count()` говорит, сколько ещё не отдано. После последнего
-`completion()` бросает `NoFutures`. Так устроен обходчик, который
+`FutureCompletions(…)` отдаёт Future в порядке, в котором они завершаются, а
+не в котором были даны. Каждый шаг `for await` даёт следующий, уже
+завершённый, поэтому его ожидание ничего не стоит. `remaining_count()`
+говорит, сколько ещё не отдано. `completion()` — один отдельный шаг; после
+последнего он бросает `NoFutures`. Так устроен обходчик, который
 обрабатывает каждую страницу по мере прихода, или сервер, который отвечает
 тем бэкендом, что ответил первым, и держит остальных.
 
@@ -20728,8 +20712,8 @@ batch`). Когда тело падает, область отменяет за�
 отменил, он дожидается, поэтому когда его `results()`, `winner()`,
 `outcome()` или `wait()` возвращает значение или бросает, ни один запущенный
 им потомок уже не работает. Дедлайн использует
-монотонные часы, которые программа передаёт сама (`SystemClock()` здесь,
-ручные часы в тесте); гражданский `Instant` как дедлайн не принимается,
+монотонные часы: системные, если программа не передала свои в `clock:`
+(ручные часы в тесте); гражданский `Instant` как дедлайн не принимается,
 поэтому перевод настенных часов не может ни сработать таймаут, ни задержать
 его.
 
@@ -21691,7 +21675,6 @@ import "io/stdout" take Stdout;
 import "async/event" take Event;
 import "async/semaphore" take Semaphore, Permit;
 import "async/collect" take AllFutures;
-import "collections/sequence" take Sequencing;
 
 object Connection {
     has permit is Permit;
@@ -21738,8 +21721,7 @@ async main() is int {
     let jobs is @Future<int> = [1, 2, 3, 4].map() -> id { spawn Job(pool: pool, go: go, id: id).run(); };
     Stdout().writeln("main: four jobs started");
     go.set();
-    let all is AllFutures<int> = AllFutures(origins: jobs);
-    let results is Sequencing<int> = await all.results();
+    let results = await AllFutures(jobs...).results();
     Stdout().writeln("main: " + results.size().string() + " results");
     0;
 }
@@ -26546,7 +26528,7 @@ async test "concurrent creations all land, each with its own id" {
         spawn Poster(client: client, title: "three").run(),
         spawn Poster(client: client, title: "four").run(),
     ];
-    await AllFutures(origins: posting).results();
+    await AllFutures(posting...).results();
     let page = await (await client.get("/api/notes")).json();
     let ids = page.get("items").items().map() -> item { item.int("id"); };
     test.is(ids, [1, 2, 3, 4]);
@@ -26598,7 +26580,7 @@ PASS
 Последний тест — о конкурентности. `Poster` — один клиент, создающий одну
 заметку, а `spawn Poster(…).run()` запускает его задачей текущего прогона
 (раздел 20.4); четыре такие задачи конкурентно работают с одним сервисом, а
-`AllFutures(origins:).results()` ждёт все четыре. Затем тест читает список и
+`AllFutures(posting...).results()` ждёт все четыре. Затем тест читает список и
 ждёт идентификаторы с 1 по 4. Потерянное обновление здесь проявилось бы:
 заметки хранятся по идентификатору, так что два создания с одинаковым
 идентификатором оставили бы три заметки, а не четыре.
@@ -28088,7 +28070,6 @@ module bible/owner v1.0.0;
 import "io/stdout" take Stdout;
 import "async/channel" take Channel, Sending, Receiving;
 import "async/collect" take AllFutures;
-import "collections/sequence" take Sequencing;
 
 // State that several tasks update lives in one task, its owner. The others
 // hold only the sending end of the owner's inbox.
@@ -28160,8 +28141,7 @@ async main() is int {
         spawn Reader(paths: ["/", "/news", "/"], out: inbox.sending()).read(),
         spawn Reader(paths: ["/about", "/"], out: inbox.sending()).read(),
     ];
-    let all is AllFutures<int> = AllFutures(origins: readers);
-    let sent is Sequencing<int> = await all.results();
+    let sent = await AllFutures(readers...).results();
     let replies is Channel<string> = Channel(capacity: 1);
     let desk = inbox.sending();
     await desk.send(Visit.summary(replies.sending()));

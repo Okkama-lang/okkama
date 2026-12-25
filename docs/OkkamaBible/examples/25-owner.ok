@@ -3,7 +3,6 @@ module bible/owner v1.0.0;
 import "io/stdout" take Stdout;
 import "async/channel" take Channel, Sending, Receiving;
 import "async/collect" take AllFutures;
-import "collections/sequence" take Sequencing;
 
 // State that several tasks update lives in one task, its owner. The others
 // hold only the sending end of the owner's inbox.
@@ -75,8 +74,7 @@ async main() is int {
         spawn Reader(paths: ["/", "/news", "/"], out: inbox.sending()).read(),
         spawn Reader(paths: ["/about", "/"], out: inbox.sending()).read(),
     ];
-    let all is AllFutures<int> = AllFutures(origins: readers);
-    let sent is Sequencing<int> = await all.results();
+    let sent = await AllFutures(readers...).results();
     let replies is Channel<string> = Channel(capacity: 1);
     let desk = inbox.sending();
     await desk.send(Visit.summary(replies.sending()));

@@ -18,7 +18,7 @@ type t11 object obj4
 type t12 array t6
 type t13 object obj5
 type t14 role role1
-type t15 future t14
+type t15 future t12
 type t16 object obj6
 type t17 future t16
 
@@ -114,10 +114,10 @@ function f7 "Origins.item" {
     1: arr.get r3, r2, r1
     2: ret r3
 }
-function f8 "AllFutures.results" async intrinsic "okkama.collect.AllFutures.results" [obj5] [] {
+function f8 "AllFutures.results" async intrinsic "okkama.collect.AllFutures.results" [] [] {
     registers [t11]
     params [r0]
-    result t14
+    result t12
 }
 function f9 "Results.size" {
     registers [t13, t12, t0]
@@ -161,7 +161,7 @@ function f15 "test.is_bool" intrinsic "okkama.test.is" [] [] {
     result void
 }
 function f16 "all futures ownership" async {
-    registers [t1, t4, t2, t16, t3, t1, t7, t7, t8, t9, t10, t11, t15, t14, t6, t1, t0, t2, t15, t14, t3]
+    registers [t1, t4, t2, t16, t3, t1, t7, t7, t8, t9, t10, t11, t15, t12, t6, t1, t0, t2, t15, t12, t3]
     params []
     result void
     0: const r0, str ""
@@ -187,12 +187,12 @@ function f16 "all futures ownership" async {
     20: await r13, r12
     21: region.adopt r4, r13
     22: const r16, int 0
-    23: call.role r14, r13, role1, 1, [r16]
+    23: arr.get r14, r13, r16
     24: call r15, f5, [r14]
     25: const r5, str "A"
     26: call _, f11, [r15, r5]
     27: const r16, int 2
-    28: call.role r14, r13, role1, 1, [r16]
+    28: arr.get r14, r13, r16
     29: call r15, f5, [r14]
     30: call _, f11, [r15, r5]
     31: call r15, f1, [r1]
@@ -201,7 +201,7 @@ function f16 "all futures ownership" async {
     34: await r19, r18
     35: region.adopt r4, r19
     36: const r16, int 1
-    37: call.role r14, r19, role1, 1, [r16]
+    37: arr.get r14, r19, r16
     38: call r15, f5, [r14]
     39: const r5, str "B"
     40: call _, f11, [r15, r5]

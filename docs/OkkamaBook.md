@@ -5357,9 +5357,9 @@ bundled tzdata. `berlin.instant(local)` resolves a local time: a gap throws
 `fold: Fold.later` asks for the other. `ZonedDateTime(instant:, zone:)` shows
 an instant there: `local_datetime()`, `offset()`, `abbreviation()`.
 
-`async` composes futures: `await Within(origin:, limit:, clock:).outcome()`
+`async` composes futures: `await Within(origin:, limit:).outcome()`
 and `Before(…)` bound one by time and throw `TimedOut`;
-`AllFutures(origins:).results()`, `Raced(origins:).winner()`,
+`AllFutures(first, second).results()`, `Raced(first, second).winner()`,
 `FirstSuccessful(origins:).outcome()` and `FutureCompletions` combine several;
 `FutureGroup` and `FutureScope(action:).outcome()` keep children inside one
 lifetime. Channels, events, locks, semaphores, barriers and cancellation are
@@ -6442,7 +6442,7 @@ language. This is process isolation, not exposed POSIX `fork` semantics.
 ### 31.5.2 Bounded typed channels
 
 `async/channel` exports invariant `Channel<T>`, `Sending<T>` and
-`Receiving<T>`, and the errors `ChannelClosed` and `InvalidChannelCapacity`.
+`Receiving<T>`, and the error `ChannelClosed`.
 `Sending` and `Receiving` are narrow capabilities over one shared channel
 state:
 
@@ -6462,20 +6462,21 @@ answer;
 
 A positive capacity buffers that many values; capacity 0 is a rendezvous
 without a buffer, where `send` completes only when a receiver takes the value;
-a negative capacity throws `InvalidChannelCapacity`. Messages, blocked senders
+a negative capacity throws `InvalidArgument`. Messages, blocked senders
 and waiting receivers are served FIFO. `close()` is explicit, idempotent and
 works through either endpoint: new and blocked sends throw `ChannelClosed`,
 buffered messages stay receivable, and once they are drained `item()` throws
 `ChannelClosed`. Cancelling a blocked operation removes it from the waiters; a
 completed handoff is never undone or repeated.
 
-`SelectedReceiving(receivers: [a.receiving(), b.receiving()])` waits for one
+`SelectedReceiving(a.receiving(), b.receiving())` waits for one
 message from several channels of one element type: `await selected.item()`
 gives a `SelectedItem<T>` with the zero-based `source()` of the winner and its
 `value()`. The receivers must be non-empty and distinct, and one request may be
 pending per selector at a time. A ready tie rotates from the index after the
 previous winner; closed buffers are drained first, and `ChannelClosed` means
-every source is exhausted. Cancelling before a message is committed withdraws
+every source is exhausted. `for await` walks the selector, as it walks a
+`Receiving`, and ends there. Cancelling before a message is committed withdraws
 every alternative; a committed receive wins over a later cancellation, and
 `Within`/`Before` compose with it for timeouts.
 

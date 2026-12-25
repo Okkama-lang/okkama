@@ -17,12 +17,11 @@ object Journal {
 }
 
 async main() is int {
-    let clock = SystemClock();
     let limit = Duration(seconds: rat(20, 1000));
     let journal = Journal();
-    await Within(origin: journal.flush(), limit: limit, clock: clock).outcome();
+    await Within(origin: journal.flush(), limit: limit).outcome();
     let second = try {
-        await Within(origin: journal.stall(), limit: limit, clock: clock).outcome();
+        await Within(origin: journal.stall(), limit: limit).outcome();
         "flushed";
     }
     catch error is TimedOut {

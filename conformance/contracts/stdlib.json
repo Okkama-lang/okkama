@@ -294,7 +294,7 @@
     },
     {
       "id": "STD.ASYNC.BARRIER",
-      "title": "std async/barrier public contract (Barrier, BarrierState, BrokenBarrier, InvalidPartyCount)",
+      "title": "std async/barrier public contract (Barrier, BarrierState, BrokenBarrier)",
       "family": "Standard library: async",
       "spec_refs": [
         "std/async/barrier.ok"
@@ -326,7 +326,7 @@
     },
     {
       "id": "STD.ASYNC.CHANNEL",
-      "title": "std async/channel public contract (Channel, ChannelClosed, ConcurrentChannelSelection, DuplicateChannelReceiver, EmptyChannelSelection, InvalidChannelCapacity, Receiving, SelectedItem, SelectedReceiving, Sending)",
+      "title": "std async/channel public contract (Channel, ChannelClosed, Receiving, SelectedItem, SelectedReceiving, Sending)",
       "family": "Standard library: async",
       "spec_refs": [
         "std/async/channel.ok"
@@ -406,7 +406,7 @@
     },
     {
       "id": "STD.ASYNC.SEMAPHORE",
-      "title": "std async/semaphore public contract (InvalidPermitCount, Permit, Semaphore)",
+      "title": "std async/semaphore public contract (Permit, Semaphore)",
       "family": "Standard library: async",
       "spec_refs": [
         "std/async/semaphore.ok"

@@ -11,11 +11,12 @@ type t1 object obj0
 type t2 array t1
 type t3 object obj1
 type t4 object obj2
+type t5 str
 object obj0 "Receiving<int>" {}
 object obj1 "SelectedReceiving<int>" { field "receivers" t2 }
 object obj2 "SelectedItem<int>" { field "index" t0 field "payload" t0 }
 object obj3 "ChannelClosed" {}
-object obj4 "ConcurrentChannelSelection" {}
+object obj4 "InvalidState" { field "reason" t5 }
 function f0 "select" async intrinsic "okkama.channel.SelectedReceiving.item" [obj2, obj3, obj4] [] {
     registers [t3]
     params [r0]

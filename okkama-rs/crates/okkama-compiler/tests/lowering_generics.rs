@@ -296,7 +296,7 @@ fn lower_with_std(text: &str) -> Result<ir::Module, okkama_compiler::lowering::L
 
 /// #1295's wider reach: std's `Raced`, `FirstSuccessful` and `FutureCompletions` use `T` only in
 /// `Sequencing<Future<T>>`, results and `Future<T>`, so an array of void futures makes them `<void>`, with void
-/// `winner()`/`outcome()` and a `Future<void>` completion; `AllFutures`, whose `results()` is `Sequencing<T>`,
+/// `winner()`/`outcome()` and a `Future<void>` completion; `AllFutures`, whose `results()` is `@T`,
 /// refuses void and names that use.
 #[test]
 fn std_collectors_over_void_futures_lower_and_all_futures_refuses() {
@@ -329,7 +329,7 @@ fn std_collectors_over_void_futures_lower_and_all_futures_refuses() {
     let shown = format!("{error:?}");
     assert!(
         // Debug quotes the message: its quotes are escaped.
-        shown.contains(r#"Generic parameter \"T\" for object \"AllFutures\" cannot be void: action \"results\" returns Sequencing<T>"#),
+        shown.contains(r#"Generic parameter \"T\" for object \"AllFutures\" cannot be void: action \"results\" returns @T"#),
         "{shown}"
     );
 }

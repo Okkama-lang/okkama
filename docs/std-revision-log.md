@@ -8,6 +8,65 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `async`: #1679. Done 2026-12-25
+
+**What was wrong.** Starting many futures that wait for one `Event`, and cancelling many waiters of an `Event`, `Lock`,
+`Semaphore` or `Channel`, was quadratic. A collector needed an array with a declared type and a named argument, and its
+results came back as `Sequencing<T>`, so `values[0]` was not possible. `Within` and `Before` asked for a clock at every
+call. A selection and the completions had to be walked by hand with `loop` and `try`. Six enums said "wrong argument".
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `let pending is @Future<int> = [a, b]; AllFutures(origins: pending)` | `AllFutures(a, b)`; an array is spread: `AllFutures(pending...)`; `origins:` stays for any `Sequencing` |
+| the same for `Raced`, `FirstSuccessful`, `FutureCompletions` | `Raced(a, b)`, `FirstSuccessful(a, b)`, `FutureCompletions(a, b)` |
+| `AllFutures.results() is Sequencing<T>`, `values.item(1)` | `results() is @T`, `values[1]` |
+| `loop { last if stream.remaining_count() == 0; let done = await stream.completion(); … }` | `for await FutureCompletions(a, b) -> done { … }` (new action `next()`) |
+| `SelectedReceiving(receivers: [a.receiving(), b.receiving()])` | `SelectedReceiving(a.receiving(), b.receiving())`; `receivers:` stays |
+| `loop` with `try { await selected.item() } catch ChannelClosed` | `for await selected -> message { … }` (new action `next()`) |
+| `Within(origin:, limit:, clock: SystemClock())`, the same for `Before` | `Within(origin:, limit:)`, `Before(origin:, deadline:)`; `clock:` only for a clock of one's own |
+| `InvalidChannelCapacity.capacity(n)`, `EmptyChannelSelection`, `DuplicateChannelReceiver`, `InvalidPermitCount.permits(n)`, `InvalidPartyCount.parties(n)` | `InvalidArgument` with the reason |
+| `ConcurrentChannelSelection` | `InvalidState` with the reason |
+
+`ChannelClosed`, `NoFutures`, `TimedOut`, `BrokenBarrier`, `AtomicClosed` and `FinishedFutureGroup` stay: programs catch them.
+
+**Behaves differently.** A channel capacity over 2^31 - 1 is `InvalidArgument`; it was a runtime failure nobody could catch
+by type.
+
+**Speed**, release build, ns per task. Everything is linear now.
+
+| | Before | After |
+|---|---|---|
+| start in a group, all waiting for one `Event`, 5 000 tasks | 568 | 305 |
+| the same, 40 000 | 3895 | 274 |
+| the same, 80 000 | 7463 | 195 |
+| cancel 40 000 waiters of an `Event` | 7641 | 301 |
+| cancel 40 000 waiters of a `Lock` | 28042 | 262 |
+| cancel 40 000 waiters of a `Channel` | 28330 | 370 |
+
+At 40 000 tasks, ns per task against Python's asyncio: all 610 / 2910, first of many 618 / 3287, in order of completion
+810 / 3626, lock 959 / 2725, semaphore 1050 / 3300, channel 333 / 1192. The small benchmarks (`bench/micro/std/async-*`)
+did not change.
+
+The work is in the runtime: a group finds its child by an index once it has more than 32 (`Group` in
+`sparrow-core/src/primitives.rs`), a waiter leaves its queue from the end it is likely to be at, and waiting for an event
+does not search the queue for itself.
+
+**Decided.**
+- The futures come one by one or spread. A bare array, `AllFutures(pending)`, is refused: `...Future<T>` takes futures.
+- `next()` exists beside `item()` and `completion()`: `for await` walks, the others take one step and throw at the end.
+- `AllFutures` of nothing is an empty array; the others throw `NoFutures`.
+- No `try_send`, `try_receive` or `closed()` on channels, as before.
+- The other std modules keep `origins:` and `clock:` until their own turn; both forms are right.
+
+**Found on the way.** A generic object was not inferred when a constructor's default was left out: #1681, fixed in 0.12.3.
+
+**Tests.** Inline in the ten modules; `sparrow-core` (`group_tests`, `selection_tests`, `tests/all_futures.spa`, which
+checks that the results keep their resources until the owning scope ends); OCS L08.
+
+**Left for later.** For `time`: `Duration(seconds: 5.rat())` should take an `int`; with it, every timeout gets shorter.
+
 ## `archive`: #1675, with #1674. Done 2026-12-25
 
 **What was wrong.** TAR and ZIP had two unrelated APIs; a file took three wrappers; an entry read from TAR gave its bytes

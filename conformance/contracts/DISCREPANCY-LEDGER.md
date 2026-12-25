@@ -555,7 +555,7 @@ Summary: 3 deferred, 44 resolved, 2 resolved..
 
 - Sources: `docs/okkama-spec-11072026.md section 18.2 and docs/okkama-llm-context-1.0.md (capacity must be positive)`; `std/async/channel.ok (capacity zero is an unbuffered rendezvous; negative throws)`
 - Observed: okkama-pl (Perl) at git f1ad6d43: capacity zero works as a rendezvous.
-- Intended contract: Capacity zero is valid; negative capacities throw InvalidChannelCapacity.
+- Intended contract: Capacity zero is valid; negative capacities throw InvalidArgument.
 - Authority: The active std/ module.
 - Conformance expectation: Mandatory rendezvous and negative-capacity cases.
 - Resolution: **resolved**

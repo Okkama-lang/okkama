@@ -52,7 +52,7 @@ contradicts an earlier decision or where two forms are equally good.
 | Module | Files | Lines | Ticket | State |
 |---|---|---|---|---|
 | `archive` | 7 | 4451 | #1675, #1674 | done 2026-12-25 |
-| `async` | 11 | 2581 |  |  |
+| `async` | 10 | 2570 | #1679 | done 2026-12-25 |
 | `calendar` | 1 | 537 |  |  |
 | `cbor` | 1 | 1449 |  |  |
 | `cell` | 1 | 62 |  |  |
