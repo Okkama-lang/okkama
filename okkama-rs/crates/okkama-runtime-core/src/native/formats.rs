@@ -243,7 +243,8 @@ fn pem_parsed(origin: &str) -> (i64, Vec<PemBlock>) {
     (-1, blocks)
 }
 
-/// The label and Base64 of every block, or the offset of the first error.
+/// The label and Base64 of every block, or the offset of the first error; `x509` reads its texts with it.
+#[cfg(feature = "host")]
 pub(super) fn pem_blocks(origin: &str) -> Result<Vec<(String, String)>, i64> {
     let (offset, blocks) = pem_parsed(origin);
     if offset != -1 {
