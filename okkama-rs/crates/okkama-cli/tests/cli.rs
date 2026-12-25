@@ -2234,6 +2234,52 @@ fn lsp_names_keyed_actions_as_declared() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// #1640: `okkama lint` takes a file with its module's other files, as the editor and `okkama check` do: alone or
+/// with them on the command line, in one directory, in another one, or listed by a project's `[build] entry`. A
+/// finding is said once, under the name the file was given.
+#[test]
+fn lint_takes_the_files_of_a_module_together() {
+    let dir = std::env::temp_dir().join(format!("okkama-lint-module-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("far")).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let app = "module demo;\n\n// The program.\nobject Application {\n    has port is int;\n\n    // On a port.\n    Application(:port);\n\n    // The port.\n    port() is int {\n        port;\n    }\n\n    // The answer.\n    answer() is int {\n        Service().number();\n    }\n}\n\nmain() is int {\n    Application(port: 1).answer();\n}\n";
+    let services = "module demo;\n\n// A service.\nobject Service {\n    // Made.\n    Service();\n\n    // Its number.\n    number() is int {\n        let spare = 1;\n        42;\n    }\n}\n";
+    let lint = |files: &[&str]| {
+        let output = okkama().current_dir(&dir).arg("lint").args(files).env("OKKAMA_STDLIB_DIR", std_dir()).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+        let text = stdout(&output);
+        let places: Vec<String> = text.lines().filter(|line| !line.starts_with(' '))
+            .map(|line| line.split(": ").take(2).collect::<Vec<_>>().join(" ")).collect();
+        (output.status.code(), places)
+    };
+    let said = |code: i32, places: &[&str]| (Some(code), places.iter().map(|place| place.to_string()).collect::<Vec<_>>());
+    std::fs::write(dir.join("app.ok"), app).unwrap();
+    std::fs::write(dir.join("services.ok"), services).unwrap();
+    assert_eq!(lint(&["app.ok"]), said(0, &["app.ok:11:5 note[accessor]"]));
+    assert_eq!(lint(&["app.ok", "services.ok"]), said(1, &["app.ok:11:5 note[accessor]", "services.ok:10:13 warning[unused-let]"]));
+    assert_eq!(lint(&["services.ok", "app.ok"]), said(1, &["services.ok:10:13 warning[unused-let]", "app.ok:11:5 note[accessor]"]));
+    // An error of a file both are analysed with, or are, is said once.
+    std::fs::write(dir.join("services.ok"), services.replace("42;", "\"x\";")).unwrap();
+    let (code, places) = lint(&["app.ok", "services.ok"]);
+    assert_eq!((code, places.iter().filter(|place| place.starts_with("services.ok:11:9 error")).count()), (Some(1), 1), "{places:?}");
+    // In another directory: only when it is given too.
+    std::fs::remove_file(dir.join("services.ok")).unwrap();
+    std::fs::write(dir.join("far/services.ok"), services).unwrap();
+    let (code, places) = lint(&["app.ok"]);
+    assert!(code == Some(1) && places.iter().any(|place| place.contains(" error")), "{places:?}");
+    assert_eq!(lint(&["app.ok", "far/services.ok"]), said(1, &["app.ok:11:5 note[accessor]", "far/services.ok:10:13 warning[unused-let]"]));
+    // A project lists its module's files.
+    std::fs::write(dir.join("blade.toml"), "[module]\nname = \"demo\"\n[build]\nentry = [\"app.ok\", \"far/services.ok\"]\n").unwrap();
+    assert_eq!(lint(&["app.ok"]), said(0, &["app.ok:11:5 note[accessor]"]));
+    // Files of different modules stay apart.
+    std::fs::remove_file(dir.join("blade.toml")).unwrap();
+    std::fs::write(dir.join("far/services.ok"), services.replace("module demo;", "module other;")).unwrap();
+    let (code, places) = lint(&["app.ok", "far/services.ok"]);
+    assert!(code == Some(1) && places.iter().any(|place| place.starts_with("app.ok:") && place.contains(" error")), "{places:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// #1633: `okkama lint` and the language server report an idiom finding alike: the same rule, place (CLI 1-based,
 /// LSP 0-based), stable code, Note severity (LSP Information), message, and the idiom's page (a line under the
 /// CLI finding, the LSP `codeDescription`). An imported module's finding is its own file's, once: linting or

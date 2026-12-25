@@ -124,7 +124,7 @@ impl Checker<'_, '_> {
     fn regex_native(&self, name: &str, args: Vec<Expr>, span: Span) -> Expr {
         let native = self.reg.find_qualified_native(self.module, NATIVES, name).expect("a regex imports runtime/regex");
         let ty = self.reg.natives[native].result.clone().expect("the natives of a regex give a value");
-        Self::typed(ExprKind::Call { callee: Callee::Native(native), args, order: None }, ty, span)
+        Self::typed(ExprKind::Call { callee: Callee::Native(native), args, order: None, defaulted: Box::default() }, ty, span)
     }
 
     /// A variable no source can name.

@@ -1266,7 +1266,7 @@ impl<'r> Flow<'r, '_> {
     /// Kept out of [`Flow::expr_inner`] so its frame stays small on deep expressions (#1568).
     #[inline(never)]
     fn flow_call(&mut self, expr: &'r Expr, state: &mut State) -> Option<Obligations> {
-        let ExprKind::Call { callee, args, order } = &expr.kind else { unreachable!("flow_call") };
+        let ExprKind::Call { callee, args, order, .. } = &expr.kind else { unreachable!("flow_call") };
         match callee {
             Callee::Method { receiver, .. } | Callee::Role { receiver, .. } => {
                 self.expr(receiver, true, state)?;

@@ -344,7 +344,20 @@ fn check_param_defaults(reg: &mut Registry<'_>, object: ObjectId) {
         let mut checker = Checker::new(reg, Kind::Default, Some(object), Some(ty.clone()));
         checker.self_ty = None;
         let checked = checker.value(value, Expected::Required(&ty));
-        let _ = checker.coerce(checked, &ty, value.span, "Default value");
+        let checked = checker.coerce(checked, &ty, value.span, "Default value");
+        let mut stmts = std::mem::take(&mut checker.before);
+        stmts.push(Stmt { kind: StmtKind::Expr(checked), span: value.span });
+        let body = Body {
+            owner: BodyOwner::ParamDefault,
+            module: checker.module,
+            locals: std::mem::take(&mut checker.locals),
+            params: Vec::new(),
+            block: Block { stmts, span: value.span },
+            returns_value: true,
+            is_async: false,
+            span: value.span,
+        };
+        reg.param_defaults.push(body);
     }
 }
 
@@ -637,7 +650,7 @@ impl<'r, 'a> Checker<'r, 'a> {
                 format!("cap field \"{}::{}\"", cap.name, cap.fields[*field].0)
             }
             BodyOwner::Closure => "an anonymous action".to_string(),
-            BodyOwner::Entry | BodyOwner::Test(_) => "a body".to_string(),
+            BodyOwner::Entry | BodyOwner::Test(_) | BodyOwner::ParamDefault => "a body".to_string(),
         };
         let locals: Vec<(String, Ty)> = self
             .locals

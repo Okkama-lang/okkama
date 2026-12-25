@@ -80,6 +80,102 @@ pub fn lint(
     source: &SourceFile,
     root: usize,
 ) -> Vec<Diagnostic> {
+    lint_with(registry, bodies, source, root, None)
+}
+
+/// The findings of a file of a module with syntax errors (#1641), read from the declarations that parsed: what a
+/// declaration says about itself stays visible while the text around it is being typed. A name the analysis did not
+/// find may be declared in the damaged part, so its errors are not reported, and nothing is said about code they
+/// touch ([`Damage`]) nor about a name the damaged part may use. `files[root]` is the file.
+pub fn lint_intact(
+    registry: &Registry<'_>,
+    bodies: &[Body],
+    files: &[SourceFile],
+    root: usize,
+    loader: &mut dyn crate::lowering::ModuleLoader,
+) -> Vec<Diagnostic> {
+    let source = &files[root];
+    if is_generated(source.text()) {
+        return Vec::new();
+    }
+    let damage = Damage::new(registry, bodies, root);
+    let lines = LineIndex::new(source.text());
+    let mut out: Vec<Diagnostic> = registry
+        .warnings
+        .iter()
+        .filter(|warning| warning.module == root && !damage.at(warning.span))
+        .map(|warning| Diagnostic {
+            path: source.name().to_string(),
+            range: lines.range(warning.span),
+            severity: Severity::Warning,
+            message: warning.message.clone(),
+            code: None,
+            unnecessary: false,
+            fix: super::Edit::of(warning.fix.as_ref(), &lines),
+        })
+        .collect();
+    out.extend(lint_with(registry, bodies, source, root, Some(&damage)));
+    let docs = crate::doc::Documentation::new(registry, files, loader);
+    out.extend(missing_docs(source, &docs.modules[root], loader));
+    out
+}
+
+/// What the analysis errors of a file with syntax errors touch (#1641). Any of them may only mean that the
+/// declaration they need is damaged.
+struct Damage {
+    /// The bodies an error is in, and the objects an error is in outside every body (a role or a field type that
+    /// is not found changes what the object's actions mean).
+    unsound: Vec<Span>,
+    /// The objects with an error anywhere.
+    objects: Vec<Span>,
+}
+
+impl Damage {
+    fn new(registry: &Registry<'_>, bodies: &[Body], root: usize) -> Self {
+        let within = |outer: Span, inner: Span| outer.start <= inner.start && inner.end <= outer.end;
+        let bodies: Vec<Span> = bodies
+            .iter()
+            .chain(&registry.param_defaults)
+            .filter(|body| body.module == root)
+            .map(|body| body.span)
+            .collect();
+        let declared: Vec<Span> = registry
+            .objects
+            .iter()
+            .filter(|object| object.module == root)
+            .filter_map(|object| object.decl.map(|decl| decl.span))
+            .collect();
+        let mut damage = Self { unsound: Vec::new(), objects: Vec::new() };
+        for error in registry.errors.iter().filter(|error| error.module == root) {
+            let object = declared.iter().find(|object| within(**object, error.span));
+            damage.objects.extend(object);
+            let mut touched: Vec<Span> = bodies.iter().copied().filter(|body| within(*body, error.span)).collect();
+            if touched.is_empty() {
+                touched.extend(object);
+            }
+            damage.unsound.append(&mut touched);
+        }
+        damage
+    }
+
+    /// Whether an error touches the code at `span`.
+    fn at(&self, span: Span) -> bool {
+        self.unsound.iter().any(|unsound| unsound.start <= span.start && span.end <= unsound.end)
+    }
+
+    /// Whether the object around `span` has an error anywhere.
+    fn object(&self, span: Span) -> bool {
+        self.objects.iter().any(|object| object.start <= span.start && span.end <= object.end)
+    }
+}
+
+fn lint_with(
+    registry: &Registry<'_>,
+    bodies: &[Body],
+    source: &SourceFile,
+    root: usize,
+    damage: Option<&Damage>,
+) -> Vec<Diagnostic> {
     if is_generated(source.text()) {
         return Vec::new();
     }
@@ -89,17 +185,19 @@ pub fn lint(
         lines: LineIndex::new(source.text()),
         out: Vec::new(),
         called: HashSet::new(),
-        root,
+        damaged: damage.is_some(),
     };
-    for body in bodies {
+    // A parameter's default is read where it is declared, never at a call that leaves it out (#1642).
+    let all = || bodies.iter().chain(&registry.param_defaults);
+    for body in all() {
         linter.calls_in_block(&body.block);
     }
-    for body in bodies.iter().filter(|body| body.module == root) {
+    for body in all().filter(|body| body.module == root && damage.is_none_or(|damage| !damage.at(body.span))) {
         linter.body(body);
         linter.local_names(body);
         linter.accessor(body);
     }
-    linter.keyed_forwarders(bodies, root);
+    linter.keyed_forwarders(bodies, root, damage);
     linter.imports(root);
     linter.word_lists();
     linter.hidden_actions(root);
@@ -162,8 +260,8 @@ struct Linter<'r, 'a> {
     out: Vec<Diagnostic>,
     /// Вызванные действия: (объект, номер действия).
     called: HashSet<(usize, usize)>,
-    /// The linted module: what another module's text declares (an expanded default) is not reported here.
-    root: usize,
+    /// Whether the module has syntax errors (#1641): the analysis has not seen every use of a name.
+    damaged: bool,
 }
 
 impl Linter<'_, '_> {
@@ -232,11 +330,12 @@ impl Linter<'_, '_> {
     /// whether they express one behavior. A family whose variants share the target action (one verb), adapt an
     /// argument, or do work of their own is quiet; so are hidden actions, hidden objects and fakes. One note per
     /// family, on its first variant's name.
-    fn keyed_forwarders(&mut self, bodies: &[Body], root: usize) {
+    fn keyed_forwarders(&mut self, bodies: &[Body], root: usize, damage: Option<&Damage>) {
         const DISTINCT: usize = 3;
         let registry = self.registry;
         let mut families = std::collections::BTreeMap::<(usize, &str), Vec<(Span, &Body)>>::new();
-        for body in bodies.iter().filter(|body| body.module == root) {
+        // A family is judged whole, so an error anywhere in its object leaves it alone.
+        for body in bodies.iter().filter(|body| body.module == root && damage.is_none_or(|damage| !damage.object(body.span))) {
             let thir::BodyOwner::Method { object, method } = body.owner else {
                 continue;
             };
@@ -303,6 +402,14 @@ impl Linter<'_, '_> {
     }
 
     fn hidden_actions(&mut self, root: usize) {
+        // The damaged part of the text is read by its names: one that stands there may be the call (#1641).
+        let lexed = self.damaged.then(|| lexer::lex(self.source.text()));
+        let text = self.source.text();
+        let named_again = |name: &ast::Name| {
+            lexed.iter().flat_map(|lexed| &lexed.tokens).any(|token| {
+                token.kind == TokenKind::Identifier && token.span != name.span && text[token.span.range()] == name.text
+            })
+        };
         for (id, object) in self.registry.objects.iter().enumerate() {
             if object.module != root {
                 continue;
@@ -311,7 +418,7 @@ impl Linter<'_, '_> {
                 let Some(decl) = method.decl else {
                     continue;
                 };
-                if method.hidden && !self.called.contains(&(id, index)) {
+                if method.hidden && !self.called.contains(&(id, index)) && !named_again(&decl.name) {
                     self.warn(
                         decl.name.span,
                         "unused-hidden",
@@ -336,8 +443,7 @@ impl Linter<'_, '_> {
         collect_lets(&body.block, &mut lets);
         for local in lets {
             let decl = &body.locals[local.0];
-            // A local of a default value expanded here is the default's module's (#1633).
-            if reads.contains(&local) || decl.name.starts_with('_') || decl.span.is_empty() || decl.module != self.root {
+            if reads.contains(&local) || decl.name.starts_with('_') || decl.span.is_empty() {
                 continue;
             }
             if self.scoped(&decl.ty) {
@@ -360,9 +466,7 @@ impl Linter<'_, '_> {
         self.unreachable(&body.block);
         self.enum_matches(&body.block);
         self.hidden_throws(body);
-        // A closure of a default expanded from another module is that module's text (#1633).
-        let root = self.root;
-        for inner in closures(&body.block).into_iter().filter(|inner| inner.module == root) {
+        for inner in closures(&body.block) {
             self.body(inner);
         }
     }
@@ -594,6 +698,7 @@ impl Linter<'_, '_> {
             .filter(|token| token.kind == TokenKind::Identifier && !inside_imports(token.span))
             .map(|token| &text[token.span.range()])
             .collect();
+        let standard = if self.damaged { self.registry.standard.declarations() } else { Vec::new() };
         for import in &program.imports {
             // Скрытый импорт пути `std.…` пользователь не писал: путь и есть использование.
             if import
@@ -633,7 +738,8 @@ impl Linter<'_, '_> {
                 imported
                     .iter()
                     .filter_map(|module| self.registry.modules[*module].own.types.get(name))
-                    .any(|decl| self.registry.relied.contains(&(root, *decl)))
+                    // In a damaged file, whether a builtin form rests on it is not known.
+                    .any(|decl| self.registry.relied.contains(&(root, *decl)) || standard.contains(decl))
             };
             for name in &import.take {
                 if !used.contains(name.text.as_str()) && !relied(&name.text) {
@@ -776,7 +882,9 @@ fn snake(text: &str) -> String {
 
 // ---- обход THIR ----
 
-/// Каждое выражение блока (включая вложенные блоки, но не тела closures).
+/// Каждое выражение блока (включая вложенные блоки, но не тела closures). Everything a walk meets is text of the
+/// body's own module: a call's expanded default values (`ExprKind::Call::defaulted`) are not visited, they are
+/// bodies of their own (`Registry::param_defaults`, #1642).
 pub(crate) fn walk_block(block: &thir::Block, visit: &mut dyn FnMut(&thir::Expr)) {
     for stmt in &block.stmts {
         walk_stmt(stmt, visit);
@@ -923,7 +1031,7 @@ pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
                 walk_block(&catch.body, visit);
             }
         }
-        ExprKind::Call { callee, args, .. } => {
+        ExprKind::Call { callee, args, defaulted, .. } => {
             match callee {
                 Callee::Method { receiver, .. }
                 | Callee::Role { receiver, .. }
@@ -932,7 +1040,7 @@ pub(crate) fn walk_expr(expr: &thir::Expr, visit: &mut dyn FnMut(&thir::Expr)) {
                 | Callee::Native(_)
                 | Callee::Test(_) => {}
             }
-            for arg in args {
+            for arg in thir::written_args(args, defaulted) {
                 walk_expr(arg, visit);
             }
         }
@@ -1132,14 +1240,14 @@ fn children_of<'b>(
                 blocks.push(&catch.body);
             }
         }
-        ExprKind::Call { callee, args, .. } => {
+        ExprKind::Call { callee, args, defaulted, .. } => {
             if let Callee::Method { receiver, .. }
             | Callee::Role { receiver, .. }
             | Callee::Builtin { receiver, .. } = callee
             {
                 out.push(receiver);
             }
-            out.extend(args.iter());
+            out.extend(thir::written_args(args, defaulted));
         }
         ExprKind::Array(parts) => out.extend(parts.iter().flat_map(thir::ArrayPart::exprs)),
         ExprKind::Map(entries) => out.extend(entries.iter().flat_map(thir::MapEntry::exprs)),

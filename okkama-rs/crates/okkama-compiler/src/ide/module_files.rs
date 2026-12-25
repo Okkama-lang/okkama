@@ -259,6 +259,18 @@ mod tests {
         assert!(found.iter().any(|(path, ..)| path == "/m/helper.ok") && found.iter().any(|(path, ..)| path == "/m/main.ok"), "{found:?}");
     }
 
+    /// #1641: a sibling that does not parse leaves the checked file its lint findings.
+    #[test]
+    fn a_broken_sibling_keeps_the_findings_of_the_checked_file() {
+        let main = "module sample;\nmain() is int { let spare = 1; return Helper().number(); 2; }\nobject Own { has n is int; Own(:n); f() is int { let left = 1; n; } }\n";
+        let broken = "module sample;\nobject Helper { Helper(); number() is int { let = 1; } }\n";
+        let inspection = inspect(&[("/m/helper.ok", broken), ("/m/main.ok", main)], 1);
+        let found: Vec<_> = inspection.diagnostics.iter().filter(|found| found.severity == Severity::Warning && found.code.as_deref() != Some("missing-docs"))
+            .map(|found| (found.path.as_str(), found.code.as_deref(), found.range.start.line)).collect();
+        // `main` calls the damaged declaration, so only the object is judged.
+        assert_eq!(found, [("/m/main.ok", Some("unused-let"), 2)], "{:?}", inspection.diagnostics);
+    }
+
     /// #1399: a module file that does not parse stops the analysis with its own syntax errors in it; the checked
     /// file keeps its outline. A file with tests puts the whole module in test mode, as `okkama check` does.
     #[test]

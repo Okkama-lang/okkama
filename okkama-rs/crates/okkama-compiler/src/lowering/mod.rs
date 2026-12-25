@@ -738,22 +738,24 @@ pub fn inspect_parsed(
 /// [`inspect_parsed`] for `okkama lint` (#1337): when the analysis has no error, the stages `okkama check` runs
 /// after it run on the same analysis, as in [`check_linked_inspected`]: lowering (the specialization limit,
 /// infinite recursion, what lowering does not support) and `late` (check's literal Regex patterns). Their error
-/// or the root's warnings join the diagnostics; no second parse or analysis.
+/// or the root's warnings join the diagnostics; no second parse or analysis. The files are those of a module, as in
+/// [`inspect_module`] (#1640).
 pub fn inspect_checked(
-    source: &SourceFile,
-    parsed: Option<crate::syntax::ast::Program>,
+    sources: &[SourceFile],
+    checked: usize,
+    parsed: Vec<Option<crate::syntax::ast::Program>>,
     loader: &mut dyn ModuleLoader,
     test_mode: bool,
     late: &mut Inspect<'_>,
 ) -> crate::ide::Inspection {
-    inspect_stages(std::slice::from_ref(source), 0, vec![parsed], loader, test_mode, Some(late))
+    inspect_stages(sources, checked, parsed, loader, test_mode, Some(late))
 }
 
 /// [`inspect_parsed`] of file `checked` of a module that spans the files `sources` (§5.1, #1399), as `okkama
 /// check` takes them: one declaration space, each file with its own imports. `parsed` has one entry per file
 /// (`None`: parse it here). Symbols, outline and lint are the checked file's; diagnostics are every file's, each
-/// in its file. A file of the module that does not parse stops the analysis, as an import that does not parse
-/// does: its errors are in it.
+/// in its file. A module with a file that does not parse is not analysed for symbols: the file's syntax errors are
+/// in it, and the checked file keeps the lint findings of its declarations that parsed (#1641).
 pub fn inspect_module(
     sources: &[SourceFile],
     checked: usize,
@@ -762,6 +764,40 @@ pub fn inspect_module(
     test_mode: bool,
 ) -> crate::ide::Inspection {
     inspect_stages(sources, checked, parsed, loader, test_mode, None)
+}
+
+/// The programs as the mode compiles them: with their tests as code, or without them.
+fn pruned(programs: Vec<crate::syntax::ast::Program>, test_mode: bool) -> Vec<crate::syntax::ast::Program> {
+    use crate::syntax::prune;
+    let prune = if test_mode { prune::desugar_test_items } else { prune::strip_test_items };
+    programs.into_iter().map(prune).collect()
+}
+
+/// The lint findings of `sources[checked]` in a module with syntax errors (#1641): `programs` holds each file's
+/// declarations that parsed. The analysis's own errors are not reported, since what they miss may be in the damaged
+/// text, and neither is an import that does not load: once the text parses, both are said as ever.
+fn intact_findings(
+    sources: &[SourceFile],
+    checked: usize,
+    programs: Vec<crate::syntax::ast::Program>,
+    loader: &mut dyn ModuleLoader,
+    test_mode: bool,
+) -> Vec<crate::ide::Diagnostic> {
+    let mut programs = pruned(programs, test_mode);
+    if programs.iter_mut().any(|program| std_paths::desugar(program).is_err()) {
+        return Vec::new();
+    }
+    let roots: Vec<modules::Root<'_>> =
+        programs.iter().zip(sources).map(|(program, file)| (program, file.name(), Some(file))).collect();
+    let Ok(graph) = modules::load_graph(&roots, loader) else {
+        return Vec::new();
+    };
+    let files: Vec<SourceFile> =
+        graph.loaded.iter().map(|loaded| loaded.source.clone()).chain(sources.iter().cloned()).collect();
+    let root = graph.loaded.len() + checked;
+    let modules = modules::source_modules(&graph, &roots);
+    let (registry, bodies) = crate::analysis::analyze_lenient(modules, sources.len(), test_mode);
+    crate::ide::lint_intact(&registry, &bodies, &files, root, loader)
 }
 
 fn inspect_stages(
@@ -773,7 +809,7 @@ fn inspect_stages(
     late: Option<&mut Inspect<'_>>,
 ) -> crate::ide::Inspection {
     use crate::ide::{Diagnostic, Edit, Inspection, LineIndex, Severity};
-    use crate::syntax::{self, ParseMode, ParseOptions, prune};
+    use crate::syntax::{self, ParseMode, ParseOptions};
 
     let source = &sources[checked];
     parsed.resize_with(sources.len(), || None);
@@ -803,30 +839,26 @@ fn inspect_stages(
             })
             .collect()
     };
+    let mut inspection = Inspection::default();
     let parsed_checked = match parsed[checked].take().map_or_else(|| syntax::parse(source, &options).ok(), Some) {
-        Some(program) => program,
+        Some(program) => {
+            inspection.parsed = true;
+            program
+        }
         None => {
-            // Every syntax error at once, and the outline of the declarations
-            // that parsed (#47); nothing damaged goes on to analysis.
+            // Every syntax error at once, and the outline of the declarations that parsed (#47); only those go on
+            // to analysis, for their lint findings (#1641).
             let recovered = syntax::parse_recovering(source, &options);
-            return Inspection {
-                outline: recovered
-                    .program
-                    .as_ref()
-                    .map(|program| crate::ide::outline(program, &lines))
-                    .unwrap_or_default(),
-                diagnostics: syntax_errors(source, &recovered),
-                ..Inspection::default()
+            inspection.diagnostics = syntax_errors(source, &recovered);
+            let Some(program) = recovered.program else {
+                return inspection;
             };
+            program
         }
     };
-    let outline = crate::ide::outline(&parsed_checked, &lines);
-    let mut inspection = Inspection {
-        outline,
-        parsed: true,
-        ..Inspection::default()
-    };
-    // The module's other files (#1399): one that does not parse stops here.
+    inspection.outline = crate::ide::outline(&parsed_checked, &lines);
+    // The module's other files (#1399): one that does not parse adds its errors, and its declarations that parsed.
+    let mut damaged = !inspection.parsed;
     let mut parsed_checked = Some(parsed_checked);
     let mut programs = Vec::with_capacity(sources.len());
     for (index, file) in sources.iter().enumerate() {
@@ -836,17 +868,23 @@ fn inspect_stages(
             parsed[index].take().map_or_else(|| syntax::parse(file, &options).ok(), Some)
         };
         match program {
-            Some(program) => programs.push(if test_mode {
-                prune::desugar_test_items(program)
-            } else {
-                prune::strip_test_items(program)
-            }),
-            None => inspection.diagnostics.extend(syntax_errors(file, &syntax::parse_recovering(file, &options))),
+            Some(program) => programs.push(program),
+            None => {
+                let recovered = syntax::parse_recovering(file, &options);
+                inspection.diagnostics.extend(syntax_errors(file, &recovered));
+                damaged = true;
+                programs.extend(recovered.program);
+            }
         }
     }
     if programs.len() < sources.len() {
         return inspection;
     }
+    if damaged {
+        inspection.diagnostics.extend(intact_findings(sources, checked, programs, loader, test_mode));
+        return inspection;
+    }
+    programs = pruned(programs, test_mode);
     for (program, file) in programs.iter_mut().zip(sources) {
         if let Err(error) = std_paths::desugar(program) {
             inspection.diagnostics.push(Diagnostic {

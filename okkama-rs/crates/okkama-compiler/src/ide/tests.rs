@@ -989,9 +989,12 @@ fn a_fresh_name_is_not_taken_for_the_checked_name_it_replaced() {
 fn syntax_errors_are_all_reported_with_the_outline_of_the_rest() {
     let text = "module app v1.0.0;\n\nobject Broken {\n    has a is int;\n    Broken(:a);\n    value() is int { a +; }\n}\n\nobject Kept {\n    has b is int;\n    Kept(:b);\n}\n\nmain() is int {\n    let = 1;\n}\n";
     let inspection = inspect(text);
-    let lines: Vec<u32> = inspection.diagnostics.iter().map(|d| d.range.start.line).collect();
+    let errors: Vec<_> = inspection.diagnostics.iter().filter(|d| d.severity == Severity::Error).collect();
+    let lines: Vec<u32> = errors.iter().map(|d| d.range.start.line).collect();
     assert_eq!(lines, [5, 14], "{:?}", inspection.diagnostics);
-    assert!(inspection.diagnostics.iter().all(|d| d.code.as_deref() == Some("syntax")));
+    assert!(errors.iter().all(|d| d.code.as_deref() == Some("syntax")));
+    // The rest are findings of the declaration that parsed (#1641).
+    assert!(inspection.diagnostics.iter().all(|d| [5, 14].contains(&d.range.start.line) || (8..12).contains(&d.range.start.line)));
     assert!(!inspection.parsed);
     let names: Vec<&str> = inspection.outline.iter().map(|item| item.name.as_str()).collect();
     assert_eq!(names, ["Kept"]);
@@ -2309,4 +2312,138 @@ main() is int { Application().execute(=> "reports/monthly").name().length(); }
     let narrowed = program.replace("monthly() is Item { Item(); }", "monthly() is Counted { Item(); }");
     assert_ne!(narrowed, program);
     assert_eq!(forwarding_notes(&narrowed), [], "{narrowed}");
+}
+
+fn lints_with(library: &str, text: &str) -> Vec<(String, u32)> {
+    let file = SourceFile::new("/app/main.ok", text).unwrap();
+    let mut loader = Memory(HashMap::from([("lib".to_string(), library.to_string())]));
+    let index = lowering::inspect(&file, &mut loader, false);
+    assert!(index.diagnostics.iter().all(|found| found.severity != Severity::Error), "{:?}", index.diagnostics);
+    index.diagnostics.iter().filter_map(|found| Some((found.code.clone()?, found.range.start.line)))
+        .filter(|(code, _)| code != "missing-docs").collect()
+}
+
+/// #1642: the findings of a parameter's default value are its declaration's: in its own file once, called or not,
+/// and never at a call in another file, whatever the default holds and wherever its offsets fall there.
+#[test]
+fn lint_reports_a_default_value_where_it_is_declared() {
+    let library = "module lib;
+enum Side = (left, right);
+object A {
+    A(n is int = if false { panic \"stop\"; 1; } else { 2; }) { _n = n; }
+    has _n is int;
+    f(x is int = if false { panic \"stop\"; 2; } else { 3; }) is int { x; }
+    g(x is int = if true { match Side.left { case Side.left { 1; } } 2; } else { 3; }) is int { x; }
+    h(x is int = A(4).f(if false { panic \"stop\"; 5; } else { 6; })) is int { x; }
+}
+";
+    let own = [("unreachable", 3), ("unreachable", 5), ("non-exhaustive-match", 6), ("unreachable", 7)]
+        .map(|(code, line)| (code.to_string(), line));
+    assert_eq!(lints_with("module lib;", library), own, "not called");
+    let called = format!("{library}main() is int {{ A().f() + A().f() + A().g() + A().h(); }}\n");
+    assert_eq!(lints_with("module lib;", &called), own, "called in its file");
+    for padding in [0, 40, 400] {
+        let importer = format!(
+            "module app;\nimport \"lib\" take A;\n// {}\nmain() is int {{ A().f() + A().g() + A().h(); }}\n",
+            "x".repeat(padding)
+        );
+        assert_eq!(lints_with(library, &importer), [], "padding {padding}");
+    }
+    // What the importer itself writes at such a call is still its own, before and after the default.
+    let importer = "module app;\nimport \"lib\" take A;\nmain() is int {\n    A().f(\n        if false { panic \"stop\"; 7; } else { 8; }\n    ) + A().g();\n}\n";
+    assert_eq!(lints_with(library, importer), [("unreachable".to_string(), 4)]);
+    // A hidden action only a default calls is called.
+    let hidden = "module app;\nobject A { A(); hidden spare() is int { 1; } f(x is int = A().g()) is int { x; } g() is int { self.spare(); } }\nmain() is int { A().f(); }\n";
+    assert_eq!(lints(hidden).iter().filter(|(code, _)| code == "unused-hidden").count(), 0);
+}
+
+/// #1642: the editor's symbols of a file are its own text's: a default expanded from another file adds none, and a
+/// default nobody calls has its symbols where it is declared.
+#[test]
+fn an_expanded_default_adds_no_symbols_to_the_caller() {
+    let library = "module lib;\nobject A { A(); f(x is int = A().g()) is int { x; } g() is int { 1; } }\n";
+    let text = format!("module app;\nimport \"lib\" take A;\n// {}\nmain() is int {{ A().f(); }}\n", "x".repeat(80));
+    let file = SourceFile::new("/app/main.ok", text.as_str()).unwrap();
+    let index = lowering::inspect(&file, &mut Memory(HashMap::from([("lib".to_string(), library.to_string())])), false);
+    assert!(index.analysed);
+    let comment = text.find("//").unwrap()..text.find("\nmain").unwrap();
+    assert!(index.symbols.iter().all(|symbol| !comment.contains(&(symbol.span.start as usize))), "{:?}", index.symbols);
+    let own = inspect(library);
+    let at = library.find("g())").unwrap() as u32;
+    assert!(own.symbols.iter().any(|symbol| symbol.span.start == at), "{:?}", own.symbols);
+}
+
+/// The lint findings of a text that does not parse, and its syntax errors' count.
+fn damaged(text: &str) -> (Vec<(String, u32)>, usize) {
+    let inspection = inspect(text);
+    assert!(!inspection.parsed && !inspection.analysed && inspection.symbols.is_empty(), "{text}");
+    let errors = inspection.diagnostics.iter().filter(|found| found.severity == Severity::Error);
+    assert!(errors.clone().all(|found| found.code.as_deref().is_some_and(|code| code != "missing-docs")), "{:?}", inspection.diagnostics);
+    let errors = errors.count();
+    let found = inspection.diagnostics.iter().filter(|found| found.severity != Severity::Error)
+        .map(|found| (found.code.clone().unwrap_or_default(), found.range.start.line)).filter(|(code, _)| code != "missing-docs").collect();
+    (found, errors)
+}
+
+/// #1641: a syntax error leaves the findings of the declarations that parsed.
+#[test]
+fn a_syntax_error_keeps_the_findings_of_intact_declarations() {
+    let wallet = "module app;
+// Money.
+object Wallet {
+    has cents is int;
+    // Of cents.
+    Wallet(:cents);
+    // The cents.
+    amount() is int { cents; }
+    // Half.
+    half() is int { let spare = 1; return cents * 2; 3; }
+}
+";
+    let whole: Vec<_> = lints(wallet);
+    assert_eq!(whole.iter().map(|(code, _)| code.as_str()).collect::<Vec<_>>(), ["accessor", "unused-let", "unreachable"], "{whole:?}");
+    for damage in ["main() is int { let x =", "main() is int { let = 1; }\n", "object Other {", "}\n", "object B { B(); f( is int { 1; } }\n"] {
+        let (found, errors) = damaged(&format!("{wallet}{damage}"));
+        assert_eq!(found, whole, "{damage}");
+        assert!(errors >= 1, "{damage}");
+    }
+    // Damage above the intact declaration.
+    let (found, _) = damaged(&wallet.replace("// Money.\n", "object Early { f( }\n// Money.\n"));
+    assert_eq!(found.iter().map(|(code, _)| code.as_str()).collect::<Vec<_>>(), ["accessor", "unused-let", "unreachable"]);
+    // The public declaration without documentation is said too, and a generated file still says nothing.
+    let undocumented = inspect("module app;\nobject Kept { Kept(); }\nmain() is int { let x =");
+    assert!(undocumented.diagnostics.iter().any(|found| found.code.as_deref() == Some("missing-docs") && found.range.start.line == 1));
+    let generated = inspect(&format!("// Generated by tool from in.txt. Do not edit.\n{wallet}main() is int {{ let x ="));
+    assert!(generated.diagnostics.iter().all(|found| found.code.as_deref() == Some("syntax")), "{:?}", generated.diagnostics);
+}
+
+/// #1641: what the damaged text may declare or use is not guessed at: no unknown name, and no finding that its
+/// absence makes.
+#[test]
+fn a_damaged_declaration_is_not_missed() {
+    for (text, why) in [
+        ("module app;\nobject A { A(); f() is int { let n = 1; Lost(n).size(); } }\nobject Lost { size( }\n", "a let the unknown call reads"),
+        ("module app;\nimport \"shop/money\" take Money;\nobject A { A(); }\nmain() is int { Money(); let = 1; }\n", "an import used in the damage"),
+        ("module app;\nobject A { A(); hidden f() is int { 1; } g() is int { 2; } }\nmain() is int { A().f(; }\n", "a hidden action named in the damage"),
+        ("module app;\nobject A does Asked { has n is int; A(:n); size() is int { n; } }\nrole Asked { size( is int; }\n", "an answer to a damaged role"),
+        ("module app;\nobject A { has n is Lost; A(:n); size() is Lost { n; } }\nobject Lost { size( }\n", "a field of a damaged type"),
+    ] {
+        assert_eq!(damaged(text).0, [], "{why}");
+    }
+    // Truly unused in the whole text, the damaged part included.
+    let (found, _) = damaged("module app;\nimport \"shop/money\" take Money;\nobject A { A(); hidden f() is int { 1; } }\nmain() is int { let = 1; }\n");
+    assert_eq!(found, [("unused-import".to_string(), 1), ("unused-hidden".to_string(), 2)]);
+}
+
+/// #1641: a text cut anywhere, as it is while being typed, is inspected without a crash.
+#[test]
+fn a_text_cut_anywhere_is_inspected() {
+    for text in [MAIN, LIBRARY] {
+        for (at, _) in text.char_indices().step_by(5) {
+            inspect(&text[..at]);
+            // And with some of it gone from the middle.
+            let rest = text.char_indices().map(|(at, _)| at).find(|&next| next >= at + 12).unwrap_or(text.len());
+            inspect(&[&text[..at], &text[rest..]].concat());
+        }
+    }
 }

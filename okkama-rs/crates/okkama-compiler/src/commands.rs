@@ -490,9 +490,14 @@ pub fn inspect_module<L: ModuleLoader>(
 
 /// `okkama lint`'s diagnostics (#1337): [`inspect`], each pass also running the stages `okkama check` runs after
 /// the analysis (lowering, the literal Regex patterns) on its analysis, so lint reports what check reports
-/// without analysing the file again. The editor keeps [`inspect`].
-pub fn lint_inspect<L: ModuleLoader>(source: &SourceFile, loader: &mut impl FnMut(bool) -> L) -> Inspection {
-    inspect_passes(std::slice::from_ref(source), 0, loader, true)
+/// without analysing the file again. The files are those of a module, and `checked` the one linted, as in
+/// [`inspect_module`] (#1640). The editor keeps [`inspect`].
+pub fn lint_inspect<L: ModuleLoader>(
+    sources: &[SourceFile],
+    checked: usize,
+    loader: &mut impl FnMut(bool) -> L,
+) -> Inspection {
+    inspect_passes(sources, checked, loader, true)
 }
 
 fn inspect_passes<L: ModuleLoader>(
@@ -501,11 +506,9 @@ fn inspect_passes<L: ModuleLoader>(
     loader: &mut impl FnMut(bool) -> L,
     lint: bool,
 ) -> Inspection {
-    let source = &sources[checked];
     let pass = |parsed: Vec<Option<ast::Program>>, loader: &mut L, test_mode| {
         if lint {
-            let parsed = parsed.into_iter().next().flatten();
-            lowering::inspect_checked(source, parsed, loader, test_mode, &mut regex::literal_patterns)
+            lowering::inspect_checked(sources, checked, parsed, loader, test_mode, &mut regex::literal_patterns)
         } else {
             lowering::inspect_module(sources, checked, parsed, loader, test_mode)
         }

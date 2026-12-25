@@ -25,7 +25,7 @@ pub use std_disk::{DiskStd, Overlay};
 
 pub use complete::{Context, builtin_members, keywords, renamable_to};
 pub use index::build;
-pub use lint::{RuleDoc, is_generated, lint, rule_doc};
+pub use lint::{RuleDoc, is_generated, lint, lint_intact, rule_doc};
 pub use module_files::{FileHeader, file_header, needed_siblings};
 pub use outline::outline;
 

@@ -43,7 +43,7 @@ use serde_json::Value;
 
 use super::FileLoader;
 
-mod source_set;
+pub(crate) mod source_set;
 mod template;
 
 /// One versioned document snapshot: source, generated overlay, map and inspection.
@@ -515,7 +515,7 @@ impl Server {
         // The file and the other files of its module (#1399), in name order, as `okkama check` takes them.
         let open = self.open_texts();
         let (path, text) = (document.path.clone(), Rc::clone(&document.text));
-        let set = source_set::source_set(&path, &text, &open, &mut self.headers);
+        let set = source_set::source_set(&path, &text, &open, &[], &mut self.headers);
         let mut sources = Vec::with_capacity(set.len());
         for (path, text) in &set {
             match SourceFile::new(path.display().to_string(), text.to_string()) {

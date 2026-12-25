@@ -54,6 +54,14 @@ pub enum BodyOwner {
     Closure,
     /// `test "name"` корневого модуля (`Registry::tests[index]`).
     Test(usize),
+    /// The default value of a parameter, checked where it is declared (`Registry::param_defaults`); never
+    /// lowered: a call has its own copy.
+    ParamDefault,
+}
+
+/// The arguments written at a call: `args` without the expanded default values (`ExprKind::Call::defaulted`).
+pub fn written_args<'e>(args: &'e [Expr], defaulted: &'e [usize]) -> impl Iterator<Item = &'e Expr> {
+    args.iter().enumerate().filter(|(index, _)| !defaulted.contains(index)).map(|(_, arg)| arg)
 }
 
 #[derive(Clone, Debug)]
@@ -382,6 +390,11 @@ pub enum ExprKind {
         callee: Callee,
         args: Vec<Expr>,
         order: Option<Box<[usize]>>,
+        /// The `args` nobody wrote at this call: the default values of the parameters it leaves out, by index,
+        /// ascending. Their text (every span in them) is the declaration's, maybe in another module's file
+        /// (#1642), so what reads source places walks [`written_args`], and each default once, where it is
+        /// declared (`Registry::param_defaults`).
+        defaulted: Box<[usize]>,
     },
     Array(Vec<ArrayPart>),
     Map(Vec<MapEntry>),

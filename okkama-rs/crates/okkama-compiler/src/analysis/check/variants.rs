@@ -706,7 +706,7 @@ impl Checker<'_, '_> {
         let integer = |n: usize| Self::typed(ExprKind::Constant(Constant::Int(n.to_string())), Ty::Int, span);
         let size = Self::typed(ExprKind::Call {
             callee: crate::analysis::thir::Callee::Builtin { receiver: Box::new(at.clone()), op: crate::analysis::thir::Builtin::ArraySize },
-            args: Vec::new(), order: None,
+            args: Vec::new(), order: None, defaulted: Box::default(),
         }, Ty::Int, span);
         let mut fields = Vec::new();
         for (i, item) in elements.iter().enumerate() {
@@ -720,7 +720,7 @@ impl Checker<'_, '_> {
                 let end = self.binary_values(ast::BinaryOp::Subtract, size.clone(), integer(fixed - i), span);
                 let slice = Self::typed(ExprKind::Call {
                     callee: crate::analysis::thir::Callee::Builtin { receiver: Box::new(at.clone()), op: crate::analysis::thir::Builtin::ArraySlice },
-                    args: vec![integer(i), end], order: None,
+                    args: vec![integer(i), end], order: None, defaulted: Box::default(),
                 }, ty.clone(), item.span);
                 self.payload_pattern(operand, operand.span, "rest", ty, slice, true, bindings);
                 continue;

@@ -936,6 +936,7 @@ impl Checker<'_, '_> {
                 },
                 args: values,
                 order: None,
+                defaulted: Box::default(),
             },
             ty: result,
             diverges,

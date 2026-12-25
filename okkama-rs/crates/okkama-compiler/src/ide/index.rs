@@ -74,7 +74,7 @@ pub fn build(registry: &Registry<'_>, bodies: &[Body], files: &[SourceFile], roo
         scopes: Vec::new(),
         captures: Vec::new(),
     };
-    for body in bodies.iter().filter(|body| body.module == root) {
+    for body in bodies.iter().chain(&registry.param_defaults).filter(|body| body.module == root) {
         builder.body(body, owner_object(&body.owner));
     }
     let mut covered: HashSet<_> = builder.symbols.iter().map(|symbol| symbol.span).collect();
@@ -114,7 +114,7 @@ fn owner_object(owner: &BodyOwner) -> Option<ObjectId> {
         | BodyOwner::Default { object, .. }
         | BodyOwner::Destroy { object }
         | BodyOwner::CapField { object, .. } => Some(*object),
-        BodyOwner::Entry | BodyOwner::Closure | BodyOwner::Test(_) => None,
+        BodyOwner::Entry | BodyOwner::Closure | BodyOwner::Test(_) | BodyOwner::ParamDefault => None,
     }
 }
 
@@ -916,9 +916,12 @@ impl<'r, 'a> Builder<'r, 'a> {
                     self.block(&catch.body, body, object);
                 }
             }
-            ExprKind::Call { callee, args, .. } => {
+            ExprKind::Call { callee, args, defaulted, .. } => {
                 self.callee(callee, expr.span, body, object);
-                self.exprs(args, body, object);
+                // A left-out parameter's default is indexed where it is declared (#1642).
+                for arg in thir::written_args(args, defaulted) {
+                    self.expr(arg, body, object);
+                }
             }
             ExprKind::Array(parts) => {
                 for part in parts.iter().flat_map(thir::ArrayPart::exprs) {

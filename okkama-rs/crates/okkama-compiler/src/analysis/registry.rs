@@ -414,6 +414,9 @@ pub struct Registry<'a> {
     /// `Comparing`, a builtin's `Order` or `Cursor` result, an operator on its role, `for` on `Iterating`. The
     /// linter counts an import of one as used.
     pub relied: HashSet<(usize, TypeRef)>,
+    /// The default values of parameters as checked at their declarations (`BodyOwner::ParamDefault`), for the
+    /// linter, the editor's index and check's Regex literals (#1642); lowering uses the copies at the calls.
+    pub param_defaults: Vec<super::thir::Body>,
     pub adapters: Adapters,
     /// `main` корневого модуля.
     pub entry: Option<&'a ast::ActionDecl>,
@@ -537,6 +540,7 @@ impl<'a> Registry<'a> {
             },
             standard: Standard::default(),
             relied: HashSet::new(),
+            param_defaults: Vec::new(),
             adapters: Adapters::default(),
             entry: None,
             worker_actions: false,
