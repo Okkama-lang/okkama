@@ -1,5 +1,11 @@
 # State (update at the end of every task)
 
+## #1710 — `reduce` from a named empty map (2026-12-25, for 0.12.4)
+
+Branch `fix/named-empty-map` from main. `lowering/body/mod.rs` `empty_maps`: the locals bound to `[:]`, captured ones too
+(`ClosureTask::empty_maps`); `lowering/body/collections.rs` `is_empty_map` decides for the builder. Test:
+`reduce_accumulators_grow_in_place_when_nothing_else_sees_them`.
+
 ## 0.12.3: fix release (2026-12-25; #1664–#1667, #1677, #1681, #1684, #1687, #1692, #1694, #1697, #1700, #1704)
 
 Branch `release/0123` from main: the seven fix branches of milestone v0.12.3 and, cherry-picked from develop, #1664–#1667.

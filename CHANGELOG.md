@@ -6,6 +6,12 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
+### Fixed
+
+- `reduce` that starts from a name bound to `[:]` builds its map in place, as one that starts from `[:]` itself does. With
+  `let nothing is %string:int = [:]; names.reduce(nothing) -> known, name { known + [name: 1]; }` every step made a new
+  version of the map: 10 000 names took 6.5 ms and take 0.95 ms, 100 names 52 µs and 7 µs (#1710).
+
 ## [0.12.3] — 2026-12-25
 
 A fix release of the stable line. A program that compiled with 0.12.2 compiles with 0.12.3. One kind of program now stops
