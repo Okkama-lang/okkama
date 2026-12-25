@@ -1,547 +1,435 @@
 module config/ini v1.0.0;
 
-import "collections/sequence" take Sequencing;
-import "collections/list" take List, EmptyList;
-import "compare" take Comparing, Order;
-import "async/atomic" take Atomic;
+// INI text, read and written.
+//
+//     let ini = ParsedIni("[server]\nhost = localhost\nport = 8080\n").root();
+//     ini.get("server").int("port");                           // 8080
+//     ini.get("server").maybe("debug").boolean() else false;
+//
+//     let made = IniDocument(IniSection("server", IniEntry("host", "localhost"), IniEntry("port", 8080)));
+//     made.string();                                           // "[server]\nhost = localhost\nport = 8080\n"
+//
+// A document is `[section]` headers and `name = value` lines, ended by LF or CRLF. Entries before the first header belong
+// to the section named "". A line that starts with `#` or `;` is a comment; there is none after a value. Spaces and tabs
+// around a name and a value do not count. A name or a value in double quotes keeps them, and takes the escapes \", \\, \b,
+// \t, \n, \f, \r, \uXXXX and \UXXXXXXXX. Names are told apart exactly, small and capital letters too, and none may
+// repeat. No section inherits from another.
+
 import "cell" take Cell;
+import "compare" take Comparing;
+import "collections/list" take List, EmptyList;
+import "strings/parse" take Number, Truth, InvalidInteger, InvalidFloat, InvalidBoolean;
 
-// Immutable INI bindings, sections and documents with a bounded text codec.
-// The model never infers grammar from a name/value.
-//
-//     let settings = IniSection("settings", [IniEntry("name", "Ada")]);
-//     let document = IniDocument(settings);
-//     document.section("settings").value("name"); // "Ada"
-//     document.print(observer); // explicit nominal protocol, no hidden I/O
-//
-// Names/values are exact Unicode strings. Empty names, dots, whitespace,
-// case distinctions and normalization variants remain distinct. DEFAULT is an
-// ordinary section, never an ambient parent. Duplicate names are typed errors.
-// Entries replace the old map-shaped API with ordered nominal binding objects.
-//
-// Section/document constructors snapshot size() once, then item(0..size-1) once
-// in order. Bounds are checked before reading items. Defaults: 1024 entries or
-// 128 sections; an explicit final argument replaces the nonnegative bound.
-// InvalidIniLimit precedes source observation, InvalidIniSize rejects negative
-// size, IniLimitExceeded rejects cardinality above the bound; zero admits empty.
-// Sources are borrowed and never closed. Immutable children remain reachable
-// through the snapshot, while the original sequence is not revisited. Failures
-// from size/item and observers propagate unchanged. No owned resource/destroy.
-//
-// Duplicate checking sorts the names (O(n log n)); only a document that has a
-// duplicate is scanned again to name the first one. Lookup is O(n). Strings
-// are retained coordinates; container budgets do not limit string length.
-// Parsing and rendering have independent text budgets (docs/std/ini-guide.md).
-// The codec is written in Okkama (#13): no native state, nothing to release.
-//
-// print() emits each section header followed by entries in order. Empty sections
-// still emit section(name); an empty document emits nothing. Every call repeats
-// the same protocol. Observer errors stop emission. No JSON, reflection or casts.
-
-// INI content that writes itself to an IniWriting.
-role IniContent {
-    // Writes the sections and entries in order.
-    print(to is IniWriting) is void;
-}
-
-// Something that takes INI sections and entries.
-role IniWriting {
-    // Starts a section.
-    section(name is string) is void;
-    // Writes `name = value`.
-    entry(name is string, value is string) is void;
-
-    fake {
-        section(name is string) is void {
-            test.is(name, "settings");
-        }
-
-        entry(name is string, value is string) is void {
-            if name == "name" {
-                test.is(value, "Ada");
-            }
-            else {
-                test.is(name, "enabled");
-                test.is(value, "true");
-            }
-        }
-    }
-}
-
-// One `name = value` line.
+// One `name = value` line: IniEntry("port", 8080).
 object IniEntry {
-    has key is string;
-    has origin is string;
+    has label is string;
+    has content is string;
 
-    // The entry as given.
+    // An entry with a text.
     IniEntry(name is string, value is string) {
-        key = name;
-        origin = value;
+        label = name;
+        content = value;
     }
 
-    // Its name.
-    name() is string {
-        key;
+    // An entry with a whole number.
+    IniEntry(name is string, value is int) {
+        label = name;
+        content = value.string();
     }
 
-    // Its value.
-    value() is string {
-        origin;
+    // An entry with a number.
+    IniEntry(name is string, value is float) {
+        label = name;
+        content = value.string();
     }
 
-    // Writes it.
-    print(to is IniWriting) is void {
-        to.entry(key, origin);
+    // An entry with `true` or `false`.
+    IniEntry(name is string, value is bool) {
+        label = name;
+        content = value.string();
+    }
+
+    // The entry as it is read back.
+    cap Entry {
+        // Its name.
+        name is string {
+            label;
+        }
+
+        // Its value.
+        value is string {
+            content;
+        }
+    }
+
+    // The line, without its end: `port = 8080`. Quotes appear only where the text could not be read back without them.
+    string() is string {
+        IniWord(label).entry_name() + " = " + IniWord(content).value();
     }
 }
 
-// A `[name]` section and its entries.
-object IniSection does IniContent {
+// A `[name]` section and its entries, read by their names.
+object IniSection {
     has label is string;
     has origin is @IniEntry;
 
-    // The section; a repeated entry name is DuplicateIniEntry.
-    IniSection(name is string, entries is Sequencing<IniEntry>) {
+    // The section; a name given twice is IniError.duplicate.
+    IniSection(name is string, entries is @IniEntry) {
+        let names = IniNames(entries.map() -> entry {
+            entry::Entry::name;
+        });
+        confirm names.distinct()
+            else throw IniError.duplicate(name, names.repeated());
         label = name;
-        let size = entries.size();
-        confirm size >= 0 else throw InvalidIniSize.invalid;
-        confirm size <= 1024 else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniEntry = (0..size).map() -> index {
-            entries.item(index);
-        };
-        origin = snapshot;
-        let names is @string = snapshot.map() -> entry {
-            entry.name();
-        };
-        let repeated = IniRepeated(names).first();
-        confirm repeated < 0 else throw DuplicateIniEntry.detailed(name, names[repeated]);
+        origin = entries;
     }
 
-    // The section, at most maximum_entries entries.
-    IniSection(name is string, entries is Sequencing<IniEntry>, maximum_entries is int) {
-        confirm maximum_entries >= 0 else throw InvalidIniLimit.invalid;
+    // The same, one argument an entry: IniSection("server", IniEntry("port", 8080)).
+    IniSection(name is string, entries is ...IniEntry) {
+        let listed is @IniEntry = entries...;
+        let names = IniNames(listed.map() -> entry {
+            entry::Entry::name;
+        });
+        confirm names.distinct()
+            else throw IniError.duplicate(name, names.repeated());
         label = name;
-        let size = entries.size();
-        confirm size >= 0 else throw InvalidIniSize.invalid;
-        confirm size <= maximum_entries else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniEntry = (0..size).map() -> index {
-            entries.item(index);
-        };
-        origin = snapshot;
-        let names is @string = snapshot.map() -> entry {
-            entry.name();
-        };
-        let repeated = IniRepeated(names).first();
-        confirm repeated < 0 else throw DuplicateIniEntry.detailed(name, names[repeated]);
+        origin = listed;
     }
 
-    // Its name; "" for the entries before any section.
-    name() is string {
-        label;
+    // The section as it is read back.
+    cap Section {
+        // Its name, "" for the entries before the first header.
+        name is string {
+            label;
+        }
     }
 
     // Its entries, in order.
-    entries() is Sequencing<IniEntry> {
+    entries() is @IniEntry {
         origin;
     }
 
-    // Whether an entry has that name.
-    membership(name is string) is bool {
-        self.index(name) >= 0;
+    // The names of its entries, in order.
+    names() is @string {
+        origin.map() -> entry {
+            entry::Entry::name;
+        };
     }
 
-    // The value of the entry; MissingIniEntry when there is none.
-    value(name is string) is string {
-        let at = self.index(name);
-        confirm at >= 0 else throw MissingIniEntry.detailed(label, name);
-        origin[at].value();
+    // Whether it has an entry of that name.
+    has(name is string) is bool {
+        self.places().has(name);
     }
 
-    // Writes the section.
-    print(to is IniWriting) is void {
-        to.section(label);
-        for origin -> entry {
-            entry.print(to);
+    // The value of the entry; IniError.missing when there is none.
+    text(name is string) is string {
+        confirm self.places().has(name) else throw IniError.missing(label, name);
+        origin[self.places()[name]]::Entry::value;
+    }
+
+    // The value as an int; IniError.malformed when it is not one.
+    int(name is string) is int {
+        IniRead(section: label, name: name, text: self.text(name)).int();
+    }
+
+    // The value as a float.
+    float(name is string) is float {
+        IniRead(section: label, name: name, text: self.text(name)).float();
+    }
+
+    // The value `true` or `false`.
+    boolean(name is string) is bool {
+        IniRead(section: label, name: name, text: self.text(name)).boolean();
+    }
+
+    // An entry that may be absent: section.maybe("port").int() else 8080.
+    maybe(name is string) is IniMaybeReader {
+        IniMaybeReader(section: self, name: name);
+    }
+
+    // The section as text, its header first; the section named "" has none unless it is empty.
+    string() is string {
+        let lines is @string = origin.map() -> entry {
+            entry.string() + "\n";
+        };
+        if label == "" && origin.size() > 0 {
+            lines.join("");
+        }
+        else {
+            "[" + IniWord(label).section_name() + "]\n" + lines.join("");
         }
     }
 
-    hidden index(name is string) is int {
-        (0..origin.size()).reduce(-1) -> found, index {
-            if origin[index].name() == name {
-                index;
-            }
-            else {
-                found;
-            }
-        };
+    hidden places() is %string:int {
+        once let found = IniNames(self.names()).places();
+        found;
     }
 }
 
-// An INI document: sections in order.
-object IniDocument does IniContent {
+// The reads of an entry that may be absent; see IniSection.maybe. A value that is there and malformed is still
+// IniError.malformed.
+object IniMaybeReader {
+    has section is IniSection;
+    has name is string;
+
+    // Made by IniSection.maybe(name).
+    IniMaybeReader(section is IniSection, name is string) {
+        self.section = section;
+        self.name = name;
+    }
+
+    // The value, or none.
+    text() is Maybe<string> {
+        if section.has(name) {
+            Maybe.some(section.text(name));
+        }
+        else {
+            Maybe<string>.none;
+        }
+    }
+
+    // The value as an int, or none.
+    int() is Maybe<int> {
+        if section.has(name) {
+            Maybe.some(section.int(name));
+        }
+        else {
+            Maybe<int>.none;
+        }
+    }
+
+    // The value as a float, or none.
+    float() is Maybe<float> {
+        if section.has(name) {
+            Maybe.some(section.float(name));
+        }
+        else {
+            Maybe<float>.none;
+        }
+    }
+
+    // The value as true or false, or none.
+    boolean() is Maybe<bool> {
+        if section.has(name) {
+            Maybe.some(section.boolean(name));
+        }
+        else {
+            Maybe<bool>.none;
+        }
+    }
+}
+
+// An INI document: its sections, in order.
+object IniDocument {
     has origin is @IniSection;
 
-    // The document; a repeated section is DuplicateIniSection.
-    IniDocument(sections is Sequencing<IniSection>) {
-        let size = sections.size();
-        confirm size >= 0 else throw InvalidIniSize.invalid;
-        confirm size <= 128 else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniSection = (0..size).map() -> index {
-            sections.item(index);
-        };
-        origin = snapshot;
-        let names is @string = snapshot.map() -> section {
-            section.name();
-        };
-        let repeated = IniRepeated(names).first();
-        confirm repeated < 0 else throw DuplicateIniSection.name(names[repeated]);
+    // The document; a section given twice is IniError.duplicate_section.
+    IniDocument(sections is @IniSection) {
+        let names = IniNames(sections.map() -> section {
+            section::Section::name;
+        });
+        confirm names.distinct()
+            else throw IniError.duplicate_section(names.repeated());
+        origin = sections;
     }
 
-    // The same, one argument per part: IniDocument(a, b).
+    // The same, one argument a section.
     IniDocument(sections is ...IniSection) {
         let listed is @IniSection = sections...;
-        let size = listed.size();
-        confirm size >= 0 else throw InvalidIniSize.invalid;
-        confirm size <= 128 else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniSection = (0..size).map() -> index {
-            listed.item(index);
-        };
-        origin = snapshot;
-        let names is @string = snapshot.map() -> section {
-            section.name();
-        };
-        let repeated = IniRepeated(names).first();
-        confirm repeated < 0 else throw DuplicateIniSection.name(names[repeated]);
+        let names = IniNames(listed.map() -> section {
+            section::Section::name;
+        });
+        confirm names.distinct()
+            else throw IniError.duplicate_section(names.repeated());
+        origin = listed;
     }
 
-    // The document, at most maximum_sections sections.
-    IniDocument(sections is Sequencing<IniSection>, maximum_sections is int) {
-        confirm maximum_sections >= 0 else throw InvalidIniLimit.invalid;
-        let size = sections.size();
-        confirm size >= 0 else throw InvalidIniSize.invalid;
-        confirm size <= maximum_sections else throw IniLimitExceeded.exceeded;
-        let snapshot is @IniSection = (0..size).map() -> index {
-            sections.item(index);
-        };
-        origin = snapshot;
-        let names is @string = snapshot.map() -> section {
-            section.name();
-        };
-        let repeated = IniRepeated(names).first();
-        confirm repeated < 0 else throw DuplicateIniSection.name(names[repeated]);
-    }
-
-    // Its sections.
-    sections() is Sequencing<IniSection> {
+    // Its sections, in order.
+    sections() is @IniSection {
         origin;
     }
 
-    // The section called name; MissingIniSection when there is none.
-    section(name is string) is IniSection {
-        let at = (0..origin.size()).reduce(-1) -> found, index {
-            if origin[index].name() == name {
-                index;
-            }
-            else {
-                found;
-            }
+    // The names of its sections, in order.
+    names() is @string {
+        origin.map() -> section {
+            section::Section::name;
         };
-        confirm at >= 0 else throw MissingIniSection.name(name);
-        origin[at];
     }
 
-    // Writes the document.
-    print(to is IniWriting) is void {
-        for origin -> section {
-            section.print(to);
-        }
+    // Whether it has a section of that name.
+    has(name is string) is bool {
+        self.places().has(name);
+    }
+
+    // The section of that name; IniError.missing_section when there is none.
+    get(name is string) is IniSection {
+        confirm self.places().has(name) else throw IniError.missing_section(name);
+        origin[self.places()[name]];
+    }
+
+    // The document as text, an empty line between sections. ParsedIni reads the same document from it, and so do other
+    // programs unless a name or a value needs quotes.
+    string() is string {
+        // Entries without a header can only stand first.
+        let texts is @string = (0..origin.size()).map() -> at {
+            let section = origin[at];
+            if at > 0 && section::Section::name == "" && section.entries().size() > 0 {
+                "[\"\"]\n" + section.string();
+            }
+            else {
+                section.string();
+            }
+        };
+        texts.join("\n");
+    }
+
+    hidden places() is %string:int {
+        once let found = IniNames(self.names()).places();
+        found;
     }
 }
 
-// Lazy bounded parser. Defaults: 1 Mi Unicode scalars, 128 sections, 10000 total
-// entries; each section <=1024 entries. Negative configuration fails immediately.
-// LF/CRLF, blank lines, whole-line #/; comments, explicit `[section]`, name=value.
-// Bare tokens trim ASCII space/tab. Double quotes support backslash/quote,
-// b/t/n/f/r, uXXXX/UXXXXXXXX scalar escapes. No multiline or inline comments.
-// Raw controls except tab, duplicate decoded names and trailing material fail.
-// Failures carry the one-based line and column, in Unicode scalars, of the
-// first problem in the document. Each value() parses the text again; the
-// result is the same document or the same failure. No file I/O.
-object ParsedIni does IniContent {
+// INI text to read.
+object ParsedIni {
     has origin is string;
-    has maximum_input, maximum_sections, maximum_entries is int;
 
-    // INI text to read, with the default limits.
+    // The text of a document.
     ParsedIni(origin is string) {
         self.origin = origin;
-        maximum_input = 1048576;
-        maximum_sections = 128;
-        maximum_entries = 10000;
     }
 
-    // INI text to read within these limits.
-    ParsedIni(
-        origin is string,
-        maximum_input is int,
-        maximum_sections is int,
-        maximum_entries is int
-    ) {
-        confirm maximum_input >= 0 && maximum_sections >= 0 && maximum_entries >= 0
-            else throw InvalidIniLimit.invalid;
-        self.origin = origin;
-        self.maximum_input = maximum_input;
-        self.maximum_sections = maximum_sections;
-        self.maximum_entries = maximum_entries;
-    }
-
-    // The document; InvalidIni says where the text is wrong.
-    document() is IniDocument {
-        IniParse(
-            origin: origin,
-            maximum_input: maximum_input,
-            maximum_sections: maximum_sections,
-            maximum_entries: maximum_entries
-        ).document();
-    }
-
-    // Writes the document.
-    print(to is IniWriting) is void {
-        self.document().print(to);
+    // The document; IniError.invalid with the line and the column where the text is wrong first.
+    root() is IniDocument {
+        IniText(origin).document();
     }
 }
 
-// Lazy canonical text through the nominal print protocol. Each string() starts
-// a new emission; the origin is borrowed, never closed. Every coordinate is
-// double-quoted; ASCII controls are escaped, ordinary Unicode remains literal.
-// Headers/bindings end LF; empty document gives "". Default output bound is
-// 1048576 Unicode scalars; zero permits only empty output. No partial result.
-// A custom emitter must start a section before entries and cannot emit duplicate
-// names. Even if it catches an observer exception, string() repeats that failure.
-object IniString {
-    has origin is IniContent;
-    has maximum is int;
+// INI that cannot be read as asked. Lines and columns count from 1, columns in characters.
+enum IniError is Error = (
+    // The text is not INI, or repeats a name.
+    invalid(line is int, column is int, message is string),
+    // No section has that name.
+    missing_section(name is string),
+    // The section has no entry of that name.
+    missing(section is string, name is string),
+    // The value is not what was asked for: expected says what was.
+    malformed(section is string, name is string, expected is string, value is string),
+    // Two sections were given one name.
+    duplicate_section(name is string),
+    // Two entries of a section were given one name.
+    duplicate(section is string, name is string)
+);
 
-    // origin written as INI text.
-    IniString(origin is IniContent) {
-        self.origin = origin;
-        maximum = 1048576;
-    }
-
-    // origin written as INI text, at most maximum_output characters.
-    IniString(origin is IniContent, maximum_output is int) {
-        confirm maximum_output >= 0 else throw InvalidIniLimit.invalid;
-        self.origin = origin;
-        maximum = maximum_output;
-    }
-
-    // The text.
-    string() is string {
-        let emission = IniTextEmission(maximum);
-        origin.print(emission);
-        emission.string();
-    }
-}
-
-// The emission of one string(): text pieces in reverse order, their length in
-// Unicode scalars, the names seen so far, and the first failure, which is
-// sticky. Status: 0 valid, 1 entry before section, 2 duplicate section,
-// 3 duplicate entry, 4 output limit.
-hidden object IniTextEmission does IniWriting {
-    has maximum is int;
-    has pieces is Atomic<List<string>>;
-    has length, status, entries is Atomic<int>;
-    has failed, parent is Atomic<string>;
-    has sections, names is Atomic<IniNames>;
-
-    IniTextEmission(maximum is int) {
-        self.maximum = maximum;
-        let empty is List<string> = EmptyList();
-        pieces = Atomic(empty);
-        length = Atomic(0);
-        status = Atomic(0);
-        entries = Atomic(-1);
-        failed = Atomic("");
-        parent = Atomic("");
-        sections = Atomic(IniNames());
-        names = Atomic(IniNames());
-    }
-
-    section(name is string) is void {
-        if status.value() == 0 {
-            let quoted = IniQuoted(name).string();
-            if sections.value().has(quoted) {
-                self.fail(2, name);
-            }
-            else {
-                self.append("[" + quoted + "]\n");
-                if status.value() == 0 {
-                    sections.replace(sections.value().added(quoted));
-                    parent.replace(name);
-                    names.replace(IniNames());
-                    entries.replace(0);
-                }
-            }
-        }
-        self.valid();
-    }
-
-    entry(name is string, value is string) is void {
-        if status.value() == 0 {
-            if entries.value() < 0 {
-                self.fail(1, "");
-            }
-            else if names.value().has(IniQuoted(name).string()) {
-                self.fail(3, name);
-            }
-            else {
-                let quoted = IniQuoted(name).string();
-                self.append(quoted + "=" + IniQuoted(value).string() + "\n");
-                if status.value() == 0 {
-                    names.replace(names.value().added(quoted));
-                    entries.replace(entries.value() + 1);
-                }
-            }
-        }
-        self.valid();
-    }
-
-    string() is string {
-        self.valid();
-        let reversed is @string = pieces.value().map() -> piece {
-            piece;
-        };
-        reversed.reversed().join("");
-    }
-
-    hidden append(text is string) is void {
-        let size = text.length();
-        if size > maximum - length.value() {
-            self.fail(4, "");
-        }
-        else {
-            pieces.replace(pieces.value().prefix(text));
-            length.replace(length.value() + size);
-        }
-    }
-
-    hidden fail(code is int, name is string) is void {
-        status.replace(code);
-        failed.replace(name);
-        let empty is List<string> = EmptyList();
-        pieces.replace(empty);
-        length.replace(0);
-    }
-
-    hidden valid() is void {
-        match status.value() {
-            case 0 {}
-            case 2 {
-                throw DuplicateIniSection.name(failed.value());
-            }
-            case 3 {
-                throw DuplicateIniEntry.detailed(parent.value(), failed.value());
-            }
-            case 4 {
-                throw IniOutputLimitExceeded.exceeded;
-            }
-            else {
-                throw InvalidIniEmission.invalid;
-            }
-        }
-    }
-}
-
-// Text that is not INI; line and column say where.
-enum InvalidIni is Error = (located(line is int, column is int, message is string));
-
-// A section or entry that cannot be written, such as a name with `=`.
-enum InvalidIniEmission is Error = (invalid);
-
-// The text would be longer than the limit.
-enum IniOutputLimitExceeded is Error = (exceeded);
-
-// No section has that name.
-enum MissingIniSection is Error = (name(name is string));
-
-// Two sections with one name.
-enum DuplicateIniSection is Error = (name(name is string));
-
-// The section has no entry of that name.
-enum MissingIniEntry is Error = (detailed(section is string, name is string));
-
-// Two entries with one name in a section.
-enum DuplicateIniEntry is Error = (detailed(section is string, name is string));
-
-// A negative limit.
-enum InvalidIniLimit is Error = (invalid);
-
-// A negative size.
-enum InvalidIniSize is Error = (invalid);
-
-// The text went over a limit.
-enum IniLimitExceeded is Error = (exceeded);
-
-// ---- the codec ----
-
-// The quoted names a writer has emitted, as text: each one follows a NUL. A
-// quoted name has no raw control, so a NUL-delimited search is exact, and a
-// native contains() replaces a loop. New names go to a short second text
-// that joins the first every 16 additions.
+// Where each name stands, the last place of a repeated one.
 hidden object IniNames {
-    has settled is string;
-    has recent is string;
-    has count is int;
+    has names is @string;
 
-    IniNames() {
-        settled = char(0).string();
-        recent = char(0).string();
-        count = 0;
+    IniNames(names is @string) {
+        self.names = names;
     }
 
-    IniNames(settled is string, recent is string, count is int) {
-        self.settled = settled;
-        self.recent = recent;
-        self.count = count;
+    places() is %string:int {
+        let nothing is %string:int = [:];
+        (0..names.size()).reduce(nothing) -> known, at {
+            known + [names[at]: at];
+        };
     }
 
-    has(quoted is string) is bool {
-        let token = char(0).string() + quoted + char(0).string();
-        recent.contains(token) || settled.contains(token);
+    // Whether no name repeats. A sort says it in less time than a map.
+    distinct() is bool {
+        let sorted = names.ordering();
+        names.size() < 2
+            || !(1..sorted.size()).any() -> at {
+                sorted[at] == sorted[at - 1];
+            };
     }
 
-    added(quoted is string) is IniNames {
-        let joined = recent + quoted + char(0).string();
-        if count < 15 {
-            IniNames(settled: settled, recent: joined, count: count + 1);
+    // The first name that repeats an earlier one.
+    repeated() is string {
+        let nothing is %string:bool = [:];
+        let seen = Cell(nothing);
+        for names -> name {
+            if seen.value().has(name) {
+                return name;
+            }
+            seen.replace(seen.value() + [name: true]);
         }
-        else {
-            IniNames(
-                settled: settled + joined.slice(1, joined.length()),
-                recent: char(0).string(),
-                count: 0
-            );
+        "";
+    }
+}
+
+// The value of an entry in the form asked for.
+hidden object IniRead {
+    has section, name, text is string;
+
+    IniRead(section is string, name is string, text is string) {
+        self.section = section;
+        self.name = name;
+        self.text = text;
+    }
+
+    int() is int {
+        try {
+            Number(text).int();
+        }
+        catch e is InvalidInteger {
+            throw IniError.malformed(section, name, "an integer", text);
+        }
+    }
+
+    float() is float {
+        try {
+            Number(text).float();
+        }
+        catch e is InvalidFloat {
+            throw IniError.malformed(section, name, "a number", text);
+        }
+    }
+
+    boolean() is bool {
+        try {
+            Truth(text).bool();
+        }
+        catch e is InvalidBoolean {
+            throw IniError.malformed(section, name, "true or false", text);
         }
     }
 }
 
-// A double-quoted coordinate: backslash, quote and ASCII controls escaped
-// (b/t/n/f/r by name, the rest as \u00XX), everything else literal.
-hidden object IniQuoted {
+// ---- writing ----
+
+// A name or a value as a document holds it: bare when it reads back the same, else in quotes.
+hidden object IniWord {
     has origin is string;
 
-    IniQuoted(origin is string) {
+    IniWord(origin is string) {
         self.origin = origin;
     }
 
-    string() is string {
-        let points = origin.characters();
-        let plain = points.size() == 0
-            || (points.ordering()[0].code() >= 32
-            && !points.contains('"')
-            && !points.contains('\\')
-            && !points.contains(char(127)));
-        if plain {
-            "\"" + origin + "\"";
+    section_name() is string {
+        self.written(origin != "" && !origin.contains("]"));
+    }
+
+    entry_name() is string {
+        self.written(origin != ""
+            && !origin.contains("=")
+            && !origin.starts_with("[")
+            && !origin.starts_with("#")
+            && !origin.starts_with(";"));
+    }
+
+    value() is string {
+        self.written(true);
+    }
+
+    hidden written(bare is bool) is string {
+        if bare
+            && !origin.starts_with("\"")
+            && origin.trim() == origin
+            && !origin.characters().any() -> point {
+                point.code() < 32 || point.code() == 127;
+            } {
+            origin;
         }
         else {
             "\"" + self.escaped() + "\"";
@@ -549,37 +437,30 @@ hidden object IniQuoted {
     }
 
     hidden escaped() is string {
-        let pieces is @string = origin.characters().map() -> point {
-            let code = point.code();
-            if point == '"' {
-                "\\\"";
+        origin.characters().map() -> point {
+            match point {
+                case '"': "\\\"";
+                case '\\': "\\\\";
+                case '\t': "\\t";
+                case '\n': "\\n";
+                case '\r': "\\r";
+                else {
+                    let code = point.code();
+                    if code == 8 {
+                        "\\b";
+                    }
+                    else if code == 12 {
+                        "\\f";
+                    }
+                    else if code < 32 || code == 127 {
+                        "\\u00" + IniHex(code).string();
+                    }
+                    else {
+                        point.string();
+                    }
+                }
             }
-            else if point == '\\' {
-                "\\\\";
-            }
-            else if code == 8 {
-                "\\b";
-            }
-            else if code == 9 {
-                "\\t";
-            }
-            else if code == 10 {
-                "\\n";
-            }
-            else if code == 12 {
-                "\\f";
-            }
-            else if code == 13 {
-                "\\r";
-            }
-            else if code < 32 || code == 127 {
-                "\\u00" + IniHex(code).string();
-            }
-            else {
-                point.string();
-            }
-        };
-        pieces.join("");
+        }.join("");
     }
 }
 
@@ -598,87 +479,193 @@ hidden object IniHex {
     }
 }
 
-// The first ASCII control of a line (tab is allowed raw).
-hidden object IniControls {
+// ---- reading ----
+
+// What a line is.
+hidden enum IniLine = (
+    blank,
+    header(name is string),
+    binding(name is string, value is string),
+    broken(column is int, message is string)
+);
+
+// The text of a document. Every line is read on its own; which line is wrong first is looked for only when one is.
+hidden object IniText {
     has origin is string;
 
-    IniControls(origin is string) {
+    IniText(origin is string) {
         self.origin = origin;
     }
 
-    // The scalar index of the first control, tab included when `tab` is true.
-    first(tab is bool) is int {
-        let points = origin.characters();
-        let found = (0..points.size()).filter() -> at {
-            let code = points[at].code();
-            (code < 32 && (tab || code != 9)) || code == 127;
+    document() is IniDocument {
+        let text = origin.replace("\r\n", "\n");
+        // Without controls and without spaces beyond ASCII a line can be taken apart by trim() and find().
+        let plain = !text.characters().any() -> point {
+            let code = point.code();
+            (code < 32 && code != 9 && code != 10)
+                || (code >= 127 && (code < 161 || code == 5760 || (code >= 8192 && code <= 12288)));
         };
-        if found.size() > 0 {
-            found[0];
+        let texts = text.split("\n");
+        let lines is @IniLine = if plain {
+            texts.map() -> line {
+                IniPlainLine(line).outcome();
+            };
         }
         else {
-            -1;
+            texts.map() -> line {
+                IniLineScan(line).outcome();
+            };
+        };
+        let headers is @int = (0..lines.size()).filter() -> at {
+            match lines[at] {
+                case IniLine.header(name): true;
+                case IniLine.broken(column, message): throw self.failure(texts, lines);
+                else {
+                    false;
+                }
+            }
+        };
+        try {
+            let first = self.entries(lines, 0, headers[0] else lines.size());
+            let sections is @IniSection = (0..headers.size()).map() -> at {
+                IniSection(
+                    self.name(lines[headers[at]]),
+                    self.entries(lines, headers[at] + 1, headers[at + 1] else lines.size())
+                );
+            };
+            if first.size() == 0 {
+                IniDocument(sections);
+            }
+            else {
+                IniDocument([IniSection("", first)] + sections);
+            }
+        }
+        catch e is IniError {
+            throw self.failure(texts, lines);
         }
     }
-}
 
-// The index of the first name that repeats an earlier one, or -1. A sort
-// finds out whether any name repeats; only then are the names scanned.
-hidden object IniRepeated {
-    has names is @string;
-
-    IniRepeated(names is @string) {
-        self.names = names;
+    // The entries of the lines from..to.
+    hidden entries(lines is @IniLine, from is int, to is int) is @IniEntry {
+        let nothing is @IniEntry = [];
+        (from..to).reduce(nothing) -> all, at {
+            match lines[at] {
+                case IniLine.binding(name, value): all + [IniEntry(name, value)];
+                else {
+                    all;
+                }
+            }
+        };
     }
 
-    first() is int {
-        if names.size() < 2 {
-            return -1;
-        }
-        let sorted = names.ordering();
-        let any = (1..sorted.size()).filter() -> at {
-            sorted[at] == sorted[at - 1];
-        }.size() > 0;
-        if !any {
-            -1;
-        }
-        else {
-            self.scan();
+    hidden name(line is IniLine) is string {
+        match line {
+            case IniLine.header(name): name;
+            else {
+                "";
+            }
         }
     }
 
-    hidden scan() is int {
-        let found = Cell(-1);
-        for 0..names.size() -> index {
-            if found.value() < 0 {
-                for 0..index -> previous {
-                    if found.value() < 0 && names[previous] == names[index] {
-                        found.replace(index);
+    // The first line that is wrong, by itself or as a repetition.
+    hidden failure(texts is @string, lines is @IniLine) is IniError {
+        let nothing is %string:bool = [:];
+        let sections = Cell(nothing);
+        let names = Cell(nothing);
+        for 0..lines.size() -> at {
+            let column = texts[at].length() - texts[at].trim_start().length() + 1;
+            match lines[at] {
+                case IniLine.blank {}
+                case IniLine.broken(position, message) {
+                    return IniError.invalid(at + 1, position, message);
+                }
+                case IniLine.header(name) {
+                    if sections.value().has(name) {
+                        return IniError.invalid(at + 1, column, "duplicate INI section");
                     }
+                    sections.replace(sections.value() + [name: true]);
+                    names.replace(nothing);
+                }
+                case IniLine.binding(name, value) {
+                    if names.value().has(name) {
+                        return IniError.invalid(at + 1, column, "duplicate INI entry");
+                    }
+                    // Entries before the first header are a section too.
+                    if sections.value().size() == 0 {
+                        sections.replace(["": true]);
+                    }
+                    names.replace(names.value() + [name: true]);
                 }
             }
         }
-        found.value();
+        IniError.invalid(1, 1, "not an INI document");
     }
 }
 
-// One line, classified on its own (the first pass of IniParse). Columns are
-// one-based scalar positions; `start` is where the line's content begins.
-hidden enum IniLine = (
-    blank,
-    control(column is int),
-    header(name is string, column is int),
-    broken_header(
-        column is int,
-        message is string
-    ),
-    binding(name is string, value is string, column is int),
-    broken_binding(
-        start is int,
-        column is int,
-        message is string
-    )
-);
+// A line of a plain text. What has an escape or a mistake is left to IniLineScan.
+hidden object IniPlainLine {
+    has line is string;
+
+    IniPlainLine(line is string) {
+        self.line = line;
+    }
+
+    outcome() is IniLine {
+        let text = line.trim();
+        if text == "" || text.starts_with("#") || text.starts_with(";") {
+            return IniLine.blank;
+        }
+        if text.starts_with("[") {
+            return self.header(text);
+        }
+        match text.find("=") {
+            case Maybe.some(at) {
+                let name = text.slice(0, at).trim_end();
+                let value = text.slice(at + 1, text.length()).trim_start();
+                if name == "" || name.starts_with("\"") {
+                    IniLineScan(line).outcome();
+                }
+                else if !value.starts_with("\"") {
+                    IniLine.binding(name, value);
+                }
+                else {
+                    self.quoted(name, value);
+                }
+            }
+            case Maybe.none: IniLineScan(line).outcome();
+        }
+    }
+
+    hidden header(text is string) is IniLine {
+        let name = if text.length() > 1 {
+            text.slice(1, text.length() - 1).trim();
+        }
+        else {
+            "";
+        };
+        if text.ends_with("]") && name != "" && !name.contains("]") && !name.starts_with("\"") {
+            IniLine.header(name);
+        }
+        else {
+            IniLineScan(line).outcome();
+        }
+    }
+
+    hidden quoted(name is string, value is string) is IniLine {
+        let inside = if value.length() > 1 {
+            value.slice(1, value.length() - 1);
+        }
+        else {
+            "\"";
+        };
+        if value.ends_with("\"") && !inside.contains("\"") && !inside.contains("\\") {
+            IniLine.binding(name, inside);
+        }
+        else {
+            IniLineScan(line).outcome();
+        }
+    }
+}
 
 // A syntax failure inside a line: the zero-based scalar position and the text.
 hidden enum IniFault is Error = (at(position is int, message is string));
@@ -699,6 +686,7 @@ hidden object IniToken {
     }
 }
 
+// Any line, character by character.
 hidden object IniLineScan {
     has line is string;
     has points is @char;
@@ -709,30 +697,37 @@ hidden object IniLineScan {
     }
 
     outcome() is IniLine {
-        let control = IniControls(line).first(false);
         let position = self.space(0);
-        if control >= 0 {
-            IniLine.control(control + 1);
-        }
-        else if position == points.size() || points[position] == '#' || points[position] == ';' {
-            IniLine.blank;
-        }
-        else if points[position] == '[' {
-            try {
-                self.header(position);
-            }
-            catch IniFault.at(at, message) {
-                IniLine.broken_header(at + 1, message);
-            }
-        }
-        else {
-            try {
-                self.binding(position);
-            }
-            catch IniFault.at(at, message) {
-                IniLine.broken_binding(position + 1, at + 1, message);
+        match self.control() {
+            case Maybe.some(at): IniLine.broken(at + 1, "invalid scalar or raw control character");
+            case Maybe.none {
+                if position == points.size() || points[position] == '#' || points[position] == ';' {
+                    return IniLine.blank;
+                }
+                try {
+                    if points[position] == '[' {
+                        self.header(position);
+                    }
+                    else {
+                        self.binding(position);
+                    }
+                }
+                catch IniFault.at(at, message) {
+                    IniLine.broken(at + 1, message);
+                }
             }
         }
+    }
+
+    // The first control character that is not a tab.
+    hidden control() is Maybe<int> {
+        for 0..points.size() -> at {
+            let code = points[at].code();
+            if (code < 32 && code != 9) || code == 127 {
+                return Maybe.some(at);
+            }
+        }
+        Maybe<int>.none;
     }
 
     hidden header(position is int) is IniLine {
@@ -742,7 +737,7 @@ hidden object IniLineScan {
             else throw IniFault.at(end, "expected closing bracket");
         confirm self.space(end + 1) == points.size()
             else throw IniFault.at(end + 1, "trailing section material");
-        IniLine.header(name.text(), position + 1);
+        IniLine.header(name.text());
     }
 
     hidden binding(position is int) is IniLine {
@@ -760,7 +755,7 @@ hidden object IniLineScan {
         else {
             self.trimmed(start, points.size());
         };
-        IniLine.binding(name.text(), value, position + 1);
+        IniLine.binding(name.text(), value);
     }
 
     hidden name(from is int, delimiter is char) is IniToken {
@@ -929,238 +924,119 @@ hidden object IniDigit {
     }
 }
 
-// The two passes: every line classified on its own, then the document rules
-// in line order (an entry needs a section, names are unique, the budgets). The
-// first failing line wins, with the rule the native order checks first.
-hidden object IniParse {
-    has origin is string;
-    has maximum_input, maximum_sections, maximum_entries is int;
-
-    IniParse(
-        origin is string,
-        maximum_input is int,
-        maximum_sections is int,
-        maximum_entries is int
-    ) {
-        self.origin = origin;
-        self.maximum_input = maximum_input;
-        self.maximum_sections = maximum_sections;
-        self.maximum_entries = maximum_entries;
-    }
-
-    document() is IniDocument {
-        confirm origin.length() <= maximum_input
-            else throw InvalidIni.located(1, 1, "maximum INI input exceeded");
-        let texts = self.lines();
-        let lines is @IniLine = texts.map() -> text {
-            IniLineScan(text).outcome();
-        };
-        let headers is @int = (0..lines.size()).filter() -> at {
-            self.is_header(lines[at]);
-        };
-        let bounds is @int = headers + [lines.size()];
-        let repeated_section = self.first_repeated(
-            headers.map() -> at {
-                self.name(lines[at]);
-            },
-            headers
-        );
-        let repeated_entry = (0..headers.size()).reduce(lines.size()) -> earliest, section {
-            let members is @int = ((bounds[section] + 1)..bounds[section + 1]).filter() -> at {
-                self.is_binding(lines[at]);
-            };
-            let found = self.first_repeated(
-                members.map() -> at {
-                    self.name(lines[at]);
-                },
-                members
-            );
-            if found < earliest {
-                found;
-            }
-            else {
-                earliest;
-            }
-        };
-        self.check(lines, repeated_section, repeated_entry);
-        let sections is @IniSection = (0..headers.size()).map() -> section {
-            let entries is @IniEntry = ((bounds[section] + 1)..bounds[section + 1]).filter() -> at {
-                self.is_binding(lines[at]);
-            }.map() -> at {
-                match lines[at] {
-                    case IniLine.binding(name, value, column) {
-                        IniEntry(name: name, value: value);
-                    }
-                    else {
-                        IniEntry(name: "", value: "");
-                    }
-                }
-            };
-            IniSection(name: self.name(lines[headers[section]]), entries: entries);
-        };
-        IniDocument(sections: sections, maximum_sections: sections.size());
-    }
-
-    // LF-separated lines; CRLF loses its CR; no line after a final LF.
-    hidden lines() is @string {
-        let pieces = origin.split("\n");
-        let count = if origin == "" || origin.ends_with("\n") {
-            pieces.size() - 1;
-        }
-        else {
-            pieces.size();
-        };
-        (0..count).map() -> index {
-            let piece = pieces[index];
-            if index < pieces.size() - 1 && piece.ends_with("\r") {
-                piece.slice(0, piece.length() - 1);
-            }
-            else {
-                piece;
-            }
-        };
-    }
-
-    // The line of the first name that repeats an earlier one, or the end.
-    hidden first_repeated(names is @string, at is @int) is int {
-        let index = IniRepeated(names).first();
-        if index < 0 {
-            2147483647;
-        }
-        else {
-            at[index];
-        }
-    }
-
-    // The document rules, line by line, up to the first failure.
-    hidden check(lines is @IniLine, repeated_section is int, repeated_entry is int) is void {
-        let sections = Cell(0);
-        let entries = Cell(0);
-        let in_section = Cell(0);
-        for 0..lines.size() -> at {
-            let line = at + 1;
-            match lines[at] {
-                case IniLine.blank {}
-                case IniLine.control(column) {
-                    throw InvalidIni.located(
-                        line,
-                        column,
-                        "invalid scalar or raw control character"
-                    );
-                }
-                case IniLine.broken_header(column, message) {
-                    throw InvalidIni.located(line, column, message);
-                }
-                case IniLine.header(name, column) {
-                    confirm at != repeated_section
-                        else throw InvalidIni.located(line, column, "duplicate INI section");
-                    confirm sections.value() < maximum_sections
-                        else throw InvalidIni.located(
-                            line,
-                            column,
-                            "maximum INI sections exceeded"
-                        );
-                    sections.replace(sections.value() + 1);
-                    in_section.replace(0);
-                }
-                case IniLine.broken_binding(start, column, message) {
-                    confirm sections.value() > 0
-                        else throw InvalidIni.located(line, start, "entry requires a section");
-                    throw InvalidIni.located(line, column, message);
-                }
-                case IniLine.binding(name, value, column) {
-                    confirm sections.value() > 0
-                        else throw InvalidIni.located(line, column, "entry requires a section");
-                    confirm at != repeated_entry
-                        else throw InvalidIni.located(line, column, "duplicate INI entry");
-                    confirm entries.value() < maximum_entries && in_section.value() < 1024
-                        else throw InvalidIni.located(line, column, "maximum INI entries exceeded");
-                    entries.replace(entries.value() + 1);
-                    in_section.replace(in_section.value() + 1);
-                }
-            }
-        }
-    }
-
-    hidden is_header(line is IniLine) is bool {
-        match line {
-            case IniLine.header(name, column) {
-                true;
-            }
-            else {
-                false;
-            }
-        }
-    }
-
-    hidden is_binding(line is IniLine) is bool {
-        match line {
-            case IniLine.binding(name, value, column) {
-                true;
-            }
-            else {
-                false;
-            }
-        }
-    }
-
-    hidden name(line is IniLine) is string {
-        match line {
-            case IniLine.header(name, column) {
-                name;
-            }
-            case IniLine.binding(name, value, column) {
-                name;
-            }
-            else {
-                "";
-            }
-        }
-    }
+test "a document is read by section and name, in the form asked for" {
+    let ini = ParsedIni(
+        "; a comment\nroot = true\n\n[server]\r\nhost = localhost\r\nport=8080\n  \"a b\" = \"c\\td\"  \n[empty]\n"
+    ).root();
+    test.is(ini.names(), ["", "server", "empty"]);
+    test.is(ini.get("").boolean("root"), true);
+    let server = ini.get("server");
+    test.is(server::Section::name, "server");
+    test.is(server.names(), ["host", "port", "a b"]);
+    test.is(server.text("host"), "localhost");
+    test.is(server.int("port"), 8080);
+    test.is(server.float("port"), 8080.0);
+    test.is(server.text("a b"), "c\td");
+    let port is IniMaybeReader = server.maybe("port");
+    test.is(port.int() else 1, 8080);
+    test.is(server.maybe("workers").int() else 4, 4);
+    test.is(server.maybe("debug").boolean() else false, false);
+    test.is(server.maybe("ratio").float() else 0.5, 0.5);
+    test.is(server.maybe("user").text() else "nobody", "nobody");
+    test.is(server.has("host"), true);
+    test.is(ini.has("client"), false);
+    test.is(ini.get("empty").entries().size(), 0);
+    test.is(ini.sections()[1].entries()[0]::Entry::value, "localhost");
+    test.is(ParsedIni("").root().sections().size(), 0);
 }
 
-test "a document reads back in order" {
-    let document = ParsedIni("[s]\nx=y\n[t]\n  \"a b\" = \"c\\td\"  \n").document();
-    test.is(document.section("s").value("x"), "y");
-    test.is(document.section("t").value("a b"), "c\td");
-    test.is(IniString(document).string(), "[\"s\"]\n\"x\"=\"y\"\n[\"t\"]\n\"a b\"=\"c\\td\"\n");
+test "what is not there or malformed is named" {
+    let ini = ParsedIni("[server]\nport = many\n").root();
+    test.is(
+        test.throws(IniError) {
+            ini.get("client");
+        },
+        IniError.missing_section("client")
+    );
+    test.is(
+        test.throws(IniError) {
+            ini.get("server").text("host");
+        },
+        IniError.missing("server", "host")
+    );
+    test.is(
+        test.throws(IniError) {
+            ini.get("server").int("port");
+        },
+        IniError.malformed("server", "port", "an integer", "many")
+    );
+    test.is(
+        test.throws(IniError) {
+            ini.get("server").maybe("port").boolean();
+        },
+        IniError.malformed("server", "port", "true or false", "many")
+    );
+}
+
+test "a document is built and written so that others can read it" {
+    let made = IniDocument(
+        IniSection("", IniEntry("root", true)),
+        IniSection(
+            "server",
+            IniEntry("host", "localhost"),
+            IniEntry("port", 8080),
+            IniEntry("ratio", 0.5)
+        ),
+        IniSection(
+            "a]b",
+            IniEntry("x=y", " c\td "),
+            IniEntry("quote", "\"q\""),
+            IniEntry("none", "")
+        ),
+    );
+    test.is(
+        made.string(),
+        "root = true\n\n[server]\nhost = localhost\nport = 8080\nratio = 0.5\n\n" +
+            "[\"a]b\"]\n\"x=y\" = \" c\\td \"\nquote = \"\\\"q\\\"\"\nnone = \n"
+    );
+    test.is(ParsedIni(made.string()).root() == made, true);
+    let odd = IniDocument(
+        IniSection("s"),
+        IniSection("", IniEntry("#a", "é\u{1f}"), IniEntry("[b", "\u{a0}"), IniEntry("", ";"))
+    );
+    test.is(ParsedIni(odd.string()).root() == odd, true);
+    test.is(ParsedIni(IniDocument(IniSection("")).string()).root().names(), [""]);
+    test.is(IniEntry("a", 1).string(), "a = 1");
+    test.is(IniDocument().string(), "");
+    test.is(
+        test.throws(IniError) {
+            IniSection("s", IniEntry("a", 1), IniEntry("b", 1), IniEntry("a", 2));
+        },
+        IniError.duplicate("s", "a")
+    );
+    test.is(
+        test.throws(IniError) {
+            IniDocument(IniSection("s"), IniSection("s"));
+        },
+        IniError.duplicate_section("s")
+    );
 }
 
 test "a failure names the first problem" {
-    let unterminated = test.throws(InvalidIni) {
-        ParsedIni("[s]\r\nx=\"").document();
+    let failure = (text is string) is IniError {
+        test.throws(IniError) {
+            ParsedIni(text).root();
+        };
     };
-    test.is(unterminated, InvalidIni.located(2, 4, "unterminated quoted string"));
-    let orphan = test.throws(InvalidIni) {
-        ParsedIni("x=y").document();
-    };
-    test.is(orphan, InvalidIni.located(1, 1, "entry requires a section"));
-    let repeated = test.throws(InvalidIni) {
-        ParsedIni("[s]\n[t]\n[s]").document();
-    };
-    test.is(repeated, InvalidIni.located(3, 1, "duplicate INI section"));
-    let twice = test.throws(InvalidIni) {
-        ParsedIni("[s]\na=1\n b = 2\nb=3").document();
-    };
-    test.is(twice, InvalidIni.located(4, 1, "duplicate INI entry"));
-}
-
-test "the writer enforces order, duplicates and its budget" {
-    let emission = IniTextEmission(14);
-    emission.section("é");
-    emission.entry("a", "😀");
-    test.is(emission.string(), "[\"é\"]\n\"a\"=\"😀\"\n");
-    let duplicate = test.throws(DuplicateIniSection) {
-        emission.section("é");
-    };
-    test.is(duplicate, DuplicateIniSection.name("é"));
-    test.throws(DuplicateIniSection) {
-        emission.section("other");
-    };
-    test.throws(InvalidIniEmission) {
-        IniTextEmission(100).entry("x", "y");
-    };
-    test.throws(IniOutputLimitExceeded) {
-        IniTextEmission(1).section("s");
-    };
+    test.is(failure("[s]\r\nx=\""), IniError.invalid(2, 4, "unterminated quoted string"));
+    test.is(failure("[s]\n[t]\n [s]"), IniError.invalid(3, 2, "duplicate INI section"));
+    test.is(failure("[s]\na=1\n b = 2\nb=3\n["), IniError.invalid(4, 1, "duplicate INI entry"));
+    test.is(failure("a=1\n[\"\"]"), IniError.invalid(2, 1, "duplicate INI section"));
+    test.is(failure("[s] x"), IniError.invalid(1, 4, "trailing section material"));
+    test.is(failure("name"), IniError.invalid(1, 5, "missing ="));
+    test.is(
+        failure("a = b\u{1}"),
+        IniError.invalid(1, 6, "invalid scalar or raw control character")
+    );
+    test.is(failure("a = \"\\q\""), IniError.invalid(1, 7, "unknown escape"));
 }

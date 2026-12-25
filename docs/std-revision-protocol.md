@@ -44,7 +44,10 @@ native is reviewed with the public module that uses it. The generated `locale/in
    not done without it.
 9. **Fill in the progress table**, then the next module.
 
-A bug in the compiler or the runtime that the review finds gets its own ticket. The owner decides only where the change
+A bug in the compiler or the runtime that the review finds gets its own ticket. A defect, of speed too, whose fix changes
+neither the language nor the std API is a patch: its ticket goes to the milestone of the current patch release (v0.12.4), its
+branch starts from main. When that milestone holds ten tickets or more, the module in hand is finished and the patch release
+follows at once (the owner, 2026-12-25). The owner decides only where the change
 contradicts an earlier decision or where two forms are equally good.
 
 ## Progress
@@ -61,7 +64,7 @@ contradicts an earlier decision or where two forms are equally good.
 | `collections` | 13 | 5032 | #1702 | done 2026-12-25 |
 | `compare` | 1 | 34 | #1707 | done 2026-12-25 |
 | `compression` | 8 | 2283 | #1708 | done 2026-12-25 |
-| `config` | 6 | 2907 |  |  |
+| `config` | 6 | 2907 | #1709 | done 2026-12-25 |
 | `crypto` | 21 | 4827 |  |  |
 | `csv` | 3 | 3502 |  |  |
 | `db` | 18 | 11750 |  |  |

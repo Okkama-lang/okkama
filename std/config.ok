@@ -1,0 +1,586 @@
+module config v1.0.0;
+
+// The settings of a program, from everywhere they can be given.
+//
+//     let settings = Settings(
+//         Setting("server.port", 8080),                                 // defaults
+//         Setting("cors.origins", ["https://example.com"]),
+//         TomlSettings(text, "app.toml"),                               // config/document
+//         EnvironmentSettings(["APP_PORT": "server.port"]),             // config/environment
+//         call.settings(),                                              // cli
+//     );
+//     settings.int("server.port");
+//     settings.maybe("server.debug").boolean() else false;
+//     settings.list("cors.origins");
+//     settings.get("server").text("host");
+//     settings.source("server.port");                                   // "$APP_PORT"
+//
+// A key is a dotted name, `server.port`: a table and its member, a section and its entry. A later source wins over an
+// earlier one, key by key and with all the values of the key. Every value remembers which source gave it.
+
+import "strings/parse" take Number, Truth, InvalidInteger, InvalidFloat, InvalidBoolean;
+
+// Something that gives settings: a default, a file, the environment, a command line, a service.
+role SettingSource {
+    // Its settings, no key twice.
+    entries() is @Setting;
+}
+
+// One setting: Setting("server.port", 8080). By itself it is a source too, which is how a default is given.
+object Setting does SettingSource {
+    has name is string;
+    has texts is @string;
+    has origin is string;
+
+    // A text under key; source says where it came from.
+    Setting(key is string, value is string, source is string = "default") {
+        confirm SettingKey(key).valid() else throw SettingError.invalid_key(key, source);
+        name = key;
+        texts = [value];
+        origin = source;
+    }
+
+    // A whole number.
+    Setting(key is string, value is int, source is string = "default") {
+        confirm SettingKey(key).valid() else throw SettingError.invalid_key(key, source);
+        name = key;
+        texts = [value.string()];
+        origin = source;
+    }
+
+    // A number.
+    Setting(key is string, value is float, source is string = "default") {
+        confirm SettingKey(key).valid() else throw SettingError.invalid_key(key, source);
+        name = key;
+        texts = [value.string()];
+        origin = source;
+    }
+
+    // `true` or `false`.
+    Setting(key is string, value is bool, source is string = "default") {
+        confirm SettingKey(key).valid() else throw SettingError.invalid_key(key, source);
+        name = key;
+        texts = [value.string()];
+        origin = source;
+    }
+
+    // Several values, or none.
+    Setting(key is string, values is @string, source is string = "default") {
+        confirm SettingKey(key).valid() else throw SettingError.invalid_key(key, source);
+        name = key;
+        texts = values;
+        origin = source;
+    }
+
+    // The setting as a source of settings gives it.
+    cap Entry {
+        // Its dotted name.
+        key is string {
+            name;
+        }
+
+        // Its values.
+        values is @string {
+            texts;
+        }
+
+        // Where it came from: "app.toml", "$APP_PORT", "--port".
+        source is string {
+            origin;
+        }
+    }
+
+    // Itself.
+    entries() is @Setting {
+        [self];
+    }
+}
+
+// Settings read by their dotted names, whatever source gave them.
+object Settings does SettingSource {
+    has merge is SettingMerge;
+    has path is string;
+
+    // The settings of these sources, a later one winning over an earlier one. Nothing is read before the first question.
+    Settings(sources is ...SettingSource) {
+        let listed is @SettingSource = sources...;
+        merge = SettingMerge(listed);
+        path = "";
+    }
+
+    // The same from an array. path is where these settings stand in a larger whole, for what a failure says.
+    Settings(sources is @SettingSource, path is string = "") {
+        merge = SettingMerge(sources);
+        self.path = path;
+    }
+
+    // Whether any source has the key, or keys below it.
+    has(key is string) is bool {
+        merge.places().has(key) || self.below(key).size() > 0;
+    }
+
+    // The value of key; SettingError.missing when no source has it, SettingError.malformed when it has several values.
+    text(key is string) is string {
+        self.read(key).text();
+    }
+
+    // The value as an int; SettingError.malformed names the source of one that is not.
+    int(key is string) is int {
+        self.read(key).int();
+    }
+
+    // The value as a float.
+    float(key is string) is float {
+        self.read(key).float();
+    }
+
+    // The value `true` or `false`.
+    boolean(key is string) is bool {
+        self.read(key).boolean();
+    }
+
+    // Every value of key; [] when no source has it.
+    list(key is string) is @string {
+        if merge.places().has(key) {
+            self.setting(key)::Entry::values;
+        }
+        else {
+            [];
+        }
+    }
+
+    // The settings below key, by the rest of their names: settings.get("server").int("port"). SettingError.missing when
+    // there are none.
+    get(key is string) is Settings {
+        let found = self.below(key);
+        confirm found.size() > 0 else throw SettingError.missing(self.full(key));
+        let parts is @SettingSource = found.map() -> setting {
+            Setting(
+                key: setting::Entry::key.slice(key.length() + 1, setting::Entry::key.length()),
+                values: setting::Entry::values,
+                source: setting::Entry::source
+            );
+        };
+        Settings(sources: parts, path: self.full(key));
+    }
+
+    // A setting that may be absent: settings.maybe("server.port").int() else 8080.
+    maybe(key is string) is SettingMaybeReader {
+        SettingMaybeReader(settings: self, key: key);
+    }
+
+    // The source that gave key, as it calls itself: "app.toml", "$APP_PORT", "--port", "default".
+    source(key is string) is string {
+        self.setting(key)::Entry::source;
+    }
+
+    // Every key, in the order in which the sources first give them.
+    keys() is @string {
+        self.entries().map() -> setting {
+            setting::Entry::key;
+        };
+    }
+
+    // The settings that won, in the order of keys().
+    entries() is @Setting {
+        let all = merge.settings();
+        let places = merge.places();
+        if places.size() == all.size() {
+            return all;
+        }
+        let nothing is %string:int = [:];
+        let first = (0..all.size()).reduce(nothing) -> known, at {
+            let key = all[at]::Entry::key;
+            if known.has(key) {
+                known;
+            }
+            else {
+                known + [key: at];
+            }
+        };
+        (0..all.size()).filter() -> at {
+            first[all[at]::Entry::key] == at;
+        }.map() -> at {
+            all[places[all[at]::Entry::key]];
+        };
+    }
+
+    hidden read(key is string) is SettingRead {
+        SettingRead(setting: self.setting(key), key: self.full(key));
+    }
+
+    hidden setting(key is string) is Setting {
+        let places = merge.places();
+        confirm places.has(key) else throw SettingError.missing(self.full(key));
+        merge.settings()[places[key]];
+    }
+
+    hidden below(key is string) is @Setting {
+        let start = key + ".";
+        self.entries().filter() -> setting {
+            setting::Entry::key.starts_with(start);
+        };
+    }
+
+    hidden full(key is string) is string {
+        if path == "" {
+            key;
+        }
+        else {
+            path + "." + key;
+        }
+    }
+}
+
+// The reads of a setting that may be absent; see Settings.maybe. A value that is there and malformed is still
+// SettingError.malformed.
+object SettingMaybeReader {
+    has settings is Settings;
+    has key is string;
+
+    // Made by Settings.maybe(key).
+    SettingMaybeReader(settings is Settings, key is string) {
+        self.settings = settings;
+        self.key = key;
+    }
+
+    // The value, or none. A list without values is none too.
+    text() is Maybe<string> {
+        if settings.list(key).size() > 0 {
+            Maybe.some(settings.text(key));
+        }
+        else {
+            Maybe<string>.none;
+        }
+    }
+
+    // The value as an int, or none.
+    int() is Maybe<int> {
+        if settings.list(key).size() > 0 {
+            Maybe.some(settings.int(key));
+        }
+        else {
+            Maybe<int>.none;
+        }
+    }
+
+    // The value as a float, or none.
+    float() is Maybe<float> {
+        if settings.list(key).size() > 0 {
+            Maybe.some(settings.float(key));
+        }
+        else {
+            Maybe<float>.none;
+        }
+    }
+
+    // The value as true or false, or none.
+    boolean() is Maybe<bool> {
+        if settings.list(key).size() > 0 {
+            Maybe.some(settings.boolean(key));
+        }
+        else {
+            Maybe<bool>.none;
+        }
+    }
+
+    // The settings below the key, or none when there are none.
+    get() is Maybe<Settings> {
+        try {
+            Maybe.some(settings.get(key));
+        }
+        catch SettingError.missing(absent) {
+            Maybe<Settings>.none;
+        }
+    }
+
+    // The source that gave the setting, or none.
+    source() is Maybe<string> {
+        try {
+            Maybe.some(settings.source(key));
+        }
+        catch SettingError.missing(absent) {
+            Maybe<string>.none;
+        }
+    }
+}
+
+// Settings that cannot be used. A key is the full one; source is the name of the source that gave the value.
+enum SettingError is Error = (
+    // No source has the key.
+    missing(key is string),
+    // The value is not what was asked for: expected says what was.
+    malformed(key is string, expected is string, value is string, source is string),
+    // One source gives the key twice.
+    duplicate(key is string, source is string),
+    // A key is a name or several joined by dots, none empty.
+    invalid_key(key is string, source is string),
+    // A document cannot be read; line and column count from 1.
+    invalid(source is string, line is int, column is int, message is string),
+    // A document holds what is not a setting, such as an array of tables.
+    unsupported(key is string, reason is string, source is string)
+);
+
+// Whether a key is a dotted name.
+hidden object SettingKey {
+    has key is string;
+
+    SettingKey(key is string) {
+        self.key = key;
+    }
+
+    valid() is bool {
+        key != "" && !key.starts_with(".") && !key.ends_with(".") && !key.contains("..");
+    }
+}
+
+// Sources read once, when the first question comes.
+hidden object SettingMerge {
+    has sources is @SettingSource;
+
+    SettingMerge(sources is @SettingSource) {
+        self.sources = sources;
+    }
+
+    // The settings of every source, one source after another.
+    settings() is @Setting {
+        once let all = self.parts().reduce(self.nothing()) -> found, part {
+            found + part;
+        };
+        all;
+    }
+
+    // Where in settings() the one that wins stands.
+    places() is %string:int {
+        once let found = (0..self.parts().size()).reduce(self.nowhere()) -> known, at {
+            self.added(known, at);
+        };
+        found;
+    }
+
+    hidden added(known is %string:int, part is int) is %string:int {
+        let settings = self.settings();
+        let from = (0..part).reduce(0) -> sum, at {
+            sum + self.parts()[at].size();
+        };
+        (from..from + self.parts()[part].size()).reduce(known) -> all, at {
+            let key = settings[at]::Entry::key;
+            confirm (all[key] else -1) < from
+                else throw SettingError.duplicate(key, settings[at]::Entry::source);
+            all + [key: at];
+        };
+    }
+
+    hidden parts() is @@Setting {
+        once let found = sources.map() -> source {
+            source.entries();
+        };
+        found;
+    }
+
+    hidden nothing() is @Setting {
+        [];
+    }
+
+    hidden nowhere() is %string:int {
+        [:];
+    }
+}
+
+// The value of a setting in the form asked for; key is the full one.
+hidden object SettingRead {
+    has setting is Setting;
+    has key is string;
+
+    SettingRead(setting is Setting, key is string) {
+        self.setting = setting;
+        self.key = key;
+    }
+
+    text() is string {
+        let values = setting::Entry::values;
+        confirm values.size() == 1 else throw self.failure("one value", values.join(", "));
+        values[0];
+    }
+
+    int() is int {
+        let text = self.text();
+        try {
+            Number(text).int();
+        }
+        catch e is InvalidInteger {
+            throw self.failure("an integer", text);
+        }
+    }
+
+    float() is float {
+        let text = self.text();
+        try {
+            Number(text).float();
+        }
+        catch e is InvalidFloat {
+            throw self.failure("a number", text);
+        }
+    }
+
+    boolean() is bool {
+        let text = self.text();
+        try {
+            Truth(text).bool();
+        }
+        catch e is InvalidBoolean {
+            throw self.failure("true or false", text);
+        }
+    }
+
+    hidden failure(expected is string, value is string) is SettingError {
+        SettingError.malformed(key, expected, value, setting::Entry::source);
+    }
+}
+
+test "a later source wins key by key, and a value knows its source" {
+    let settings = Settings(
+        Setting("server.host", "127.0.0.1"),
+        Setting("server.port", 8080),
+        Setting("server.ratio", 0.5),
+        Setting("server.debug", false),
+        Setting("cors.origins", ["a", "b"]),
+        Settings(
+            Setting("server.port", 9090, "app.toml"),
+            Setting("cors.origins", ["c"], "app.toml")
+        ),
+        Setting("server.debug", true, "--debug"),
+    );
+    test.is(settings.text("server.host"), "127.0.0.1");
+    test.is(settings.int("server.port"), 9090);
+    test.is(settings.float("server.ratio"), 0.5);
+    test.is(settings.boolean("server.debug"), true);
+    test.is(settings.list("cors.origins"), ["c"]);
+    test.is(settings.list("cors.headers").size(), 0);
+    test.is(settings.source("server.host"), "default");
+    test.is(settings.source("server.port"), "app.toml");
+    test.is(settings.source("server.debug"), "--debug");
+    test.is(
+        settings.keys(),
+        ["server.host", "server.port", "server.ratio", "server.debug", "cors.origins"]
+    );
+    test.is(settings.entries()[1]::Entry::values, ["9090"]);
+    test.is(settings.has("server.port"), true);
+    test.is(settings.has("server"), true);
+    test.is(settings.has("serve"), false);
+    test.is(Settings().keys().size(), 0);
+}
+
+test "a setting that may be absent has a fallback where it is read" {
+    let settings = Settings(Setting("workers", 4), Setting("tags", []));
+    let workers is SettingMaybeReader = settings.maybe("workers");
+    test.is(workers.int() else 1, 4);
+    test.is(workers.text() else "", "4");
+    test.is(workers.source() else "", "default");
+    test.is(settings.maybe("threads").int() else 1, 1);
+    test.is(settings.maybe("ratio").float() else 0.5, 0.5);
+    test.is(settings.maybe("debug").boolean() else true, true);
+    test.is(settings.maybe("name").text() else "app", "app");
+    test.is(settings.maybe("name").source() else "nobody", "nobody");
+    test.is(settings.maybe("tags").text() else "no tags", "no tags");
+    test.is(settings.maybe("server").get() == Maybe<Settings>.none, true);
+}
+
+test "a group of settings is read by the rest of the names" {
+    let settings = Settings(
+        Setting("db.main.host", "one"),
+        Setting("db.main.port", "x", "app.toml"),
+        Setting("db.name", "shop"),
+        Setting("database", "no")
+    );
+    let main = settings.get("db").get("main");
+    test.is(settings.get("db").keys(), ["main.host", "main.port", "name"]);
+    test.is(main.text("host"), "one");
+    test.is(main.source("host"), "default");
+    match settings.maybe("db").get() {
+        case Maybe.some(db): test.is(db.text("name"), "shop");
+        case Maybe.none: test.ok(false);
+    }
+    test.is(
+        test.throws(SettingError) {
+            main.int("port");
+        },
+        SettingError.malformed("db.main.port", "an integer", "x", "app.toml")
+    );
+    test.is(
+        test.throws(SettingError) {
+            main.text("user");
+        },
+        SettingError.missing("db.main.user")
+    );
+    test.is(
+        test.throws(SettingError) {
+            settings.get("cache");
+        },
+        SettingError.missing("cache")
+    );
+}
+
+hidden object TwiceGiven does SettingSource {
+    TwiceGiven();
+
+    entries() is @Setting {
+        [Setting("b", 1, "twice"), Setting("a", 1, "twice"), Setting("b", 2, "twice")];
+    }
+}
+
+test "a source that gives a key twice is refused at the first question" {
+    let sources is @SettingSource = [Setting("b", 0), TwiceGiven()];
+    let settings = Settings(sources);
+    test.is(
+        test.throws(SettingError) {
+            settings.text("a");
+        },
+        SettingError.duplicate("b", "twice")
+    );
+}
+
+test "a failure names the key and the source" {
+    let settings = Settings(
+        Setting("list", ["a", "b"], "app.ini"),
+        Setting("debug", "on", "$DEBUG")
+    );
+    test.is(
+        test.throws(SettingError) {
+            settings.text("list");
+        },
+        SettingError.malformed("list", "one value", "a, b", "app.ini")
+    );
+    test.is(
+        test.throws(SettingError) {
+            settings.boolean("debug");
+        },
+        SettingError.malformed("debug", "true or false", "on", "$DEBUG")
+    );
+    test.is(
+        test.throws(SettingError) {
+            settings.float("debug");
+        },
+        SettingError.malformed("debug", "a number", "on", "$DEBUG")
+    );
+    test.is(
+        test.throws(SettingError) {
+            settings.maybe("debug").int();
+        },
+        SettingError.malformed("debug", "an integer", "on", "$DEBUG")
+    );
+    test.is(
+        test.throws(SettingError) {
+            settings.text("absent");
+        },
+        SettingError.missing("absent")
+    );
+    for ["", ".a", "a.", "a..b"] -> key {
+        test.is(
+            test.throws(SettingError) {
+                Setting(key, 1);
+            },
+            SettingError.invalid_key(key, "default")
+        );
+    }
+}

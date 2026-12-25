@@ -405,9 +405,10 @@ environment the same way `tally`'s tests pass prepared sources.
   to fall through to the next layer.
 
 The second is `Invocation.settings()`, which returns every value read from
-the command line keyed by `SettingKey`. A configuration file read through
-the `config` modules gives settings with the same keys, so the order of
-precedence becomes a sequence of layers, each laid over the one before. An
+the command line as `Settings`, each under the key of its declaration. A
+configuration file read through the `config` modules gives settings with the
+same keys, so the order of precedence becomes the order in which `Settings`
+takes its sources. An
 option declared with an explicit `key` is stored under that key, which lets
 `--top` on the command line and `top = 5` in a file mean the same setting.
 

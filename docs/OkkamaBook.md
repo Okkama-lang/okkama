@@ -5185,14 +5185,14 @@ shows `record::Entry::level` and `::message`. Writers compose:
 - `QueuedLogs`, `LogFile`, `RotatingLogFile` and `SyslogLogs` queue, append,
   rotate and send RFC 5424 datagrams.
 
-`config` layers settings. `Settings`, `IniSettings`, `JsonSettings`,
-`TomlSettings`, `EnvironmentSettings` and `call.settings()` from `cli` are
-layers. `LayeredSettings(defaults, file, environment, line)` lets a later
-layer win key by key. Values are read by their dotted name:
-`settings.int("server.port") else 8080`, `text`, `float` and `bool` answer a
-`Maybe`, `texts("cors.origins")` a list, and `source(name)` where the value came
-from. A value that is there but malformed throws `MalformedSetting` naming the
-key.
+`config` reads settings, whatever gave them. `Settings` takes sources in order, a later one winning key by key:
+`Setting("server.port", 8080)` is a default, `TomlSettings(text, "app.toml")`, `JsonSettings` and `IniSettings` are
+documents, `EnvironmentSettings(["APP_PORT": "server.port"])` or `EnvironmentSettings("APP_")` the environment, and
+`call.settings()` from `cli` the command line. Values are read by their dotted names as in `json`:
+`settings.int("server.port")`, `settings.maybe("debug").boolean() else false`, `settings.list("cors.origins")`,
+`settings.get("server").text("host")`; `settings.source("server.port")` says where the value came from. Every failure is
+a `SettingError` that names the key and the source. `config/ini` reads and writes INI itself:
+`ParsedIni(text).root().get("server").int("port")`, `IniDocument(IniSection("server", IniEntry("port", 8080))).string()`.
 
 `template` fills text: `TextTemplate("Hello, <%= name %>").string(["name": "Ada"])`;
 `HtmlTemplate` escapes values for HTML, and filters (`<%= q | url %>`) do the rest.

@@ -52,6 +52,9 @@ what changed in each module, with every renamed action: [std-revision-log.md](..
 - `compression` (#1708): `std/compression.ok` (`Coding`, `CodedReading`, `CodedWriting`, `CompressionError`) and the five
   formats over `std/compression/internal/codec.ok`; `okkama-runtime-core/src/native/compression.rs` (zlib-rs inflates,
   miniz_oxide deflates) and `compression/zstd_codec.rs`. Benchmarks `compressed-reading`, `compression-*`.
+- `config` (#1709): `std/config.ok` (`Setting`, `Settings`, role `SettingSource`, `SettingError`; `SettingMerge` reads the
+  sources once), `config/document.ok`, `config/environment.ok`, `config/ini.ok`; `cli` gives its settings as such a source.
+  Conformance `ini.native-equivalence`. Benchmarks `config-*`, `layered-settings`, `ini-parse`.
 - #1698: a map accumulator read by its `reduce` block stays a builder: `analysis/thir.rs` `Mentions`, `lowering/body/`
   `collections.rs` `linear_accumulator`, `matching.rs` `grow_builder`, `ir/verify.rs` `check_builders` (reads apart). Tests:
   `t/op/map-accumulator.ok`, `reduce_accumulators_grow_in_place_when_nothing_else_sees_them`.

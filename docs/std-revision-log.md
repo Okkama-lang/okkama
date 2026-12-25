@@ -8,6 +8,68 @@ An entry has: the ticket and the state; what was wrong; **the API, old and new, 
 differently; the measurements before and after; the decisions not to reopen, with the reason; what was left for later.
 It is started with the work on the module and finished before the merge.
 
+## `config`: #1709. Done 2026-12-25
+
+**What was wrong.** To read a port from a file and the environment one had to know `SettingKey`, `EnvironmentBinding`,
+`SettingSource`, `SettingSourceKind` and `LayeredSettings`, from five modules. The same setting could be read through
+`Settings`, `ScalarSetting` and `ScalarSettingOr`. A required setting gave a `Maybe`. A failure did not say which file or
+variable the bad value came from. INI had a document, a writer role, a content role and an object to make a string, and
+ten error enums. Every lookup searched a sorted index by comparing arrays of segments.
+
+**API.**
+
+| Was | Is |
+|---|---|
+| `config/key`, `config/source`, `config/value` | `config` |
+| `SettingKey("server", "port")`, `SettingKeyFromString(text, ".")` | `"server.port"` |
+| `SettingEntry(key, [value], source)` | `Setting(key, value, source)`; value is a text, int, float, bool or `@string` |
+| `SettingSource(kind:, name:)`, `SettingSourceKind` | a string: `"app.toml"`, `"$APP_PORT"`, `"--port"`, `"default"` |
+| role `SettingReading` | role `SettingSource`: `entries() is @Setting` |
+| `LayeredSettings(a, b)`, `SettingOverlay` | `Settings(a, b)`; the later wins |
+| `settings.int(name)` gives `Maybe<int>` | `settings.int(name)`, or `settings.maybe(name).int()` |
+| `bool(name)`, `texts(name)`, `membership(key)` | `boolean(name)`, `list(name)`, `has(name)` |
+| `ScalarSetting(settings, key).text()` | `settings.text(name)` |
+| `ScalarSettingOr(settings, key, "x").text()` | `settings.maybe(name).text() else "x"` |
+| | `settings.get("server")`: the settings below a name |
+| `EnvironmentSettings(environment:, names: [EnvironmentBinding(…)], source:)` | `EnvironmentSettings(["APP_PORT": "server.port"])` |
+| | `EnvironmentSettings("APP_")`: `APP_SERVER__PORT` is `server.port` |
+| `TomlSettings(ParsedToml(text).root(), source)`; JSON and INI alike | `TomlSettings(text, "app.toml")`; a parsed document too |
+| `ParsedIni(text).document()`, `document.section(name)`, `section.value(name)`, `membership` | `root()`, `get(name)`, `text(name)`, `has` |
+| | `int`, `float`, `boolean`, `maybe` of an INI section; `IniEntry(name, 8080)` |
+| `IniString(document).string()`, `print(to)`, roles `IniContent`, `IniWriting` | `document.string()` |
+| `Option(name, key: SettingKey(…))` in `cli` | `Option(name, key: "server.port")`; `key()` is a string |
+| `MissingSetting`, `DuplicateSetting`, `MalformedSetting`, `NonScalarSetting`, `InvalidSettingKey`, `InvalidSettingDocument` | `SettingError.missing`, `duplicate`, `malformed`, `malformed`, `invalid_key`, `invalid` and `unsupported` |
+| `InvalidIni`, `MissingIniSection`, `MissingIniEntry`, `DuplicateIniSection`, `DuplicateIniEntry` | `IniError.invalid`, `missing_section`, `missing`, `duplicate_section`, `duplicate` |
+| `SettingLimitExceeded` and the limits of INI with their errors | gone |
+
+**Behaves differently.** Sources are read at the first question, once. A JSON `null` is no setting; it was the text "null".
+INI entries before the first section belong to the section `""`; they were an error. The writer quotes a value only when it
+would be read back as another. An error in a document has its line and column.
+
+**Speed**, release build, µs.
+
+| | Before | After | Python |
+|---|---|---|---|
+| parse an INI file of 100 entries | 71 | 53 | 263 |
+| parse an INI file of 10 000 entries | 5428 | 4118 | 21 766 |
+| write an INI file of 100 entries | 84 | 38 | 83 |
+| find an INI entry | 0.34 | 0.13 | |
+| settings of a TOML text, 100 | 178 | 75 | |
+| settings of a JSON text, 100 | 212 | 100 | |
+| settings of an INI text, 100 | 172 | 68 | |
+| two layers of 100 | 200 | 173 | |
+| read a setting | 1.20 | 0.11 | |
+| ask for one that is absent | 0.57 | 0.04 | |
+
+**Decided.**
+- A key is one string with dots. A segment that holds a dot itself cannot be written, and nobody needed one.
+- A source is a string to show to a person. Nothing asked for its kind.
+- A required setting is the plain read and a missing one is an error with the key: the words are those of `json` and `toml`.
+- The limits are gone: a program reads its own configuration, and the text is in memory already.
+- `Setting` is a source too, so a default needs no object around it.
+
+**Found on the way.** #1710, `reduce` from a name bound to `[:]` was seven times as slow as from `[:]`: a patch for 0.12.4.
+
 ## `compression`: #1708. Done 2026-12-25
 
 **What was wrong.** Text had to be encoded and decoded by the caller. A codec by hand was a machine of six actions whose

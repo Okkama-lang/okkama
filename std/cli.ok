@@ -31,9 +31,7 @@ module cli v1.0.0;
 // program, such as two options of one name or reading a name nothing declares, is InvalidArgument.
 
 import "cli/arguments" take ProcessArguments, ArgumentFailure;
-import "config/key" take SettingKey;
-import "config/source" take Settings, SettingEntry, SettingOverlay, SettingSource,
-    SettingSourceKind, SettingKeyIndex;
+import "config" take Setting, SettingError, SettingSource, Settings;
 import "error" take InvalidArgument;
 import "runtime/utf" take utf8_encode;
 import "strings/parse" take Number, Truth;
@@ -63,16 +61,18 @@ enum OperandCount = (
 object Option {
     has long, letter, placeholder, text is string;
     has many is bool;
-    has setting is Maybe<SettingKey>;
+    has setting is string;
 
     // An option named name, in small letters, digits and dashes; short is one more letter for it, value stands for the
-    // value in the usage text. A repeated option may be given many times.
+    // value in the usage text. A repeated option may be given many times. key is its name in settings(), a dotted one if
+    // need be; its own name unless told.
     Option(
         name is string,
         short is string = "",
         value is string = "VALUE",
         repeated is bool = false,
         help is string = "",
+        key is string = "",
     ) {
         confirm value != ""
             else throw InvalidArgument.because("an option needs a word for its value");
@@ -81,26 +81,7 @@ object Option {
         placeholder = value;
         many = repeated;
         text = help;
-        setting = Maybe<SettingKey>.none;
-    }
-
-    // The same, kept under key in settings().
-    Option(
-        name is string,
-        key is SettingKey,
-        short is string = "",
-        value is string = "VALUE",
-        repeated is bool = false,
-        help is string = "",
-    ) {
-        confirm value != ""
-            else throw InvalidArgument.because("an option needs a word for its value");
-        long = CliName(name: name, short: short).checked();
-        letter = short;
-        placeholder = value;
-        many = repeated;
-        text = help;
-        setting = Maybe.some(key);
+        setting = key;
     }
 
     // The option as declared.
@@ -132,8 +113,13 @@ object Option {
     }
 
     // Its key in settings(): the name unless another was given.
-    key() is SettingKey {
-        setting else SettingKey(long);
+    key() is string {
+        if setting == "" {
+            long;
+        }
+        else {
+            setting;
+        }
     }
 
     // Its spellings on the command line: "--name" and, if there is one, "-n".
@@ -150,22 +136,14 @@ object Option {
 // An option without a value: `--name` or `-n`.
 object Flag {
     has long, letter, text is string;
-    has setting is Maybe<SettingKey>;
+    has setting is string;
 
-    // A flag named name, in small letters, digits and dashes; short is one more letter for it.
-    Flag(name is string, short is string = "", help is string = "") {
+    // A flag named name, in small letters, digits and dashes; short is one more letter for it, key its name in settings().
+    Flag(name is string, short is string = "", help is string = "", key is string = "") {
         long = CliName(name: name, short: short).checked();
         letter = short;
         text = help;
-        setting = Maybe<SettingKey>.none;
-    }
-
-    // The same, kept under key in settings().
-    Flag(name is string, key is SettingKey, short is string = "", help is string = "") {
-        long = CliName(name: name, short: short).checked();
-        letter = short;
-        text = help;
-        setting = Maybe.some(key);
+        setting = key;
     }
 
     // The flag as declared.
@@ -187,8 +165,13 @@ object Flag {
     }
 
     // Its key in settings(): the name unless another was given.
-    key() is SettingKey {
-        setting else SettingKey(long);
+    key() is string {
+        if setting == "" {
+            long;
+        }
+        else {
+            setting;
+        }
     }
 
     // Its spellings on the command line: "--name" and, if there is one, "-n".
@@ -206,29 +189,21 @@ object Flag {
 object Operand {
     has label, text is string;
     has amount is OperandCount;
-    has setting is Maybe<SettingKey>;
+    has setting is string;
 
-    // An operand named name that is required, optional or repeated: any number of them, none included.
-    Operand(name is string, count is OperandCount = OperandCount.required, help is string = "") {
-        confirm name != "" else throw InvalidArgument.because("an operand needs a name");
-        label = name;
-        amount = count;
-        text = help;
-        setting = Maybe<SettingKey>.none;
-    }
-
-    // The same, kept under key in settings().
+    // An operand named name that is required, optional or repeated: any number of them, none included. key is its name in
+    // settings().
     Operand(
         name is string,
-        key is SettingKey,
         count is OperandCount = OperandCount.required,
         help is string = "",
+        key is string = "",
     ) {
         confirm name != "" else throw InvalidArgument.because("an operand needs a name");
         label = name;
         amount = count;
         text = help;
-        setting = Maybe.some(key);
+        setting = key;
     }
 
     // The operand as declared.
@@ -250,8 +225,13 @@ object Operand {
     }
 
     // Its key in settings(): the name unless another was given.
-    key() is SettingKey {
-        setting else SettingKey(label);
+    key() is string {
+        if setting == "" {
+            label;
+        }
+        else {
+            setting;
+        }
     }
 }
 
@@ -536,9 +516,13 @@ object Invocation {
     }
 
     // Everything that was given, to layer over configuration: a value under the key of its declaration, `true` for a
-    // flag. Two declarations of one command with the same key are DuplicateSetting.
+    // flag; the source of each is its spelling, "--port". Two declarations of one command with the same key are
+    // SettingError.duplicate at the first question.
     settings() is Settings {
-        Settings(CliSettings(commands: selected.commands(), readings: readings).entries());
+        let sources is @SettingSource = selected.commands().map() -> command {
+            CliSettings(command: command, readings: readings);
+        };
+        Settings(sources);
     }
 
     hidden reading(name is string) is Maybe<CliReading> {
@@ -1025,69 +1009,64 @@ hidden object CliOperands {
     }
 }
 
-// The values as entries of settings, a subcommand's over those of the commands above it.
-hidden object CliSettings {
-    has commands is @CliCommand;
+// The values given to the declarations of one command, as settings.
+hidden object CliSettings does SettingSource {
+    has command is CliCommand;
     has readings is @CliReading;
 
-    CliSettings(commands is @CliCommand, readings is @CliReading) {
-        self.commands = commands;
+    CliSettings(command is CliCommand, readings is @CliReading) {
+        self.command = command;
         self.readings = readings;
     }
 
-    entries() is @SettingEntry {
-        commands.reduce(SettingOverlay()) -> all, command {
-            let options = command.options();
-            let flags = command.flags();
-            let operands = command.operands();
-            SettingKeyIndex(options.map() -> option {
-                option.key();
-            } + flags.map() -> flag {
-                flag.key();
-            } + operands.map() -> operand {
-                operand.key();
-            }).valid();
-            let valued = options.reduce(all) -> overlay, option {
-                self.added(overlay, option.key(), CliKind.option, option::Spec::name);
-            };
-            let flagged = flags.reduce(valued) -> overlay, flag {
-                self.added(overlay, flag.key(), CliKind.flag, flag::Spec::name);
-            };
-            operands.reduce(flagged) -> overlay, operand {
-                self.added(overlay, operand.key(), CliKind.operand, operand::Spec::name);
-            };
-        }.entries();
+    entries() is @Setting {
+        let keys = command.options().map() -> option {
+            option.key();
+        } + command.flags().map() -> flag {
+            flag.key();
+        } + command.operands().map() -> operand {
+            operand.key();
+        };
+        for 0..keys.size() -> at {
+            confirm !keys.take(at).contains(keys[at])
+                else throw SettingError.duplicate(keys[at], "command line");
+        }
+        let nothing is @Setting = [];
+        let valued = command.options().reduce(nothing) -> all, option {
+            all + self.given(option.key(), CliKind.option, option::Spec::name);
+        };
+        let flagged = command.flags().reduce(valued) -> all, flag {
+            // A flag is true once, however often it was given.
+            all + self.given(flag.key(), CliKind.flag, flag::Spec::name);
+        };
+        command.operands().reduce(flagged) -> all, operand {
+            all + self.given(operand.key(), CliKind.operand, operand::Spec::name);
+        };
     }
 
-    hidden added(
-        overlay is SettingOverlay,
-        key is SettingKey,
-        kind is CliKind,
-        name is string
-    ) is SettingOverlay {
+    // The setting under key, or none when the declaration was not given.
+    hidden given(key is string, kind is CliKind, name is string) is @Setting {
         let given = readings.filter() -> reading {
             reading.of(kind, name);
         };
         if given.size() == 0 {
-            return overlay;
+            return [];
         }
-        // A flag is true once, however often it was given.
-        let kept = if kind == CliKind.flag {
+        let values = if kind == CliKind.flag {
             given.take(1);
         }
         else {
             given;
         };
-        let values = kept.map() -> reading {
-            reading.text();
-        };
-        overlay.replaced(
-            SettingEntry(
+        [
+            Setting(
                 key: key,
-                values: values,
-                source: SettingSource(kind: SettingSourceKind.command_line, name: "argv")
+                values: values.map() -> reading {
+                    reading.text();
+                },
+                source: given.first().label()
             )
-        );
+        ];
     }
 }
 
@@ -1838,22 +1817,33 @@ test "a refusal names the declared spelling it clearly meant, and only then" {
 }
 
 test "what was given becomes settings under the keys of the declarations" {
-    let port = SettingKey("server", "port");
     let run = CliCommand(
         name: "run",
-        options: [Option(name: "port", key: port), Option(name: "tag", repeated: true)],
+        options: [Option(name: "port", key: "server.port"), Option(name: "tag", repeated: true)],
         flags: [Flag(name: "quiet")],
-        operands: [Operand(name: "FILE", key: SettingKey("files"), count: OperandCount.repeated)],
+        operands: [Operand(name: "FILE", key: "files", count: OperandCount.repeated)],
     );
     let tool = CliCommand(name: "tool", options: [Option(name: "tag")], commands: [run]);
     let settings = tool.invocation(
         ["--tag", "a", "run", "--port", "80", "--quiet", "--quiet", "--tag", "b", "x", "y"]
     ).settings();
-    test.is(settings.int("server.port") else 0, 80);
-    test.is(settings.texts("quiet"), ["true"]);
-    test.is(settings.texts("tag"), ["a", "b"]);
-    test.is(settings.texts("files"), ["x", "y"]);
+    test.is(settings.int("server.port"), 80);
+    test.is(settings.source("server.port"), "--port");
+    test.is(settings.list("quiet"), ["true"]);
+    test.is(settings.list("tag"), ["a", "b"]);
+    test.is(settings.list("files"), ["x", "y"]);
+    test.is(settings.source("files"), "FILE");
     test.is(run.invocation([]).settings().keys().size(), 0);
+    let twice = CliCommand(
+        name: "x",
+        options: [Option(name: "a", key: "k"), Option(name: "b", key: "k")]
+    );
+    test.is(
+        test.throws(SettingError) {
+            twice.invocation([]).settings().keys();
+        },
+        SettingError.duplicate("k", "command line")
+    );
 }
 
 test "declarations are checked when made" {
@@ -1943,7 +1933,7 @@ test "declarations are checked when made" {
     test.is(option::Spec::short, "n");
     test.is(option::Spec::value, "NAME");
     test.is(option.names(), ["--name", "-n"]);
-    test.is(option.key().string(), "name");
+    test.is(option.key(), "name");
 }
 
 test "usage stands in two columns wrapped at words" {

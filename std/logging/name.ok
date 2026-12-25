@@ -6,48 +6,54 @@ module logging/name v1.0.0;
 //     ChildLogName(origin: name, segment: "pool").name();
 
 import "collections/sequence" take Sequencing;
-import "config/key" take SettingKey, InvalidSettingKey;
 import "compare" take Comparing, Order;
 
 // A logger name: dotted segments.
 object LogName does Comparing<LogName> {
-    has key is SettingKey;
+    has parts is @string;
 
-    // The segments; InvalidLogName for an empty one or a dot.
+    // The segments; InvalidLogName for an empty one or none.
     LogName(segments is Sequencing<string>) {
-        key = try {
-            SettingKey(segments);
-        }
-        catch e is InvalidSettingKey {
-            throw InvalidLogName.because(e.text());
+        let listed is @string = segments.map() -> segment {
+            segment;
         };
+        confirm listed.size() > 0 && !listed.contains("")
+            else throw InvalidLogName.because("a logger name is segments, none empty");
+        parts = listed;
     }
 
     // The same, one argument per part: LogName(a, b).
     LogName(segments is ...string) {
         let listed is @string = segments...;
-        key = try {
-            SettingKey(listed);
-        }
-        catch e is InvalidSettingKey {
-            throw InvalidLogName.because(e.text());
-        };
+        confirm listed.size() > 0 && !listed.contains("")
+            else throw InvalidLogName.because("a logger name is segments, none empty");
+        parts = listed;
     }
 
     // The segments.
     segments() is Sequencing<string> {
-        key.segments();
+        parts;
     }
 
     // Joined once per name: thresholds look loggers up by it (#180).
     string() is string {
-        once let text = key.string();
+        once let text = parts.join(".");
         text;
     }
 
     // Orders segment by segment.
     order(other is LogName) is Order {
-        key.order(SettingKey(other.segments()));
+        let theirs = other.segments();
+        for 0..parts.size() -> at {
+            if at == theirs.size() {
+                return Order.greater;
+            }
+            let order = parts[at].order(theirs.item(at));
+            if order != Order.equal {
+                return order;
+            }
+        }
+        parts.size().order(theirs.size());
     }
 }
 
@@ -86,6 +92,9 @@ test "a name is dotted segments; a child adds one" {
     test.is(name.segments().size(), 2);
     test.is(ChildLogName(origin: name, segment: "pool").name().string(), "app.db.pool");
     test.ok(LogName("a").order(LogName("b")) == Order.less);
+    test.ok(LogName("a").order(LogName("a", "b")) == Order.less);
+    test.ok(LogName("a", "b").order(LogName("a")) == Order.greater);
+    test.ok(LogName("a", "b").order(LogName("a", "b")) == Order.equal);
     test.ok(LogName("app") == LogName("app"));
     test.throws(InvalidLogName) {
         LogName();

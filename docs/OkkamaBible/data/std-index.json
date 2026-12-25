@@ -35,6 +35,10 @@
     "Compression: what the formats share."
    ],
    [
+    "config",
+    "The settings of a program, from everywhere they can be given."
+   ],
+   [
     "csv",
     "In-memory Unicode CSV representations; defaults are comma / double quote / CRLF."
    ],
@@ -212,27 +216,15 @@
   "config": [
    [
     "config/document",
-    "Settings read from a parsed JSON, TOML or INI document."
+    "Settings from a TOML, JSON or INI document."
    ],
    [
     "config/environment",
-    "Settings read from environment variables, each bound to a key."
+    "Settings from environment variables."
    ],
    [
     "config/ini",
-    "Immutable INI bindings, sections and documents with a bounded text codec."
-   ],
-   [
-    "config/key",
-    "Setting keys: names made of parts, written `server.port`."
-   ],
-   [
-    "config/source",
-    "Settings from several sources, later ones winning."
-   ],
-   [
-    "config/value",
-    "One setting read from a SettingReading, with its source."
+    "INI text, read and written."
    ]
   ],
   "crypto": [

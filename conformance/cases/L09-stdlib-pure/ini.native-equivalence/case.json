@@ -1,7 +1,7 @@
 {
   "schema": "ocs-case/2",
   "id": "L09.ini.native-equivalence",
-  "title": "config/ini parses 220 documents exactly as the former native codec",
+  "title": "config/ini parses 180 documents exactly as the former native codec",
   "purpose": "Verify the public library contract with exact, independently derived values.",
   "level": "L09",
   "contracts": [
@@ -29,7 +29,7 @@
     "outcome": "success",
     "exit_status": 0,
     "stdout": {
-      "text": "ini native equivalence: 220 cases, 0 mismatches\n"
+      "text": "ini native equivalence: 180 cases, 0 mismatches\n"
     }
   },
   "spec_refs": [
@@ -40,7 +40,7 @@
   },
   "provenance": {
     "origin": "authored for #13: inputs generated at random, expected values recorded from the native runtime/ini parser of release/0.4.1 (4a246919) before it was removed",
-    "expected_basis": "The Okkama codec replaced the native one with identical behaviour: each document gives the same sections and entries, or the same line, column and message of the first failure. 10 cases per failure class, 30 valid documents."
+    "expected_basis": "The Okkama codec replaced the native one with identical behaviour: each document gives the same sections and entries, or the same line, column and message of the first failure. 10 cases per failure class, 30 valid documents. The 40 cases of the budgets and of an entry before the first section went with those rules (#1709); a document that is read is also written and read again."
   },
   "status": "mandatory"
 }

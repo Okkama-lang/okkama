@@ -4465,7 +4465,9 @@ malformed is an error.** `Environment.maybe("PORT").int()` is `Maybe.none` when
 the variable is not set and `Maybe.some(8080)` when it holds `8080`; when it
 holds `80a0`, the read throws `InvalidEnvironmentValue` naming the variable,
 because a value that is there but wrong is not the same fact as a value that is
-not there. The configuration sources throw `MalformedSetting` by the same rule.
+not there. `Settings` reads by the same rule: `maybe("server.port").int()` is `Maybe.none`
+for a key that no source has, and `SettingError.malformed`, which names the key
+and its source, for a value that is not a number.
 The json reader offers both views of a member: `maybe(name)` answers `Maybe`
 and treats an absent key and a `null` alike, while `presence(name)` keeps them
 apart as `Presence.missing` and `Presence.none`; in both, a member of the wrong
@@ -23124,6 +23126,8 @@ the vocabulary of every structured source in std.
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
 | URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
 | TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
+| INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
+| settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
 | CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `MissingCsvValue` for an empty/short field; `MissingCsvColumn` for an unknown header |
 | environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
@@ -23978,14 +23982,12 @@ list are not translated: the program translates them, through the catalog.
 ```typescript okkama
 module bible/config v1.0.0;
 
-// Settings from a file and the environment, the later layer winning, each
+// Settings from a file and the environment, the later source winning, each
 // value knowing where it came from; and a logger whose destination is the
 // program's own object, behind a filter that hides the password field.
-import "toml/parse" take ParsedToml;
-import "config/source" take LayeredSettings, SettingSource, SettingSourceKind;
+import "config" take Settings, Setting;
 import "config/document" take TomlSettings;
-import "config/environment" take EnvironmentSettings, EnvironmentBinding;
-import "config/key" take SettingKey;
+import "config/environment" take EnvironmentSettings;
 import "os/environment" take Environment;
 import "logging/logger" take Logger;
 import "logging/level" take LogLevel, LogLevelName;
@@ -24020,23 +24022,21 @@ object Lines does LogWriting {
 
 main() is int {
     let out = Stdout();
-    let file = TomlSettings(
-        document: ParsedToml("[server]\nport = 8080\nhost = \"localhost\"\n").root(),
-        source: SettingSource(kind: SettingSourceKind.document, name: "app.toml")
+    let settings = Settings(
+        Setting("server.port", 80),
+        TomlSettings("[server]\nport = 8080\nhost = \"localhost\"\n", "app.toml"),
+        EnvironmentSettings(
+            ["APP_PORT": "server.port"],
+            Environment(values: ["APP_PORT": "9090"])
+        ),
     );
-    let env = EnvironmentSettings(
-        environment: Environment(values: ["APP_PORT": "9090"]),
-        names: [EnvironmentBinding(name: "APP_PORT", key: SettingKey("server", "port"))],
-        source: SettingSource(kind: SettingSourceKind.environment, name: "environment")
+    out.writeln("port ", settings.int("server.port"), " from ", settings.source("server.port"));
+    out.writeln(
+        "host ",
+        settings.text("server.host"),
+        ", debug ",
+        settings.maybe("server.debug").boolean() else false
     );
-    let settings = LayeredSettings(file, env);
-    out.writeln("port " + (settings.int("server.port") else 80).string() + " from " +
-        match settings.source("server.port") {
-        case Maybe.some(source): source::Source::name;
-        case Maybe.none: "nowhere";
-    });
-    out.writeln("host " + (settings.text("server.host") else "?") + ", debug " +
-        (settings.bool("server.debug") else false).string());
     let log = Logger(
         name: "shop.auth",
         destination: RedactedLogs(origin: Lines(), names: ["password"]),
@@ -24051,21 +24051,24 @@ main() is int {
 Output:
 
 ```text
-port 9090 from environment
+port 9090 from $APP_PORT
 host localhost, debug false
 INFO shop.auth: login {"user":"ann","password":"[redacted]"}
 ```
 
-Settings come in layers, each a reader of one source: a document (TOML,
-JSON or INI), the environment, the command line. `LayeredSettings` merges
-them, later layers winning, and every value remembers its source, so a
-program can say that the port came from `APP_PORT` and not from
-`app.toml`. Only the environment variables bound to a key are read, and the
-environment is itself a value: `Environment()` copies the run's host-session
-snapshot, and `Environment(values: ...)` gives exactly the ones listed, which
-is how a test or an example stays independent of the host. Scalar reads by
-name answer a `Maybe`, settled at the point of use; `texts(name)` returns an
-array and `entry(key)` requires a present entry.
+Settings come from several sources: defaults, a document (TOML, JSON or
+INI), the environment, the command line. `Settings` takes them in order, a
+later one winning key by key, and every value remembers its source, so a
+program can say that the port came from `$APP_PORT` and not from
+`app.toml`. A key is a dotted name, a table and its member. Only the
+environment variables listed with a key are read, and the environment is
+itself a value: `Environment()` copies the run's host-session snapshot, and
+`Environment(values: ...)` gives exactly the ones listed, which is how a test
+or an example stays independent of the host. Reads are those of every
+structured source (Section 22.10): `int(key)` requires the setting,
+`maybe(key).int()` answers a `Maybe`, `get("server")` steps into a group,
+and `list(key)` returns every value. Whatever is wrong is a `SettingError`
+that names the key and the source, or the document and the line.
 
 A logger writes to a destination, and a destination is a role: the
 library's text and JSON streams, a file with rotation, syslog, or, as here,
@@ -25256,9 +25259,10 @@ flag: 2
   to fall through to the next layer.
 
 The second is `Invocation.settings()`, which returns every value read from
-the command line keyed by `SettingKey`. A configuration file read through
-the `config` modules gives settings with the same keys, so the order of
-precedence becomes a sequence of layers, each laid over the one before. An
+the command line as `Settings`, each under the key of its declaration. A
+configuration file read through the `config` modules gives settings with the
+same keys, so the order of precedence becomes the order in which `Settings`
+takes its sources. An
 option declared with an explicit `key` is stored under that key, which lets
 `--top` on the command line and `top = 5` in a file mean the same setting.
 
@@ -29735,12 +29739,9 @@ documented.
 
 | Module | What it is for |
 |---|---|
-| `config/document` | Settings read from a parsed JSON, TOML or INI document. |
-| `config/environment` | Settings read from environment variables, each bound to a key. |
-| `config/ini` | Immutable INI bindings, sections and documents with a bounded text codec. |
-| `config/key` | Setting keys: names made of parts, written `server.port`. |
-| `config/source` | Settings from several sources, later ones winning. |
-| `config/value` | One setting read from a SettingReading, with its source. |
+| `config/document` | Settings from a TOML, JSON or INI document. |
+| `config/environment` | Settings from environment variables. |
+| `config/ini` | INI text, read and written. |
 
 ### `crypto`
 
@@ -30348,6 +30349,7 @@ documented.
 | `cli` | Command-line tools: a command is declared as data, reads the arguments and writes its own help. |
 | `compare` | The order of values: which of two comes first. |
 | `compression` | Compression: what the formats share. |
+| `config` | The settings of a program, from everywhere they can be given. |
 | `csv` | In-memory Unicode CSV representations; defaults are comma / double quote / CRLF. |
 | `diff` | The differences between two lists of lines, as unified or context diffs. |
 | `error` | Common argument and state failures. |

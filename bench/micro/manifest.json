@@ -2461,11 +2461,11 @@
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
-      "config/ini:IniDocument.section",
-      "config/ini:IniSection.membership",
-      "config/ini:IniSection.value",
-      "config/ini:ParsedIni.document",
-      "config/ini:ParsedIni.new"
+      "config/ini:IniDocument.get",
+      "config/ini:IniSection.has",
+      "config/ini:IniSection.text",
+      "config/ini:ParsedIni.new",
+      "config/ini:ParsedIni.root"
     ]
   },
   "http-media-type": {
@@ -5160,23 +5160,6 @@
       "archive:ArchiveMetadata.new"
     ]
   },
-  "setting-key": {
-    "path": "std/setting-key.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": false,
-    "targets": [
-      "config/key"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
-    "actions": [
-      "config/key:SettingKey.new",
-      "config/key:SettingKey.segments",
-      "config/key:SettingKey.string",
-      "config/key:SettingKeyFromString.key",
-      "config/key:SettingKeyFromString.new"
-    ]
-  },
   "process-arguments": {
     "path": "std/process-arguments.ok",
     "unit": "iteration",
@@ -5246,22 +5229,17 @@
     "scale": 1,
     "allocation_sensitive": false,
     "targets": [
+      "config",
       "config/document",
-      "config/environment",
-      "config/source",
-      "config/value"
+      "config/environment"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency.",
     "actions": [
       "config/document:IniSettings.new",
-      "config/environment:EnvironmentBinding.new",
       "config/environment:EnvironmentSettings.new",
-      "config/source:LayeredSettings.int",
-      "config/source:LayeredSettings.new",
-      "config/source:LayeredSettings.text",
-      "config/source:SettingSource.new",
-      "config/value:ScalarSetting.new",
-      "config/value:ScalarSetting.text"
+      "config:Settings.int",
+      "config:Settings.new",
+      "config:Settings.text"
     ]
   },
   "cli-invocation": {
@@ -11826,17 +11804,16 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "config/key",
-      "config/source"
+      "config"
     ],
     "actions": [
-      "config/source:Settings.new",
-      "config/source:Settings.int",
-      "config/source:Settings.float",
-      "config/source:Settings.text",
-      "config/source:Settings.bool",
-      "config/source:Settings.entry",
-      "config/source:SettingEntry.new"
+      "config:Setting.new",
+      "config:Settings.boolean",
+      "config:Settings.float",
+      "config:Settings.int",
+      "config:Settings.list",
+      "config:Settings.new",
+      "config:Settings.text"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -11846,70 +11823,16 @@
     "scale": 1,
     "allocation_sensitive": true,
     "targets": [
-      "config/key",
-      "config/source"
+      "config"
     ],
     "actions": [
-      "config/source:Settings.texts",
-      "config/source:Settings.source",
-      "config/source:LayeredSettings.texts",
-      "config/source:LayeredSettings.source",
-      "config/source:LayeredSettings.float",
-      "config/source:LayeredSettings.bool"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "config-key-index": {
-    "path": "std/config-key-index.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "config/key",
-      "config/source"
-    ],
-    "actions": [
-      "config/key:SettingKey.order",
-      "config/source:SettingKeyIndex.new",
-      "config/source:SettingKeyIndex.valid",
-      "config/source:SettingKeyIndex.position"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "config-overlay-work": {
-    "path": "std/config-overlay-work.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "config/key",
-      "config/source"
-    ],
-    "actions": [
-      "config/source:SettingOverlay.replaced",
-      "config/source:SettingOverlay.entries",
-      "config/source:SettingOverlay.keys",
-      "config/source:SettingOverlay.entry",
-      "config/source:SettingOverlay.membership"
-    ],
-    "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
-  },
-  "config-value-work": {
-    "path": "std/config-value-work.ok",
-    "unit": "iteration",
-    "scale": 1,
-    "allocation_sensitive": true,
-    "targets": [
-      "config/key",
-      "config/source",
-      "config/value"
-    ],
-    "actions": [
-      "config/value:Setting.values",
-      "config/value:Setting.source",
-      "config/value:ScalarSetting.source",
-      "config/value:ScalarSettingOr.text",
-      "config/value:ScalarSettingOr.source"
+      "config:SettingMaybeReader.int",
+      "config:SettingMaybeReader.text",
+      "config:Settings.entries",
+      "config:Settings.get",
+      "config:Settings.keys",
+      "config:Settings.maybe",
+      "config:Settings.source"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },
@@ -11920,13 +11843,13 @@
     "allocation_sensitive": true,
     "targets": [
       "config/document",
-      "config/key",
-      "config/source",
       "json",
       "toml/parse"
     ],
     "actions": [
+      "config/document:JsonSettings.entries",
       "config/document:JsonSettings.new",
+      "config/document:TomlSettings.entries",
       "config/document:TomlSettings.new"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
@@ -11940,12 +11863,11 @@
       "config/ini"
     ],
     "actions": [
-      "config/ini:IniSection.new",
-      "config/ini:IniSection.print",
       "config/ini:IniDocument.new",
-      "config/ini:IniDocument.print",
-      "config/ini:ParsedIni.print",
-      "config/ini:IniString.string"
+      "config/ini:IniDocument.string",
+      "config/ini:IniEntry.new",
+      "config/ini:IniSection.new",
+      "config/ini:ParsedIni.root"
     ],
     "interpretation": "Optimized composite iteration, including checksum, loop and listed setup; not the isolated primitive latency."
   },

@@ -430,7 +430,6 @@ def contribution(name, i):
     if name=='archive-path':
         return (len('guide-'+str(i)+'.md')+len('docs/'+str(i%50))+3)%7
     if name=='tar-round-trip':return (2+len('hello '+str(i))+2+1)%7
-    if name=='setting-key':return (4+len('server.http.'+str(i%20)+'.port')+2)%7
     if name=='process-arguments':return (3+len('--n'+str(i%10))+len('é')+len('é'.encode()))%7
     if name=='counter-nonce':
         counter=(i*65537).to_bytes(8,'big')
@@ -2880,12 +2879,9 @@ TAIL244_ORACLES = {
     'unicode-numeric-value': lambda i, v, x: v+(3 if v%2==0 else 4),
     'text-layout-new': lambda i, v, x: 16+len(x),
     'config-settings-scalars': lambda i, v, x: 2*v+len(x)+2,
-    'config-settings-layers': lambda i, v, x: v+4*len(x)+3,
-    'config-key-index': lambda i, v, x: v+1,
-    'config-overlay-work': lambda i, v, x: 2*len(x)+1+v,
-    'config-value-work': lambda i, v, x: 6*len(x)+11,
+    'config-settings-layers': lambda i, v, x: 2*v+len(x)+8,
     'config-document-work': lambda i, v, x: 2*len(x),
-    'config-ini-write': lambda i, v, x: 4*len(x)+19,
+    'config-ini-write': lambda i, v, x: 2*len(f'[s]\nn = {x}\ntext = a b\n'),
     'debug-dumper-work': lambda i, v, x: 103+6*len(x),
     'io-reading-work': lambda i, v, x: 2*v+3,
     'io-buffer-writing': lambda i, v, x: 3*v+11+2*sum(map(ord,x)),

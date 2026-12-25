@@ -2,28 +2,7 @@
 module bench/micro v1.0.0;
 
 import "../support/harness" take Measurement;
-import "config/ini" take IniEntry, IniSection, IniDocument, IniString, ParsedIni, IniWriting;
-import "async/atomic" take Atomic;
-
-object IniSink does IniWriting {
-    has count is Atomic<int>;
-
-    IniSink() {
-        count = Atomic(0);
-    }
-
-    section(name is string) is void {
-        count.replace(count.value() + name.length());
-    }
-
-    entry(name is string, value is string) is void {
-        count.replace(count.value() + name.length() + value.length());
-    }
-
-    total() is int {
-        count.value();
-    }
-}
+import "config/ini" take IniEntry, IniSection, IniDocument, ParsedIni;
 
 object Bench {
     Bench();
@@ -33,14 +12,9 @@ object Bench {
             return acc;
         }
         let v = i % 23 + 1;
-        let x = v.string();
-        let section = IniSection("s", [IniEntry("n", x)]);
-        let doc = IniDocument([section]);
-        let sink = IniSink();
-        section.print(sink);
-        doc.print(sink);
-        ParsedIni("[s]\nn=" + x + "\n").print(sink);
-        let result = sink.total() + IniString(doc).string().length();
+        let document = IniDocument(IniSection("s", IniEntry("n", v), IniEntry("text", "a b")));
+        let text = document.string();
+        let result = text.length() + ParsedIni(text).root().string().length();
         self.run(i + 1, n, acc + result);
     }
 }

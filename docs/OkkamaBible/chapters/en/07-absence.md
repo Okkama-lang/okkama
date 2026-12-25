@@ -247,7 +247,9 @@ malformed is an error.** `Environment.maybe("PORT").int()` is `Maybe.none` when
 the variable is not set and `Maybe.some(8080)` when it holds `8080`; when it
 holds `80a0`, the read throws `InvalidEnvironmentValue` naming the variable,
 because a value that is there but wrong is not the same fact as a value that is
-not there. The configuration sources throw `MalformedSetting` by the same rule.
+not there. `Settings` reads by the same rule: `maybe("server.port").int()` is `Maybe.none`
+for a key that no source has, and `SettingError.malformed`, which names the key
+and its source, for a value that is not a number.
 The json reader offers both views of a member: `maybe(name)` answers `Maybe`
 and treats an absent key and a `null` alike, while `presence(name)` keeps them
 apart as `Presence.missing` and `Presence.none`; in both, a member of the wrong

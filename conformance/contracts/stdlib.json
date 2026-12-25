@@ -133,6 +133,22 @@
       }
     },
     {
+      "id": "STD.CONFIG",
+      "title": "std config public contract (Setting, SettingError, SettingMaybeReader, SettingSource, Settings)",
+      "family": "Standard library: config",
+      "spec_refs": [
+        "std/config.ok"
+      ],
+      "status": "mandatory",
+      "scope": "stdlib",
+      "aspects": {
+        "normal": "required",
+        "boundary": "required",
+        "invalid": "required",
+        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+      }
+    },
+    {
       "id": "STD.CSV",
       "title": "std csv public contract (AsyncCsvOrigin, CsvDialect, CsvField, CsvLimit, CsvLimitExceeded, CsvMaybeValue, CsvRecord, CsvRecords, CsvRows, CsvString, CsvSymbol, EmptyCsvRecord, InvalidCsv, InvalidCsvDialect, InvalidCsvLimits, InvalidCsvValue, MissingCsvColumn, MissingCsvValue)",
       "family": "Standard library: csv",
@@ -822,7 +838,7 @@
     },
     {
       "id": "STD.CONFIG.DOCUMENT",
-      "title": "std config/document public contract (IniSettings, InvalidSettingDocument, JsonSettings, TomlSettings)",
+      "title": "std config/document public contract (IniSettings, JsonSettings, TomlSettings)",
       "family": "Standard library: config",
       "spec_refs": [
         "std/config/document.ok"
@@ -838,7 +854,7 @@
     },
     {
       "id": "STD.CONFIG.ENVIRONMENT",
-      "title": "std config/environment public contract (EnvironmentBinding, EnvironmentSettings)",
+      "title": "std config/environment public contract (EnvironmentSettings)",
       "family": "Standard library: config",
       "spec_refs": [
         "std/config/environment.ok"
@@ -854,58 +870,10 @@
     },
     {
       "id": "STD.CONFIG.INI",
-      "title": "std config/ini public contract (DuplicateIniEntry, DuplicateIniSection, IniContent, IniDocument, IniEntry, IniLimitExceeded, IniOutputLimitExceeded, IniSection, IniString, IniWriting, InvalidIni, InvalidIniEmission, InvalidIniLimit, InvalidIniSize, MissingIniEntry, MissingIniSection, ParsedIni)",
+      "title": "std config/ini public contract (IniDocument, IniEntry, IniError, IniMaybeReader, IniSection, ParsedIni)",
       "family": "Standard library: config",
       "spec_refs": [
         "std/config/ini.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CONFIG.KEY",
-      "title": "std config/key public contract (InvalidSettingKey, SettingKey, SettingKeyFromString)",
-      "family": "Standard library: config",
-      "spec_refs": [
-        "std/config/key.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CONFIG.SOURCE",
-      "title": "std config/source public contract (DuplicateSetting, LayeredSettings, MalformedSetting, MissingSetting, SettingEntry, SettingKeyIndex, SettingLimitExceeded, SettingOverlay, SettingReading, SettingSource, SettingSourceKind, Settings)",
-      "family": "Standard library: config",
-      "spec_refs": [
-        "std/config/source.ok"
-      ],
-      "status": "mandatory",
-      "scope": "stdlib",
-      "aspects": {
-        "normal": "required",
-        "boundary": "required",
-        "invalid": "required",
-        "interaction": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-      }
-    },
-    {
-      "id": "STD.CONFIG.VALUE",
-      "title": "std config/value public contract (NonScalarSetting, ScalarSetting, ScalarSettingOr, Setting)",
-      "family": "Standard library: config",
-      "spec_refs": [
-        "std/config/value.ok"
       ],
       "status": "mandatory",
       "scope": "stdlib",

@@ -5387,14 +5387,14 @@ destination: logs)` пишет через
 - `QueuedLogs`, `LogFile`, `RotatingLogFile` и `SyslogLogs` ставят в очередь,
   дописывают, ротируют и отправляют датаграммы RFC 5424.
 
-`config` складывает настройки слоями. `Settings`, `IniSettings`,
-`JsonSettings`, `TomlSettings`, `EnvironmentSettings` и `call.settings()` из
-`cli` — это слои. `LayeredSettings(defaults, file, environment, line)`
-даёт позднему слою победить по каждому ключу. Значения читаются по имени
-через точку: `settings.int("server.port") else 8080`; `text`, `float` и `bool`
-отвечают `Maybe`, `texts("cors.origins")` — списком, а `source(name)` говорит,
-откуда значение пришло. Значение, которое есть, но испорчено, бросает
-`MalformedSetting` с именем ключа.
+`config` читает настройки, откуда бы они ни пришли. `Settings` принимает источники по порядку, и более поздний побеждает
+по каждому ключу: `Setting("server.port", 8080)` — значение по умолчанию, `TomlSettings(text, "app.toml")`,
+`JsonSettings` и `IniSettings` — документы, `EnvironmentSettings(["APP_PORT": "server.port"])` или
+`EnvironmentSettings("APP_")` — окружение, `call.settings()` из `cli` — командная строка. Значения читаются по именам
+через точку, как в `json`: `settings.int("server.port")`, `settings.maybe("debug").boolean() else false`,
+`settings.list("cors.origins")`, `settings.get("server").text("host")`; `settings.source("server.port")` говорит, откуда
+пришло значение. Любой отказ — `SettingError` с ключом и источником. `config/ini` читает и пишет сам INI:
+`ParsedIni(text).root().get("server").int("port")`, `IniDocument(IniSection("server", IniEntry("port", 8080))).string()`.
 
 `template` заполняет текст: `TextTemplate("Hello, <%= name %>").string(["name": "Ada"])`;
 `HtmlTemplate` экранирует значения для HTML, остальное делают фильтры (`<%= q | url %>`).

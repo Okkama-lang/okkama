@@ -336,6 +336,8 @@ std.
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
 | запрос URL (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
 | TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
+| INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
+| настройки (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
 | CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `MissingCsvValue` для пустого/короткого поля; `MissingCsvColumn` для неизвестного заголовка |
 | окружение | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
@@ -762,16 +764,19 @@ bomb): выход за предел — это `CompressionError.over_limit`, б
 
 {{example:22-config}}
 
-Настройки приходят слоями, и каждый слой читает один источник: документ
-(TOML, JSON или INI), окружение, командную строку. `LayeredSettings`
-сливает их, побеждает более поздний слой, и каждое значение помнит свой
-источник, так что программа может сказать, что порт пришёл из `APP_PORT`, а
-не из `app.toml`. Читаются только переменные окружения, привязанные к
-ключу, а само окружение — значение: `Environment()` копирует снимок
-окружения хост-сессии запуска, а `Environment(values: ...)` даёт ровно
-перечисленные; так тест или пример не зависит от хоста. Скалярные чтения по
-имени отвечают `Maybe`, который решают в месте использования; `texts(name)`
-возвращает массив, а `entry(key)` требует существующую запись.
+Настройки приходят из нескольких источников: значения по умолчанию,
+документ (TOML, JSON или INI), окружение, командная строка. `Settings`
+принимает их по порядку, более поздний побеждает по каждому ключу, и каждое
+значение помнит свой источник, так что программа может сказать, что порт
+пришёл из `$APP_PORT`, а не из `app.toml`. Ключ — имя через точку: таблица и
+её член. Читаются только переменные окружения, для которых назван ключ, а
+само окружение — значение: `Environment()` копирует снимок окружения
+хост-сессии запуска, а `Environment(values: ...)` даёт ровно перечисленные;
+так тест или пример не зависит от хоста. Чтения те же, что у каждого
+структурированного источника (раздел 22.10): `int(key)` требует настройку,
+`maybe(key).int()` отвечает `Maybe`, `get("server")` входит в группу, а
+`list(key)` возвращает все значения. Любая ошибка — `SettingError`, который
+называет ключ и источник или документ и строку.
 
 Логгер пишет в назначение, а назначение — роль: текстовый и JSON-потоки
 библиотеки, файл с ротацией, syslog или, как здесь, собственный объект

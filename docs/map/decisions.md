@@ -4,6 +4,12 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## A setting is a dotted name and its source a string (#1709, 2026-12-25)
+
+- `Settings` layers any `SettingSource`, the later wins with all values of a key. The plain read requires, `maybe(name)` does
+  not: the words of `json` and `toml` (`int`, `text`, `boolean`, `list`, `get`, `maybe`).
+- No kinds of sources, no key objects, no limits on a program's own configuration. JSON `null` is no setting.
+
 ## Inflating is zlib-rs, deflating miniz_oxide; a codec's phase is the runtime's (#1708, 2026-12-25)
 
 - `okkama-runtime-core/src/native/compression.rs`. zlib-rs inflates 1.5 to 3 times as fast; at level 6 it deflates as fast as

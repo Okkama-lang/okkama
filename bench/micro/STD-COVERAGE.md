@@ -1,6 +1,6 @@
 # std micro-benchmark targets
 
-388 of 433 non-runtime module files have an explicitly declared measured action.
+386 of 431 non-runtime module files have an explicitly declared measured action.
 
 This is not API, branch or test coverage. A benchmark targeting one action does not cover the entire module. Harness imports do not count. Builtin string operations are listed in manifest.json separately.
 
@@ -47,12 +47,10 @@ This is not API, branch or test coverage. A benchmark targeting one action does 
 | `compression/internal/codec` | native-codec, compression-native-write, compression-native-read, compression-failure-work |
 | `compression/zlib` | zlib-round-trip |
 | `compression/zstd` | zstd-round-trip |
+| `config` | layered-settings, config-settings-scalars, config-settings-layers |
 | `config/document` | layered-settings, config-document-work |
 | `config/environment` | layered-settings |
 | `config/ini` | ini-parse, config-ini-write |
-| `config/key` | setting-key, config-settings-scalars, config-settings-layers, config-key-index, config-overlay-work, config-value-work, config-document-work |
-| `config/source` | layered-settings, config-settings-scalars, config-settings-layers, config-key-index, config-overlay-work, config-value-work, config-document-work |
-| `config/value` | layered-settings, config-value-work |
 | `crypto/aead` | — |
 | `crypto/aes_gcm` | aes-gcm-round-trip, crypto-aead-text |
 | `crypto/chacha20_poly1305` | chacha20-round-trip, crypto-aead-text, crypto-xchacha |

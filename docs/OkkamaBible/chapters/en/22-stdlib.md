@@ -322,6 +322,8 @@ the vocabulary of every structured source in std.
 | JSON | `doc.int("id")` | `doc.maybe("note").text() else "none"` | `JsonError.missing` |
 | URL query (#134) | `query.int("page")` | `query.maybe("limit").int() else 20` | `MissingQueryParameter` |
 | TOML (#140) | `config.get("server").int("port")` | `config.maybe("debug").boolean() else false` | `MissingTomlMember` |
+| INI (#1709) | `ini.get("server").int("port")` | `ini.get("server").maybe("debug").boolean() else false` | `IniError.missing` |
+| settings (#1709) | `settings.int("server.port")` | `settings.maybe("server.debug").boolean() else false` | `SettingError.missing` |
 | plist (#141) | `info.text("CFBundleIdentifier")` | `info.maybe("LSUIElement").boolean() else false` | `MissingPlistMember` |
 | CSV (#202) | `record.int("age")` | `record.maybe("note").text() else ""` | `MissingCsvValue` for an empty/short field; `MissingCsvColumn` for an unknown header |
 | environment | `env.text("HOME")` | `env.maybe("PORT").int() else 8080` | `MissingEnvironmentVariable` |
@@ -738,16 +740,19 @@ list are not translated: the program translates them, through the catalog.
 
 {{example:22-config}}
 
-Settings come in layers, each a reader of one source: a document (TOML,
-JSON or INI), the environment, the command line. `LayeredSettings` merges
-them, later layers winning, and every value remembers its source, so a
-program can say that the port came from `APP_PORT` and not from
-`app.toml`. Only the environment variables bound to a key are read, and the
-environment is itself a value: `Environment()` copies the run's host-session
-snapshot, and `Environment(values: ...)` gives exactly the ones listed, which
-is how a test or an example stays independent of the host. Scalar reads by
-name answer a `Maybe`, settled at the point of use; `texts(name)` returns an
-array and `entry(key)` requires a present entry.
+Settings come from several sources: defaults, a document (TOML, JSON or
+INI), the environment, the command line. `Settings` takes them in order, a
+later one winning key by key, and every value remembers its source, so a
+program can say that the port came from `$APP_PORT` and not from
+`app.toml`. A key is a dotted name, a table and its member. Only the
+environment variables listed with a key are read, and the environment is
+itself a value: `Environment()` copies the run's host-session snapshot, and
+`Environment(values: ...)` gives exactly the ones listed, which is how a test
+or an example stays independent of the host. Reads are those of every
+structured source (Section 22.10): `int(key)` requires the setting,
+`maybe(key).int()` answers a `Maybe`, `get("server")` steps into a group,
+and `list(key)` returns every value. Whatever is wrong is a `SettingError`
+that names the key and the source, or the document and the line.
 
 A logger writes to a destination, and a destination is a role: the
 library's text and JSON streams, a file with rotation, syslog, or, as here,

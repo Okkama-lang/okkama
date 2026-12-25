@@ -201,16 +201,6 @@ compression/internal/codec/NativeCompressed
 compression/internal/codec/NativeCompressor
 compression/internal/codec/NativeDecompressed
 compression/internal/codec/NativeDecompressor
-config/document/IniSettings
-config/document/TomlSettings
-config/ini/IniContent
-config/ini/IniDocument
-config/ini/IniEntry
-config/ini/IniSection
-config/ini/IniWriting
-config/source/SettingKeyIndex
-config/source/SettingOverlay
-config/source/SettingReading
 crypto/aead/Sealing
 crypto/key/PublicKey
 crypto/key/SigningKey

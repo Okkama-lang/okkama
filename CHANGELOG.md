@@ -24,6 +24,38 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Standard library
 
+- **`config`: settings from everywhere they can be given, read by a dotted name (#1709).**
+
+  ```okkama
+  let settings = Settings(
+      Setting("server.port", 8080),                         // a default
+      TomlSettings(text, "app.toml"),
+      EnvironmentSettings(["APP_PORT": "server.port"]),
+      call.settings(),                                      // the command line
+  );
+  settings.int("server.port");
+  settings.maybe("server.debug").boolean() else false;
+  settings.get("server").text("host");
+  settings.source("server.port");                           // "$APP_PORT"
+  ```
+
+  Before, a name was `SettingKey("server", "port")`, an environment variable `EnvironmentBinding(name:, key:)`, a source
+  `SettingSource(kind: SettingSourceKind.document, name: "app.toml")`, and the layers a `LayeredSettings`. Breaking:
+  - `config/key`, `config/source` and `config/value` are `config`; `SettingKey`, `SettingEntry`, `SettingOverlay`,
+    `LayeredSettings`, `ScalarSetting`, `ScalarSettingOr` and `EnvironmentBinding` are gone: `Setting` and `Settings` do
+    their work, and anything with `entries()` is a source, `SettingSource`;
+  - `int(name)`, `text(name)`, `float(name)` require the setting; one that may be absent is read by `maybe(name)`. `bool`
+    is `boolean`, `texts` is `list`, `membership` is `has`;
+  - `TomlSettings`, `JsonSettings` and `IniSettings` take the text or the parsed document, and a name; a JSON `null` is no
+    setting, it was the text "null";
+  - `ParsedIni(text).root()` is the document, `get(section)` a section, read as settings are: `int(name)`,
+    `maybe(name).boolean()`. `document.string()` writes it, with quotes only where they are needed; `IniContent`,
+    `IniWriting`, `IniString` and the size limits are gone;
+  - in `cli` the `key` of an `Option`, a `Flag` and an `Operand` is a string: `Option(name: "port", key: "server.port")`;
+  - seven errors are `SettingError`, ten of INI `IniError`. A failure names the full key, the value and its source.
+
+  New: `EnvironmentSettings("APP_")` takes every variable of a prefix, `APP_SERVER__PORT` as `server.port`. A TOML file of
+  100 settings is read in 75 µs instead of 178, one setting in 0.11 instead of 1.20.
 - **`compression`: text in and out, one kind of codec, writing through it (#1708).** The five formats are used alike:
 
   ```okkama

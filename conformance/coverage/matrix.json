@@ -14363,6 +14363,42 @@
      "requirement": "required"
     }
    },
+   "contract": "STD.CONFIG",
+   "discrepancies": [],
+   "family": "Standard library: config",
+   "scope": "stdlib",
+   "spec_refs": [
+    "std/config.ok"
+   ],
+   "status": "mandatory",
+   "title": "std config public contract (Setting, SettingError, SettingMaybeReader, SettingSource, Settings)"
+  },
+  {
+   "aspects": {
+    "boundary": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "interaction": {
+     "cases": [],
+     "mandatory_cases": [],
+     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
+    },
+    "invalid": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    },
+    "normal": {
+     "cases": [],
+     "gap": true,
+     "mandatory_cases": [],
+     "requirement": "required"
+    }
+   },
    "contract": "STD.CONFIG.DOCUMENT",
    "discrepancies": [],
    "family": "Standard library: config",
@@ -14371,7 +14407,7 @@
     "std/config/document.ok"
    ],
    "status": "mandatory",
-   "title": "std config/document public contract (IniSettings, InvalidSettingDocument, JsonSettings, TomlSettings)"
+   "title": "std config/document public contract (IniSettings, JsonSettings, TomlSettings)"
   },
   {
    "aspects": {
@@ -14407,7 +14443,7 @@
     "std/config/environment.ok"
    ],
    "status": "mandatory",
-   "title": "std config/environment public contract (EnvironmentBinding, EnvironmentSettings)"
+   "title": "std config/environment public contract (EnvironmentSettings)"
   },
   {
    "aspects": {
@@ -14452,115 +14488,7 @@
     "std/config/ini.ok"
    ],
    "status": "mandatory",
-   "title": "std config/ini public contract (DuplicateIniEntry, DuplicateIniSection, IniContent, IniDocument, IniEntry, IniLimitExceeded, IniOutputLimitExceeded, IniSection, IniString, IniWriting, InvalidIni, InvalidIniEmission, InvalidIniLimit, InvalidIniSize, MissingIniEntry, MissingIniSection, ParsedIni)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CONFIG.KEY",
-   "discrepancies": [],
-   "family": "Standard library: config",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/config/key.ok"
-   ],
-   "status": "mandatory",
-   "title": "std config/key public contract (InvalidSettingKey, SettingKey, SettingKeyFromString)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CONFIG.SOURCE",
-   "discrepancies": [],
-   "family": "Standard library: config",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/config/source.ok"
-   ],
-   "status": "mandatory",
-   "title": "std config/source public contract (DuplicateSetting, LayeredSettings, MalformedSetting, MissingSetting, SettingEntry, SettingKeyIndex, SettingLimitExceeded, SettingOverlay, SettingReading, SettingSource, SettingSourceKind, Settings)"
-  },
-  {
-   "aspects": {
-    "boundary": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "interaction": {
-     "cases": [],
-     "mandatory_cases": [],
-     "requirement": "n/a: cross-module interactions are tracked as L12/L13 interaction contracts"
-    },
-    "invalid": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    },
-    "normal": {
-     "cases": [],
-     "gap": true,
-     "mandatory_cases": [],
-     "requirement": "required"
-    }
-   },
-   "contract": "STD.CONFIG.VALUE",
-   "discrepancies": [],
-   "family": "Standard library: config",
-   "scope": "stdlib",
-   "spec_refs": [
-    "std/config/value.ok"
-   ],
-   "status": "mandatory",
-   "title": "std config/value public contract (NonScalarSetting, ScalarSetting, ScalarSettingOr, Setting)"
+   "title": "std config/ini public contract (IniDocument, IniEntry, IniError, IniMaybeReader, IniSection, ParsedIni)"
   },
   {
    "aspects": {
@@ -35464,21 +35392,15 @@
    "STD.COMPRESSION.ZSTD [normal]",
    "STD.COMPRESSION.ZSTD [boundary]",
    "STD.COMPRESSION.ZSTD [invalid]",
+   "STD.CONFIG [normal]",
+   "STD.CONFIG [boundary]",
+   "STD.CONFIG [invalid]",
    "STD.CONFIG.DOCUMENT [normal]",
    "STD.CONFIG.DOCUMENT [boundary]",
    "STD.CONFIG.DOCUMENT [invalid]",
    "STD.CONFIG.ENVIRONMENT [normal]",
    "STD.CONFIG.ENVIRONMENT [boundary]",
    "STD.CONFIG.ENVIRONMENT [invalid]",
-   "STD.CONFIG.KEY [normal]",
-   "STD.CONFIG.KEY [boundary]",
-   "STD.CONFIG.KEY [invalid]",
-   "STD.CONFIG.SOURCE [normal]",
-   "STD.CONFIG.SOURCE [boundary]",
-   "STD.CONFIG.SOURCE [invalid]",
-   "STD.CONFIG.VALUE [normal]",
-   "STD.CONFIG.VALUE [boundary]",
-   "STD.CONFIG.VALUE [invalid]",
    "STD.CRYPTO.AEAD [normal]",
    "STD.CRYPTO.AEAD [boundary]",
    "STD.CRYPTO.AEAD [invalid]",
@@ -36482,11 +36404,9 @@
    "STD.COMPRESSION.INTERNAL.CODEC",
    "STD.COMPRESSION.ZLIB",
    "STD.COMPRESSION.ZSTD",
+   "STD.CONFIG",
    "STD.CONFIG.DOCUMENT",
    "STD.CONFIG.ENVIRONMENT",
-   "STD.CONFIG.KEY",
-   "STD.CONFIG.SOURCE",
-   "STD.CONFIG.VALUE",
    "STD.CRYPTO.AEAD",
    "STD.CRYPTO.AES_GCM",
    "STD.CRYPTO.CHACHA20_POLY1305",
@@ -36806,5 +36726,5 @@
  },
  "results_from": [],
  "schema": "ocs-coverage/2",
- "suite_tree_sha256": "0faf105b569af59a7b2a140f74d5fca1a0cef76473ed1b4e4a3bb752ec0f9e50"
+ "suite_tree_sha256": "ea47dcd5e5338fcbf2346214fa2764856c78dd293ca92c738a8a0b8312e77d60"
 }

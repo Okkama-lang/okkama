@@ -1,120 +1,113 @@
 module config/environment v1.0.0;
 
-// Settings read from environment variables, each bound to a key.
+// Settings from environment variables.
 //
-//     let settings = EnvironmentSettings(
-//         environment: Environment(),
-//         names: [EnvironmentBinding(name: "APP_PORT", key: SettingKey("server", "port"))],
-//         source: SettingSource(kind: SettingSourceKind.environment, name: "environment"),
-//     );
+//     EnvironmentSettings(["APP_PORT": "server.port", "APP_ORIGIN": "cors.origins"])   // these variables, under these keys
+//     EnvironmentSettings("APP_")                      // every APP_…: APP_SERVER__PORT is server.port
 //
-// Only the variables that are bound are read.
+// The source of a setting is the variable with a dollar sign, "$APP_PORT". A variable that is set and empty gives an empty
+// value; one that is not set gives nothing, so an earlier source keeps its say.
 
-import "collections/sequence" take Sequencing;
-import "compare" take Order;
-import "config/key" take SettingKey;
-import "config/source" take SettingReading, SettingEntry, SettingSource, Settings, DuplicateSetting,
-    SettingLimitExceeded, SettingKeyIndex;
+import "config" take Setting, SettingSource, Settings, SettingError;
 import "os/environment" take Environment;
-import "config/source" take SettingSourceKind;
-import "config/value" take ScalarSetting;
 
-// Which variable gives which setting.
-object EnvironmentBinding {
-    has label is string;
-    has identity is SettingKey;
+// The variables of an environment as settings.
+object EnvironmentSettings does SettingSource {
+    has names is %string:string;
+    has prefix is string;
+    has environment is Environment;
 
-    // Variable name gives key.
-    EnvironmentBinding(name is string, key is SettingKey) {
-        label = name;
-        identity = key;
+    // The variables that names lists, each under the key it gives.
+    EnvironmentSettings(names is %string:string, environment is Environment = Environment()) {
+        self.names = names;
+        self.environment = environment;
+        prefix = "";
     }
 
-    // The key.
-    key() is SettingKey {
-        identity;
+    // Every variable whose name starts with prefix. The rest of the name in small letters is the key, two underscores
+    // standing for a dot: with "APP_", APP_LOG_LEVEL is log_level and APP_SERVER__PORT is server.port.
+    EnvironmentSettings(prefix is string, environment is Environment = Environment()) {
+        self.prefix = prefix;
+        self.environment = environment;
+        names = [:];
     }
 
-    // The variable name.
-    cap Binding {
-        name is string {
-            label;
+    // The settings of the variables that are set.
+    entries() is @Setting {
+        if prefix == "" {
+            self.settings(names);
+        }
+        else {
+            let nothing is %string:string = [:];
+            self.settings(environment.variables().keys().filter() -> name {
+                name.starts_with(prefix) && name != prefix;
+            }.reduce(nothing) -> found, name {
+                found + [
+                    name: name.slice(prefix.length(), name.length()).lower().replace("__", ".")
+                ];
+            });
         }
     }
-}
 
-// Settings from bound environment variables.
-object EnvironmentSettings does SettingReading {
-    has origin is Settings;
-
-    // Reads the bound names of environment.
-    EnvironmentSettings(
-        environment is Environment,
-        names is Sequencing<EnvironmentBinding>,
-        source is SettingSource
-    ) {
-        let size = names.size();
-        confirm size >= 0 && size <= 4096 else throw SettingLimitExceeded.exceeded;
-        let mapping is @EnvironmentBinding = (0..size).map() -> index {
-            names.item(index);
+    hidden settings(keys is %string:string) is @Setting {
+        keys.keys().filter() -> name {
+            environment.membership(name);
+        }.map() -> name {
+            Setting(key: keys[name], value: environment.text(name), source: "$" + name);
         };
-        let keys is @SettingKey = mapping.map() -> binding {
-            binding.key();
-        };
-        SettingKeyIndex(keys).valid();
-        let entries is @SettingEntry = mapping.filter() -> binding {
-            environment.membership(binding::Binding::name);
-        }.map() -> binding {
-            SettingEntry(
-                key: binding.key(),
-                values: [environment.text(binding::Binding::name)],
-                source: source
-            );
-        };
-        origin = Settings(entries);
-    }
-
-    // Whether the environment has the key.
-    membership(key is SettingKey) is bool {
-        origin.membership(key);
-    }
-
-    // The entry of key; MissingSetting when there is none.
-    entry(key is SettingKey) is SettingEntry {
-        origin.entry(key);
-    }
-
-    // Every key, in order.
-    keys() is Sequencing<SettingKey> {
-        origin.keys();
     }
 }
 
-test "environment variables become settings through explicit bindings" {
-    let environment = Environment(values: ["APP_PORT": "8080", "HOME": "/home/ada"]);
-    let port = SettingKey("server", "port");
-    let host = SettingKey("server", "host");
-    let settings = EnvironmentSettings(
-        environment: environment,
-        names: [
-            EnvironmentBinding(name: "APP_PORT", key: port),
-            EnvironmentBinding(name: "APP_HOST", key: host)
-        ],
-        source: SettingSource(kind: SettingSourceKind.environment, name: "env"),
+test "variables become settings under the keys given for them" {
+    let environment = Environment(
+        values: ["APP_PORT": "8080", "APP_NAME": "", "HOME": "/home/ada"]
     );
-    test.is(settings.membership(port), true);
-    test.is(settings.membership(host), false);
-    test.is(ScalarSetting(origin: settings, key: port).text(), "8080");
-    test.is(settings.keys().size(), 1);
-    test.is(EnvironmentBinding(name: "APP_PORT", key: port)::Binding::name, "APP_PORT");
-    test.throws(DuplicateSetting) {
+    let settings = Settings(
+        Setting("name", "shop"),
+        Setting("server.host", "localhost"),
         EnvironmentSettings(
-            environment: environment,
-            names: [
-                EnvironmentBinding(name: "A", key: port),
-                EnvironmentBinding(name: "B", key: port)
-            ],
-            source: SettingSource(kind: SettingSourceKind.environment, name: "env"),
-        );
-    };
+            ["APP_PORT": "server.port", "APP_HOST": "server.host", "APP_NAME": "name"],
+            environment
+        )
+    );
+    test.is(settings.int("server.port"), 8080);
+    test.is(settings.source("server.port"), "$APP_PORT");
+    test.is(settings.text("server.host"), "localhost");
+    test.is(settings.text("name"), "");
+    test.is(settings.keys(), ["name", "server.host", "server.port"]);
+}
+
+test "a prefix takes every variable that starts with it" {
+    let settings = Settings(
+        EnvironmentSettings(
+            "APP_",
+            Environment(
+                values: [
+                    "APP_SERVER__PORT": "8080",
+                    "APP_LOG_LEVEL": "info",
+                    "APP_": "x",
+                    "APPLE": "y"
+                ]
+            )
+        )
+    );
+    test.is(settings.keys(), ["log_level", "server.port"]);
+    test.is(settings.get("server").int("port"), 8080);
+    test.is(settings.source("log_level"), "$APP_LOG_LEVEL");
+}
+
+test "two variables under one key are refused when both are set" {
+    let names = ["PORT": "port", "APP_PORT": "port"];
+    test.is(
+        Settings(EnvironmentSettings(names, Environment(values: ["PORT": "80"]))).int("port"),
+        80
+    );
+    test.is(
+        test.throws(SettingError) {
+            Settings(
+                EnvironmentSettings(names, Environment(values: ["PORT": "80", "APP_PORT": "81"]))
+            ).int("port");
+        },
+        SettingError.duplicate("port", "$PORT")
+    );
 }
