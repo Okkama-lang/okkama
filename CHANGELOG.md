@@ -66,6 +66,15 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ### Tools
 
+- `okkama lint` takes the files of a module together, as `okkama check` does: `okkama lint shop/*.ok`. A file whose
+  siblings were given with it no longer reports their names as unknown, and each finding is printed once (#1640).
+- `okkama lint`, `okkama check` and the editor keep the findings of a file with a syntax error for the declarations that
+  parsed. One missing bracket used to hide every finding of the file until it was fixed (#1641).
+- A default value is linted where it is declared. Its findings appeared again at every call that left the argument out,
+  and an unused default had none (#1642).
+- Blade runs a project's own generator again when a module it imports changes, not only when its main file does (#1625).
+- A program too large for the numbers in its bytecode is a compile error that names the table and the limit, never a
+  damaged program (#1630).
 - VS Code extension 0.15.3 highlights `[+] xs` and the other bracketed metaoperators (#1661).
 - VS Code extension 0.15.2 highlights `% filter name = …` in `.tok` templates (#1647).
 - Stack traces and compiler diagnostics name a keyed action as declared, `Box.at(=> K)`: `okkama run`, `okkama exec` (with or without the map), `OKKAMA_TRACE=vm`, infinite recursion, endless specialization and an action called before its object is built (#1643).
@@ -101,6 +110,9 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 - A thread that spins for another one's answer offers its CPU while it does (#1669). The scheduler and a SQLite worker
   spin up to 50 µs for each other; when more threads had work than there were CPUs, those spins kept it waiting. Four
   processes of a web server with SQLite on four CPUs now answer 2.6 times as many requests; one process as before.
+- A server under a CPU quota (`docker --cpus`, a Kubernetes CPU limit) is no longer stopped for the time it spins. Spins
+  now take only what the program's work leaves of the quota. With two CPUs of quota on a machine with four, a blog page
+  with SQLite answers about a fifth more requests at 8 and 60 connections, and as many as before at one (#1672).
 
 ## [0.12.2] — 2026-12-23
 

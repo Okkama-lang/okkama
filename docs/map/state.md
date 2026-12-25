@@ -1,5 +1,15 @@
 # State (update at the end of every task)
 
+## v0.13 wave: lint, generators, limits, quota (2026-12-25)
+
+- #1640, #1641, #1642: `ide/lint.rs` (`lint_with`, `lint_intact`, `Damage`), `lowering/mod.rs` (`pruned`,
+  `intact_findings`, `inspect_checked`), THIR `defaulted`, `okkama-cli/src/lsp/source_set.rs` (`beside`, `neighbours`).
+  Tests: `ide/tests.rs`, `ide/module_files.rs`, `okkama-cli/tests/cli.rs`.
+- #1625: `blade/src/generate.rs` (`program`, `read_from`), `project.rs` `read_by_map_in`. Test: `blade/tests/generate.rs`.
+- #1630: `codegen/sparrow/mod.rs` `fits`, `check_limits`. The limits are tested on the check, not with such a program.
+- #1672: `sparrow-core/src/spin.rs`. Tests: `spin::tests`; the quota itself was only measured (decisions.md).
+- #1673: the std inventory after #1670.
+
 ## #1670 — a server in several processes: `Prefork` of `std/web/app` (2026-12-25)
 
 `std/web/app` `Prefork`, `AppStopping.supervise`; natives `prefork_worker`, `prefork_supervise`, `prefork_stop` in
@@ -9,7 +19,7 @@ done (#1671): Unix-domain listeners, rolling restart, Windows.
 
 ## #1669 — a spin offers its CPU (2026-12-24)
 
-`sparrow-core/src/io.rs` `Spin`, used by `wait_tokio` and `host/native_sqlite.rs` (decisions.md). Tests: `io::woken_tests`
+`sparrow-core/src/spin.rs` `Spin` (in `io.rs` until #1672), used by `wait_tokio` and `host/native_sqlite.rs` (decisions.md). Tests: `io::woken_tests`
 and, on Linux, `okkama-cli/tests/db_pool.rs` (`a_spin_gives_way_to_the_thread_that_has_work`: one CPU, spinning forced).
 
 ## #1667 — ready tasks no longer starve sockets and timers (2026-12-24)
@@ -21,7 +31,7 @@ keep each other ready), `io::woken_tests`.
 ## #1665, #1666 — a pool owns its connections; no spin with one CPU (2026-12-24)
 
 `std/db/pool.ok`: a `DbKeeper` task per connection replaces `DbRetirement` and the `Atomic` lists that owned nothing
-(decisions.md). `sparrow-core/src/io.rs` `spins()` is read by the scheduler and `host/native_sqlite.rs`. Tests: `db/pool`
+(decisions.md). `sparrow-core/src/spin.rs` `Mode` is read by the scheduler and `host/native_sqlite.rs`. Tests: `db/pool`
 (a probe driver counts connections), `okkama-cli/tests/db_pool.rs` (nothing detached to the root; spins under
 `SPARROW_CORE_SPIN` and, on Linux, `taskset`). `bench/micro` pool actions follow.
 

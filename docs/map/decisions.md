@@ -4,6 +4,38 @@ The newest entries are at the top of each section. Each one gives its date, who 
 are. Working rules (testing, CI, roles) are in LLM-GUIDE §1 and are not repeated here. Seeded 2026-11-20 from
 the session's memory; older rulings live in the commits and tickets named.
 
+## Spins under a CPU quota take what the work leaves (#1672, 2026-12-25)
+
+- `sparrow-core/src/spin.rs` is the one rule of when and how a thread spins, for the scheduler (`wait_tokio`) and the
+  SQLite worker (`next_job`, `spin_for`). `Mode`: never with one CPU (#1666), freely without a quota (#1669), and
+  `Within(Quota)` when `available_parallelism` is below the affinity, which is how a cgroup's `cpu.max` shows itself.
+- `Quota`: in each 100 ms spins may take 0.9 of the process's share less the work of the period before. Work is the
+  process's CPU time without its spins. A share is the quota divided by the processes of a `Prefork` (`OKKAMA_WORKERS`).
+- Measured with a quota of 2 CPUs on 4 cores, a blog page with SQLite, requests/s for the rule, a free spin and no spin:
+  one connection 4000-4600, 4000-4120, 2100-2360; 8 connections 4230-4280, 3540-3630, 3610; 60 connections 3600-3690,
+  2960-3060, 3220. Throttled periods in a run: 1, 62-65, 0. Not measured: `Prefork` under a quota.
+- Rejected: no spin under a quota (half the speed for one client).
+
+## Lint reads what was written, in a module's files, as far as they parse (#1640, #1641, #1642, 2026-12-25)
+
+- A default value that a call leaves out is expanded into the call's THIR, and the call marks it (`defaulted`). Whoever
+  asks about the source, lint rules and editor symbols, skips marked arguments; whoever asks about the program
+  (lowering, flow, ownership) sees them. The default itself is a body of `Registry.param_defaults`, checked once.
+- A file with syntax errors keeps the findings of the declarations without damage: lint rules, `missing-docs` and
+  check's warnings. Analysis errors stay hidden, since a missing declaration causes false ones, and nothing that counts
+  uses reports a name that the damaged part may use. The file is still not `parsed`: no symbols are given for it.
+- `okkama lint` finds a module's files with the language server's `source_set`, so both see the same module.
+
+## A project's own generator is built, and its map says what it was read from (#1625, 2026-12-25)
+
+- Blade builds it to `target/blade-generator-N.spb` and runs that; the digest of the files in `.spb.map` is part of the
+  step's signature, as for a build. A std generator still runs from source: its modules are the toolchain's part.
+
+## Bytecode limits are errors (#1630, 2026-12-25)
+
+- Codegen checks every table and span against its index width once, after `ir::verify` (`check_limits`), instead of a
+  check at each `as u32`: a program past a limit is refused with the table's name, never cut.
+
 ## A server in several processes: `Prefork` of `std/web/app` (#1670, 2026-12-25; the owner)
 
 - The owner's decision: how many processes serve is a setting of the application, given to `WebApplication` beside its
@@ -32,17 +64,16 @@ the session's memory; older rulings live in the commits and tickets named.
 
 ## A spin offers its CPU (#1669, 2026-12-24)
 
-- `io::Spin` is the one spin of the scheduler (`wait_tokio`) and the SQLite worker (`next_job`, `spin_for`): still at most
+- `Spin` (`spin.rs` since #1672) is the one spin of the scheduler (`wait_tokio`) and the SQLite worker (`next_job`, `spin_for`): still at most
   50 µs, and every 64 turns `sched_yield`. On a free CPU it returns at once; on a busy one the thread with work runs.
-  When to spin at all stays `io::spins()` (#1666).
+  When to spin at all stayed as #1666 left it; since #1672 see above.
 - Measured in a container: a blog page with SQLite, 4 CPUs, 60 connections. Four processes 6200 -> 16500 requests/s, two
   6800 -> 8300, one process and one connection unchanged within noise. No spin at all: 13100, and half the speed for one
   connection.
 - Rejected with numbers: the worker spins only when the scheduler was waiting as it answered, or only for a lone request
   (13000 and 13000 for four processes, 5-15% slower for one process with 4 or more connections); end the spin when the
   yield took 5 µs or more (no better than the plain yield).
-- Left as it is: a spin still uses a CPU nobody else wants, and it counts against a cgroup's CPU quota
-  (`SPARROW_CORE_SPIN=0` turns it off there).
+- Left as it is: a spin still uses a CPU nobody else wants. Under a CPU quota that was not free: #1672.
 
 ## A busy scheduler gives sockets and timers their turn (#1667, 2026-12-24)
 
@@ -73,7 +104,7 @@ the session's memory; older rulings live in the commits and tickets named.
 
 ## No spin with one CPU (#1666, 2026-12-24)
 
-- `io::spins()` is the one rule for the scheduler (`wait_tokio`) and the SQLite worker (`next_job`, `spin_for`): spin only
+- One rule (`io::spins()`, since #1672 `spin.rs` `Mode`) for the scheduler and the SQLite worker: spin only
   when the process may use more than one CPU. It narrows #1447's and #7's "keep both 50 µs spins" to those machines,
   where they stay as they were (with four CPUs a query is about 2.5 times faster with them); worker-first stands.
 - `SPARROW_CORE_SPIN` overrides it for measurements and tests.

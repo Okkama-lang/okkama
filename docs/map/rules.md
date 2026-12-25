@@ -20,7 +20,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 | OKKAMA_PROFILE_REGISTERS | 2 | lower: `lowering/mod.rs`; codegen: `codegen/sparrow/registers.rs` |
 | SPARROW_CORE_PACKET_MIN | 2 | ownership-runtime: `failures.rs`; sparrow: `runtime.rs` |
 
-## Tags in one layer (163)
+## Tags in one layer (164)
 
 - AMP_AMP — front: `syntax/token.rs`
 - BAD_VALUE — other: `host.rs`
@@ -80,6 +80,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - OKKAMA_TRACE — cli: `main.rs`, `stack_map.rs`
 - OKKAMA_VERIFY_OWNERSHIP — lower: `lowering/mod.rs`
 - OKKAMA_WORKER — sparrow: `prefork.rs`
+- OKKAMA_WORKERS — sparrow: `prefork.rs`
 - OUT_DIR — other: `okkama-build-info/build.rs`, `okkama-wasm/build.rs`, `lib.rs`
 - PIPE_PIPE — front: `syntax/token.rs`
 - PR-N — other: `catalogue.rs`
@@ -126,7 +127,7 @@ The following matches are not design or verifier rules; exclude them from rule-d
 - SPARROW_CORE_SMALLS — sparrow: `runtime.rs`
 - SPARROW_CORE_SMALL_INTS — sparrow: `jit.rs`
 - SPARROW_CORE_SMALL_VALUES — sparrow: `jit.rs`
-- SPARROW_CORE_SPIN — sparrow: `io.rs`
+- SPARROW_CORE_SPIN — sparrow: `spin.rs`
 - SPARROW_CORE_SQLITE_COMPACT_JOBS — sparrow: `host/native_sqlite.rs`
 - SPARROW_CORE_SQLITE_INTEGER_WIDTH — sparrow: `host/native_sqlite.rs`
 - SPARROW_CORE_STACK_SHIFT — sparrow: `stack_shift.rs`

@@ -16873,7 +16873,7 @@ main() is int {
 The compiler answers:
 
 ```text
-17-grow-rejected.ok:12:5: semantic error: The program requests a chain of more than 256 generic specializations, each asking for the next: Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<…>>>>>>>>>>>>>>>>>>>>>>>>.new#0 <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- …
+17-grow-rejected.ok:12:5: semantic error: The program requests a chain of more than 256 generic specializations, each asking for the next: Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<…>>>>>>>>>>>>>>>>>>>>>>>>>>.new <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- Grow<Box<Box<Box<Box<Box<Box<Box<Box<Box…>>>>>>>>>>>>>>>>>>>>>>>.deeper <- …
 ```
 
 ## 17.12 What this design costs
@@ -18995,8 +18995,8 @@ Blade passes stderr through and stops on nonzero status with
 `generate: GENERATOR failed`. No matching inputs means no invocation.
 
 Blade remembers what each step was generated from: the contents of its
-inputs, the generator's source and the toolchain, as a build does. A step
-where none of them changed is skipped; a missing output is generated again.
+inputs, the generator with the modules it imports and the toolchain, as a build
+does. A step where none of them changed is skipped; a missing output is generated again.
 Hidden directories, `target/` and `pkg/` are never searched for inputs.
 
 ### Several programs in one project
@@ -26391,6 +26391,33 @@ in `main` and passed down. A database password does not belong in a URL that
 a log might print: `PostgresDatabase(url:, password:)` takes it separately,
 as `SecretBytes`. HTTPS takes a TLS identity, `listen(address:, port:, tls:)`,
 and then offers HTTP/2 and HTTP/1.1 to clients.
+
+### More than one CPU
+
+The code of one process runs on one CPU, however many the machine has. The
+application can serve from several processes behind one port:
+
+```ok ignore
+let app = WebApplication(routes: routes, prefork: Prefork(processes: 4));
+await app.listen(address: "127.0.0.1", port: 8000);
+```
+
+`Prefork()` without a number is one process for each CPU. The process that
+called `listen` then answers no request itself: it starts the program four more
+times and hands each new connection to the copy that has the fewest open. Each
+copy runs `main` from the start and serves when it comes to `listen`; the first
+starts alone and the others once it listens, so a wrong setting is reported
+once, and tables that `main` creates are there. A copy that dies is replaced.
+SIGTERM to the first process lets all of them finish as above, within thirty
+seconds, and none outlives it.
+
+What the processes do not share is memory. `MemoryStore` would become four
+stores with a quarter of the notes in each, and the same holds for sessions,
+rate limits and caches kept in an `Atomic` or an owner task. State that every
+request must see belongs in the database of Section 24.9; each process has a
+pool of its own there, so the database sees four times `maximum` connections. A
+job that must run once, such as a nightly cleanup, runs in the process whose
+`OKKAMA_WORKER` variable is `1`.
 
 ## 24.12 What the design costs
 

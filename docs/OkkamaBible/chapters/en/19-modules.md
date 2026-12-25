@@ -619,8 +619,8 @@ Blade passes stderr through and stops on nonzero status with
 `generate: GENERATOR failed`. No matching inputs means no invocation.
 
 Blade remembers what each step was generated from: the contents of its
-inputs, the generator's source and the toolchain, as a build does. A step
-where none of them changed is skipped; a missing output is generated again.
+inputs, the generator with the modules it imports and the toolchain, as a build
+does. A step where none of them changed is skipped; a missing output is generated again.
 Hidden directories, `target/` and `pkg/` are never searched for inputs.
 
 ### Several programs in one project
