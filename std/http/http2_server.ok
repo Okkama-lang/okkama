@@ -698,10 +698,6 @@ hidden object Http2ServerState does Http2ReceivingEvents, Http2ReceivingBarrier,
         let goodbyes = goodbye.value();
         if goodbyes.size() > 0 {
             let pending = goodbyes[0].delivered();
-            let group is FutureGroup<bool> = FutureGroup();
-            let cleanup = Http2ServerSettlement(group);
-            defer await cleanup.close();
-            group.start(pending);
             try {
                 await pending;
             }
@@ -982,10 +978,6 @@ hidden object Http2ServerStream {
     }
 
     async continue_request() is bool {
-        let group is FutureGroup<bool> = FutureGroup();
-        let cleanup = Http2ServerSettlement(group);
-        defer await cleanup.close();
-        group.start(continuing);
         await continuing;
     }
 

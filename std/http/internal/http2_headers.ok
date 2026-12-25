@@ -14,7 +14,6 @@ import "io/stream" take AsyncReading, AsyncWriting;
 import "collections/sequence" take Sequencing;
 import "io/buffer" take ByteBuffer;
 import "async/atomic" take Atomic;
-import "async/scope" take FutureGroup;
 import "http/internal/wire_bytes" take HttpWireBytes;
 
 // A decoded header block of one stream.
@@ -101,10 +100,6 @@ object Http2HeaderBlockReading {
 
     // The decoded block; Http2Fault for an interleaved frame or a bad block.
     async block() is Http2HeaderBlock {
-        let group is FutureGroup<Http2HeaderBlock> = FutureGroup();
-        let cleanup = Http2HeaderSettlement(group);
-        defer await cleanup.close();
-        group.start(pending);
         await pending;
     }
 }
@@ -287,10 +282,6 @@ object Http2HeaderBlockWriting {
 
     // Writes the frames and gives the writer back.
     async output() is AsyncWriting {
-        let group is FutureGroup<AsyncWriting> = FutureGroup();
-        let cleanup = Http2HeaderSettlement(group);
-        defer await cleanup.close();
-        group.start(pending);
         await pending;
     }
 }
@@ -422,21 +413,6 @@ object Http2EncodedHeaderFrames {
     // The frames.
     frames() is @Http2Frame {
         value;
-    }
-}
-
-hidden object Http2HeaderSettlement<T> {
-    has group is FutureGroup<T>;
-
-    Http2HeaderSettlement(group is FutureGroup<T>) {
-        self.group = group;
-    }
-
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            await group.wait();
-        }
     }
 }
 

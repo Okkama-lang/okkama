@@ -1,5 +1,36 @@
 # State (update at the end of every task)
 
+## 0.12.3: fix release (2026-12-25; #1664–#1667, #1677, #1681, #1684, #1687, #1692, #1694, #1697, #1700, #1704)
+
+Branch `release/0123` from main: the seven fix branches of milestone v0.12.3 and, cherry-picked from develop, #1664–#1667.
+
+- #1684: `Http2FrameReading.frame()` and ten more std actions started one future in a `FutureGroup` only to await it. The
+  group made it a task of its own, so a failure that settled in the turn its awaiter was cancelled was undelivered and
+  became the run's. They `await` it now; a cancelled `await` cancels and drains what it waits for (#147). Test
+  `a_reader_cancelled_as_its_input_ends_leaves_no_failure` in `okkama-cli/tests/cli.rs`.
+- #1687: `Json.maybe` finds the pointer of its message when asked.
+- #1697: `reduce` takes the in-place path for a map literal only when its keys cannot repeat one another.
+- #1700, #1704: a view of `collections/views` takes every position of its source once and none past its end.
+
+## #1667 — ready tasks no longer starve sockets and timers (2026-12-24)
+
+`sparrow-core/src/io.rs` `Looks` and `Runtime::look`, called by `tasks.rs` `schedule_until` (decisions.md). Statistics:
+`scheduler look while busy`. Tests: `okkama-cli/tests/scheduler_turns.rs` (a timer and a child process while two tasks
+keep each other ready), `io::woken_tests`.
+
+## #1665, #1666 — a pool owns its connections; no spin with one CPU (2026-12-24)
+
+`std/db/pool.ok`: a `DbKeeper` task per connection replaces `DbRetirement` and the `Atomic` lists that owned nothing
+(decisions.md). `sparrow-core/src/io.rs` `spins()` is read by the scheduler and `host/native_sqlite.rs`. Tests: `db/pool`
+(a probe driver counts connections), `okkama-cli/tests/db_pool.rs` (nothing detached to the root; spins under
+`SPARROW_CORE_SPIN` and, on Linux, `taskset`). `bench/micro` pool actions follow.
+
+## #1664 — programs start on Linux with less than 1 GiB of RAM and swap (2026-12-24)
+
+`sparrow-core/src/vm_thread.rs` starts the VM thread (runs, workers, the REPL) with the largest stack the system grants,
+`STACK_BYTES` halved down to 16 MiB; `stack_bytes()` is the limit of every run (decisions.md). Tests: `vm_thread::tests`
+and, on Linux, `okkama-cli/tests/small_stack.rs` (`ulimit -d` refuses the stack as a small machine does).
+
 ## #1677 — TAR archives of macOS and of `tar -C dir -c .` (2026-12-25, for 0.12.3)
 
 `std/archive/tar.ok`: `TarPaxPayload.known`, `TarRelativeName`, `TarMemberName`. Develop has a new `archive` (#1675) that

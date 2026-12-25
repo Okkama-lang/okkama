@@ -27,7 +27,6 @@ import "collections/sequence" take Sequencing;
 import "collections/ordering" take LowerBound;
 import "runtime/collections" take string_star_match;
 import "async/atomic" take Atomic;
-import "async/scope" take FutureGroup;
 import "io/decorators" take InvalidReading;
 
 // A robots.txt that cannot be read; reason says why.
@@ -624,12 +623,7 @@ object FetchedRobots {
 
     // The policy; RobotsFetchFailed for a status other than 2xx, 4xx or 5xx.
     async policy() is RobotsPolicy {
-        let group is FutureGroup<RobotsPolicy> = FutureGroup();
-        let cleanup = RobotsSettlement(group);
-        defer await cleanup.close();
-        let task = self.operation();
-        group.start(task);
-        await task;
+        await self.operation();
     }
 
     // Fetches it now; policy() is the usual call.
@@ -693,21 +687,6 @@ object FetchedRobots {
             let task = self.fetch();
             pending.replace([task]);
             task;
-        }
-    }
-}
-
-hidden object RobotsSettlement<T> {
-    has group is FutureGroup<T>;
-
-    RobotsSettlement(group is FutureGroup<T>) {
-        self.group = group;
-    }
-
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            await group.wait();
         }
     }
 }

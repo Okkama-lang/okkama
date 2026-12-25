@@ -10,7 +10,6 @@ import "http/internal/http2_settings" take Http2PeerSettings, ReceivedHttp2Setti
 import "http/internal/http2_frame" take Http2Frame, Http2FrameHeader, Http2Fault, Http2FaultScope;
 import "http/internal/http2_reading" take Http2FrameReading, EndOfHttp2Frames;
 import "io/stream" take AsyncReading, AsyncWriting;
-import "async/scope" take FutureGroup;
 import "encoding/utf" take Utf8Encoded;
 import "http/internal/wire_bytes" take HttpWireBytes;
 
@@ -33,10 +32,6 @@ object Http2ClientPreface {
     // Sends the preface, reads the server's SETTINGS, acknowledges them and
     // gives them.
     async settings() is Http2PeerSettings {
-        let group is FutureGroup<Http2PeerSettings> = FutureGroup();
-        let cleanup = Http2PrefaceSettlement(group);
-        defer await cleanup.close();
-        group.start(waiting);
         await waiting;
     }
 }
@@ -89,21 +84,6 @@ hidden object Http2PrefaceOperation {
     }
 }
 
-hidden object Http2PrefaceSettlement<T> {
-    has group is FutureGroup<T>;
-
-    Http2PrefaceSettlement(group is FutureGroup<T>) {
-        self.group = group;
-    }
-
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            await group.wait();
-        }
-    }
-}
-
 // Prior-knowledge or ALPN-selected server side. Never guesses the protocol;
 // the caller owns the transport and its opening deadline. Sending SETTINGS
 // first prevents either endpoint from waiting for the other's advertisement.
@@ -123,10 +103,6 @@ object Http2ServerPreface {
     // Sends our SETTINGS, reads the client's magic and SETTINGS, acknowledges
     // them and gives them.
     async settings() is Http2PeerSettings {
-        let group is FutureGroup<Http2PeerSettings> = FutureGroup();
-        let cleanup = Http2PrefaceSettlement(group);
-        defer await cleanup.close();
-        group.start(waiting);
         await waiting;
     }
 }

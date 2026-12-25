@@ -6,34 +6,30 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
 
 ## [Unreleased]
 
-### Fixed
+## [0.12.3] — 2026-12-25
 
-- `archive/tar` reads archives made by `tar` on macOS and by `tar -C dir -c .` (#1677). The first have binary attributes
-  and were refused with "invalid UTF-8"; the names of the second start with `./` and were refused as a dot segment.
-  Attributes no entry is made from are skipped, and a leading `./` is dropped. `../a` is refused as before.
+A fix release of the stable line. A program that compiled with 0.12.2 compiles with 0.12.3. One kind of program now stops
+where it went on before: a `reduce` whose map literal repeats a key (#1697).
+
 ### Language
 
 - A generic object is inferred when a constructor's default argument is left out: with
   `Box(v is T, n is int = 1)`, `Box(3)` and `Box(v: 3)` are `Box<int>`. It used to be
   `Cannot infer generic parameter "T"` unless every parameter was given (#1681).
-## [Unreleased]
-
-### Fixed
-
-- `Json.maybe(name)` no longer searches the whole document for the pointer of its error message at every read (#1687):
-  two reads in each of 2000 orders took 650 µs an order and take 0.8, at any size. `pointer()` finds it when asked.
-- A program started by `okkama run`, `okkama exec`, `sparrow` or `blade run` gets an argument that is not UTF-8 as the
-  bytes it was given: `ProcessArguments()` holds them and `strings()` throws `InvalidArgumentEncoding`. The command
-  used to panic with exit status 101 before the program started. A file name or an option of the tool itself that is
-  not UTF-8 is an ordinary error (#1692).
-- A command line of `cli/command` reads as many files or values of a repeated option as `ProcessArguments()` accepts,
-  4096 by default. More than 1024 used to stop the program with `SettingLimitExceeded`: a `SettingEntry` now holds
-  4096 values (#1694).
 - A map literal that repeats a key fails inside `reduce` too. `keys.reduce([:]) -> found, k { found + [k: 1, "a": 2]; }`
   used to keep the last value when `k` was `"a"`; it now stops with `Duplicate key in map literal: "a"`, as the same
   literal does everywhere else (#1697).
+
 ### Standard library
 
+- `archive/tar` reads archives made by `tar` on macOS and by `tar -C dir -c .` (#1677). The first have binary attributes
+  and were refused with "invalid UTF-8"; the names of the second start with `./` and were refused as a dot segment.
+  Attributes no entry is made from are skipped, and a leading `./` is dropped. `../a` is refused as before.
+- `Json.maybe(name)` no longer searches the whole document for the pointer of its error message at every read (#1687):
+  two reads in each of 2000 orders took 650 µs an order and take 0.8, at any size. `pointer()` finds it when asked.
+- A command line of `cli/command` reads as many files or values of a repeated option as `ProcessArguments()` accepts,
+  4096 by default. More than 1024 used to stop the program with `SettingLimitExceeded`: a `SettingEntry` now holds
+  4096 values (#1694).
 - `Taken`, `Sliced` and `Zipped` (`collections/views`, `collections/combining`) stop at their last item. They used to ask
   the source for one more, so `Taken(origin: Filtered(…), count: 3)` over an endless source gave three items and hung,
   and a mapping ran once more than its results were used (#1700).
@@ -41,19 +37,26 @@ and versions follow [Semantic Versioning](https://semver.org/). A release versio
   twice for every item they skipped, `Pairwise` up to four times and `Chunked` twice for every chunk, so each layer
   multiplied the work, and a mapping under a filter ran twice. Sixteen nested `Filtered` over 100 numbers took 310 ms and
   take 0.4 (#1704).
+- A program that uses an HTTP/2 or WebSocket connection no longer fails after its last line because the connection was
+  closing. When the other side closed the connection at the very moment its reader was stopped, the end of the input
+  belonged to nobody and the finished program exited with `EndOfHttp2Frames.reached` (#1684).
+- `db/pool` keeps its connections. A connection belonged to the scope that took the lease and closed with it, so a pool
+  over PostgreSQL opened a new connection for every lease; over SQLite the pool did reuse them, but every lease stayed in
+  memory until the program ended (about 1 KB each, and longer and longer collections). `minimum` above 1 reopened
+  connections on every lease with either. Now each connection belongs to a task of the pool. A connection that has just
+  been opened is lent even when `lifetime` is shorter than its opening, instead of being replaced for ever (#1665).
 
-### Fixed
+### Runtime and tools
 
 - Programs, workers and the REPL start on Linux machines with less than 1 GiB of RAM and swap together. The system
   refused the 1 GiB stack Sparrow reserves for a run, and `okkama` ended with "VM thread: Resource temporarily
   unavailable" before the program began. Sparrow now takes the largest stack the system grants (512 MiB, 256 MiB, …
   down to 16 MiB); recursion deeper than that is "Stack overflow", as before. If even 16 MiB is refused, the message
   says that memory or a limit is the likely reason (#1664).
-- `db/pool` keeps its connections. A connection belonged to the scope that took the lease and closed with it, so a pool
-  over PostgreSQL opened a new connection for every lease; over SQLite the pool did reuse them, but every lease stayed in
-  memory until the program ended (about 1 KB each, and longer and longer collections). `minimum` above 1 reopened
-  connections on every lease with either. Now each connection belongs to a task of the pool. A connection that has just
-  been opened is lent even when `lifetime` is shorter than its opening, instead of being replaced for ever (#1665).
+- A program started by `okkama run`, `okkama exec`, `sparrow` or `blade run` gets an argument that is not UTF-8 as the
+  bytes it was given: `ProcessArguments()` holds them and `strings()` throws `InvalidArgumentEncoding`. The command
+  used to panic with exit status 101 before the program started. A file name or an option of the tool itself that is
+  not UTF-8 is an ordinary error (#1692).
 - SQLite on a machine with one CPU: Sparrow and the SQLite worker no longer spin while the other needs the only core.
   A short query takes about a fifth of the time it took. Machines with more CPUs behave as before (#1666).
 - Busy tasks no longer keep sockets, child processes and timers waiting. Sparrow looked at them only when no task was

@@ -1071,10 +1071,6 @@ hidden object Http2StreamEntry does Closing {
                 .headers(stream, fields, owner.budget(), 16384, zero, starting);
             ticket.replace([head]);
             let pending = head.delivered();
-            let heads is FutureGroup<bool> = FutureGroup();
-            let cleanup = Http2SessionSettlement(heads);
-            defer await cleanup.close();
-            heads.start(pending);
             await pending;
             ticket.replace([]);
             if zero {
@@ -1376,21 +1372,6 @@ hidden object Http2AdmissionCleanup {
 
     close() is void {
         owner.unqueue(position);
-    }
-}
-
-hidden object Http2SessionSettlement<T> {
-    has group is FutureGroup<T>;
-
-    Http2SessionSettlement(group is FutureGroup<T>) {
-        self.group = group;
-    }
-
-    async close() is void {
-        if group.active() > 0 {
-            group.cancel();
-            await group.wait();
-        }
     }
 }
 
